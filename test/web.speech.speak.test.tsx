@@ -146,6 +146,7 @@ describe("MiniPlayer", () => {
     expect(html).toContain('aria-label="Stop Harper"');
     expect(html).toMatch(/<button(?=[^>]*disabled="")[^>]*aria-label="Harper is in use"/);
     expect(lastWords({ card: harper, cached: false, usd: 0.001, ms: 1200 })).toBe("Harper · MAI Voice 2.1 Flash · ≈ $0.001 · 1.2 s");
+    expect(lastWords({ card: { ...harper, id: "local" }, cached: false, usd: 0, ms: 1200 })).toBe("Harper · MAI Voice 2.1 Flash · free · 1.2 s");
   });
 
   test("the compare tray: 44 px chips on phones, remove, and Play in turn with its most cost", () => {

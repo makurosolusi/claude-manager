@@ -25,6 +25,8 @@ test("costs: reported, computed here, free tier or not reported", () => {
   expect(costWords(0.0001)).toBe("$0.0001");
   expect(costWords(0.0012, { approx: true })).toBe("≈ $0.0012"); // fmtUsd: two significant digits below a cent
   expect(costWords(0)).toBe("free tier");
+  expect(costWords(0, { here: true })).toBe("free");
+  expect(costWords(null, { here: true })).toBe("free");
   expect(costWords(null)).toBe("cost not reported");
 });
 

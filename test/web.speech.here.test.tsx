@@ -71,6 +71,51 @@ describe("Settings › Voice with this computer", () => {
     expect(text(html)).toContain("Voice is ready. You can talk and your managers can talk back.");
   });
 
+  const saved = (v: SpeechView, listen: "openrouter" | "openai" | "local" | null, speak: "openrouter" | "local" | null): SpeechView =>
+    ({ ...v, choice: { listen: { ...v.choice!.listen, primary: listen }, speak: { ...v.choice!.speak, primary: speak } } });
+  const both = () => hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES));
+
+  test.each([["both roles", "openrouter", "openrouter"], ["speaking only", null, "openrouter"]] as const)("a saved service without a key (%s): in use, and the button under it", (_name, listen, speak) => {
+    const html = panel(page(saved(both(), listen, speak)));
+    expect(html).toContain("In use for listening");
+    expect(html.indexOf("In use for")).toBeLessThan(html.indexOf("Use this computer</button>"));
+  });
+
+  const inUseLine = (v: SpeechView) => /In use for[^<]*/.exec(panel(page(v)))?.[0];
+
+  test("both roles saved on a service without a key: until it has its key", () => {
+    expect(inUseLine(saved(both(), "openrouter", "openrouter"))).toBe("In use for listening and speaking until OpenRouter has its key.");
+  });
+
+  test("only speaking saved on a service without a key: listening is plain, speaking until then", () => {
+    expect(inUseLine(saved(both(), null, "openrouter"))).toBe("In use for listening. Speaking too, until OpenRouter has its key.");
+  });
+
+  test("a different keyless service for each role: both are named", () => {
+    expect(inUseLine(saved(both(), "openai", "openrouter"))).toBe("In use for listening and speaking until OpenAI and OpenRouter have their keys.");
+  });
+
+  test.each([["Automatic", null], ["saved", "local"]] as const)("this computer %s: the plain line", (_name, primary) => {
+    expect(inUseLine(saved(both(), primary, primary))).toBe("In use for listening and speaking.");
+  });
+
+  test("a saved service with a key that does not answer is said so", () => {
+    const v = patched("openrouter", { status: "down" }, hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES), VIEW, "openrouter"));
+    const down = { ...v, providers: v.providers.map((p) => (p.id === "openrouter" ? { ...p, listen: 1, speak: 1 } : p.id === "local" ? { ...p, listen: 0, speak: 0 } : p)) };
+    expect(inUseLine(down)).toBe("In use for listening and speaking while OpenRouter does not answer.");
+  });
+
+  test.each([["Automatic", null], ["saved", "local"]] as const)("already this computer (%s): no button", (_name, primary) => {
+    expect(panel(page(saved(both(), primary, primary)))).not.toContain("Use this computer</button>");
+  });
+
+  test("nothing of a set here yet: it says starting and the bar measures nothing", () => {
+    const html = row(panel(page(hereView(ready(LISTEN_BYTES), fetching(0, SPEAK_BYTES)))), "speak");
+    expect(html).toContain("Getting its files · starting");
+    expect(html).toContain("motion-safe:animate-pulse");
+    expect(html).not.toContain("aria-valuenow");
+  });
+
   /** What stands under the two file rows: who is in use, who is only the first choice. */
   const under = (view: SpeechView) => { const html = panel(page(view)); return html.slice(html.indexOf('aria-live="polite"'), html.indexOf("<details")); };
 

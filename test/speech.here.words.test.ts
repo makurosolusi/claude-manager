@@ -16,6 +16,7 @@ describe("the state of this computer's files in words", () => {
   test("each state has one sentence with its sizes", () => {
     expect(filesLine(ready(LISTEN_BYTES), "listen")).toBe("Ready · 34 MB");
     expect(filesLine(fetching(12_900_000, LISTEN_BYTES), "listen")).toBe("Getting its files · 12 of 34 MB");
+    expect(filesLine(fetching(0, LISTEN_BYTES), "listen")).toBe("Getting its files · starting");
     expect(filesLine(missing(LISTEN_BYTES), "listen")).toBe("Not here yet · 34 MB. It comes by itself the first time you speak.");
     expect(filesLine(failed(LISTEN_BYTES), "listen")).toBe(NO_SPACE);
   });
@@ -47,6 +48,12 @@ describe("the status line and what voice can do", () => {
     expect(heroLine(v)).toMatchObject({ state: "coming", text: "You can talk to your managers. They talk back once this computer has its files: 60 of 156 MB." });
     expect(badges(v)).toMatchObject({ mic: "Ready · this computer", conversation: "Getting ready · 60 of 156 MB" });
     expect(heroLine(hereView(fetching(12_000_000, LISTEN_BYTES), fetching(0, SPEAK_BYTES))).text).toBe("Voice starts by itself once this computer has its files: 12 of 190 MB.");
+  });
+  test("the sentence counts every set still to get, also where the Mac's own voice speaks meanwhile", () => {
+    const mac = (v: SpeechView): SpeechView => ({ ...v, builtInVoice: { only: false, lacks: null } });
+    expect(heroLine(mac(hereView(missing(LISTEN_BYTES), missing(SPEAK_BYTES)))).text).toContain("(190 MB)");
+    expect(heroLine(mac(hereView(ready(LISTEN_BYTES), missing(SPEAK_BYTES)))).text).toContain("(156 MB)");
+    expect(heroLine(mac(hereView(fetching(12_000_000, LISTEN_BYTES), missing(SPEAK_BYTES)))).text).toContain("12 of 190 MB");
   });
   test("a service that works meanwhile is said to work, also on a Mac's own voice", () => {
     const v = hereView(fetching(12_000_000, LISTEN_BYTES), ready(SPEAK_BYTES), VIEW);

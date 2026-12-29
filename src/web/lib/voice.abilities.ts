@@ -56,7 +56,12 @@ function waitingHere(view: SpeechView): { files: NonNullable<ReturnType<typeof f
   const covered = (r: SpeechRole) => (r === "speak" && !!view.builtInVoice) || orderOf(view, r).some((id) => id !== HERE && usableIn(view, id) && view.providers.find((p) => p.id === id)?.status === "ready");
   const stuck = waiting.filter((r) => !covered(r));
   const files = sets && filesTogether((stuck.length ? stuck : waiting).map((r) => sets[r]));
-  return files ? { files, stuck } : null;
+  if (!files) return null;
+  if (files.state === "failed") return { files, stuck };
+  // The size counts every file set this computer is still to get, also for a role someone else does meanwhile.
+  const toGet = waiting.map((r) => sets[r]).filter((f) => f.state !== "failed");
+  const sum = (key: "done" | "total") => toGet.reduce((n, f) => n + f[key], 0);
+  return { files: { ...files, done: sum("done"), total: sum("total") }, stuck };
 }
 
 /** The status sentence while this computer's files are not here: what works meanwhile, then how far they are. They come by themselves, so it asks for nothing. */

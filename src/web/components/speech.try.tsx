@@ -4,6 +4,7 @@ import { ActMark } from "@/components/act.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useMic } from "@/lib/mic.record.ts";
 import { fmtMs, type SpeechProviderId } from "@/lib/speech.client.ts";
+import { HERE } from "@/lib/speech.here.ts";
 import { costWords, sampleText, tryListen, tryListenUrl, tryPriceWords, trySpeak, TRY_TEXT_MAX, type SpeechModel, type TryHeard } from "@/lib/speech.models.client.ts";
 import { NOT_HEARD, secondsLeft } from "@/lib/voice.abilities.ts";
 
@@ -24,7 +25,7 @@ export const tryError = (error: string, code?: string | null): string => (code =
 /** "OpenRouter · whisper-large-v3-turbo · 0.6 s · $0.0001" under a transcript; `model` is the one that wrote it, when it is still the one looked at. */
 export function heardLine(h: TryHeard, name: (id: SpeechProviderId) => string, model?: SpeechModel | null): string {
   const m = model?.provider === h.id && model.id === h.model ? model : null;
-  return [name(h.id), m?.name ?? h.model, fmtMs(h.ms), costWords(h.usd, { freeTier: !!m?.price?.freeTier })].filter(Boolean).join(" · ");
+  return [name(h.id), m?.name ?? h.model, fmtMs(h.ms), costWords(h.usd, { freeTier: !!m?.price?.freeTier, here: h.id === HERE })].filter(Boolean).join(" · ");
 }
 
 /** What the next try costs, always above its button. */
@@ -117,7 +118,7 @@ export function TrySpeak({ target, voice, lang, name, disabled }: {
       if (!("url" in r)) { setError(tryError(r.error, r.code)); return; }
       if (kept.current) URL.revokeObjectURL(kept.current);
       kept.current = r.url;
-      setResult({ url: r.url, of, line: [name(target.provider), target.name, voiceLabel, fmtMs(r.ms), costWords(r.usd, { approx: true })].filter(Boolean).join(" · ") });
+      setResult({ url: r.url, of, line: [name(target.provider), target.name, voiceLabel, fmtMs(r.ms), costWords(r.usd, { approx: true, here: target.provider === HERE })].filter(Boolean).join(" · ") });
       void play(r.url);
     }, (e: unknown) => setError(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false));
   };

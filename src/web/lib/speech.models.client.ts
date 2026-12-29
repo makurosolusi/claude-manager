@@ -257,8 +257,9 @@ export function suggestModel(models: readonly SpeechModel[], fit: (m: SpeechMode
 /** "a" or "an" before a word, by its first letter: "an OpenRouter key", "a Custom key". */
 export const article = (word: string): string => (/^[aeiou]/i.test(word) ? "an" : "a");
 
-/** What one call cost: "$0.0001", "≈ $0.0010" when computed here, "free tier", or "cost not reported". */
-export function costWords(usd: number | null | undefined, o: { approx?: boolean; freeTier?: boolean } = {}): string {
+/** What one call cost: "$0.0001", "≈ $0.0010" when computed here, "free tier", or "cost not reported"; "free" for this computer (`here`). */
+export function costWords(usd: number | null | undefined, o: { approx?: boolean; freeTier?: boolean; here?: boolean } = {}): string {
+  if (o.here) return "free";
   if (usd === null || usd === undefined) return o.freeTier ? "free tier" : "cost not reported";
   if (usd === 0) return "free tier";
   return `${o.approx ? "≈ " : ""}${fmtUsdExact(usd)}`;

@@ -199,9 +199,11 @@ export function columnRight(main: Box | null, panels: readonly Box[]): number | 
   return panels.reduce((r, p) => (p.w > 0 && p.x > mid ? Math.min(r, p.x) : r), main.x + main.w);
 }
 
-/** The first place (nothing remembered): bottom right of the main content column (`right` its right edge), above the composer. */
+/** A phone has no margin beside its text, so the first place there is low in the corner, just above the page's footer line (a composer still lifts it). */
+export const PHONE_SPOT: Spot = { right: EDGE_PX, bottom: 48 };
+/** The first place (nothing remembered): bottom right of the main content column (`right` its right edge), above the composer; on a phone the corner. */
 export const defaultSpot = (vw: number, right: number | null): Spot =>
-  right === null ? DEFAULT_SPOT : { ...DEFAULT_SPOT, right: Math.max(DEFAULT_SPOT.right, vw - right + DEFAULT_SPOT.right) };
+  vw < PHONE_BELOW_PX ? PHONE_SPOT : right === null ? DEFAULT_SPOT : { ...DEFAULT_SPOT, right: Math.max(DEFAULT_SPOT.right, vw - right + DEFAULT_SPOT.right) };
 
 /** The place the owner dragged it to, or null (never moved: the first place follows the page). */
 export function readSpot(store?: Pick<Storage, "getItem">): Spot | null {

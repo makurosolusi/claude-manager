@@ -293,6 +293,9 @@ describe("placement", () => {
     // A closed (zero-width) panel or one filling the column (full-page Tasks) does not count; no page measured: the old default.
     expect(columnRight(full, [{ ...panel, w: 0 }, { x: 10, y: 56, w: 1400, h: 757 }])).toBe(1440);
     expect(defaultSpot(1440, null)).toBe(DEFAULT_SPOT);
+    // A phone: low in the corner, above the footer line, so it is out of the text in the middle of the page.
+    expect(defaultSpot(390, 390)).toEqual({ right: 8, bottom: 48 });
+    expect(defaultSpot(390, null)).toEqual({ right: 8, bottom: 48 });
   });
 
   test("the side panel ids match the panels' own", () => {

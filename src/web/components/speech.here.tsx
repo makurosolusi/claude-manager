@@ -41,6 +41,30 @@ export function beforeHere(p: ProviderView, view: SpeechView, config: ConfigView
   };
 }
 
+const ings = (roles: readonly SpeechRole[]) => roles.map((r) => ROLE_ING[r]).join(" and ");
+
+/** "In use for …", and until when for a role this computer has only because the saved first choice can't take it now. */
+function inUseWords(view: SpeechView, roles: readonly SpeechRole[]): string {
+  const standIns = roles.flatMap((role) => {
+    const p = view.providers.find((x) => x.id === view.choice?.[role].primary);
+    if (!p || p.id === HERE || !p.can.includes(role)) return [];
+    const why = !p.keySaved && p.status === "needs-key" ? "key" as const : p.status === "down" ? "down" as const : null;
+    return why ? [{ role, name: p.name, why }] : [];
+  });
+  const clauses = (["key", "down"] as const).flatMap((why) => {
+    const of = standIns.filter((s) => s.why === why);
+    const names = [...new Set(of.map((s) => s.name))];
+    const many = names.length > 1;
+    const until = why === "key" ? `until ${names.join(" and ")} ${many ? "have their keys" : "has its key"}` : `while ${names.join(" and ")} ${many ? "do" : "does"} not answer`;
+    return of.length ? [{ roles: of.map((s) => s.role), until }] : [];
+  });
+  const own = roles.filter((r) => !standIns.some((s) => s.role === r));
+  const [lead, ...rest] = own.length ? [{ roles: own, until: "" }, ...clauses] : clauses;
+  if (!lead) return "";
+  const more = rest.map((c) => { const too = ings(c.roles); return ` ${too.charAt(0).toUpperCase()}${too.slice(1)} too, ${c.until}.`; });
+  return `In use for ${ings(lead.roles)}${lead.until && ` ${lead.until}`}.${more.join("")}`;
+}
+
 /** One role: its model, how far its files are, and the button that gets them. */
 function FilesRow({ row, p, disabled, onView }: { row: (typeof ROWS)[number]; p: ProviderView; disabled: boolean; onView: (v: SpeechView) => void }) {
   const [busy, setBusy] = useState(false);
@@ -63,9 +87,10 @@ function FilesRow({ row, p, disabled, onView }: { row: (typeof ROWS)[number]; p:
               {files.state === "failed" && <LineMark icon={TriangleAlert} />}{filesLine(files, row.role)}
             </p>
           )}
+        {/* With nothing here yet there is nothing to measure: the moving style of the update card. */}
         {able && files?.state === "fetching" && (
-          <div role="progressbar" aria-valuemin={0} aria-valuemax={mb(files.total)} aria-valuenow={mb(files.done)} aria-label={`${row.title} files`} className="h-2 overflow-hidden rounded-full bg-muted">
-            <div className="h-full bg-primary" style={{ width: `${files.total > 0 ? Math.min(100, Math.round((files.done / files.total) * 100)) : 0}%` }} />
+          <div role="progressbar" aria-valuemin={0} aria-valuemax={mb(files.total)} aria-valuenow={files.done ? mb(files.done) : undefined} aria-label={`${row.title} files`} className="h-2 overflow-hidden rounded-full bg-muted">
+            <div className={files.done ? "h-full bg-primary" : "h-full w-1/3 bg-primary motion-safe:animate-pulse"} style={files.done ? { width: `${Math.min(100, Math.round((files.done / files.total) * 100))}%` } : undefined} />
           </div>
         )}
         {error && <p role="alert" className="text-sm [overflow-wrap:anywhere] text-tone-danger-fg">{error}</p>}
@@ -93,11 +118,11 @@ export function HerePanel({ p, view, now, disabled, checking, onView, onConfig, 
   const [switched, setSwitched] = useState(false);
   const w = healthWords(p, now, checking);
   const first = p.can.filter((r) => firstOf(view, r) === HERE);
-  const all = p.can.length > 0 && first.length === p.can.length;
+  // Nothing left to switch: it goes first and no other service is the saved choice (one without a key is skipped, not replaced).
+  const all = p.can.length > 0 && first.length === p.can.length && p.can.every((r) => (view.choice?.[r].primary ?? HERE) === HERE);
   // In use only once its files are here; until then it is only the first choice.
   const inUse = first.filter((r) => notYet(view, r) === "");
   const chosen = first.filter((r) => notYet(view, r) !== "");
-  const ings = (roles: readonly SpeechRole[]) => roles.map((r) => ROLE_ING[r]).join(" and ");
   const off = disabled || busy !== null;
 
   /** Writes who goes first and who writes the live words, then shows the outcome once, also when a write in the middle failed. */
@@ -141,7 +166,7 @@ export function HerePanel({ p, view, now, disabled, checking, onView, onConfig, 
       <div className="flex flex-col gap-3" aria-live="polite">
         {(undo || inUse.length > 0) && (
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium text-foreground" data-here-use>
-            <span className="flex items-center gap-1.5"><CircleCheck aria-hidden className="size-4 shrink-0 text-tone-success-fg" />{undo ? "This computer is your first choice now." : `In use for ${ings(inUse)}.`}</span>
+            <span className="flex items-center gap-1.5"><CircleCheck aria-hidden className="size-4 shrink-0 text-tone-success-fg" />{undo ? "This computer is your first choice now." : inUseWords(view, inUse)}</span>
             {undo && <Button type="button" variant="outline" size="sm" className={TAP} busy={busy === "undo" && "write"} disabled={off} onClick={() => void write("undo")}>Undo</Button>}
           </p>
         )}

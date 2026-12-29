@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtMs } from "@/lib/speech.client.ts";
 import type { VoiceCard } from "@/lib/speech.gallery.ts";
+import { HERE } from "@/lib/speech.here.ts";
 import { costWords, sampleText } from "@/lib/speech.models.client.ts";
 import type { Preview, PreviewCard, PreviewPlay, PreviewState } from "@/lib/speech.preview.play.ts";
 
@@ -14,7 +15,7 @@ import type { Preview, PreviewCard, PreviewPlay, PreviewState } from "@/lib/spee
 
 /** "Harper · MAI Voice 2.1 Flash · replays free" / "… · ≈ $0.0010 · 1.2 s". */
 export function lastWords(last: PreviewPlay): string {
-  const cost = last.cached ? "replays free" : costWords(last.usd, { approx: true });
+  const cost = last.cached ? "replays free" : costWords(last.usd, { approx: true, here: last.card.id === HERE });
   return [last.card.name, last.card.modelName, cost, last.cached ? "" : fmtMs(last.ms)].filter(Boolean).join(" · ");
 }
 

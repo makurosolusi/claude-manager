@@ -46,7 +46,7 @@ const FIRST_TIME: Readonly<Record<SpeechRole, string>> = { listen: "you speak", 
 export function filesLine(f: FileSet, role: SpeechRole): string {
   switch (f.state) {
     case "ready": return `Ready · ${mb(f.total)} MB`;
-    case "fetching": return `Getting its files · ${gotWords(f)}`;
+    case "fetching": return `Getting its files · ${f.done ? gotWords(f) : "starting"}`;
     case "missing": return `Not here yet · ${mb(f.total)} MB. It comes by itself the first time ${FIRST_TIME[role]}.`;
     case "failed": return f.why ?? "Its files could not be fetched.";
   }
