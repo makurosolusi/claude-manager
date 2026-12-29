@@ -196,6 +196,95 @@ describe("what is asked", () => {
   });
 });
 
+describe("the window that a click opens comes a little later", () => {
+  const changed = (began = false) => new HelperError("changed", "The screen changed.", undefined, { answered: true, ...(began ? { began } : {}) });
+  /** The window is there so many ms after the click; until then the helper finds none. */
+  function late(m: Mac, ms: number) {
+    const panel = m.panel, there = m.r.rig.now() + ms;
+    m.r.rig.on.probe = ({ act }) => ({ probe: (act as Act).verb === "file" ? inPanel(m.program, m.r.rig.now() >= there ? panel : null) : probeOf("Reload", m.program) });
+    return there;
+  }
+  /** When the file went out. */
+  function sentAt(m: Mac) {
+    const at: number[] = [], answer = m.answer;
+    m.answer = async (a) => (a.verb === "file" && at.push(m.r.rig.now()), answer(a));
+    return at;
+  }
+
+  test("1.2 s later the step goes on, soon after it stands still", async () => {
+    const m = mac(PREVIEW), there = late(m, 1_200), at = sentAt(m);
+    expect(await work(m, `click "Reload"\nfile "${PHOTO}"`)).toMatchObject({ done: [{ line: 1 }, { line: 2 }], left: [] });
+    expect(files(m)).toEqual([PHOTO]);
+    expect(at[0]! - there).toBeGreaterThanOrEqual(100);
+    expect(at[0]! - there).toBeLessThanOrEqual(300);
+    expect(kept(m)).not.toMatch(/foto|geheim/);
+  });
+
+  test("the rules judge the window that came: a browser's asks, a Save window does not", async () => {
+    for (const [panel, end] of [[OPEN, "held"], [SAVE, "ok"]] as const) {
+      const m = mac(CHROME, panel);
+      late(m, 1_200);
+      expect(reason(await work(m, `file "${PHOTO}"`))).toBe(end);
+      expect(files(m)).toEqual(end === "ok" ? [PHOTO] : []);
+    }
+  });
+
+  test("without one the answer comes after 3 s, and nothing went out", async () => {
+    const m = mac(PREVIEW, null), start = m.r.rig.now();
+    let last = 0;
+    m.r.rig.on.probe = () => ((last = m.r.rig.now()), { probe: inPanel(PREVIEW, null) });
+    expect((await work(m, `file "${PHOTO}"`)).stop!.why).toMatchObject({ refused: "bad-input", message: expect.stringContaining("No Open or Save window is in front.") });
+    expect(last - start).toBeGreaterThanOrEqual(3_000);
+    expect(last - start).toBeLessThanOrEqual(3_200);
+    expect(files(m)).toEqual([]);
+  });
+
+  test("one that still moves is waited for", async () => {
+    const m = mac(PREVIEW), rests = m.r.rig.now() + 700, at = sentAt(m);
+    const seen = new Set<unknown>();
+    // The second look at the same picture finds it elsewhere.
+    m.r.rig.on.probe = ({ act }) => {
+      const { snap } = act as Act;
+      if (m.r.rig.now() < rests && seen.has(snap)) return Promise.reject(changed());
+      seen.add(snap);
+      return { probe: inPanel(PREVIEW) };
+    };
+    expect(reason(await work(m, `file "${PHOTO}"`))).toBe("ok");
+    expect(at).toHaveLength(1);
+    expect(at[0]!).toBeGreaterThanOrEqual(rests);
+  });
+
+  test("another program that comes in front ends the wait", async () => {
+    const m = mac(PREVIEW, null), start = m.r.rig.now();
+    let last = 0;
+    m.r.rig.on.probe = () => ((last = m.r.rig.now()), { probe: inPanel(CHROME) });
+    expect(reason(await work(m, `file "${PHOTO}"`))).toBe("other-app");
+    expect([last - start, files(m)]).toEqual([0, []]);
+  });
+
+  test("Stop ends the wait", async () => {
+    const m = mac(PREVIEW, null);
+    const going = m.r.broker.agent({ agent: A, do: "run", steps: withNeeds(steps(`file "${PHOTO}"`)) });
+    await m.r.rig.advance(1_000);
+    m.panel = OPEN;
+    m.r.broker.stop();
+    await m.r.rig.advance(5_000);
+    expect(await going).toMatchObject({ ok: true, run: { stop: { why: { refused: "stopped" } } } });
+    expect(files(m)).toEqual([]);
+  });
+
+  test("changed before anything was sent is tried once more, and never after", async () => {
+    for (const [began, times, end] of [[false, 2, "ok"], [true, 1, "changed"]] as const) {
+      const m = mac(PREVIEW);
+      // The window has moved for good, so the picture from before stays wrong.
+      let old: unknown;
+      m.answer = async (a) => (old ? {} : ((old = a.snap), Promise.reject(changed(began))));
+      m.r.rig.on.probe = ({ act }) => ((act as Act).snap === old ? Promise.reject(changed()) : { probe: inPanel(PREVIEW) });
+      expect([began, reason(await work(m, `file "${PHOTO}"`)), files(m).length]).toEqual([began, end, times]);
+    }
+  });
+});
+
 describe("what comes back", () => {
   test("6: without such a window nothing is sent", async () => {
     const m = mac(CHROME, null);

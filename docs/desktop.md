@@ -131,7 +131,8 @@ The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `f
 - `window "Letter" left` arranges a window: `front`, `move 0,40`, `size 900x700`, `fill`, `left`, `right`, `min`, `full` or
   `close`; without a title it is the window at work. When a closing window asks something, the agent reads the question
   and answers it in a step of its own.
-- `file "~/Pictures/a.png"` answers the Open or Save window in front with that file; the path begins with `/` or `~/`. Before
+- `file "~/Pictures/a.png"` answers the Open or Save window in front with that file; the path begins with `/` or `~/`.
+  In a list it waits up to 3 s for that window to come, and a file of a kind the window does not take is not chosen. Before
   a file goes to a browser, mail, chat or a program that does not say what it is, you are asked and see the path; the
   same for a file in the places named under [When it asks](#when-it-asks). One yes counts for that one file in that one window.
 

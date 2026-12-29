@@ -4,7 +4,7 @@ import { cut, kindOf } from "../desktop/desktop.look.ts";
 import { orderStrokes } from "../desktop/desktop.order.ts";
 import { pathToStrokes } from "../desktop/desktop.path.ts";
 import { writeRead } from "../desktop/desktop.steps.ts";
-import type { Act, ActResult, Agent, Count, DesktopStatus, DoneStep, For, Front, Kind, LookNumbers, Middle, Named, NearBy, Node, On, Opens, Place, Point, ReadAnswer, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
+import type { Act, ActResult, Agent, Count, DesktopStatus, DoneStep, For, Front, Kind, LookNumbers, Middle, Named, NearBy, Node, On, Opens, Place, Point, Probe, ReadAnswer, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
 import { plainText, STAYED_TEXT, tidy, unsureText } from "../desktop/desktop.words.ts";
 import { FINDER_ID, SPOTLIGHT_ID } from "../desktop/desktop.zones.ts";
 import { type FoundApp, plainName } from "./desktop.apps.ts";
@@ -112,6 +112,8 @@ const FIND_MS = 2_500, SETTLE_MS = 1_000;
 /** Characters of a found name in a step's note. */
 const FOUND_CUT = 120;
 const APP_WAIT_MS = 5_000, APP_POLL_MS = 100;
+/** How long the Open or Save window that a click opens may take to come, and the time between two looks at it. */
+const PANEL_WAIT_MS = 3_000, PANEL_POLL_MS = 100;
 /** A window that comes back to the screen may look closed for a moment. */
 const CLOSED_AGAIN_MS = 200;
 /** Points of a drawing: furthest off the curve, longest step, and the part of the place left free on each side. */
@@ -274,8 +276,37 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     return { ...(more ? { note: `sent; ${more}` } : {}), ...(r.proof === undefined ? {} : { proof: r.proof }), ...(r.numbers && { numbers: r.numbers }), ...(r.comes ? { comes: r.comes } : {}) };
   }
 
+  /** Until an Open or Save window is in front and stands still, or its time is over: what is there then, `act` finds out and judges. */
+  async function panelComes(job: Job, a: Extract<Step, { do: "act" }>["act"]):Promise<Refusal | null> {
+    const { turn } = job;
+    for (const end = deps.now() + PANEL_WAIT_MS; ; ) {
+      try {
+        const { snap } = await host.request<{ snap: Snap }>("see", { image: false, ...pinned(turn) });
+        const look = () => host.request<{ probe: Probe }>("probe", { act: { ...a, snap: snap.id }, ...pinned(turn) });
+        const { probe } = await look();
+        if (turn.pid !== undefined && probe.pid !== turn.pid) return ended(job); // another program came to the front
+        if (probe.panel) {
+          await sleep(PANEL_POLL_MS);
+          await look(); // the helper answers `changed` when it is another window by now, or at another place
+          const no = ended(job);
+          if (!no) host.found(turn, snap.id);
+          return no;
+        }
+      } catch (err) {
+        if (!(err instanceof HelperError) || err.code !== "changed") return ended(job); // the step itself finds out what is wrong
+      }
+      const no = ended(job);
+      if (no || deps.now() >= end) return no;
+      await sleep(PANEL_POLL_MS);
+    }
+  }
+
   async function acting(job: Job, { act: a, set }: Extract<Step, { do: "act" }>, again: ActOptions): Promise<Stepped> {
     const at = "at" in a ? a.at : undefined, to = "to" in a ? a.to : undefined;
+    if (a.verb === "file") {
+      const no = await panelComes(job, a);
+      return no ? { why: no } : act(job, { ...a, snap: host.newest(job.turn) ?? "" }, { relook: true, ...again });
+    }
     if (at === undefined) return act(job, { ...a, snap: host.newest(job.turn) ?? "" } as Act, { relook: true });
     if (to !== undefined && !isMiddle(to) && isNamed(at) !== isNamed(to)) return bad(MIXED_DRAG);
     if (!isNamed(at)) {
@@ -409,7 +440,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
 
   const untouched = (r: Stepped): boolean => "why" in r && "refused" in r.why && r.why.refused === "changed" && !r.why.began;
 
-  /** What has a name of its own may lie elsewhere by now: found and acted on once more. A number or pixel belongs to the agent's own look. */
+  /** What has a name of its own may lie elsewhere by now: found and acted on once more. So is an Open or Save window. A number or pixel belongs to the agent's own look. */
   async function twice(job: Job, unique: boolean, go: (again: ActOptions) => Promise<Stepped>): Promise<Stepped> {
     const again: ActOptions = { unique, first: {} };
     const r = await go(again);
@@ -623,7 +654,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
   async function doStep(job: Job, step: Exclude<Step, { do: "app" | "front" }>): Promise<Stepped> {
     switch (step.do) {
       case "read": return reading(job, step);
-      case "act": return twice(job, "at" in step.act && isUnique(step.act.at, ...("to" in step.act ? [step.act.to] : [])), (again) => acting(job, step, again));
+      case "act": return twice(job, step.act.verb === "file" || ("at" in step.act && isUnique(step.act.at, ...("to" in step.act ? [step.act.to] : []))), (again) => acting(job, step, again));
       case "draw": return twice(job, isUnique(step.in), (again) => drawing(job, step, again));
       case "pause": return pause(job, step.ms);
       case "wait": {
