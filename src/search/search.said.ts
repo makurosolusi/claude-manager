@@ -1,5 +1,6 @@
 import { withoutBriefing } from "../control/message.mark.ts";
 import { commandLine } from "../host/chat.events.tasks.ts";
+import { NARRATION_ROW } from "../managers/said.blocks.ts";
 import { queuedTurn } from "../managers/transcript.queued.ts";
 import { isSaid, toMessage } from "../managers/transcript.read.ts";
 import { MESSAGE_TURN_HEAD, outsideMessageTurns } from "../peers/peers.turn.text.ts";
@@ -28,7 +29,7 @@ const TOOL_RESULT = '"toolUseResult":';
 const QUEUED = '"queued_command"';
 /** Worth parsing: a user turn, an answer with text, or what arrived while Claude was working. */
 const candidate = (line: Buffer): boolean =>
-  !line.includes(TOOL_RESULT) && (line.includes(USER) || (line.includes(ASSISTANT) && line.includes(TEXT_BLOCK)) || line.includes(QUEUED));
+  !line.includes(TOOL_RESULT) && (line.includes(USER) || (line.includes(ASSISTANT) && (line.includes(TEXT_BLOCK) || line.includes(NARRATION_ROW))) || line.includes(QUEUED));
 
 /** Reads transcript lines in order from `state` on; `state` afterwards is where the next step goes on. */
 export function saidReader(state: SaidState): { take: (line: Buffer, offset: number) => Said | null; state: () => SaidState; /** The folder the chat ran in, from the lines read so far. */ cwd: () => string | null } {

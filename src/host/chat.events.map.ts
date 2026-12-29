@@ -136,7 +136,8 @@ export function mapStream(m: Json, st: MapState): UiEvent | null {
   if (ev.type !== "content_block_delta") return null; // block start and message stop add nothing
   const d = ev.delta ?? {};
   if (d.type === "text_delta") return textDelta(st, unmarked(str(d.text), st));
-  if (d.type === "thinking_delta") return { type: "delta", msgId: st.msgId, kind: "thinking", text: str(d.thinking) };
+  // Only that it thinks, never what: the words end here. Narration cannot be told from it yet; its `assistant` line brings it.
+  if (d.type === "thinking_delta") return { type: "delta", msgId: st.msgId, kind: "thinking", text: "" };
   return null; // input_json_delta etc.: the full tool_use arrives in the `assistant` line
 }
 

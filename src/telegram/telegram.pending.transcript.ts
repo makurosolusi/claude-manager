@@ -1,5 +1,6 @@
 // Reads a manager's session transcript (jsonl) for the answer to one owner message, so a reply written while the host was
 // frozen or restarting is still found. Read only, async, and bounded to the file's tail.
+import { saidBlocks } from "../managers/said.blocks.ts";
 import { takeMarks } from "../managers/topic.mark.ts";
 
 /** The last bytes of a transcript that are scanned; an owner message older than that is treated as unanswered. */
@@ -40,7 +41,7 @@ export async function answerAfter(path: string, uuid: string, maxBytes = TRANSCR
       msgs.length = 0;
     } else if (found && startsTurn(l)) break;
     else if (found && l.type === "assistant" && !l.isSidechain) {
-      for (const b of blocks(l.message?.content)) {
+      for (const b of saidBlocks(l)) {
         const said = b.type === "text" ? takeMarks(b.text ?? "").text.trim() : "";
         if (said) msgs.push(said);
       }

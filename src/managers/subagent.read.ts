@@ -1,4 +1,5 @@
 import { closeSync, fstatSync, openSync, readSync, statSync } from "node:fs";
+import { saidBlocks } from "./said.blocks.ts";
 
 // A worker's own transcript (`<project>/<sessionId>/subagents/agent-<id>.jsonl`, written by Claude Code next to the
 // session's transcript): its brief, tool calls with short results, its messages, its final report and its tokens.
@@ -52,7 +53,7 @@ export function readRange(path: string, from: "start" | "end", length: number): 
   }
 }
 
-/** Complete JSON lines of a chunk; a cut first line (mid-file start) and a line still being written are dropped. */
+/** Complete JSON lines of a chunk, an assistant's with what it said (`saidBlocks`); a cut first line (mid-file start) and a line still being written are dropped. */
 export function entries(text: string, midFile: boolean): Json[] {
   const lines = text.split("\n");
   if (midFile) lines.shift();
@@ -60,7 +61,9 @@ export function entries(text: string, midFile: boolean): Json[] {
   return lines.flatMap((l) => {
     if (!l) return [];
     try {
-      return [JSON.parse(l) as Json];
+      const e = JSON.parse(l) as Json;
+      if (e?.type === "assistant" && Array.isArray(e.message?.content)) e.message.content = saidBlocks(e);
+      return [e];
     } catch {
       return []; // a malformed line says nothing about the worker; the rest still reads
     }

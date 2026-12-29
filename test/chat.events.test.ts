@@ -99,7 +99,7 @@ describe("mapLine on synthetic lines", () => {
     expect(mapLine({ type: "system", subtype: "permission_denied", tool_name: "Bash" }, st)).toEqual({ type: "denied", tool: "Bash" });
     mapLine({ type: "stream_event", event: { type: "message_start", message: { id: "m9" } } }, st);
     expect(mapLine({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "hm" } } }, st)).toEqual({
-      type: "delta", msgId: "m9", kind: "thinking", text: "hm",
+      type: "delta", msgId: "m9", kind: "thinking", text: "", // that it thinks, never what
     });
     expect(mapLine({ type: "assistant", error: "authentication_failed", message: { id: "x", content: [{ type: "text", text: "Not logged in" }] } }, st)).toMatchObject({
       type: "message", text: "Not logged in", error: "authentication_failed",

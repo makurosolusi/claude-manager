@@ -18,6 +18,9 @@ export const CHAT_BASE_ARGV = [
   "stream-json",
   "--include-partial-messages",
   "--replay-user-messages",
+  // Longer words between two tool calls come as a thinking block, which the default display empties (managers/said.blocks.ts).
+  "--thinking-display",
+  "summarized",
 ] as const;
 
 /** Inputs for one chat child's argv. `id` is the new session id (`new`) or the one to resume/fork. */

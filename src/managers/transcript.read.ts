@@ -12,6 +12,7 @@ import { parseProof, PROOF_MARK, PROOF_TOOL } from "../proofs/proofs.types.ts";
 import { explicitRef } from "../tasks/tasks.link.ts";
 import { parentOf } from "../tasks/tasks.mirror.ts";
 import { peerText } from "./peer.message.ts";
+import { saidBlocks } from "./said.blocks.ts";
 import { takeBlockMarks, type TopicMark } from "./topic.mark.ts";
 import { queuedTurn } from "./transcript.queued.ts";
 import { IMAGE_MARK, toolImagesOf, userImagesOf } from "./transcript.images.ts";
@@ -166,7 +167,7 @@ export function toMessage(e: Json, offset: number, showUserText: boolean, sessio
     return { id, role: "user", ts, text: showUserText ? cut(text) : "", tools: [], ...(images.length ? { images } : {}) };
   }
   if (e.type !== "assistant" || e.message?.model === "<synthetic>") return null;
-  const blocks: Json[] = Array.isArray(e.message?.content) ? e.message.content : [];
+  const blocks = saidBlocks(e);
   const { text, marks } = takeBlockMarks(blocks.filter((b) => b?.type === "text").map((b) => String(b.text ?? "")), "\n");
   const uses = blocks.filter((b) => b?.type === "tool_use" && str(b.name));
   const tools = uses.map((b) => b.name as string);

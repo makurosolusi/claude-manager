@@ -5,6 +5,7 @@
  * The task and `/compact` parts live in `chat.events.tasks.ts`; worker, stream and user lines in `chat.events.map.ts`.
  */
 import { apiStatusOf, callUsageOf, contextPctOf, mapStream, mapUser, mapWorker, num, str, textOf, toolUsesOf, type Json } from "./chat.events.map.ts";
+import { saidBlocks } from "../managers/said.blocks.ts";
 import { takeBlockMarks, type TopicMark } from "../managers/topic.mark.ts";
 import { COMPACT_TEXT, mapCompactBoundary, mapTask, TASK_PHASES, TASK_SUMMARY_MAX } from "./chat.events.tasks.ts";
 import { mapRateLimit, turnModelsOf, type RateLimitEvent, type TurnModel } from "./chat.events.usage.ts";
@@ -308,7 +309,7 @@ function mapAny(m: unknown, st: MapState): UiEvent | null {
     case "stream_event":
       return mapStream(j, st);
     case "assistant": {
-      const content: Json[] = Array.isArray(j.message?.content) ? j.message.content : [];
+      const content = saidBlocks(j);
       const { text, marks, refs } = takeBlockMarks(content.map((b) => textOf([b])), "");
       const e: UiEvent = { type: "message", msgId: str(j.message?.id), text, toolUses: toolUsesOf(content), ...(marks.length ? { marks } : {}), ...(refs ? { refs } : {}) };
       // The message holds the whole block: what is still held must not be streamed after it.

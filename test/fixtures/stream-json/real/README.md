@@ -9,3 +9,10 @@ Each line has `"dir":"in"` (host to claude stdin) or `"dir":"out"` (claude stdou
   `permission_suggestions` (setMode), the allow with `updatedPermissions`, and the `set_permission_mode` request + ack.
 - `approval-bash-rules.jsonl`: a Bash `can_use_tool` whose suggestions are `addRules` + `addDirectories`.
 - `clear.jsonl`: `/clear` sends `conversation_reset`, then a new `init` with a new `session_id`.
+
+From claude 2.1.345 (a throwaway project; no `dir`, stdout only; signatures, ids of the session and most usage fields removed):
+
+- `narration.jsonl`: `--thinking-display summarized`; real thinking, text, a tool, real thinking, words that came as a thinking block
+  (`narration_block_indexes`), a tool, text.
+- `narration-saved.jsonl`: the saved transcript of that same chat; the row of those words has `staysIfReplyIsCut`.
+- `narration-saved-omitted.jsonl`: another chat with the default thinking display: the same marks, empty blocks.
