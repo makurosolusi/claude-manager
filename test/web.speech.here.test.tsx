@@ -85,6 +85,56 @@ describe("Settings › Voice with this computer", () => {
     expect(html.indexOf("In use for")).toBeLessThan(html.indexOf("Use this computer</button>"));
   });
 
+  const elsewhere = (v: SpeechView) => /data-here-elsewhere="true">([^<]*)</.exec(panel(page(v)))?.[1];
+  const tabs = (v: SpeechView) => Object.fromEntries([...page(v).matchAll(/role="tab"[^>]*>\s*<span[^>]*>([^<]+)<\/span>.*?<span class="truncate">([^<]+)</g)].map((m) => [m[1], m[2]]));
+  const keyed = (primary: "openrouter" | "local" | null = "openrouter") => hereView(ready(LISTEN_BYTES), ready(SPEAK_BYTES), VIEW, primary);
+
+  test("another service first: one line says it is in use and this computer steps in; its tab says In use", () => {
+    const v = keyed();
+    expect(elsewhere(v)).toBe("OpenRouter is in use now. This computer steps in if it fails.");
+    expect(panel(page(v)).indexOf("in use now")).toBeLessThan(panel(page(v)).indexOf("Use this computer</button>"));
+    expect(panel(page(v))).toMatch(/data-here-elsewhere="true">[^<]+<\/p>/); // words only: no green check, this computer is not the one in use
+    expect(tabs(v)).toMatchObject({ "This computer": "Ready", OpenRouter: "In use" });
+  });
+
+  test("this computer chosen: it says In use, and the service with a saved key is not Optional", () => {
+    const v = keyed("local");
+    expect(elsewhere(v)).toBeUndefined();
+    expect(tabs(v)["This computer"]).toBe("In use");
+    expect(tabs(v).OpenRouter).toBe("Key saved");
+    const worked = patched("openrouter", { health: { lastOkAt: "1970-01-01T00:00:00Z", lastFail: null, p50Ms: null, calls7d: 1, okRate7d: 1, month: { usd: 0, listenSec: 0, speakChars: 0, unpriced: 0 } } }, v);
+    expect(tabs(worked).OpenRouter).toBe("Working");
+  });
+
+  test("first choice without a key: the sentence about its key, no second line, no In use on its tab", () => {
+    const v = saved(both(), "openrouter", "openrouter");
+    expect(elsewhere(v)).toBeUndefined();
+    expect(tabs(v).OpenRouter).toBe("Optional");
+  });
+
+  test("a refused key keeps its own words", () => {
+    const v = patched("openrouter", { status: "refused" }, keyed());
+    expect(elsewhere(v) ?? "").not.toContain("OpenRouter");
+    expect(tabs(v).OpenRouter).toBe("Key refused");
+  });
+
+  test("listening and speaking apart are named each", () => {
+    const v = keyed(null);
+    const at = (listen: number | null, speak: number | null) => ({ listen, speak });
+    const apart = patched("openrouter", at(3, -1), patched("openai", at(-1, 3), v));
+    expect(elsewhere(apart)).toStartWith("OpenAI listens and OpenRouter speaks now.");
+    expect(tabs(apart)).toMatchObject({ OpenAI: "In use", OpenRouter: "In use" });
+  });
+
+  test("only one of the two elsewhere; no promise to step in while this computer is not next or not ready", () => {
+    const one = patched("openrouter", { speak: -1 }, patched("local", { listen: -2 }, keyed(null)));
+    expect(elsewhere(one)).toBe("OpenRouter speaks now. This computer steps in if it fails.");
+    const behind = patched("local", { speak: 9 }, patched("openai", { speak: 5, keySaved: true, status: "ready" }, one));
+    expect(elsewhere(behind)).toBe("OpenRouter speaks now.");
+    const coming = hereView(ready(LISTEN_BYTES), missing(SPEAK_BYTES), VIEW, "openrouter");
+    expect(elsewhere(coming)).toBe("OpenRouter is in use now.");
+  });
+
   const inUseLine = (v: SpeechView) => /In use for[^<]*/.exec(panel(page(v)))?.[0];
 
   test("both roles saved on a service without a key: until it has its key", () => {

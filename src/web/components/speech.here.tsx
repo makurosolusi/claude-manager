@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button.tsx";
 import { focusSpot } from "@/components/voice.abilities.tsx";
 import { resetLiveOptions } from "@/lib/live.options.ts";
 import { resetLiveWords } from "@/lib/live.words.ts";
-import { healthWords, ROLE_ING, speechError, testProvider, type ProviderTest, type ProviderView, type SpeechProviderId, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
+import { healthWords, orderOf, ROLE_ING, ROLE_WORDS, speechError, testProvider, type ProviderTest, type ProviderView, type SpeechProviderId, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
+import { usableIn } from "@/lib/speech.gallery.ts";
 import { filesLine, firstOf, heardLanguages, HERE, mb, notYet, postSpeechFiles } from "@/lib/speech.here.ts";
 import { putChoice } from "@/lib/speech.models.client.ts";
 import { LISTEN_KEY_SPOT } from "@/lib/voice.abilities.ts";
@@ -57,6 +58,21 @@ function inUseWords(view: SpeechView, roles: readonly SpeechRole[]): string {
   if (!lead) return "";
   const more = rest.map((c) => { const too = ings(c.roles); return ` ${too.charAt(0).toUpperCase()}${too.slice(1)} too, ${c.until}.`; });
   return `In use for ${ings(lead.roles)}${lead.until && ` ${lead.until}`}.${more.join("")}`;
+}
+
+/** Which other service is asked first now, for one role or both; with a second sentence when this computer is next for all of them. */
+function elsewhereWords(view: SpeechView): string {
+  const there = ROWS.flatMap(({ role }) => {
+    const p = view.providers.find((x) => x.id === firstOf(view, role));
+    return p && p.id !== HERE && p.status === "ready" ? [{ role, p }] : [];
+  });
+  const [one, two] = there;
+  if (!one) return "";
+  const lead = !two ? `${one.p.name} ${ROLE_WORDS[one.role].toLowerCase()} now.`
+    : one.p.id === two.p.id ? `${one.p.name} is in use now.` : `${one.p.name} listens and ${two.p.name} speaks now.`;
+  const next = (role: SpeechRole) => orderOf(view, role).filter((id) => usableIn(view, id) && view.providers.find((x) => x.id === id)?.status !== "refused")[1];
+  const backed = there.every(({ role }) => next(role) === HERE && notYet(view, role) === "");
+  return backed ? `${lead} This computer steps in if it fails.` : lead;
 }
 
 /** One role: its model, how far its files are, and the button that gets them. */
@@ -118,6 +134,7 @@ export function HerePanel({ p, view, now, disabled, checking, onView, onReload }
   const inUse = first.filter((r) => notYet(view, r) === "");
   const chosen = first.filter((r) => notYet(view, r) !== "");
   const off = disabled || busy !== null;
+  const elsewhere = elsewhereWords(view);
 
   /** Writes who goes first, then shows the outcome once, also when a write in the middle failed. */
   const write = async (what: "use" | "undo") => {
@@ -159,6 +176,7 @@ export function HerePanel({ p, view, now, disabled, checking, onView, onReload }
             {undo && <Button type="button" variant="outline" size="sm" className={TAP} busy={busy === "undo" && "write"} disabled={off} onClick={() => void write("undo")}>Undo</Button>}
           </p>
         )}
+        {elsewhere && <p className="break-words text-sm font-medium text-foreground" data-here-elsewhere>{elsewhere}</p>}
         {!undo && chosen.length > 0 && <p className="text-sm text-muted-foreground">First choice for {ings(chosen)}.</p>}
         <div className="flex flex-col gap-2 sm:flex-row">
           {p.can.length > 0 && !all && <Button type="button" className={TAP} busy={busy === "use" && "write"} disabled={off} onClick={() => void write("use")}>Use this computer</Button>}

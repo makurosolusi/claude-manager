@@ -10,19 +10,20 @@ import { cn } from "@/lib/cn.ts";
 import { SELECTED_FILL } from "@/lib/selected.style.ts";
 import { healthWords, inOrder, removeSpeechKey, speechError, type ProviderView, type SpeechProviderId, type SpeechView } from "@/lib/speech.client.ts";
 import { usableIn } from "@/lib/speech.gallery.ts";
-import { filesOf, gotWords, HERE, hereDoes, hereOf } from "@/lib/speech.here.ts";
+import { filesOf, firstOf, gotWords, HERE, hereDoes, hereOf } from "@/lib/speech.here.ts";
 import { START_PROVIDER } from "@/lib/voice.abilities.ts";
 
 // Settings › Voice › step 1: this computer first, then a tab per provider with its state. Every panel stays in the page (hidden), so a link to a
 // key or an address inside one opens its tab.
 
 /** A provider's state in the few words a tab has room for. */
-export function tabWords(p: ProviderView, now: number, checking: boolean, /** A key is only an extra. */ extra = false): { tone: ReturnType<typeof healthWords>["tone"]; text: string; icon?: LucideIcon } {
+export function tabWords(p: ProviderView, now: number, checking: boolean, /** A key is only an extra. */ extra = false, /** It is asked first now, for listening or speaking. */ used = false): { tone: ReturnType<typeof healthWords>["tone"]; text: string; icon?: LucideIcon } {
   const w = healthWords(p, now, checking);
+  const inUse = { tone: "success", text: "In use" } as const;
   const files = p.id === HERE && p.status === "ready" ? filesOf(p) : null;
   if (files) {
     switch (files.state) {
-      case "ready": return { tone: "success", text: "Ready" };
+      case "ready": return used ? inUse : { tone: "success", text: "Ready" };
       case "fetching": return { tone: "info", text: gotWords(files) };
       case "missing": return { tone: "neutral", text: "Comes by itself", icon: Download };
       case "failed": return { tone: "warning", text: "Not here yet" };
@@ -31,6 +32,8 @@ export function tabWords(p: ProviderView, now: number, checking: boolean, /** A 
   // Custom has no built-in address: a saved key is not the thing that is missing.
   if (p.id === "server" && p.address && !p.address.baseUrl && !p.address.problem) return { tone: "neutral", text: extra && p.status === "needs-key" ? "Optional" : "Not set up" };
   if (p.address?.problem && p.status !== "needs-key") return { tone: "warning", text: "Fix address" };
+  // A trouble (warning, danger) and a check in progress keep their own words.
+  if (used && p.status === "ready" && (w.tone === "success" || w.tone === "neutral")) return inUse;
   return { tone: w.tone, text: p.status === "needs-key" ? (extra ? "Optional" : "No key") : p.status === "limit" ? "At its limit" : w.badge };
 }
 
@@ -87,7 +90,7 @@ export function ConnectStep({ view, write, checking, now, onView, onReload }: {
       <div ref={box} className="flex flex-col">
         <div role="tablist" aria-label="Providers" className={cn("grid border-b", here ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")} onKeyDown={onKey}>
           {list.map((p) => {
-            const w = tabWords(p, now, checking, extra);
+            const w = tabWords(p, now, checking, extra, firstOf(view, "listen") === p.id || firstOf(view, "speak") === p.id);
             const Icon = w.icon ?? TONE_ICON[w.tone];
             const on = p.id === tab;
             return (
