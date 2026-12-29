@@ -137,16 +137,39 @@ describe("which page reads a reply", () => {
     r.say("c2");
     expect(await r.a.mayPlay("c2", "A")).toBe(true);
   });
-  test("an unknown clip, a missing page and a bad page id are allowed; a clip without a turn belongs to its manager", async () => {
+  test("an unknown clip is allowed, with or without a page; a clip without a turn belongs to its manager", async () => {
     const r = rig();
     r.see("B");
     expect(await r.a.mayPlay("preview", "A")).toBe(true);
+    expect(await r.a.mayPlay("preview", undefined)).toBe(true);
     r.a.announced({ id: "n1", managerId: "m1" });
     expect(await r.a.mayPlay("n1", "B")).toBe(true);
-    expect(await r.a.mayPlay("n1", undefined)).toBe(true);
-    expect(await r.a.mayPlay("n1", "not a page")).toBe(true);
     r.a.announced({ id: "n2", managerId: "m1" });
     expect(await r.a.mayPlay("n2", "A")).toBe(false);
+  });
+  test("an old page, without an id, is refused while a page that can play is known, and takes nothing from it", async () => {
+    const r = rig();
+    r.see("A");
+    r.say("c1");
+    expect(await r.a.mayPlay("c1", undefined)).toBe(false);
+    expect(await r.a.mayPlay("c1", "not a page")).toBe(false);
+    expect(await r.a.mayPlay("c1", "A")).toBe(true);
+    expect(await r.a.mayPlay("c1", undefined)).toBe(false);
+    expect(r.waits).toHaveLength(0);
+  });
+  test("with no page that can play, an old page reads a turn that has no reader, and not one that has", async () => {
+    const r = rig();
+    r.say("c1");
+    expect(await r.a.mayPlay("c1", undefined)).toBe(true);
+    expect(await r.a.mayPlay("c1", undefined)).toBe(true);
+    r.see("A", { audio: false });
+    expect(await r.a.mayPlay("c1", undefined)).toBe(true);
+    expect(await r.a.mayPlay("c1", "A")).toBe(true); // the old page took no turn
+    expect(await r.a.mayPlay("c1", undefined)).toBe(false);
+    r.see("B");
+    r.a.seen({ page: "B", gone: true });
+    r.say("d1", "t2");
+    expect(await r.a.mayPlay("d1", undefined)).toBe(true);
   });
 });
 

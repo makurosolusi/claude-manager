@@ -10,7 +10,7 @@ const TURNS_MAX = 32;
 const CLIPS_MAX = 64;
 const PAGE_ID = /^[\w-]{1,64}$/;
 
-/** A page id as sent by a page; anything else counts as no id (an older page). */
+/** A page id as sent by a page; anything else counts as no id (an older page, which plays only while no page with an id can). */
 export const pageId = (v: unknown): string | undefined => (typeof v === "string" && PAGE_ID.test(v) ? v : undefined);
 
 export interface PageReport { page?: string; visible?: boolean; audio?: boolean; input?: boolean; talk?: boolean; gone?: boolean }
@@ -72,7 +72,10 @@ export function createPageArbiter(d: { now: () => number; wait: (ms: number) => 
     const t = [...turns.values()].find((x) => x.clips.has(clipId));
     if (!t) return true; // a preview or a test clip, never announced
     const page = pageId(asking);
-    if (page && !t.reader) {
+    // An old page still open after an update: beside a page that can play, or one already reading, it would be a second voice.
+    if (!page) {
+      if (t.reader || [...pages.values()].some((p) => p.audio)) return false;
+    } else if (!t.reader) {
       const top = best();
       if (top !== undefined && top !== page) {
         await d.wait(BEST_WAIT_MS);
@@ -80,7 +83,7 @@ export function createPageArbiter(d: { now: () => number; wait: (ms: number) => 
       }
       t.reader ??= page;
     }
-    if (page && t.reader !== page) return false;
+    if (t.reader !== page) return false;
     t.unfetched.delete(clipId);
     t.fetchedAt = d.now();
     return true;
