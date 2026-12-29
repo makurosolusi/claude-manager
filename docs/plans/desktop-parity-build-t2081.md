@@ -290,6 +290,23 @@ In every piece also: `docs/desktop.md`, `src/guide/guide.desktop.ts`, USAGE in `
 - **Two words of the everyday form ask the owner, rightly:** "Bayar …" (paying) and "Saya setuju" (agreeing). The rules stay; the test page gets other words.
 - **Risk 6: the desktop** is a child of Finder's application element, an `AXScrollArea` described as "desktop" with one `AXGroup` that holds the icons.
 
+### Found by the first sweeps of the new engine on the real screen (29 Dec, 14:00)
+
+The 146 earlier scenes from behind: right 124, false success 0, false failure 0, not sure 5, could not 9, asked 8. No report was false; these are what an assistant would still be stuck on:
+
+| Scene | What it said | Cause, as far as known | Where |
+|---|---|---|---|
+| scroll, native | "all of it is in view", with 100 lines | `bar()` takes the *longest child* of the scroll area as the size of what is in it. Where the content view has no role of its own, its children are the single lines, so the "whole" is one line high. Take the union of the children's frames (last edge minus first edge); when that is not more than the area and the bar can be set, trust the bar | piece 2, E |
+| shortcut, native | "sent; nothing changed that can be seen", though "Count 0" became "Count 1" within the look | not known: the change of the picture was not even counted as a weak one. First ask what `keysInField` and `active` said in that step; a step with cmd from behind may count as "disturbed" | after piece 1, own cause first |
+| shortcut, page | "Nothing in this window has the keyboard" | from behind a chord needs a focused element. A person's shortcut goes to the window. A chord with cmd or ctrl, or a function key, may go to the program when its window is the key window of that program | piece 2, E |
+| button-clock swiftui, button swiftui (1 of 2) | "sent; …" now and then | not known; seen while the Mac was busy (load 8 to 16). The effect may come later than the 0.4 s in which a change is taken as the step's | after piece 1, own cause first |
+| button-under, native | pressed what lies wholly under a panel, "sent" | in a page the same is refused ("Something else lies over it"). A press through Accessibility goes through anything. Ask what lies at the middle and the corners of the target; when all of them belong to something that is neither the target, nor in it, nor around it → refused `covered` | after piece 1 |
+| more, page | "The element cannot be pressed" | `summary` of a page offers no `AXPress`; it is opened with `AXExpanded` or by a click event into the page | after piece 1 |
+| fill, page (once) | "The helper did not answer" after 12 s, nothing done; another look in the same seconds was answered | not known. At load 16. A question that only reads may be asked once more by the command side before it gives up | after piece 1, own cause first |
+| row, menu-bar, button-far | as expected | `pick`, `menu` and the listing of piece 1 | piece 1 |
+
+`click` on a row that can be selected and not pressed should do what a person's click does there: select it (`pick` of one), proven by the selection. "The element cannot be pressed" is no answer to somebody who sees a row.
+
 ## Undo
 
 Each track is its own commit; put back the three of a piece. No stored data changes. An older helper that finds the new note of a held **key** lifts only the mouse buttons, so before piece 2 is put back, look that no such
