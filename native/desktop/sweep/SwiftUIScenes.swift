@@ -223,11 +223,11 @@ private struct Watcher: NSViewRepresentable {
     Button { s.clicked() } label: { Text("Card").frame(width: 140, height: 40) }
     Text(s.note)
   },
-  "hover": ui { s in
+  "hover": ui({ s in s.avoidPointer() }) { s in
     Button {} label: { Text("Card").frame(width: 140, height: 40) }.onHover { inside in
       if inside { s.say("hovered") }
       s.shown = inside
-    }
+    }.padding(.top, s.place)
     if s.shown { Text("Hint is here") }
   },
 ]

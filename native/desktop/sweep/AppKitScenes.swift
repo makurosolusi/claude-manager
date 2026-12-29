@@ -530,7 +530,7 @@ final class DropBox: NSBox {
   "wait-never": { _ in column(label("Nothing comes")) },
   "double": { s in
     let line = label("")
-    return column(sized(button(s, "Card") { s.clicked(); line.stringValue = s.note }, 160, 60), line)
+    return column(sized(button(s, "Card") { s.clicked { line.stringValue = $0 } }, 160, 60), line)
   },
   "hover": { s in
     let hint = label(""), card = sized(Hovered(title: "Card", target: nil, action: nil), 160, 60)
@@ -538,7 +538,8 @@ final class DropBox: NSBox {
       if inside { s.say("hovered") }
       hint.stringValue = inside ? "Hint is here" : ""
     }
-    return column(card, hint)
+    s.avoidPointer()
+    return column(sized(NSView(), 1, s.place), card, hint)
   },
   "drag": dragging(takes: true), "drag-dead": dragging(takes: false),
 ]

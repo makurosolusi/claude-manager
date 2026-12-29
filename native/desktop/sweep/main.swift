@@ -105,13 +105,26 @@ typealias Maker = @MainActor (Stage) -> NSView
   }
   /// The main thread is busy inside the press, as in a program that works without a second thread.
   func work() { say("pressed"); Thread.sleep(forTimeInterval: 3); shown = true }
-  /// One click from two, by the click that is being handled; an Accessibility press comes without one.
-  func clicked() {
-    let event = NSApp.currentEvent
-    let fresh = event.map { $0.type == .leftMouseUp && ProcessInfo.processInfo.systemUptime - $0.timestamp < 0.5 } ?? false
-    let double = fresh && event!.clickCount == 2
-    say("pressed", double ? "double" : "single")
-    note = double ? "Opened" : "Chosen"
+  private var single: Timer?
+  /// One click from two, by the click that is being handled: one is only told once no second one followed. An Accessibility
+  /// press comes without a click and is told at once. `told` gets the line that the scene then shows.
+  func clicked(_ told: @escaping (String) -> Void = { _ in }) {
+    let tell = { [unowned self] (value: String, words: String) in say("pressed", value); note = words; told(words) }
+    single?.invalidate()
+    guard let event = NSApp.currentEvent, event.type == .leftMouseUp, ProcessInfo.processInfo.systemUptime - event.timestamp < 0.5 else { return tell("single", "Chosen") }
+    // Clicks in a row are counted on: the fourth is the second of the next pair.
+    if event.clickCount.isMultiple(of: 2) { return tell("double", "Opened") }
+    let wait = timer(Int(NSEvent.doubleClickInterval * 1000)) { tell("single", "Chosen") }
+    timers.append(wait) // ends with the scene
+    single = wait
+  }
+
+  /// Where the pointer is; `--check` puts another place here, the pointer itself is never moved.
+  static var pointer: () -> NSPoint = { NSEvent.mouseLocation }
+  /// Down into the other half when the pointer lies in the upper one: a card that comes under a resting pointer is never entered.
+  func avoidPointer() {
+    let content = window.contentRect(forFrameRect: window.frame), at = Stage.pointer()
+    place = content.contains(at) && at.y >= content.midY ? content.height / 2 : 0
   }
 
   private var lastPlace: CGFloat = 0

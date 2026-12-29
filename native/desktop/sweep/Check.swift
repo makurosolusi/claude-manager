@@ -41,11 +41,11 @@ private let roles: Set = ["AXButton", "AXCheckBox", "AXRadioButton", "AXDisclosu
     let title = (read("accessibilityTitleUIElement") as? NSObject).flatMap { Element(object: $0).read("accessibilityValue") as? String }
     return ["accessibilityTitle", "accessibilityLabel", "accessibilityValue"].compactMap { read($0) as? String } + [view?.accessibilityLabel(), title].compactMap { $0 }
   }
-  var middle: NSPoint {
-    if object.responds(to: NSSelectorFromString("accessibilityFrame")), let frame = object.value(forKey: "accessibilityFrame") as? NSRect, !frame.isEmpty { return NSPoint(x: frame.midX, y: frame.midY) }
-    let at = (read("AXPosition") as? NSValue)?.pointValue ?? .zero, size = (read("AXSize") as? NSValue)?.sizeValue ?? .zero
-    return NSPoint(x: at.x + size.width / 2, y: at.y + size.height / 2)
+  var frame: NSRect {
+    if object.responds(to: NSSelectorFromString("accessibilityFrame")), let frame = object.value(forKey: "accessibilityFrame") as? NSRect, !frame.isEmpty { return frame }
+    return NSRect(origin: (read("AXPosition") as? NSValue)?.pointValue ?? .zero, size: (read("AXSize") as? NSValue)?.sizeValue ?? .zero)
   }
+  var middle: NSPoint { NSPoint(x: frame.midX, y: frame.midY) }
   func press() {
     let press = #selector(NSAccessibilityProtocol.accessibilityPerformPress), older = NSSelectorFromString("accessibilityPerformAction:")
     if object.responds(to: press) { _ = object.perform(press) } else if object.responds(to: older) { _ = object.perform(older, with: "AXPress") }
@@ -115,10 +115,16 @@ final class Check: @unchecked Sendable {
 
   // MARK: one scene
 
-  private func run(_ scene: [String: Any], _ id: String, _ kit: String) throws {
+  private func open(_ id: String, _ kit: String) throws {
     main { self.lines = []; self.menu = nil; self.sweep.take("{\"scene\":\"\(id)\",\"kit\":\"\(kit)\"}") }
     guard until(12, { main { self.lines.contains { $0["ready"] != nil || $0["error"] != nil } } }) else { throw Verdict.wrong("no answer") }
     if let why = main({ self.lines.compactMap { $0["error"] as? String }.first }) { throw why == "no page" ? Verdict.skipped(why) : Verdict.wrong(why) }
+  }
+
+  private func run(_ scene: [String: Any], _ id: String, _ kit: String) throws {
+    if id == "double", kit != "webkit" { try clicksCounted(kit) }
+    if id == "hover", kit != "webkit" { try pointerAvoided(kit) }
+    try open(id, kit)
     if let (text, there) = shownAfter[id], shows(text, kit) == there { throw Verdict.wrong("\"\(text)\" at the start") }
     let width = main { self.sweep.stage!.window.frame.width }
 
@@ -144,6 +150,60 @@ final class Check: @unchecked Sendable {
     if id == "fill-cut", kit != "webkit", let shown = main({ self.writer("Short")?.string }), shown != "abc" { throw Verdict.wrong("the field shows \(shown)") }
     if id == "button-dead-tip", !tipped(kit) { throw Verdict.wrong("no help text \"A small tip\"") }
   }
+
+  /// Every way to click the card of `double`, each in a new scene: what is told at once and what after the wait for a second click.
+  private func clicksCounted(_ kit: String) throws {
+    let wait = NSEvent.doubleClickInterval + 0.3
+    func expect(_ what: String, _ journal: String, _ line: String?) throws {
+      if told() != journal { throw Verdict.wrong("\(what): journal \(told())") }
+      for text in ["Chosen", "Opened"] where shows(text, kit) != (text == line) { throw Verdict.wrong("\(what): \"\(text)\" is \(text == line ? "not there" : "there")") }
+    }
+    try open("double", kit)
+    try mouse("Card", 1)
+    try expect("one click, at once", "", nil)
+    pause(wait)
+    try expect("one click", "pressed=single", "Chosen")
+
+    try open("double", kit)
+    for clicks in 1...2 { try mouse("Card", 1, clicks: clicks) }
+    try expect("two clicks, at once", "pressed=double", "Opened")
+    pause(wait)
+    try expect("two clicks", "pressed=double", "Opened")
+
+    try open("double", kit)
+    for clicks in 1...3 { try mouse("Card", 1, clicks: clicks) }
+    pause(wait)
+    if !told().hasPrefix("pressed=double") { throw Verdict.wrong("three clicks: journal \(told())") }
+
+    try open("double", kit)
+    try mouse("Card", 1)
+    try open("double", kit)
+    pause(wait)
+    try expect("left during the wait", "", nil)
+
+    fire { self.pressable("Card")?.press() }
+    try expect("a press without the mouse", "pressed=single", "Chosen")
+  }
+
+  /// The card of `hover` with the pointer said to be in either half, outside, and three times on the card that was there before.
+  private func pointerAvoided(_ kit: String) throws {
+    defer { main { Stage.pointer = { NSEvent.mouseLocation } } }
+    var card = NSRect.zero
+    func place(_ what: String, _ pointer: NSPoint) throws {
+      main { Stage.pointer = { pointer } }
+      try open("hover", kit)
+      guard until(2, { main { self.pressable("Card") != nil } }) else { throw Verdict.wrong("no \"Card\"") }
+      card = main { self.pressable("Card")!.frame }
+      let content = main { self.content }
+      if card.isEmpty || card.contains(pointer) || !content.contains(card) { throw Verdict.wrong("pointer \(what): the card is at \(card) in \(content)") }
+    }
+    try place("outside", NSPoint(x: -9000, y: -9000))
+    let content = main { self.content }
+    try place("in the upper half", NSPoint(x: content.midX, y: content.maxY - 50))
+    try place("in the lower half", NSPoint(x: content.midX, y: content.minY + 50))
+    for _ in 1...3 { try place("on the last card", NSPoint(x: card.midX, y: card.midY)) }
+  }
+  @MainActor private var content: NSRect { let window = sweep.stage!.window; return window.contentRect(forFrameRect: window.frame) }
 
   @MainActor private var events: [[String: Any]] { lines.filter { $0["event"] != nil && $0["event"] as? String != "active" } }
   private func told() -> String { main { self.events.map { "\($0["event"]!)=\($0["value"] ?? "-")" }.joined(separator: " ") } }
