@@ -8,7 +8,7 @@ import type { SpeechProviderId } from "./speech.types.ts";
 export type LiveProviderId = Extract<SpeechProviderId, "openai" | "server">;
 /** Who can write the words of a live session: those, or this computer. */
 export type LiveWriterId = LiveProviderId | "local";
-export const isLiveProvider =(v: unknown): v is LiveProviderId => v === "openai" || v === "server";
+export const isLiveProvider = (v: unknown): v is LiveProviderId => v === "openai" || v === "server";
 
 /** Bun's message for an upgrade that got an ordinary HTTP answer (checked with Bun 1.4.5). */
 const ANSWERED = /Expected 101 status code: (\d{3})/;

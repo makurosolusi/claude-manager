@@ -50,6 +50,8 @@ export const fx = {
   resumeHangs: false,
   /** GET /api/config rows: DEFAULT_SETTINGS unless a test sets its own. */
   settings: [] as { key: string; value: unknown }[],
+  /** GET /api/speech: who can really write the live words now. */
+  liveSource: "browser",
 };
 /** The soft cue set, whose tones the older tests count (the default robot set is tested on its own), and talk-over off: the older tests
  *  check the mic is closed while a reply plays (talk-over, on by default, is tested in conversation.bargein.loop.test.ts). */
@@ -145,7 +147,7 @@ async function fakeFetch(input: unknown, init?: RequestInit): Promise<Response> 
   const url = String(input);
   fx.fetched.push(url);
   if (url === "/api/session") return json({ token: "tok" });
-  if (url === "/api/speech") return json({ listenReady: true });
+  if (url === "/api/speech") return json({ listenReady: true, live: { source: fx.liveSource } });
   if (url === "/api/config") return json({ settings: fx.settings }); // live preview on (the default)
   if (url === "/api/voice/replies") {
     if (init?.method === "PUT") {
@@ -167,7 +169,7 @@ export function useConversationFakes(): void {
   const saved = { window: g.window, MediaRecorder: g.MediaRecorder, RTCPeerConnection: g.RTCPeerConnection, Audio: g.Audio, fetch: g.fetch, setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: g.setInterval, clearInterval: g.clearInterval, nav: Object.getOwnPropertyDescriptor(globalThis, "navigator"), dateNow: Date.now };
   beforeEach(() => {
     Object.assign(fx, { now: 1_000_000, level: QUIET, peers: [], pairs: true, streams: [], recs: [], sources: [], contexts: [], puts: [], fetched: [],
-      transcript: "hello there", transcribeGate: null, transcribeFail: null, repliesFail: false, repliesOn: false, putFail: false, putGate: null, resumeHangs: false, settings: [...DEFAULT_SETTINGS] });
+      transcript: "hello there", transcribeGate: null, transcribeFail: null, repliesFail: false, repliesOn: false, putFail: false, putGate: null, resumeHangs: false, settings: [...DEFAULT_SETTINGS], liveSource: "browser" });
     timers = [];
     resetCuePrefs();
     resetBargeIn();

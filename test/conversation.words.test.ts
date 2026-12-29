@@ -111,6 +111,7 @@ describe("a conversation with OpenAI's live words", () => {
 
   test("this computer writes them: the same, and its failure is not told; the next turns use the browser for a while", async () => {
     fx.settings = [...DEFAULT_SETTINGS, { key: "speech.live", value: "local" }];
+    fx.liveSource = "local";
     host.final = "Cek server.";
     const h = talk();
     await advance(0);

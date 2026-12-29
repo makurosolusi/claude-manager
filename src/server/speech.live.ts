@@ -133,7 +133,7 @@ export function createLiveSocket(session: WriteSession, port: number, over: Part
       if (use.source === "local") return await startLocal(ws, ownLang(c));
       if (use.reached) return no("cap", capWhy(use.capUsd));
       const id = use.source;
-      const models: ModelsDeps = { config: c, key: () => d.key(id, c),...(d.base ? { base: { [id]: d.base } } : {}) };
+      const models: ModelsDeps = { config: c, key: () => d.key(id, c), ...(d.base ? { base: { [id]: d.base } } : {}) };
       const { base, key } = await accessOf(id, models);
       if (!base) return no("provider", NO[id].address);
       if (!key) return no("no-key", NO[id].key);

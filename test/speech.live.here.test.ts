@@ -99,8 +99,8 @@ describe("who writes the live words", () => {
     for (const saved of ["browser", "openai", "server"] as const) expect(now(config(saved))).toEqual([saved, saved]);
   });
 
-  test("the setting tells the page who really writes: here no files are on the disk, so the browser", () => {
-    expect([row.default, row.get(config()), row.get(config("openai"))]).toEqual(["local", "browser", "openai"]);
+  test("the setting shows what is chosen, also while this computer has no files", () => {
+    expect([row.default, row.get(config()), row.get(config("openai"))]).toEqual(["local", "local", "openai"]);
   });
 });
 

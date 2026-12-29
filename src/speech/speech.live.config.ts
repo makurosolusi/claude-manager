@@ -32,7 +32,7 @@ export function liveCapUsd(c: Config): number {
 const OWNER = "the dashboard's Settings › Voice";
 export const LIVE_SETTINGS: readonly Setting[] = [
   {
-    key: "speech.live", type: "text", values: LIVE_SOURCES, default: LIVE_SOURCE_DEFAULT, applies: "now", ownerOnly: OWNER, get: (c) => liveSource(c),
+    key: "speech.live", type: "text", values: LIVE_SOURCES, default: LIVE_SOURCE_DEFAULT, applies: "now", ownerOnly: OWNER, get: liveChosen,
     summary: "Who writes your words while you speak: local (free, this computer; the browser does it while this computer can't), browser (free, the browser's own speech recognition), openai (paid, OpenAI's live transcription with your OpenAI key) or server (the live model your Custom server lists, at voice.baseUrl); all but browser need speech.livePreview on",
   },
   {
