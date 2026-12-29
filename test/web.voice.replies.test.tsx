@@ -74,6 +74,28 @@ describe("conversation and voice replies beside the microphone", () => {
     expect(buttons(on, { ...conversation, on: true })).toBe("");
   });
 
+  test("a click turns replies on or off; before voice works it opens the voice settings instead", () => {
+    const calls: string[] = [];
+    const click = (view: RepliesView) => {
+      const toggles = VoiceToggles({ replies: { view, turnOn: () => calls.push("on"), turnOff: () => calls.push("off") } }) as unknown as { props: { children: (false | undefined | { props: { children: { props: { onClick: () => void } } } })[] } };
+      toggles.props.children.find((c) => !!c)!.props.children.props.onClick();
+    };
+    const before = Object.getOwnPropertyDescriptor(globalThis, "location");
+    const location = { hash: "" };
+    Object.defineProperty(globalThis, "location", { value: location, configurable: true });
+    try {
+      click({ ...on, on: false, ready: false });
+      click(on);
+      expect(location.hash).toBe("");
+      click({ ...on, ready: false });
+      expect(location.hash).toBe(VOICE_KEY_HREF);
+      expect(calls).toEqual(["on", "off"]);
+    } finally {
+      if (before) Object.defineProperty(globalThis, "location", before);
+      else Reflect.deleteProperty(globalThis, "location");
+    }
+  });
+
   test("the message box has them next to the microphone", () => {
     const html = renderToStaticMarkup(createElement(VoiceButton, { managerId: "m1", canConverse: true, canSwitch: true, working: false, send: () => undefined, onText: noop }));
     expect(html.indexOf('aria-label="Conversation"')).toBeGreaterThan(html.indexOf('aria-label="Talk"'));

@@ -43,10 +43,19 @@ describe("one lit voice control at a time", () => {
     expect(lit(html).map(label)).toEqual(["Voice replies: on, answers are read aloud"]);
   });
 
-  test("3: replies on but voice not set up: accent, not lit", () => {
+  test("3: replies on but voice not set up: the speaker looks exactly as when off, also on a phone", () => {
     const html = render({ view: { ...on, ready: false } });
-    expect(button(html, "Voice replies: on, once voice is set up")).toContain("bg-accent text-accent-foreground");
+    const speaker = button(html, "Voice replies: on, once voice is set up")!;
+    const offSpeaker = button(render(), "Voice replies: off")!;
+    const classOf = (b: string) => /class="([^"]*)"/.exec(b)?.[1];
+    expect(classOf(speaker)).toBe(classOf(offSpeaker)!);
+    expect(speaker).not.toMatch(/(?<![\w:-])bg-(accent|tone-info-bg)/);
+    expect(speaker).toContain('aria-pressed="false"');
+    // The icon of the speaker itself; the menu row under the arrow keeps its own.
+    expect(html.slice(html.indexOf(speaker) + speaker.length).split("</button>")[0]).toContain("lucide-volume-x");
+    expect(phone(html).map(label)).not.toContain("Voice replies: on, once voice is set up");
     expect(lit(html)).toHaveLength(0);
+    expect(button(render({ view: { ...on, ready: false }, mic: "recording" }), "Voice replies: on")).toContain('disabled=""');
   });
 
   test("4: dictating: only the mic is lit; waveform and speaker keep their place, disabled", () => {
@@ -70,6 +79,7 @@ describe("one lit voice control at a time", () => {
       expect(buttons(html).map(label)).toEqual(["End conversation", "More ways to use your voice. Voice replies are on"]);
       expect(lit(html).map(label)).toEqual(["End conversation"]);
       expect(row(html, "End conversation")).toContain("lucide-check");
+      expect(row(html, "End conversation")).toContain(">on<");
       expect(row(html, "Voice replies: on")).not.toContain("lucide-check");
       // The lit button says in a visible word how to end it.
       expect(html).toMatch(/lucide-phone-off[^>]*>(?:<[^>]*>)*?<\/svg>End<\/button>/);
@@ -87,6 +97,8 @@ describe("one lit voice control at a time", () => {
     expect(html).toContain(">End</button>");
     expect(html).toContain(">Paused — say “manager lanjut”</p>");
     expect(row(html, "End conversation")).not.toContain("lucide-check");
+    expect(row(html, "End conversation")).toContain(">paused<");
+    expect(row(html, "End conversation")).not.toContain(">on<");
     expect(lit(html)).toHaveLength(0);
   });
 

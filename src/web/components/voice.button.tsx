@@ -26,13 +26,13 @@ const SAY = words(
     openVoice: "Open Settings › Voice", dismiss: "Dismiss", voice: "Voice", endConv: "End conversation", conv: "Conversation", on: "on", talk: "talk back and forth",
     replies: "Voice replies", off: "off", aloud: "on, answers are read aloud", onceSetUp: "on, once voice is set up", repliesOn: "Voice replies are on",
     more: "More ways to use your voice", moreAnd: (state: string) => `More ways to use your voice. ${state}`,
-    endTip: "End the conversation (Esc)", talkTip: "Talk: it writes what you say in the box", end: "End", paused: "Paused",
+    endTip: "End the conversation (Esc)", talkTip: "Talk: it writes what you say in the box", end: "End", paused: "Paused", pausedState: "paused",
   },
   {
     openVoice: "Buka Settings › Voice", dismiss: "Tutup", voice: "Suara", endConv: "Akhiri percakapan", conv: "Percakapan", on: "aktif", talk: "bicara dua arah",
     replies: "Balasan suara", off: "mati", aloud: "aktif, jawaban dibacakan", onceSetUp: "aktif, setelah suara disiapkan", repliesOn: "Balasan suara aktif",
     more: "Cara lain memakai suara", moreAnd: (state) => `Cara lain memakai suara. ${state}`,
-    endTip: "Akhiri percakapan (Esc)", talkTip: "Bicara: ucapan Anda ditulis di kotak pesan", end: "Akhiri", paused: "Dijeda",
+    endTip: "Akhiri percakapan (Esc)", talkTip: "Bicara: ucapan Anda ditulis di kotak pesan", end: "Akhiri", paused: "Dijeda", pausedState: "dijeda",
   },
 );
 
@@ -62,7 +62,7 @@ export function VoiceMenu({ conversation: c, replies: { view, turnOn, turnOff },
   const t = SAY();
   return (
     <div role="menu" aria-label={t.voice} className="w-80 max-w-full py-1">
-      {c && <ComposerEntry icon={AudioLines} name={c.on ? t.endConv : t.conv} state={c.on ? t.on : t.talk} mark={c.on && !c.paused ? "info" : undefined} disabled={c.busy && !c.on} onSelect={c.on ? c.stop : c.start} />}
+      {c && <ComposerEntry icon={AudioLines} name={c.on ? t.endConv : t.conv} state={!c.on ? t.talk : c.paused ? t.pausedState : t.on} mark={c.on && !c.paused ? "info" : undefined} disabled={c.busy && !c.on} onSelect={c.on ? c.stop : c.start} />}
       {c?.paused && <p className="px-3 pb-2 text-xs text-muted-foreground">{liveLabel("paused", false)}</p>}
       {c && !c.on && <p className="px-3 pb-2 text-xs text-muted-foreground">{CONV_BUTTON_SAY().tip}</p>}
       {view && <ComposerEntry icon={Volume2} name={t.replies} state={!view.on ? t.off : view.ready ? t.aloud : t.onceSetUp} mark={view.on && view.ready && !c?.on ? "info" : undefined} onSelect={view.on ? turnOff : turnOn} />}
@@ -76,13 +76,16 @@ const WAITING = "disabled:opacity-50 disabled:hover:bg-transparent disabled:hove
 
 /**
  * Conversation and voice replies as their own buttons beside the microphone. A phone has room for one more 44 px target:
- * the speaker while replies are on; the rest stays in the menu below sm. A running conversation takes their place: only what runs is lit.
+ * the speaker while replies are read aloud; the rest stays in the menu below sm. A running conversation takes their place: only what runs is lit.
+ * Replies switched on before voice works look off, and a click opens the voice settings.
  */
 export function VoiceToggles({ conversation: c, replies: { view, turnOn, turnOff }, dictating }: Pick<MenuProps, "conversation" | "replies"> & { dictating?: boolean }) {
   const t = SAY();
   if (c?.on) return null;
   const state = view && `${t.replies}: ${!view.on ? t.off : view.ready ? t.aloud : t.onceSetUp}`;
-  const Speaker = view?.on ? Volume2 : VolumeX;
+  const heard = !!view?.on && view.ready;
+  const Speaker = heard ? Volume2 : VolumeX;
+  const press = !view?.on ? turnOn : view.ready ? turnOff : () => { location.hash = VOICE_KEY_HREF; };
   return (
     <>
       {c && (
@@ -92,8 +95,8 @@ export function VoiceToggles({ conversation: c, replies: { view, turnOn, turnOff
       )}
       {view && state && (
         <Tooltip side="top" content={state}>
-          <button type="button" data-focus-skip="" aria-label={state} aria-pressed={view.on} disabled={dictating} onClick={view.on ? turnOff : turnOn}
-            className={cn(VOICE_BTN, WAITING, !view.on && "max-sm:hidden", view.on && !dictating && (view.ready ? "bg-tone-info-bg text-tone-info-fg hover:bg-tone-info-bg hover:text-tone-info-fg" : "bg-accent text-accent-foreground"))}>
+          <button type="button" data-focus-skip="" aria-label={state} aria-pressed={heard} disabled={dictating} onClick={press}
+            className={cn(VOICE_BTN, WAITING, !heard && "max-sm:hidden", heard && !dictating && "bg-tone-info-bg text-tone-info-fg hover:bg-tone-info-bg hover:text-tone-info-fg")}>
             <Speaker aria-hidden className="size-4" />
           </button>
         </Tooltip>
