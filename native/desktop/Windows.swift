@@ -107,13 +107,14 @@ final class WindowStep {
 
   private func close() throws -> WindowResult {
     guard let button = axElement(calls.value(window, kAXCloseButtonAttribute)), boolean(calls.value(button, kAXEnabledAttribute)) != false else { throw Refused(.disabled, "This window cannot be closed.") }
-    let before = questions(), old = Witness(calls.drawn(), id, pid)
+    let before = questions()
+    var old = Witness(), now = Witness() // another window of the program says nothing about this one
+    old.windowThere = calls.isThere(id, pid)
     try check(); began = true
     _ = calls.press(button, kAXPressAction)
     let end = nowNs() + closeNs
     while true {
-      var now = Witness(calls.drawn(), id, pid)
-      now.windows = nil // another window of the program says nothing about this one
+      now.windowThere = calls.isThere(id, pid) // the owner can have gone to another desktop meanwhile
       let verdict = judge(.press, old, now, left: true, proven: { _ in false })
       if verdict != .sent { return WindowResult(verdict: verdict) }
       if let new = questions().first(where: { q in !before.contains { CFEqual($0, q) } }), let asks = asked(new, pid, calls) { return WindowResult(verdict: .sent, asks: asks) }
