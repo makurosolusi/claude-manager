@@ -1,5 +1,5 @@
 // `browser qc` with a stand-in for agent-browser's batch: arguments, control, masking, what is run and what is said.
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
@@ -13,6 +13,7 @@ import { addressOf, mergeFaults, reportLines } from "../src/browser/browser.qc.r
 import { sheetLayout } from "../src/browser/browser.qc.sheet.ts";
 import type { QcRun } from "../src/browser/browser.qc.ts";
 import { readSessions, updateSession } from "../src/browser/browser.registry.ts";
+import { attentionDeps } from "../src/commands/browser.command.attention.ts";
 import { commands } from "../src/commands/commands.registry.ts";
 import { BROWSER_RULES } from "../src/guide/guide.browser.ts";
 import { useCommandRig } from "./browser/command.rig";
@@ -23,6 +24,7 @@ let ran: string[][] = [];
 /** What each view of the stand-in page finds. */
 let hits: object[] = [];
 let href = "http://app.test/settings?key=1";
+let title = "Settings";
 
 const ok = (value: unknown) => ({ success: true, error: null, result: { result: JSON.stringify(value) } });
 function answer([verb, arg]: string[]): object {
@@ -34,7 +36,7 @@ function answer([verb, arg]: string[]): object {
   if (arg!.includes("devicePixelRatio,")) return ok({ began: 1, width: 1000, height: 700, scale: 2, dark: true, calm: false });
   if (arg!.includes(".look(")) return ok({ same: false });
   if (arg!.includes(".view(")) return ok({ hits, ellipsis: 0, partial: false, untried: false, over: null });
-  if (arg!.includes("qcPage") || arg!.includes("page.begin()")) return ok({ href, title: "Settings", type: "text/html", began: 1, empty: false, restless: false, loading: 0 });
+  if (arg!.includes("qcPage") || arg!.includes("page.begin()")) return ok({ href, title, type: "text/html", began: 1, empty: false, restless: false, loading: 0 });
   if (arg!.includes(".end()")) return ok({ marks: [] });
   return ok({ texts: ["#a"], names: [], onPicture: [], width: 1000, offPicture: 0, unasked: 0, first: null, unnamed: 0 });
 }
@@ -42,6 +44,7 @@ function answer([verb, arg]: string[]): object {
 beforeEach(async () => {
   ran = [];
   hits = [];
+  title = "Settings";
   await t.run(["open", t.page()]);
   t.said.length = 0;
   const real = t.rig.deps.run;
@@ -136,7 +139,117 @@ describe("browser qc: control, masking, failure", () => {
   });
 });
 
-const fault = (over: Partial<Fault>): Fault => ({ kind: "small", id: "1", name: "button", text: "", detail: "18x18", theme: "light", size: "phone", ...over });
+describe("browser qc: an address never takes a browser that shows another site", () => {
+  const realNotify = attentionDeps.notify;
+  /** Every argv that reached agent-browser. */
+  let calls: string[][] = [];
+  beforeEach(() => {
+    calls = [];
+    attentionDeps.notify = async () => ({ notified: true });
+    const real = t.rig.deps.run;
+    t.rig.deps.run = async (argv, stdin, o) => (calls.push(argv), real(argv, stdin, o));
+    onPage(ID, "app.test/settings", 1000);
+  });
+  afterEach(() => void (attentionDeps.notify = realNotify));
+
+  const onPage = (id: string, url: string, createdAt: number) => updateSession(id, (s) => void Object.assign(s, { url, createdAt }));
+  const ids = () => readSessions().map((s) => s.id);
+  const touched = (id: string) => calls.filter((argv) => argv.includes(id));
+  const qc = (url: string, ...more: string[]) => t.run(["qc", url, "--no-picture", ...more]);
+  const NOTE = "Checked in a browser of its own, closed again. To go on there: claude-manager browser open ";
+
+  test("the same host is checked where it is shown: nothing is opened or closed", async () => {
+    expect(await qc("http://APP.test/users")).toBe(0);
+    expect(ids()).toEqual([ID]);
+    expect(ran.filter((s) => s[0] === "open")).toEqual([["open", "http://APP.test/users"]]);
+    expect(calls.some((argv) => argv.includes("close"))).toBe(false);
+    expect(t.said.join("\n")).not.toContain(NOTE);
+  });
+
+  // A new browser is really opened, so another site is asked for with the test's own server.
+  const served = () => new URL(t.page()).host;
+
+  test.each([["host", "app.test/settings"], ["port", "127.0.0.1:1/settings"]])("an address on another %s is checked in a browser of its own, closed again", async (_, shownBefore) => {
+    onPage(ID, shownBefore, 1000);
+    expect(await qc(`${t.page()}?token=abc`)).toBe(0);
+    expect(ran.length).toBeGreaterThan(0);
+    expect(calls.some((argv) => argv.includes("close"))).toBe(true);
+    expect(touched(ID)).toEqual([]);
+    expect(ids()).toEqual([ID]);
+    expect(readSessions()[0]!.url).toBe(shownBefore);
+    expect(t.said.at(-1)).toBe(`${NOTE}${t.page()}`);
+  });
+
+  test("with --json the note goes to stderr", async () => {
+    expect(await qc(t.page(), "--json")).toBe(0);
+    expect(() => JSON.parse(t.said.join("\n"))).not.toThrow();
+    expect(t.errs).toContain(`${NOTE}${t.page()}`);
+  });
+
+  test("of two own browsers, the older one on the asked host is used", async () => {
+    await t.run(["open", t.page()]);
+    const newer = ids().find((id) => id !== ID)!;
+    onPage(newer, "other.test", 2000);
+    calls = [];
+    expect(await qc("http://app.test/users")).toBe(0);
+    expect(ids()).toHaveLength(2);
+    expect(touched(newer)).toEqual([]);
+    expect(touched(ID).length).toBeGreaterThan(0);
+  });
+
+  test("a check that fails or throws still closes its browser, without the note", async () => {
+    const real = t.rig.deps.run;
+    t.rig.deps.run = async (argv, stdin, o) => (argv.includes("batch") ? { code: 1, out: "", err: "daemon died" } : real(argv, stdin, o));
+    expect(await qc(t.page())).toBe(1);
+    expect(t.errs.join("\n")).toContain("qc: daemon died");
+    expect(ids()).toEqual([ID]);
+    t.rig.deps.run = async (argv, stdin, o) => {
+      if (argv.includes("batch")) throw new Error("batch broke");
+      return real(argv, stdin, o);
+    };
+    await expect(qc(t.page())).rejects.toThrow("batch broke");
+    expect(ids()).toEqual([ID]);
+    expect([...t.said, ...t.errs].join("\n")).not.toContain(NOTE);
+  });
+
+  test("a page that needs the owner keeps the new browser open", async () => {
+    title = "Just a moment...";
+    expect(await qc(t.page())).toBe(0);
+    expect(ids()).toHaveLength(2);
+    expect(readSessions().find((s) => s.id !== ID)!.attention).toContain("Cloudflare");
+    expect(t.said.join("\n")).not.toContain(NOTE);
+  });
+
+  test("a browser the owner holds is left alone", async () => {
+    onPage(ID, served(), 1000);
+    await setControl(ID, "owner", "cli");
+    calls = [];
+    expect(await qc(t.page())).toBe(0);
+    expect(touched(ID)).toEqual([]);
+    expect(ids()).toEqual([ID]);
+  });
+
+  test("an owner-started browser the caller is attached to is not used", async () => {
+    updateSession(ID, (s) => void Object.assign(s, { owner: { ...s.owner, callerId: null }, attached: { callerId: "abcdef123456" } }));
+    onPage(ID, served(), 1000);
+    expect(await qc(t.page())).toBe(0);
+    expect(touched(ID)).toEqual([]);
+    expect(ids()).toHaveLength(2); // the caller had none of its own: the new one stays
+    expect(t.said.join("\n")).not.toContain(NOTE);
+  });
+
+  test("when no more may be opened the error also names --session", async () => {
+    t.rig.deps.totalMem = () => 1;
+    await t.run(["open", t.page()]);
+    for (const id of ids()) onPage(id, "app.test", 1000);
+    const e = await qc(t.page()).then(() => null, (e: Error) => e);
+    expect(e!.message).toStartWith("At most 2 browsers at once");
+    expect(e!.message).toContain("`claude-manager browser close <id>`. Or check in one that is open: --session <id>.");
+    expect(ids()).toHaveLength(2);
+  });
+});
+
+const fault = (over: Partial<Fault>): Fault =>({ kind: "small", id: "1", name: "button", text: "", detail: "18x18", theme: "light", size: "phone", ...over });
 const runOf = (faults: Fault[], over: Partial<QcRun> = {}): QcRun => ({
   page: { href: "http://a.test/", title: "T", type: "text/html", empty: false, restless: false, loading: 0 }, same: false, marks: [], faults, counted: { ellipsis: 0, unsure: 0 }, unchecked: [],
   views: (["light", "dark"] as const).flatMap((theme) => (["phone", "tablet", "desktop"] as const).map((size) => ({ theme, size }))), ...over,

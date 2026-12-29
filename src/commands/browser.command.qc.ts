@@ -2,12 +2,13 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { shotsDir } from "../browser/browser.paths.ts";
-import { readSessions } from "../browser/browser.registry.ts";
+import { readSession, readSessions } from "../browser/browser.registry.ts";
 import { runQc, SIZES, type QcRun, type SizeName } from "../browser/browser.qc.ts";
 import type { Theme } from "../browser/browser.qc.page.ts";
 import { addressOf, gapsOf, mergeFaults, reportLines, type Sheet } from "../browser/browser.qc.report.ts";
 import { writeSheet } from "../browser/browser.qc.sheet.ts";
-import { checkUrl, openSession } from "../browser/browser.session.ts";
+import { checkUrl, closeById, openSession } from "../browser/browser.session.ts";
+import { CliError } from "../cli.error.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { writeShotNote } from "../proofs/proofs.shot.note.ts";
 import { checkPage } from "./browser.command.attention.ts";
@@ -32,22 +33,65 @@ function readArgs(args: string[]) {
   return { url: positionals[0], session: values.session, sizes: ALL_SIZES.filter((s) => asked.includes(s)), themes, pictures: !values["no-picture"], json: !!values.json };
 }
 
-/** The session to check in, and the address still to be opened there: a caller without a browser gets one on that page. */
-async function sessionFor(url: string | undefined, named: string | undefined, io: BrowserIo): Promise<{ id: string; open?: string }> {
-  if (url !== undefined) {
-    guardVerb(["open", url], io.caller);
-    checkUrl(url);
-    const hasOwn = readSessions().some((s) => (s.owner.callerId ?? null) === io.caller.id);
-    if (!named && !hasOwn) return { id: (await openSession({ url }, io.caller, io.deps)).id };
+/** Where to check: the session, the address still to be opened there, and whether it is only for this check. */
+interface Target { id: string; open?: string; temporary?: boolean }
+
+/**
+ * A manager and its workers share one list of browsers, so without `--session` an address is only checked in a browser
+ * that already shows its host; else in a new one, which stays only when the caller had none.
+ */
+async function sessionFor(url: string | undefined, named: string | undefined, io: BrowserIo): Promise<Target> {
+  if (url !== undefined) guardVerb(["open", url], io.caller);
+  const host = url === undefined ? undefined : checkUrl(url).host.toLowerCase();
+  if (url === undefined || named !== undefined) return { id: sessionIdArg(named ?? defaultSession(io.caller), io.caller, "qc"), open: url };
+  const own = readSessions().filter((s) => (s.owner.callerId ?? null) === io.caller.id).sort((a, b) => b.createdAt - a.createdAt);
+  // A session keeps its page as host and path, without the scheme.
+  const here = own.find((s) => s.control !== "owner" && s.url.split("/")[0]!.toLowerCase() === host);
+  if (here) return { id: sessionIdArg(here.id, io.caller, "qc"), open: url };
+  if (own.length === 0) return { id: (await openSession({ url }, io.caller, io.deps)).id };
+  return { id: await openForCheck(url, io), temporary: true };
+}
+
+/** A browser of the check's own; when no more may be opened, the error also says how to use an open one. */
+async function openForCheck(url: string, io: BrowserIo): Promise<string> {
+  try {
+    return (await openSession({ url, task: "page check" }, io.caller, io.deps)).id;
+  } catch (e) {
+    if (!(e instanceof CliError) || !e.message.startsWith("At most ")) throw e;
+    throw new CliError(`${e.message} Or check in one that is open: --session <id>.`, e.exitCode, e.reason, e.code);
   }
-  return { id: sessionIdArg(named ?? defaultSession(io.caller, url === undefined), io.caller, "qc"), open: url };
+}
+
+/** Closes the check's own browser, unless the owner is needed there or holds it; true when it was closed. */
+async function closeTemporary(id: string, io: BrowserIo): Promise<boolean> {
+  const rec = readSession(id);
+  if (!rec || rec.attention || rec.control === "owner") return false;
+  try {
+    return await closeById(id, io.caller, io.deps);
+  } catch (e) {
+    io.err(`qc: could not close ${id}, close it with \`claude-manager browser close ${id}\`: ${(e as Error).message}`);
+    return false;
+  }
 }
 
 /** `browser qc`: checks a page at every size in light and dark, names what is wrong and leaves one picture of it all. */
 export async function runQcCommand(args: string[], io: BrowserIo): Promise<number> {
   const o = readArgs(args);
   const start = performance.now();
-  const { id, open } = await sessionFor(o.url, o.session, io);
+  const target = await sessionFor(o.url, o.session, io);
+  let code: number | undefined;
+  let closed = false;
+  try {
+    code = await checkIn(target, o, start, io);
+  } finally {
+    if (target.temporary) closed = await closeTemporary(target.id, io);
+  }
+  if (closed && code === 0) io[o.json ? "err" : "out"](`Checked in a browser of its own, closed again. To go on there: claude-manager browser open ${addressOf(o.url!)}`);
+  return code;
+}
+
+/** Runs the check in the target session and says what it found. */
+async function checkIn({ id, open }: Target, o: ReturnType<typeof readArgs>, start: number, io: BrowserIo): Promise<number> {
   mkdirSync(shotsDir(), { recursive: true });
   // The name starts with "qc", so `browser shot` never takes one of these for the shot before.
   const base = join(shotsDir(), `qc-${id}-${new Date(io.deps.now()).toISOString().replace(/[:.]/g, "-")}`);
