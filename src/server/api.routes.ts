@@ -48,6 +48,7 @@ import { speechModule } from "./speech.api.ts";
 import { speechModelsModule } from "./speech.models.api.ts";
 import { speechRealtimeModule } from "./speech.realtime.api.ts";
 import { speechUsageModule } from "./speech.usage.api.ts";
+import { speechWarmModule } from "./speech.warm.api.ts";
 import { feedbackModule } from "./feedback.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
 import { presetsModule } from "./presets.api.ts";
@@ -197,6 +198,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   speechModule, // /api/speech, /api/speech/{order,transcribe} (exact paths) and /api/speech/key/:id
   speechModelsModule, // /api/speech/{models,choice,custom,try/listen,try/speak} (exact paths)
   speechRealtimeModule, // /api/speech/try/realtime{,/check} (exact paths)
+  speechWarmModule, // /api/speech/warm (exact path)
   feedbackModule, // /api/feedback and /api/feedback/{token,test,send,generate,remotes/apply} (exact paths)
   soundsModule, // /api/sounds and /api/sounds/{test,upload,adopt} (exact paths)
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
