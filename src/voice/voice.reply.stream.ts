@@ -96,6 +96,8 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
   /** The short message that waits for what comes after it. */
   let parked: Msg | null = null;
   let lane: Lane | null = null;
+  /** Settles once the message before is made and sent. */
+  let before: Promise<void> = Promise.resolve();
   let heard: Where | null = null; // where the first clip was spoken
   let why: string | null = null;
   let closed = false;
@@ -104,10 +106,11 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
   /** Nothing more of `m` is spoken. */
   const off = (m: Msg) => m.dead || m.lane?.cut === true;
   const fail = (m: Msg, err: unknown) => void ((m.dead = true), (m.why = err instanceof Error ? err.message.slice(0, 200) : "voice failed"));
-  /** All of the turn that was given so far stops, with `unheard` characters still in the tab. */
-  function drop(reason: string, unheard = 0): void {
+  /** All of the turn that was given so far stops (or only what speaks as `only`), with `unheard` characters still in the tab. */
+  function drop(reason: string, unheard = 0, only?: Lane): void {
     let chars = unheard;
     for (const m of live) {
+      if (only && m.lane !== only) continue;
       if (!m.told) chars += m.given - m.used;
       Object.assign(m, { dead: true, told: true, why: m.why ?? reason });
     }
@@ -164,13 +167,14 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
 
   /** Settled at a message's first chunk, in order: readiness, its one cap hit, its language and voice, and the floor (voice.floor.ts). */
   async function open(m: Msg, first: string): Promise<Ctx | null> {
+    await before; // the floor is asked for again between two messages, so another manager that waits gets its turn there
     const r = await d.ready(scope);
     if ("why" in r) return (m.why = r.why), null;
     const secrets = await c.secrets().catch(() => [] as string[]); // an unreadable vault still gets the pattern masking
     const redact = createRedactor(() => secrets);
     const cfg = { voice: r.s.voice, lang: c.textLang(r.s, redact(first)) };
     let ctx: Ctx | null = null;
-    await d.floor.enter({ managerId, gone: () => off(m), stop: drop }, ({ cut, follows }) => {
+    await d.floor.enter({ managerId, gone: () => off(m), stop: (reason) => drop(reason), over: () => closed }, ({ cut, follows }) => {
       d.hit();
       const begins = lane === null;
       if (!lane || lane.cut) {
@@ -182,7 +186,7 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
       const l = lane;
       Object.assign(l, { where: r.where, cfg, last: m });
       m.lane = l;
-      d.floor.take(l.turn, (reason, unheard) => ((l.cut = true), drop(reason, unheard)), managerId);
+      d.floor.take(l.turn, (reason, unheard, all) => ((l.cut = true), drop(reason, unheard, all ? undefined : l)), managerId, () => closed);
       const ours = c.langOf(r.s); // the bridge is in the owner's language (voice.lang, else ownerLanguage)
       const lead = cut && (o.bridge || !begins) ? `${BRIDGE[ours]} ` : "";
       // A reply in a language the bridge doesn't exist in: the bridge is spoken on its own, in its own language.
@@ -248,7 +252,7 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
   }
   /** After the last chunk of `m`: what was not read is told, and between two messages the floor is free. */
   function finish(m: Msg): void {
-    void c.serial(async () => {
+    before = c.serial(async () => {
       live.delete(m);
       if (!m.spoken) why = m.why ?? UNREADABLE;
       if (!m.told && (!m.spoken || m.given > m.used)) o.onUnread?.(m.given - m.used || m.given, m.why ?? UNREADABLE);

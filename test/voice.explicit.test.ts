@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { SAY } from "../src/speech/speech.listen.ts";
 import { FALLBACK_VOICES, VOICE_DEFAULTS, type VoiceSettings } from "../src/voice/voice.config.ts";
 import { EXPLICIT_PER_HOUR, genderOfMatch, NO_TELEGRAM_WHY, SAMPLES_GAP_MS } from "../src/voice/voice.explicit.ts";
+import { SPOKEN_MS_PER_CHAR } from "../src/voice/voice.floor.ts";
 import { startVoice } from "../src/voice/voice.host.ts";
 import type { BrowserClip } from "../src/voice/voice.types.ts";
 import { fakeFiles } from "./fixtures/speech/engine.fixture.ts";
@@ -77,6 +78,21 @@ describe("speak", () => {
     await h.x.speak("Kabar satu.", "web", { managerId: "m1" });
     await h.x.speak("Kabar dua.", "web");
     expect(h.clipOwners).toEqual(["m1", undefined]);
+  });
+  test("web: stopping a manager's voice also stops its `speak` clip while that probably plays, and no other manager's", async () => {
+    const h = rig();
+    await h.host.handlers["voice.seen"]({ visible: true, audio: true });
+    const stops = () => h.frames.filter((f) => f.stop).length;
+    await h.x.speak("Kabar satu.", "web", { managerId: "m1" });
+    expect(h.x.stopReply("he wrote", "m2")).toBe(false);
+    expect(stops()).toBe(0);
+    expect(h.x.stopReply("he wrote", "m1")).toBe(true);
+    expect(stops()).toBe(1);
+    expect(h.x.stopReply("he wrote", "m1")).toBe(false); // stopped already
+    await h.x.speak("Kabar satu.", "web", { managerId: "m1" });
+    h.t += "Kabar satu.".length * SPOKEN_MS_PER_CHAR; // heard out
+    expect(h.x.stopReply("he wrote", "m1")).toBe(false);
+    expect(stops()).toBe(1);
   });
   test("web: a ready tab gets the clip, masked, even in quiet hours with the voice off, and outside the notices' hourly count", async () => {
     const h = rig();

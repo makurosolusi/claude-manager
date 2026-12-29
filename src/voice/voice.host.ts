@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Card } from "../board/board.types.ts";
 import type { OneshotRun } from "../claude/claude.oneshot.ts";
-import { readableVaultValues } from "../feedback/feedback.vault.ts";
+import { vaultValuesByName } from "../feedback/feedback.vault.ts";
+import { indexSignature } from "../secrets/secrets.index.ts";
 import { playerArgv } from "../sounds/sounds.play.ts";
 import type { OutItem } from "../telegram/telegram.types.ts";
 import { DEFAULT_MODEL, FALLBACK_VOICES, type VoiceSettings } from "./voice.config.ts";
@@ -237,7 +238,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
 
   async function makeAudio(text: string, lang: VoiceLang): Promise<{ audio: Uint8Array } | { why: string }> {
     try {
-      const secrets = await (d.secrets ?? readableVaultValues)().catch(() => [] as string[]); // an unreadable vault still gets the pattern masking
+      const secrets = await masks.values().catch(() => [] as string[]); // an unreadable vault still gets the pattern masking
       const input = createRedactor(() => secrets)(text);
       const s = d.settings();
       const code = s.lang && s.lang.toLowerCase() !== "auto" ? textLang(s, input) : lang; // a language he set wins, as in the dashboard
@@ -316,7 +317,8 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     chain = p.then(() => {}, () => {}); // the caller gets the failure; the queue goes on
     return p;
   };
-  const masks = createMasks(d.secrets ?? readableVaultValues, now);
+  const given = d.secrets;
+  const masks = createMasks({ now, log: d.log, ...(given ? { read: async () => new Map((await given()).map((v) => [v, v])), signature: () => "" } : { read: vaultValuesByName, signature: indexSignature }) });
   /** Everything being read out stops: this computer's player and every tab. */
   function silence(): void {
     hush++;

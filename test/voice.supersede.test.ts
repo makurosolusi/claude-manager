@@ -83,7 +83,54 @@ describe("a newer reply takes the floor (T-841)", () => {
     expect(unread).toEqual([[WORDS.join("").length, "another manager's reply took over"]]);
   });
 
-  test("a message still being made is not cut: the other manager's reply comes after it was heard, without the bridge", async () => {
+  test("a manager that writes on lets a waiting one in after the message being made, and its next messages come after that one", async () => {
+    const h = await rig();
+    const a = h.x.openReply("web", "m1");
+    for (const w of WORDS) (a.say(w), a.next()); // five messages, the turn goes on
+    await h.tick();
+    h.x.openReply("web", "m2", { bridge: true }).say("Kabar lain.");
+    await h.tick();
+    expect(h.speech).toEqual(["Satu."]);
+    await h.settle("Satu.");
+    const bridged = `${BRIDGE.id} Kabar lain.`;
+    expect(h.speech).toEqual(["Satu.", bridged]); // not after the fifth
+    await h.settle(bridged);
+    expect(h.speech).toEqual(["Satu.", bridged]); // m2's message may go on: it is not cut either
+  });
+
+  test("the messages that waited behind the other manager's are still read, all of them", async () => {
+    const h = await rig();
+    const a = h.x.openReply("web", "m1", { bridge: true });
+    for (const w of WORDS) (a.say(w), a.next());
+    await h.tick();
+    const b = h.x.openReply("web", "m2", { bridge: true });
+    b.say("Kabar lain.");
+    b.end();
+    await h.settle("Satu.");
+    await h.settle(`${BRIDGE.id} Kabar lain.`);
+    await b.done;
+    expect(h.speech).toHaveLength(2); // the end of m2's turn is heard out first
+    h.t += 60_000;
+    await h.tick();
+    for (const w of WORDS.slice(1)) await h.settle(w);
+    expect(h.speech.slice(2)).toEqual(WORDS.slice(1));
+  });
+
+  test("several messages of a turn that has ended are all heard before the other manager's, without the bridge", async () => {
+    const h = await rig();
+    const a = h.x.openReply("web", "m1");
+    for (const w of WORDS) (a.say(w), a.next());
+    await h.tick();
+    h.x.openReply("web", "m2", { bridge: true }).say("Kabar lain.");
+    a.end();
+    for (const w of WORDS) await h.settle(w);
+    expect(h.speech).toEqual(WORDS);
+    h.t += WORDS.join("").length * SPOKEN_MS_PER_CHAR;
+    await h.tick();
+    expect(h.speech).toEqual([...WORDS, "Kabar lain."]);
+  });
+
+  test("the last message of a turn that has ended, still being made, is not cut: the other manager's reply comes after it was heard, without the bridge", async () => {
     const h = await rig();
     const a = h.x.openReply("web", "m1");
     for (const w of WORDS) a.say(w);

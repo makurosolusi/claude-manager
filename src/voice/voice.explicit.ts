@@ -2,7 +2,7 @@ import type { OneshotRun } from "../claude/claude.oneshot.ts";
 import { createRedactor } from "../telegram/telegram.redact.ts";
 import type { ClipStore } from "./voice.clips.ts";
 import { FALLBACK_VOICES, type VoiceSettings } from "./voice.config.ts";
-import { ReplyFloor } from "./voice.floor.ts";
+import { ReplyFloor, SPOKEN_MS_PER_CHAR } from "./voice.floor.ts";
 import type { PresenceFacts } from "./voice.presence.ts";
 import { openReplyStream, type ReplyOptions, type ReplyStream } from "./voice.reply.stream.ts";
 import { cleanForSpeech } from "./voice.speech.ts";
@@ -181,12 +181,21 @@ export function createExplicit(c: ExplicitCore): Explicit {
     const lang = c.textLang(r.s, masked);
     const spoken = cleanForSpeech(masked, SPEAK_MAX_CHARS);
     if (!spoken) return no(UNREADABLE);
-    const ok = await c.serial(() => c.guarded(r.where, { voice: r.s.voice, lang }, spoken, { count: false, managerId: o.managerId }));
+    const id = o.managerId;
+    const ok = await c.serial(async () => {
+      if (id && r.where === "computer") said.set(id, Infinity); // it plays until `guarded` returns; a tab plays the clip after that
+      const played = await c.guarded(r.where, { voice: r.s.voice, lang }, spoken, { count: false, managerId: id });
+      if (id && r.where === "computer") said.delete(id);
+      else if (id && played) said.set(id, Math.max(floor.until(), ...said.values()) + spoken.length * SPOKEN_MS_PER_CHAR);
+      return played;
+    });
     return ok ? { spoken: true, where: r.where } : { spoken: false, where: r.where, why: c.problem().error ?? "it did not play" };
   }
 
   /** One manager's voice speaks at a time, host-wide. */
   const floor = new ReplyFloor(c.now, c.floorStepMs);
+  /** When what each manager had `speak` say has probably been heard: it is not on the floor, and his new message stops it all the same. */
+  const said = new Map<string, number>();
   /** What each manager's turns still have to say, in order; one that waits for the floor holds up no other manager. */
   const lines = new Map<string, Promise<void>>();
   function inLine(managerId: string, fn: () => void | Promise<void>): void {
@@ -197,10 +206,11 @@ export function createExplicit(c: ExplicitCore): Explicit {
   const openReply = (scope: VoiceScope, managerId: string, o: ReplyOptions = {}): ReplyStream =>
     openReplyStream({ c, ready, hit: () => void hits.push(c.now()), floor, line: (fn) => inLine(managerId, fn) }, scope, managerId, o);
   function stopReply(why = "the owner stopped the voice", managerId?: string): boolean {
-    const plays = managerId === undefined || floor.has(managerId); // another manager's voice goes on when this one has said nothing
+    const speaks = [...said].some(([id, until]) => (managerId === undefined || id === managerId) && until > c.now());
+    const plays = managerId === undefined || speaks || floor.has(managerId); // another manager's voice goes on when this one has said nothing
     const busy = floor.stop(why, managerId);
-    if (plays) c.silence();
-    return busy;
+    if (plays) (said.clear(), c.silence()); // the stop reaches every clip a page has
+    return busy || speaks;
   }
 
   const voices = async (): Promise<VoiceInfo[]> => ((await c.token()) === null ? [] : FALLBACK_VOICES.map((id) => ({ id, gender: genderFromName(id) })));

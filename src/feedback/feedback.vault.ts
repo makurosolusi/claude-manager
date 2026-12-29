@@ -23,3 +23,10 @@ export async function readableVaultValues(): Promise<string[]> {
   const values = await Promise.all(names.map(readVaultValue));
   return values.filter((v): v is string => v !== null);
 }
+
+/** Every name in the index with its value, or null when it gave none in time: for a caller that keeps what it knew before. Rejects when the
+ *  index itself can't be read. */
+export async function vaultValuesByName(): Promise<Map<string, string | null>> {
+  const names = Object.keys(await readIndex());
+  return new Map(await Promise.all(names.map(async (name) => [name, await readVaultValue(name)] as const)));
+}
