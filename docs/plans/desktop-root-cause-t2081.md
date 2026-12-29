@@ -136,3 +136,20 @@ Its design is docs/plans/desktop-one-rule-t2081.md: what is read before and afte
 - Three faults were in the test, not in the engine, and are taken out of these numbers. A scene's window opened behind was never the key window of its program, so no field could be used; a real program's window has been (run again).
   The steps of the two scroll scenes named something that `see` does not list (run again). In front, `double` and `hover` were counted as false success in the native kits (4): the card told of the first of two clicks at once, and
   the pointer still lay where the next card appeared, so it never came in. Alone, `hover` is right.
+
+**The new engine** (the rule built in), same Mac and same scenes, 29 Dec 2026 at 14:00 (behind) and 14:10 (in front), one round each:
+
+| | In front (159 scenes) | Behind (146 scenes) |
+|---|---|---|
+| right | 140 | 124 |
+| **false success** | **0** | **0** |
+| **false failure** | **0** | **0** |
+| not sure | 4 | 5 |
+| could not | 5 | 9 |
+| asked the owner | 10 | 8 |
+| stole the front | – | 0 |
+| time of a scene, median / slowest | 1.16 s / 3.7 s | 1.10 s / 4.7 s |
+
+- 27 false reports became none. One round is not the proof: cured means three full runs in a row, with the scenes of all pieces.
+- A scene takes about a third of a second longer: the look before the step, and the part having to stand still.
+- What is still "not sure" or "could not", with its cause: docs/plans/desktop-parity-build-t2081.md, "Found by the first sweeps of the new engine on the real screen".
