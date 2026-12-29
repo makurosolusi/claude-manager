@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Sweep Test</title>
+<!-- The webkit scenes of scenes.json, one at a time: page.html?scene=<id>. What it shows and posts is told there. -->
+<style>
+  :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+  body { margin: 24px; }
+  main > * { margin: 0 0 12px; }
+  .field { display: flex; gap: 8px; align-items: center; }
+  .field label { min-width: 60px; }
+  .card { border: 1px solid GrayText; border-radius: 8px; padding: 12px; }
+  .pile { position: relative; width: 240px; height: 90px; }
+  .pile > button { position: absolute; left: 60px; top: 30px; }
+  .pile > p { position: absolute; inset: 0; margin: 0; padding: 12px; background: Canvas; border: 1px solid GrayText; }
+  .list { height: 180px; overflow: auto; border: 1px solid GrayText; }
+  .list > button { display: block; margin: 8px; }
+  .slides { position: relative; height: 40px; }
+  .slides > button { position: absolute; left: 0; }
+  .suggests { position: relative; }
+  .suggests > ul { position: absolute; z-index: 1; left: 68px; top: 24px; width: 180px; margin: 0; padding: 4px 0; list-style: none; background: Canvas; border: 1px solid GrayText; }
+  .suggests > ul button { display: block; width: 100%; border: 0; background: none; text-align: left; }
+  .suggests > ul + button { margin: 12px 0 0 68px; }
+  /* Away from where the scene before left the pointer: it must come here by itself. */
+  .aside { margin: 180px 0 12px 260px; }
+  .drag { display: flex; gap: 120px; }
+  .drag > * { width: 90px; padding: 24px 12px; text-align: center; border: 1px solid GrayText; user-select: none; -webkit-user-select: none; }
+</style>
+<main></main>
+<script>
+  const show = document.querySelector("main");
+  const post = (line) => window.webkit?.messageHandlers?.journal ? window.webkit.messageHandlers.journal.postMessage(line) : console.log(JSON.stringify(line));
+  const happened = (event, value) => post(value === undefined ? { event } : { event, value });
+
+  /** What the page itself keeps of its fields, by name. Only `input` events change it. */
+  const kept = new Map();
+  window.sweepHolds = () => (kept.size ? [...kept.values()].join("|") : null);
+
+  /** An element with its properties; on…: a listener. */
+  function el(tag, props = {}, ...inside) {
+    const it = document.createElement(tag);
+    for (const [name, value] of Object.entries(props)) {
+      if (name.startsWith("on")) it.addEventListener(name.slice(2), value);
+      else if (name in it) it[name] = value;
+      else it.setAttribute(name, value);
+    }
+    it.append(...inside);
+    return it;
+  }
+  const text = (words) => el("p", {}, words);
+  /** A line that is there from the start, so that nothing moves when it gets its words. */
+  const blank = () => text(" ");
+  const button = (name, onclick, props = {}) => el("button", { type: "button", ...props, ...(onclick && { onclick }) }, name);
+
+  function clock() {
+    const it = text("Clock 0");
+    let n = 0;
+    setInterval(() => { it.textContent = `Clock ${++n}`; }, 200);
+    return it;
+  }
+  function counter() {
+    const it = text("Count 0");
+    let n = 0;
+    return { it, up() { happened("pressed"); it.textContent = `Count ${++n}`; } };
+  }
+  function adder() {
+    const { it, up } = counter();
+    return [button("Add one", up), it];
+  }
+  function choosing() {
+    const line = blank();
+    return { line, choose(n) { happened("pressed", String(n)); line.textContent = `Chosen ${n}`; } };
+  }
+  function check(checked) {
+    const box = el("input", { type: "checkbox", id: "grid", checked, onchange: () => happened("toggled", box.checked ? "on" : "off") });
+    return [el("div", {}, box, el("label", { htmlFor: "grid" }, " Show grid"))];
+  }
+  /** says: what the event tells, null for none. most: how many characters it keeps. */
+  function field(name, { value = "", tag = "input", most, says = (t) => t, ...props } = {}) {
+    kept.set(name, value);
+    const it = el(tag, { id: name, ...(tag === "input" && { type: "text" }), autocomplete: "off", spellcheck: false, value, ...props });
+    it.addEventListener("input", () => {
+      if (most !== undefined && it.value.length > most) it.value = it.value.slice(0, most);
+      kept.set(name, it.value);
+      if (says) happened("text", says(it.value));
+    });
+    return el("div", { className: "field" }, el("label", { htmlFor: name }, name), it);
+  }
+  const focusing = (name) => field(name, { says: null, onfocus: () => happened("focused", name) });
+  function dragging(takes) {
+    const piece = el("div", { draggable: true, ondragstart: (e) => e.dataTransfer.setData("text/plain", "Piece") }, "Piece");
+    const box = el("div", takes ? {
+      ondragover: (e) => e.preventDefault(),
+      ondrop: (e) => { e.preventDefault(); happened("dropped"); piece.remove(); box.textContent = "Piece is in"; },
+    } : {}, "Box");
+    return [el("div", { className: "drag" }, piece, box)];
+  }
+
+  const scenes = {
+    "button": adder,
+    "button-five": adder,
+    "button-dead": () => [button("Idle")],
+    "button-dead-clock": () => [button("Idle"), clock()],
+    "button-clock": () => [...adder(), clock()],
+    "button-quiet": () => [button("Quiet", () => happened("pressed"))],
+    "button-late": () => [button("Slow", () => { happened("pressed"); setTimeout(() => show.append(text("Finished")), 1500); })],
+    "button-gone": () => {
+      const card = el("section", { className: "card" }, text("A card"), button("Close card", () => { happened("pressed"); card.remove(); }));
+      return [text("Cards"), card];
+    },
+    "button-renames": () => {
+      const it = button("Begin", () => { happened("pressed"); it.textContent = "Finish"; });
+      return [it];
+    },
+    "button-off": () => [button("Off now", () => happened("pressed"), { disabled: true })],
+    "button-under": () => [el("div", { className: "pile" }, button("Under", () => happened("pressed")), text("Panel on top"))],
+    "button-moves": () => {
+      const line = blank();
+      const it = button("Mover", () => { happened("pressed"); line.textContent = "Caught"; });
+      // By the clock and not by an animation: WebKit stops those in a window that is covered.
+      const from = performance.now();
+      const timer = setInterval(() => {
+        const part = Math.min(1, (performance.now() - from) / 1000);
+        it.style.left = `${200 * part}px`;
+        if (part === 1) clearInterval(timer);
+      }, 16);
+      return [el("div", { className: "slides" }, it), line];
+    },
+    "button-arrives": () => {
+      const line = blank();
+      setTimeout(() => line.before(button("Arrives", () => { happened("pressed"); line.textContent = "Welcome"; })), 1000);
+      return [text("A button is on its way"), line];
+    },
+    "button-second": () => {
+      const { line, choose } = choosing();
+      return [...[1, 2, 3].map((n) => el("div", { className: "field" }, el("span", {}, `Row ${n}`), button("Pick", () => choose(n)))), line];
+    },
+    "button-far": () => {
+      const { line, choose } = choosing();
+      return [el("div", { className: "list" }, ...Array.from({ length: 40 }, (_, i) => button(`Item ${i + 1}`, () => choose(i + 1)))), line];
+    },
+    "link": () => [el("a", { href: "#more", onclick: (e) => { e.preventDefault(); happened("pressed"); show.append(text("More is here")); } }, "Read more")],
+    "check-on": () => check(false),
+    "check-already": () => check(true),
+    "check-off": () => check(true),
+    "radio": () => [el("fieldset", {}, el("legend", {}, "Level"), ...["Low", "Medium", "High"].map((name) =>
+      el("div", {}, el("input", { type: "radio", name: "level", id: name, checked: name === "Low", onchange: () => happened("chosen", name) }), el("label", { htmlFor: name }, ` ${name}`))))],
+    "tab": () => {
+      const panel = el("div", { role: "tabpanel" }, "General is here");
+      const tabs = ["General", "Details"].map((name) => button(name, () => {
+        if (tabs.find((t) => t.textContent === name).getAttribute("aria-selected") === "true") return;
+        happened("chosen", name);
+        for (const t of tabs) t.setAttribute("aria-selected", String(t.textContent === name));
+        panel.textContent = name === "Details" ? "Details are here" : "General is here";
+      }, { role: "tab", "aria-selected": String(name === "General") }));
+      return [el("div", { role: "tablist" }, ...tabs), panel];
+    },
+    "more": () => {
+      const it = el("details", { ontoggle: () => happened("toggled", it.open ? "on" : "off") }, el("summary", {}, "Options"), text("Options are here"));
+      return [it];
+    },
+    "fill": () => [field("Name")],
+    "fill-over": () => [field("Name", { value: "Old text" })],
+    "fill-same": () => [field("Name", { value: "Rina" })],
+    "fill-three": () => ["Name", "City", "Street"].map((name) => field(name, { says: (t) => `${name}: ${t}` })),
+    "fill-cut": () => [field("Short", { most: 3 })],
+    "fill-fixed": () => [field("Fixed", { value: "Stays", readOnly: true })],
+    "fill-lines": () => [field("Notes", { tag: "textarea", rows: 5 })],
+    "fill-accents": () => [field("Name")],
+    "fill-suggests": () => {
+      const city = field("City");
+      const input = city.querySelector("input");
+      const list = el("ul", { hidden: true }, ...["Rome", "Rotterdam", "Rouen"].map((name) => el("li", {}, button(name, () => {
+        input.value = name;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        list.hidden = true;
+      }))));
+      input.addEventListener("input", () => { list.hidden = !input.value; });
+      return [el("div", { className: "suggests" }, city, list, button("Next", () => happened("pressed")))];
+    },
+    "focus": () => ["First", "Second"].map(focusing),
+    "type": () => [field("Name")],
+    "tab-key": () => ["First", "Second"].map(focusing),
+    "enter-key": () => [el("form", { onsubmit: (e) => { e.preventDefault(); happened("entered"); show.append(text("Added")); } }, field("Item", { says: null }))],
+    "shortcut": () => {
+      const { it, up } = counter();
+      document.addEventListener("keydown", (e) => {
+        if (!e.metaKey || !e.shiftKey || e.repeat || e.key.toLowerCase() !== "h") return;
+        e.preventDefault();
+        up();
+      });
+      return [it];
+    },
+    "shortcut-dead": () => [text("Nothing listens")],
+    "wait-text": () => {
+      setTimeout(() => { show.append(text("Ready for you, Rina")); happened("shown"); }, 1000);
+      return [text("One moment")];
+    },
+    "wait-gone": () => {
+      const it = text("Loading");
+      setTimeout(() => { it.remove(); happened("gone"); }, 1000);
+      return [text("Your list"), it];
+    },
+    "wait-never": () => [text("Nothing comes")],
+    "button-dead-tip": () => [button("Idle", null, { title: "A small tip" })],
+    "double": () => {
+      const line = blank();
+      const tell = (value, words) => { happened("pressed", value); line.textContent = words; };
+      // One click is only told once no second one followed.
+      let one;
+      return [button("Card", () => { clearTimeout(one); one = setTimeout(() => tell("single", "Chosen"), 400); },
+        { className: "card", ondblclick: () => { clearTimeout(one); tell("double", "Opened"); } }), line];
+    },
+    "hover": () => {
+      const hint = text("Hint is here");
+      hint.hidden = true;
+      return [button("Card", null, { className: "card aside", onmouseenter: () => { happened("hovered"); hint.hidden = false; }, onmouseleave: () => { hint.hidden = true; } }), hint];
+    },
+    "drag": () => dragging(true),
+    "drag-dead": () => dragging(false),
+  };
+
+  const id = new URLSearchParams(location.search).get("scene") ?? "";
+  if (Object.hasOwn(scenes, id)) {
+    show.append(...scenes[id]());
+    // Not requestAnimationFrame: it does not come in a window that is covered.
+    show.getBoundingClientRect();
+    setTimeout(() => post({ ready: true }));
+  } else show.append(text(`There is no scene "${id}" here.`));
+</script>
+</html>

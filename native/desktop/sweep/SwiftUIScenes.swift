@@ -1,0 +1,233 @@
+import SwiftUI
+
+// The scenes of scenes.json in SwiftUI. Every event is written by the control's action or by the `set` of its binding.
+
+struct Root<Content: View>: View {
+  @ObservedObject var s: Stage
+  let make: (Stage) -> Content
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) { make(s) }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+  }
+}
+
+/// `setup` runs once, `view` again after each change of the stage.
+@MainActor private func ui<Content: View>(_ setup: @escaping (Stage) -> Void = { _ in }, @ViewBuilder _ view: @escaping (Stage) -> Content) -> Maker {
+  { s in
+    setup(s)
+    let host = NSHostingView(rootView: Root(s: s, make: view))
+    host.sizingOptions = [] // the window keeps its size whatever the scene needs
+    return host
+  }
+}
+
+extension Stage {
+  // SwiftUI also sets what a binding holds already (a field does when it gets or loses the keyboard). That is no change.
+  fileprivate func bind<T: Equatable>(_ path: ReferenceWritableKeyPath<Stage, T>, _ set: @escaping (T) -> Void = { _ in }) -> Binding<T> {
+    Binding(get: { self[keyPath: path] }, set: { if $0 != self[keyPath: path] { self[keyPath: path] = $0; set($0) } })
+  }
+
+  fileprivate func text(_ name: String, tell: @escaping (String) -> String = { $0 }) -> Binding<String> {
+    Binding(get: { self.texts[name] ?? "" }, set: { if $0 != self.texts[name] { self.texts[name] = $0; self.say("text", tell($0)) } })
+  }
+
+  /// Three characters at most. Cut one turn later: a field whose binding answers with the same text as before goes on showing the longer one.
+  fileprivate var short: Binding<String> {
+    Binding(get: { self.texts["Short"] ?? "" }, set: { text in
+      guard text != self.texts["Short"] else { return }
+      self.texts["Short"] = text
+      guard text.count > 3 else { return self.say("text", text) }
+      timer(0) { self.texts["Short"] = String(text.prefix(3)); self.say("text", String(text.prefix(3))) }
+    })
+  }
+}
+
+@MainActor private func holding(_ texts: KeyValuePairs<String, String>) -> (Stage) -> Void {
+  { s in
+    s.fields = texts.map(\.key)
+    s.texts = Dictionary(texts.map { ($0.key, $0.value) }, uniquingKeysWith: { $1 })
+  }
+}
+
+@MainActor private let counter: Maker = ui { s in
+  Button("Add one") { s.press() }
+  Text("Count \(s.count)")
+}
+
+@MainActor private func ticking(_ s: Stage) { s.every(200) { s.clock += 1 } }
+
+@MainActor private func check(_ start: Bool) -> Maker {
+  ui({ $0.on = start }) { s in Toggle("Show grid", isOn: s.bind(\.on) { s.say("toggled", $0 ? "on" : "off") }) }
+}
+
+@MainActor private func named(_ start: String = "") -> Maker {
+  ui(holding(["Name": start])) { s in Form { TextField("Name", text: s.text("Name")).frame(width: 300) } }
+}
+
+@MainActor private func picker(_ s: Stage, _ title: String, _ names: [String]) -> some View {
+  Picker(title, selection: s.bind(\.pick) { s.say("chosen", $0) }) { ForEach(names, id: \.self) { Text($0) } }.fixedSize()
+}
+
+struct TwoFields: View {
+  let s: Stage
+  @FocusState private var at: String?
+  var body: some View {
+    Form { ForEach(["First", "Second"], id: \.self) { TextField($0, text: s.text($0)).focused($at, equals: $0).frame(width: 300) } }
+      .onChange(of: at) { if let at { s.say("focused", at) } }
+  }
+}
+@MainActor private let twoFields: Maker = ui(holding(["First": "", "Second": ""])) { s in TwoFields(s: s) }
+
+/// Lies behind the lines and watches the scroll view they are in. A GeometryReader misses a scroll that comes without a gesture.
+private struct Watcher: NSViewRepresentable {
+  final class Inside: NSView {
+    var found: ((NSClipView) -> Void)?
+    override func viewDidMoveToWindow() { if window != nil, let clip = enclosingScrollView?.contentView { found?(clip); found = nil } }
+  }
+  let s: Stage
+  func makeNSView(context: Context) -> Inside {
+    let view = Inside()
+    view.found = { [unowned s] in s.watch($0) }
+    return view
+  }
+  func updateNSView(_ view: Inside, context: Context) {}
+}
+
+@MainActor private func lines(from anchor: UnitPoint) -> Maker {
+  ui { s in
+    ScrollView {
+      VStack(alignment: .leading) { ForEach(1...100, id: \.self) { Text("Line \($0)") } }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Watcher(s: s))
+    }
+    .defaultScrollAnchor(anchor)
+    .accessibilityLabel("Lines")
+    .frame(width: 400, height: 380)
+  }
+}
+
+@MainActor private let counting: Maker = ui { s in Text("Count \(s.count)") }
+
+@MainActor let swiftUIScenes: [String: Maker] = [
+  "button": counter, "button-five": counter,
+  "button-clock": ui(ticking) { s in
+    Button("Add one") { s.press() }
+    HStack { Text("Count \(s.count)"); Text("Clock \(s.clock)") }
+  },
+  "button-dead": ui { _ in Button("Idle") {} },
+  "button-dead-tip": ui { _ in Button("Idle") {}.help("A small tip") },
+  "button-dead-clock":ui(ticking) { s in Button("Idle") {}; Text("Clock \(s.clock)") },
+  "button-quiet": ui { s in Button("Quiet") { s.say("pressed") } },
+  "button-late": ui { s in
+    Button("Slow") { s.say("pressed"); s.after(1500) { s.shown = true } }
+    if s.shown { Text("Finished") }
+  },
+  "button-gone": ui({ $0.shown = true }) { s in
+    if s.shown { GroupBox { Button("Close card") { s.say("pressed"); s.shown = false }.padding(30) } }
+  },
+  "button-renames": ui { s in Button(s.on ? "Finish" : "Begin") { s.say("pressed"); s.on = true } },
+  "button-window": ui { s in Button("Close this") { s.closeWindow() } },
+  "button-grows": ui { s in Button("Grow") { s.growWindow() } },
+  "button-sheet": ui { s in
+    Button("Open sheet") { s.say("pressed"); s.shown = true }
+      .sheet(isPresented: s.bind(\.shown)) { Text("Sheet is here").frame(width: 300, height: 120) }
+  },
+  "alert-button": ui({ s in timer(0) { s.shown = true } }) { s in
+    Color.clear.alert("Save it without a site?", isPresented: s.bind(\.shown)) {
+      Button("Add site") { s.say("pressed", "Add site") }
+      Button("Go on") { s.say("pressed", "Go on") }
+    }
+  },
+  "button-popover": ui { s in
+    Button("Info") { s.say("pressed"); s.shown = true }
+      .popover(isPresented: s.bind(\.shown)) { Text("Popover is here").padding(20) }
+  },
+  "button-busy": ui { s in
+    Button("Work") { s.work() }
+    if s.shown { Text("Worked") }
+  },
+  "button-off": ui { s in Button("Off now") { s.say("pressed") }.disabled(true) },
+  "button-under": ui { s in
+    ZStack {
+      Button("Under") { s.say("pressed") }
+      Rectangle().fill(Color(nsColor: .controlColor)).overlay(alignment: .top) { Text("Panel on top").padding(10) }
+    }.frame(width: 320, height: 120)
+  },
+  "button-moves": ui({ s in s.slide { s.place = $0 } }) { s in
+    Button("Mover") { s.say("pressed"); s.note = "Caught" }.padding(.leading, s.place)
+    Text(s.note)
+  },
+  "button-arrives": ui({ s in s.after(1000) { s.shown = true } }) { s in
+    VStack { if s.shown { Button("Arrives") { s.say("pressed"); s.note = "Welcome" } } }.frame(height: 30)
+    Text(s.note)
+  },
+  "button-second": ui { s in
+    ForEach(1...3, id: \.self) { n in HStack { Text("Row \(n)"); Button("Pick") { s.say("pressed", "\(n)"); s.note = "Chosen \(n)" } } }
+    Text(s.note)
+  },
+  "button-far": ui { s in
+    ScrollView {
+      VStack(alignment: .leading) { ForEach(1...40, id: \.self) { n in Button("Item \(n)") { s.say("pressed", "\(n)"); s.note = "Chosen \(n)" } } }.frame(maxWidth: .infinity, alignment: .leading)
+    }.frame(width: 300, height: 380)
+    Text(s.note)
+  },
+  "link": ui { s in
+    Link("Read more", destination: URL(string: "https://sweep.invalid/more")!)
+      .environment(\.openURL, OpenURLAction { _ in s.say("pressed"); s.shown = true; return .handled }) // never the browser
+    if s.shown { Text("More is here") }
+  },
+  "check-on": check(false), "check-already": check(true), "check-off": check(true),
+  "radio": ui({ $0.pick = "Low" }) { s in picker(s, "Level", ["Low", "Medium", "High"]).pickerStyle(.radioGroup) },
+  "segments": ui({ $0.pick = "One" }) { s in picker(s, "Part", ["One", "Two", "Three"]).pickerStyle(.segmented) },
+  "popup": ui({ $0.pick = "Red" }) { s in picker(s, "Colour", ["Red", "Green", "Blue"]).pickerStyle(.menu) },
+  "tab": ui({ $0.pick = "General" }) { s in
+    TabView(selection: s.bind(\.pick) { s.say("chosen", $0) }) {
+      Text("General is here").tabItem { Text("General") }.tag("General")
+      Text("Details are here").tabItem { Text("Details") }.tag("Details")
+    }.frame(width: 420, height: 240)
+  },
+  "menu-right": ui { s in
+    Button { s.say("pressed", "Card") } label: { Text("Card").frame(width: 140, height: 40) }
+      .contextMenu { Button("Mark") { s.say("pressed", "Mark"); s.shown = true } }
+    if s.shown { Text("Marked") }
+  },
+  "more": ui { s in
+    DisclosureGroup("Options", isExpanded: s.bind(\.on) { s.say("toggled", $0 ? "on" : "off") }) { Text("Options are here") }.frame(width: 300)
+  },
+  "row": ui { s in
+    List(["Row 1", "Row 2", "Row 3", "Row 4", "Row 5"], id: \.self, selection: Binding<String?>(
+      get: { s.pick.isEmpty ? nil : s.pick },
+      set: { s.pick = $0 ?? ""; if let row = $0 { s.say("chosen", row) } }
+    )) { Text($0) }.frame(width: 300, height: 200)
+  },
+  "fill": named(), "fill-over": named("Old text"), "fill-same": named("Rina"), "fill-accents": named(), "type": named(),
+  "fill-three": ui(holding(["Name": "", "City": "", "Street": ""])) { s in
+    Form { ForEach(["Name", "City", "Street"], id: \.self) { name in TextField(name, text: s.text(name) { "\(name): \($0)" }).frame(width: 300) } }
+  },
+  "fill-cut": ui(holding(["Short": ""])) { s in Form { TextField("Short", text: s.short).frame(width: 300) } },
+  "fill-lines": ui(holding(["Notes": ""])) { s in
+    Text("Notes")
+    TextEditor(text: s.text("Notes")).accessibilityLabel("Notes").frame(width: 400, height: 200)
+  },
+  "focus": twoFields, "tab-key": twoFields,
+  "enter-key": ui(holding(["Item": ""])) { s in
+    Form { TextField("Item", text: s.text("Item")).frame(width: 300).onSubmit { s.say("entered"); s.shown = true } }
+    if s.shown { Text("Added") }
+  },
+  "shortcut": { s in s.tool = ("h", { s.press() }); return counting(s) },
+  "shortcut-dead": ui { _ in Text("Nothing listens") },
+  "scroll": lines(from: .top), "scroll-end": lines(from: .bottom),
+  "wait-text": ui({ s in s.after(1000) { s.shown = true; s.say("shown") } }) { s in if s.shown { Text("Ready for you, Rina") } },
+  "wait-gone": ui({ s in s.after(1000) { s.on = true; s.say("gone") } }) { s in if !s.on { Text("Loading") } },
+  "wait-never": ui { _ in Text("Nothing comes") },
+  "double": ui { s in
+    Button { s.clicked() } label: { Text("Card").frame(width: 140, height: 40) }
+    Text(s.note)
+  },
+  "hover": ui { s in
+    Button {} label: { Text("Card").frame(width: 140, height: 40) }.onHover { inside in
+      if inside { s.say("hovered") }
+      s.shown = inside
+    }
+    if s.shown { Text("Hint is here") }
+  },
+]
