@@ -53,7 +53,7 @@ private final class Program {
   /// What the helper does with one action. In front when there is an `onHand`.
   func run(_ v: Json, on el: AXUIElement, web: Bool = false, seconds: Double = 5, may: @escaping (BehindEngine) throws -> Void = { _ in }) -> (verdict: Verdict?, r: Refused?) {
     do {
-      let act = try Act(v.merging(["snap": "s", "at": ["ref": 0]]) { $1 }), engine = BehindEngine(calls: calls)
+      let asked = try Act(v.merging(["snap": "s", "at": ["ref": 0]]) { $1 }), engine = BehindEngine(calls: calls)
       var aim = Aim(pid: Self.pid, window: 7, role: has[el]?[kAXRoleAttribute] as? String ?? "", web: web, el: el)
       aim.menus = menus
       if let onHand {
@@ -67,6 +67,7 @@ private final class Program {
           onHand(move)
         }
       }
+      let act = try asSent(asked, to: aim, read: calls.read)
       let watch = try Watched(Want(act), of: Subject(pid: Self.pid, window: 7, el: act.verb == .choose ? nil : el), calls: witness, ledgers: Ledgers()) {}
       let left = try engine.send(Deed(act, front: aim.hand != nil), to: aim, still: {}, may: { try may(engine) }, deadlineNs: nowNs() + UInt64(seconds * 1e9))
       watch.step = engine.step
@@ -159,6 +160,27 @@ private func numberCases() {
   let dragged = front.mac.run(set("40"), on: front.el), lost = slider(0, 0, 100, writes: { _ in nil })
   lost.mac.onHand = { _ in }
   check("C7 a slider that says yes and does not move", [("not done", stuck.verdict == .other), ("actions tried once", liar.mac.sent.filter { $0 == kAXIncrementAction }.count == 1), ("in front: the knob is drawn", dragged.verdict == reached && front.mac.hands == ["drag 100-188"]), ("which also fails", lost.mac.run(set("40"), on: lost.el).verdict == .other)])
+}
+
+/// A field at "3", on a page or a program's own. It takes text and nothing else; `becomes`: what it makes of that.
+private func amount(_ role: String = kAXTextFieldRole, web: Bool, _ more: [String: Any] = [:], becomes: @escaping (String) -> String = { $0 }) -> (mac: Program, el: AXUIElement, text: () -> String?) {
+  let mac = Program(), el = mac.add(role, [kAXValueAttribute: "3", kAXNumberOfCharactersAttribute: 1].merging(more) { $1 }, can: [kAXValueAttribute, kAXSelectedTextRangeAttribute, kAXSelectedTextAttribute])
+  if web { mac.focused = mac.add("AXWebArea", kids: [el]) }
+  mac.onSet = { el, name, value in
+    if name == kAXSelectedTextRangeAttribute { mac.focused = el; mac.show(el, name, value) }
+    if name == (web ? kAXValueAttribute : kAXSelectedTextAttribute), let s = value as? String { mac.show(el, kAXValueAttribute, becomes(s)) }
+  }
+  return (mac, el, { mac.has[el]?[kAXValueAttribute] as? String })
+}
+private func amountCases() {
+  let shown = Verdict.done(.text)
+  let all = [("a page's field", kAXTextFieldRole, true), ("a page's stepper", kAXIncrementorRole, true), ("a program's own field", kAXTextFieldRole, false)].map { name, role, web -> (String, Bool) in
+    let f = amount(role, web: web), got = f.mac.run(set("7"), on: f.el, web: web)
+    return ("\(name): \(f.text() ?? "-") \(got.r?.message ?? "")", f.text() == "7" && got.verdict == shown)
+  }
+  let odd = amount(web: true, becomes: { _ in "abc" }), stuck = amount(web: true, becomes: { _ in "3" }), ranged = amount(kAXIncrementorRole, web: true, [kAXMinValueAttribute: 0.0, kAXMaxValueAttribute: 5.0]), far = ranged.mac.run(set("7"), on: ranged.el, web: true)
+  check("C18 a number set into a text field", all + [("abc in it afterwards", odd.mac.run(set("7"), on: odd.el, web: true).verdict == .other), ("the old number", stuck.mac.run(set("7"), on: stuck.el, web: true).verdict == .other),
+    ("out of its range: nothing written", far.r?.code == .badInput && ranged.text() == "3" && ranged.mac.quiet)])
 }
 
 /// A date of parts that takes keys only, in the order given. Parts by kind: how they look to a reader.
@@ -313,7 +335,7 @@ private func wireCases() {
 
 /// Whether all went well.
 func controlCases() -> Bool {
-  textCases(); numberCases(); dateCases(); rowCases(); popUpCases(); menuCases(); wireCases()
+  textCases(); numberCases(); amountCases();dateCases(); rowCases(); popUpCases(); menuCases(); wireCases()
   let told = ["Rina", "Ada", "Cid", "Row 29", "Green", "Gree", "Blue", "letter", "Export", "Picture", "Twin"].filter { word in messages.contains { $0.contains(word) } }
   check("C16 no refusal quotes a text or a name", [("\(told)", told.isEmpty && messages.count > 15)])
   return !failed

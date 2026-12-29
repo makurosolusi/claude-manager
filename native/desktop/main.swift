@@ -372,30 +372,35 @@ final class Helper {
       } catch var e as Refused { e.began = step.began; throw e }
     }
     let types = act.verb == .type || act.verb == .fill || (act.verb == .key && act.times > 1), changed = Refused(.changed, "The screen changed.")
-    func watch() throws -> Watched { try eyes.watch(act) { [brake] in try brake.check(run) } }
-    if let deed {
+    func watch(_ act: Act) throws -> Watched { try eyes.watch(act) { [brake] in try brake.check(run) } }
+    if deed != nil {
+      /// Only the judged element tells whether a number goes in as text.
+      func made(_ aim: Aim) throws -> (act: Act, deed: Deed, before: Watched) {
+        let sent = try asSent(act, to: aim, read: axValue)
+        return (sent, try Deed(sent, front: front), try watch(sent))
+      }
       // A probe or a quick look does not see that a list has put another row on the same button, so the full look comes after the proof.
       // His own hand is as good a proof, and a move of ours would tug at his pointer.
       if !brake.sawHand { try hands.proveInPlace(run) }
       // Nothing slow may lie between that look and the step, so what the step needs is made ready before it, by what the probe judged.
       _ = startedEngine()
-      var aim = try? eyes.aim(nil), before = try aim.map { _ in try watch() }
+      var aim = try? eyes.aim(nil), step = try aim.map(made)
       for _ in 0..<2 {
         _ = try same()
         var judged = try eyes.aim(aim)
         if front { judged.hand = byHand }
-        if let aim, let before, CFEqual(aim.el, judged.el) { return try behind(deed, act, to: judged, before, run, still: { try still(dragging: $0) }, inField: inField) }
-        aim = judged; before = try watch()
+        if let aim, let step, CFEqual(aim.el, judged.el) { return try behind(step.deed, step.act, to: judged, step.before, run, still: { try still(dragging: $0) }, inField: inField) }
+        aim = judged; step = try made(judged)
       }
       throw changed
     }
     let look = try first()
     /// What the step is compared with. Hovering starts with the way to the target; keys and text go to no place, so there is no second look to read it beside.
-    var before: Watched? = act.verb == .hover ? try watch() : nil
+    var before: Watched? = act.verb == .hover ? try watch(act) : nil
     func again() throws {
       for _ in 0..<2 {
         let of = eyes.target
-        if act.verb != .hover { before = try watch() }
+        if act.verb != .hover { before = try watch(act) }
         _ = try same()
         if of == eyes.target { return }
         if act.verb == .hover { break } // the pointer lies on it by now
@@ -404,7 +409,7 @@ final class Helper {
     }
     var over = false
     do {
-      try hands.perform(act, at: look.at, to: look.to, run: run, again: again, still: { if before == nil { before = try watch() }; try still(dragging: $0) }, waits: { try eyes.waits() }, field: Field(ready: inField),
+      try hands.perform(act, at: look.at, to: look.to, run: run, again: again, still: { if before == nil { before = try watch(act) };try still(dragging: $0) }, waits: { try eyes.waits() }, field: Field(ready: inField),
                         pen: Pen(lines: look.lines, gapMs: gap, start: { try still(dragging: false, at: $0) }))
       over = true
       guard let before else { throw Refused(.helper, "The step was sent, but nothing was read before it.") }

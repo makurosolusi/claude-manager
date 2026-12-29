@@ -151,6 +151,17 @@ struct Control {
   }
 }
 
+/// How a step goes to this element: a number for a text field, or for a stepper that is one, goes in as text and is read back as text. One out of the
+/// field's range stays as it is and is refused with it.
+func asSent(_ act: Act, to aim: Aim, read: @escaping (AXUIElement, String) -> AnyObject?) throws -> Act {
+  guard act.verb == .set, case let .value(.number(want))? = act.goal else { return act }
+  let control = Control(el: aim.el, read: read)
+  func isStepperField() throws -> Bool { try answered { read(aim.el, kAXNumberOfCharactersAttribute) != nil && number(read(aim.el, kAXValueAttribute)) == nil } }
+  guard try fieldRoles.contains(aim.role) || (aim.role == kAXIncrementorRole && isStepperField()) else { return act }
+  if let (_, min, max) = try answered({ control.amount() }), let min, let max, max > min, !(min...max).contains(want) { return act }
+  return try Act(act.raw.merging(["verb": "fill", "text": act.raw["value"] ?? ""]) { $1 })
+}
+
 /// At most 8 names to choose from instead: those that hold the wanted one, or lie in it, first.
 private func nearNames(_ want: String, _ all: [String], kind: Kind) -> [Json] {
   let want = want.lowercased(), named = all.filter { !$0.isEmpty }
