@@ -1,9 +1,9 @@
 // `settle`: waits until the window in front has stopped changing.
 import AppKit
 
-/// What is compared. `picture` is the fingerprint of a small picture; nil when macOS gives us none, then the other three decide.
+/// What is compared. `picture` is nil when macOS gives us none, then the other three decide.
 struct Calm: Equatable {
-  let windowId: CGWindowID, title: String, focus: AXUIElement?, picture: Data?
+  let windowId: CGWindowID, title: String, focus: AXUIElement?, picture: Tiles?
 }
 
 /// Milliseconds between two looks, from the start of one to the start of the next.

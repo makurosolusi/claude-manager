@@ -4,8 +4,6 @@ import AppKit
 
 /// How long an action may use the look of its own probe.
 private let probeLastsNs: UInt64 = 300_000_000
-/// How long a field it filled may take to show its text.
-private let showsNs: UInt64 = 300_000_000
 private let memoryMaxMb = 150.0
 
 final class Helper {
@@ -210,7 +208,7 @@ final class Helper {
   private func endEngine() { sync { () -> Background? in defer { engine = nil }; return engine }?.cancel() }
 
   /// One judged step. What the engine refuses is the answer: nothing is sent twice, and our own hands never take over.
-  private func behind(_ deed: Deed, _ act: Act, to aim: Aim, _ run: Run, still: (_ moving: Bool) throws -> Void, inField: () throws -> Bool) throws -> Json {
+  private func behind(_ deed: Deed, _ act: Act, to aim: Aim, _ watch: Watched, _ run: Run, still: (_ moving: Bool) throws -> Void, inField: () throws -> Bool) throws -> Json {
     let engine = startedEngine()
     var began = false, asked = false
     /// A step in parts moves what was judged: a page scrolls, a field grows. From the second part on, its place says nothing any more.
@@ -221,17 +219,17 @@ final class Helper {
       asked = true
       try brake.check(run)
     }
-    func shows() throws -> Bool? { _ = try inField(); return sameText(eyes.shown(), act.text) }
+    var typed: Int?
     do {
-      let confirmed = try engine.send(deed, to: aim, still: fits, may: { [brake] in try brake.check(run) }, deadlineNs: run.deadlineNs)
-      began = true
-      if fieldRoles.contains(aim.role), act.verb == .fill || (act.verb == .click && !act.right && confirmed) { eyes.went(into: aim) }
-      var out: Json = act.verb == .type || act.verb == .fill ? ["typed": act.text.unicodeScalars.count] : [:]
-      if act.verb != .fill { out["confirmed"] = confirmed; return out }
-      var same = try shows()
-      let end = nowNs() + showsNs
-      while same != true && nowNs() < end { usleep(20_000); try brake.check(run); same = try shows() }
-      out["same"] = same ?? NSNull()
+      let left = try engine.send(deed, to: aim, still: fits, may: { [brake] in try brake.check(run) }, deadlineNs: run.deadlineNs)
+      began = left || engine.began
+      if left, act.verb == .type || act.verb == .fill { typed = act.text.unicodeScalars.count }
+      let verdict = try watch.verdict(left: left) { try brake.check(run) }
+      var done = false
+      if case .done = verdict { done = true }
+      if fieldRoles.contains(aim.role), act.verb == .fill || (act.verb == .click && !act.right && done) { eyes.went(into: aim) }
+      var out = try answer(verdict, act, typed: typed)
+      if act.verb != .fill { out["confirmed"] = done } // for a dashboard that does not know `outcome` yet
       return out
     } catch let e as Refused {
       var why = e
@@ -240,9 +238,23 @@ final class Helper {
         do { try brake.check(run); why = Refused(.helper, "The action was ended.") } catch let of as Refused { why = of }
       }
       why.began = e.began || began
-      why.typed = e.typed
+      why.typed = e.typed ?? typed
       throw why
     }
+  }
+
+  /// What the dashboard is told of a step that was judged by what is different after it.
+  private func answer(_ verdict: Verdict, _ act: Act, typed: Int?) throws -> Json {
+    var out: Json = [:], same: Any = NSNull()
+    switch verdict {
+    case let .done(proof): out["outcome"] = "done"; out["proof"] = proof.rawValue; same = true
+    case .sent: out["outcome"] = "sent"
+    case .other: out["outcome"] = "other"; same = false
+    case .failed: throw Refused(.helper, "The program did not do the step (error \(AXError.invalidUIElement.rawValue)).")
+    }
+    if let typed { out["typed"] = typed }
+    if act.verb == .fill { out["same"] = same } // for a dashboard that does not know `outcome` yet
+    return out
   }
 
   // MARK: the work
@@ -293,36 +305,48 @@ final class Helper {
       try noQuestion()
       return p.look
     }
-    let types = act.verb == .type || act.verb == .fill
+    let types = act.verb == .type || act.verb == .fill, changed = Refused(.changed, "The screen changed.")
+    func watch() throws -> Watched { try eyes.watch(act) { try brake.check(run) } }
     if let deed {
       // A probe or a quick look does not see that a list has put another row on the same button, so the full look comes after the proof.
       // His own hand is as good a proof, and a move of ours would tug at his pointer.
       if !brake.sawHand { try hands.proveInPlace(run) }
       // Nothing slow may lie between that look and the step, so what the step needs is made ready before it, by what the probe judged.
       _ = startedEngine()
-      var aim = try? eyes.aim(nil)
+      var aim = try? eyes.aim(nil), before = try aim.map { _ in try watch() }
       for _ in 0..<2 {
         _ = try same()
         let judged = try eyes.aim(aim)
-        if let aim, CFEqual(aim.el, judged.el) { return try behind(deed, act, to: judged, run, still: { try still(dragging: $0) }, inField: inField) }
-        aim = judged
+        if let aim, let before, CFEqual(aim.el, judged.el) { return try behind(deed, act, to: judged, before, run, still: { try still(dragging: $0) }, inField: inField) }
+        aim = judged; before = try watch()
       }
-      throw Refused(.changed, "The screen changed.")
+      throw changed
     }
     let look = try first()
+    /// What the step is compared with. Hovering starts with the way to the target; keys and text go to no place, so there is no second look to read it beside.
+    var before: Watched? = act.verb == .hover ? try watch() : nil
+    func again() throws {
+      for _ in 0..<2 {
+        let of = eyes.target
+        if act.verb != .hover { before = try watch() }
+        _ = try same()
+        if of == eyes.target { return }
+        if act.verb == .hover { break } // the pointer lies on it by now
+      }
+      throw changed
+    }
+    var over = false
     do {
-      try hands.perform(act, at: look.at, to: look.to, run: run, again: { _ = try same() }, still: { try still(dragging: $0) }, field: Field(ready: inField, shows: { [eyes] in
-        guard try inField() else { throw Refused(.changed, "The keyboard went elsewhere, so the field was not read back.") }
-        return sameText(eyes.shown(), act.text)
-      }), pen: Pen(lines: look.lines, gapMs: gap, start: { try still(dragging: false, at: $0) }))
+      try hands.perform(act, at: look.at, to: look.to, run: run, again: again, still: { if before == nil { before = try watch() }; try still(dragging: $0) }, field: Field(ready: inField),
+                        pen: Pen(lines: look.lines, gapMs: gap, start: { try still(dragging: false, at: $0) }))
+      over = true
+      guard let before else { throw Refused(.helper, "The step was sent, but nothing was read before it.") }
+      return try answer(try before.verdict(left: true) { try brake.check(run) }, act, typed: types ? hands.typed : nil)
     } catch var e as Refused {
       if types { e.typed = hands.typed }
-      e.began = hands.began
+      e.began = hands.began || over
       throw e
     }
-    var out: Json = types ? ["typed": hands.typed] : [:]
-    if act.verb == .fill { out["same"] = hands.same ?? NSNull() }
-    return out
   }
 
   /// The real state; tells the dashboard when it differs from the last one.

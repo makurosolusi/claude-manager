@@ -21,7 +21,7 @@ enum Weak: Hashable {
 }
 
 /// A small picture of the whole window as one hash for each tile, row by row. `width` and `height` are its pixels.
-struct Tiles {
+struct Tiles: Equatable {
   static let side = 8
   let width: Int, height: Int, hashes: [UInt64]
 
@@ -54,6 +54,8 @@ struct Witness {
   var text: String?, count: Int?, caret: NSRange?
   /// Who has the keys. That nobody has them is a value of its own, not nil. `keysFrame`: only of a field.
   var keys: AnyHashable?, keysInField: Bool?, keysFrame: CGRect?
+  /// Whether the target itself is a field and has them.
+  var targetHasKeys: Bool?
   var barX: Double?, barY: Double?, clipboard: Int?
   var tiles: Tiles?
 
@@ -89,7 +91,8 @@ private extension Want {
     case .state: return differs(old.on, new.on) || differs(old.selected, new.selected) || differs(old.open, new.open)
     case .keys:
       if case .key = self { return differs(old.keys, new.keys) }
-      return differs(old.keys, new.keys) && new.keysInField == true
+      // A press on a field wants the keys there, and has them also when they were there before.
+      return new.targetHasKeys == true || differs(old.keys, new.keys) && new.keysInField == true
     case .text: return texts(old, new)
     case .caret: return differs(old.caret, new.caret)
     case .clipboard: return differs(old.clipboard, new.clipboard)

@@ -10,13 +10,15 @@ extension Element {
 
 /// One text field, holding "Old", that takes what the hands post. Its text goes nowhere but to `sameText`. The flags are what a page may do.
 final class FakeField {
-  private var text = "Old", all = false, focus = false, secret = false
+  private var text = "Old", all = false, focus = false, secret = false, opened = 0, bar = 0.0
   private let flag: (String) -> Bool, lock = NSLock()
   init(_ flag: @escaping (String) -> Bool) { self.flag = flag }
 
   func take(_ e: CGEvent) {
     lock.lock(); defer { lock.unlock() }
     if e.type == .leftMouseDown { focus = !flag("moves-focus"); secret = flag("turns-secret") }
+    if e.type == .leftMouseUp || e.type == .rightMouseUp { opened += 1 }
+    if e.type == .scrollWheel { bar += 0.01 }
     guard e.type == .keyDown else { return }
     if e.flags.contains(.maskCommand) { all = true; if flag("leaves") { focus = false }; return }
     var n = 0, units = [UniChar](repeating: 0, count: 64)
@@ -33,9 +35,34 @@ final class FakeField {
     if secret { throw Refused(.secure, "This is a password field.") }
     return focus && !flag("moves-focus")
   }
-  func shown() -> String? {
+  private func shown() -> String? {
     lock.lock(); defer { lock.unlock() }
     return flag("no-value") ? nil : flag("formats") ? text.replacingOccurrences(of: " ", with: "-") : flag("shows-other") ? text + " 2" : text
+  }
+
+  // MARK: what a step leaves behind
+
+  /// As that engine types into it.
+  func add(_ new: String) { lock.lock(); defer { lock.unlock() }; text += new }
+  /// Each press opens a window, and each scroll moves the bar.
+  func pressed() { lock.lock(); defer { lock.unlock() }; opened += 1 }
+  func scrolled() { lock.lock(); defer { lock.unlock() }; bar += 0.01 }
+  /// `read`: the text was asked for.
+  func witness(_ act: Act, _ read: @escaping () -> Void) -> WitnessCalls {
+    let role = act.verb == .scroll ? kAXScrollAreaRole : act.verb == .fill || act.verb == .type ? kAXTextFieldRole : kAXButtonRole, upright = AXUIElementCreateApplication(4243)
+    return WitnessCalls(windows: { [self] in
+      lock.lock(); defer { lock.unlock() }
+      return ([7] + (0..<opened).map { 100 + $0 }).compactMap { Win([kCGWindowNumber as String: $0, kCGWindowOwnerPID as String: 4242, kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 1000, height: 800).dictionaryRepresentation] as Json) }
+    }, role: { _ in (.success, role) }, read: { [self] of, name in
+      if of == upright { return lock.withLock { bar } as CFNumber }
+      switch name {
+      case kAXVerticalScrollBarAttribute: return upright
+      case kAXSubroleAttribute: return lock.withLock { secret } ? kAXSecureTextFieldSubrole as CFString : nil
+      case kAXValueAttribute: read(); return shown() as CFString?
+      default: return nil
+      }
+    }, frame: { _ in CGRect(x: 100, y: 100, width: 80, height: 20) }, settable: { _, _ in true }, keys: { .nobody }, newest: { _ in }, tiles: { _, _ in throw Refused(.permission, "") },
+       clipboard: { 0 }, pointer: { nil }, active: { nil })
   }
 }
 

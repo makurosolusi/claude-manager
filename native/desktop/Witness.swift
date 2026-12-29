@@ -1,0 +1,271 @@
+// Reads what Judge.swift compares, right before and right after a step, the same way in front and behind.
+import AppKit
+
+/// How long one small picture may take.
+private let pictureSeconds = 0.5
+/// How long a wait goes on before the brake is asked again.
+private let sliceNs: UInt64 = 5_000_000
+/// A longer text is not read for a key or for typing: its length and the caret tell enough.
+private let longText = 20_000
+/// How far up the row of an element is looked for, and the field around what has the keys.
+private let climbMax = 8
+private let statefulRoles: Set<String> = [kAXCheckBoxRole, "AXSwitch", kAXRadioButtonRole]
+
+extension Want {
+  init(_ act: Act) {
+    switch act.verb {
+    case .click: self = act.right ? .menu : .press
+    case .hover: self = .hover
+    case .drag: self = .drag
+    case .draw: self = .draw
+    case .scroll: self = .scroll
+    case .fill: self = .fill(act.text)
+    // A Tab or Enter leaves the field, so the text need not be in it afterwards.
+    case .type: self = pieces(act.text).contains { if case .key = $0 { return true } else { return false } } ? .key : .type(act.text)
+    case .key: self = act.chord.map { ["c", "x"].contains($0.key) && $0.flags == .maskCommand } == true ? .copy : .key
+    }
+  }
+}
+
+extension Witness {
+  /// What macOS itself says of a window. An empty list is no answer: there is always some window.
+  init(_ all: [Win], _ id: CGWindowID, _ pid: pid_t) {
+    self.init()
+    guard !all.isEmpty else { return }
+    let own = all.first { $0.id == id && $0.pid == pid }
+    windowThere = own != nil; window = own?.frame
+    title = own.flatMap { $0.title.isEmpty ? nil : $0.title } // empty also without the permission
+    windows = Set(all.filter { $0.pid == pid }.map(\.id))
+  }
+}
+
+/// One ledger for each of the last windows. Belongs to the work queue.
+final class Ledgers {
+  static let most = 4
+  private var all: [(id: CGWindowID, pid: pid_t, ledger: Stillness)] = []
+
+  func use<T>(_ id: CGWindowID, _ pid: pid_t, _ f: (inout Stillness) throws -> T) rethrows -> T {
+    var ledger = all.first { $0.id == id && $0.pid == pid }?.ledger ?? Stillness()
+    all.removeAll { $0.id == id }
+    defer { all = (all + [(id, pid, ledger)]).suffix(Self.most) }
+    return try f(&ledger)
+  }
+  func forget(_ id: CGWindowID) { all.removeAll { $0.id == id } }
+  /// A look that happened anyway, begun at `ns`.
+  func saw(_ all: [Win], _ id: CGWindowID, _ pid: pid_t, _ tiles: Tiles?, at ns: UInt64) {
+    var look = Witness(all, id, pid)
+    if look.windowThere == false { return forget(id) }
+    look.tiles = tiles
+    use(id, pid) { $0.see(at: ns, look) }
+  }
+}
+
+/// The small picture, taken while other things are read.
+final class Beside {
+  private let done = DispatchSemaphore(value: 0), end = nowNs() + UInt64(pictureSeconds * 1e9)
+  private var tiles: Tiles?
+  init(_ take: @escaping (Double) throws -> Tiles) {
+    // Without a picture, for whatever reason, everything else goes on.
+    DispatchQueue.global(qos: .userInteractive).async { self.tiles = try? take(pictureSeconds); self.done.signal() }
+  }
+  func wait(_ check: () throws -> Void) throws -> Tiles? {
+    while done.wait(timeout: .now() + .nanoseconds(Int(sliceNs))) != .success { try check(); if nowNs() > end { return nil } }
+    return tiles
+  }
+}
+
+/// What a step is about. `entered`: the field our engine went into last, since WebKit does not name the one with the keys.
+struct Subject {
+  let pid: pid_t, window: CGWindowID, el: AXUIElement?
+  /// A scroll in a web page. `behind`: in a window that need not be in front.
+  var web = false, behind = false, entered: AXUIElement?
+}
+
+/// The macOS calls the reader needs, so that a test can stand in for them.
+struct WitnessCalls {
+  var windows: () -> [Win] = drawn
+  /// `.invalidUIElement` once the element is gone.
+  var role: (AXUIElement) -> (AXError, String?) = {
+    var v: CFTypeRef?
+    let e = AXUIElementCopyAttributeValue($0, kAXRoleAttribute as CFString, &v)
+    Late.note(e)
+    return (e, v as? String)
+  }
+  var read: (AXUIElement, _ attribute: String) -> AnyObject? = axValue
+  var frame: (AXUIElement) -> CGRect? = axFrame
+  var settable: (AXUIElement, _ attribute: String) -> Bool = { el, name in
+    var yes: DarwinBoolean = false
+    let e = AXUIElementIsAttributeSettable(el, name as CFString, &yes)
+    Late.note(e)
+    return e == .success && yes.boolValue
+  }
+  var keys: () -> Keys
+  /// Makes a Chrome-like program behind others tell its newest state; nothing for any other.
+  var newest: (_ window: CGRect) -> Void
+  var tiles: (CGWindowID, Double) throws -> Tiles
+  /// Only the number of the clipboard's last change, never what is in it.
+  var clipboard: () -> Int = { NSPasteboard.general.changeCount }
+  var pointer: () -> CGPoint? = { CGEvent(source: nil)?.location }
+  var active: () -> pid_t? = { world.front() }
+}
+private func drawn() -> [Win] { windows() } // inside of the struct, `windows` is its own
+
+/// One step under watch: made right before it, asked right after it. What it reads of texts is only compared and goes nowhere.
+final class Watched {
+  private let want: Want, of: Subject, calls: WitnessCalls, ledgers: Ledgers
+  private var before = Witness(), beforeNs: UInt64 = 0, pointer: CGPoint?, active: pid_t?
+  /// The program was late once: from then on only macOS itself is asked.
+  private var silent = false
+  /// Found once: the scroll bars that would move, and what says whether the target is selected.
+  private var barX: AXUIElement?, barY: AXUIElement?, chosen: AXUIElement?
+
+  init(_ want: Want, of: Subject, calls: WitnessCalls, ledgers: Ledgers, check: () throws -> Void) throws {
+    self.want = want; self.of = of; self.calls = calls; self.ledgers = ledgers
+    beforeNs = nowNs()
+    if wantsPicture { pointer = calls.pointer(); active = calls.active() }
+    if case .scroll = want, let el = of.el { barX = bar(kAXHorizontalScrollBarAttribute, el); barY = bar(kAXVerticalScrollBarAttribute, el) }
+    before = try look(first: true, check)
+  }
+
+  /// `left`: false when the step provably never went out.
+  func verdict(left: Bool, check: () throws -> Void) throws -> Verdict {
+    guard left else { return .failed }
+    let verdict = try ledgers.use(of.window, of.pid) { ledger in
+      ledger.see(at: beforeNs, before)
+      ledger.step(at: nowNs())
+      return try watched(want, before, left: left, &ledger, now: nowNs, sleep: { ns in
+        let end = nowNs() + ns
+        while nowNs() < end { try check(); usleep(UInt32(min(sliceNs, end - min(end, nowNs())) / 1000)) }
+      }, look: { try look(first: false, check) })
+    }
+    if verdict == .done(.windowGone) { ledgers.forget(of.window) }
+    return verdict
+  }
+
+  private var wantsPicture: Bool {
+    switch want {
+    case .press: return !before.stateful
+    case .key, .hover, .drag, .draw: return true
+    case .scroll: return of.web && !of.behind
+    case .menu, .copy, .fill, .type: return false
+    }
+  }
+
+  private func look(first: Bool, _ check: () throws -> Void) throws -> Witness {
+    try check()
+    var w = Witness(calls.windows(), of.window, of.pid)
+    if w.windowThere == false { return w }
+    if case .copy = want { w.clipboard = calls.clipboard() }
+    let picture = wantsPicture ? Beside { [calls, of] in try calls.tiles(of.window, $0) } : nil
+    readElements(&w, first: first)
+    // A strong proof needs no picture.
+    if !first, case .done = judge(want, before, w, left: true, proven: { _ in false }) { return w }
+    if let tiles = try picture?.wait(check), first || !disturbed(w) { w.tiles = tiles }
+    return w
+  }
+
+  /// Whether the picture may show what the owner did: his pointer lights up what it goes over, and an active program looks different.
+  private func disturbed(_ w: Witness) -> Bool {
+    if calls.active() != active { return true }
+    guard of.behind else { return false } // there his hand has ended the step already
+    let now = calls.pointer()
+    return now != pointer && [now, pointer].contains { p in p.map { p in [before.window, w.window].contains { $0?.contains(p) == true } } ?? true }
+  }
+
+  // MARK: through Accessibility
+
+  /// Nil when the program is or was late.
+  private func ask<T>(_ f: () -> T?) -> T? {
+    guard !silent else { return nil }
+    let late = Late.count, v = f()
+    silent = Late.count != late
+    return silent ? nil : v
+  }
+  private func read(_ el: AXUIElement, _ name: String) -> AnyObject? { ask { calls.read(el, name) } }
+  private func role(_ el: AXUIElement) -> String? { ask { calls.role(el).1 } }
+  /// The element and what it lies in, `most` of them.
+  private func up(_ el: AXUIElement, _ most: Int, until: (AXUIElement) -> Bool) -> AXUIElement? {
+    var next: AXUIElement? = el
+    for _ in 0..<most { guard let at = next else { break }; if until(at) { return at }; next = axElement(read(at, kAXParentAttribute)) }
+    return nil
+  }
+
+  private func readElements(_ w: inout Witness, first: Bool) {
+    if case .menu = want { return }
+    if case .copy = want { return }
+    if !first, of.behind, let window = w.window { _ = ask { calls.newest(window) } }
+    if case .scroll = want {
+      w.barX = barX.flatMap(place); w.barY = barY.flatMap(place)
+    } else if let el = of.el { readTarget(el, &w, first: first) }
+    if case .press = want { readKeys(&w) } else if wantsPicture { readKeys(&w) }
+  }
+
+  private func readTarget(_ el: AXUIElement, _ w: inout Witness, first: Bool) {
+    guard let (answer, role) = ask({ calls.role(el) }) else { return }
+    if answer == .invalidUIElement { w.targetThere = false }
+    guard answer == .success, let role else { return }
+    w.targetThere = true
+    w.stateful = statefulRoles.contains(role)
+    w.target = ask { calls.frame(el) }
+    // Asked each time: a field can turn into one for passwords.
+    let secret = read(el, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole || silent
+    switch want {
+    case .press, .key:
+      if w.stateful || role == kAXDisclosureTriangleRole { w.on = (read(el, kAXValueAttribute) as? NSNumber)?.intValue }
+      if first { chosen = read(el, kAXSelectedAttribute) != nil ? el : up(el, climbMax) { self.role($0) == kAXRowRole } }
+      w.selected = chosen.flatMap { boolean(read($0, kAXSelectedAttribute)) }
+      w.open = boolean(read(el, kAXExpandedAttribute))
+    default: break
+    }
+    if secret { return }
+    switch want {
+    case .press, .key, .hover, .drag: w.name = [kAXTitleAttribute, kAXDescriptionAttribute].lazy.compactMap { self.read(el, $0) as? String }.first { !$0.isEmpty }
+    default: break
+    }
+    switch want {
+    case .fill where first: break // only what it shows afterwards counts
+    case .fill: w.text = read(el, kAXValueAttribute) as? String
+    case .type, .key:
+      w.count = integer(read(el, kAXNumberOfCharactersAttribute))
+      if w.count ?? 0 <= longText { w.text = read(el, kAXValueAttribute) as? String }
+      if case .key = want { w.caret = range(read(el, kAXSelectedTextRangeAttribute)) }
+    default: break
+    }
+  }
+  private func range(_ v: AnyObject?) -> NSRange? {
+    var r = CFRange()
+    guard let v, CFGetTypeID(v) == AXValueGetTypeID(), AXValueGetValue(v as! AXValue, .cfRange, &r) else { return nil }
+    return NSRange(location: r.location, length: r.length)
+  }
+
+  /// Something in a page that WebKit does not name counts as no field, unless one that we know says that it has the keys.
+  private func readKeys(_ w: inout Witness) {
+    guard let keys = ask({ calls.keys() }) else { return }
+    var el: AXUIElement?, unnamed = "nobody"
+    switch keys {
+    case let .element(e): el = e
+    case .page: unnamed = "page"; el = [of.el, of.entered].compactMap { $0 }.first { boolean(read($0, kAXFocusedAttribute)) == true }
+    case .nobody: break
+    }
+    guard !silent else { return }
+    guard let el else { w.keys = unnamed; w.keysInField = false; w.targetHasKeys = false; return }
+    w.keys = AnyHashable(el)
+    guard let role = role(el) else { return }
+    w.keysInField = fieldRoles.contains(role)
+    if w.keysInField == true { w.keysFrame = ask { calls.frame(el) } }
+    if let target = of.el, self.role(target).map(fieldRoles.contains) == true { w.targetHasKeys = up(el, climbMax) { CFEqual($0, target) } != nil }
+  }
+
+  // MARK: scroll bars
+
+  private func bar(_ name: String, _ el: AXUIElement) -> AXUIElement? {
+    var found: AXUIElement?
+    _ = up(el, 200) { area in // as `rolesUp`
+      guard role(area) == kAXScrollAreaRole, let bar = axElement(read(area, name)), !of.behind || ask({ calls.settable(bar, kAXValueAttribute) }) == true else { return false }
+      found = bar
+      return true
+    }
+    return found
+  }
+  private func place(_ bar: AXUIElement) -> Double? { (read(bar, kAXValueAttribute) as? Double).flatMap { (0...1).contains($0) ? $0 : nil } }
+}

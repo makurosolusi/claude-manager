@@ -16,12 +16,10 @@ func mouseEvent(_ type: CGEventType, _ p: CGPoint, right: Bool = false, clicks: 
   return stamp(e, flags: flags)
 }
 
-/// What a `fill` asks about its field. Both look at the focus and at passwords first, and throw when nothing may go on there.
+/// What a `fill` asks about its field.
 struct Field {
-  /// Whether the field has the keyboard.
+  /// Whether it has the keyboard. Looks at passwords first, and throws when nothing may go on there.
   let ready: () throws -> Bool
-  /// Whether it shows the text; nil when that cannot be told.
-  let shows: () throws -> Bool?
 }
 
 /// The lines of a `draw`, in global points.
@@ -64,8 +62,8 @@ final class Hands {
   /// Held while an event goes out, so a release from the tap can never fall between a check and the press after it.
   private let lock = NSRecursiveLock()
   private var pressed: (at: CGPoint, right: Bool, drag: Bool, flags: CGEventFlags)?
-  /// Of the last action: how much text went out, whether a button or key did, and whether a filled field shows its text.
-  private(set) var typed = 0, began = false, same: Bool?
+  /// Of the last action: how much text went out, and whether a button or key did.
+  private(set) var typed = 0, began = false
   private let source: CGEventSource? = {
     let s = CGEventSource(stateID: .combinedSessionState)
     // Without this macOS may ignore the owner's own mouse for a moment after each of our events.
@@ -93,7 +91,7 @@ final class Hands {
   /// Does the action. `again` looks at the whole target once more, which is slow; `still` is the quick look right before a press or
   /// a key, and with true while a drag is under way. Both throw when something changed.
   func perform(_ act: Act, at: CGPoint?, to: CGPoint?, run: Run, again: () throws -> Void, still: (_ dragging: Bool) throws -> Void, field: Field? = nil, pen: Pen? = nil) throws {
-    typed = 0; began = false; same = nil
+    typed = 0; began = false
     defer { release() }
     switch act.verb {
     case .hover:
@@ -192,14 +190,11 @@ final class Hands {
     let lost = Refused(.changed, "The click did not leave the keyboard in this field.")
     func check() throws { guard try field.ready() else { throw lost } }
     guard let all = parseChord("cmd+a") else { throw Refused(.helper, "This keyboard has no key for Select all.") }
-    var end = nowNs() + 300_000_000
+    let end = nowNs() + 300_000_000
     while !(try field.ready()) { guard nowNs() < end else { throw lost }; try pause(10, run) }
     try pause(30, run) // a page that moves the focus on does it right after the click
     try check(); try key(all.code, all.flags, run); try pause(20, run)
     if text.isEmpty { try check(); try key(51, [], run); try pause(20, run) } else { try type(text, run) { _ in try check() } }
-    end = nowNs() + 300_000_000 // the program may show the last letters a little later
-    same = try field.shows()
-    while same == false && nowNs() < end { try pause(20, run); same = try field.shows() }
   }
 
   private func type(_ text: String, _ run: Run, _ still: (Bool) throws -> Void) throws {

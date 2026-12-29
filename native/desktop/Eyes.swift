@@ -136,7 +136,10 @@ class Eyes {
   private struct Judged { var hit: AXUIElement?, e: Element?, point = CGPoint.zero, keyed: Keyed?, command: Command? }
   private let camera: Camera, fields = SecureFields(), lock = NSLock()
   /// The agent's own look and the last one of `find`, each with its own id. What forgets one forgets both.
-  private var kept: Kept?, found: Kept?, judged = Judged() // the second one belongs to the work queue
+  private var kept: Kept?, found: Kept?, judged = Judged(), judgedIn: Front? // the last two belong to the work queue
+  private lazy var glance = camera.glance()
+  /// Which parts of the last windows stand still, from every look that happens.
+  let ledgers = Ledgers()
   /// The window to look at when it is not the one in front. Belongs to the work queue, where each job sets it.
   var pin: Pin?
   /// The field the engine went into last. Belongs to the work queue too.
@@ -173,6 +176,8 @@ class Eyes {
     let front = try Front(pin), displays = Display.all()
     guard let display = Display.of(front.frame, in: displays) else { throw Refused(.locked, "No display is on.") }
     try prepare(front)
+    let began = nowNs(), drawn = windows(), beside = Beside { [glance] in try glance(front.id, $0) } // the agent's own picture is too large to compare
+    defer { if let tiles = try? beside.wait({}) { ledgers.saw(drawn, front.id, front.pid, tiles, at: began) } }
     let scene = { Scene(front.id, frame: front.frame, display: display.frame, all: windows()) }
     if let was {
       guard front.pid == was.pid, front.id == was.windowId, near(front.frame, was.frame), displays == was.displays else { throw changed }
@@ -213,6 +218,7 @@ class Eyes {
   func front() throws -> Json {
     let f = try Front(pin)
     try prepare(f)
+    ledgers.saw(windows(), f.id, f.pid, nil, at: nowNs())
     return ["pid": Int(f.pid), "app": f.app, "bundleId": f.bundleId, "title": f.title, "windowId": Int(f.id)]
   }
 
@@ -247,6 +253,7 @@ class Eyes {
     let front = try Front(pin)
     guard front.pid == snap.pid, front.id == snap.windowId, near(front.frame, snap.frame), Display.all() == snap.displays else { throw changed }
     try prepare(front)
+    judgedIn = front
 
     var json: Json = ["pid": Int(front.pid), "app": front.app, "bundleId": front.bundleId, "title": front.title]
     var places: [Json] = [], secure = secureInputOn(), at: CGPoint?, to: CGPoint?
@@ -355,13 +362,37 @@ class Eyes {
 
   /// Reads anew each time what `settle` compares, in so many seconds; nil while there is no window in front. The trial gives a made-up one.
   func calm() -> (Double) -> Calm? {
-    let glance = camera.glance()
-    return { [self] seconds in
+    { [self] seconds in
       guard let front = try? Front(pin) else { return nil }
-      do { return Calm(windowId: front.id, title: front.title, focus: element(keys(front)), picture: try glance(front.id, seconds)) }
-      catch let e as Refused where e.code == .permission { return Calm(windowId: front.id, title: front.title, focus: element(keys(front)), picture: nil) }
+      let began = nowNs(), drawn = windows(), picture: Tiles?
+      do { picture = try glance(front.id, seconds) }
+      catch let e as Refused where e.code == .permission { picture = nil }
       catch { return nil } // busy or too slow says nothing about the window
+      ledgers.saw(drawn, front.id, front.pid, picture, at: began)
+      return Calm(windowId: front.id, title: front.title, focus: element(keys(front)), picture: picture)
     }
+  }
+
+  // MARK: the result of a step
+
+  /// What was judged last: what gets pressed, or what has the keys.
+  var target: AXUIElement? { judged.e?.el ?? judged.keyed?.el }
+  /// Reads what the result of this step is compared with. Only for what was judged last.
+  func watch(_ act: Act, check: () throws -> Void) throws -> Watched {
+    guard let front = judgedIn else { throw changed }
+    let behind = pin != nil, chromeLike = behind && world.whole.isChromeLike(front.pid)
+    let calls = WitnessCalls(keys: { [self] in
+      let late = Late.count
+      if behind { return keys(front) }
+      // WebKit names nothing for the whole Mac either while its page has the keys.
+      return focused().map(Keys.element) ?? (Late.count == late ? whoGetsKeys(of: front.pid, in: front.window) : .nobody)
+    }, newest: { window in
+      guard chromeLike else { return }
+      var hit: AXUIElement? // as `refresh`, but a program that hangs is noticed
+      Late.note(AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(front.pid), Float(window.midX), Float(window.midY), &hit))
+    }, tiles: glance)
+    let web = act.verb == .scroll && !behind && target.map { rolesUp($0).contains { $0.role == "AXWebArea" } } == true
+    return try Watched(Want(act), of: Subject(pid: front.pid, window: front.id, el: target, web: web, behind: behind, entered: entered?.window == front.id ? entered?.el : nil), calls: calls, ledgers: ledgers, check: check)
   }
 
   // MARK: fill
@@ -377,8 +408,6 @@ class Eyes {
     if case .page = gets { return saysFocused(field.el) }
     return focus.map { ancestors($0).contains { CFEqual($0, field.el) } } ?? false
   }
-  /// What the field shows. Only `sameText` may see it: it goes into no answer, message or log.
-  func shown() -> String? { judged.e.flatMap { axValue($0.el, kAXValueAttribute) as? String } }
 
   // MARK: behind other windows
 
@@ -386,7 +415,7 @@ class Eyes {
   func window(of name: String) throws -> Pin { try windowOf(program: name) }
   /// What was judged last, for the engine. For the same element as `before` nothing is asked but the command, so nothing takes time.
   func aim(_ before: Aim?) throws -> Aim {
-    guard let pin, let el = judged.e?.el ?? judged.keyed?.el else { throw changed }
+    guard let pin, let el = target else { throw changed }
     if var before, before.window == pin.windowId, CFEqual(before.el, el) { before.command = judged.command; return before }
     guard axFrame(el) != nil else { throw changed }
     return Aim(pid: pin.pid, window: pin.windowId, role: roleOf(el), web: rolesUp(el).contains { $0.role == "AXWebArea" }, el: el, command: judged.command)

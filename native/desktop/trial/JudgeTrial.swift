@@ -88,7 +88,8 @@ private func strongCases() {
   let typing: (inout Witness) -> Void = { full(&$0); $0.keys = "field"; $0.keysInField = true; $0.keysFrame = field; $0.target = field }
   check("12 a key", [("caret", said(.key, from: typing) { $0.caret = NSRange(location: 2, length: 0) } == .done(.caret)), ("text", said(.key, from: typing) { $0.text = "ab"; $0.caret = nil } == .done(.text)),
     ("another element", said(.key, from: typing) { $0.keys = "button"; $0.keysInField = false } == .done(.keys)), ("the picture", said(.key) { $0.tiles = tiles([other: 1]) } == .done(.picture)),
-    ("a press brings the keys into a field", said(.press) { $0.keys = "field"; $0.keysInField = true } == .done(.keys)), ("but only into a field", said(.press) { $0.keys = "button" } == .sent)])
+    ("a press brings the keys into a field", said(.press) { $0.keys = "field"; $0.keysInField = true } == .done(.keys)), ("but only into a field", said(.press) { $0.keys = "button" } == .sent),
+    ("a press on the field that has them already", said(.press, from: typing) { $0.targetHasKeys = true } == .done(.keys)), ("a press beside it", said(.press, from: typing) { $0.targetHasKeys = false } == .sent)])
   let more: (inout Witness) -> Void = { $0.windows = [7, 8] }, drawn: (inout Witness) -> Void = { $0.tiles = tiles([other: 1]) }
   check("13 menu, drag and hover", [("menu", said(.menu, more) == .done(.newWindow)), ("menu, only the picture", said(.menu, drawn) == .sent), ("a window less is none new", said(.menu) { $0.windows = [] } == .sent),
     ("drag, a new window", said(.drag, more) == .sent), ("drag, the piece moved", said(.drag) { $0.target = button.offsetBy(dx: 90, dy: 0) } == .done(.moved)), ("drag, the piece is gone", said(.drag, gone) == .done(.targetGone)),

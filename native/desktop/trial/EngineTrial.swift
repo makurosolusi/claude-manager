@@ -11,27 +11,22 @@ private final class FakeMac {
   var silent = false, silentFrom = UInt64.max
   /// What the element answers, by action or attribute, and what it does meanwhile.
   var answers: [String: AXError] = [:], shown = "", takes = true, during: () -> Void = {}
-  /// What is answered to each look whether the element is still there, the last one again and again; and which elements were looked at.
-  var looks: [AXError] = [.success], looked: [AXUIElement] = []
   /// What is selected in the element; nil: the caret at the end. `readable`: it says what it shows.
   var selected: CFRange?, readable = true
-  /// What the elements around it answer; an empty attribute is one that came too late. A bar shows what it was set to that many looks later.
+  /// What the elements around it answer; an empty attribute is one that came too late.
   var around: [AXUIElement: [String: Any]] = [
     el: [kAXParentAttribute: page], page: [kAXRoleAttribute: "AXWebArea", kAXParentAttribute: area],
     area: [kAXRoleAttribute: kAXScrollAreaRole, kAXVerticalScrollBarAttribute: upright, kAXHorizontalScrollBarAttribute: flat, kAXContentsAttribute: [page] as CFArray],
     upright: [kAXRoleAttribute: kAXScrollBarRole, kAXValueAttribute: 0.0], flat: [kAXRoleAttribute: kAXScrollBarRole, kAXValueAttribute: 0.5]]
   var sizes = [el: CGSize(width: 100, height: 20), area: CGSize(width: 400, height: 500), page: CGSize(width: 1400, height: 2000), upright: CGSize(width: 15, height: 9000), flat: CGSize(width: 9000, height: 15)]
-  var fixed: Set<AXUIElement> = [], barTakes = true, looksUntilMoved = 0
+  var fixed: Set<AXUIElement> = [], barTakes = true
   /// Of a Chrome-like program: when it was asked for its whole tree. `offersFrom`, `focusedFrom`: only then it says so.
   var asked: UInt64?, offersFrom: UInt64 = 0, focusedFrom: UInt64 = 0
   /// What has the keyboard, one of `address`, `view` and `area` (nobody knows); nil: `el` when it is `focused`, which the program itself says. With `view` the page has it, and
   /// the field that got the caret takes the keys. `viewTakes`: asked for it, the view gets the keyboard. `back`: the caret gives it to the address bar again.
   var keyboard: AXUIElement?, viewTakes = true, back = false, typedAbove = ""
-  /// The bar says nothing any more once it was set.
-  var barDies = false
   /// Its own words for copy, cut and paste; nil: its menu bar is silent. And how often they were searched for.
   var words: Set<String>? = [], searches = 0
-  private var coming: [AXUIElement: (Double, looks: Int)] = [:]
 
   private func note(_ s: String) { lock.withLock { all.append(s) } }
   var sent: [String] { lock.withLock { all } }
@@ -43,7 +38,6 @@ private final class FakeMac {
     BehindCalls(
       actions: { _ in self.silent || nowNs() >= self.silentFrom ? nil : nowNs() < self.offersFrom ? [] : self.offers },
       act: { el, name in self.note(el == save ? "\(name) Save" : name); self.during(); return self.answers[name] ?? .success },
-      look: { of in self.looked.append(of); return self.looks[min(self.looked.count, self.looks.count) - 1] },
       settable: { of, name in self.silent ? nil : of == el ? self.canSet.contains(name) : !self.fixed.contains(of) },
       set: { of, name, value in
         var range = CFRange()
@@ -53,10 +47,9 @@ private final class FakeMac {
           return .success
         }
         if of != el {
-          if self.barDies { self.around[of]?[name] = "" }
           let to = value as! Double
           self.note("\(of == upright ? "upright" : of == flat ? "flat" : "?")=\(to)")
-          if self.barTakes { self.coming[of] = (to, self.looksUntilMoved) }
+          if self.barTakes { self.around[of]?[name] = to }
           return self.answers[name] ?? .success
         }
         let isRange = CFGetTypeID(value) == AXValueGetTypeID() && AXValueGetValue(value as! AXValue, .cfRange, &range)
@@ -71,10 +64,6 @@ private final class FakeMac {
         if of == el, name == kAXValueAttribute { return self.readable ? self.shown as CFString : nil }
         if of == el, name == kAXFocusedAttribute { return (self.focused && nowNs() >= self.focusedFrom) as CFBoolean }
         if of == el, name == kAXSelectedTextRangeAttribute { return self.selected.flatMap { r in var r = r; return AXValueCreate(.cfRange, &r) } }
-        if name == kAXValueAttribute, let (to, looks) = self.coming[of] {
-          self.coming[of] = looks > 0 ? (to, looks - 1) : nil
-          if looks == 0 { self.around[of]?[name] = to }
-        }
         let answer = self.around[of]?[name]
         if answer as? String == "" { Late.note(.cannotComplete); return nil }
         return answer as AnyObject?
@@ -100,7 +89,7 @@ private final class FakeMac {
       words: { _ in self.searches += 1; guard let words = self.words else { throw noAnswer }; return words })
   }
   /// Over what is selected, as a field does.
-  private func write(_ text: String) {
+  func write(_ text: String) {
     if keyboard == address { typedAbove += text; return }
     guard let r = selected else { shown += text; return }
     shown = (shown as NSString).replacingCharacters(in: NSRange(location: r.location, length: r.length), with: text)
@@ -145,11 +134,10 @@ private func stepCases() throws {
     let button = aim(role: kAXButtonRole)
     let done = try engine.send(deed, to: button, still: {}, deadlineNs: soon())
     parts.append(("\(name) once", done && mac.sent == [name]))
-    mac.answers = [name: .cannotComplete]
-    parts.append(("\(name) took too long", try !engine.send(deed, to: button, still: {}, deadlineNs: soon()) && mac.sent.count == 2))
-    mac.answers = [name: .failure]
-    let r = refusal { try engine.send(deed, to: button, still: {}, deadlineNs: soon()) }
-    parts.append(("\(name) failed", r?.code == .helper && r?.message == "The program did not do the step (error -25200)." && r?.began == true && mac.sent.count == 3))
+    for (i, answer) in [AXError.cannotComplete, .failure].enumerated() {
+      mac.answers = [name: answer]
+      parts.append(("\(name) answers \(answer.rawValue): sent all the same", try engine.send(deed, to: button, still: {}, deadlineNs: soon()) && engine.began && mac.sent.count == i + 2))
+    }
     mac.offers = []
     let none = refusal { try engine.send(deed, to: button, still: {}, deadlineNs: soon()) }
     parts.append(("\(name) not offered", none?.code == .notFound && none?.began == false && mac.sent.count == 3))
@@ -175,7 +163,7 @@ private func stepCases() throws {
   (mac, engine) = started()
   var asked: [Int] = []
   let web = try engine.send(.type("Ri\tBu"), to: aim(), still: { asked.append(mac.keys.count) }, deadlineNs: soon())
-  parts = [("in order", mac.keys == both(0, "R") + both(0, "i") + both(48, "") + both(0, "B") + both(0, "u")), ("asked first and after the Tab, not \(asked)", asked == [0, 6]), ("unconfirmed", !web),
+  parts = [("in order", mac.keys == both(0, "R") + both(0, "i") + both(48, "") + both(0, "B") + both(0, "u")), ("asked first and after the Tab, not \(asked)", asked == [0, 6]), ("sent", web),
     ("only marked keys to the program", mac.sent == Array(repeating: "key 4242", count: 10))]
   let mixed = "Rina ✓👩‍👩‍👧\n"
   (mac, engine) = started()
@@ -191,18 +179,15 @@ private func stepCases() throws {
 
   (mac, engine) = started()
   let shows = try engine.send(.type("Rina"), to: aim(web: false), still: {}, deadlineNs: soon())
-  parts = [("shown", shows), ("one write", mac.sent == ["AXSelectedText=Rina"])]
-  mac.takes = false
-  parts += [("not shown, though it was there before", try !engine.send(.type("Rina"), to: aim(web: false), still: {}, deadlineNs: soon())), ("still one write each", mac.sent.count == 2 && mac.keys.isEmpty)]
-  mac.answers = [kAXSelectedTextAttribute: .cannotComplete]
-  parts.append(("took too long", try !engine.send(.type("a"), to: aim(web: false), still: {}, deadlineNs: soon()) && mac.sent.count == 3))
-  mac.answers = [kAXSelectedTextAttribute: .failure]
-  let broken = refusal { try engine.send(.type("a"), to: aim(web: false), still: {}, deadlineNs: soon()) }
-  parts.append(("failed: no keys instead", broken?.code == .helper && broken?.began == true && broken?.typed == 0 && mac.sent.count == 4 && mac.keys.isEmpty))
+  parts = [("sent", shows), ("one write", mac.sent == ["AXSelectedText=Rina"])]
+  for (i, answer) in [AXError.cannotComplete, .failure, .invalidUIElement].enumerated() {
+    mac.answers = [kAXSelectedTextAttribute: answer]
+    parts.append(("answers \(answer.rawValue): no keys instead", try engine.send(.type("a"), to: aim(web: false), still: {}, deadlineNs: soon()) == (answer != .invalidUIElement) && mac.sent.count == i + 2 && mac.keys.isEmpty))
+  }
   for (name, to, change) in [("document window", aim(web: false), { $0.document = true }), ("no text field", aim(web: false, role: kAXGroupRole), { _ in }), ("not settable", aim(web: false), { $0.canSet = [] }), ("no answer", aim(web: false), { $0.silent = true })] as [(String, Aim, (FakeMac) -> Void)] {
     (mac, engine) = started()
     change(mac)
-    parts.append(("\(name): keys", try !engine.send(.type("Rina"), to: to, still: {}, deadlineNs: soon()) && mac.keys == both(0, "Rina") && mac.sent.count == 2))
+    parts.append(("\(name): keys", try engine.send(.type("Rina"), to: to, still: {}, deadlineNs: soon()) && mac.keys == both(0, "Rina") && mac.sent.count == 2))
   }
   (mac, engine) = started()
   _ = try engine.send(.type("a\n"), to: aim(web: false), still: {}, deadlineNs: soon())
@@ -232,7 +217,7 @@ private func stepCases() throws {
   DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.1) { let t = nowNs(); pressing.cancel(); took = nowNs() - t; done.signal() }
   let from = nowNs(), hung = try engine.send(.press, to: aim(role: kAXButtonRole), still: {}, deadlineNs: soon()), whole = nowNs() - from
   done.wait()
-  check("6 cancel while a press hangs", [("does not wait", took < 20_000_000), ("the press did hang", whole >= 400_000_000), ("unconfirmed", !hung), ("one press", mac.sent == [kAXPressAction])])
+  check("6 cancel while a press hangs", [("does not wait", took < 20_000_000), ("the press did hang", whole >= 400_000_000), ("sent", hung), ("one press", mac.sent == [kAXPressAction])])
 
   (mac, engine) = started()
   let native = aim(web: false), web7 = aim()
@@ -281,58 +266,34 @@ private func stepCases() throws {
   for (name, act) in [("cmd+s", "cmd+s"), ("down", "down"), ("shift+up", "shift+up"), ("esc", "esc"), ("delete", "delete"), ("backspace", "backspace"), ("cmd++", "cmd++"), ("cmd+alt+ctrl+f5", "cmd+alt+ctrl+f5")] {
     (mac, engine) = started()
     let want = parseChord(act), sent = try engine.send(keyDeed(act), to: aim(), still: {}, deadlineNs: soon())
-    parts.append((name, want != nil && !sent && mac.keys.map(\.down) == [true, false] && mac.keys.allSatisfy { $0.code == want.map { Int64($0.code) } } && mac.keys.map(\.flags) == [want?.flags, want?.flags.subtracting(.maskCommand)]))
+    parts.append((name, want != nil && sent && mac.keys.map(\.down) == [true, false] && mac.keys.allSatisfy { $0.code == want.map { Int64($0.code) } } && mac.keys.map(\.flags) == [want?.flags, want?.flags.subtracting(.maskCommand)]))
     if act == "cmd+s" { parts.append(("exactly Command, and none on the way up", mac.keys.map(\.flags) == [.maskCommand, []])) }
   }
   let unknown = refusal { try keyDeed("nokey") }
   check("9 keys", parts + [("unknown", unknown?.code == .badInput)])
 }
 
-/// One answer of a press does not tell whether it worked: then an element that is gone right after it does.
-private func goneCases() {
-  let ms: UInt64 = 1_000_000, save7 = Command(el: save, title: "Save", enabled: true, ofMacOS: false)
-  typealias Pressed = (sent: Int, done: Bool?, r: Refused?, looked: [AXUIElement], took: UInt64)
-  func press(_ deed: Deed, _ answer: AXError, _ looks: [AXError], still: () throws -> Void = {}, seconds: Double = 5, end: Bool = false) -> Pressed {
-    let (mac, engine) = started(), from = nowNs()
-    var done: Bool?
-    mac.answers = [kAXPressAction: answer, kAXShowMenuAction: answer]; mac.looks = looks
-    if end { DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.1) { engine.cancel() } }
-    let r = refusal { done = try engine.send(deed, to: aim(web: false, role: kAXButtonRole, save7), still: still, deadlineNs: soon(seconds)); return 0 }
-    return (mac.sent.count, done, r, mac.looked, nowNs() - from)
-  }
-  func stays(_ x: Pressed, _ number: Int) -> Bool {
-    x.done == nil && x.sent == 1 && x.r?.code == .helper && x.r?.began == true && x.r?.message == "The program did not do the step (error \(number))." && (500 * ms..<700 * ms).contains(x.took)
-  }
+/// Of all answers only "there is no such element" (-25202) tells that the step never went out.
+private func answerCases() throws {
+  let save7 = Command(el: save, title: "Save", enabled: true, ofMacOS: false)
   var parts: [(String, Bool)] = []
-  for (name, deed, of) in [("press", Deed.press, el), ("menu", .menu, el), ("menu command", .key(parseChord("cmd+s")!), save)] {
-    let gone = press(deed, .attributeUnsupported, [.invalidUIElement]), third = press(deed, .attributeUnsupported, [.success, .cannotComplete, .invalidUIElement])
-    parts += [("\(name): gone at once", gone.done == false && gone.sent == 1 && gone.looked == [of] && gone.took < 20 * ms), ("\(name): at the third look", third.done == false && third.sent == 1 && third.looked == [of, of, of] && third.took >= 50 * ms),
-      ("\(name): still there", stays(press(deed, .attributeUnsupported, [.success]), -25205))]
-    for (answer, done) in [(AXError.success, true), (.cannotComplete, false)] {
-      let x = press(deed, answer, [.invalidUIElement])
-      parts.append(("\(name) answers \(answer.rawValue): no look", x.done == done && x.sent == 1 && x.looked.isEmpty))
+  // `more`: what had to go out before it.
+  for (name, deed, web, more) in [("press", Deed.press, false, 0), ("menu", .menu, false, 0), ("menu command", .key(parseChord("cmd+s")!), false, 0), ("fill", .fill("a"), true, 1), ("scroll", .scroll(dx: 0, dy: 300), false, 0)] {
+    for answer in [AXError.success, .failure, .attributeUnsupported, .cannotComplete, .invalidUIElement] {
+      let (mac, engine) = started(), gone = answer == .invalidUIElement
+      mac.answers = [kAXPressAction: answer, kAXShowMenuAction: answer, kAXValueAttribute: answer]
+      let left = try engine.send(deed, to: aim(web: web, role: more == 1 ? kAXTextFieldRole : kAXButtonRole, save7), still: {}, deadlineNs: soon())
+      parts.append(("\(name) answers \(answer.rawValue)", left == !gone && engine.began == (!gone || more > 0) && mac.sent.count == more + 1))
     }
-    for (answer, number) in [(AXError.invalidUIElement, -25202), (.failure, -25200)] {
-      let x = press(deed, answer, [.invalidUIElement])
-      parts.append(("\(name) answers \(number): refused at once, no look", x.done == nil && x.sent == 1 && x.looked.isEmpty && x.took < 20 * ms && x.r?.code == .helper && x.r?.began == true && x.r?.message == "The program did not do the step (error \(number))."))
-    }
-    let before = press(deed, .attributeUnsupported, [.invalidUIElement], still: { throw Refused(.changed, "") })
-    parts.append(("\(name): gone before", before.r?.code == .changed && before.r?.began == false && before.sent == 0 && before.looked.isEmpty))
   }
-  parts += [("no answer to a look is not gone", stays(press(.press, .attributeUnsupported, [.cannotComplete]), -25205)), ("nor is another error", stays(press(.press, .attributeUnsupported, [.failure]), -25205))]
-  let stopped = press(.press, .attributeUnsupported, [.success], end: true), late = press(.press, .attributeUnsupported, [.success], seconds: 0.1)
-  parts += [("Stop", stopped.r?.code == .stopped && stopped.r?.began == true && stopped.sent == 1 && stopped.took < 200 * ms), ("time up", late.r?.code == .helper && late.r?.message == "The action took too long and was ended." && late.r?.began == true && late.took < 200 * ms)]
+  check("47 every answer but one means that it was sent, once", parts)
 
-  for (name, deed, web) in [("fill", Deed.fill("a"), true), ("scroll", .scroll(dx: 0, dy: 300), false)] {
-    let (mac, engine) = started(), from = nowNs()
-    mac.answers = [kAXValueAttribute: .invalidUIElement]; mac.looks = [.invalidUIElement]
-    let r = refusal { try engine.send(deed, to: aim(web: web), still: {}, deadlineNs: soon()) }
-    parts.append(("\(name): refused at once", r?.code == .helper && r?.message == "The program did not do the step (error -25202)." && r?.began == true && mac.looked.isEmpty && nowNs() - from < 100 * ms))
-  }
-  check("55 what is gone right after its press was pressed", parts)
+  let (mac, engine) = started()
+  mac.shown = "abcde"; mac.takes = false; mac.canSet.insert(kAXSelectedTextRangeAttribute)
+  check("48 cmd+a waits for no selection", [("sent", try engine.send(selectAll, to: aim(), still: {}, deadlineNs: soon()) && mac.sent == ["AXSelectedTextRange={0,5}"])])
 }
 
-/// The bars of the area around the element are set, and only what they show afterwards counts. No mouse event ever goes out: FakeMac would note it.
+/// The bars of the area around the element are set. No mouse event ever goes out: FakeMac would note it.
 private func scrollCases() {
   /// `asked`: how much had gone out each time `still` was asked.
   func scroll(_ dx: Double, _ dy: Double, web: Bool = false, still: (BehindEngine, Int) throws -> Void = { _, _ in }, _ change: (FakeMac) -> Void = { _ in }) -> (sent: [String], done: Bool?, r: Refused?, asked: [Int], took: UInt64) {
@@ -346,15 +307,15 @@ private func scrollCases() {
   func none(_ x: (sent: [String], done: Bool?, r: Refused?, asked: [Int], took: UInt64), _ message: String, _ code: Reason = .notFound) -> Bool {
     x.done == nil && x.sent.isEmpty && x.r?.code == code && x.r?.message == message && x.r?.began == false
   }
-  let cannot = "This can't be scrolled from behind. Leave out --behind.", onPage = "A web page can't be scrolled from behind. Use `claude-manager browser` for the page, or leave out --behind in this window.", late = "The program did not answer in time.", still = "The program was asked to scroll down, but it did not move."
+  let cannot = "This can't be scrolled from behind. Leave out --behind.", onPage = "A web page can't be scrolled from behind. Use `claude-manager browser` for the page, or leave out --behind in this window.", late = "The program did not answer in time."
 
-  let down = scroll(0, 300), up = scroll(0, -300, at(0.5)), both = scroll(-100, 300), slow = scroll(0, 300) { $0.looksUntilMoved = 5 }, silent = scroll(0, 300) { $0.answers = [kAXValueAttribute: .cannotComplete] }
+  let down = scroll(0, 300), up = scroll(0, -300, at(0.5)), both = scroll(-100, 300), silent = scroll(0, 300) { $0.answers = [kAXValueAttribute: .cannotComplete] }
   let noBar: (FakeMac) -> Void = { $0.around[area]?[kAXVerticalScrollBarAttribute] = nil }
   check("19 a scroll sets the bar by the points asked for", [
     ("never on a web page: with bars, both ways", none(scroll(-100, 300, web: true), onPage)), ("without a bar", none(scroll(0, 300, web: true, noBar), onPage)),
     ("a Chrome-like program, with bars", none(scroll(-100, 300, web: true) { $0.asked = nowNs() }, onPage)), ("and without", none(scroll(0, 300, web: true) { noBar($0); $0.asked = nowNs() }, onPage)),
     ("nothing is read there", none(scroll(0, 300, web: true) { $0.around[page]?[kAXParentAttribute] = "" }, onPage)),("down", down.done == true && down.sent == ["upright=0.2"] && down.asked == [0]), ("up", up.done == true && up.sent == ["upright=0.3"]), ("far down", scroll(0, 100_000).sent == ["upright=1.0"]), ("far up", scroll(0, -100_000, at(0.5)).sent == ["upright=0.0"]),
-    ("both ways, asked before each", both.done == true && both.sent == ["upright=0.2", "flat=0.4"] && both.asked == [0, 1]), ("shown a little later", slow.done == true), ("no answer, but it moved", silent.done == true),
+    ("both ways, asked before each", both.done == true && both.sent == ["upright=0.2", "flat=0.4"] && both.asked == [0, 1]), ("no answer in time", silent.done == true),
     ("no contents named: the largest child, not a bar", scroll(0, 300) { $0.around[area]?[kAXContentsAttribute] = nil; $0.around[area]?[kAXChildrenAttribute] = [upright, el, page] as CFArray }.sent == ["upright=0.2"]),
     ("an area without this bar is passed over", scroll(0, 300) { $0.around[page]?[kAXRoleAttribute] = kAXScrollAreaRole }.sent == ["upright=0.2"]), ("the element is the area itself", scroll(0, 300) { $0.around[el] = $0.around[area]; $0.sizes[el] = $0.sizes[area] }.sent == ["upright=0.2"])])
 
@@ -370,16 +331,11 @@ private func scrollCases() {
     ("no size", none(scroll(0, 300) { $0.sizes[area] = nil }, cannot)), ("the bar came too late", none(scroll(0, 300) { $0.around[area]?[kAXVerticalScrollBarAttribute] = "" }, late, .helper)), ("whether it is settable came too late", none(scroll(0, 300) { $0.silent = true }, late, .helper)),
     ("nowhere", none(scroll(0, 0), "There is nothing to scroll.", .badInput)), ("cancelled after the search", none(scroll(0, 300, still: { e, _ in e.cancel() }), "The engine was stopped.", .stopped))])
 
-  let stuck = scroll(0, 300) { $0.barTakes = false }, broken = scroll(0, 300) { $0.answers = [kAXValueAttribute: .failure] }, gone = scroll(0, 300) { $0.barTakes = false; $0.around[upright]?[kAXValueAttribute] = 0.5 }
+  let stuck = scroll(0, 300) { $0.barTakes = false }, broken = scroll(0, 300) { $0.answers = [kAXValueAttribute: .failure] }, gone = scroll(5, 300) { $0.answers = [kAXValueAttribute: .invalidUIElement] }
   let between = scroll(5, 300, still: { e, n in if n == 2 { e.cancel() } }), changed = scroll(5, 300, still: { _, n in if n == 2 { throw Refused(.changed, "") } })
-  let (mac, engine) = started()
-  mac.barTakes = false
-  DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.05) { engine.cancel() }
-  let from = nowNs(), waiting = refusal { try engine.send(.scroll(dx: 0, dy: 300), to: aim(web: false), still: {}, deadlineNs: soon()) }, waited = nowNs() - from
-  check("21 a scroll that did not happen is never done", [
-    ("the bar stays", stuck.done == nil && stuck.sent == ["upright=0.2"] && stuck.r?.code == .helper && stuck.r?.message == still && stuck.r?.began == true && (300_000_000..<600_000_000).contains(stuck.took)), ("the same in the middle", gone.r?.message == still),
-    ("refused by the program", broken.done == nil && broken.r?.began == true && broken.sent.count == 1), ("cancelled between the two", between.r?.code == .stopped && between.r?.began == true && between.sent == ["upright=0.2"]),
-    ("changed between the two", changed.r?.code == .changed && changed.r?.began == true && changed.sent.count == 1), ("cancelled while it waits", waiting?.code == .stopped && waiting?.began == true && waited < 200_000_000)])
+  check("21 the engine waits for no bar, and stops at one that is gone", [
+    ("the bar stays", stuck.done == true && stuck.sent == ["upright=0.2"] && stuck.took < 100_000_000), ("an error", broken.done == true && broken.sent.count == 1), ("the bar is gone", gone.done == false && gone.sent == ["upright=0.2"]),
+    ("cancelled between the two", between.r?.code == .stopped && between.r?.began == true && between.sent == ["upright=0.2"]), ("changed between the two", changed.r?.code == .changed && changed.r?.began == true && changed.sent.count == 1)])
 }
 
 private func both(_ code: Int64, _ text: String) -> [FakeMac.Key] { [true, false].map { .init(code: code, down: $0, text: text, flags: []) } }
@@ -405,11 +361,11 @@ private func menuCases() {
   })
 
   let hung = press("cmd+s", command(), answer: .cannotComplete), failed = press("cmd+s", command(), answer: .failure)
-  check("12 a press that does not work: no keys instead", [("took too long", hung.done == false && hung.sent == ["AXPress Save"]), ("failed", failed.r?.code == .helper && failed.r?.began == true && failed.sent == ["AXPress Save"])])
+  check("12 whatever a press answers: no keys instead", [("took too long", hung.done == true && hung.sent == ["AXPress Save"]), ("an error", failed.done == true && failed.sent == ["AXPress Save"])])
 
   check("13 what goes out as keys", [("cmd+s", nil, false), ("cmd+s", command(), true), ("cmd+s", command(on: false), true), ("cmd+enter", command(), false), ("cmd+fn+s", command(), false), ("ctrl+s", command(), false), ("alt+s", command(), false)].map { keys, command, web in
     let x = press(keys, command, web: web)
-    return ("\(keys), web: \(web)", x.done == false && x.sent == ["key 4242", "key 4242"] && x.asked == [0])
+    return ("\(keys), web: \(web)", x.done == true && x.sent == ["key 4242", "key 4242"] && x.asked == [0])
   })
 }
 
@@ -480,9 +436,9 @@ private func nativeFillCases() {
   let own = fill("tiga"), empty = fill(""), keys = fill("tiga") { $0.document = true }, unread = fill("tiga") { $0.readable = false; $0.around[el]?[kAXNumberOfCharactersAttribute] = 3 }
   check("22 a program's own field holds exactly the new text", [
     ("written over", own.done == true && own.mac.shown == "tiga" && own.mac.sent == [focus, all, "AXSelectedText=tiga"] && own.asked == [0, 1, 2]),
-    ("emptied by the key", empty.done == false && empty.mac.shown == "" && empty.mac.sent == [focus, all, "key 4242", "key 4242"] && empty.mac.keys == both(51, "") && empty.asked == [0, 1, 2]),
-    ("typed over in a document", keys.done == false && keys.mac.shown == "tiga" && keys.mac.sent.prefix(2) == [focus, all] && keys.mac.keys == both(0, "tiga")), ("empty before", fill("tiga") { $0.shown = "" }.mac.shown == "tiga"),
-    ("its text cannot be read", unread.done == false && unread.mac.shown == "tiga" && unread.mac.sent == [focus, all, "AXSelectedText=tiga"])])
+    ("emptied by the key", empty.done == true && empty.mac.shown == "" && empty.mac.sent == [focus, all, "key 4242", "key 4242"] && empty.mac.keys == both(51, "") && empty.asked == [0, 1, 2]),
+    ("typed over in a document", keys.done == true && keys.mac.shown == "tiga" && keys.mac.sent.prefix(2) == [focus, all] && keys.mac.keys == both(0, "tiga")), ("empty before", fill("tiga") { $0.shown = "" }.mac.shown == "tiga"),
+    ("its text cannot be read", unread.done == true && unread.mac.shown == "tiga" && unread.mac.sent == [focus, all, "AXSelectedText=tiga"])])
 
   let secret: (Int) -> (BehindEngine, Int) throws -> Void = { n in { _, i in if i == n { throw Refused(.secure, "secret") } } }
   check("23 nothing is typed into the old text", [
@@ -590,11 +546,11 @@ private func keyboardCases() throws {
   }
 
   let paged = run([.press, .type("z")], keyboard: view)
-  check("40 the page has the keyboard: the caret alone, then the letters", [("in order, not \(paged.mac.sent)", paged.mac.sent == [caret] + two), ("done and typed", paged.done == [true, false] && paged.mac.shown == "z" && paged.mac.typedAbove == "")])
+  check("40 the page has the keyboard: the caret alone, then the letters", [("in order, not \(paged.mac.sent)", paged.mac.sent == [caret] + two), ("done and typed", paged.done == [true, true] && paged.mac.shown == "z" && paged.mac.typedAbove == "")])
 
   let taken = run([.press, .type("z")], keyboard: address), filled = run([.fill("x")], keyboard: address)
   check("41 the address bar has it: the browser's view first, then the caret", [("in order, not \(taken.mac.sent)", taken.mac.sent == [asksView, caret] + two), ("asked before each", taken.asked == [0, 1, 2]),
-    ("typed into the field only", taken.done == [true, false] && taken.mac.shown == "z" && taken.mac.typedAbove == ""), ("fill", filled.done == [true] && filled.mac.sent == [asksView, caret, "AXValue=x"]), ("nobody known: the same", run([.press], keyboard: area).mac.sent == [asksView, caret])])
+    ("typed into the field only", taken.done == [true, true] && taken.mac.shown == "z" && taken.mac.typedAbove == ""), ("fill", filled.done == [true] && filled.mac.sent == [asksView, caret, "AXValue=x"]), ("nobody known: the same", run([.press], keyboard: area).mac.sent == [asksView, caret])])
 
   check("42 the page does not get the keyboard: refused, nothing typed", [Deed.press, .fill("x")].flatMap { deed in [
     ("\(deed): the view does not take it", refused(run([deed, .type("z")], keyboard: address) { $0.viewTakes = false }, [asksView])), ("\(deed): no view", refused(run([deed, .type("z")], keyboard: address) { $0.fixed.insert(view) }, [])),
@@ -606,7 +562,7 @@ private func keyboardCases() throws {
   check("43 what the field says of itself is not enough", [("refused", refused(lost, [caret]) && lost.mac.focused), ("a program's own field too", refused(run([.press], keyboard: address, to: aim(web: false)), ["AXFocused=true"]))])
 
   let named = run([.press, .type("z")], keyboard: address) { $0.keyboard = nil; $0.focused = true }
-  check("44 a program that names the field: no view", [("in order", named.mac.sent == [caret] + two && named.done == [true, false] && named.mac.shown == "z")])
+  check("44 a program that names the field: no view", [("in order", named.mac.sent == [caret] + two && named.done == [true, true] && named.mac.shown == "z")])
   let above = run([.type("z")], keyboard: address, to: Aim(pid: 4242, window: 7, role: kAXTextFieldRole, web: false, el: address, command: nil)) { $0.document = true }
   check("45 judged for the address bar, it goes there", [("only keys", above.mac.sent == two && above.mac.typedAbove == "z" && above.mac.shown == "")])
 }
@@ -666,16 +622,174 @@ private func wordCases() {
     ("other steps: none", plain == nil && mac.searches == 0), ("whose titles are the words", item("C", 0) == "c" && item("x", 0) == "x" && item("V", 0) == "v" && [item("V", 3), item("C", 8), item("S", 0), item("C", nil)].allSatisfy { $0 == nil })])
 }
 
-/// What was asked for and cannot be read back.
-private func unreadCases() throws {
-  let (mac, engine) = started()
-  mac.shown = "abcde"; mac.takes = false; mac.canSet.insert(kAXSelectedTextRangeAttribute)
-  check("47 cmd+a that selects nothing is not confirmed", [("sent, not done", try !engine.send(selectAll, to: aim(), still: {}, deadlineNs: soon()) && mac.sent == ["AXSelectedTextRange={0,5}"])])
+/// The pretended Mac as the reader of the result sees it: a window of 832 x 640 points with 13 x 10 tiles, and the element at its upper left.
+private final class SeenMac {
+  static let clockTile = 120, farTile = 100
+  let mac = FakeMac(), ledgers = Ledgers()
+  var windows: [Int] = [7], gone = false, hangs = false, role = kAXButtonRole, secret = false, shows: (String) -> String? = { $0 }, clip = 1, pointer = CGPoint(x: 1, y: 1), active: pid_t = 1
+  var focus: (() -> AXUIElement)?, tiles = [UInt64](repeating: 0, count: 130), clock = false, noScreen = false, lasting = 5.0
+  /// How often it was asked: for the window list, for pictures, through Accessibility after it began to hang, and for which attributes of the element.
+  private(set) var looks = 0, pictures = 0, late = 0, asked: Set<String> = []
+  private let lock = NSLock()
 
-  let (dead, scrolls) = started()
-  dead.barDies = true; dead.barTakes = false
-  let r = refusal { try scrolls.send(.scroll(dx: 0, dy: 300), to: aim(web: false), still: {}, deadlineNs: soon()) }
-  check("48 a bar that falls silent: not known", [("the sentence", r?.code == .helper && r?.began == true && r?.message == "The program did not answer, so it is not known whether it scrolled." && dead.sent == ["upright=0.2"])])
+  private func slow() -> Bool {
+    guard hangs else { return false }
+    late += 1; usleep(500_000); Late.note(.cannotComplete)
+    return true
+  }
+  func list(_ id: Int) -> Win? { Win([kCGWindowNumber as String: id, kCGWindowOwnerPID as String: 4242, kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 832, height: 640).dictionaryRepresentation] as Json) }
+  private func picture(_ ns: UInt64) -> Tiles {
+    var now = tiles
+    if clock { now[SeenMac.clockTile] = ns / 100_000_000 }
+    return Tiles(width: 104, height: 80, hashes: now)
+  }
+  /// As `see` and `settle` feed the ledger, for the last 3 seconds.
+  func stood() { for ago in stride(from: UInt64(3_000), to: 0, by: -200) { let ns = nowNs() - ago * 1_000_000; ledgers.saw([list(7)!], 7, 4242, picture(ns), at: ns) } }
+
+  var calls: WitnessCalls {
+    WitnessCalls(windows: { self.looks += 1; return self.windows.compactMap(self.list) + [self.list(900)!] },
+      role: { of in
+        if self.slow() { return (.cannotComplete, nil) }
+        if of == el { return self.gone ? (.invalidUIElement, nil) : (.success, self.role) }
+        return (.success, self.mac.around[of]?[kAXRoleAttribute] as? String ?? kAXTextFieldRole)
+      },
+      read: { of, name in
+        if self.slow() { return nil }
+        guard of == el else { return self.mac.calls.read(of, name) }
+        self.asked.insert(name)
+        if name == kAXSubroleAttribute { return self.secret ? kAXSecureTextFieldSubrole as CFString : nil }
+        if name == kAXValueAttribute, self.role == kAXCheckBoxRole { return Int(self.mac.shown).map { $0 as CFNumber } }
+        if name == kAXValueAttribute { return self.shows(self.mac.shown) as CFString? }
+        return self.mac.calls.read(of, name)
+      },
+      frame: { _ in self.slow() ? nil : CGRect(x: 10, y: 10, width: 80, height: 20) }, settable: { _, _ in !self.slow() },
+      keys: { self.slow() ? .nobody : .element(self.focus?() ?? el) }, newest: { _ in _ = self.slow() },
+      tiles: { _, _ in
+        if self.noScreen { throw Refused(.permission, "") }
+        return self.lock.withLock { self.pictures += 1; return self.picture(nowNs()) }
+      },
+      clipboard: { self.clip }, pointer: { self.pointer }, active: { self.active })
+  }
+
+  /// One step through the engine or our own hands, then through the reader and the judge. `effect`: what the program does with it. `away`: once it went out.
+  /// `took`: from then on, or from the Stop, since a sleeping Mac lets timers come late.
+  func step(_ v: Json, front: Bool = false, answers: [String: AXError] = [:], stopAfter: Double? = nil, away: (() -> Void)? = nil, _ effect: @escaping () -> Void = {}) -> (verdict: Verdict?, r: Refused?, sent: Int, began: Bool, took: UInt64) {
+    let b = Brake(), run = b.run(ms: 5_000), engine = BehindEngine(calls: mac.calls), sentBefore = mac.sent.count
+    var verdict: Verdict?, out = 0, began = false, went: UInt64 = 0
+    mac.answers = answers; mac.during = effect
+    let r = refusal {
+      let act = try Act(v.merging(["snap": "s"]) { $1 }), check = { try b.check(run) }
+      func watch() throws -> Watched { try Watched(Want(act), of: Subject(pid: 4242, window: 7, el: el, behind: !front), calls: calls, ledgers: ledgers, check: check) }
+      var before: Watched?, left = true
+      if front {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cm-desktop-engine-\(getpid())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { do { try FileManager.default.removeItem(at: folder) } catch { log("trial folder: \(error)") } }
+        let hands = Hands(brake: b, held: Held(folder: folder), renew: { false }) { e in
+          b.handle(e.type, e)
+          if e.type == .leftMouseUp || e.type == .keyDown { out += 1; effect() }
+          guard e.type == .keyDown, self.mac.takes else { return }
+          if e.flags.contains(.maskCommand) { self.mac.selected = CFRange(location: 0, length: self.mac.shown.utf16.count); return } // Select all
+          var n = 0, units = [UniChar](repeating: 0, count: 40)
+          e.keyboardGetUnicodeString(maxStringLength: 40, actualStringLength: &n, unicodeString: &units)
+          self.mac.write(String(decoding: units[0..<n], as: UTF16.self))
+        }
+        try hands.perform(act, at: act.at == nil ? nil : CGPoint(x: 50, y: 20), to: nil, run: run, again: { before = try watch() }, still: { _ in if before == nil { before = try watch() } }, field: Field(ready: { true }))
+        began = hands.began
+      } else {
+        before = try watch()
+        do { left = try engine.send(Deed(act), to: aim(web: act.verb != .scroll, role: role), still: {}, may: check, deadlineNs: run.deadlineNs) } catch { began = engine.began; throw error }
+        began = engine.began; out = mac.sent.count - sentBefore
+      }
+      if let stopAfter { DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + stopAfter) { went = nowNs(); b.set(stopped: true) } }
+      away?()
+      went = nowNs()
+      verdict = try before!.verdict(left: left, check: check)
+      return 0
+    }
+    return (verdict, r, out, began, nowNs() - went)
+  }
+}
+
+/// One rule for every step: what is different after it. Through the real reader and the real judge, behind with the real engine, in front with the real hands.
+private func ruleCases() {
+  let ms: UInt64 = 1_000_000, click: Json = ["verb": "click", "at": ["ref": 0]], other = address
+  func fresh(_ role: String = kAXButtonRole, _ change: (SeenMac) -> Void = { _ in }) -> SeenMac { let s = SeenMac(); s.role = role; change(s); return s }
+  func text(_ verb: String, _ text: String) -> Json { ["verb": verb, "text": text].merging(verb == "fill" ? ["at": ["ref": 0]] : [:]) { $1 } }
+  func key(_ keys: String) -> Json { ["verb": "key", "keys": keys] }
+  var parts: [(String, Bool)] = []
+
+  for number in [0, -25200, -25204, -25205].compactMap({ AXError(rawValue: $0) }) {
+    let s = fresh(), x = s.step(click, answers: [kAXPressAction: number]) { s.gone = true }, same = fresh().step(click, answers: [kAXPressAction: number])
+    parts += [("\(number.rawValue), gone", x.verdict == .done(.targetGone) && x.sent == 1 && s.looks == 2 && x.took < 100 * ms), ("\(number.rawValue), nothing changed", same.verdict == .sent && same.r == nil && same.sent == 1 && same.began)]
+  }
+  let goneFront = fresh(), front = goneFront.step(click, front: true) { goneFront.gone = true }, sameFront = fresh().step(click, front: true)
+  check("55 one press, one judgement, whatever the program answered", parts + [("in front, gone", front.verdict == .done(.targetGone) && front.sent == 1), ("in front, nothing changed, not \(sameFront)", sameFront.verdict == .sent && sameFront.r == nil && sameFront.sent == 1)])
+
+  let refused = fresh().step(click, answers: [kAXPressAction: .invalidUIElement]) , web = fresh(kAXTextFieldRole).step(text("fill", "x"), answers: [kAXValueAttribute: .invalidUIElement])
+  check("56 only -25202 means that it never went out", [("press", refused.verdict == .failed && !refused.began && refused.sent == 1), ("after the focus of a fill", web.verdict == .failed && web.began)])
+
+  let hung = fresh(), hang = hung.step(click, answers: [kAXPressAction: .cannotComplete]) { hung.hangs = true; usleep(500_000) }
+  let closing = fresh(), closed = closing.step(click, answers: [kAXPressAction: .cannotComplete]) { closing.hangs = true; closing.windows = []; usleep(500_000) }
+  check("57 a program that hangs is asked once more, and then only macOS", [("sent, not \(hang)", hang.verdict == .sent && hang.began && hang.took < 1_000 * ms && hung.late == 1), ("its window went", closed.verdict == .done(.windowGone) && closing.late == 0 && closed.took < 100 * ms)])
+
+  parts = []
+  for front in [false, true] {
+    let fine = fresh(kAXTextFieldRole) { $0.mac.shown = "old"; $0.mac.canSet.insert(kAXSelectedTextRangeAttribute) }, x = fine.step(text("fill", "Rina"), front: front)
+    let changed = fresh(kAXTextFieldRole) { $0.shows = { $0 + " 2" } }.step(text("fill", "Rina"), front: front), mute = fresh(kAXTextFieldRole) { $0.shows = { _ in nil } }.step(text("fill", "Rina"), front: front)
+    parts += [("shown, front \(front), not \(x.verdict as Any) \(fine.pictures) \(fine.mac.shown)", x.verdict == .done(.text) && fine.pictures == 0 && fine.mac.shown == "Rina"), ("another text, front \(front)", changed.verdict == .other), ("not to be read, front \(front)", mute.verdict == .sent)]
+    let typed = fresh(kAXTextFieldRole).step(text("type", "ab"), front: front), deaf = fresh(kAXTextFieldRole) { $0.mac.takes = false }.step(text("type", "ab"), front: front)
+    let tab = fresh(kAXTextFieldRole)
+    var posted = 0
+    tab.focus = { (front ? posted > 1 : tab.mac.keys.contains { $0.code == 48 }) ? other : el }
+    let moved = tab.step(text("type", "a\tb"), front: front) { posted += 1 }
+    parts += [("typed, front \(front)", typed.verdict == .done(.text)), ("ignored, front \(front)", deaf.verdict == .sent), ("a Tab, front \(front), not \(moved)", moved.verdict == .done(.keys))]
+    let password = fresh(kAXTextFieldRole) { $0.secret = true; $0.mac.shown = "geheim" }
+    for v in [click, text("fill", "x"), text("type", "x"), text("type", "a\tb"), key("down")] { _ = password.step(v, front: front) }
+    parts.append(("a password is never asked for, front \(front)", password.asked.contains(kAXSubroleAttribute) && password.asked.isDisjoint(with: [kAXValueAttribute, kAXNumberOfCharactersAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXSelectedTextRangeAttribute])))
+  }
+  check("58 what a field shows proves a fill and typing", parts)
+
+  let copying = fresh(), copied = copying.step(key("cmd+c"), front: true) { copying.clip = 2 }, empty = fresh(), nothing = empty.step(key("cmd+c"), front: true)
+  check("59 a copy is judged by the number of the clipboard", [("changed", copied.verdict == .done(.clipboard)), ("not changed", nothing.verdict == .sent), ("nothing else is read", copying.asked.isEmpty && empty.asked.isEmpty)])
+
+  let down: Json = ["verb": "scroll", "at": ["ref": 0], "dx": 0, "dy": 300], rolls = fresh().step(down), stuck = fresh { $0.mac.barTakes = false }.step(down)
+  check("60 a scroll is judged by its bar", [("moved", rolls.verdict == .done(.bar) && rolls.took < 100 * ms), ("stays", stuck.verdict == .sent && stuck.r == nil && stuck.took < 550 * ms)])
+
+  let far: (SeenMac) -> Void = { $0.tiles[SeenMac.farTile] += 1 }
+  func ticking() -> SeenMac { let s = fresh { $0.clock = true }; s.stood(); return s }
+  let dead = ticking().step(click), alive = ticking(), works = alive.step(click) { far(alive) }
+  let box = fresh(kAXCheckBoxRole) { $0.mac.shown = "0" }
+  box.stood()
+  let unticked = box.step(click) { far(box) }, tick = box.step(click) { box.mac.shown = "1" }
+  let blind = fresh { $0.noScreen = true }, unseen = blind.step(click) { far(blind) }, opens = blind.step(click) { blind.windows.append(8) }
+  check("61 a picture proves only what stood still before", [("a clock beside a dead button, not \(dead)", dead.verdict == .sent), ("beside one that works", works.verdict == .done(.picture) && works.took < 200 * ms), ("a check box that stays", unticked.verdict == .sent), ("one that turns", tick.verdict == .done(.state)),
+    ("no permission", unseen.verdict == .sent && unseen.r == nil), ("a window needs none", opens.verdict == .done(.newWindow))])
+
+  let still = fresh(), hand = fresh(), switched = fresh()
+  for s in [still, hand, switched] { s.stood() }
+  let calm = still.step(click) { far(still) }, moving = hand.step(click, away: { hand.pointer = CGPoint(x: 300, y: 300) }) { far(hand) }, elsewhere = switched.step(click, away: { switched.active = 2 }) { far(switched) }
+  check("62 what the owner may have done proves nothing", [("nobody", calm.verdict == .done(.picture)), ("his pointer", moving.verdict == .sent), ("another program in front", elsewhere.verdict == .sent)])
+
+  parts = [false, true].map { front in let x = fresh().step(click, front: front, stopAfter: 0.1); return ("front \(front), not \(x)", x.r?.code == .stopped && x.began && x.took < 50 * ms) }
+  check("63 Stop ends the look after a step", parts)
+
+  let books = Ledgers(), then = nowNs() - 10_000 * ms, one = Weak.tile(SeenMac.farTile)
+  func see(_ id: Int, _ hash: UInt64, _ after: UInt64) { books.saw([fresh().list(id)!], CGWindowID(id), 4242, Tiles(width: 104, height: 80, hashes: [UInt64](repeating: hash, count: 130)), at: then + after * ms) }
+  func knows(_ id: Int, _ pid: pid_t = 4242) -> Bool { books.use(CGWindowID(id), pid) { $0.proven(one, at: nowNs()) } }
+  for t in stride(from: UInt64(0), to: 1_600, by: 200) { see(1, 5, t); see(2, t, t) }
+  let own = knows(1) && !knows(2)
+  for id in 3...4 { see(id, 0, 0) }
+  let four = knows(1)
+  for id in 2...5 { see(id, 0, 2_000) }
+  let fifth = knows(1)
+  for t in [UInt64(0), 1_200] { see(1, 5, t) }
+  check("64 each window has its own ledger", [("used in turn", own), ("four are kept", four), ("a fifth drops the oldest", !fifth), ("the same number in another program", knows(1) && !knows(1, 99))])
+
+  let list = fresh()
+  list.stood()
+  let five = (0..<5).map { _ in list.step(click) { far(list) } }
+  check("65 a list of steps that only the picture shows", [("each at once, not \(five.map { $0.took / ms }) ms", five.allSatisfy { $0.verdict == .done(.picture) && $0.took < 500 * ms })])
 }
 
 /// The quick look before keys, of the same parts as `Eyes.still`. An Enter lets the next letter be looked at anew.
@@ -711,7 +825,7 @@ private func lookCases() {
 /// On a queue like the one the helper works on.
 func engineTest() -> Never {
   DispatchQueue(label: "work", qos: .userInteractive).async {
-    do { try stepCases(); goneCases(); menuCases(); try fieldCases(); scrollCases(); nativeFillCases(); try brakeCases(); try waitCases(); try keyboardCases(); clipboardCases(); wordCases(); try unreadCases(); lookCases() } catch { print("FAIL stopped early: \(error)"); failed = true }
+    do { try stepCases(); try answerCases(); menuCases(); try fieldCases(); scrollCases(); nativeFillCases(); try brakeCases(); try waitCases(); try keyboardCases(); clipboardCases(); wordCases(); lookCases(); ruleCases() } catch { print("FAIL stopped early: \(error)"); failed = true }
     exit(failed ? 1 : 0)
   }
   dispatchMain()

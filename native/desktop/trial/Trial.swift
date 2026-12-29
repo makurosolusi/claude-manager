@@ -135,10 +135,12 @@ private func inOrder(_ folder: URL, _ what: String) {
 /// `moved-by-it` is there from the first part on: a scroll both ways or the fill of a program's own field moves what was judged.
 /// `engine-refuses`: the element has no press. `renamed`: the target changes while it reads, and only our own look sees it. `engine-reads`: it reads until it is
 /// cancelled or the flag goes, and then goes on. `engine-looks`: `looking` is there until the test takes it away, and our own look waits for that.
-/// `engine-types`: a letter in `letters` every millisecond, without an end; with `engine-ends` as many as the text has. `unconfirmed`: the program says nothing.
+/// `engine-types`: a letter in `letters` every millisecond, without an end; with `engine-ends` as many as the text has. `unconfirmed`: nothing is different afterwards.
+/// `no-element`: the step itself is answered with "there is no such element".
 private final class FakeBackground: Background {
   private let folder: URL, flag: (String) -> Bool, field: FakeField, lock = NSLock()
   private var stopped = false
+  private(set) var began = false
   init(_ folder: URL, _ flag: @escaping (String) -> Bool, _ field: FakeField) { self.folder = folder; self.flag = flag; self.field = field; note(["made": true]); inOrder(folder, "engine") }
   func cancel() { lock.withLock { stopped = true; note(["cancelled": true]) } }
   private func note(_ v: Json) {
@@ -181,7 +183,16 @@ private final class FakeBackground: Background {
       try out(may) { note(["rest": true]) }
     }
     if case let .fill(text) = deed { field.set(text) }
-    return !flag("unconfirmed")
+    if flag("no-element") { began = parts; return false }
+    began = true
+    if flag("unconfirmed") { return true }
+    switch deed {
+    case .press, .menu, .key: field.pressed()
+    case let .type(text): field.add(text)
+    case .scroll: field.scrolled()
+    case .fill: break
+    }
+    return true
   }
   private func type(_ count: Int, _ still: () throws -> Void, _ may: () throws -> Void) throws {
     let letters = folder.appendingPathComponent("letters").path
@@ -222,7 +233,13 @@ private final class FakeEyes: Eyes {
   private let camera: Camera, folder: URL, flag: (String) -> Bool, field: FakeField
   init(_ camera: Camera, _ folder: URL, _ flag: @escaping (String) -> Bool, _ field: FakeField) { self.camera = camera; self.folder = folder; self.flag = flag; self.field = field; super.init(camera) }
   override func inField(_ act: Act) throws -> Bool { try field.ready() }
-  override func shown() -> String? { FileManager.default.createFile(atPath: folder.appendingPathComponent("read").path, contents: nil); return field.shown() }
+  /// The real reader and judge, of a pretended window.
+  override func watch(_ act: Act, check: () throws -> Void) throws -> Watched {
+    inOrder(folder, "watch")
+    return try Watched(Want(act), of: Subject(pid: 4242, window: 7, el: AXUIElementCreateApplication(4242), behind: pin != nil), calls: field.witness(act) { [folder] in
+      FileManager.default.createFile(atPath: folder.appendingPathComponent("read").path, contents: nil)
+    }, ledgers: ledgers, check: check)
+  }
   /// Holds the end of a connection, so the test can make the next one meanwhile.
   override func forget() {
     super.forget()
@@ -929,7 +946,7 @@ private func selfTest() -> Never {
 
   // Still or not: the same twice, never two rounds that saw nothing.
   func rounds(_ ms: Int, _ all: [Calm?]) -> Int { var n = 0; try? settled(ms: ms, { _ in n += 1; return all[min(n, all.count) - 1] }, check: {}); return n }
-  func calm(_ title: String, _ picture: String? = nil, _ window: CGWindowID = 1, focus: pid_t? = nil) -> Calm { Calm(windowId: window, title: title, focus: focus.map(AXUIElementCreateApplication), picture: picture.map { Data($0.utf8) }) }
+  func calm(_ title: String, _ picture: String? = nil, _ window: CGWindowID = 1, focus: pid_t? = nil) -> Calm { Calm(windowId: window, title: title, focus: focus.map(AXUIElementCreateApplication), picture: picture.map { Tiles(width: 8, height: 8, hashes: [UInt64($0)!]) }) }
   out["still when twice the same"] = rounds(5_000, [calm("a", "1")]) == 2
   out["any of the four differs: not still"] = calm("a", "1") != calm("a", "2") && calm("a", "1") != calm("b", "1") && calm("a", "1") != calm("a", "1", 2) && calm("a") != calm("a", focus: 9_000_001)
   out["the same focus is the same"] = calm("a", focus: 9_000_001) == calm("a", focus: 9_000_001) && calm("a", focus: 9_000_002) != calm("a", focus: 9_000_001)

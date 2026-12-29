@@ -1,6 +1,5 @@
 // Pictures: one window for the agent, one display for the owner. What must stay secret is painted black before a picture leaves this file.
 import AppKit
-import CryptoKit
 import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
@@ -13,12 +12,15 @@ private final class Box<T> { var value: T?; var error: Error? }
 class Camera {
   /// One capture at a time, nothing queued behind it.
   let busy = DispatchSemaphore(value: 1)
+  /// The same for glances, which are taken beside the agent's own pictures.
+  private let glancing = DispatchSemaphore(value: 1)
   private let fields = SecureFields()
 
   /// Runs `f` as the only capture; `wait` is how long another one may still take.
-  private func alone<T>(wait: Double, _ f: () throws -> T) throws -> T {
-    guard busy.wait(timeout: .now() + wait) == .success else { throw Refused(.busy, "The last picture is still being taken.") }
-    defer { busy.signal() }
+  private func alone<T>(wait: Double, _ turn: DispatchSemaphore? = nil, _ f: () throws -> T) throws -> T {
+    let turn = turn ?? busy
+    guard turn.wait(timeout: .now() + wait) == .success else { throw Refused(.busy, "The last picture is still being taken.") }
+    defer { turn.signal() }
     // Asking ScreenCaptureKit without the permission would make macOS show a question. This only reads.
     guard CGPreflightScreenCaptureAccess() else { throw Refused(.permission, "Screen Recording is off.") }
     return try autoreleasepool(invoking: f)
@@ -93,24 +95,21 @@ class Camera {
     }
   }
 
-  /// The fingerprint of a picture of one window, 160 px wide, in so many seconds: only to see whether something changed. The picture
-  /// itself goes nowhere, so nothing in it is painted black. Finding the window is the slow part, so that is done once.
-  func glance() -> (CGWindowID, Double) throws -> Data {
-    var found: (id: CGWindowID, filter: SCContentFilter)?
+  /// A picture of one window, 160 px wide, as one hash for each tile, in so many seconds: only to see what changed. The picture
+  /// itself goes nowhere, so nothing in it is painted black. Finding the window is the slow part, so that is done once for each size.
+  func glance() -> (CGWindowID, Double) throws -> Tiles {
+    var found: (id: CGWindowID, size: CGSize, filter: SCContentFilter)?
     return { [self] id, seconds in
       let end = nowNs() + UInt64(seconds * 1e9)
       func left() -> Double { Double(end - min(end, nowNs())) / 1e9 }
-      return try alone(wait: seconds) {
-        if found?.id != id {
-          guard let w = try content(within: left()).windows.first(where: { $0.windowID == id }) else { throw Refused(.changed, "The window is gone.") }
-          found = (id, SCContentFilter(desktopIndependentWindow: w))
+      return try alone(wait: seconds, glancing) {
+        let gone = Refused(.changed, "The window is gone.")
+        guard let size = windows().first(where: { $0.id == id })?.frame.size else { throw gone }
+        if found?.id != id || found?.size != size {
+          guard let w = try content(within: left()).windows.first(where: { $0.windowID == id }) else { throw gone }
+          found = (id, size, SCContentFilter(desktopIndependentWindow: w))
         }
-        let image = try shoot(found!.filter, maxWidth: 160, cursor: false, within: left())
-        guard let pixels = image.dataProvider?.data as Data? else { throw Refused(.helper, "macOS gave no picture.") }
-        var sum = SHA256()
-        // Row by row: what fills up the end of a row means nothing and may differ.
-        for y in 0..<image.height { sum.update(data: pixels.dropFirst(y * image.bytesPerRow).prefix(image.width * image.bitsPerPixel / 8)) }
-        return Data(sum.finalize())
+        return try tiled(try shoot(found!.filter, maxWidth: 160, cursor: false, within: left()))
       }
     }
   }
@@ -156,6 +155,22 @@ class Camera {
       return (try jpeg(done, quality: 0.55), done.width, done.height)
     }
   }
+}
+
+/// One hash (FNV-1a) for each tile. What fills up the end of a row means nothing and is left out.
+func tiled(_ image: CGImage) throws -> Tiles {
+  guard let pixels = image.dataProvider?.data as Data?, pixels.count >= image.bytesPerRow * (image.height - 1) + image.width * image.bitsPerPixel / 8 else { throw Refused(.helper, "macOS gave no picture.") }
+  let across = (image.width + Tiles.side - 1) / Tiles.side, down = (image.height + Tiles.side - 1) / Tiles.side, bytes = image.bitsPerPixel / 8
+  var hashes = [UInt64](repeating: 0xcbf2_9ce4_8422_2325, count: across * down)
+  pixels.withUnsafeBytes { all in
+    for y in 0..<image.height {
+      for x in 0..<image.width * bytes {
+        let tile = y / Tiles.side * across + x / bytes / Tiles.side
+        hashes[tile] = (hashes[tile] ^ UInt64(all[y * image.bytesPerRow + x])) &* 0x100_0000_01b3
+      }
+    }
+  }
+  return Tiles(width: image.width, height: image.height, hashes: hashes)
 }
 
 /// The secret places of a window behind others. A covered page that has just become a login form tells of its password field only after a

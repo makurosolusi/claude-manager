@@ -46,8 +46,11 @@ protocol Background: AnyObject {
   /// Final: nothing goes out once this has returned, and a `send` under way ends.
   func cancel()
   /// Once and never again; the step is over when this returns. `still` looks whether the target is what was judged: before each part, and every 40 ms
-  /// while text goes out. `may` asks the brake, right before every single thing that goes out. False: it went out, but the program did not confirm it.
+  /// while text goes out. `may` asks the brake, right before every single thing that goes out. False: the element was gone already, so the step
+  /// itself never went out. Whether it did anything is not said here (Witness.swift).
   func send(_ deed: Deed, to aim: Aim, still: () throws -> Void, may: @escaping () throws -> Void, deadlineNs: UInt64) throws -> Bool
+  /// Whether anything of the last step went out.
+  var began: Bool { get }
 }
 
 private func appsNamed(_ name: String) -> [NSRunningApplication] {

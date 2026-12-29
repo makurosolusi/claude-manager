@@ -3,10 +3,8 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// How long a program may take to show that a bar moved or a text is selected.
+/// How long a program may take to show that a field has the keys or a text is selected.
 private let showsNs: UInt64 = 300_000_000
-/// How long an element may take to go away after its own press.
-private let goneNs: UInt64 = 500_000_000
 /// How long after it was asked for its whole tree a Chrome-like program may take to say what can be pressed. It gives itself 2 seconds.
 private let wholeTreeNs: UInt64 = 2_600_000_000
 private let cannotScroll = Refused(.notFound, "This can't be scrolled from behind. Leave out --behind.")
@@ -17,8 +15,6 @@ struct BehindCalls {
   /// Nil, here and for `settable`: the program did not answer in time.
   var actions: (AXUIElement) -> [String]?
   var act: (AXUIElement, _ action: String) -> AXError
-  /// What it answers when asked for its role: `.invalidUIElement` once it is gone.
-  var look: (AXUIElement) -> AXError
   var settable: (AXUIElement, _ attribute: String) -> Bool?
   var set: (AXUIElement, _ attribute: String, CFTypeRef) -> AXError
   var read: (AXUIElement, _ attribute: String) -> AnyObject?
@@ -41,8 +37,9 @@ final class BehindEngine: Background {
   /// `awake` comes from the timer or from `cancel`. Strict, as in Hands: a plain wait of 10 ms was measured to take up to 88.
   private let awake = DispatchSemaphore(value: 0), timer = DispatchSource.makeTimerSource(flags: .strict, queue: .global(qos: .userInteractive))
   private var stopped = false
-  /// Of the step under way, and only for the work queue: whether anything went out, and how much text surely did.
-  private var began = false, typed = 0
+  /// Of the last step, and only for the work queue: whether anything went out, and how much text surely did.
+  private(set) var began = false
+  private var typed = 0
   /// The clipboard words of the program, kept while the same window is worked in. Only for the work queue.
   private var known: (pid: pid_t, window: CGWindowID, words: Set<String>)?
   /// Its brake. Never asked under the lock, which `cancel` takes: it may have to wait for macOS.
@@ -74,16 +71,16 @@ final class BehindEngine: Background {
         if aim.role == kAXMenuItemRole { try noClipboard(aim.el, aim) }
         guard fieldRoles.contains(aim.role) else { return try act(kAXPressAction, "The element cannot be pressed.", aim, still, deadlineNs) }
         // A press gives a field no keyboard: it goes there with the caret at the end.
-        return try enter(aim, CFRange(location: value(aim.el)?.utf16.count ?? 0, length: 0), still, deadlineNs)
+        _ = try enter(aim, CFRange(location: value(aim.el)?.utf16.count ?? 0, length: 0), still, deadlineNs)
       case .menu: return try act(kAXShowMenuAction, "The element has no menu.", aim, still, deadlineNs)
       case let .fill(text): return try fill(text, aim, still, deadlineNs)
       case let .type(text): return try type(text, aim, still, deadlineNs)
       case let .key(c):
         // Select All in the menu is switched off while the program is not in front.
         if c.key == "a", c.flags == .maskCommand, fieldRoles.contains(aim.role), calls.settable(aim.el, kAXSelectedTextRangeAttribute) == true, let text = value(aim.el) {
-          let whole = CFRange(location: 0, length: text.utf16.count)
+          let whole = try axRange(CFRange(location: 0, length: text.utf16.count))
           try still()
-          return try select(whole, aim, deadlineNs) && comes(deadlineNs) { selected(whole, aim.el) }
+          return try left(deadlineNs) { calls.set(aim.el, kAXSelectedTextRangeAttribute, whole) }
         }
         // Keys sent to a program behind do not reach its menus, so the judged item itself is pressed. A web page may use the keys itself.
         if let item = aim.command, !aim.web, c.key.count == 1, c.flags.contains(.maskCommand), !c.flags.contains(.maskSecondaryFn) {
@@ -91,13 +88,13 @@ final class BehindEngine: Background {
           guard item.enabled else { throw Refused(.disabled, "This menu command is switched off now. Try it in front, without --behind.") }
           try noClipboard(item.el, aim)
           try still()
-          return try perform(kAXPressAction, item.el, deadlineNs)
+          return try left(deadlineNs) { calls.act(item.el, kAXPressAction) }
         }
         try still()
         try key(c.code, c.flags, aim.pid, deadlineNs)
       case let .scroll(dx, dy): return try scroll(dx, dy, aim, still, deadlineNs)
       }
-      return false
+      return true
     } catch var e as Refused {
       e.began = began
       switch deed {
@@ -135,15 +132,7 @@ final class BehindEngine: Background {
       calls.fresh(aim.pid, aim.el)
     }
     try still()
-    return try perform(action, aim.el, deadlineNs)
-  }
-
-  /// Safari closes a tab and answers `.attributeUnsupported` (-25205) for its button: gone right after that answer, it went with its own press.
-  /// No other answer gets a look: `.invalidUIElement` (-25202) means that it was gone before, so nothing was pressed.
-  private func perform(_ action: String, _ el: AXUIElement, _ deadlineNs: UInt64) throws -> Bool {
-    let answer = try out(deadlineNs) { calls.act(el, action) }
-    if answer == .attributeUnsupported, try comes(deadlineNs, within: goneNs, every: 25, { calls.look(el) == .invalidUIElement }) { return false }
-    return try confirmed(answer)
+    return try left(deadlineNs) { calls.act(aim.el, action) }
   }
 
   private func fill(_ text: String, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
@@ -151,7 +140,7 @@ final class BehindEngine: Background {
     guard settable else { throw Refused(.notFound, "This field cannot be filled from behind. Click it and type.") }
     guard try enter(aim, nil, still, deadlineNs) else { throw Refused(.helper, "The program did not answer in time, so nothing was filled in.") }
     try still() // it can turn into a password field once it has the focus
-    if aim.web { return try sent(deadlineNs) { calls.set(aim.el, kAXValueAttribute, text as CFString) } }
+    if aim.web { return try left(deadlineNs) { calls.set(aim.el, kAXValueAttribute, text as CFString) } }
 
     // A program's own field shows a value that is written into it, but may not take it over. What is typed over the old text it does.
     let unselected = Refused(.notFound, "The old text cannot be selected from behind, so nothing was typed. Leave out --behind.")
@@ -162,7 +151,7 @@ final class BehindEngine: Background {
     guard text.isEmpty else { return try type(text, aim, still, deadlineNs) }
     try still()
     try key(CGKeyCode(kVK_Delete), [], aim.pid, deadlineNs)
-    return false // the caller reads every filled field back
+    return true
   }
 
   private func value(_ el: AXUIElement) -> String? { calls.read(el, kAXValueAttribute) as? String }
@@ -172,9 +161,9 @@ final class BehindEngine: Background {
     return now.location == range.location && now.length == range.length
   }
   /// Waits a little for what a program shows a moment later.
-  private func comes(_ deadlineNs: UInt64, within ns: UInt64 = showsNs, every ms: Int = 10, _ there: () -> Bool) throws -> Bool {
-    let end = nowNs() + ns
-    while !there() { guard nowNs() < end else { return false }; try pause(ms, deadlineNs) }
+  private func comes(_ deadlineNs: UInt64, _ there: () -> Bool) throws -> Bool {
+    let end = nowNs() + showsNs
+    while !there() { guard nowNs() < end else { return false }; try pause(10, deadlineNs) }
     return true
   }
 
@@ -244,17 +233,25 @@ final class BehindEngine: Background {
   }
 
   private func select(_ range: CFRange, _ aim: Aim, _ deadlineNs: UInt64) throws -> Bool {
-    var range = range
-    guard let value = AXValueCreate(.cfRange, &range) else { throw Refused(.helper, "macOS made no text range.") }
+    let value = try axRange(range)
     return try sent(deadlineNs) { calls.set(aim.el, kAXSelectedTextRangeAttribute, value) }
   }
+  private func axRange(_ range: CFRange) throws -> AXValue {
+    var range = range
+    guard let value = AXValueCreate(.cfRange, &range) else { throw Refused(.helper, "macOS made no text range.") }
+    return value
+  }
 
+  /// For what only prepares the step: it has to work.
   private func sent(_ deadlineNs: UInt64, _ call: () -> AXError) throws -> Bool { try confirmed(try out(deadlineNs, call)) }
+  /// For the step itself: programs answer with all kinds of errors to what they did. Only "there is no such element" proves that nothing arrived.
+  private func left(_ deadlineNs: UInt64, _ call: () -> AXError) throws -> Bool { try out(deadlineNs, call) != .invalidUIElement }
   private func out(_ deadlineNs: UInt64, _ call: () -> AXError) throws -> AXError {
     try may()
     try lock.withLock { try ready(deadlineNs) }
-    began = true
-    return call()
+    let answer = call()
+    if answer != .invalidUIElement { began = true }
+    return answer
   }
   /// False: the program took too long to say, for one because it opened a dialog.
   private func confirmed(_ answer: AXError) throws -> Bool {
@@ -267,9 +264,7 @@ final class BehindEngine: Background {
 
   // MARK: scrolling
 
-  private typealias Bar = (el: AXUIElement, old: Double, new: Double, way: String)
-  private func stays(_ way: String) -> Refused { Refused(.helper, "The program was asked to scroll \(way), but it did not move.") }
-  private let unknown = Refused(.helper, "The program did not answer, so it is not known whether it scrolled.")
+  private typealias Bar = (el: AXUIElement, new: Double)
 
   /// Moves the scroll bars themselves: a wheel event does nothing in a window behind. Every bar is found before the first one moves.
   private func scroll(_ dx: Double, _ dy: Double, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
@@ -282,16 +277,12 @@ final class BehindEngine: Background {
     }
     for bar in bars {
       try still()
-      _ = try sent(deadlineNs) { calls.set(bar.el, kAXValueAttribute, bar.new as CFNumber) } // the bar itself says below whether it moved
-    }
-    for bar in bars {
-      var at: Double?
-      guard try comes(deadlineNs, { at = place(bar.el); return at.map { $0 != bar.old } == true }) else { throw at == nil ? unknown : stays(bar.way) }
+      guard try left(deadlineNs, { calls.set(bar.el, kAXValueAttribute, bar.new as CFNumber) }) else { return false }
     }
     return true
   }
 
-  /// The bar that moves what the element lies in, where it is (0 to 1) and where it is to go; nil when there is none.
+  /// The bar that moves what the element lies in and where it is to go (0 to 1); nil when there is none.
   private func bar(_ points: Double, _ way: String, vertical: Bool, from el: AXUIElement) throws -> Bar? {
     let late = Late.count, name = vertical ? kAXVerticalScrollBarAttribute : kAXHorizontalScrollBarAttribute
     func role(_ el: AXUIElement) -> String? { calls.read(el, kAXRoleAttribute) as? String }
@@ -310,7 +301,7 @@ final class BehindEngine: Background {
           let hidden = whole - seen
           guard hidden >= 1 else { throw Refused(.notFound, "There is nothing to scroll there: all of it is in view.") }
           guard (points > 0 ? 1 - old : old) * hidden >= 0.5 else { throw Refused(.notFound, "This is already scrolled all the way \(way).") }
-          return (bar, old, min(1, max(0, old + points / hidden)), way)
+          return (bar, min(1, max(0, old + points / hidden)))
         }
       }
       // One that did not answer may have been the right one; the next would move something else.
@@ -330,11 +321,8 @@ final class BehindEngine: Background {
     // A Tab or Enter has to do what the key does; written into the field it would be a mere character.
     let plain = all.allSatisfy { if case .text = $0 { return true } else { return false } }
     if plain, !aim.web, fieldRoles.contains(aim.role), !calls.inDocument(aim.el), calls.settable(aim.el, kAXSelectedTextAttribute) == true {
-      let before = value(aim.el)
       try still()
-      guard try sent(deadlineNs, { calls.set(aim.el, kAXSelectedTextAttribute, text as CFString) }) else { return false }
-      let now = value(aim.el)
-      return now != before && now?.contains(text) == true // the text may have been there already
+      return try left(deadlineNs) { calls.set(aim.el, kAXSelectedTextAttribute, text as CFString) }
     }
     let wait = max(1, min(10, 5_000 / all.count)) // as in Hands.type
     var looked: UInt64 = 0
@@ -349,7 +337,7 @@ final class BehindEngine: Background {
       }
       try pause(wait, deadlineNs)
     }
-    return false
+    return true
   }
 
   // MARK: single events
@@ -393,7 +381,6 @@ extension BehindCalls {
       return answer == .cannotComplete ? nil : answer == .success ? names as? [String] ?? [] : []
     },
     act: { AXUIElementPerformAction($0, $1 as CFString) },
-    look: { var role: CFTypeRef?; return AXUIElementCopyAttributeValue($0, kAXRoleAttribute as CFString, &role) },
     settable: { el, name in
       var yes: DarwinBoolean = false
       let answer = AXUIElementIsAttributeSettable(el, name as CFString, &yes)
