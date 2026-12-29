@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { AUTOMATION_FLAG, buildLaunchArgs, chromeUserAgent, ensureLaunchConfig, HEADLESS_SCREEN, HEADLESS_WINDOW, launchEnv, LONGEST_SOCKET_NAME, MAX_SOCKET_PATH_BYTES, runtimeDir, shortRuntimeDir, SOCKET_DIR_ENV, socketFits, stealthOf, STREAM_SIZE_ENV } from "../src/browser/browser.launch.ts";
+import { AUTOMATION_FLAG, buildLaunchArgs, chromeUserAgent, ensureLaunchConfig, HEADLESS_SCREEN, HEADLESS_WINDOW, launchEnv, LEAN_FLAGS, LONGEST_SOCKET_NAME, MAX_SOCKET_PATH_BYTES, runtimeDir, shortRuntimeDir, SOCKET_DIR_ENV, socketFits, stealthOf, STREAM_SIZE_ENV } from "../src/browser/browser.launch.ts";
 import { sessionId } from "../src/browser/browser.paths.ts";
 import type { ChromeInfo } from "../src/browser/browser.types.ts";
 
@@ -20,6 +20,9 @@ describe("buildLaunchArgs", () => {
       "--user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
       "--window-size=1440,900",
       "--screen-info={0,0 1440x900 workAreaTop=25}",
+      "--disable-extensions",
+      "--disable-component-extensions-with-background-pages",
+      "--disable-features=Translate,SpareRendererForSitePerProcess",
       "--mute-audio",
     ]);
     expect(HEADLESS_SCREEN).toBe("--screen-info={0,0 1440x900 workAreaTop=25}");
@@ -46,10 +49,17 @@ describe("buildLaunchArgs", () => {
     expect(args).toContain("--mute-audio");
     for (const other of [base, { ...base, startedBy: "owner" as const }]) expect(argsOf(buildLaunchArgs(other))).not.toContain("--autoplay-policy");
   });
+  test("every windowless browser is lean, with one --disable-features that keeps agent-browser's Translate", () => {
+    for (const o of [base, { ...base, startedBy: "owner" as const }, { ...base, startedBy: "owner" as const, video: true, blockAds: true }]) {
+      const args = argsOf(buildLaunchArgs(o));
+      for (const flag of LEAN_FLAGS) expect(args.filter((a) => a === flag)).toHaveLength(1);
+      expect(args.filter((a) => a.startsWith("--disable-features"))).toEqual(["--disable-features=Translate,SpareRendererForSitePerProcess"]);
+    }
+  });
   test("no Chrome: no executable path or UA, stealth off", () => {
     const argv = buildLaunchArgs({ ...base, chrome: null });
     expect(argv).not.toContain("--executable-path");
-    expect(argsOf(argv)).toEqual([AUTOMATION_FLAG, "--mute-audio"]);
+    expect(argsOf(argv)).toEqual([AUTOMATION_FLAG, ...LEAN_FLAGS, "--mute-audio"]);
     expect(stealthOf(null)).toBe("off");
     expect(stealthOf(chrome)).toBe("on");
   });

@@ -14,6 +14,11 @@ export const HEADLESS_WINDOW = "--window-size=1440,900";
 export const HEADLESS_SCREEN = "--screen-info={0,0 1440x900 workAreaTop=25}";
 /** Lets a page start its sound without a click. */
 export const AUTOPLAY_FLAG = "--autoplay-policy=no-user-gesture-required";
+/**
+ * For a browser without a window: about 20 % less memory, half the idle processor. Chrome obeys only the last
+ * --disable-features, so ours repeats agent-browser's Translate. Not --enable-low-end-device-mode: a page then gets 259 MB and crashes.
+ */
+export const LEAN_FLAGS: readonly string[] = ["--disable-extensions", "--disable-component-extensions-with-background-pages", "--disable-features=Translate,SpareRendererForSitePerProcess"];
 const ENV_PREFIX = "AGENT_BROWSER_";
 /** Where the daemon keeps its <session>.pid, .sock, .lock and .target files (set by us, with STREAM_SIZE_ENV). */
 export const SOCKET_DIR_ENV = "AGENT_BROWSER_SOCKET_DIR";
@@ -98,7 +103,8 @@ export function chromeUserAgent(chrome: ChromeInfo, platform: string = process.p
 export function buildLaunchArgs(o: LaunchOpts & { startedBy?: StartedBy; video?: boolean; blockAds?: boolean }): string[] {
   const chromeArgs = [AUTOMATION_FLAG];
   if (!o.headed && o.chrome) chromeArgs.push(`--user-agent=${chromeUserAgent(o.chrome, o.platform)}`, HEADLESS_WINDOW, HEADLESS_SCREEN);
-  if (o.video) chromeArgs.push(AUTOPLAY_FLAG);
+  if (!o.headed) chromeArgs.push(...LEAN_FLAGS);
+  if (o.video)chromeArgs.push(AUTOPLAY_FLAG);
   if (o.video || (!o.headed && o.startedBy !== "owner")) chromeArgs.push("--mute-audio");
   if (o.blockAds) chromeArgs.push(adBlockArg());
   const argv = ["--config", agentBrowserConfigPath()];
