@@ -1,6 +1,7 @@
 // Where a step works when that is not simply the window in front: another window by its title, or a place of macOS itself. Every way in is
 // resolved here, so what agents may never touch is left out once. Titles are never logged.
 import AppKit
+import UniformTypeIdentifiers
 
 struct Running: Equatable {
   let pid: pid_t, app: String, bundleId: String
@@ -233,10 +234,20 @@ func chosenOpens(in window: AXUIElement, _ calls: PlaceCalls, _ listing: Listing
 }
 
 struct OnDisk { let folder: Bool, app: String, bundleId: String, file: String }
-/// A folder that Finder shows as one thing is a file here: a program opens it.
+/// Where a look inside can make macOS ask the owner for access, and wait for the answer.
+private let guardedFolders = ["Desktop", "Documents", "Downloads", "Library"].map { NSHomeDirectory() + "/" + $0 } + ["/Volumes"]
+func isGuarded(_ url: URL) -> Bool {
+  let path = url.path.lowercased()
+  return guardedFolders.contains { path == $0.lowercased() || path.hasPrefix($0.lowercased() + "/") }
+}
+/// Only a program is looked into. A folder that Finder shows as one thing is a file here, told by its ending: a program opens it.
 private func whatIsThere(_ url: URL) -> OnDisk {
-  let bundle = Bundle(url: url), folder = url.hasDirectoryPath && !NSWorkspace.shared.isFilePackage(atPath: url.path)
-  return OnDisk(folder: folder, app: FileManager.default.displayName(atPath: url.path), bundleId: bundle?.bundleIdentifier ?? "", file: bundle?.executableURL?.lastPathComponent ?? "")
+  guard url.pathExtension.lowercased() == "app", !isGuarded(url) else {
+    let package = UTType.types(tag: url.pathExtension, tagClass: .filenameExtension, conformingTo: .package).contains { !$0.isDynamic }
+    return OnDisk(folder: url.hasDirectoryPath && !package, app: url.deletingPathExtension().lastPathComponent, bundleId: "", file: "")
+  }
+  let bundle = Bundle(url: url)
+  return OnDisk(folder: false, app: FileManager.default.displayName(atPath: url.path), bundleId: bundle?.bundleIdentifier ?? "", file: bundle?.executableURL?.lastPathComponent ?? "")
 }
 
 func opens(_ url: URL?, _ calls: PlaceCalls) throws -> Json {
@@ -244,6 +255,6 @@ func opens(_ url: URL?, _ calls: PlaceCalls) throws -> Json {
   let it = calls.onDisk(url)
   guard url.pathExtension.lowercased() == "app" else { return ["kind": it.folder ? "folder" : "file"] }
   guard !isNeverProgram([it.app, it.file], id: it.bundleId) else { throw neverTouch }
-  // Without an id nobody can tell which program it is.
-  return it.bundleId.isEmpty ? ["kind": "other"] : ["kind": "program", "app": it.app, "bundleId": it.bundleId]
+  // Without an id nobody can tell which program it is; a file is asked about in each place.
+  return it.bundleId.isEmpty ? ["kind": "file"] : ["kind": "program", "app": it.app, "bundleId": it.bundleId]
 }

@@ -199,7 +199,17 @@ func zoneTest() -> Never {
   let web = opens("Safari")
   out["6 an icon of the Dock tells what it opens: a program with its id, a folder, and the Trash as something else"] = web["kind"] as? String == "program" && web["bundleId"] as? String == "com.apple.Safari"
     && opens("Downloads")["kind"] as? String == "folder" && opens("Trash")["kind"] as? String == "other" && ((try? probe("Trash"))?["target"] as? Json)?["trash"] as? Bool == true
-  let forbidden = ["Manager window", "SecurityAgent"].map { name in refusal { _ = try find(name) } }
+  let onDisk = PlaceCalls.macOS.onDisk, framework = onDisk(URL(fileURLWithPath: "/System/Library/Frameworks/AppKit.framework", isDirectory: true))
+  let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true), own = home.appendingPathComponent("Downloads/Some.app", isDirectory: true)
+  out["6 only a program is looked into, and none where macOS would ask the owner for access"] = framework.bundleId.isEmpty && onDisk(URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app", isDirectory: true)).bundleId == "com.apple.finder"
+    && isGuarded(own) && isGuarded(home.appendingPathComponent("Downloads")) && !isGuarded(home.appendingPathComponent("Downloads2/Some.app")) && onDisk(own).app == "Some"
+    && onDisk(home.appendingPathComponent("Downloads", isDirectory: true)).folder && !onDisk(home.appendingPathComponent("Documents/a.rtfd", isDirectory: true)).folder
+  out["6 a program nobody can tell is given as a file, which is asked about"] = { () -> Bool in
+    let was = safari.more[kAXURLAttribute]; defer { safari.more[kAXURLAttribute] = was }
+    safari.more[kAXURLAttribute] = own as CFURL
+    return opens("Safari")["kind"] as? String == "file"
+  }()
+  let forbidden = ["Manager window", "SecurityAgent"].map{ name in refusal { _ = try find(name) } }
   out["7 an icon of what agents may not touch is refused by find, without its name"] = forbidden.allSatisfy { $0?.code == .never && $0?.message == neverTouch.message && $0?.near == nil }
   out["7 it is refused by probe too, when it turned into that between the two"] = { () -> Bool in
     guard let at = try? find("Safari"), let act = try? click(at) else { return false }
