@@ -127,6 +127,13 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 11, 14]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
   }, 65_000);
 
+  test("the menu bar, the Dock, the desktop and notifications are worked in without raising anything, on a made-up screen", () => {
+    const p = Bun.spawnSync([trial, `${MARKER}-zones`], { timeout: 60_000 });
+    const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
+    expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
+    for (const i of [3, 4, 5, 6, 7, 8, 9, 10, 12]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
+  }, 65_000);
+
   test("long lists and web pages are read by what the program says is in view, and nothing is left out unsaid", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-listing`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;

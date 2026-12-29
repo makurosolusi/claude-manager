@@ -188,6 +188,7 @@ class Eyes {
       return old
     }
     let front = try Front(pin, on), displays = Display.all()
+    if front.zone != nil { return try list(front, displays) }
     guard let display = Display.of(front.frame, in: displays) else { throw Refused(.locked, "No display is on.") }
     try prepare(front)
     last = (front.id, front.host)
@@ -223,6 +224,22 @@ class Eyes {
     return out
   }
 
+  /// What a place of macOS holds. Without a picture: it would show what lies around the place, and no single window is all of it.
+  private func list(_ front: Front, _ displays: [Display]) throws -> Json {
+    last = nil
+    let it = try front.parts(), at = it.all.first.flatMap(axFrame)
+    guard let display = displays.first(where: { d in at.map { $0.intersects(d.frame) } == true }) ?? displays.first else { throw Refused(.locked, "No display is on.") }
+    let nodes = Nodes(it.menus + it.all, Listing(.inView, front.reading()), max: nodesMax, within: front.frame)
+    let picked = Array((nodes.controls + nodes.labels).filter { !front.isForbidden($0.e.el, role: $0.e.role) }.prefix(nodesMax))
+    let snap = Kept(id: UUID().uuidString.lowercased(), pid: front.pid, windowId: front.id, frame: front.frame, displays: displays,
+                    nodes: picked.map { ($0.e.el, $0.e.role, $0.called, $0.e.frame ?? .zero) }, behind: false)
+    var out: Json = ["id": snap.id, "app": front.app, "bundleId": front.bundleId, "windowId": Int(front.id), "title": front.title, "display": display.json,
+                     "nodes": picked.enumerated().map { i, n in node(i, role: n.e.role, name: n.name, frame: n.e.frame ?? .zero, secure: n.e.secure, on: n.e.on, enabled: n.e.enabled) }]
+    if !nodes.whole { out["partly"] = true }
+    lock.withLock { kept = snap }
+    return out
+  }
+
   /// The password fields of the window at work, black in every picture of it. Nil: they cannot be told.
   private func secrets(_ front: Front, _ area: CGRect) -> [CGRect]? {
     fields.search([front.host], within: area)
@@ -234,6 +251,9 @@ class Eyes {
     let f = try Front(pin, on)
     try prepare(f)
     ledgers.saw(world.places.drawn(), f.id, f.host, nil, at: nowNs())
+    return described(f)
+  }
+  private func described(_ f: Front) -> Json {
     var out: Json = ["pid": Int(f.pid), "app": f.app, "bundleId": f.bundleId, "title": f.title, "windowId": Int(f.id)]
     if let owner = f.owner { out["owner"] = owner.json }
     return out
@@ -241,6 +261,10 @@ class Eyes {
 
   /// Finds the place that a list goes on in, and brings it to the front when asked to.
   func place(_ ask: PlaceAsk) throws -> Json {
+    if case let .zone(zone) = ask.place {
+      pin = nil; on = try zone.on(world.places)
+      return ["on": on!.json, "front": atWork()]
+    }
     guard case let .window(wanted) = ask.place else { throw bad("Unknown message.") }
     let places = Places(calls: world.places, check: may), it = try places.window(wanted, back: ask.back, behind: ask.behind)
     if ask.raise { try places.raise(it) }
@@ -248,6 +272,13 @@ class Eyes {
     let now = try front()
     guard integer(now["windowId"]) == Int(it.win.id) else { throw notRaised }
     return ["on": ["at": "window", "pid": Int(it.app.pid), "windowId": Int(it.win.id)] as Json, "front": now]
+  }
+
+  /// What is in front while a list works in a place of macOS, which goes on without a window there. One agents may not touch is not told.
+  private func atWork() -> Json {
+    if let f = try? Front() { return described(f) }
+    let a = world.places.front().flatMap { world.places.never($0.pid, $0.app, [""]) ? nil : $0 } ?? Running(pid: 0, app: "", bundleId: "")
+    return a.json.merging(["title": "", "windowId": Int(kCGNullWindowID)]) { $1 }
   }
 
   // MARK: find
@@ -280,8 +311,9 @@ class Eyes {
     guard let snap = known(act.snap) else { throw Refused(.seeFirst, "This picture is not the newest one.") }
     let front = try Front(pin, on)
     guard front.pid == snap.pid, front.id == snap.windowId, near(front.frame, snap.frame), Display.all() == snap.displays else { throw changed }
+    guard front.zone == nil || ![.choose, .window].contains(act.verb) else { throw bad("This works only in a window.") }
     try prepare(front)
-    judgedIn = front; last = (front.id, front.host)
+    judgedIn = front; last = front.zone == nil ? (front.id, front.host) : nil
 
     var json: Json = ["pid": Int(front.pid), "app": front.app, "bundleId": front.bundleId, "title": front.title]
     if let owner = front.owner { json["owner"] = owner.json }
@@ -343,7 +375,7 @@ class Eyes {
       places += [at, to].compactMap { $0 }.map { rect(CGRect(origin: $0, size: .zero)) }
     } else {
       // Keys go to the focused element, which must belong to the window in front (Spotlight, for one, takes them away from it).
-      if let f = focus { guard owner(of: f.el) == front.host else { throw changed } }
+      if let f = focus { guard isIn(front, f.el) else { throw changed } }
       if pin != nil && focus == nil {
         guard act.chord?.isForWindow == true, isKeyWindow(front) else { throw Refused(.notFound, "Nothing in this window has the keyboard.") }
         judged.e = Element(front.window)
@@ -362,6 +394,14 @@ class Eyes {
         let field = enterField(role: f.role, up: up, secure: secure) { axValue(f.el, kAXValueAttribute) as? String ?? "" }
         if let field { json["enterIn"] = ["web": field.web, "text": field.text] as Json }
       }
+    }
+
+    for e in [main, judged.drop].compactMap({ $0 }) where front.isForbidden(e.el, role: e.role) { throw neverTouch }
+    // Of a drag it counts what the thing is dropped on.
+    if let e = act.verb == .drag ? judged.drop : main, front.zone == .dock, e.role == dockItemRole { json["opens"] = try iconOpens(e) }
+    if front.zone == .menubar, let e = main {
+      guard let app = front.iconProgram(e.el) else { throw changed }
+      json.merge(app.json) { $1 }
     }
 
     if let on = main?.on { json["on"] = on }
@@ -412,7 +452,7 @@ class Eyes {
       return
     }
     // The same element can get another name or place, as a button that turns from "Cancel" into "Delete".
-    guard let was = judged.e, let e = Element(was.el), near(e.frame ?? .zero, was.frame ?? .zero),
+    guard let was = judged.e, let e = front.reading().read(was.el), near(e.frame ?? .zero, was.frame ?? .zero),
           [e.role, e.subrole, e.title, e.about] == [was.role, was.subrole, was.title, was.about], judged.called.labelStands() else { throw changed }
     if let start, act.goal != nil {
       try noneOver(start, snap)
@@ -440,6 +480,7 @@ class Eyes {
   func calm() -> (Double) -> Calm? {
     { [self] seconds in
       guard let front = try? Front(pin, on) else { return nil }
+      if front.zone != nil { return Calm(windowId: front.id, title: front.title, focus: element(keys(front)), picture: nil) }
       let began = nowNs(), drawn = windows(), picture: Tiles?
       do { picture = try glance(front.id, seconds) }
       catch let e as Refused where e.code == .permission { picture = nil }
@@ -457,7 +498,9 @@ class Eyes {
   func watch(_ act: Act, check: @escaping () throws -> Void) throws -> Watched {
     guard let front = judgedIn else { throw changed }
     let behind = pin != nil, chromeLike = behind && world.whole.isChromeLike(front.pid), go = { (try? check()) != nil }
-    let calls = WitnessCalls(keys: {
+    // An icon in the menu bar opens a window of its own program.
+    let host = front.zone == .menubar ? target.flatMap { front.iconProgram($0)?.pid } ?? front.pid : front.host
+    let calls = WitnessCalls(windows: { front.zone == nil ? windows() : front.windowsWithPlace(host) }, keys: {
       let late = Late.count
       if let pid = front.keysOf { return whoGetsKeys(of: pid, in: front.window, while: go) }
       // WebKit names nothing for the whole Mac either while its page has the keys.
@@ -468,7 +511,7 @@ class Eyes {
       Late.note(AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(front.pid), Float(window.midX), Float(window.midY), &hit))
     }, tiles: glance)
     let web = act.verb == .scroll && !behind && target.map { rolesUp($0).contains { $0.role == "AXWebArea" } } == true
-    return try Watched(Want(act), of: Subject(pid: front.host, window: front.id, el: act.verb == .choose ? nil : target, web: web, behind: behind, entered: entered?.window == front.id ? entered?.el : nil), calls: calls, ledgers: ledgers, check: check)
+    return try Watched(Want(act), of: Subject(pid: host, window: front.id, el: act.verb == .choose ? nil : target, web: web, behind: behind, entered: entered?.window == front.id ? entered?.el : nil), calls: calls, ledgers: ledgers, check: check)
   }
 
   // MARK: fill
@@ -515,6 +558,9 @@ class Eyes {
   private func element(_ keys: Keys) -> AXUIElement? { if case let .element(el) = keys { return el }; return nil }
   private func same(_ a: AXUIElement?, _ b: AXUIElement?) -> Bool { if let a, let b { return CFEqual(a, b) }; return a == nil && b == nil }
   private func hit(_ p: CGPoint) throws -> AXUIElement {
+    #if CM_TRIAL
+    if let madeUp { guard let hit = madeUp.hit(p) else { throw changed }; return hit }
+    #endif
     var ref: AXUIElement?
     guard AXUIElementCopyElementAtPosition(pin.map { AXUIElementCreateApplication($0.pid) } ?? AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &ref) == .success, let hit = ref else { throw changed }
     return hit
@@ -522,11 +568,15 @@ class Eyes {
   /// No window that agents may not touch lies over this point of the target's window. Over a pinned one it may: nothing we send goes through it.
   private func noneOver(_ p: CGPoint, _ snap: Kept, _ all: [Win] = windows()) throws {
     if pin != nil { return }
+    let lowest = on?.zone?.layer ?? .min
     for w in all { // front to back
-      if w.frame.contains(p) && isNever(pid: w.pid, owner: w.owner, title: w.title) { throw neverTouch }
+      // In a place of macOS nothing tells that it is there.
+      if w.layer >= lowest, w.frame.contains(p) && isNever(pid: w.pid, owner: w.owner, title: w.title) { throw on?.zone == nil ? neverTouch : changed }
       if w.id == snap.windowId { break }
     }
   }
+  /// Whether it is part of what a step works in.
+  private func isIn(_ front: Front, _ el: AXUIElement) -> Bool { front.zone == nil ? owner(of: el) == front.host : front.holds(el) }
 
   /// The program whose window an element is in. Web pages live in a helper process of the browser, so the element's own pid will not do.
   private func owner(of el: AXUIElement) -> pid_t {
@@ -538,7 +588,7 @@ class Eyes {
   private func top(_ p: CGPoint, _ snap: Kept, _ front: Front, _ all: [Win] = windows()) throws -> AXUIElement? {
     guard snap.displays.contains(where: { $0.frame.contains(p) }) else { return nil }
     try noneOver(p, snap, all)
-    guard let hit = try? hit(p), owner(of: hit) == front.host else { return nil }
+    guard let hit = try? hit(p), isIn(front, hit) else { return nil }
     return hit
   }
 
@@ -565,8 +615,9 @@ class Eyes {
     case let .ref(i):
       guard i < snap.nodes.count else { throw bad("There is no element \(i) in this picture.") }
       let n = snap.nodes[i]
-      guard let e = Element(n.el), let f = e.frame, e.role == n.role, near(f, n.frame), n.called.stands(e) else { throw changed }
-      guard let place = try reach(n.el, f, snap, front), let hit = try top(place, snap, front), let under = Element(hit), let e = Element(n.el) else { throw changed }
+      let read = front.reading().read
+      guard let e = read(n.el), let f = e.frame, e.role == n.role, near(f, n.frame), n.called.stands(e) else { throw changed }
+      guard let place = try reach(n.el, f, snap, front), let hit = try top(place, snap, front), let under = Element(hit), let e = read(n.el) else { throw changed }
       return (e, hit, place, e.secure || under.secure, n.called)
     case let .px(x, y):
       guard let (image, scene) = snap.picture else { throw bad("This look at the screen has no picture; use an element number.") }
@@ -585,12 +636,15 @@ class Eyes {
   private func target(_ e: Element, _ front: Front, secure: Bool, called: Called = Called()) -> Json {
     let finder = front.bundleId == "com.apple.finder" && ["trash", "bin", "tong sampah", "sampah"].contains(front.title.lowercased())
     let own = e.called(), name = own.name.isEmpty && called.label != nil && called.labelStands() ? called.name : own.full, (row, context) = self.context(e.el, name, front)
-    return ["role": e.role, "subrole": e.subrole, "name": name, "help": e.help, "row": row, "context": context, "secure": secure, "trash": e.trash || finder]
+    var out: Json = ["role": e.role, "subrole": e.subrole, "name": name, "help": e.help, "row": row, "context": context, "secure": secure, "trash": e.trash || finder]
+    if front.zone != nil || front.owner?.bundleId == spotlightId, let id = axValue(e.el, kAXIdentifierAttribute) as? String, !id.isEmpty { out["id"] = clean(id) }
+    return out
   }
 
   /// The words around it: of its own row first, then of its dialog when it is in one, else of the group it sits in. "OK" means nothing without them.
   private func context(_ el: AXUIElement, _ name: String, _ front: Front) -> (row: [String], all: [String]) {
-    let up = ancestors(el), roles = up.map { axValue($0, kAXRoleAttribute) as? String ?? "" }
+    // All of a program is not around an icon: its windows lie there too.
+    let up = ancestors(el).filter { front.zone == nil || !CFEqual($0, front.root) && roleOf($0) != kAXApplicationRole }, roles = up.map(roleOf)
     let dialogs: Set<String> = [kAXDialogSubrole, kAXSystemDialogSubrole, "AXApplicationDialog", "AXApplicationAlertDialog", "AXApplicationAlert"]
     let dialog = up.indices.first { roles[$0] == kAXSheetRole || dialogs.contains(axValue(up[$0], kAXSubroleAttribute) as? String ?? "") }
     let root = dialog.map { up[$0] } ?? (up.count > 3 ? up[3] : up.last ?? el)

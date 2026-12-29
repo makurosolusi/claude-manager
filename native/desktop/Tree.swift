@@ -15,11 +15,34 @@ enum Late {
   }
 }
 
+#if CM_TRIAL
+/// A made-up screen, for the trial of the places of macOS: every question about an element, a point, a window or a display goes to it.
+struct MadeUpScreen {
+  var value: (AXUIElement, _ attribute: String) -> AnyObject?, pid: (AXUIElement) -> pid_t, hit: (CGPoint) -> AXUIElement?
+  var windows: () -> [Win], displays: [Display]
+}
+var madeUp: MadeUpScreen?
+#endif
+
 func axValue(_ el: AXUIElement, _ name: String) -> AnyObject? {
+  #if CM_TRIAL
+  if let madeUp { return madeUp.value(el, name) }
+  #endif
   var v: CFTypeRef?
   let e = AXUIElementCopyAttributeValue(el, name as CFString, &v)
   Late.note(e)
   return e == .success ? v : nil
+}
+/// Several in one call to the program; an error stands in the place of a value.
+private func axValues(_ el: AXUIElement, _ names: [String]) -> [AnyObject]? {
+  #if CM_TRIAL
+  if let madeUp { return names.map { madeUp.value(el, $0) ?? kCFNull } }
+  #endif
+  var out: CFArray?
+  let e = AXUIElementCopyMultipleAttributeValues(el, names as CFArray, [], &out)
+  Late.note(e)
+  guard e == .success, let v = out as? [AnyObject], v.count == names.count else { return nil }
+  return v
 }
 let noAnswer = Refused(.helper, "The program did not answer in time.")
 /// What a comparison found, when all of it was answered: what did not answer may have been the right one.
@@ -29,7 +52,13 @@ func answered<T>(_ compare: () throws -> T) throws -> T {
   return out
 }
 func axElement(_ v: AnyObject?) -> AXUIElement? { v.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil } }
-func axPid(_ el: AXUIElement) -> pid_t { var p: pid_t = 0; return AXUIElementGetPid(el, &p) == .success ? p : 0 }
+func axPid(_ el: AXUIElement) -> pid_t {
+  #if CM_TRIAL
+  if let madeUp { return madeUp.pid(el) }
+  #endif
+  var p: pid_t = 0
+  return AXUIElementGetPid(el, &p) == .success ? p : 0
+}
 func axElements(_ v: AnyObject?) -> [AXUIElement] { (v as? [AnyObject])?.compactMap { axElement($0) } ?? [] }
 private func axBox(_ position: AnyObject?, _ size: AnyObject?) -> CGRect? {
   var p = CGPoint.zero, s = CGSize.zero
@@ -44,17 +73,18 @@ private let trashNames: Set<String> = ["trash", "bin", "tong sampah", "sampah"]
 
 /// What we read of an element, in one call to its app. A password field's value is never asked for.
 struct Element {
-  let el: AXUIElement, role: String, subrole: String, title: String, about: String, help: String, hint: String, frame: CGRect?, kids: [AXUIElement], trash: Bool, enabled: Bool
+  let el: AXUIElement, role: String, subrole: String
+  var title: String
+  let about: String, help: String, hint: String, frame: CGRect?
+  var kids: [AXUIElement]
+  let trash: Bool, enabled: Bool
   /// What this text says it is the title of.
   var serves: [AXUIElement] = []
 
   init?(_ el: AXUIElement) {
     let names = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute, kAXPlaceholderValueAttribute,
                  kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXURLAttribute, kAXEnabledAttribute, kAXServesAsTitleForUIElementsAttribute]
-    var out: CFArray?
-    let e = AXUIElementCopyMultipleAttributeValues(el, names as CFArray, [], &out)
-    Late.note(e)
-    guard e == .success, let v = out as? [AnyObject], v.count == names.count else { return nil }
+    guard let v = axValues(el, names) else { return nil }
     v.prefix(9).forEach(Late.note) // up to the children: what tells which element it is and what lies in it
     guard let role = v[0] as? String else { return nil }
     func text(_ i: Int) -> String { clean(v[i] as? String ?? "") }
@@ -117,7 +147,7 @@ func clean(_ s: String, max: Int = 200) -> String {
 
 let fieldRoles: Set<String> = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole]
 let pressable: Set<String> = [kAXButtonRole, "AXLink", kAXCheckBoxRole, kAXRadioButtonRole, kAXPopUpButtonRole, kAXMenuButtonRole, kAXMenuItemRole, kAXMenuBarItemRole,
-                              kAXDisclosureTriangleRole, kAXComboBoxRole, kAXIncrementorRole, kAXSliderRole, "AXSwitch", "AXTab", kAXColorWellRole]
+                              kAXDisclosureTriangleRole, kAXComboBoxRole, kAXIncrementorRole, kAXSliderRole, "AXSwitch", "AXTab", kAXColorWellRole, dockItemRole]
 
 /// Visits elements level by level; `visit` returns false to end. True when nothing was left out. `listing` says what to read in long lists and pages.
 /// `inScrolls`: also leaves out what is scrolled away in a scroll area. Not for password fields: one blackened too many does no harm.
@@ -166,7 +196,12 @@ struct Win {
 func windows() -> [Win] { listed(.optionOnScreenOnly) }
 /// Also those that are not drawn, and those a program closed but keeps.
 func allWindows() -> [Win] { listed(.optionAll) }
-private func listed(_ which: CGWindowListOption) -> [Win] { (CGWindowListCopyWindowInfo([which, .excludeDesktopElements], kCGNullWindowID) as? [Json] ?? []).compactMap(Win.init) }
+private func listed(_ which: CGWindowListOption) -> [Win] {
+  #if CM_TRIAL
+  if let madeUp { return madeUp.windows() }
+  #endif
+  return (CGWindowListCopyWindowInfo([which, .excludeDesktopElements], kCGNullWindowID) as? [Json] ?? []).compactMap(Win.init)
+}
 
 private let neverPrograms: Set<String> = ["usernotificationcenter", "universalaccessauthwarn", "securityagent", "coreservicesuiagent"]
 /// Their windows are titled after files and folders, so a title there says nothing about our page. The dashboard asks the owner for each action in them.
@@ -194,6 +229,9 @@ struct Display: Equatable {
   let id: CGDirectDisplayID, frame: CGRect, pxW: Int, pxH: Int
   var json: Json { rect(frame).merging(["id": Int(id), "pxW": pxW, "pxH": pxH]) { $1 } }
   static func all() -> [Display] {
+    #if CM_TRIAL
+    if let madeUp { return madeUp.displays }
+    #endif
     var ids = [CGDirectDisplayID](repeating: 0, count: 16), n: UInt32 = 0
     guard CGGetActiveDisplayList(16, &ids, &n) == .success else { return [] }
     return ids.prefix(Int(n)).map { id in
@@ -239,8 +277,19 @@ struct Front {
   var host: pid_t { owner?.pid ?? pid }
   /// The program to ask who has the keys; nil: macOS itself knows it.
   let keysOf: pid_t?
+  /// It stands for a place of macOS, whichever program is in front. `window` is all of that program then, and `frame` all displays.
+  let zone: Zone?
 
   init(_ pin: Pin? = nil, _ on: On? = nil, _ calls: PlaceCalls = world.places) throws {
+    zone = on?.zone
+    if let on, let zone {
+      guard pin == nil else { throw frontOnly }
+      let a = try zone.program(on, calls)
+      (pid, app, bundleId, title, id, owner, keysOf) = (a.pid, a.app, a.bundleId, "", on.windowId, nil, nil)
+      root = AXUIElementCreateApplication(a.pid); window = root
+      frame = calls.displays().map(\.frame).reduce(.null) { $0.union($1) }
+      return
+    }
     guard let a = pin.map({ calls.program($0.pid) }) ?? calls.front() else { throw Refused(.changed, pin == nil ? "No app is in front." : "The program is not running any more.") }
     pid = a.pid; app = a.app; bundleId = a.bundleId
     let program = AXUIElementCreateApplication(pid)

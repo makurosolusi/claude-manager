@@ -78,6 +78,8 @@ struct PlaceAsk {
 /// The place a request works in, as `place` answered it. Nil: the window in front, or the pinned one.
 struct On {
   let zone: Zone?, pid: pid_t, windowId: CGWindowID
+  init(zone: Zone?, pid: pid_t, windowId: CGWindowID) { self.zone = zone; self.pid = pid; self.windowId = windowId }
+  var json: Json { ["at": zone?.rawValue ?? "window", "pid": Int(pid), "windowId": Int(windowId)] }
   init?(_ v: Any?) throws {
     guard let v else { return nil }
     guard let v = v as? Json, let at = v["at"] as? String, at == "window" || Zone(rawValue: at) != nil, let pid = integer(v["pid"]).flatMap(pid_t.init(exactly:)), let id = integer(v["windowId"]).flatMap(CGWindowID.init(exactly:)) else { throw bad("on needs a place, a pid and a windowId.") }
@@ -207,7 +209,7 @@ func panel(over own: CGWindowID?, of front: pid_t, _ drawn: [Win], _ calls: Plac
   return nil
 }
 /// The icons in the menu bar are windows too, up to 37 points high, and none of them has a field.
-private let panelMin: CGFloat = 40
+let panelMin: CGFloat = 40
 
 // MARK: what a press opens
 

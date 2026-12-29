@@ -195,6 +195,7 @@ struct ScreenSight: Sight {
 
   func round(_ named: [Named], whole: Bool, check: () throws -> Void) throws -> Round {
     let front = try Front(pin, on)
+    if front.zone != nil { return try front.round(named, whole: whole, check: check) }
     try prepare(front)
     let bar = axElement(axValue(front.root, kAXMenuBarAttribute))
     guard let display = Display.of(front.frame, in: Display.all()) else { throw Refused(.locked, "No display is on.") }
@@ -208,7 +209,7 @@ struct ScreenSight: Sight {
   }
   func reaches(_ s: Seen, _ place: Whereabouts) -> Bool { reach(s, place) }
   func same(_ s: Seen, _ place: Whereabouts) -> Bool {
-    guard let front = try? Front(pin, on), front.id == place.windowId, near(front.frame, place.frame), let e = Element(s.el), let f = e.frame else { return false }
+    guard let front = try? Front(pin, on), front.id == place.windowId, near(front.frame, place.frame), let e = front.reading().read(s.el), let f = e.frame else { return false }
     return e.role == s.role && s.called.stands(e) && e.enabled == s.enabled && near(f, s.frame)
   }
   func bring(_ s: Seen) { try? bringIntoView(s.el, may: may) } // it throws only what `may` says, and the next round asks that first
