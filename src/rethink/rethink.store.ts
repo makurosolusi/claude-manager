@@ -29,7 +29,11 @@ function sentence(raw: string, flag: string): string {
   return s;
 }
 
-const logged = (db: Database, id: number, line: string, why: string | null, by: string, now: number) => addHistory(db, id, { kind: "field", field: "rethink", new: line, why }, by, now);
+/** The history line, and the request's `updatedAt`: an open window reads it again only when that moves. */
+function logged(db: Database, id: number, line: string, why: string | null, by: string, now: number): void {
+  addHistory(db, id, { kind: "field", field: "rethink", new: line, why }, by, now);
+  db.run("UPDATE tasks SET updated_at = ? WHERE id = ?", [now, id]);
+}
 
 interface NoteRow { id: number; at: number; rootCause: string; sources: string; way: number; worksWhen: string; stopWhen: string; unchecked: number }
 interface WayRow { n: number; name: string; chance: number; cost: string; proof: string; unusual: number; state: WayState; learned: string | null }

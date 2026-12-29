@@ -11,6 +11,8 @@ import { stateWord } from "../src/web/lib/requests.words.ts";
 import { applyConfig } from "../src/config/config.apply.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { hiddenBuild } from "../src/projects/projects.hidden.ts";
+import { endTrial, saveNote, skipNote, tryWay } from "../src/rethink/rethink.store.ts";
+import type { Note } from "../src/rethink/rethink.types.ts";
 import { makeTasksModule } from "../src/server/tasks.api.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import { stripPointing } from "../src/tasks/pointing.line.ts";
@@ -649,5 +651,41 @@ describe("whose check a finished request is", () => {
     const r = await s.row();
     expect(r.movedAt).toBe(NOW);
     expect(seen(r)).toEqual(theirs);
+  });
+});
+
+describe("what the request says of thinking again", () => {
+  const note: Note = {
+    why: "Every try only moved the scroll code around.", rootCause: "The page is drawn by a window behind.",
+    sources: [{ date: "2026-11-12", url: "https://webkit.org/1", says: "a flag" }],
+    ways: [1, 2, 3].map((n) => ({ n, name: `idea ${n}`, chance: n * 20, cost: "1 h", proof: "look", unusual: false })),
+    firstTrial: { way: 1, worksWhen: "it scrolls", stopWhen: "1 hour" },
+  };
+
+  test("nothing without a note or a skip", async () => {
+    const s = setup();
+    const id = s.ask("fix the web page", NOW).id;
+    expect(await s.detail(id)).not.toHaveProperty("rethink");
+  });
+
+  test("a skip alone is told", async () => {
+    const s = setup();
+    const id = s.ask("fix the web page", NOW).id;
+    skipNote(s.db, id, "These are separate small wishes.", "manager:test", NOW);
+    expect((await s.detail(id)).rethink).toEqual({ notes: [], skips: [{ at: NOW, why: "These are separate small wishes." }] });
+  });
+
+  test("a note with its ways, and every change of it moves the request", async () => {
+    const s = setup();
+    const id = s.ask("fix the web page", NOW - DAY).id;
+    const moved = async () => (await s.detail(id)).row!.updatedAt;
+    saveNote(s.db, id, note, "manager:test", NOW + 1);
+    expect(await moved()).toBe(NOW + 1);
+    endTrial(s.db, id, 1, "failed", "it stayed white", "manager:test", NOW + 2);
+    expect(await moved()).toBe(NOW + 2);
+    tryWay(s.db, id, 2, "manager:test", NOW + 3);
+    expect(await moved()).toBe(NOW + 3);
+    const ways = (await s.detail(id)).rethink!.notes[0]!.ways;
+    expect(ways.map((w) => [w.n, w.state, w.learned])).toEqual([[1, "failed", "it stayed white"], [2, "trying", undefined], [3, "open", undefined]]);
   });
 });

@@ -92,6 +92,9 @@ export const REQUEST_WORDS = words(
       host: { later: "It was put off", keep: "It was kept for later", continue: "It came back on its date", drop: "It was dropped", reopen: "It was opened again", accept: "The result was accepted", undo:"The last decision was taken back" },
     },
     until: (date: string) => `until ${date}`, why: (why: string) => `Why: ${why}`, decisions: "Decisions",
+    thoughtAgain: "Thought again", rootCause: "Root cause:", notLoop: "Not a loop:", chance: (percent: number) => `chance ${fmtInt(percent)} %`,
+    wayState: { trying: "being tried", worked: "worked", failed: "did not work", open: "not tried" },
+    sourceCount: (n: number) => `Sources (${fmtInt(n)})`, linksUnchecked: "The links were not checked: no network at that time.",
   },
   {
     locale: "id-ID", today: "Hari ini", yesterday: "Kemarin",
@@ -171,6 +174,9 @@ export const REQUEST_WORDS = words(
       host: { later: "Ditunda", keep: "Disimpan dulu", continue: "Kembali pada tanggalnya", drop: "Dihentikan", reopen: "Dibuka lagi", accept: "Hasilnya diterima", undo:"Keputusan terakhir dibatalkan" },
     },
     until: (date) => `sampai ${date}`, why: (why) => `Alasan: ${why}`, decisions: "Keputusan",
+    thoughtAgain: "Dipikir ulang", rootCause: "Akar masalah:", notLoop: "Bukan berputar-putar:", chance: (percent) => `peluang ${fmtInt(percent)} %`,
+    wayState: { trying: "sedang dicoba", worked: "berhasil", failed: "tidak berhasil", open: "belum dicoba" },
+    sourceCount: (n) => `Sumber (${fmtInt(n)})`, linksUnchecked: "Link-nya belum diperiksa: saat itu tidak ada jaringan.",
   },
 );
 

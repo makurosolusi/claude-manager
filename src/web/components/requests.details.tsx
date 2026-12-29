@@ -6,6 +6,7 @@ import type { TimelineState } from "../../tasks/timeline.types.ts";
 import { Pager, useCardPager } from "@/components/pager.tsx";
 import { ProofSection } from "@/components/proof.section.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { ThoughtAgain } from "@/components/requests.rethink.tsx";
 import { SaidWords } from "@/components/requests.said.tsx";
 import { JourneyDetails } from "@/components/workspace.journey.details.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -125,6 +126,7 @@ export function RequestDetails({ row, hidePaths, now }: { row: ShownRow; hidePat
       {d.wishes && <WishList wishes={d.wishes} title={row.title} hidePaths={hidePaths} />}
       <ProofSection key={row.id} proofs={d.proofs} finished={d.row?.status === "done" || d.row?.status === "review"} hidePaths={hidePaths} className="px-3 pt-3" />
       {result && <p className="px-3 pt-3 text-sm break-words whitespace-pre-wrap">{t.resultLine(taskText(result, hidePaths))}</p>}
+      {d.rethink && <ThoughtAgain view={d.rethink} hidePaths={hidePaths} />}
       {d.decisions && <Decisions decisions={d.decisions} />}
       <JourneyDetails j={bare(d.journey)} name={undefined} hidePaths={hidePaths} now={now} ask={null} allEvents={allEvents} onToggleAll={() => setAllEvents((a) => !a)} />
     </>

@@ -1,10 +1,13 @@
 // Owner requests with data as rough as real use, for scripts/seed.demo.ts: attached and deleted pictures, a very long mistyped
 // message, many merged messages and an unbroken path. All text is invented; the pictures are drawn here.
 // Writes to the app dir in effect (CLAUDE_MANAGER_HOME), through the code the host itself uses.
+import type { Database } from "bun:sqlite";
 import { deflateSync } from "node:zlib";
 import { deleteImages } from "../src/attachments/attachments.delete.ts";
 import { putBlob, recordRows } from "../src/attachments/attachments.store.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
+import { endTrial, saveNote, skipNote, tryWay } from "../src/rethink/rethink.store.ts";
+import type { Note } from "../src/rethink/rethink.types.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { capture, fileRows } from "../src/tasks/tasks.inbox.ts";
 
@@ -78,7 +81,41 @@ const REQUESTS = {
     ],
   },
   path: { title: "Cek berkas ekspor yang tidak bisa dibuka", messages: [{ text: PATH_TEXT }] },
+  thought: { title: "Daftar pesanan tidak bisa digeser di ponsel", messages: [{ text: "daftar pesanannya masih ga bisa digeser, udah 3x dibilang beres" }] },
 } satisfies Record<string, Rough>;
+
+const WAY = { cost: "1 jam", proof: "digeser di ponsel", unusual: false };
+const FIRST: Note = {
+  why: "Tiga perbaikan hanya memindahkan kode geser.", rootCause: "Daftar digeser oleh halaman di belakangnya, bukan oleh daftar itu sendiri.",
+  sources: [{ date: "2026-11-12", url: "https://webkit.org/blog/overscroll", says: "Cara menahan geseran di dalam satu bagian" }],
+  ways: [{ n: 1, name: "Kunci halaman di belakang", chance: 60, ...WAY }, { n: 2, name: "Jadikan daftar satu halaman penuh", chance: 40, ...WAY }],
+  firstTrial: { way: 1, worksWhen: "daftar bergeser", stopWhen: "1 jam" },
+};
+const SECOND: Note = {
+  why: "Dua cara sebelumnya tetap meninggalkan daftar diam.",
+  rootCause: `Tinggi bagian daftar dihitung sebelum papan ketik ponsel tertutup, jadi daftar mengira semua baris sudah terlihat dan tidak ada yang perlu digeser. ${"Setiap tambalan hanya mengubah gejalanya di satu ukuran layar. ".repeat(6)}`.trim().slice(0, 500),
+  sources: [
+    { date: "2026-12-02", url: "https://developer.mozilla.org/en-US/docs/Web/CSS/length", says: "Satuan tinggi layar yang ikut berubah bersama papan ketik" },
+    { date: "2026-09-18", url: "https://web.dev/blog/viewport-units", says: "Dukungan satuan baru di semua peramban ponsel" },
+    { date: "2025-03-01", url: "catatan-lama-tanpa-alamat", says: "Catatan lama tanpa alamat web" },
+  ],
+  ways: [
+    { n: 1, name: "Hitung ulang tinggi saat papan ketik tertutup", chance: 55, ...WAY },
+    { n: 2, name: "Pakai satuan tinggi layar yang baru, lihat /home/contoh/proyek/portal-pendaftaran-pelanggan/sumber/tampilan/daftar_pesanan_versi_ponsel_revisi_ketiga_final.css", chance: 70, ...WAY },
+    { n: 3, name: "Biarkan seluruh halaman yang digeser", chance: 30, ...WAY },
+  ],
+  firstTrial: { way: 1, worksWhen: "daftar bergeser", stopWhen: "1 jam" },
+};
+
+/** Two notes, a skip between them, and the newer note's first way failed while its second is on trial. */
+function thinkAgain(db: Database, task: number, now: number): void {
+  saveNote(db, task, FIRST, BY, now - 5 * HOUR);
+  endTrial(db, task, 1, "failed", "Halaman terkunci, daftar tetap diam.", BY, now - 4 * HOUR);
+  skipNote(db, task, "Permintaan warna tombol itu hal kecil yang terpisah.", BY, now - 3 * HOUR);
+  saveNote(db, task, SECOND, BY, now - 2 * HOUR);
+  endTrial(db, task, 1, "failed", "Di ponsel lama tingginya tetap salah setelah papan ketik ditutup.", BY, now - HOUR);
+  tryWay(db, task, 2, BY, now - HOUR / 2);
+}
 
 export type RoughName = keyof typeof REQUESTS;
 
@@ -110,7 +147,9 @@ export function seedRequests(cwd: string, now = Date.now()): Record<RoughName, n
       });
       return [name, task];
     };
-    return Object.fromEntries(Object.entries(REQUESTS).map(file)) as Record<RoughName, number>;
+    const ids = Object.fromEntries(Object.entries(REQUESTS).map(file)) as Record<RoughName, number>;
+    thinkAgain(db, ids.thought, now);
+    return ids;
   } finally {
     db.close();
   }

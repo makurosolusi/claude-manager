@@ -6,6 +6,7 @@ import { loadConfigSync } from "../config/config.store.ts";
 import { OWNER_ASSIGNEE } from "../host/drive.rules.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import { detailProofs } from "../proofs/proofs.store.ts";
+import { viewOf as rethinkOf } from "../rethink/rethink.store.ts";
 import { stripPointing } from "../tasks/pointing.line.ts";
 import { matchesSearch, searchWords } from "../tasks/search.match.ts";
 import { NEWEST_ROWS, ROW_PICTURES, type ParkedStep, type RequestDay, type ProjectPlace, type RequestDetail, type RequestRow, type RequestsPage, type TalkRow } from "../tasks/requests.types.ts";
@@ -386,5 +387,7 @@ export function requestDetail(db: Database, chatOf: ChatOf, id: unknown, now: nu
   withPictures(db, [row]);
   const family = [task, ...subtasksOf(db, task.id)].map((t) => ({ id: t.id, title: plain(t.title) }));
   const wishes = wishesOf(db, task.id);
-  return { journey, messages, row, ...(wishes.length ? { wishes } : {}), ...(decisions.length ? { decisions } : {}), ...resultOf(task), ...detailProofs(db, family) };
+  const rethink = rethinkOf(db, found.id);
+  const thought = rethink.notes.length || rethink.skips.length ? { rethink } : {};
+  return { journey, messages, row, ...(wishes.length ? { wishes } : {}), ...(decisions.length ? { decisions } : {}), ...thought, ...resultOf(task), ...detailProofs(db, family) };
 }
