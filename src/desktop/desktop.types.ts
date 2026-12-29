@@ -50,13 +50,13 @@ export interface AskDetail { kind: "text" | "keys" | "to"; text: string }
 export interface Ask { id: string; key: string; agent: Agent; verb: Act["verb"]; risk: Risk; name: string; app: string; detail?: AskDetail; crop?: string; at: number; until: number }
 export type Reason = "off" | "unsupported" | "permission" | "locked" | "busy" | "paused" | "asking" | "stopped" | "see-first" | "changed" | "secure" | "never" | "denied" | "helper" | "bad-input"
   | "not-found" | "ambiguous" | "covered" | "disabled" | "not-as-typed" | "other-app" | "away";
-/** A list of steps, running or ended. more: still running, ask again. left: the steps not done. */
-export interface RunView { id: string; of: number; done: { line: number; note?: string }[]; ms: number; more: boolean;
+/** A list of steps, running or ended. more: still running, ask again. left: the steps not done. proof: the name of what the helper saw change, never a text of the screen. */
+export interface RunView { id: string; of: number; done: { line: number; note?: string; proof?: string }[]; ms: number; more: boolean;
   stop?: { line: number; why: Exclude<ActResult, { ok: true }>; near?: { kind: string; name: string }[] }; left: { line: number; text: string }[]; snap?: Snap;
   /** Of a list behind: its program's name, or the agent's words for it while it was not found. */
   behind?: string }
-/** began: a button or key went out. A list that started always answers ok, also when it stopped. */
-export type ActResult = { ok: true; snap?: Snap; typed?: number; run?: RunView } | { ok: false; held: Ask } | { ok: false; refused: Reason; message: string; typed?: number; began?: true };
+/** began: a button or key went out. A list that started always answers ok, also when it stopped. unseen, unconfirmed: sent, but nothing proves that it worked (`unsureText`). */
+export type ActResult = { ok: true; snap?: Snap; typed?: number; unseen?: true; unconfirmed?: true; proof?: string; run?: RunView } | { ok: false; held: Ask } | { ok: false; refused: Reason; message: string; typed?: number; began?: true };
 export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Reason; what?: string };
 export type State = "unsupported" | "off" | "needs-grant" | "ready" | "working" | "paused" | "asking" | "stopped" | "locked";
 export interface DesktopStatus {

@@ -102,6 +102,10 @@ export const REFUSAL_TEXT: Record<Reason, string> = {
 /** A `wait gone` that ran out is `changed` too, but nothing did. The command is a sentence of its own: a list in front leaves it out (`inList`). */
 export const STAYED_TEXT = "It is still there. Wait longer with --for. Run `desktop see` to look at it.";
 
+/** What follows "sent;" when an action went out and nothing proves that it worked; undefined when it is simply done. */
+export const unsureText = ({ unseen, unconfirmed }: { unseen?: true; unconfirmed?: true }): string | undefined =>
+  unseen ? "nothing changed that can be seen" : unconfirmed ? "the program did not confirm it" : undefined;
+
 export interface RefusalValues { name?: string; n?: number; typed?: number; what?: string; near?: { kind: string; name: string }[] }
 
 export function refusalText(reason: Reason, values: RefusalValues = {}): string {

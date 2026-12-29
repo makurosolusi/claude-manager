@@ -1,0 +1,107 @@
+# One rule for the result of every step (T-2081)
+
+Why: docs/plans/desktop-root-cause-t2081.md. Measured by the sweep described there. Design of 29 Dec 2026; the idea is agent-desktop's (Apache-2.0), read in its source, written anew
+for our engine. `N/` = `native/desktop/`.
+
+## The rule
+
+A step is judged once, in one place, by what is different after it. What the program answers only tells whether the step may have gone out.
+
+```swift
+// N/Judge.swift, Foundation and CoreGraphics only: tested without macOS.
+enum Want { case press, menu, drag, hover, key, copy, fill(String), type(String), scroll }
+enum Verdict: Equatable { case done(Proof), sent, other, failed }
+func judge(_ want: Want, _ before: Witness, _ after: Witness, left: Bool, proven: (Weak) -> Bool) -> Verdict
+```
+
+- **done**: a change was seen that this kind of step explains. `Proof` names it.
+- **sent**: it went out, and nothing of that kind was seen. In words: `sent; nothing changed that can be seen`. Never "failed", and never sent again.
+- **other**: the field shows another text than the one that was to be written.
+- **failed**: it provably never left. After the call that is only `left == false`, and `left` is false only for `.invalidUIElement` (-25202: the target was gone before). No other error number
+  reaches the rule. Refusals before the call (switched off, covered, action not offered, no permission) stay as they are.
+- A field of a witness that could not be read is nil, and nil is never a change.
+
+## The witness
+
+| Field | Read by | Already read in |
+|---|---|---|
+| window there, its size and title, ids of the program's windows | `windows()`: one macOS call, works while the program hangs (`N/Tree.swift:141`) | `Front` (`N/Tree.swift:215`) |
+| target there, name, frame | `Element` | `still` (`N/Eyes.swift:343`) |
+| state: on/off, selected (also of its row), open/closed | `Element.on`, AXSelected, AXExpanded | `on` in the probe (`N/Eyes.swift:308`) |
+| text of the field, or its number of characters; for `key` also the caret | AXValue, AXNumberOfCharacters, AXSelectedTextRange | `shown()` (`N/Eyes.swift:381`) |
+| who has the keys, and whether that is a field | `keys(front)` | `still` (`N/Eyes.swift:332`) |
+| place of the scroll bar | `bar`, `place` | `N/BehindEngine.swift:295,323` |
+| number of the clipboard's changes, never its content; only for `copy` | `NSPasteboard.general.changeCount` | new |
+| picture: a hash for every tile of 8×8 px of the small picture; only for press, key, hover, drag and a web page scrolled in front | `glance` (`N/Capture.swift:98`) | `settle` |
+
+Texts are compared in memory only; nothing but the name of the proof leaves the helper. The check for password fields stays where it is. The picture is taken beside the other reads, so
+that the step does not wait for it.
+
+## What proves a step
+
+| Step | Strong: enough alone | Weak counts |
+|---|---|---|
+| press, menu item, double | window gone; target gone; new window of the program; its state changed; the keys arrived in a field | yes, but not on a check box or radio button, whose state can be read |
+| right click, menu | new window of the program | no |
+| fill | the field shows the text; another text is `other` | no |
+| type | the text changed and holds what was typed, or its length grew by as much | no |
+| key | as press; or the text or the caret of the field with the keys changed; or the keys moved to another element | yes |
+| copy, cut | the clipboard's number changed | no |
+| scroll | the bar moved | only the picture of a web page in front |
+| hover | new window of the program | yes |
+| drag | the piece is gone or somewhere else | yes |
+| draw | none | only the picture, and here also over the canvas itself |
+
+Typed text that holds a Tab or a line break ends as a key does, so it is judged as `key`.
+
+**Weak** = the picture, the title, the size, the target's own name. They count only where that part of the window was *proven still*, because a clock beside a button is no proof:
+
+- A small ledger per window keeps the looks that happen anyway (`see`, `front`, `settle`, before and after a step): tiles, title, size, name.
+- Proven still = unchanged between two looks at least 1.1 s apart; steps in between do not matter, since a part that did not even change by a step stands all the more. A model thinks for seconds between
+  a look and a step, so this is nearly always there already.
+- A step does not take the proof away. The first change of a part after a step, seen while that step is being looked at (0.4 s), is taken as its effect, and the part stays proven. Every other change came
+  by itself and takes the proof away. So a list that writes into the same place with each step (a calculator) does not wait 1.1 s each time.
+- Not proven yet: only then, and only when a weak change is all there is, the step goes on looking. A part that changed within the 0.4 s, however often (a fade), and then stands for 1.1 s is done.
+- Tiles over the target and over the field with the keys never count: press flash, focus ring, caret. The target's own name uses the proof of the tiles under it.
+- If the pointer of the owner moved inside that window, or the active program changed, the picture counts as unread.
+
+**The look after**: at once, then every 40 ms for at most 400 ms, and it ends with the first proof. After the first late answer of the program it reads only what macOS itself answers. A press that hangs
+the program is answered after about 1.4 s at most, as `sent`.
+
+## In front
+
+Events have no answer, so `left` is always true. Before: right after the pointer arrived (`N/main.swift:314`); for key and type at the first `still`; for hover before the pointer moves. After: when
+`perform` returns. Target: the judged element; for drag the piece; for type and key the element with the keys.
+
+## What goes away
+
+- the exception for -25205 with `goneNs` and `look` (`N/BehindEngine.swift:8-9,141-147`)
+- `stays`, `unknown` and the wait for the bar after sending (`:271-272,287-290`)
+- the own comparison of `type` (`:333,336-337`)
+- the read-backs of a filled field: behind `N/main.swift:224,231-234`, in front `N/Input.swift:200-202`
+- the server's own judgement (`src/server/desktop.broker.ts:803`), except for a helper that is older than this rule
+
+`confirmed` stays only for preparing parts (focus, selection), where nothing of the step itself has gone out yet. If it turns out during the work that a program or an error number needs a
+line of its own, the work stops and the rule is thought over; no exception is added.
+
+## On the wire
+
+The helper's answer to `act` gains `outcome` ("done", "sent", "other") and `proof` (a name such as "target-gone"). `confirmed`, `same` and `typed` stay for an older server. A server that gets no `outcome` reads
+them as today, since a remote machine may lag. `failed` is a refusal without `began`. Steps in front can carry the note "sent; …" too.
+
+## Known limits, told and not hidden
+
+- A clock that ticks slower than every 1.1 s, seen for the first time right before the step, can pass for an effect. So can a late effect of the step before, a list that renews itself in that moment, and
+  a card that lights up under the pointer beside a dead button. Nor can the rule tell a watch that the step before has just started from the effect of a dead button pressed within the next second.
+- A page of a Chrome-like program that is wholly covered may not repaint: `sent`.
+- A press that only shows its effect after more than 0.4 s is `sent` (button-late).
+
+## The work
+
+| | What | Files | Check |
+|---|---|---|---|
+| 1 | The judge and the ledger, pure | `N/Judge.swift`, `N/trial/JudgeTrial.swift`, `test/desktop.judge.test.ts` (new) | `bun test test/desktop.judge.test.ts` |
+| 2 | Reading the witnesses, using the judge in front and behind, removing the exceptions; after 1 | `N/Witness.swift` (new), `N/{BehindEngine,Behind,Eyes,Input,Capture,main}.swift`, `N/trial/{EngineTrial,Trial}.swift`, `test/desktop.helper.test.ts` | `bun run build:desktop && bun test test/desktop.helper.test.ts` |
+| 3 | The server reads `outcome` | `src/server/desktop.broker.ts`, `src/server/desktop.step.ts`, `test/desktop.runs.test.ts` | `bun test test/desktop.runs.test.ts` |
+
+Nothing of it is installed before the sweep has run on the engine that is installed now. Undo: put back the change of 2 and build; the server falls back by itself.

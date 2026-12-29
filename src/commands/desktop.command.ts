@@ -10,7 +10,7 @@ import { badInput } from "../desktop/desktop.gate.ts";
 import { lookText, runText } from "../desktop/desktop.look.ts";
 import { parseSteps } from "../desktop/desktop.steps.ts";
 import type { Act, ActResult, Agent, AgentCall, Box, Point, Reason, RunView, Snap } from "../desktop/desktop.types.ts";
-import { heldText, refusalText, SCREEN_DATA_NOTE } from "../desktop/desktop.words.ts";
+import { heldText, refusalText, SCREEN_DATA_NOTE, unsureText } from "../desktop/desktop.words.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
 import { readStdin, StdinTooLargeError } from "./hook.stdin.ts";
@@ -214,10 +214,7 @@ function printJson(value: unknown, io: DesktopIo): void {
   io.out(JSON.stringify(value));
 }
 
-function printSnap(snap: Snap, io: DesktopIo, json = false): void {
-  if (json) printJson(snap, io);
-  else io.out(lookText(snap, snap.image ?? null));
-}
+const printSnap = (snap: Snap, io: DesktopIo): void => io.out(lookText(snap, snap.image ?? null));
 
 const noResult = (what: string) => new CliError(`${what} without a result. It is not known what was done; do not retry blindly.`, 1, "conflict");
 
@@ -350,9 +347,16 @@ export async function runDesktop(args: string[], io: DesktopIo): Promise<number>
   else throw usageError("desktop", verb ? `unknown verb ${JSON.stringify(verb.slice(0, 40))}` : "which verb?", USAGE);
   const r = await send(io.api(), call);
   if (!r.ok) return printRefusal(r, io);
+  const { snap, typed, unseen, unconfirmed } = r;
+  const unsure = unsureText(r);
+  const typing = typed === undefined ? "" : `: ${typed} characters typed`;
   if (verb === "release") io.out("Released.");
-  else if (r.snap) printSnap(saved(r.snap, agent), io, parsed.values.json);
-  else io.out(r.typed === undefined ? "Done." : `Done: ${r.typed} characters typed.`);
+  else if (snap && parsed.values.json) printJson({ ...saved(snap, agent), ...(unseen && { unseen }), ...(unconfirmed && { unconfirmed }) }, io);
+  else {
+    if (unsure) io.out(`Sent${typing}; ${unsure}.`);
+    else if (!snap) io.out(typing ? `Done${typing}.` : "Done.");
+    if (snap) printSnap(saved(snap, agent), io);
+  }
   return 0;
 }
 

@@ -60,7 +60,7 @@ kind of app, with a known end state that is read from the app and not from our e
 **Keep our engine, take over agent-desktop's rule as the single judge of every step, and prove it with a sweep built after cua-driver's.**
 It can be undone, so it needs no question. It is measured, not argued, in this order:
 
-1. The sweep first, on today's engine: the number of wrong answers in both directions. No change to the engine before that number is written below.
+1. The sweep first, on today's engine: the number of wrong answers in both directions. No changed engine is installed before that number is written below.
 2. One rule for the result of a step, for every kind of step, in front and behind. It replaces the exceptions.
 3. The same sweep again. Cured means: three full runs in a row in which no step is told wrongly in either direction, the exception for -25205 is gone from the code,
    and a list is not slower than before (the ten-field form: 1.4 s).
@@ -90,8 +90,8 @@ a step behind that steals the front is seen. An event is written by the control'
 
 - *told*: `done` = no stop and no "sent;" note; `unsure` = no stop, but a "sent;" note; `failed` = a stop; `void` = the owner was asked, had the mouse, pressed Stop, the Mac was
   locked or busy: no result, the scene is run again later.
-- *truth*: the journal meets `expect` or not. `times`: exactly so many events of that name (and value). Without `times`: the last event of that name has the value.
-  `holds`: what `state` says. `null`: no event at all except `active`.
+- *truth*: the journal meets `expect`, falls short of it (*less*), or shows that more was done than may be (*more*). `times`: exactly so many events of that name and value; another
+  value of the same name is *more*. Without `times`: the last event of that name has the value. `holds`: what `state` says. `null`: no event at all except `active`; any other is *more*.
 
 | Truth | Told | Verdict |
 |---|---|---|
@@ -99,22 +99,20 @@ a step behind that steals the front is seen. An event is written by the control'
 | as expected | `done`, not in `right` | **false success** |
 | as expected | `failed`, not in `right` | **false failure** |
 | as expected | `unsure`, not in `right` | *not sure*: honest, but the rule should have seen it |
-| not as expected | `done` | **false success** |
-| not as expected | `failed` or `unsure` | *could not*: honest, but the step should work |
+| less, or more | `done` | **false success** |
+| less | `failed` or `unsure` | *could not*: honest, but the step should work |
+| more | `failed` | **false failure**: it did act |
+| more | `unsure` | *not sure* |
 
-The two in the middle are what we are curing: they must be zero. The last two are counted apart: they are what the engine cannot do yet, not a lie. A run also counts steps that stole
+**False success** and **false failure** are what we are curing: both must be zero. *Not sure* and *could not* are counted apart: they are what the engine cannot see or do yet, not a lie. A run also counts steps that stole
 the front and the time per step. It writes a table for people and a JSON file. The front run moves his pointer: only when nobody touched the Mac for 60 s.
 
 Not in the sweep, because the parts are not ours: Safari's own tab bar (tried by hand with `gone.html`), Chrome and Electron (a second Chrome beside his is refused by name).
 
-## The rule (draft; the numbers of the sweep decide the details)
+## The rule
 
-- Before a step goes out, in the same quick look that checks the target: a **witness** of the target (selected, value, menus opened below it), of the focus and of the window (still there,
-  title, number of windows, the small picture that `settle` compares already).
-- After it: one read at once. A change that only the step explains (target gone, window gone, selected, a menu or sheet opened, focus arrived in the target) means **done**, whatever the program answered.
-- Weak changes (title, picture, value, number of windows) mean **done** only when the window was still before the step; a clock beside the button is not proof.
-- Nothing seen: look again every 40 ms for at most 400 ms, then **"sent; nothing changed that can be seen"**. A step whose effect was seen at once waits for nothing.
-- **Failed** is said only when it provably never left: refused before the call, target gone before it (-25202), action not offered, no permission. Everything else that was sent and shows nothing is *not sure*, never *failed*.
-- What nobody can see stays "sent": a copy, a sound. That is told plainly and not guessed.
+Its design is docs/plans/desktop-one-rule-t2081.md: what is read before and after a step, what proves it, what goes away in the code, and which limits stay.
 
-The words come from the rule alone, so the list of exceptions in `perform()` goes. Ported ideas are named with their source and licence in the file that uses them.
+## The numbers
+
+None yet: the Mac was locked when the sweep was ready to run.

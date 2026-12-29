@@ -768,7 +768,9 @@ export function createDesktopBroker(deps: BrokerDeps) {
     asks.voidYes(); // this one is spent, any other was for the screen before it
     const log = (typed?: number, note?: Reason) => deps.audit({ verb: whole.verb, decision: "allow", agent, app: probe.app, ...(typed === undefined ? {} : { typed }), ...(note ? { note } : {}) });
     let typed: number | undefined;
-    let unconfirmed = false;
+    /** Of the last part that went out; `other` ends the action at once. */
+    let unconfirmed = false, unseen = false, other = false;
+    let proof: string | undefined;
     for (let i = 0; i < (send?.parts.length ?? 1); i++) {
       /** Nothing of this part went out, but the parts before it did. */
       const over = (r: Refusal): Refusal => {
@@ -790,7 +792,6 @@ export function createDesktopBroker(deps: BrokerDeps) {
         if (end) return end;
         if ("lost" in goes) return over(refusal("changed"));
       }
-      let same: boolean | null | undefined;
       const until = deps.now() + AGAIN_MS;
       for (let tries = 0; ; ) {
         if (!("lost" in goes)) {
@@ -798,9 +799,16 @@ export function createDesktopBroker(deps: BrokerDeps) {
           acting = turn;
           try {
             const fields = { act: part(i), expect: probe.hash, ...(goes.lean ? { around: probe.around ?? "" } : {}), ...(send ? { gapMs: send.gapMs } : {}), ...pinned(turn) };
-            const sent = await request<{ typed?: number; same?: boolean | null; confirmed?: boolean }>("act", fields, send?.parts[i]!.timeoutMs);
-            ({ typed, same } = sent);
-            unconfirmed = sent.confirmed === false || (isBehind(turn) && same === null); // a field that cannot be read back
+            const sent = await request<{ typed?: number; outcome?: string; proof?: string; same?: boolean | null; confirmed?: boolean }>("act", fields, send?.parts[i]!.timeoutMs);
+            ({ typed, proof } = sent);
+            const { outcome, same } = sent;
+            if (outcome !== undefined) { // the helper has judged the step itself; a word not known here is no proof
+              other = outcome === "other";
+              unseen = outcome !== "done";
+            } else { // an older helper
+              other = same === false;
+              unconfirmed = sent.confirmed === false || (isBehind(turn) && same === null); // a field that cannot be read back
+            }
             break;
           } catch (err) {
             const r = failed("act", err, turn);
@@ -841,14 +849,14 @@ export function createDesktopBroker(deps: BrokerDeps) {
         return begun(refusal(blocked() ?? "see-first", { typed }));
       }
       lock.touch(agent);
-      if (same === false) {
+      if (other) {
         log(typed, "not-as-typed");
         return begun(refusal("not-as-typed", { typed }));
       }
     }
     log(typed);
     asks.tellOnce(agent.id); // it went on: an older No is no news any more
-    return { ok: true, ...(typed === undefined ? {} : { typed }), ...(unconfirmed ? { unconfirmed: true } : {}) };
+    return { ok: true, ...(typed === undefined ? {} : { typed }), ...(unconfirmed ? { unconfirmed: true } : {}), ...(unseen ? { unseen: true } : {}), ...(proof === undefined ? {} : { proof }) };
   }
 
   /** Ends what the helper does for this turn right now and lets go of the button. Not a Stop: the next request works. */

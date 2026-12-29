@@ -975,6 +975,91 @@ test("behind: what the program did not confirm is done with a note, a field that
   expect(reason(listOf(await run(r, [fill()], { behind: "Mail" })))).toBe("not-as-typed");
 });
 
+const UNSEEN = "sent; nothing changed that can be seen";
+/** The same list behind and in front, each on a new rig. */
+const bothWays = () => [{ r: behindRig({ Name: { target: target("Name", { role: "AXTextField" }) }, News: { on: false } }).r, o: { behind: "Mail" } }, { r: frontRig(), o: {} }];
+function frontRig() {
+  const r = makeRig();
+  onScreen(r, { Name: { target: target("Name", { role: "AXTextField" }) }, News: { on: false } });
+  return r;
+}
+
+test("outcome: the helper's own judgement counts, behind and in front, whatever its older fields say", async () => {
+  for (const [answer, expected] of [
+    [{ outcome: "done", proof: "target-gone" }, { proof: "target-gone" }],
+    [{ outcome: "done", confirmed: false }, {}], [{ outcome: "done", same: null }, {}], [{ outcome: "done", same: false }, {}],
+    [{ outcome: "sent" }, { note: UNSEEN }], [{ outcome: "sent", confirmed: true, same: true }, { note: UNSEEN }], [{ outcome: "sent", confirmed: false }, { note: UNSEEN }],
+    [{ outcome: "strange" }, { note: UNSEEN }], [{ outcome: "" }, { note: UNSEEN }],
+  ] as const) {
+    for (const { r, o } of bothWays()) {
+      r.rig.on.act = () => (r.rig.count("act") === 1 ? { ...answer } : { outcome: "done" });
+      const steps = [press("Reload"), press("Close")];
+      const got = listOf(await run(r, steps, o));
+      expect([answer, got.stop, got.done, pressed(r)]).toEqual([answer, undefined, [{ line: steps[0]!.line, ...expected }, { line: steps[1]!.line }], 2]);
+    }
+  }
+});
+
+test("outcome: another text in the field stops the list there, also when the older fields say it is right", async () => {
+  for (const { r, o } of bothWays()) {
+    r.rig.on.act = () => ({ typed: 4, outcome: "other", same: true, confirmed: true });
+    const got = listOf(await run(r, [doing({ verb: "fill", at: { name: "Name" }, text: "Rina" }), press("Reload")], o));
+    expect(got.stop!.why).toMatchObject({ refused: "not-as-typed", typed: 4, began: true });
+    expect([got.done, pressed(r)]).toEqual([[], 1]);
+  }
+});
+
+test("no outcome, an older helper: in front only `confirmed` gives the note, as before", async () => {
+  for (const [answer, expected] of [[{ confirmed: false }, { note: "sent; the program did not confirm it" }], [{ typed: 4, same: null }, {}], [{}, {}]] as const) {
+    const r = frontRig(), s = press("Reload");
+    r.rig.on.act = () => ({ ...answer });
+    expect(listOf(await run(r, [s])).done).toEqual([{ line: s.line, ...expected }]);
+  }
+});
+
+test("outcome: a check that was sent keeps its note; the next check looks at the box itself", async () => {
+  for (const on of [true, false]) {
+    const r = makeRig(), over = onScreen(r, { News: { on: false } });
+    r.rig.on.act = () => ((over.News = { on }), { outcome: "sent" });
+    const got = listOf(await run(r, [check("News"), check("News")]));
+    expect([got.stop, got.done.map((d) => d.note), pressed(r)]).toEqual([undefined, [UNSEEN, on ? "already so" : UNSEEN], on ? 1 : 2]);
+  }
+});
+
+test("outcome: a drawing in parts has the note of its last part, and stops at a part that is something else", async () => {
+  const path = Array.from({ length: 21 }, (_, i) => `M0 ${(i * 40) / 21}H100`).join(""); // more than one part
+  for (const [first, last, expected] of [["sent", "done", {}], ["done", "sent", { note: UNSEEN }], ["other", "done", null]] as const) {
+    const r = makeRig();
+    onScreen(r, { Canvas: { target: target("Canvas", { role: "AXImage" }) } });
+    r.rig.on.act = () => ({ outcome: r.rig.count("act") === 1 ? first : last });
+    const s = step({ do: "draw", path, in: { name: "Canvas" } }, "draw");
+    const got = listOf(await run(r, [s]));
+    expect([first, reason(got), got.done]).toEqual([first, expected ? null : "not-as-typed", expected ? [{ line: s.line, ...expected }] : []]);
+    if (expected) expect(pressed(r)).toBeGreaterThan(1);
+    else expect(pressed(r)).toBe(1);
+  }
+});
+
+test("outcome: the proof is in the answer only, not in what the agent reads, the audit or the log", async () => {
+  const r = frontRig(), proof = "keys-in-field";
+  r.rig.on.act = () => ({ outcome: "done", proof });
+  const got = listOf(await run(r, [press("Reload")]));
+  expect(got.done[0]!.proof).toBe(proof);
+  expect(await r.broker.agent({ agent: A, do: "act", act: { verb: "click", snap: await see(r), at: { ref: 1 } } })).toEqual({ ok: true, proof });
+  expect(JSON.stringify([runText(got, new Map(), false), r.rig.audits, logged, r.broker.view()])).not.toContain(proof);
+});
+
+test("a step that never left, in the helper's own words: the list stops, says nothing of a sent step and does not try again", async () => {
+  for (const { r, o } of bothWays()) {
+    r.rig.on.act = () => Promise.reject(new HelperError("helper", "The button went away before the press.", undefined, { answered: true }));
+    const got = listOf(await run(r, [press("Reload"), press("Close")], o));
+    expect(got.stop!.why).toMatchObject({ refused: "helper", message: expect.stringContaining("The button went away before the press.") });
+    expect(got.stop!.why).not.toHaveProperty("began");
+    expect(JSON.stringify(got.stop!.why)).not.toMatch(/sent|may already|may be done/);
+    expect([got.done, pressed(r), lines(got.left).length]).toEqual([[], 1, 2]);
+  }
+});
+
 test("behind: nothing in the window has the keyboard, or the engine finds no way: its own words", async () => {
   const { r } = behindRig();
   r.rig.on.probe = () => Promise.reject(new HelperError("not-found", "Nothing in this window has the keyboard."));

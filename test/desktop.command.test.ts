@@ -106,6 +106,28 @@ describe("bad input is said and not sent", () => {
 });
 
 describe("replies", () => {
+  test.each([
+    [{}, "Done."], [{ typed: 4 }, "Done: 4 characters typed."], [{ typed: 0 }, "Done: 0 characters typed."],
+    [{ unseen: true }, "Sent; nothing changed that can be seen."], [{ unseen: true, typed: 4 }, "Sent: 4 characters typed; nothing changed that can be seen."],
+    [{ unconfirmed: true }, "Sent; the program did not confirm it."], [{ unconfirmed: true, typed: 4 }, "Sent: 4 characters typed; the program did not confirm it."],
+  ] as [Partial<Extract<ActResult, { ok: true }>>, string][])("one action that answers %j says %j", async (fields, said) => {
+    for (const args of [["click", "1"], ["drag", "1", "--to", "2"], ["scroll", "1", "--by", "0,9"], ["type", "Rina"], ["key", "tab"]]) {
+      const f = fake([{ ok: true, ...fields }]);
+      expect(await runDesktop([...args, "--snap", "s1"], f.io)).toBe(0);
+      expect([f.out, f.err]).toEqual([[said], []]);
+    }
+  });
+
+  test("an action that nothing proves, with a look: its line comes first; as JSON the look carries the field", async () => {
+    const f = fake([{ ok: true, snap, unseen: true }]);
+    expect(await runDesktop(["click", "1", "--snap", "s1"], f.io)).toBe(0);
+    expect(f.out).toEqual(["Sent; nothing changed that can be seen.", lookText(snap, null)]);
+    f.out.length = 0;
+    expect(await runDesktop(["click", "1", "--snap", "s1", "--json"], f.io)).toBe(0);
+    expect(f.out).toHaveLength(2);
+    expect(JSON.parse(f.out[1]!)).toEqual({ ...snap, unseen: true });
+  });
+
   test("see and a click print the same look, with the path of the saved picture", async () => {
     for (const args of [["see"], ["click", "1", "--snap", "s1"]]) {
       const f = fake([{ ok: true, snap: { ...snap, image } }]);

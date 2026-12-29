@@ -176,7 +176,7 @@ export function createRuns(host: RunHost) {
         return { why: cut.why };
       }
       if ("why" in r && !cut) return r;
-      run.done.push({ line: s.line, ...("note" in r && r.note ? { note: r.note } : {}) });
+      run.done.push({ line: s.line, ...("note" in r && r.note ? { note: r.note } : {}), ...("proof" in r && r.proof ? { proof: r.proof } : {}) });
     }
     return null;
   }

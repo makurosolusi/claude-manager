@@ -4,7 +4,7 @@ import { cut, kindOf } from "../desktop/desktop.look.ts";
 import { orderStrokes } from "../desktop/desktop.order.ts";
 import { pathToStrokes } from "../desktop/desktop.path.ts";
 import type { Act, ActResult, Agent, DesktopStatus, Kind, Named, Node, Point, Reason, Rect, Snap, Spot, Step } from "../desktop/desktop.types.ts";
-import { STAYED_TEXT, tidy } from "../desktop/desktop.words.ts";
+import { STAYED_TEXT, tidy, unsureText } from "../desktop/desktop.words.ts";
 import { type FoundApp, plainName } from "./desktop.apps.ts";
 import { type BrokerDeps, errorText } from "./desktop.deps.ts";
 import { refusal, type Refusal } from "./desktop.say.ts";
@@ -43,8 +43,8 @@ export interface ActOptions {
   send?: { gapMs: number; parts: { strokes: Strokes; timeoutMs: number }[] };
 }
 export type NotDone = Exclude<ActResult, { ok: true }>;
-/** note: it was not needed. unconfirmed: it went out, but nothing says that the program took it. */
-export type Acted = { ok: true; typed?: number; note?: string; unconfirmed?: true } | NotDone;
+/** note: it was not needed. unseen: it went out, and the helper saw nothing change. unconfirmed: it went out, and an older helper, which does not look, had no yes of the program. */
+export type Acted = { ok: true; typed?: number; note?: string; unseen?: true; unconfirmed?: true; proof?: string } | NotDone;
 type Strokes = [number, number][][];
 export type Near = NonNullable<HelperError["near"]>;
 export interface Front { pid: number; app: string; bundleId: string; title: string; windowId: number }
@@ -80,7 +80,7 @@ export interface Job {
   until: number;
 }
 export type Stopped = { why: NotDone; near?: Near };
-export type Stepped = { note?: string } | Stopped;
+export type Stepped = { note?: string; proof?: string } | Stopped;
 
 export const RUN_MAX_MS = 120_000;
 const FIND_MS = 2_500, SETTLE_MS = 1_000;
@@ -101,7 +101,6 @@ const LINE_MAX_MS = 57_000;
 const ACT_MS = 9_000, HELPER_EXTRA_MS = 1_000;
 const MIXED_DRAG = "Give both ends of a drag by name, or both by number or pixel.";
 const DRAW_IN_PIXEL = "Draw in a name or an element number, or use at x,y,w,h.";
-const UNCONFIRMED = "sent; the program did not confirm it";
 const TOO_LONG = `The list took more than ${RUN_MAX_MS / 1000} s.`;
 
 /** A later look may still find it. */
@@ -222,7 +221,8 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     if (!r.ok) return { why: r };
     if (r.note) return { note: r.note };
     if (a.verb !== "hover") job.stirred = true;
-    return r.unconfirmed ? { note: UNCONFIRMED } : {};
+    const unsure = unsureText(r);
+    return { ...(unsure ? { note: `sent; ${unsure}` } : {}), ...(r.proof === undefined ? {} : { proof: r.proof }) };
   }
 
   async function acting(job: Job, { act: a, set }: Extract<Step, { do: "act" }>, again: ActOptions): Promise<Stepped> {
