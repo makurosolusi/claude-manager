@@ -8,7 +8,7 @@
      --x --y      how far it goes            --turn   degrees, around --pivot       --swell  0.1 = 10 % bigger
      --blink      closes top to bottom       --slim   closes side to side           --dim    1 = gone, then comes back
      --len        a line that draws itself   --wave   180deg out and back, 360deg to both sides, 540deg to and fro
-     --time and --wait: 600ms at most together. Not more than 3 units, 60deg or 12 %. test/icons.motion.test.ts checks all of it against lucide-react.
+     --time and --wait: 600ms at most together. Not more than 3 units, 60deg or 12 % (a small plus or x 35 %). test/icons.motion.test.ts checks all of it against lucide-react.
 
    The movements follow lucide-animated (https://github.com/pqoqubbw/icons), made shorter and smaller:
    MIT License. Copyright (c) 2024-2026 pqoqubbw
@@ -86,8 +86,7 @@
   .lucide-locate-fixed, .lucide-check, .lucide-x, .lucide-circle-check, .lucide-circle-check-big, .lucide-shield-check, .lucide-badge-check, .lucide-square-check,
   .lucide-search-check, .lucide-package-check, .lucide-clipboard-check, .lucide-file-check-2, .lucide-check-check, .lucide-list-checks, .lucide-list-todo, .lucide-circle-x,
   .lucide-octagon-x, .lucide-monitor-x, .lucide-folder-x, .lucide-search-x, .lucide-funnel-x, .lucide-volume-x, .lucide-ban, .lucide-shield-ban, .lucide-circle-slash,
-  .lucide-square-slash, .lucide-minus, .lucide-circle-minus, .lucide-eye-off, .lucide-wifi-off, .lucide-image-off, .lucide-server-off, .lucide-power-off, .lucide-pin-off,
-  .lucide-bell-off, .lucide-mic-off, .lucide-phone-off, .lucide-strikethrough, .lucide-activity, .lucide-trending-up, .lucide-triangle-alert, .lucide-circle-alert,
+  .lucide-square-slash, .lucide-minus, .lucide-circle-minus, .lucide-strikethrough, .lucide-activity, .lucide-triangle-alert, .lucide-circle-alert,
   .lucide-octagon-alert, .lucide-shield-alert, .lucide-message-square-warning, .lucide-message-circle-warning, .lucide-clock-alert, .lucide-info, .lucide-circle-help,
   .lucide-message-circle-question, .lucide-shield-question, .lucide-file-question, .lucide-bell-ring, .lucide-trash, .lucide-archive, .lucide-lock, .lucide-file-lock,
   .lucide-inbox, .lucide-gift, .lucide-folders, .lucide-package-open, .lucide-mail, .lucide-mail-open, .lucide-graduation-cap, .lucide-store, .lucide-clapperboard,
@@ -110,7 +109,7 @@
   .lucide-arrow-left, .lucide-chevron-left, .lucide-chevrons-left, .lucide-corner-down-left, .lucide-undo-2, .lucide-reply { --swell: 0; --x: -2; }
   .lucide-arrow-down, .lucide-chevron-down { --swell: 0; --y: 2; }
   .lucide-arrow-up, .lucide-chevron-up { --swell: 0; --y: -2; }
-  .lucide-arrow-up-right { --swell: 0; --x: 1.5; --y: -1.5; }
+  .lucide-arrow-up-right, .lucide-trending-up { --swell: 0; --x: 1.5; --y: -1.5; }
   .lucide-send, .lucide-rocket { --swell: 0; --x: 2.2; --y: -2.2; }
   .lucide-mouse-pointer-2, .lucide-mouse-pointer-click > :nth-child(5) { --swell: 0; --x: -1.5; --y: -1.5; }
   .lucide-external-link > :nth-child(-n+2), .lucide-square-arrow-out-up-right > :nth-child(n+2), .lucide-message-square-share > :nth-child(n+2), .lucide-scaling > :nth-child(n+3) { --x: 1.5; --y: -1.5; }
@@ -135,16 +134,6 @@
   .lucide-circle-dashed, .lucide-sun > :nth-child(n+2), .lucide-crosshair > :nth-child(n+2), .lucide-locate-fixed > :nth-child(-n+4) { --swell: 0; --turn: 45; }
   .lucide-history > :nth-child(3) { --turn: -60; }
   .lucide-history > :nth-child(-n+2) { --turn: -20; }
-  .lucide-folder-plus > :nth-child(-n+2) { --turn: 60; --pivot: 12px 13px; }
-  .lucide-file-plus > :nth-child(n+3) { --turn: 60; --pivot: 12px 15px; }
-  .lucide-file-plus-2 > :nth-child(n+3) { --turn: 60; --pivot: 17px 19px; }
-  .lucide-image-plus > :nth-child(-n+2) { --turn: 60; --pivot: 19px 5px; }
-  .lucide-list-plus > :nth-child(n+4) { --turn: 60; --pivot: 18px 12px; }
-  .lucide-message-square-plus > :nth-child(n+2), .lucide-zoom-in > :nth-child(n+3) { --turn: 60; --pivot: 12px 11px; }
-  .lucide-zoom-in > :nth-child(n+3) { --pivot: 11px 11px; }
-  .lucide-user-plus > :nth-child(n+3) { --turn: 60; --pivot: 19px 11px; }
-  .lucide-copy-plus > :nth-child(-n+2) { --turn: 60; --pivot: 15px 15px; }
-  .lucide-file-diff > :nth-child(2), .lucide-file-diff > :nth-child(3) { --turn: 60; --pivot: 12px 10px; }
   .lucide-file-cog { --pivot: 7px 18px; }
   .lucide-file-cog > :nth-child(3), .lucide-file-cog > :nth-child(n+5) { --turn: 45; }
   .lucide-user-cog > :nth-child(n+2):nth-child(-n+9) { --turn: 45; --pivot: 18px 15px; }
@@ -152,20 +141,34 @@
   .lucide-sliders-horizontal > :nth-child(3), .lucide-sliders-horizontal > :nth-child(4), .lucide-settings-2 > :nth-child(3) { --x: -1.5; }
   .lucide-sliders-horizontal > :nth-child(8), .lucide-settings-2 > :nth-child(4) { --x: 1.5; }
 
-  /* draw: --len is a little more than the line, so at rest the whole line is there */
-  :is(.lucide-shield-check, .lucide-package-check, .lucide-circle-slash, .lucide-square-slash, .lucide-circle-minus) > :nth-child(2), :is(.lucide-search-x, .lucide-monitor-x) > :nth-child(-n+2),
-  :is(.lucide-circle-x, .lucide-folder-x, .lucide-funnel-x, .lucide-volume-x) > :nth-child(n+2), :is(.lucide-clipboard-check, .lucide-file-check-2) > :nth-child(3), .lucide-list-checks > :nth-child(n+4),
-  .lucide-list-todo > :nth-child(4), .lucide-search-check > :nth-child(1), .lucide-octagon-x > :nth-child(odd) { --len: 9; stroke-dasharray: 9; }
-  .lucide-minus > *, .lucide-x > *, .lucide-strikethrough > :nth-child(3) { --len: 17; stroke-dasharray: 17; }
-  :is(.lucide-circle-check-big, .lucide-ban, .lucide-shield-ban) > :nth-child(2) { --len: 21; stroke-dasharray: 21; }
-  /* less than 0: from the line's other end, so a tick is written from left to right */
-  :is(.lucide-circle-check, .lucide-badge-check, .lucide-square-check) > :nth-child(2) { --len: -12; stroke-dasharray: 12; }
-  .lucide-check-check > :nth-child(2) { --len: -17; stroke-dasharray: 17; }
-  .lucide-check > *, .lucide-check-check > :nth-child(1) { --len: -23; stroke-dasharray: 23; }
-  .lucide-trending-up > :nth-child(2), .lucide-eye-off > :nth-child(4), .lucide-wifi-off > :nth-child(7), .lucide-image-off > :nth-child(1), .lucide-server-off > :nth-child(6), .lucide-power-off > :nth-child(4), .lucide-pin-off > :nth-child(3),
-  .lucide-bell-off > :nth-child(3), .lucide-mic-off > :nth-child(5), .lucide-phone-off > :nth-child(2) { --len: 29; stroke-dasharray: 29; }
-  .lucide-activity > * { --len: 52; stroke-dasharray: 52; --time: 600ms; }
-  .lucide-trending-up > :nth-child(1) { --dim: 1; --wait: 240ms; --time: 200ms; }
+  /* grow: a plus or an x inside another icon. Turned, a plus would read as an x; half drawn, an x would read as an arrow */
+  :is(.lucide-folder-plus, .lucide-image-plus, .lucide-copy-plus, .lucide-search-x, .lucide-monitor-x) > :nth-child(-n+2), :is(.lucide-file-plus, .lucide-file-plus-2, .lucide-user-plus, .lucide-zoom-in) > :nth-child(n+3),
+  .lucide-list-plus > :nth-child(n+4), :is(.lucide-message-square-plus, .lucide-circle-x, .lucide-folder-x, .lucide-funnel-x, .lucide-volume-x) > :nth-child(n+2), .lucide-octagon-x > :nth-child(odd),
+  .lucide-file-diff > :nth-child(2), .lucide-file-diff > :nth-child(3) { --swell: 0.35; }
+  .lucide-x { --swell: 0.2; }
+  .lucide-folder-plus, .lucide-folder-x { --pivot: 12px 13px; }
+  .lucide-file-plus { --pivot: 12px 15px; }
+  .lucide-file-plus-2 { --pivot: 17px 19px; }
+  .lucide-image-plus { --pivot: 19px 5px; }
+  .lucide-list-plus { --pivot: 18px 12px; }
+  .lucide-message-square-plus { --pivot: 12px 11px; }
+  .lucide-zoom-in, .lucide-search-x { --pivot: 11px 11px; }
+  .lucide-funnel-x { --pivot: 19px 6px; }
+  .lucide-volume-x { --pivot: 19px 12px; }
+  .lucide-user-plus { --pivot: 19px 11px; }
+  .lucide-copy-plus { --pivot: 15px 15px; }
+  .lucide-file-diff, .lucide-monitor-x { --pivot: 12px 10px; }
+
+  /* draw: only the last bit of a line is written, so the sign can be read all the time. The dash is a little more than the line: whole at rest */
+  :is(.lucide-shield-check, .lucide-package-check) > :nth-child(2), :is(.lucide-clipboard-check, .lucide-file-check-2) > :nth-child(3), .lucide-list-checks > :nth-child(n+4),
+  .lucide-list-todo > :nth-child(4), .lucide-search-check > :nth-child(1) { --len: 2.5; stroke-dasharray: 9; }
+  :is(.lucide-circle-check-big, .lucide-ban, .lucide-shield-ban) > :nth-child(2) { --len: 8; stroke-dasharray: 21; }
+  /* less than 0: the line's beginning is written, for ticks that lucide draws from right to left */
+  :is(.lucide-circle-slash, .lucide-square-slash, .lucide-circle-minus) > :nth-child(2) { --len: -2.5; stroke-dasharray: 9; }
+  .lucide-minus > *, .lucide-strikethrough > :nth-child(3) { --len: -5; stroke-dasharray: 17; }
+  :is(.lucide-circle-check, .lucide-badge-check, .lucide-square-check, .lucide-check-check) > :nth-child(2) { --len: -3; stroke-dasharray: 13; }
+  .lucide-check > *, .lucide-check-check > :nth-child(1) { --len: -5; stroke-dasharray: 23; }
+  .lucide-activity > * { --len: -8; stroke-dasharray: 52; --time: 600ms; }
 
   /* ring: a bell swings from its top, a mark hops, a question nods */
   .lucide-bell { --swell: 0; --turn: 12; --pivot: 12px 3px; --wave: 540deg; }
@@ -243,10 +246,9 @@
 
   /* wave: one after the other, from the middle out */
   .lucide-mic > :nth-child(3) { --y: -1.5; --wave: 360deg; }
-  .lucide-volume-2 > :nth-child(n+2), .lucide-speech > :nth-child(n+2), .lucide-radio > :nth-child(-n+4), .lucide-wifi > :nth-child(n+2), .lucide-wifi-off > :nth-child(-n+6) { --dim: 1; --time: 280ms; --wait: 60ms; }
-  .lucide-volume-2 > :nth-child(3), .lucide-speech > :nth-child(2), .lucide-radio > :nth-child(2), .lucide-radio > :nth-child(3), .lucide-wifi > :nth-child(3), .lucide-wifi-off > :nth-child(3), .lucide-wifi-off > :nth-child(4) { --wait: 180ms; }
-  .lucide-wifi > :nth-child(2), .lucide-wifi-off > :nth-child(5), .lucide-wifi-off > :nth-child(6) { --wait: 300ms; }
-  .lucide-wifi-off > :nth-child(1) { --dim: 0; }
+  .lucide-volume-2 > :nth-child(n+2), .lucide-speech > :nth-child(n+2), .lucide-radio > :nth-child(-n+4), .lucide-wifi > :nth-child(n+2) { --dim: 1; --time: 280ms; --wait: 60ms; }
+  .lucide-volume-2 > :nth-child(3), .lucide-speech > :nth-child(2), .lucide-radio > :nth-child(2), .lucide-radio > :nth-child(3), .lucide-wifi > :nth-child(3) { --wait: 180ms; }
+  .lucide-wifi > :nth-child(2) { --wait: 300ms; }
   .lucide-audio-lines > * { --blink: 0.3; --wave: 360deg; }
   .lucide-audio-lines > :nth-child(even) { --blink: -0.12; }
   .lucide-cpu > :nth-child(-n+12), .lucide-memory-stick > :nth-child(-n+10), .lucide-keyboard > :nth-child(-n+8) { --dim: 0.8; --time: 280ms; }
@@ -258,11 +260,11 @@
   .lucide-square-pen > :nth-child(2) { --pivot: 9px 15px; }
   .lucide-notebook-pen > :nth-child(6) { --pivot: 12px 12px; }
   .lucide-file-pen > :nth-child(3) { --pivot: 4px 21px; }
-  .lucide-pen-line > :nth-child(1) { --len: 9; stroke-dasharray: 9; --time: 400ms; --wait: 120ms; }
+  .lucide-pen-line > :nth-child(1) { --len: -3; stroke-dasharray: 9; --time: 400ms; --wait: 120ms; }
   .lucide-wand-sparkles > :nth-child(-n+2) { --turn: -10; --pivot: 3px 21px; }
 
-  /* sway: held at one point, it swings */
-  .lucide-wrench, .lucide-moon, .lucide-bug, .lucide-key-round, .lucide-at-sign, .lucide-paperclip, .lucide-zap, .lucide-puzzle { --swell: 0; --turn: 10; --wave: 540deg; }
+  /* sway: held at one point, it swings. What is "off" goes as one: without its slash it would read as "on" */
+  .lucide-eye-off, .lucide-wifi-off, .lucide-image-off, .lucide-server-off, .lucide-power-off, .lucide-pin-off, .lucide-bell-off, .lucide-mic-off, .lucide-phone-off, .lucide-wrench, .lucide-moon, .lucide-bug, .lucide-key-round, .lucide-at-sign, .lucide-paperclip, .lucide-zap, .lucide-puzzle { --swell: 0; --turn: 10; --wave: 540deg; }
   .lucide-feather, .lucide-leaf { --swell: 0; --turn: 7; --pivot: 2px 22px; --wave: 540deg; }
   .lucide-hammer, .lucide-gavel { --swell: 0; --turn: -14; --pivot: 3px 21px; --wave: 360deg; }
   .lucide-hand, .lucide-flask-conical, .lucide-thumbs-up { --swell: 0; --turn: 8; --pivot: 12px 22px; --wave: 540deg; }
@@ -278,7 +280,7 @@
   .lucide-search, .lucide-folder-search > :nth-child(n+2), .lucide-file-search > :nth-child(n+3), .lucide-text-search > :nth-child(n+4), .lucide-scan-search > :nth-child(n+5) { --swell: 0; --x: -1.5; --y: -1.5; --turn: -8; }
 
   /* tick over: lines, dots and pieces come one after the other */
-  .lucide-list > *, .lucide-list-tree > *, .lucide-list-ordered > *, .lucide-list-filter > *, .lucide-menu > *, :is(.lucide-list-checks, .lucide-list-todo, .lucide-list-music, .lucide-text-search) > :nth-child(-n+3),
+  .lucide-list > *, .lucide-list-tree > *, .lucide-list-ordered > *, .lucide-list-filter > *, .lucide-menu > *, :is(.lucide-list-music, .lucide-text-search) > :nth-child(-n+3),
   :is(.lucide-file-text, .lucide-file-spreadsheet, .lucide-clipboard-list) > :nth-child(n+3), .lucide-scroll-text > :nth-child(-n+2), .lucide-message-square-text > :nth-child(n+2), .lucide-notebook-text > :nth-child(n+6),
   .lucide-layout-list > *, .lucide-chart-gantt > :not(:nth-child(3)), .lucide-chart-column > :nth-child(n+2), .lucide-square-kanban > :nth-child(n+2), .lucide-text-select > :nth-child(n+11):nth-child(-n+13),
   .lucide-hard-drive > :nth-child(1), .lucide-hard-drive > :nth-child(4), .lucide-grip-vertical > *, .lucide-workflow > *, .lucide-network > *, .lucide-route > *, .lucide-webhook > *, .lucide-share-2 > *, .lucide-languages > *,
@@ -286,21 +288,21 @@
   .lucide-coffee > :nth-child(2), .lucide-coffee > :nth-child(4), .lucide-wand-sparkles > :nth-child(n+3), .lucide-database-zap > :nth-child(4), .lucide-plug-zap > :nth-child(5), .lucide-text-cursor-input > :nth-child(5),
   .lucide-terminal > :nth-child(1), .lucide-square-terminal > :nth-child(2), .lucide-file-terminal > :nth-child(4), .lucide-moon-star > :nth-child(-n+2) { --dim: 0.9; --time: 280ms; }
   .lucide-list > :nth-child(3n+2), .lucide-list-tree > :nth-child(4),
-  :is(.lucide-list-tree, .lucide-list-ordered, .lucide-list-filter, .lucide-menu, .lucide-list-checks, .lucide-list-todo, .lucide-list-music, .lucide-text-search) > :nth-child(2), .lucide-file-text > :nth-child(4), .lucide-file-spreadsheet > :nth-child(4), .lucide-scroll-text > :nth-child(1),
+  :is(.lucide-list-tree, .lucide-list-ordered, .lucide-list-filter, .lucide-menu, .lucide-list-music, .lucide-text-search) > :nth-child(2), .lucide-file-text > :nth-child(4), .lucide-file-spreadsheet > :nth-child(4), .lucide-scroll-text > :nth-child(1),
   .lucide-message-square-text > :nth-child(2), .lucide-notebook-text > :nth-child(7), .lucide-clipboard-list > :nth-child(n+3):nth-child(even), .lucide-layout-list > :nth-child(4), .lucide-chart-gantt > :nth-child(4), .lucide-chart-column > :nth-child(3),
   .lucide-square-kanban > :nth-child(3), .lucide-text-select > :nth-child(11), .lucide-hard-drive > :nth-child(1), .lucide-grip-vertical > :nth-child(3n+1), .lucide-workflow > :nth-child(2), .lucide-network > :nth-child(5),
   .lucide-route > :nth-child(1), .lucide-webhook > :nth-child(2), .lucide-share-2 > :nth-child(n+4), .lucide-languages > :nth-child(2), .lucide-git-branch > :nth-child(1), .lucide-git-merge > :nth-child(3), .lucide-git-compare > :nth-child(n+3),
   .lucide-folder-git-2 > :nth-child(1), .lucide-folder-tree > :nth-child(3), .lucide-mouse-pointer-click > :nth-child(2), .lucide-coffee > :nth-child(1), .lucide-wand-sparkles > :nth-child(n+3):nth-child(3n+1) { --wait: 120ms; }
   :is(.lucide-list, .lucide-list-ordered) > :nth-child(3n),
-  :is(.lucide-list-tree, .lucide-list-filter, .lucide-menu, .lucide-list-checks, .lucide-list-todo, .lucide-list-music, .lucide-text-search) > :nth-child(3), .lucide-file-text > :nth-child(5), .lucide-file-spreadsheet > :nth-child(n+5), .lucide-message-square-text > :nth-child(3),
+  :is(.lucide-list-tree, .lucide-list-filter, .lucide-menu, .lucide-list-music, .lucide-text-search) > :nth-child(3), .lucide-file-text > :nth-child(5), .lucide-file-spreadsheet > :nth-child(n+5), .lucide-message-square-text > :nth-child(3),
   .lucide-notebook-text > :nth-child(8), .lucide-layout-list > :nth-child(2), .lucide-layout-list > :nth-child(5), .lucide-layout-list > :nth-child(6), .lucide-chart-gantt > :nth-child(2), .lucide-chart-column > :nth-child(2),
   .lucide-square-kanban > :nth-child(4), .lucide-text-select > :nth-child(12), .lucide-grip-vertical > :nth-child(3n), .lucide-workflow > :nth-child(3), .lucide-network > :nth-child(-n+2), .lucide-network > :nth-child(4),
   .lucide-route > :nth-child(2), .lucide-webhook > :nth-child(3), .lucide-share-2 > :nth-child(1), .lucide-share-2 > :nth-child(3), .lucide-languages > :nth-child(n+5), .lucide-git-branch > :nth-child(2), .lucide-git-merge > :nth-child(1),
   .lucide-git-compare > :nth-child(1), .lucide-folder-git-2 > :nth-child(4), .lucide-folder-tree > :nth-child(-n+2), .lucide-mouse-pointer-click > :nth-child(3), .lucide-coffee > :nth-child(2), .lucide-wand-sparkles > :nth-child(n+3):nth-child(3n+2) { --wait: 240ms; }
   .lucide-ellipsis > *, .lucide-ellipsis-vertical > *, .lucide-quote > *, .lucide-shapes > * { --y: -2; --time: 340ms; }
   .lucide-ellipsis-vertical > * { --y: 0; --x: 2; }
-  .lucide-ellipsis > :nth-child(1), .lucide-ellipsis-vertical > :nth-child(1), .lucide-quote > :nth-child(1), .lucide-shapes > :nth-child(2), .lucide-pause > :nth-child(1), .lucide-circle-pause > :nth-child(3), .lucide-x > :nth-child(2),
-  .lucide-check-check > :nth-child(2), .lucide-list-checks > :nth-child(4), .lucide-circle-x > :nth-child(3), .lucide-octagon-x > :nth-child(3) { --wait: 110ms; --time: 440ms; }
+  .lucide-ellipsis > :nth-child(1), .lucide-ellipsis-vertical > :nth-child(1), .lucide-quote > :nth-child(1), .lucide-shapes > :nth-child(2), .lucide-pause > :nth-child(1), .lucide-circle-pause > :nth-child(3),
+  .lucide-check-check > :nth-child(2), .lucide-list-checks > :nth-child(4) { --wait: 110ms; --time: 440ms; }
   .lucide-ellipsis > :nth-child(2), .lucide-ellipsis-vertical > :nth-child(3), .lucide-shapes > :nth-child(3) { --wait: 220ms; }
 
   /* shine: the big one swells, the small ones twinkle */

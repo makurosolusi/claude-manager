@@ -70,9 +70,14 @@ const said = drawings.flatMap((d) => {
       if (tail === undefined) Object.assign(inherited, vars);
       else if (means(tail, i + 1)) Object.assign(own, vars);
     }
-    return { where: `${d.name} part ${i + 1}`, part, v: { ...inherited, ...own } as Record<string, string> };
+    return { where: `${d.name} part ${i + 1}`, classes: d.classes, part,v: { ...inherited, ...own } as Record<string, string> };
   });
 });
+
+/** Folder-plus, zoom-in and the like, not the lone Plus. */
+const plusInside = (classes: string[]) => classes.some((c) => /^lucide-(.+-plus(-|$)|zoom-in$|file-diff$)/.test(c));
+const xInside = (classes: string[]) => classes.some((c) => /^lucide-.+-x$/.test(c));
+const isOff = (classes: string[]) => classes.some((c) => c.endsWith("-off"));
 
 /** The length of a drawn line, never too small: straight lines are exact, a curve counts by its control points, an arc of at most half a turn by its chord. */
 function lineLength({ tag, attrs }: Drawing["parts"][number]): number {
@@ -130,11 +135,13 @@ describe("icons that move", () => {
 
   test("no icon goes further than 3 units, 60 degrees or 12 %, nor longer than 600 ms", () => {
     const wrong: string[] = [];
-    for (const { where, v } of said) {
+    for (const { where, classes, v } of said) {
       const say = (what: string) => wrong.push(`${where}: ${what}`);
       if (Math.hypot(num(v, "--x"), num(v, "--y")) > 3.2) say(`goes ${v["--x"]}, ${v["--y"]}`);
       if (Math.abs(num(v, "--turn")) > 60) say(`turns ${v["--turn"]}`);
-      if (Math.abs(num(v, "--swell")) > 0.12) say(`swells ${v["--swell"]}`);
+      // A plus or an x inside another icon is a quarter of the drawing, the lone X half of it: they may grow more.
+      const most = plusInside(classes) || xInside(classes) ? 0.35 : classes.includes("lucide-x") ? 0.2 : 0.12;
+      if (Math.abs(num(v, "--swell")) > most) say(`swells ${v["--swell"]}`);
       if (num(v, "--time") + num(v, "--wait") > 600) say(`takes ${v["--time"]} after ${v["--wait"]}`);
       if (!["180deg", "360deg", "540deg"].includes(v["--wave"]!)) say(`does not end where it began: ${v["--wave"]}`);
       if (num(v, "--dim") < 0 || num(v, "--dim") > 1) say(`dims ${v["--dim"]}`);
@@ -143,19 +150,39 @@ describe("icons that move", () => {
     expect(said.length).toBeGreaterThan(800);
   });
 
-  test("a line that draws itself is whole at rest: its dash is at least as long as the line", () => {
+  test("a line that draws itself is whole at rest, and never starts hidden: at least 60 % of it is always there", () => {
     const wrong: string[] = [];
     let drawn = 0;
     for (const { where, part, v } of said) {
-      const dash = v["stroke-dasharray"];
-      if (Number(dash ?? 0) !== Math.abs(num(v, "--len"))) wrong.push(`${where}: --len ${v["--len"]}, dash ${dash}`);
+      const len = num(v, "--len"), dash = Number(v["stroke-dasharray"] ?? 0);
+      if (!len !== !dash) wrong.push(`${where}: --len ${len}, dash ${dash}`);
       if (!dash) continue;
       drawn++;
       const length = lineLength(part);
-      if (Number(dash) < length) wrong.push(`${where}: dash ${dash}, line ${length.toFixed(1)}`);
+      if (dash < length) wrong.push(`${where}: dash ${dash}, line ${length.toFixed(1)}`);
+      // Less than 0 hides the line's beginning; more than 0 its end, after what the dash is longer than the line.
+      const hidden = (len < 0 ? -len : len - (dash - length)) / length;
+      if (hidden < 0.1 || hidden > 0.4) wrong.push(`${where}: starts with ${Math.round(hidden * 100)} % hidden`);
+      if (num(v, "--dim")) wrong.push(`${where}: dims while it is drawn`);
     }
     expect(wrong).toEqual([]);
-    expect(drawn).toBeGreaterThan(40);
+    expect(drawn).toBeGreaterThan(20);
+    // Half an x is an arrow: it is never drawn, it grows.
+    expect(said.filter((s) => (xInside(s.classes) || s.classes.includes("lucide-x")) && num(s.v, "--len")).map((s) => s.where)).toEqual([]);
+  });
+
+  test("an icon that says \"off\" moves as one, its slash always there", () => {
+    const off = said.filter((s) => isOff(s.classes));
+    expect(off.filter(({ v }) => num(v, "--len") || num(v, "--dim") || v["stroke-dasharray"]).map((s) => s.where)).toEqual([]);
+    const byIcon = Map.groupBy(off, (s) => s.where.split(" ")[0]!);
+    expect([...byIcon].filter(([, parts]) => new Set(parts.map((p) => JSON.stringify(p.v))).size > 1).map(([name]) => name)).toEqual([]);
+    expect(byIcon.size).toBeGreaterThan(8);
+  });
+
+  test("a plus inside another icon never turns: halfway it would read as an x", () => {
+    const plus = said.filter((s) => plusInside(s.classes));
+    expect(plus.filter(({ v }) => num(v, "--turn")).map((s) => s.where)).toEqual([]);
+    expect(new Set(plus.map((s) => s.where.split(" ")[0])).size).toBeGreaterThan(9);
   });
 
   test("everything stands inside 'no preference for reduced motion', and nothing repeats", () => {
