@@ -102,10 +102,11 @@ export const actedIn = (probe: Probe): string => (probe.owner ?? probe).app;
 export const shownName = (act: Act, probe: Probe): string =>
   act.verb === "window" || act.verb === "file" || unsaid(probe) !== undefined ? "" : aboutOf(act, probe.target) || (act.verb === "key" ? act.keys : "");
 
-/** Whether a text holds a path or a part of this one. */
+/** Whether a text holds a path or a part of this one, not merely inside another word: every temporary folder lies in one called "T". */
 export function mayQuote(text: string, path: string): boolean {
-  const flat = (s: string) => s.normalize("NFC").toLowerCase();
-  return text.includes("/") || path.split("/").some((part) => !!part.trim() && part !== "~" && flat(text).includes(flat(part)));
+  const flat = (s: string) => s.normalize("NFC").toLowerCase(), said = flat(text);
+  const isSaid = (part: string) => new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}])${flat(part).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\p{L}\p{M}\p{N}])`, "u").test(said);
+  return text.includes("/") || path.split("/").some((part) => !!part.trim() && part !== "~" && isSaid(part));
 }
 
 /** What the server knows of a probe and the helper does not say: where it looked, and the program of an icon without a name. */

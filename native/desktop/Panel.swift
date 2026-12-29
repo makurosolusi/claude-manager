@@ -37,9 +37,17 @@ struct FilePanel {
     }
     return nil
   }
-  func button(_ calls: PlaceCalls) -> AXUIElement? { axElement(calls.value(el, kAXDefaultButtonAttribute)) }
+  func button(_ calls: PlaceCalls) -> AXUIElement? { ownButton(of: el, kAXDefaultButtonAttribute, "OKButton", calls) }
   /// `Probe.panel`.
   func json(_ calls: PlaceCalls) -> Json { ["kind": kind.rawValue, "button": clean(button(calls).flatMap { calls.value($0, kAXTitleAttribute) } as? String ?? "")] }
+}
+
+/// The default or cancel button of one of these windows. macOS 15.6 lists the attribute and has no value for it: the button is a child with an
+/// identifier. Never one from deeper down, where a program puts its own.
+private func ownButton(of window: AXUIElement, _ attribute: String, _ identifier: String, _ calls: PlaceCalls) -> AXUIElement? {
+  axElement(calls.value(window, attribute)) ?? axElements(calls.value(window, kAXChildrenAttribute)).first {
+    calls.value($0, kAXRoleAttribute) as? String == kAXButtonRole && calls.value($0, kAXIdentifierAttribute) as? String == identifier
+  }
 }
 
 /// What has the keyboard now is a sheet that hangs on this window, straight or on a sheet of it, and the window is still drawn where it was.
@@ -135,7 +143,7 @@ final class PanelStep {
     guard isOpen(sheet) else { return }
     if (try? send("key", "esc") { [self] in guard hasKeys(sheet.field), isOpen(sheet) else { throw changed } }) != nil, gone() { return }
     guard isOpen(sheet) else { return }
-    if let button = axElement(calls.value(sheet.el, kAXCancelButtonAttribute)) { _ = calls.press(button, kAXPressAction) } else { _ = calls.press(sheet.el, kAXCancelAction) }
+    if let button = ownButton(of: sheet.el, kAXCancelButtonAttribute, "CancelButton", calls) { _ = calls.press(button, kAXPressAction) } else { _ = calls.press(sheet.el, kAXCancelAction) }
   }
 
   // MARK: text

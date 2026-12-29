@@ -4,6 +4,7 @@ import { OLD_HELPER, withNeeds } from "../src/desktop/desktop.controls.ts";
 import { askKey, badInput, badSteps, BEHIND_ONLY, detailOf, judge } from "../src/desktop/desktop.gate.ts";
 import { parseSteps } from "../src/desktop/desktop.steps.ts";
 import type { Act, ActResult, AgentCall, Named, On, Place, Probe, RunView, Step, Target } from "../src/desktop/desktop.types.ts";
+import { mayQuote } from "../src/server/desktop.place.ts";
 import type { Front } from "../src/server/desktop.step.ts";
 import { A, act, makeRig, node, probeOf, see, target, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
@@ -439,6 +440,17 @@ describe("looking elsewhere", () => {
     for (const line of [`click "Save" in dock`, "window left", "window front"]) expect(await m.r.broker.agent({ agent: A, do: "run", steps: steps(line) })).toMatchObject({ refused: "helper", message: OLD_HELPER });
     expect(["place", "screen", "see", "act"].map((c) => m.r.rig.count(c as "act"))).toEqual([0, 0, 0, 0]);
   });
+});
+
+test("a reason is hidden only when it holds a whole part of the file's path", () => {
+  const path = "/private/var/folders/kv/x/T/a/right.txt";
+  for (const text of ["This file cannot be chosen here.", "The Open or Save window did not take the text.", "It has expired.", "", "bright.txt2 is another one"]) expect({ text, hidden: mayQuote(text, path) }).toEqual({ text, hidden: false });
+  for (const text of ["right.txt cannot be read", "RIGHT.TXT", "Cannot read “right.txt”.", "'right.txt'", "Not there: right.txt.", "The folder T is locked.", "bright.txt, then right.txt", "Not in /Users/ana.", "a/b"]) expect({ text, hidden: mayQuote(text, path) }).toEqual({ text, hidden: true });
+  // Marks written apart, other letters than a to z, and signs that mean something in a pattern.
+  expect(mayQuote("Übersicht (1).txt is locked", "~/Übersicht (1).txt")).toBe(true);
+  expect(mayQuote("The größer one", "~/größe")).toBe(false);
+  expect(mayQuote("What is ab", "~/a.*b")).toBe(false);
+  expect(mayQuote("Nothing ~ here", "~//")).toBe(false);
 });
 
 test("13: a yes for one place or window op covers no other", () => {

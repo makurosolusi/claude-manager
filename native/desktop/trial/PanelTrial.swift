@@ -6,30 +6,35 @@ private typealias M = MadeUpZones
 
 /// A program with one window, and a panel that is a sheet of it or a window of its own. As measured on macOS 15.6: each sheet is the
 /// focused window of its program from the moment it comes, with a number of its own, and its parent lists it as a child a little later.
+/// Both list a default and a cancel button and have no value for either: the buttons are children with an identifier.
 final class PanelDesk {
   enum Answer { case goes, asks, ignores }
+  /// How the folder sheet gives its Cancel: as a child, as the value of its attribute, or not at all.
+  enum Cancel: CaseIterable { case child, value, none }
   enum View: CaseIterable { case columns, list, icons }
   let mac = MadeUpZones(), eyes = Eyes(Camera()), page: MadeUpZones.Node, panel: MadeUpZones.Node, button: MadeUpZones.Node, asSheet: Bool
   var pathSheet: MadeUpZones.Node?, nameField: MadeUpZones.Node?, there: Set<String>, answer = Answer.goes
   /// `deaf`: a field does not take a value that is written; `stubborn`: nor what is typed. `opens`: cmd+shift+g brings the sheet up.
   var deaf = false, stubborn = false, opens = true
   /// How the panel shows its files, and whether it draws the chosen one as none of its kind. Seconds until the folder sheet is there, and until it has gone.
-  var view = View.columns, dimmed = false, comes = 0.0, leaves = 0.0
+  var view = View.columns, dimmed = false, comes = 0.0, leaves = 0.0, cancel = Cancel.child
   /// Keys and actions in their order, what the program was given, and what is to happen once a key of that name went out, or "set" a text.
   var sent: [String] = [], given: String?, after: (String) -> Void = { _ in }
   /// Throws from the check of the brake, and from every key.
   var stopped: Refused?
-  private var nodes: [AXUIElement: M.Node] = [:], went: String?, name: M.Node?
+  private var nodes: [AXUIElement: M.Node] = [:], went: String?, name: M.Node?, sheetCancel: M.Node?
+  private let noValue: [String: AnyObject] = [kAXDefaultButtonAttribute: kCFNull, kAXCancelButtonAttribute: kCFNull]
   /// What had the keyboard before, the last one on top.
   private var under: [(id: Int, window: AnyObject?)] = []
 
-  init(_ kind: String, asSheet: Bool = false, title: String = "Upload", there: Set<String> = []) {
+  init(_ kind: String, asSheet: Bool = false, title: String = "Open", there: Set<String> = []) {
     self.asSheet = asSheet; self.there = there
     let app = mac.app(M.letter), at = CGRect(x: 200, y: 150, width: 500, height: 400)
     page = mac.add(kAXWindowRole, "Letter", CGRect(x: 100, y: 100, width: 700, height: 500), in: app)
     panel = mac.add(asSheet ? kAXSheetRole : kAXWindowRole, asSheet ? "" : "Open", at, in: asSheet ? page : app, [kAXIdentifierAttribute: kind as CFString, kAXSubroleAttribute: kAXDialogSubrole as CFString])
-    button = mac.add(kAXButtonRole, title, CGRect(x: 600, y: 500, width: 80, height: 30), in: panel, [kAXEnabledAttribute: false as CFBoolean])
-    panel.more[kAXDefaultButtonAttribute] = button.el
+    _ = mac.add(kAXButtonRole, "Cancel", CGRect(x: 510, y: 500, width: 80, height: 30), in: panel, [kAXIdentifierAttribute: "CancelButton" as CFString])
+    button = mac.add(kAXButtonRole, title, CGRect(x: 600, y: 500, width: 80, height: 30), in: panel, [kAXIdentifierAttribute: "OKButton" as CFString, kAXEnabledAttribute: false as CFBoolean])
+    panel.more.merge(noValue) { $1 }
     _ = mac.add(kAXTextFieldRole, "", CGRect(x: 600, y: 160, width: 80, height: 20), in: panel, [kAXSubroleAttribute: kAXSearchFieldSubrole as CFString])
     app.more = [kAXFocusedWindowAttribute: page.el, kAXWindowsAttribute: (asSheet ? [page.el] : [panel.el, page.el]) as CFArray]
     mac.windows = [mac.window(10, M.letter, "Letter", page.frame!)]
@@ -40,6 +45,10 @@ final class PanelDesk {
       button.more[kAXEnabledAttribute] = true as CFBoolean
     }
     show()
+  }
+  /// One more button that could be pressed.
+  func add(_ identifier: String, in parent: MadeUpZones.Node) {
+    _ = mac.add(kAXButtonRole, "Open", CGRect(x: 220, y: 450, width: 80, height: 30), in: parent, [kAXIdentifierAttribute: identifier as CFString, kAXEnabledAttribute: true as CFBoolean])
   }
   /// Puts this one on the screen, where only one is at a time.
   func show() {
@@ -97,8 +106,9 @@ final class PanelDesk {
       return .success
     }
     c.press = { [unowned self] el, action in
-      sent.append(CFEqual(el, button.el) ? "press button" : action)
-      if action == kAXCancelAction { hideSheet() }
+      let cancels = sheetCancel.map { CFEqual(el, $0.el) } == true
+      sent.append(CFEqual(el, button.el) ? "press button" : cancels ? "press the sheet's Cancel" : action)
+      if cancels || action == kAXCancelAction { hideSheet() }
       if CFEqual(el, button.el) { press() }
       return .cannotComplete // as a program answers whose window ends with the press
     }
@@ -148,7 +158,12 @@ final class PanelDesk {
   }
 
   private func showSheet() {
-    let sheet = mac.add(kAXSheetRole, "", CGRect(x: 210, y: 160, width: 400, height: 100), in: panel, [kAXIdentifierAttribute: "GoToWindow" as CFString])
+    let sheet = mac.add(kAXSheetRole, "", CGRect(x: 210, y: 160, width: 400, height: 100), in: panel, [kAXIdentifierAttribute: "GoToWindow" as CFString].merging(noValue) { $1 })
+    if cancel != .none {
+      let button = mac.add(kAXButtonRole, "Cancel", CGRect(x: 420, y: 230, width: 80, height: 20), in: sheet, cancel == .child ? [kAXIdentifierAttribute: "CancelButton" as CFString] : [:])
+      if cancel == .value { sheet.more[kAXCancelButtonAttribute] = button.el }
+      sheetCancel = button
+    }
     mac.app(M.letter).more[kAXFocusedUIElementAttribute] = field("/old/", in: sheet, [kAXIdentifierAttribute: "PathTextField" as CFString]).el; pathSheet = sheet
     raise(sheet, 21); listedLate(sheet)
   }
@@ -187,11 +202,11 @@ func panelTest() -> Never {
     let how = asSheet ? "as a sheet" : "as a window"
     let open = PanelDesk("open-panel", asSheet: asSheet, there: [file]), got = run(open)
     out["1 a file is chosen in an Open window, \(how)"] = got.got?.verdict == .done(.windowGone) && got.got?.asks == nil && open.given == file && !open.isUp && open.presses == 1 && open.sent == ["cmd+shift+g", "set AXValue", "enter", "press button"]
-    out["1 the probe says what the window is, its button and what the program is for, \(how)"] = NSDictionary(dictionary: open.probe["panel"] as? Json ?? [:]).isEqual(to: ["kind": "open", "button": "Upload"])
+    out["1 the probe says what the window is, its button and what the program is for, \(how)"] = NSDictionary(dictionary: open.probe["panel"] as? Json ?? [:]).isEqual(to: ["kind": "open", "button": "Open"])
       && open.probe["category"] as? String == "public.app-category.productivity" && open.probe["owner"] == nil && (open.probe["target"] as? Json)?["name"] as? String == ""
 
     let save = PanelDesk("save-panel", asSheet: asSheet, title: "Save"), saved = run(save, "~/Documents/\(name)")
-    out["3 a name and a folder are set in a Save window, \(how)"] = saved.got?.verdict == .done(.windowGone) && save.given == "~/Documents/\(name)" && save.presses == 1 && (save.probe["panel"] as? Json)?["kind"] as? String == "save"
+    out["3 a name and a folder are set in a Save window, \(how)"] = saved.got?.verdict == .done(.windowGone) && save.given == "~/Documents/\(name)" && save.presses == 1 && NSDictionary(dictionary: save.probe["panel"] as? Json ?? [:]).isEqual(to: ["kind": "save", "button": "Save"])
 
     let there = PanelDesk("save-panel", asSheet: asSheet); there.answer = .asks
     let asks = run(there).got
@@ -201,6 +216,21 @@ func panelTest() -> Never {
     there.mac.app(M.letter).more[kAXFocusedWindowAttribute] = there.panel.el
     let back = run(there)
     out["4 while it asks, nothing goes out, \(how)"] = again.no?.code == .badInput && back.no?.code == .helper && !again.began && !back.began && there.presses == 1 && there.sent.last == "press button"
+
+    // A window that says which button is its default one: that one, though another has the identifier too.
+    let says = PanelDesk("open-panel", asSheet: asSheet, title: "Upload", there: [file])
+    says.button.more[kAXIdentifierAttribute] = nil; says.panel.more[kAXDefaultButtonAttribute] = says.button.el
+    says.add("OKButton", in: says.panel)
+    let told = run(says)
+    out["13 a default button that the window names itself is the one, \(how)"] = told.got?.verdict == .done(.windowGone) && says.given == file && says.sent == ["cmd+shift+g", "set AXValue", "enter", "press button"] && (says.probe["panel"] as? Json)?["button"] as? String == "Upload"
+    // Neither: also with a button of that identifier in what the program put into the window, and one of that title.
+    for (what, more) in [("no such button", false), ("one only deeper down, and one of that title", true)] {
+      let desk = PanelDesk("open-panel", asSheet: asSheet, there: [file])
+      desk.button.more[kAXIdentifierAttribute] = nil
+      if more { desk.add("OKButton", in: desk.mac.add(kAXGroupRole, "", CGRect(x: 210, y: 440, width: 300, height: 50), in: desk.panel)) } else { desk.panel.kids.removeAll { $0 === desk.button } }
+      let end = run(desk)
+      out["14 with \(what) nothing is pressed, \(how)"] = end.no?.message == "This file cannot be chosen here." && desk.sent == ["cmd+shift+g", "set AXValue", "enter"] && desk.isUp && (desk.probe["panel"] as? Json)?["button"] as? String == ""
+    }
 
     // The name lies on the disk with its marks apart, in a folder below, and another file is chosen when the window opens.
     let far = "/Users/x/hidden-name/Übersicht – akhir.txt", chosen = PanelDesk("open-panel", asSheet: asSheet, there: [far]), late = PanelDesk("open-panel", asSheet: asSheet, there: [file])
@@ -280,10 +310,13 @@ func panelTest() -> Never {
 
   // Stopped half way: only the sheet that was opened goes, without a key.
   for (key, code) in [("cmd+shift+g", Refused(.stopped, "Stopped.")), ("type", Refused(.paused, "The owner has the mouse."))] {
-    let desk = PanelDesk("open-panel", there: [file]); desk.deaf = true
-    desk.after = { [unowned desk] in if $0 == key { desk.stopped = code } }
-    let end = run(desk)
-    out["12 stopped after \(key): the folder sheet goes, the window stays"] = end.no?.code == code.code && end.began && desk.pathSheet == nil && desk.isUp && desk.presses == 0 && desk.sent.last == kAXCancelAction && !desk.sent.contains("esc")
+    for cancel in PanelDesk.Cancel.allCases {
+      let desk = PanelDesk("open-panel", there: [file]); desk.deaf = true; desk.cancel = cancel
+      desk.after = { [unowned desk] in if $0 == key { desk.stopped = code } }
+      let end = run(desk)
+      out["12 stopped after \(key), Cancel of the sheet: \(cancel): the folder sheet goes, the window stays"] = end.no?.code == code.code && end.began && desk.pathSheet == nil && desk.isUp && desk.presses == 0
+        && desk.sent.last == (cancel == .none ? kAXCancelAction : "press the sheet's Cancel") && !desk.sent.contains("esc")
+    }
   }
   let moved = PanelDesk("save-panel", there: [file])
   moved.after = { [unowned moved] in if $0 == "enter" { moved.mac.front = M.notes } }
