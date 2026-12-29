@@ -67,6 +67,8 @@ protocol Background: AnyObject {
   var found: AXUIElement? { get }
   /// The row that the last press chose instead, since it takes none.
   var row: ListRow? { get }
+  /// Whether the seconds of the time that the last step set were seen to be filled.
+  var hasSeconds: Bool { get }
 }
 
 private func appsNamed(_ name: String) -> [NSRunningApplication] {

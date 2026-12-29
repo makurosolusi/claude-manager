@@ -137,7 +137,10 @@ final class PanelDesk {
       return item
     }
     list.more[view == .list ? kAXSelectedRowsAttribute : kAXSelectedChildrenAttribute] = items.map(\.el) as CFArray
+    if view == .list { list.more[kAXColumnsAttribute] = [items[0].el, panel.el] as CFArray } // the name and the date; a sidebar has one
   }
+  /// The file that was chosen is chosen no more.
+  func unchoose() { panel.kids.removeAll { $0 === files } }
   /// The column before the files, with a folder chosen in it.
   func column(_ folder: String) {
     let at = CGRect(x: 208, y: 190, width: 2, height: 250), list = mac.add(kAXListRole, "", at, in: panel)
@@ -314,6 +317,14 @@ private func lateWindows(_ out: inout [String: Bool], _ file: String) {
     out["22 a \(asSheet ? "sheet" : "window") that the program names as its own and a host draws does: \(host)"] = isOpened(host, 800)
   }
 
+  // On a second display another desktop comes up, with a window of the program that was there all along.
+  for seconds in [0.2, 0.8] {
+    let desk = desk(), there = desk.mac.window(77, M.letter, "Second", CGRect(x: 900, y: 100, width: 300, height: 300))
+    desk.away = [there]
+    let shown = press(desk, seconds) { $0.away = []; $0.mac.windows.insert(there, at: 0) }
+    out["36 a window that only comes into view after \(seconds) s proves nothing: \(shown)"] = isSent(shown)
+  }
+
   // Of a window that leaves the screen only one that is closed counts, however soon the owner puts his away.
   func isClosed(_ told: Told, _ ms: Int) -> Bool { told.verdict == .done(.windowGone) && (ms...ms + 60).contains(told.ms) }
   for (seconds, ms) in [(0.2, 200), (0.8, 800)] {
@@ -453,7 +464,7 @@ func panelTest() -> Never {
   let unsure = "The Open window does not show which file is chosen, so its button was not pressed."
   let turns = open(.list, tells: false, stays(1)), old = open(.list, tells: false, stays(60)), mute = open(.list, tells: false) { stays(0)($0); $0.shows = { _ in "" } }
   out["19 a list without addresses, another file chosen before: the right one is waited for by its name"] = turns.got?.verdict == .done(.windowGone) && turns.desk.given == file && turns.desk.presses == 1
-  out["19 the old one stays chosen: its button is not pressed, after \(old.ms) ms"] = old.no?.message == unsure && old.desk.presses == 0 && old.desk.isUp
+  out["19 the old one stays chosen: its button is not pressed, after \(old.ms) ms"] = old.no?.message == "This file cannot be chosen here." && old.desk.presses == 0 && old.desk.isUp
   out["19 nor when no row says a name"] = mute.no?.message == unsure && mute.desk.presses == 0 && mute.desk.isUp
 
   // What the panel says before the step says nothing of the file that is asked, and what it says after it may not speak against that file.
@@ -496,7 +507,41 @@ func panelTest() -> Never {
   out["27 a program is a folder on the disk that is not entered"] = refuses(open(.columns, tells: true, there: package.path) { stays(0)($0); $0.enters = true }, unsure)
   let below = open(.columns, tells: true, there: folder) { $0.choose(folder + "/hidden-old.png"); isOn($0); $0.keeps = 60; $0.column(folder) }
   out["23 a folder is asked and a file in it is chosen still"] = refuses(below, unsure)
+  // The button and what is chosen do not change at once: only the asked file says yes on one look.
+  for tells in [true, false] {
+    let how = tells ? "by its address" : "by its name"
+    for seconds in [0.8, 60] {
+      let end = open(.columns, tells: tells) { desk in desk.column("/Users/x"); desk.keeps = seconds; desk.after = { [unowned desk] in if $0 == "enter" { isOn(desk) } } }
+      out["32 the button comes on while only the folder is chosen, the file \(seconds < 60 ? "after \(seconds) s" : "never"), \(how)"] = seconds < 60 ? gives(end) : refuses(end, unsure)
+      let list = open(.list, tells: tells) { desk in desk.choose("/Users/x/hidden-old.png"); desk.keeps = seconds; desk.after = { [unowned desk] in if $0 == "enter" { isOn(desk) } } }
+      out["34 a list: the button comes on while the old file is chosen, the asked one \(seconds < 60 ? "after \(seconds) s" : "never"), \(how)"] = seconds < 60 ? gives(list) : refuses(list, kind)
+    }
+    for view in PanelDesk.View.allCases {
+      let next = open(view, tells: tells, there: folder) { desk in stays(0.5)(desk); desk.after = { [unowned desk] in if $0 == "enter" { desk.unchoose() } } }
+      out["33 the old file is chosen no more, the asked folder not yet: it is waited for: \(view), \(how), \(next.ms) ms"] = gives(next)
+    }
+  }
   do { try FileManager.default.removeItem(at: real) } catch { log("the folder of the trial stays") }
+  // The panel or its folder sheet is still arriving: what is drawn moves, and the keyboard is with another window for a moment.
+  for asSheet in [false, true] {
+    let how = asSheet ? "as a sheet" : "as a window", slides = PanelDesk("open-panel", asSheet: asSheet, there: [file]), late = PanelDesk("open-panel", asSheet: asSheet, there: [file])
+    slides.after = { [unowned slides] in
+      guard $0 == "cmd+shift+g", let i = slides.mac.windows.firstIndex(where: { $0.id == 20 }) else { return }
+      let there = slides.mac.windows[i]
+      slides.mac.windows[i] = slides.mac.window(20, M.letter, "Open", slides.panel.frame!.offsetBy(dx: 0, dy: 40))
+      TrialClock.after(0.4) { [unowned slides] in if let i = slides.mac.windows.firstIndex(where: { $0.id == 20 }) { slides.mac.windows[i] = there } }
+    }
+    late.after = { [unowned late] in
+      guard $0 == "set" else { return }
+      let app = late.mac.app(M.letter), sheet = app.more[kAXFocusedWindowAttribute]
+      app.more[kAXFocusedWindowAttribute] = late.page.el
+      TrialClock.after(0.4) { app.more[kAXFocusedWindowAttribute] = sheet }
+    }
+    slides.show(); let slid = run(slides)
+    late.show(); let came = run(late)
+    out["35 the window is still sliding as the folder sheet takes Enter, \(how): \(slid)"] = slid.got?.verdict == .done(.windowGone) && slides.given == file && slides.presses == 1
+    out["35 the folder sheet has the keyboard a little later, \(how): \(came)"] = came.got?.verdict == .done(.windowGone) && late.given == file && late.presses == 1
+  }
   lateWindows(&out, file)
 
   for hears in [true, false] {

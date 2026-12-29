@@ -157,7 +157,7 @@ private final class FakeBackground: Background {
   private let folder: URL, flag: (String) -> Bool, field: FakeField, lock = NSLock()
   private var stopped = false
   private(set) var began = false, typed = 0
-  let step: Double? = nil, found: AXUIElement? = nil, row: ListRow? = nil
+  let step: Double? = nil, found: AXUIElement? = nil, row: ListRow? = nil, hasSeconds = false
   init(_ folder: URL, _ flag: @escaping (String) -> Bool, _ field: FakeField) { self.folder = folder; self.flag = flag; self.field = field; note(["made": true]); inOrder(folder, "engine") }
   func cancel() { lock.withLock { stopped = true; note(["cancelled": true]) } }
   private func note(_ v: Json) {
