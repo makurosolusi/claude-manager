@@ -95,6 +95,29 @@ describe("E2 and E3: the voice buttons", () => {
     expect(clicks).toBe(1);
   });
 
+  test("while the microphone opens the button cancels; it is off only while writing down or while another holds the mic", async () => {
+    const { TalkButton } = await import("../src/web/components/mic.button.tsx");
+    const { setCurrentLang } = await import("../src/lang/lang.ts");
+    type State = "idle" | "asking" | "recording" | "sending";
+    const props = (state: State, held: { noting?: boolean; talking?: boolean } = {}) =>
+      ({ talk: { mic: { state, elapsed: 0, message: null, code: null, toggle: noop, discard: noop, dismiss: noop }, noting: false, talking: false, ...held } });
+    const html = (...a: Parameters<typeof props>) => renderToStaticMarkup(createElement(TalkButton, props(...a)));
+    const off = (...a: Parameters<typeof props>) => html(...a).includes('disabled=""');
+    const states: State[] = ["idle", "asking", "recording", "sending"];
+    expect(states.map((s) => off(s))).toEqual([false, false, false, true]);
+    expect(states.map((s) => off(s, { talking: true }))).toEqual([true, false, false, true]);
+    expect(states.map((s) => off(s, { noting: true }))).toEqual([true, false, false, true]);
+    expect(states.map((s) => html(s).includes('aria-busy="true"'))).toEqual([false, true, false, true]);
+    const tip = () => (TalkButton(props("asking", { noting: true })) as unknown as { props: { content: string } }).props.content;
+    expect(html("asking")).toMatch(/aria-label="Cancel" title="Cancel"/);
+    expect(tip()).toBe("Cancel");
+    try {
+      setCurrentLang("id");
+      expect(html("asking")).toMatch(/aria-label="Batal" title="Batal"/);
+      expect(tip()).toBe("Batal");
+    } finally { setCurrentLang("en"); }
+  });
+
   test("voice not set up: one calm line, no company and no key", async () => {
     const v = await import("../src/web/components/voice.button.tsx").catch(() => null);
     expect(v).not.toBeNull();
@@ -102,8 +125,8 @@ describe("E2 and E3: the voice buttons", () => {
     const { MIC_SAY } = await import("../src/web/lib/mic.record.ts");
     for (const text of [CONV_SAY.noKeys, CONV_SAY.noListenKey, CONV_SAY.noSpeakKey, MIC_SAY.noKey]) {
       const html = renderToStaticMarkup(createElement(v!.VoiceNote, { text, href: "#/settings/voice?focus=x", onDismiss: noop }));
-      expect(html).toContain("Voice isn&#x27;t set up yet.");
-      expect(html).toMatch(/<a href="#\/settings\/voice\?focus=x"[^>]*>Set up \(2 min\)<\/a>/);
+      expect(html).toContain("Voice doesn&#x27;t work on this computer yet.");
+      expect(html).toMatch(/<a href="#\/settings\/voice\?focus=x"[^>]*>See why<\/a>/);
       expect(html).not.toMatch(/OpenAI|OpenRouter|key/i);
     }
     const other = renderToStaticMarkup(createElement(v!.VoiceNote, { text: MIC_SAY.quiet, href: null, onDismiss: noop }));

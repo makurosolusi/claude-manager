@@ -38,12 +38,12 @@ export function TryListen({ disabled }: { disabled: boolean }) {
   };
   const recording = mic.state !== "idle";
   const writing = busy || mic.state === "sending";
-  const label = writing ? "Writing it down…" : mic.state === "recording" ? `Stop · ${fmtClock(mic.elapsed)}` : `Record up to ${TRY_HERE_MS / 1000} seconds`;
+  const label = writing ? "Writing it down…" : mic.state === "recording" ? `Stop · ${fmtClock(mic.elapsed)}` : mic.state === "asking" ? "Cancel" : `Record up to ${TRY_HERE_MS / 1000} seconds`;
   const problem = error ?? (mic.message && !recording ? tryError(mic.message, mic.code) : null);
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-2 sm:flex-row">
-        <Button type="button" className={`${ACTION} tabular-nums`} disabled={disabled || writing || mic.state === "asking"} onClick={() => { setError(null); mic.toggle(); }}>
+        <Button type="button" className={`${ACTION} tabular-nums`} disabled={disabled || writing} onClick={() => { setError(null); mic.toggle(); }}>
           {writing ? <ActMark act="hear" className="text-current" /> : recording ? <ActMark act="speak" className="text-current" /> : <Mic aria-hidden />}{label}
         </Button>
         <Button type="button" variant="outline" className={ACTION} disabled={disabled || busy || recording} onClick={() => file.current?.click()}><Upload aria-hidden />Upload a clip</Button>

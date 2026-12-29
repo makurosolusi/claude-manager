@@ -2,13 +2,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:te
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import { MicButton } from "../src/web/components/mic.button.tsx";
 import { TryListen } from "../src/web/components/speech.try.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { resetLiveOptions } from "../src/web/lib/live.options.ts";
 import { resetLiveWords } from "../src/web/lib/live.words.ts";
 import { MIC_SAY, micError, type MicHeard, TRANSCRIBE_PATH, useMic, WARM_EVERY_MS, WARM_PATH } from "../src/web/lib/mic.record.ts";
 import { resetListenCheck } from "../src/web/lib/speech.client.ts";
-import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
+import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 // A press of the mic from start to text, in the chat and in Settings › Voice › Try it. The real page code runs; the microphone, the
 // recorder, the clip's decoder and our own host are the test's.
@@ -264,6 +265,41 @@ test("pressed twice while the microphone still opens: it goes off, nothing is se
   mic.toggle();
   await until(() => texts.length > 0, "the text");
   expect(texts).toEqual(["halo dunia"]);
+});
+
+test("the real buttons while the microphone still opens: a second click or Esc cancels, and Esc is left alone otherwise", async () => {
+  const keys = new Set<(e: object) => void>();
+  const page = window as unknown as Record<"addEventListener" | "removeEventListener", unknown>;
+  const { addEventListener: add, removeEventListener: remove } = page;
+  page.addEventListener = (type: string, fn: (e: object) => void) => { if (type === "keydown") keys.add(fn); };
+  page.removeEventListener = (_type: string, fn: (e: object) => void) => { keys.delete(fn); };
+  /** Presses Esc; true when the button took it. */
+  const esc = () => { let taken = false; for (const fn of [...keys]) fn({ key: "Escape", preventDefault: () => { taken = true; } }); return taken; };
+  const talkBox = () => draw(createElement(MicButton, { onText: (t: string) => texts.push(t) }));
+  const cases = [
+    { box: talkBox, start: "Talk", cancel: (b: HTMLElement) => press(b, "Cancel") },
+    { box: talkBox, start: "Talk", cancel: () => expect(esc()).toBe(true) },
+    { box: tryBox, start: "Record up to 30 seconds", cancel: (b: HTMLElement) => press(b, "Cancel") },
+  ];
+  try {
+    texts = [];
+    for (const c of cases) {
+      const answer = Promise.withResolvers<void>();
+      [question, stoppedTracks, contexts] = [answer.promise, 0, { made: 0, closed: 0 }];
+      const box = c.box();
+      const before = markupOf(box);
+      expect(esc()).toBe(false);
+      press(box, c.start);
+      await until(() => markupOf(box).includes("Cancel") && (c.box === tryBox || keys.size > 0), "Cancel");
+      expect(markupOf(box).split("<BUTTON").find((b) => b.includes("Cancel"))).not.toContain(' disabled="'); // `press` does not look
+      c.cancel(box);
+      answer.resolve();
+      await until(() => stoppedTracks > 0, "the microphone off");
+      await Bun.sleep(50);
+      expect(markupOf(box)).toBe(before); // idle again, no message
+      expect([stoppedTracks, contexts, texts, uploads, sockets, esc()]).toEqual([1, { made: 1, closed: 1 }, [], [], [], false]);
+    }
+  } finally { Object.assign(page, { addEventListener: add, removeEventListener: remove }); }
 });
 
 test("no files to listen with, or the microphone refused: the sentence for it, everything off and nothing sent", async () => {

@@ -22,11 +22,11 @@ export function useTalk({ onText, onLive }: TalkProps) {
 
   // Esc drops the clip; capture phase and preventDefault so the composer's Esc does not also stop the turn.
   useEffect(() => {
-    if (!recording) return;
+    if (!holding) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); mic.discard(); } };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [recording]);
+  }, [holding]);
   return { mic, noting, talking };
 }
 export type Talk = ReturnType<typeof useTalk>;
@@ -35,28 +35,29 @@ const SAY = words(
   {
     ask: "Talk: your browser will ask to use the microphone", stopWrite: "Stop and write it down", writing: "Writing it down…", talk: "Talk",
     stopTip: "Stop and write it down (Esc discards)", noting: "A note is being recorded. Pause that recording to talk here.",
-    openVoice: "Open Settings › Voice", dismiss: "Dismiss",
+    openVoice: "Open Settings › Voice", dismiss: "Dismiss", cancel: "Cancel",
   },
   {
     ask: "Bicara: browser akan meminta izin memakai mikrofon", stopWrite: "Hentikan dan tuliskan", writing: "Menuliskan…", talk: "Bicara",
     stopTip: "Hentikan dan tuliskan (Esc membuang)", noting: "Catatan sedang direkam. Jeda rekaman itu untuk bicara di sini.",
-    openVoice: "Buka Settings › Voice", dismiss: "Tutup",
+    openVoice: "Buka Settings › Voice", dismiss: "Tutup", cancel: "Batal",
   },
 );
 
-/** The dictate button of a `useTalk`: click to talk, click again to write it down. `tip`: its hint while it is idle. */
+/** The dictate button of a `useTalk`: click to talk, click again to write it down (while the mic still opens: to cancel). `tip`: its hint while it is idle. */
 export function TalkButton({ talk: { mic, noting, talking }, tip: idleTip }: { talk: Talk; tip?: string }) {
   const t = SAY();
   const recording = mic.state === "recording";
-  const busy = mic.state === "asking" || mic.state === "sending";
-  const label = recording ? t.stopWrite : mic.state === "sending" ? t.writing : t.talk;
-  const tip = recording ? t.stopTip : noting ? t.noting : idleTip ?? t.ask;
+  const asking = mic.state === "asking";
+  const sending = mic.state === "sending";
+  const label = recording ? t.stopWrite : asking ? t.cancel : sending ? t.writing : t.talk;
+  const tip = recording ? t.stopTip : asking ? t.cancel : noting ? t.noting : idleTip ?? t.ask;
   return (
     <Tooltip side="top" content={tip}>
-      <button type="button" data-focus-skip="" data-talk={recording ? "on" : mic.state === "sending" ? "sending" : "idle"} aria-label={label} title={label} aria-pressed={recording} aria-busy={busy || undefined} disabled={busy || ((talking || noting) && !recording)} onClick={mic.toggle}
+      <button type="button" data-focus-skip="" data-talk={recording ? "on" : sending ? "sending" : "idle"} aria-label={label} title={label} aria-pressed={recording} aria-busy={asking || sending || undefined} disabled={sending || ((talking || noting) && !recording && !asking)} onClick={mic.toggle}
         // In a narrow message box the time goes under the stop icon, so recording takes no more width than the mic.
         className={`${VOICE_BTN} gap-1 ${recording ? "bg-tone-danger-bg px-2 text-tone-danger-fg @max-[22rem]/box:flex-col @max-[22rem]/box:gap-0 @max-[22rem]/box:px-0" : ""}`}>
-        {mic.state === "sending" ? <ActMark act="hear" />
+        {sending ? <ActMark act="hear" />
           : recording ? <ActMark act="speak" className="text-tone-danger-fg" /> : <Mic aria-hidden className="size-4" />}
         {recording && <span className="text-xs tabular-nums" aria-live="off">{fmtClock(mic.elapsed)}</span>}
       </button>
