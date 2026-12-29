@@ -72,6 +72,15 @@ function leavePermit(permits: typeof import("../toolbox/toolbox.permit.ts"), inp
   });
 }
 
+/** A manager's call that starts a coder or a debugger, or writes to a worker: only these wait for the host's word (hook.rethink.ts). */
+function asksRethink(input: HookInput): boolean {
+  if (input.agent_id !== undefined && input.agent_id !== null) return false;
+  if (input.tool_name === "SendMessage") return true;
+  if (input.tool_name !== "Agent" && input.tool_name !== "Task") return false;
+  const role = (input.tool_input as { subagent_type?: unknown } | null | undefined)?.subagent_type;
+  return role === "coder" || role === "debugger";
+}
+
 /**
  * The decision JSON, plus pending app events as `additionalContext` for the main manager session when the call is not
  * denied. Fast path: no events file and no queued alerts add nothing and load nothing (hook.context.ts is imported lazily; a nothing-new
@@ -122,7 +131,11 @@ export async function runPreToolUse(): Promise<number> {
   // The Mac used outside `claude-manager desktop` is denied, whatever the protection setting.
   const around = attempt("desktop guard", () => desktopOutOfBandResult(input));
   const tokens = attempt("helper size", () => helperTokens(input));
-  const early = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("helper size limit", () => sizeResult(input, tokens)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? attempt("brief check", () => briefResult(input, process.env)) ?? (flagged && !flagged.notice ? flagged : null) ?? around;
+  const first = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("helper size limit", () => sizeResult(input, tokens));
+  // Before the escalation: "use opus" is the wrong advice for a request that goes round in circles.
+  // Silent on failure, whatever the setting: a host that is down or slow is no news here, and the call goes ahead.
+  const rethink = !first && asksRethink(input) ? await import("./hook.rethink.ts").then((m) => m.rethinkCheck(input, process.env)).catch(() => null) : null;
+  const early = first ?? rethink?.result ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? attempt("brief check", () => briefResult(input, process.env)) ?? (flagged && !flagged.notice ? flagged : null) ?? around;
   const result = early ?? attempt("policy check", () => decideInProcess(input, snap ?? BASELINE_SNAPSHOT));
   // A shell call drops this agent's unclaimed asked permits of before its batch (ASKED_BATCH_MS), so no later script can spend them. One stat until a tool is used.
   const { session_id: session, agent_id: agentId } = input;
@@ -140,7 +153,7 @@ export async function runPreToolUse(): Promise<number> {
   // The brief a manager hands a worker is saved for its SubagentStart (spawn.brief.ts); the call itself is never changed.
   if (result?.decision !== "deny" && (input.tool_name === "Agent" || input.tool_name === "Task")) {
     const stash = await import("../roles/spawn.brief.ts").then((m) => m.stashBrief, (err: unknown) => (): never => { throw err; });
-    attempt("brief stash", () => stash(input, process.env));
+    attempt("brief stash", () => stash(input, process.env, Date.now(), rethink?.tell));
   }
   const note = flagged?.notice ? flagged : null;
   // An allowed test run may open a browser: who asked is noted for the process scan (browser.seen.ts).

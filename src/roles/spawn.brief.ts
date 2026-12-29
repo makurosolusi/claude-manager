@@ -30,8 +30,8 @@ const list = (dir: string): string[] => {
   }
 };
 
-/** PreToolUse on Agent|Task: saves {prompt, subagent_type, at}; returns whether it did. */
-export function stashBrief(input: HookInput, env: Env, now = Date.now()): boolean {
+/** PreToolUse on Agent|Task: saves {prompt, subagent_type, at} and, kept whole, `tell` (the way on trial, hook.rethink.ts); returns whether it did. */
+export function stashBrief(input: HookInput, env: Env, now = Date.now(), tell?: string): boolean {
   if (input.tool_name !== "Agent" && input.tool_name !== "Task") return false;
   const ti = (input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {}) as { prompt?: unknown; subagent_type?: unknown };
   const key = beatKey(input, env);
@@ -45,15 +45,18 @@ export function stashBrief(input: HookInput, env: Env, now = Date.now()): boolea
   assertTestWriteSafe(file);
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileSync(file, JSON.stringify({ prompt: masked(ti.prompt.slice(0, BRIEF_MAX_CHARS)), subagent_type: ti.subagent_type, at: now }), { mode: 0o600 });
+    writeFileSync(file, JSON.stringify({ prompt: masked(ti.prompt.slice(0, BRIEF_MAX_CHARS)), subagent_type: ti.subagent_type, at: now, ...(tell ? { tell: masked(tell) } : {}) }), { mode: 0o600 });
   } catch (err) {
     throw new Error(`stash brief ${file}: ${(err as Error).message}`, { cause: err });
   }
   return true;
 }
 
-/** The oldest unclaimed brief for `role` within BRIEF_TTL_MS, claimed (removed) by an atomic rename; null when there is none. */
-export function popBrief(key: string, role: string, now = Date.now()): string | null {
+/** The prompt of `popStash`; null when there is none. */
+export const popBrief = (key: string, role: string, now = Date.now()): string | null => popStash(key, role, now)?.prompt ?? null;
+
+/** The oldest unclaimed stash for `role` within BRIEF_TTL_MS, claimed (removed) by an atomic rename; null when there is none. */
+export function popStash(key: string, role: string, now = Date.now()): { prompt: string; tell: string } | null {
   const dir = dirOf(key);
   const mine = list(dir).filter((n) => n.startsWith(`${roleName(role)}${SEP}`) && n.endsWith(".json")).sort();
   for (const n of mine) {
@@ -70,8 +73,8 @@ export function popBrief(key: string, role: string, now = Date.now()): string | 
       throw new Error(`claim brief ${from}: ${(err as Error).message}`, { cause: err });
     }
     try {
-      const prompt = (JSON.parse(readFileSync(claimed, "utf8")) as { prompt?: unknown }).prompt;
-      return typeof prompt === "string" ? prompt : null;
+      const { prompt, tell } = JSON.parse(readFileSync(claimed, "utf8")) as { prompt?: unknown; tell?: unknown };
+      return typeof prompt === "string" ? { prompt, tell: typeof tell === "string" ? tell : "" } : null;
     } finally {
       rmSync(claimed, { force: true });
     }

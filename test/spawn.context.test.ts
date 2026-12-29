@@ -89,6 +89,25 @@ describe("spawnContext", () => {
     expect(spawnLines()[0].lessonIds).toBeUndefined();
   });
 
+  test("the way on trial stands right after identity, also without a project, past the budget and when a step fails", () => {
+    const tell = `The way on trial: another one\n${"t".repeat(850)}`;
+    const stash = () => stashBrief({ session_id: "s1", tool_name: "Agent", tool_input: { prompt: "draw it", subagent_type: "coder" } }, {}, Date.now(), tell);
+    let t = 0;
+    const cases: [Record<string, unknown>, Parameters<typeof spawnContext>[3], string][] = [
+      [{ agent_id: "b1" }, { pack: () => "pack", lessons: () => ({ text: "lessons", ids: ["l1"] }) }, "\npack\nlessons"],
+      [{ agent_id: "b2", cwd: undefined }, {}, ""],
+      [{ agent_id: "b3" }, { clock: () => (t += SPAWN_BUDGET_MS + 1), pack: () => "pack" }, ""],
+      [{ agent_id: "b4" }, { lessons: () => { throw new Error("boom"); } }, ""],
+    ];
+    for (const [over, deps, rest] of cases) {
+      stash();
+      expect(spawnContext(start(over), {}, ID, deps)).toBe(`${ID}\n${tell}${rest}`);
+    }
+    expect(spawnContext(start({ agent_id: "b5" }), {}, ID)).toBe(ID);
+    expect(spawnLines()[0]).toMatchObject({ chars: { identity: ID.length, rethink: tell.length } });
+    expect(JSON.stringify(spawnLines())).not.toContain("way on trial");
+  });
+
   test("handleLifecycle SubagentStart carries the pack as additionalContext, once", () => {
     writePack(home.home);
     const first = JSON.parse(handleLifecycle("subagent-start", start(), {}, {}));

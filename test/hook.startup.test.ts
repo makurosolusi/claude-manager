@@ -4,7 +4,7 @@ import { buildBinary } from "../scripts/build.ts";
 /** Files the fast paths in src/cli.ts load: the entry plus what it imports on demand for a hook or the status line. */
 const FAST_PATHS = [
   "src/cli.ts", "src/policy/policy.hook.env.ts", "src/commands/hook.command.ts", "src/commands/hook.sleep.ts", "src/commands/hook.prompt.ts",
-  "src/commands/hook.subagent.ts", "src/statusline/statusline.run.ts", "src/roles/spawn.brief.ts", "src/roles/spawn.context.ts", "src/pack/pack.inject.ts",
+  "src/commands/hook.subagent.ts", "src/statusline/statusline.run.ts", "src/roles/spawn.brief.ts", "src/roles/spawn.context.ts", "src/pack/pack.inject.ts", "src/commands/hook.rethink.ts",
 ];
 /** The only such files a fast path may share: small, without heavy imports; what they import is still checked. */
 /** workspace.atomic.ts: one function on node:fs, which the toolbox history needs. */

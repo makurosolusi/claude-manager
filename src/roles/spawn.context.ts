@@ -10,7 +10,7 @@ import { isSharedRole, SHARED_CAP_CHARS, SHARED_KEY } from "../lessons/lessons.t
 import { packBlock } from "../pack/pack.inject.ts";
 import { PACK_CAP_CHARS } from "../pack/pack.types.ts";
 import { toolOffer } from "../toolbox/offer.ts";
-import { popBrief } from "./spawn.brief.ts";
+import { popStash } from "./spawn.brief.ts";
 
 // What a worker is told when it starts (SubagentStart `additionalContext`): identity, then a small context pack, the
 // lessons that fit its brief and the shared tools that fit it. Read-only and fail-open: any error, or running past the budget, leaves identity alone.
@@ -85,14 +85,18 @@ export function spawnContext(input: HookInput, env: Env, identity: string, deps:
   let lessonIds: string[] = [];
   let matched: string[] | undefined;
   let offer = "";
+  // The way on trial (hook.rethink.ts) is an order, not an extra: no budget, unknown project or failing step below drops it.
+  let told = identity;
   try {
     if (!claimFirstStart(key, agentId)) return identity;
+    const stashed = popStash(key, role);
+    if (stashed?.tell) told = `${identity}\n${stashed.tell}`;
     const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : env.CLAUDE_PROJECT_DIR;
     const project = cwd ? projectKeyOf(cwd) : "";
     const over = () => clock() - t0 > SPAWN_BUDGET_MS;
     if (project) {
       pack = (deps.pack ?? packBlock)(join(appDir(), "packs", `${project}.json`), PACK_CAP_CHARS).slice(0, PACK_CAP_CHARS);
-      const brief = over() ? "" : popBrief(key, role) ?? "";
+      const brief = stashed?.prompt ?? "";
       const cap = isSharedRole(role) ? SHARED_CAP_CHARS : LESSONS_CAP_CHARS;
       const picked = over() ? { text: "", ids: [] } : (deps.lessons ?? lessonsSection)(project, role, brief, cap);
       lessons = picked.text.slice(0, cap);
@@ -107,10 +111,10 @@ export function spawnContext(input: HookInput, env: Env, identity: string, deps:
       matched = undefined;
     }
     // Lesson ids only (never text): the host tick folds them into each lesson's `injected` (lessons.spawn).
-    logSpawn({ at: new Date().toISOString(), project, role, agentId, chars: { identity: identity.length, pack: pack.length, lessons: lessons.length, ...(offer ? { offer: offer.length } : {}) }, ...(lessonIds.length ? { lessonIds } : {}), ...(matched ? { matchedIds: matched } : {}), ms });
+    logSpawn({ at: new Date().toISOString(), project, role, agentId, chars: { identity: identity.length, ...(told === identity ? {} : { rethink: told.length - identity.length - 1 }), pack: pack.length, lessons: lessons.length, ...(offer ? { offer: offer.length } : {}) }, ...(lessonIds.length ? { lessonIds } : {}), ...(matched ? { matchedIds: matched } : {}), ms });
   } catch (err) {
     process.stderr.write(`claude-manager hook subagent-start: context pack left out (${(err as Error).message.slice(0, 300)})\n`);
-    return identity;
+    return told;
   }
-  return [identity, pack, lessons, offer].filter(Boolean).join("\n");
+  return [told, pack, lessons, offer].filter(Boolean).join("\n");
 }
