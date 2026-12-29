@@ -18,7 +18,7 @@ func roadsTest() -> Never {
 }
 private func same(_ a: Any?, _ b: Any) -> Bool { (a as? NSObject)?.isEqual(b) == true }
 /// The address as an Open window of macOS gives it. Swift's `NSURL.fileReferenceURL()` hands back a plain path.
-private func reference(_ url: URL) -> NSURL {
+func reference(_ url: URL) -> NSURL {
   let told = CFURLCreateFileReferenceURL(nil, url as CFURL, nil)!.takeRetainedValue() as NSURL
   precondition(told.isFileReferenceURL() && told.absoluteString!.hasPrefix("file:///.file/id="))
   return told

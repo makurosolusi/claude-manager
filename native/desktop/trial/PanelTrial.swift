@@ -16,7 +16,7 @@ final class DeskCamera: Camera {
 /// focused window of its program from the moment it comes, with a number of its own, and its parent lists it as a child a little later.
 /// Both list a default and a cancel button and have no value for either: the buttons are children with an identifier.
 final class PanelDesk {
-  enum Answer { case goes, asks, ignores }
+  enum Answer { case goes, asks, ignores, putAway }
   /// How the folder sheet gives its Cancel: as a child, as the value of its attribute, or not at all.
   enum Cancel: CaseIterable { case child, value, none }
   enum View: CaseIterable { case columns, list, icons }
@@ -30,6 +30,10 @@ final class PanelDesk {
   var keeps = 0.0, shows: (String) -> String = { ($0 as NSString).lastPathComponent }, tells = false
   /// What is gone to is a folder that is entered; whether the panel hears of a name that is written into its field.
   var enters = false, hears = true
+  /// Another file that the panel chooses in place of the asked one, files that are chosen beside it in the same list, and the address it tells of each.
+  var lands: String?, beside: [String] = [], address: (String) -> AnyObject = { NSURL(fileURLWithPath: $0) }
+  /// Windows that macOS still lists though they are not on the screen, and whether they have a place on a desktop: one that is closed and kept has none.
+  var away: [Win] = [], hasDesktop = true
   /// Keys and actions in their order, what the program was given, and what is to happen once a key of that name went out, or "set" a text.
   var sent: [String] = [], given: String?, after: (String) -> Void = { _ in }
   /// Throws from the check of the brake, and from every key.
@@ -113,22 +117,33 @@ final class PanelDesk {
   /// What the panel makes of a path that was gone to.
   private func take(_ path: String) {
     button.more[kAXEnabledAttribute] = there.contains(path) as CFBoolean
-    if enters { now = path; panel.kids.removeAll { $0 === files } } else { choose(path) }
+    if enters { now = path; panel.kids.removeAll { $0 === files } } else { choose(lands ?? path, beside) }
   }
-  /// The file as the panel shows it once it is chosen, in place of the one before.
-  func choose(_ path: String) {
-    let at = CGRect(x: 220, y: 200, width: 200, height: 20), title: [String: AnyObject] = [kAXValueAttribute: shows(path) as CFString]
+  /// The file as the panel shows it once it is chosen, in place of the one before. `beside`: chosen with it.
+  func choose(_ path: String, _ beside: [String] = []) {
     panel.kids.removeAll { $0 === files }
     let list = mac.add(view == .list ? kAXOutlineRole : kAXListRole, "", CGRect(x: 210, y: 190, width: 400, height: 250), in: panel)
     files = list; now = path
-    defer { if tells { list.kids[0].more[kAXURLAttribute] = URL(fileURLWithPath: path) as CFURL } }
-    let item: M.Node
-    switch view {
-    case .columns: item = mac.add(kAXTextFieldRole, "", at, in: list, title); name = item
-    case .list: item = mac.add(kAXRowRole, "", at, in: list); name = mac.add(kAXTextFieldRole, "", at, in: mac.add(kAXCellRole, "", at, in: item), title)
-    case .icons: item = mac.add(kAXGroupRole, "", at, in: list, [kAXEnabledAttribute: !dimmed as CFBoolean]); _ = mac.add(kAXStaticTextRole, "", at, in: item, title)
+    let items = ([path] + beside).enumerated().map { i, path in
+      let at = CGRect(x: 220, y: 200 + i * 20, width: 200, height: 20), title: [String: AnyObject] = [kAXValueAttribute: shows(path) as CFString]
+      let item: M.Node, named: M.Node
+      switch view {
+      case .columns: item = mac.add(kAXTextFieldRole, "", at, in: list, title); named = item
+      case .list: item = mac.add(kAXRowRole, "", at, in: list); named = mac.add(kAXTextFieldRole, "", at, in: mac.add(kAXCellRole, "", at, in: item), title)
+      case .icons: item = mac.add(kAXGroupRole, "", at, in: list, [kAXEnabledAttribute: !dimmed as CFBoolean]); named = mac.add(kAXStaticTextRole, "", at, in: item, title)
+      }
+      if i == 0, view != .icons { name = named }
+      if tells { item.more[kAXURLAttribute] = address(path) }
+      return item
     }
-    list.more[view == .list ? kAXSelectedRowsAttribute : kAXSelectedChildrenAttribute] = [item.el] as CFArray
+    list.more[view == .list ? kAXSelectedRowsAttribute : kAXSelectedChildrenAttribute] = items.map(\.el) as CFArray
+  }
+  /// The column before the files, with a folder chosen in it.
+  func column(_ folder: String) {
+    let at = CGRect(x: 208, y: 190, width: 2, height: 250), list = mac.add(kAXListRole, "", at, in: panel)
+    let item = mac.add(kAXTextFieldRole, "", CGRect(x: 208, y: 200, width: 2, height: 20), in: list, [kAXValueAttribute: shows(folder) as CFString])
+    if tells { item.more[kAXURLAttribute] = address(folder) }
+    list.more[kAXSelectedChildrenAttribute] = [item.el] as CFArray
   }
   private func field(_ text: String, in parent: M.Node, _ more: [String: AnyObject] = [:]) -> M.Node {
     let n = mac.add(kAXTextFieldRole, "", CGRect(x: 220, y: 200, width: 300, height: 20), in: parent, more)
@@ -139,6 +154,9 @@ final class PanelDesk {
   private var calls: PlaceCalls {
     var c = mac.calls
     c.category = { $0 == M.letter ? "public.app-category.productivity" : nil }
+    c.all = { [unowned self] in mac.windows + away }
+    c.keeps = { [unowned self] _ in hasDesktop }
+    c.onDisk = PlaceCalls.macOS.onDisk // the folder that is entered is a real one
     c.set = { [unowned self] el, name, value in
       sent.append("set \(name)")
       if name == kAXFocusedAttribute { mac.app(M.letter).more[kAXFocusedUIElementAttribute] = el }
@@ -173,7 +191,18 @@ final class PanelDesk {
       _ = mac.add(kAXStaticTextRole, "", CGRect(x: 310, y: 260, width: 180, height: 20), in: sheet, [kAXValueAttribute: "It already exists. Replace it?" as CFString])
       for (i, name) in ["Cancel", "Replace"].enumerated() { _ = mac.add(kAXButtonRole, name, CGRect(x: 310 + i * 80, y: 310, width: 70, height: 20), in: sheet) }
     case .ignores: break
+    case .putAway: putAway()
     }
+  }
+  /// The owner goes to another desktop or hides the program: its windows leave the screen and stay in the list of all.
+  func putAway() {
+    away += mac.windows.filter { $0.pid == M.letter }
+    mac.windows.removeAll { $0.pid == M.letter }
+  }
+  /// Another desktop, on which the program has a window as well.
+  func otherDesktop() {
+    putAway()
+    mac.windows = [mac.window(88, M.letter, "Second", page.frame!), mac.window(89, M.notes, "Notes", page.frame!)]
   }
   private func key(_ verb: String, _ what: String, _ still: () throws -> Void) throws {
     if let stopped { throw stopped }
@@ -242,6 +271,8 @@ private func lateWindows(_ out: inout [String: Bool], _ file: String) {
     let desk = PanelDesk("open-panel", asSheet: asSheet, there: [file])
     desk.close()
     let app = desk.mac.app(M.letter), screen = madeUp!
+    // Some window is always there: a list without any is no answer.
+    desk.mac.windows.append(desk.mac.window(90, M.notes, "Notes", CGRect(x: 20, y: 620, width: 60, height: 60)))
     app.more[kAXFocusedUIElementAttribute] = desk.mac.add(kAXButtonRole, "Choose file", CGRect(x: 110, y: 560, width: 120, height: 30), in: desk.page, [kAXEnabledAttribute: true as CFBoolean]).el
     // The watch asks the whole Mac who has the keys.
     madeUp!.value = { el, name in CFEqual(el, AXUIElementCreateSystemWide()) ? app.more[name] : screen.value(el, name) }
@@ -282,12 +313,33 @@ private func lateWindows(_ out: inout [String: Bool], _ file: String) {
     let host = press(desk(asSheet: asSheet), 0.8) { $0.open(by: M.other) }
     out["22 a \(asSheet ? "sheet" : "window") that the program names as its own and a host draws does: \(host)"] = isOpened(host, 800)
   }
+
+  // Of a window that leaves the screen only one that is closed counts, however soon the owner puts his away.
+  func isClosed(_ told: Told, _ ms: Int) -> Bool { told.verdict == .done(.windowGone) && (ms...ms + 60).contains(told.ms) }
+  for (seconds, ms) in [(0.2, 200), (0.8, 800)] {
+    let hidden = press(desk(), seconds) { $0.putAway() }, other = press(desk(), seconds) { $0.otherDesktop() }
+    out["29 the owner hides the program after \(seconds) s: that proves nothing: \(hidden)"] = isSent(hidden)
+    out["29 he goes to another desktop with a window of the program after \(seconds) s: nor does that: \(other)"] = isSent(other)
+    let closed = press(desk(), seconds) { $0.mac.windows.removeAll { $0.id == 10 } }, kept = press(desk(), seconds) { $0.putAway(); $0.hasDesktop = false }
+    let beside = press(desk(), seconds) { desk in let own = desk.mac.windows.filter { $0.id == 10 }; desk.raise(desk.panel, 20); desk.mac.windows.removeAll { $0.id == 10 }; desk.away = own; desk.hasDesktop = false }
+    let dead = press(desk(), seconds) { desk in desk.putAway(); let screen = madeUp!; madeUp!.value = { CFEqual($0, desk.page.kids.last!.el) ? nil : screen.value($0, $1) } }
+    out["30 its window closes after \(seconds) s: \(closed)"] = isClosed(closed, ms)
+    out["30 its program closes it and keeps it: \(kept), another one stays: \(beside)"] = isClosed(kept, ms) && isClosed(beside, ms)
+    out["30 what was pressed is gone with it: \(dead)"] = isClosed(dead, ms)
+  }
+  for asSheet in [false, true] {
+    let desk = PanelDesk("open-panel", asSheet: asSheet, there: [file]); desk.answer = .putAway
+    desk.mac.windows.append(desk.mac.window(90, M.notes, "Notes", CGRect(x: 20, y: 620, width: 60, height: 60)))
+    let end = desk.run(file)
+    out["31 the owner puts the Open window away while its button is pressed, \(asSheet ? "as a sheet" : "as a window"): it is not told as closed: \(String(describing: end.got?.verdict))"] = end.got?.verdict == .sent && desk.presses == 1
+  }
 }
 
 func panelTest() -> Never {
   var out: [String: Bool] = [:], refusals: [Refused] = []
   world.whole = WholeTree(calls: WholeTreeCalls(started: { _ in nil }, chromeLike: { _ in false }, isOn: { _, _ in false }, set: { _, _, _ in .success }))
   world.secureInput = { false }
+  world.front = { M.letter } // the real one waits for the main loop, which this trial holds
   TrialClock.start()
   let file = "/Users/x/hidden-name.png", name = "hidden-name.png"
   func run(_ desk: PanelDesk, _ path: String = file) -> (got: WindowResult?, no: Refused?, began: Bool) { let r = desk.run(path); if let no = r.no { refusals.append(no) }; return r }
@@ -376,6 +428,9 @@ func panelTest() -> Never {
     return (end.got, end.no, desk, (nowNs() - began) / 1_000_000)
   }
   func stays(_ seconds: Double) -> (PanelDesk) -> Void { { $0.choose("/Users/x/hidden-old.png"); $0.button.more[kAXEnabledAttribute] = true as CFBoolean; $0.keeps = seconds } }
+  // Only a folder on the disk can be entered, and only a file on it has a reference.
+  let real = FileManager.default.temporaryDirectory.appendingPathComponent("cm-hidden-name-\(getpid())").resolvingSymlinksInPath(), folder = real.path
+  try! FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
   for view in PanelDesk.View.allCases {
     for tells in view == .list ? [true] : [true, false] {
       let how = "\(view), \(tells ? "by its address" : "by its name")", plain = open(view, tells: tells) { _ in }, late = open(view, tells: tells, stays(1)), never = open(view, tells: tells, stays(60))
@@ -389,7 +444,6 @@ func panelTest() -> Never {
       let end = open(view, tells: false) { $0.shows = { _ in shown } }
       out["16 a name \(what) is not refused: \(view)"] = end.got?.verdict == .done(.windowGone) && end.desk.given == file
     }
-    let folder = "/Users/x/hidden-folder"
     for enters in [true, false] {
       let end = open(view, tells: true, there: folder) { stays(0)($0); $0.enters = enters }
       out["17 a folder is \(enters ? "entered" : "chosen"): \(view)"] = end.got?.verdict == .done(.windowGone) && end.desk.given == folder
@@ -401,6 +455,48 @@ func panelTest() -> Never {
   out["19 a list without addresses, another file chosen before: the right one is waited for by its name"] = turns.got?.verdict == .done(.windowGone) && turns.desk.given == file && turns.desk.presses == 1
   out["19 the old one stays chosen: its button is not pressed, after \(old.ms) ms"] = old.no?.message == unsure && old.desk.presses == 0 && old.desk.isUp
   out["19 nor when no row says a name"] = mute.no?.message == unsure && mute.desk.presses == 0 && mute.desk.isUp
+
+  // What the panel says before the step says nothing of the file that is asked, and what it says after it may not speak against that file.
+  func refuses(_ end: (got: WindowResult?, no: Refused?, desk: PanelDesk, ms: UInt64), _ why: String) -> Bool { end.no?.message == why && end.desk.presses == 0 && end.desk.isUp }
+  func gives(_ end: (got: WindowResult?, no: Refused?, desk: PanelDesk, ms: UInt64)) -> Bool { end.got?.verdict == .done(.windowGone) && end.desk.given == end.desk.there.first && end.desk.presses == 1 }
+  func isOn(_ desk: PanelDesk) { desk.button.more[kAXEnabledAttribute] = true as CFBoolean }
+  let kind = "This file cannot be chosen here.", bare: (String) -> String = { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension }
+  for view in PanelDesk.View.allCases {
+    for (what, old) in [("another ending", "/Users/x/hidden-name.txt"), ("the same name in another folder", "/Users/y/hidden-name.png")] {
+      let stays = open(view, tells: false) { $0.shows = bare; $0.choose(old); isOn($0); $0.keeps = 60 }, told = open(view, tells: true) { $0.shows = bare; $0.choose(old); isOn($0); $0.keeps = 1 }
+      out["23 a file of \(what) was chosen before: its name says nothing: \(view)"] = refuses(stays, unsure)
+      out["23 by their addresses the asked one is told from it: \(view), \(what)"] = gives(told)
+    }
+    for (tells, other) in [(true, "hidden-other.png"), (false, "hidden-other.png"), (true, "hidden-name.txt")] {
+      let fresh = open(view, tells: tells) { $0.shows = bare; $0.lands = "/Users/x/\(other)" }
+      out["24 the button was off, and another file is chosen now, \(tells ? "by its address" : "by its name"), \(other): \(view)"] = refuses(fresh, kind)
+    }
+    let mute = open(view, tells: false) { $0.shows = { _ in "" } }, none = open(view, tells: false) { $0.enters = true }
+    out["25 the button comes on and nothing says which file is chosen: it is pressed: \(view)"] = gives(mute) && gives(none)
+    for tells in [true, false] {
+      let how = "\(view), \(tells ? "by its address" : "by its name")", old = "/Users/x/hidden-old.png"
+      let both = open(view, tells: tells) { $0.beside = [old] }, was = open(view, tells: tells) { stays(0)($0); $0.beside = [old] }
+      out["26 two files are chosen in its list: \(how)"] = [both, was].allSatisfy { refuses($0, unsure) }
+      let columns = open(view, tells: tells) { $0.column("/Users/x") }, on = open(view, tells: tells) { stays(0)($0); $0.column("/Users/x") }
+      out["26 one in each column and one in the sidebar are as they should be: \(how)"] = gives(columns) && gives(on)
+      let nothing = open(view, tells: tells) { stays(0)($0); $0.enters = true }
+      out["27 a file was asked and nothing is chosen any more: \(how)"] = refuses(nothing, unsure)
+    }
+    let gone = real.appendingPathComponent("hidden-name.png")
+    try! Data("x".utf8).write(to: gone)
+    let dead = reference(gone)
+    try! FileManager.default.removeItem(at: gone)
+    for on in [false, true] {
+      let end = open(view, tells: true) { if on { stays(0)($0) }; $0.address = { _ in dead } }
+      out["28 its address leads nowhere, though its name fits, the button \(on ? "was on" : "was off"): \(view)"] = refuses(end, unsure)
+    }
+  }
+  let package = real.appendingPathComponent("hidden-name.app")
+  try! FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+  out["27 a program is a folder on the disk that is not entered"] = refuses(open(.columns, tells: true, there: package.path) { stays(0)($0); $0.enters = true }, unsure)
+  let below = open(.columns, tells: true, there: folder) { $0.choose(folder + "/hidden-old.png"); isOn($0); $0.keeps = 60; $0.column(folder) }
+  out["23 a folder is asked and a file in it is chosen still"] = refuses(below, unsure)
+  do { try FileManager.default.removeItem(at: real) } catch { log("the folder of the trial stays") }
   lateWindows(&out, file)
 
   for hears in [true, false] {
