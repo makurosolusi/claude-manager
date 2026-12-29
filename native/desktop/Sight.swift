@@ -191,24 +191,24 @@ func gathered(_ roots: [Root], _ named: [Named], whole: Bool, _ calls: ListingCa
 }
 
 struct ScreenSight: Sight {
-  let pin: Pin?, prepare: (Front) throws -> Void, may: () throws -> Void, reach: (Seen, Whereabouts) -> Bool
+  let pin: Pin?, on: On?, prepare: (Front) throws -> Void, may: () throws -> Void, reach: (Seen, Whereabouts) -> Bool
 
   func round(_ named: [Named], whole: Bool, check: () throws -> Void) throws -> Round {
-    let front = try Front(pin)
+    let front = try Front(pin, on)
     try prepare(front)
     let bar = axElement(axValue(front.root, kAXMenuBarAttribute))
     guard let display = Display.of(front.frame, in: Display.all()) else { throw Refused(.locked, "No display is on.") }
     let area = whole ? .infinite : Scene(front.id, frame: front.frame, display: display.frame, all: windows()).area
     let pulled = bar.map { axElements(axValue($0, kAXSelectedChildrenAttribute)).flatMap { axElements(axValue($0, kAXChildrenAttribute)) } } ?? []
     let top = named.contains { $0.kind == .menu } ? bar.map { axElements(axValue($0, kAXChildrenAttribute)) } ?? [] : []
-    let roots = ([openMenu(pin?.pid)].compactMap { $0 } + pulled).map { Root(el: $0, clip: .infinite, first: true) }
+    let roots = ([openMenu(front.keysOf)].compactMap { $0 } + pulled).map { Root(el: $0, clip: .infinite, first: true) }
       + [Root(el: front.window, clip: area, first: false)] + top.map { Root(el: $0, clip: .infinite, first: false) }
     let got = try gathered(roots, named, whole: whole, check: check)
     return Round(place: Whereabouts(pid: front.pid, windowId: front.id, frame: front.frame, bundleId: front.bundleId), seen: got.seen, complete: got.complete, page: got.page)
   }
   func reaches(_ s: Seen, _ place: Whereabouts) -> Bool { reach(s, place) }
   func same(_ s: Seen, _ place: Whereabouts) -> Bool {
-    guard let front = try? Front(pin), front.id == place.windowId, near(front.frame, place.frame), let e = Element(s.el), let f = e.frame else { return false }
+    guard let front = try? Front(pin, on), front.id == place.windowId, near(front.frame, place.frame), let e = Element(s.el), let f = e.frame else { return false }
     return e.role == s.role && s.called.stands(e) && e.enabled == s.enabled && near(f, s.frame)
   }
   func bring(_ s: Seen) { try? bringIntoView(s.el, may: may) } // it throws only what `may` says, and the next round asks that first

@@ -84,11 +84,12 @@ final class Helper {
     guard id is String || integer(id) != nil, let id else { c.send(["id": NSNull(), "ok": false, "code": Reason.badInput.rawValue, "message": "The request has no id."]); return }
     let search = v["m"] as? String == "find" ? Result { try Wish(v) } : nil
     let pin = Result { try self.pin(v) }, named = v["m"] as? String == "front" && v["behind"] is String
+    let place = v["m"] as? String == "place" ? Result { try PlaceAsk(v) } : nil, within = Result { try On(v["on"]) }
     // A search has its wait and a last round.
-    let run = brake.run(ms: search == nil ? drawingMs(v) ?? 8_000 + holdingMs(v) : min(4_000, UInt64((try? search?.get())?.wait ?? 0) + 1_500), behind: named ? 0 : (try? pin.get())?.pid) // the dashboard gives up after 9 seconds; nothing may happen after that
+    let run = brake.run(ms: search == nil ? drawingMs(v) ?? 8_000 + holdingMs(v) : min(4_000, UInt64((try? search?.get())?.wait ?? 0) + 1_500), behind: named ? 0 : (try? pin.get())?.pid ?? (try? place?.get())?.behind) // the dashboard gives up after 9 seconds; nothing may happen after that
     func on(_ q: DispatchQueue?, sent: @escaping () -> Void = {}, _ f: @escaping () throws -> Json) {
       let job = {
-        do { if q === self.work { self.eyes.may = { [brake = self.brake] in try brake.check(run) }; self.eyes.pin = try pin.get() }; if c.send(try f().merging(["id": id, "ok": true]) { $1 }) { sent() } } catch let first as Refused {
+        do { if q === self.work { self.eyes.may = { [brake = self.brake] in try brake.check(run) }; self.eyes.pin = try pin.get(); self.eyes.on = try within.get() }; if c.send(try f().merging(["id": id, "ok": true]) { $1 }) { sent() } } catch let first as Refused {
           let window = ((try? pin.get()) ?? (named ? self.eyes.pin : nil)).map(Pinned.window) ?? (named ? (v["behind"] as? String).map(Pinned.program) : nil)
           let e = window.map { orPutAway(first, $0, isOver: { self.brake.isOver(run) }) } ?? first
           var out: Json = ["id": id, "ok": false, "code": e.code.rawValue, "message": e.message]
@@ -135,6 +136,11 @@ final class Helper {
         try self.brake.check(run)
       }
       return ["front": try self.eyes.front()]
+    }
+    case "place": on(work) {
+      guard let ask = try place?.get() else { throw bad("Unknown message.") }
+      try self.ready(run)
+      return try self.eyes.place(ask)
     }
     case "find": on(work) {
       guard let wish = try search?.get() else { throw bad("There is nothing to look for.") }
@@ -193,7 +199,8 @@ final class Helper {
   /// The window a request is about when it need not be in front. `front` may name its program instead.
   private func pin(_ v: Json) throws -> Pin? {
     guard let behind = v["behind"] else { return nil }
-    if v["m"] as? String == "front" && behind is String { return nil }
+    // Those two only know the program yet.
+    if v["m"] as? String == "place" || v["m"] as? String == "front" && behind is String { return nil }
     guard let b = behind as? Json, let pid = integer(b["pid"]).flatMap(pid_t.init(exactly:)), let id = integer(b["windowId"]).flatMap(CGWindowID.init(exactly:)) else { throw bad("behind needs a pid and a windowId.") }
     return Pin(pid: pid, windowId: id)
   }
@@ -295,8 +302,9 @@ final class Helper {
     let around = v["around"] as? String
     guard v["around"] == nil || around?.isEmpty == false else { throw bad("What is around the target cannot be empty.") }
     func fits(_ look: Look) -> Bool { look.hash == expect && (around == nil || look.around == around) }
-    let gap = try gapMs(v["gapMs"]), front = eyes.pin == nil, deed = front && !act.isControl ? nil : try Deed(act, front: front)
+    let gap = try gapMs(v["gapMs"]), front = eyes.pin == nil, deed = act.op != nil || front && !act.isControl ? nil : try Deed(act, front: front)
     var judgedAt: CGPoint?
+    if act.op == .full, !front { throw frontOnly } // a full screen is a desktop of its own, which comes to the front
     try ready(run)
     func same() throws -> Look {
       try noQuestion()
@@ -342,6 +350,18 @@ final class Helper {
           try hands.perform(one, at: judgedAt, to: nil, run: run, again: {}, still: { _ in try still(dragging: true, at: judgedAt) })
         }
       } catch var e as Refused { e.began = began || hands.began; throw e }
+    }
+    if let op = act.op {
+      if !brake.sawHand { try hands.proveInPlace(run) }
+      _ = try same()
+      let step = try eyes.windowStep { [brake] in try brake.check(run) }
+      do {
+        let got = try step.run(op)
+        var out = try answer(got.verdict, act, typed: nil)
+        if let holds = got.holds { out["holds"] = rect(holds) }
+        if let asks = got.asks { out["asks"] = asks }
+        return out
+      } catch var e as Refused { e.began = step.began; throw e }
     }
     let types = act.verb == .type || act.verb == .fill || (act.verb == .key && act.times > 1), changed = Refused(.changed, "The screen changed.")
     func watch() throws -> Watched { try eyes.watch(act) { [brake] in try brake.check(run) } }

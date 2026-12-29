@@ -15,6 +15,7 @@ extension Want {
   init(_ act: Act) {
     switch act.verb {
     case .click: self = act.button == .right || act.hold.contains(.maskControl) ? .menu : .press
+    case .window: self = .press // never watched: Windows.swift reads the window itself
     case .hover: self = .hover
     case .drag: self = .drag
     case .draw: self = .draw

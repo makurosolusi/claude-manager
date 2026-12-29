@@ -54,6 +54,7 @@ struct World {
   var eyes: (Camera) -> Eyes = { Eyes($0) }
   var engine: () -> Background = { BehindEngine() }
   var whole = WholeTree()
+  var places = PlaceCalls.macOS
   var lingerSeconds = 10.0
 }
 var world = World()

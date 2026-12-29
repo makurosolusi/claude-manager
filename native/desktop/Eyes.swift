@@ -10,7 +10,7 @@ struct Look {
 }
 
 private let nodesMax = 160 // NODES_MAX
-private let changed = Refused(.changed, "The screen changed.")
+let changed = Refused(.changed, "The screen changed.")
 private let passwordField = Refused(.secure, "This is a password field.")
 
 /// Whether one of these is a password field. One that did not say in time may be one, so that is refused.
@@ -146,6 +146,8 @@ class Eyes {
   private var last: (id: CGWindowID, pid: pid_t)?
   /// The window to look at when it is not the one in front. Belongs to the work queue, where each job sets it.
   var pin: Pin?
+  /// The place that was asked for. Set as `pin` is.
+  var on: On?
   /// The field the engine went into last. Belongs to the work queue too.
   private var entered: Aim?
   /// The brake of that job.
@@ -162,7 +164,7 @@ class Eyes {
 
   /// Before anything in the window is read: a Chrome-like program is asked for all of its tree, and behind others for the newest one.
   private func prepare(_ front: Front) throws {
-    try world.whole.ask(front.pid, may: may)
+    try world.whole.ask(front.host, may: may)
     if pin != nil, world.whole.isChromeLike(front.pid) { refresh(front.pid, window: front.frame) }
   }
 
@@ -185,12 +187,12 @@ class Eyes {
       guard let old = known(z.snap), old.picture != nil else { throw Refused(.seeFirst, "This picture is not the newest one.") }
       return old
     }
-    let front = try Front(pin), displays = Display.all()
+    let front = try Front(pin, on), displays = Display.all()
     guard let display = Display.of(front.frame, in: displays) else { throw Refused(.locked, "No display is on.") }
     try prepare(front)
-    last = (front.id, front.pid)
+    last = (front.id, front.host)
     let began = nowNs(), drawn = windows(), beside = Beside { [glance] in try glance(front.id, $0) } // the agent's own picture is too large to compare
-    defer { if let tiles = try? beside.wait({}) { ledgers.saw(drawn, front.id, front.pid, tiles, at: began) } }
+    defer { if let tiles = try? beside.wait({}) { ledgers.saw(drawn, front.id, front.host, tiles, at: began) } }
     let scene = { Scene(front.id, frame: front.frame, display: display.frame, all: windows()) }
     if let was {
       guard front.pid == was.pid, front.id == was.windowId, near(front.frame, was.frame), displays == was.displays else { throw changed }
@@ -198,8 +200,8 @@ class Eyes {
     let part = try zoom.flatMap { z in
       try was?.picture.map { try z.frame(picture: CGSize(width: $0.image.width, height: $0.image.height), of: $0.scene.area, scale: CGFloat(display.pxW) / display.frame.width) }
     }
-    let nodes = try untilWhole(asked: { _ in world.whole.asked(front.pid) }, pause: { try pause(100, may); try prepare(front) }, {
-      Nodes((openMenu(pin?.pid).map { [$0] } ?? []) + [front.window], Listing(.inView), max: nodesMax, within: part ?? scene().area)
+    let nodes = try untilWhole(asked: { _ in world.whole.asked(front.host) }, pause: { try pause(100, may); try prepare(front) }, {
+      Nodes((openMenu(front.keysOf).map { [$0] } ?? []) + [front.window], Listing(.inView), max: nodesMax, within: part ?? scene().area)
     }, lacks: \.lacks)
     let picked = Array((nodes.controls + nodes.labels).prefix(nodesMax))
     var snap = Kept(id: UUID().uuidString.lowercased(), pid: front.pid, windowId: front.id, frame: front.frame, displays: displays,
@@ -208,9 +210,8 @@ class Eyes {
                      "nodes": picked.enumerated().map { i, n in node(i, role: n.e.role, name: n.name, frame: n.e.frame ?? .zero, secure: n.e.secure, on: n.e.on, enabled: n.e.enabled) }]
     if !nodes.whole { out["partly"] = true }
     if image {
-      let secret = { [fields, pin] (area: CGRect) -> [CGRect]? in fields.search([front.pid], within: area); return fields.frames(secureInput: secureInputOn(), of: pin?.pid) }
-      let shots = try camera.window(front.id, on: display.id, part: part, scene: scene, black: secret), picture = shots.part ?? shots.whole
-      let after = try Front(pin)
+      let shots = try camera.window(front.id, on: display.id, part: part, scene: scene, black: { secrets(front, $0) }), picture = shots.part ?? shots.whole
+      let after = try Front(pin, on)
       guard after.id == front.id, near(after.frame, front.frame) else { throw changed } // else pixels would point elsewhere
       // A menu that closed or opened since: the agent chose the part by what is gone.
       if let old = was?.whole { guard old.scene.same(shots.whole.scene) else { throw changed } }
@@ -222,19 +223,38 @@ class Eyes {
     return out
   }
 
+  /// The password fields of the window at work, black in every picture of it. Nil: they cannot be told.
+  private func secrets(_ front: Front, _ area: CGRect) -> [CGRect]? {
+    fields.search([front.host], within: area)
+    return fields.frames(secureInput: secureInputOn(), of: front.keysOf)
+  }
+
   /// The program and window in front, without a look into it.
   func front() throws -> Json {
-    let f = try Front(pin)
+    let f = try Front(pin, on)
     try prepare(f)
-    ledgers.saw(windows(), f.id, f.pid, nil, at: nowNs())
-    return ["pid": Int(f.pid), "app": f.app, "bundleId": f.bundleId, "title": f.title, "windowId": Int(f.id)]
+    ledgers.saw(world.places.drawn(), f.id, f.host, nil, at: nowNs())
+    var out: Json = ["pid": Int(f.pid), "app": f.app, "bundleId": f.bundleId, "title": f.title, "windowId": Int(f.id)]
+    if let owner = f.owner { out["owner"] = owner.json }
+    return out
+  }
+
+  /// Finds the place that a list goes on in, and brings it to the front when asked to.
+  func place(_ ask: PlaceAsk) throws -> Json {
+    guard case let .window(wanted) = ask.place else { throw bad("Unknown message.") }
+    let places = Places(calls: world.places, check: may), it = try places.window(wanted, back: ask.back, behind: ask.behind)
+    if ask.raise { try places.raise(it) }
+    pin = ask.raise ? nil : Pin(pid: it.app.pid, windowId: it.win.id)
+    let now = try front()
+    guard integer(now["windowId"]) == Int(it.win.id) else { throw notRaised }
+    return ["on": ["at": "window", "pid": Int(it.app.pid), "windowId": Int(it.win.id)] as Json, "front": now]
   }
 
   // MARK: find
 
   /// What `find` looks through; the trial gives a made-up one.
-  func sight() -> Sight { ScreenSight(pin: pin, prepare: { [unowned self] in try prepare($0) }, may: may) { [unowned self] seen, place in
-    guard let front = try? Front(pin), front.id == place.windowId else { return false }
+  func sight() -> Sight { ScreenSight(pin: pin, on: on, prepare: { [unowned self] in try prepare($0) }, may: may) { [unowned self] seen, place in
+    guard let front = try? Front(pin, on), front.id == place.windowId else { return false }
     let snap = Kept(id: "", pid: front.pid, windowId: front.id, frame: front.frame, displays: Display.all(), nodes: [], behind: pin != nil)
     // A window agents may not touch covers it like any other.
     return ((try? reach(seen.el, seen.frame, snap, front)) ?? nil) != nil
@@ -258,15 +278,16 @@ class Eyes {
   /// `crop`: with a picture of the target, for a question to the owner. The hash is the same without it.
   func look(_ act: Act, crop: Bool = false) throws -> Look {
     guard let snap = known(act.snap) else { throw Refused(.seeFirst, "This picture is not the newest one.") }
-    let front = try Front(pin)
+    let front = try Front(pin, on)
     guard front.pid == snap.pid, front.id == snap.windowId, near(front.frame, snap.frame), Display.all() == snap.displays else { throw changed }
     try prepare(front)
-    judgedIn = front; last = (front.id, front.pid)
+    judgedIn = front; last = (front.id, front.host)
 
     var json: Json = ["pid": Int(front.pid), "app": front.app, "bundleId": front.bundleId, "title": front.title]
+    if let owner = front.owner { json["owner"] = owner.json }
     var places: [Json] = [], secure = secureInputOn(), at: CGPoint?, to: CGPoint?
     // Only what goes to the keyboard needs the search through the page.
-    let keyed = Keyed(keys(front), entered: entered?.window == front.id ? entered?.el : nil, says: saysFocused) { act.at == nil && act.verb != .draw && act.verb != .choose ? focusedInPage(front.window) : nil }
+    let keyed = Keyed(keys(front), entered: entered?.window == front.id ? entered?.el : nil, says: saysFocused) { act.goesToKeys ? focusedInPage(front.window) : nil }
     let focus = keyed.flatMap { Element($0.el) }
     if focus?.secure == true { secure = true }
 
@@ -289,6 +310,16 @@ class Eyes {
       // Of an item in a menu that is filled only once it opens, nobody knows the name yet: the rules take the one that was asked for.
       json["target"] = ["role": kAXMenuItemRole, "subrole": "", "name": whole ? clean(item.title) : "", "help": "", "row": [], "context": [front.title] + act.path.dropLast(), "secure": secure, "trash": false] as Json
       if !item.enabled { json["enabled"] = false }
+    } else if act.verb == .window {
+      guard let e = Element(front.window) else { throw changed }
+      judged = Judged(e: e); main = e
+      json["target"] = windowTarget(e, front.title, secure: secure); places = [rect(front.frame)]
+      if crop, let display = Display.of(front.frame, in: snap.displays) {
+        // No name is told in the question, so the picture shows the whole window. Without one the owner is still asked.
+        let scene = { Scene(front.id, frame: front.frame, display: display.frame, all: windows()) }
+        let image = snap.whole?.image ?? (try? camera.window(front.id, on: display.id, wait: 0.5, scene: scene, black: { secrets(front, $0) }))?.whole.image
+        if let crop = image.flatMap(cardPicture) { json["crop"] = crop }
+      }
     } else if let p = act.at {
       var hit = try find(p, snap, front)
       if act.verb == .fill || act.goal != nil {
@@ -312,7 +343,7 @@ class Eyes {
       places += [at, to].compactMap { $0 }.map { rect(CGRect(origin: $0, size: .zero)) }
     } else {
       // Keys go to the focused element, which must belong to the window in front (Spotlight, for one, takes them away from it).
-      if let f = focus { guard owner(of: f.el) == front.pid else { throw changed } }
+      if let f = focus { guard owner(of: f.el) == front.host else { throw changed } }
       if pin != nil && focus == nil {
         guard act.chord?.isForWindow == true, isKeyWindow(front) else { throw Refused(.notFound, "Nothing in this window has the keyboard.") }
         judged.e = Element(front.window)
@@ -322,9 +353,10 @@ class Eyes {
       places.append(rect(focus?.frame ?? .zero))
     }
     // The keys of a `fill` go to its field, which has no focus yet.
-    if (act.at == nil && act.verb != .draw && act.verb != .choose) || act.verb == .fill {
+    if act.goesToKeys || act.verb == .fill {
       judged.command = command(act, front)
       json["effect"] = (act.pressesEnter ? defaultButton(front, main?.el) : judged.command?.title) ?? NSNull()
+      if act.pressesEnter && front.owner?.bundleId == spotlightId, let opens = try chosenOpens(in: front.window, world.places) { json["opens"] = opens }
       if act.pressesEnter, let f = main {
         let up = ancestors(f.el, max: 200).dropFirst().map { axValue($0, kAXRoleAttribute) as? String ?? "" }
         let field = enterField(role: f.role, up: up, secure: secure) { axValue(f.el, kAXValueAttribute) as? String ?? "" }
@@ -341,6 +373,12 @@ class Eyes {
     return Look(hash: hash, around: around, json: json, secure: secure, at: at, to: to, lines: lines)
   }
 
+  /// Changes the window that the last look judged.
+  func windowStep(check: @escaping () throws -> Void) throws -> WindowStep {
+    guard let front = judgedIn else { throw changed }
+    return WindowStep(front.window, id: front.id, pid: front.host, world.places, check: check)
+  }
+
   private func under(_ snap: Kept, _ front: Front) -> Below {
     let all = windows()
     return Below(hit: { [self] p in
@@ -354,7 +392,7 @@ class Eyes {
   /// `at`: where the next line of a drawing starts.
   func still(_ act: Act, dragging: Bool, at start: CGPoint? = nil) throws {
     guard let snap = known(act.snap) else { throw changed }
-    let front = try Front(pin)
+    let front = try Front(pin, on)
     guard front.pid == snap.pid, front.id == snap.windowId, near(front.frame, snap.frame) else { throw changed }
     let gets = newestKeys(behind: pin != nil, chromeLike: { world.whole.isChromeLike(front.pid) }, refresh: { refresh(front.pid, window: front.frame) }) { keys(front) }
     let focus = element(gets)
@@ -401,12 +439,12 @@ class Eyes {
   /// Reads anew each time what `settle` compares, in so many seconds; nil while there is no window in front. The trial gives a made-up one.
   func calm() -> (Double) -> Calm? {
     { [self] seconds in
-      guard let front = try? Front(pin) else { return nil }
+      guard let front = try? Front(pin, on) else { return nil }
       let began = nowNs(), drawn = windows(), picture: Tiles?
       do { picture = try glance(front.id, seconds) }
       catch let e as Refused where e.code == .permission { picture = nil }
       catch { return nil } // busy or too slow says nothing about the window
-      ledgers.saw(drawn, front.id, front.pid, picture, at: began)
+      ledgers.saw(drawn, front.id, front.host, picture, at: began)
       return Calm(windowId: front.id, title: front.title, focus: element(keys(front)), picture: picture)
     }
   }
@@ -421,7 +459,7 @@ class Eyes {
     let behind = pin != nil, chromeLike = behind && world.whole.isChromeLike(front.pid), go = { (try? check()) != nil }
     let calls = WitnessCalls(keys: {
       let late = Late.count
-      if behind { return whoGetsKeys(of: front.pid, in: front.window, while: go) }
+      if let pid = front.keysOf { return whoGetsKeys(of: pid, in: front.window, while: go) }
       // WebKit names nothing for the whole Mac either while its page has the keys.
       return focused().map(Keys.element) ?? (Late.count == late ? whoGetsKeys(of: front.pid, in: front.window, while: go) : .unknown)
     }, newest: { window in
@@ -430,7 +468,7 @@ class Eyes {
       Late.note(AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(front.pid), Float(window.midX), Float(window.midY), &hit))
     }, tiles: glance)
     let web = act.verb == .scroll && !behind && target.map { rolesUp($0).contains { $0.role == "AXWebArea" } } == true
-    return try Watched(Want(act), of: Subject(pid: front.pid, window: front.id, el: act.verb == .choose ? nil : target, web: web, behind: behind, entered: entered?.window == front.id ? entered?.el : nil), calls: calls, ledgers: ledgers, check: check)
+    return try Watched(Want(act), of: Subject(pid: front.host, window: front.id, el: act.verb == .choose ? nil : target, web: web, behind: behind, entered: entered?.window == front.id ? entered?.el : nil), calls: calls, ledgers: ledgers, check: check)
   }
 
   // MARK: fill
@@ -438,7 +476,7 @@ class Eyes {
   /// Whether the field that was judged, or something in it, has the keyboard. Throws for a password field, also when it became one by the click.
   func inField(_ act: Act) throws -> Bool {
     guard let snap = known(act.snap), let field = judged.e else { throw changed }
-    let front = try Front(pin)
+    let front = try Front(pin, on)
     guard front.pid == snap.pid, front.id == snap.windowId, near(front.frame, snap.frame) else { throw changed }
     try prepare(front)
     let gets = keys(front), focus = element(gets)
@@ -457,7 +495,7 @@ class Eyes {
     if var before, before.window == front.id, CFEqual(before.el, el) { before.command = judged.command; return before }
     let role = roleOf(el)
     guard axFrame(el) != nil || role == kAXMenuItemRole else { throw changed } // an item of a closed menu has no place
-    return Aim(pid: front.pid, window: front.id, role: role, web: CFEqual(el, front.window) ? hasPage(el) : rolesUp(el).contains { $0.role == "AXWebArea" }, el: el, command: judged.command)
+    return Aim(pid: front.host, window: front.id, role: role, web: CFEqual(el, front.window) ? hasPage(el) : rolesUp(el).contains { $0.role == "AXWebArea" }, el: el, command: judged.command)
   }
   /// Whether a window shows a web page, which may use a shortcut itself.
   private func hasPage(_ window: AXUIElement) -> Bool {
@@ -470,8 +508,8 @@ class Eyes {
 
   // MARK: finding and describing
 
-  /// Who gets the keys: in front whatever macOS names.
-  private func keys(_ front: Front) -> Keys { pin.map { whoGetsKeys(of: $0.pid, in: front.window) } ?? focused().map(Keys.element) ?? .nobody }
+  /// Who gets the keys: in front whatever macOS names. It says nothing of a panel.
+  private func keys(_ front: Front) -> Keys { front.keysOf.map { whoGetsKeys(of: $0, in: front.window) } ?? focused().map(Keys.element) ?? .nobody }
   /// Whether the program sends its keys to this window.
   private func isKeyWindow(_ front: Front) -> Bool { axElement(axValue(front.root, kAXFocusedWindowAttribute)).map { CFEqual($0, front.window) } == true }
   private func element(_ keys: Keys) -> AXUIElement? { if case let .element(el) = keys { return el }; return nil }
@@ -500,7 +538,7 @@ class Eyes {
   private func top(_ p: CGPoint, _ snap: Kept, _ front: Front, _ all: [Win] = windows()) throws -> AXUIElement? {
     guard snap.displays.contains(where: { $0.frame.contains(p) }) else { return nil }
     try noneOver(p, snap, all)
-    guard let hit = try? hit(p), owner(of: hit) == front.pid else { return nil }
+    guard let hit = try? hit(p), owner(of: hit) == front.host else { return nil }
     return hit
   }
 
@@ -580,7 +618,8 @@ class Eyes {
 
   /// The menu item of a shortcut. Nil: none, or one without a title, so the owner is asked.
   private func command(_ act: Act, _ front: Front) -> Command? {
-    guard let c = act.chord, !c.flags.isDisjoint(with: [.maskCommand, .maskControl, .maskAlternate]), let bar = axElement(axValue(front.root, kAXMenuBarAttribute)) else { return nil }
+    // A panel has the keys, and the menus are those of the program under it.
+    guard front.owner == nil, let c = act.chord, !c.flags.isDisjoint(with: [.maskCommand, .maskControl, .maskAlternate]), let bar = axElement(axValue(front.root, kAXMenuBarAttribute)) else { return nil }
     var found: (e: Element, keys: MenuKeys)?, apple: Set<AXUIElement> = [] // what lies in the first menu
     let whole = walk([bar], limit: 3000, ms: 900) { e in
       if e.el == bar { apple = Set(e.kids.prefix(1)) } else if apple.contains(e.el) { apple.formUnion(e.kids) }

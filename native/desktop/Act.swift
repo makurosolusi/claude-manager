@@ -26,7 +26,7 @@ struct Chord {
 }
 
 struct Act {
-  enum Verb: String { case click, drag, scroll, type, key, hover, fill, draw, set, select, pick, choose }
+  enum Verb: String { case click, drag, scroll, type, key, hover, fill, draw, set, select, pick, choose, window }
   let verb: Verb, snap: String, raw: Json
   /// Of `set`, `select`, `pick` and a scroll to an edge or a name: what is to be read back after it.
   var goal: Goal?
@@ -34,6 +34,8 @@ struct Act {
   var until: Named?
   /// Of a `choose`: the menu, its submenus and the item.
   var path: [String] = []
+  /// Of a `window`: what is done with the window itself.
+  var op: WindowOp?
   /// `hold`: on the mouse events only. No key goes down, so none can stay down.
   var at: Place?, to: Place?, button = MouseButton.left, count = 1, hold: CGEventFlags = [], dx = 0.0, dy = 0.0, text = "", chord: Chord?
   /// `ms`: how long a button or key is held; `times`: how often a key is pressed; `pauseMs`: how long a drag waits over its end, in ms.
@@ -99,8 +101,11 @@ struct Act {
       let dots = CharacterSet(charactersIn: ".…").union(.whitespacesAndNewlines)
       guard let parts = v["path"] as? [String], (2...6).contains(parts.count), parts.allSatisfy({ isName($0) && !$0.trimmingCharacters(in: dots).isEmpty }) else { throw bad("A menu path has 2 to 6 parts, none of them empty: \"File > Export > PDF…\".") }
       path = parts
+    case .window: op = try WindowOp(v)
     }
   }
+  /// It goes to no place, so it goes to what has the keys.
+  var goesToKeys: Bool { at == nil && ![.draw, .choose, .window].contains(verb) }
   /// Done by the engine in front too.
   var isControl: Bool { goal != nil || verb == .choose }
   /// A new line in the text presses Enter.
@@ -159,7 +164,7 @@ func tidy(_ s: String) -> String {
   let seen = s.precomposedStringWithCompatibilityMapping.unicodeScalars.filter { $0.properties.generalCategory != .format }
   return String(String.UnicodeScalarView(seen)).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
 }
-private func isName(_ s: String) -> Bool { !tidy(s).isEmpty && s.utf16.count <= nameMax }
+func isName(_ s: String) -> Bool { !tidy(s).isEmpty && s.utf16.count <= nameMax }
 
 private func mark(_ v: Json) throws -> Mark {
   let ends = v["end"] != nil, end = v["end"] as? String

@@ -1,0 +1,245 @@
+// Where a step works when that is not simply the window in front: another window by its title, or a place of macOS itself. Every way in is
+// resolved here, so what agents may never touch is left out once. Titles are never logged.
+import AppKit
+
+struct Running: Equatable {
+  let pid: pid_t, app: String, bundleId: String
+  init(pid: pid_t, app: String, bundleId: String) { self.pid = pid; self.app = app; self.bundleId = bundleId }
+  init(_ a: NSRunningApplication) { self.init(pid: a.processIdentifier, app: a.localizedName ?? "", bundleId: a.bundleIdentifier ?? "") }
+  var json: Json { ["pid": Int(pid), "app": app, "bundleId": bundleId] }
+}
+
+/// The macOS calls that places and windows need, so that a test can stand in for them.
+struct PlaceCalls {
+  /// Every program that may have something on the screen.
+  var running: () -> [Running]
+  var program: (pid_t) -> Running?, front: () -> Running?
+  /// Front to back; `all` also those that are not drawn.
+  var drawn: () -> [Win], all: () -> [Win]
+  /// It has a place on some desktop, so it is no window that was closed.
+  var keeps: (CGWindowID) -> Bool
+  var never: (_ pid: pid_t, _ app: String, _ titles: [String]) -> Bool
+  var value: (AXUIElement, _ attribute: String) -> AnyObject?
+  var frame: (AXUIElement) -> CGRect?
+  var set: (AXUIElement, _ attribute: String, _ value: AnyObject) -> AXError
+  var press: (AXUIElement, _ action: String) -> AXError
+  var activate: (pid_t) -> Void
+  var onDisk: (URL) -> OnDisk
+  var displays: () -> [Display]
+  /// What the menu bar and the Dock leave free of it.
+  var free: (Display) -> CGRect
+  /// How the question of a closing window is read.
+  var tree: ListingCalls
+}
+extension PlaceCalls {
+  static let macOS = PlaceCalls(
+    running: { runningApps().filter { $0.activationPolicy != .prohibited }.map(Running.init) },
+    program: { NSRunningApplication(processIdentifier: $0).map(Running.init) }, front: { frontApp().map(Running.init) }, drawn: windows, all: allWindows,
+    keeps: hasDesktop, never: isNever, value: axValue, frame: axFrame,
+    set: { AXUIElementSetAttributeValue($0, $1 as CFString, $2) }, press: { AXUIElementPerformAction($0, $1 as CFString) },
+    activate: { pid in onMain { _ = NSRunningApplication(processIdentifier: pid)?.activate(options: []) } }, onDisk: whatIsThere, displays: Display.all, free: freeArea, tree: .macOS)
+}
+
+// MARK: what is asked for (`Place` and `On` in src/desktop/desktop.types.ts, with the sentences of badPlace)
+
+enum Zone: String { case menubar, dock, desktop, notifications }
+struct Titled { let title: String, starts: Bool, nth: Int? }
+enum Where {
+  case window(Titled), zone(Zone)
+
+  init(_ v: Any?) throws {
+    let v = v as? Json, at = v?["at"] as? String
+    if let zone = at.flatMap(Zone.init) { self = .zone(zone); return }
+    guard let v, at == "window" else { throw bad("A place is a window's title, menubar, dock, desktop or notifications.") }
+    guard let title = v["title"] as? String, isName(title) else { throw bad("A name has 1 to 200 characters.") }
+    let nth = integer(v["nth"])
+    guard v["nth"] == nil || nth.map((1...999).contains) == true else { throw bad("The number after # is 1 to 999.") }
+    guard v["starts"] == nil || boolean(v["starts"]) == true else { throw bad("A name's beginning is marked with … at its end.") }
+    self = .window(Titled(title: title, starts: v["starts"] != nil, nth: nth))
+  }
+}
+
+/// `back`: also a window that is put away. `behind`: the program a list works in behind others; nothing is raised then.
+struct PlaceAsk {
+  let place: Where, raise: Bool, back: Bool, behind: pid_t?
+  init(_ v: Json) throws {
+    place = try Where(v["place"])
+    guard let raise = boolean(v["raise"]), v["back"] == nil || boolean(v["back"]) != nil else { throw bad("raise and back are true or false.") }
+    behind = try v["behind"].map {
+      guard let pid = integer(($0 as? Json)?["pid"]).flatMap(pid_t.init(exactly:)) else { throw bad("behind needs a pid.") }
+      return pid
+    }
+    self.raise = raise; back = boolean(v["back"]) == true
+    if behind != nil, case .zone = place { throw frontOnly }
+    guard !raise || behind == nil else { throw frontOnly }
+  }
+}
+
+/// The place a request works in, as `place` answered it. Nil: the window in front, or the pinned one.
+struct On {
+  let zone: Zone?, pid: pid_t, windowId: CGWindowID
+  init?(_ v: Any?) throws {
+    guard let v else { return nil }
+    guard let v = v as? Json, let at = v["at"] as? String, at == "window" || Zone(rawValue: at) != nil, let pid = integer(v["pid"]).flatMap(pid_t.init(exactly:)), let id = integer(v["windowId"]).flatMap(CGWindowID.init(exactly:)) else { throw bad("on needs a place, a pid and a windowId.") }
+    zone = Zone(rawValue: at); self.pid = pid; windowId = id
+  }
+}
+
+// MARK: windows by their title
+
+/// A window agents may see. `el` is nil while its program does not name it, as on another desktop. `away`: minimised, hidden or on another desktop.
+struct Open { let win: Win, app: Running, title: String, el: AXUIElement?, away: Bool }
+
+struct Places {
+  let calls: PlaceCalls, check: () throws -> Void
+
+  /// Every window of a running program, drawn ones first, and how many of them agents may not see. Nothing else says that those are there.
+  func open(of only: pid_t? = nil) throws -> (windows: [Open], hidden: Int) {
+    let drawn = calls.drawn(), here = Set(drawn.map(\.id)), running = calls.running()
+    let every = (drawn + calls.all().filter { !here.contains($0.id) }).filter { $0.layer == 0 && min($0.frame.width, $0.frame.height) >= windowMin && (only == nil || only == $0.pid) }
+    var told: [pid_t: [(el: AXUIElement, frame: CGRect, title: String)]] = [:], out: [Open] = [], hidden = 0
+    for w in every {
+      try check()
+      let away = !here.contains(w.id)
+      guard let app = running.first(where: { $0.pid == w.pid }), !away || calls.keeps(w.id) else { continue }
+      if calls.never(app.pid, app.app, [w.title]) { hidden += 1; continue }
+      let own = told[w.pid] ?? axElements(calls.value(AXUIElementCreateApplication(w.pid), kAXWindowsAttribute)).compactMap { el in
+        calls.frame(el).map { (el, $0, calls.value(el, kAXTitleAttribute) as? String ?? "") }
+      }
+      told[w.pid] = own
+      let there = own.filter { near($0.frame, w.frame) }, titled = there.count < 2 ? there : there.filter { $0.title == w.title }
+      let fit = titled.count == 1 ? titled[0] : nil
+      if calls.never(app.pid, app.app, there.map(\.title)) { hidden += 1; continue }
+      // Two on the same place that also have the same title cannot be told apart: neither may be raised, or taken for the other.
+      out.append(Open(win: w, app: app, title: clean(fit.map(\.title) ?? w.title), el: fit?.el, away: away))
+    }
+    return (out, hidden)
+  }
+
+  /// The one window that is meant.
+  func window(_ want: Titled, back: Bool, behind: pid_t?) throws -> Open {
+    let all = try open(of: behind).windows, work = behind ?? calls.front()?.pid, name = plainName(clean(want.title))
+    var hits = all.filter { let t = plainName($0.title); return want.starts ? t.hasPrefix(name) : t == name }
+    if hits.contains(where: { $0.app.pid == work }) { hits.removeAll { $0.app.pid != work } }
+    if hits.isEmpty && !want.starts { hits = all.filter { plainName($0.app.app) == name || $0.app.bundleId.lowercased() == name } }
+    guard !hits.isEmpty else { throw Refused(.notFound, "No window has this name.") }
+    if hits.contains(where: { !$0.away }) { hits.removeAll(where: \.away) } else if !back { throw putAway(hits[0].app.app) }
+    hits = inReadingOrder(hits)
+    if let nth = want.nth {
+      guard nth <= hits.count else { throw Refused(.notFound, "There are only \(hits.count) of these.") }
+      return hits[nth - 1]
+    }
+    guard hits.count == 1 else { throw Refused(.ambiguous, "More than one window has this name.", near: hits.prefix(8).enumerated().map { nearby($1, nth: $0 + 1) }) }
+    return hits[0]
+  }
+
+  private func inReadingOrder(_ all: [Open]) -> [Open] {
+    let seen = all.map { Seen(el: AXUIElementCreateApplication($0.app.pid), role: "", subrole: "", name: String($0.win.id), frame: $0.win.frame, secure: false, enabled: true, on: nil, inside: nil, first: false) }
+    return readingOrder(seen).compactMap { s in all.first { String($0.win.id) == s.name } }
+  }
+  private func nearby(_ o: Open,nth: Int) -> Json {
+    let f = o.win.frame
+    return ["kind": "window", "name": o.title, "app": o.app.app, "bundleId": o.app.bundleId, "nth": nth, "at": corner(f, of: Display.of(f, in: calls.displays())?.frame ?? f), "size": "\(Int(f.width))x\(Int(f.height))"]
+  }
+
+  // MARK: to the front
+
+  private func isInFront(_ o: Open) -> Bool {
+    guard let el = o.el, calls.front()?.pid == o.app.pid, calls.drawn().contains(where: { $0.id == o.win.id && $0.pid == o.app.pid }) else { return false }
+    return axElement(calls.value(AXUIElementCreateApplication(o.app.pid), kAXFocusedWindowAttribute)).map { CFEqual($0, el) } == true
+  }
+
+  /// Brings the window to the front and reads that back. One that is there already is left alone.
+  func raise(_ wanted: Open) throws {
+    if !wanted.away && isInFront(wanted) { return }
+    var o = wanted
+    let program = AXUIElementCreateApplication(o.app.pid), end = nowNs() + raiseNs
+    if o.away {
+      if boolean(calls.value(program, kAXHiddenAttribute)) == true { _ = calls.set(program, kAXHiddenAttribute, kCFBooleanFalse) }
+      if let el = o.el, boolean(calls.value(el, kAXMinimizedAttribute)) == true { _ = calls.set(el, kAXMinimizedAttribute, kCFBooleanFalse) }
+      // A program names no window that is on another desktop; coming to the front leads there.
+      if o.el == nil { calls.activate(o.app.pid) }
+    }
+    var asked = false
+    while true {
+      try check()
+      if o.el == nil || o.away, let now = try open(of: o.app.pid).windows.first(where: { $0.win.id == o.win.id }) { o = now }
+      if let el = o.el, !o.away {
+        if !asked { _ = calls.press(el, kAXRaiseAction); calls.activate(o.app.pid); asked = true }
+        if isInFront(o) { return }
+      }
+      guard nowNs() < end else { throw notRaised }
+      try pause(30, check)
+    }
+  }
+}
+let notRaised = Refused(.helper, "The window did not come to the front.")
+/// Within the 5 seconds the dashboard waits for a place, with time left to find it and to look once more.
+private let raiseNs: UInt64 = 2_500_000_000
+
+/// Where a window lies on its display, in words: "left top", "middle".
+func corner(_ f: CGRect, of display: CGRect) -> String {
+  func third(_ v: CGFloat, _ from: CGFloat, _ size: CGFloat, _ names: [String]) -> String { let at = (v - from) / max(1, size); return names[at < 1 / 3 ? 0 : at > 2 / 3 ? 2 : 1] }
+  let x = third(f.midX, display.minX, display.width, ["left", "middle", "right"]), y = third(f.midY, display.minY, display.height, ["top", "middle", "bottom"])
+  return x == y ? x : "\(x) \(y)"
+}
+
+// MARK: the panel that has the keys
+
+/// The topmost window above the one in front whose own program says that the keyboard is in it, as Spotlight's; `own` is nil when the program
+/// in front has no window. Ordinary windows never take the keys from the program in front, so only what floats counts. One agents may not touch ends it.
+func panel(over own: CGWindowID?, of front: pid_t, _ drawn: [Win], _ calls: PlaceCalls) throws -> (app: Running, win: Win, el: AXUIElement)? {
+  let above = drawn.prefix { $0.id != own }.filter { $0.layer > 0 && $0.pid != front && $0.pid != getpid() && min($0.frame.width, $0.frame.height) >= panelMin }
+  var asked: [pid_t: (el: AXUIElement, frame: CGRect)?] = [:]
+  for w in above {
+    let at = asked[w.pid] ?? axElement(calls.value(AXUIElementCreateApplication(w.pid), kAXFocusedUIElementAttribute)).flatMap { focus in
+      axElement(calls.value(focus, kAXWindowAttribute) ?? calls.value(focus, kAXTopLevelUIElementAttribute)).flatMap { el in calls.frame(el).map { (el, $0) } }
+    }
+    asked[w.pid] = .some(at)
+    // Its keyboard may be in another window of it, far behind, as of a program that only has an icon up here.
+    guard let at, near(at.frame, w.frame) else { continue }
+    let app = calls.program(w.pid) ?? Running(pid: w.pid, app: w.owner, bundleId: "")
+    guard !calls.never(w.pid, app.app, [w.title, calls.value(at.el, kAXTitleAttribute) as? String ?? ""]) else { throw neverTouch }
+    return (app, w, at.el)
+  }
+  return nil
+}
+/// The icons in the menu bar are windows too, up to 37 points high, and none of them has a field.
+private let panelMin: CGFloat = 40
+
+// MARK: what a press opens
+
+let spotlightId = "com.apple.spotlight"
+
+/// `Opens` in desktop.types.ts, of the chosen row of Spotlight. Nil: no row is chosen. A program agents may not touch is refused, without its name.
+func chosenOpens(in window: AXUIElement, _ calls: PlaceCalls, _ listing: ListingCalls = .macOS) throws -> Json? {
+  var rows = 0, inside: Set<AXUIElement> = [], url: URL?
+  let whole = walk([window], limit: 1500, ms: 400, listing: Listing(.inView, listing)) { e in
+    if !inside.contains(e.el) {
+      guard boolean(calls.value(e.el, kAXSelectedAttribute)) == true else { return true }
+      rows += 1
+    }
+    inside.formUnion(e.kids) // the program can be told by the row or by what lies in it
+    if url == nil { url = calls.value(e.el, kAXURLAttribute) as? URL }
+    return rows < 2
+  }
+  // With part of it unread, or two rows chosen, nobody knows what Enter opens.
+  guard whole else { return ["kind": "other"] }
+  return rows == 0 ? nil : try opens(url, calls)
+}
+
+struct OnDisk { let folder: Bool, app: String, bundleId: String, file: String }
+/// A folder that Finder shows as one thing is a file here: a program opens it.
+private func whatIsThere(_ url: URL) -> OnDisk {
+  let bundle = Bundle(url: url), folder = url.hasDirectoryPath && !NSWorkspace.shared.isFilePackage(atPath: url.path)
+  return OnDisk(folder: folder, app: FileManager.default.displayName(atPath: url.path), bundleId: bundle?.bundleIdentifier ?? "", file: bundle?.executableURL?.lastPathComponent ?? "")
+}
+
+func opens(_ url: URL?, _ calls: PlaceCalls) throws -> Json {
+  guard let url = url?.resolvingSymlinksInPath(), url.isFileURL else { return ["kind": "other"] }
+  let it = calls.onDisk(url)
+  guard url.pathExtension.lowercased() == "app" else { return ["kind": it.folder ? "folder" : "file"] }
+  guard !isNeverProgram([it.app, it.file], id: it.bundleId) else { throw neverTouch }
+  // Without an id nobody can tell which program it is.
+  return it.bundleId.isEmpty ? ["kind": "other"] : ["kind": "program", "app": it.app, "bundleId": it.bundleId]
+}

@@ -3,7 +3,7 @@
 import AppKit
 
 /// BEHIND_ONLY in src/desktop/desktop.gate.ts, which says it before the first step.
-private let frontOnly = bad("This works only in the window in front. Leave out --behind.")
+let frontOnly = bad("This works only in the window in front. Leave out --behind.")
 /// CLIPBOARD_BEHIND in the same file.
 let clipboardOnly = bad("The clipboard is the owner's. From behind, put text in with fill or type, and read with see.")
 let clipboardKeys: Set<String> = ["c", "x", "v"]
@@ -42,7 +42,7 @@ enum Deed {
       guard let goal = act.goal else { throw bad("The action has no goal.") }
       self = .goal(goal)
     case .choose: self = .choose(act.path)
-    case .drag, .hover, .draw: throw frontOnly
+    case .drag, .hover, .draw, .window: throw frontOnly // a window is changed in Windows.swift
     }
   }
 }
@@ -154,7 +154,7 @@ func orPutAway(_ e: Refused, _ what: Pinned, isOver: () -> Bool) -> Refused {
 }
 
 /// Smaller ones are strips and hints that programs keep, not windows to work in.
-private let windowMin: CGFloat = 100
+let windowMin: CGFloat = 100
 /// Whether nothing of this program is drawn, but a window of it is put away. `named`: the windows it tells of itself; it names none on another desktop.
 func hasOnlyPutAway(_ pid: pid_t, drawn: [Win], all: [Win], named: [CGRect], hasDesktop: (CGWindowID) -> Bool = hasDesktop) -> Bool {
   guard ownWindows(pid, in: drawn).isEmpty else { return false }

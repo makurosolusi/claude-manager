@@ -180,8 +180,12 @@ func isNever(pid: pid_t, owner: String, title: String) -> Bool {
   // The shown name can be translated; the program file's name cannot.
   if let file = app?.executableURL?.lastPathComponent.lowercased(), neverPrograms.contains(file) { return true }
   let t = title.lowercased(), id = app?.bundleIdentifier?.lowercased() ?? ""
-  if id == "com.makuro.claude-manager.desktop" { return true }
+  if isNeverProgram([], id: id) { return true }
   return ["mouse", "keyboard", "claude-manager"].allSatisfy(t.contains) && !titleMeansNothing.contains(id)
+}
+/// The same for one that need not run: by the names it and its program file have, and its id.
+func isNeverProgram(_ names: [String], id: String) -> Bool {
+  names.contains { neverPrograms.contains($0.lowercased()) } || [Bundle.main.bundleIdentifier?.lowercased(), "com.makuro.claude-manager.desktop"].contains(id.lowercased())
 }
 /// The title macOS draws and the one the program tells can differ: either is enough.
 func isNever(pid: pid_t, owner: String, titles: [String]) -> Bool { titles.contains { isNever(pid: pid, owner: owner, title: $0) } }
@@ -224,39 +228,53 @@ func frontApp(within seconds: Double = 0.5) -> NSRunningApplication? { mainLoopW
 /// The programs that run now; none when macOS did not say it in time.
 func runningApps() -> [NSRunningApplication] { mainLoopWentRound() ? NSWorkspace.shared.runningApplications : [] }
 
-/// The window that gets the keyboard now, or the pinned one wherever it lies.
+/// The window that gets the keyboard now, or the pinned one wherever it lies. `on`: the place that was asked for, which it must still be.
 struct Front {
-  let pid: pid_t, app: String, bundleId: String, root: AXUIElement, window: AXUIElement, title: String, id: CGWindowID, frame: CGRect
+  /// Of the program in front, also while a panel of another one has the keys.
+  let pid: pid_t, app: String, bundleId: String, root: AXUIElement
+  let window: AXUIElement, title: String, id: CGWindowID, frame: CGRect
+  /// The program of that panel, as Spotlight.
+  let owner: Running?
+  /// The program that the window belongs to.
+  var host: pid_t { owner?.pid ?? pid }
+  /// The program to ask who has the keys; nil: macOS itself knows it.
+  let keysOf: pid_t?
 
-  init(_ pin: Pin? = nil) throws {
-    guard let a = pin.map({ NSRunningApplication(processIdentifier: $0.pid) }) ?? frontApp() else { throw Refused(.changed, pin == nil ? "No app is in front." : "The program is not running any more.") }
-    pid = a.processIdentifier; app = a.localizedName ?? ""; bundleId = a.bundleIdentifier ?? ""
+  init(_ pin: Pin? = nil, _ on: On? = nil, _ calls: PlaceCalls = world.places) throws {
+    guard let a = pin.map({ calls.program($0.pid) }) ?? calls.front() else { throw Refused(.changed, pin == nil ? "No app is in front." : "The program is not running any more.") }
+    pid = a.pid; app = a.app; bundleId = a.bundleId
     let program = AXUIElementCreateApplication(pid)
     root = program
-    guard !isNever(pid: pid, owner: app, title: "") else { throw neverTouch }
+    guard !calls.never(pid, app, [""]) else { throw neverTouch }
     var titles: [String] = []
     if let pin {
       let gone = Refused(.changed, "The window is not on the screen any more.")
-      guard let drawn = windows().first(where: { $0.id == pin.windowId && $0.pid == pin.pid }) else { throw isPutAway(pin, all: allWindows()) ? putAway(app) : gone }
-      guard let (w, f) = try answered({ Self.find(drawn, program) }) else { throw gone }
-      window = w; frame = f; id = pin.windowId; titles = [drawn.title]
+      guard let drawn = calls.drawn().first(where: { $0.id == pin.windowId && $0.pid == pin.pid }) else { throw isPutAway(pin, all: calls.all(), hasDesktop: calls.keeps) ? putAway(app) : gone }
+      guard let (w, f) = try answered({ Self.find(drawn, program, calls) }) else { throw gone }
+      window = w; frame = f; id = pin.windowId; titles = [drawn.title]; owner = nil
     } else {
-      guard let w = axElement(axValue(root, kAXFocusedWindowAttribute)) ?? axElement(axValue(root, kAXMainWindowAttribute)), let f = axFrame(w) else {
-        throw Refused(.changed, "The app in front has no open window.")
+      let own = (axElement(calls.value(root, kAXFocusedWindowAttribute)) ?? axElement(calls.value(root, kAXMainWindowAttribute))).flatMap { w in calls.frame(w).map { (w, $0) } }
+      let drawn = calls.drawn(), owned = own.flatMap { own in drawn.first { $0.pid == a.pid && near($0.frame, own.1) } }
+      if let own { titles = [calls.value(own.0, kAXTitleAttribute) as? String ?? ""] }
+      if let panel = try panel(over: owned?.id, of: pid, drawn, calls) {
+        window = panel.el; frame = panel.win.frame; id = panel.win.id; owner = panel.app
+      } else {
+        guard let own else { throw Refused(.changed, "The app in front has no open window.") }
+        window = own.0; frame = own.1; id = owned?.id ?? kCGNullWindowID; owner = nil
       }
-      let owner = pid
-      window = w; frame = f; id = windows().first { $0.pid == owner && near($0.frame, f) }?.id ?? kCGNullWindowID
     }
-    title = clean(axValue(window, kAXTitleAttribute) as? String ?? "")
-    titles.append(axValue(window, kAXTitleAttribute) as? String ?? "")
-    guard !isNever(pid: pid, owner: app, titles: titles) else { throw neverTouch }
+    keysOf = pin?.pid ?? owner?.pid
+    title = clean(calls.value(window, kAXTitleAttribute) as? String ?? "")
+    titles.append(calls.value(window, kAXTitleAttribute) as? String ?? "")
+    guard !calls.never(pid, app, titles) else { throw neverTouch }
     guard id != kCGNullWindowID else { throw Refused(.changed, "The window in front is not on the screen.") }
+    if let on { guard on.pid == pid, on.windowId == id else { throw changed } }
   }
 
   /// The pinned window as Accessibility has it. Two can lie on the same place: then the title tells, and else nothing does.
-  private static func find(_ drawn: Win, _ root: AXUIElement) -> (AXUIElement, CGRect)? {
-    let there = axElements(axValue(root, kAXWindowsAttribute)).compactMap { w in axFrame(w).map { (w, $0) } }.filter { near($0.1, drawn.frame) }
-    return there.count < 2 ? there.first : only(there) { axValue($0.0, kAXTitleAttribute) as? String == drawn.title }
+  private static func find(_ drawn: Win, _ root: AXUIElement, _ calls: PlaceCalls) -> (AXUIElement, CGRect)? {
+    let there = axElements(calls.value(root, kAXWindowsAttribute)).compactMap { w in calls.frame(w).map { (w, $0) } }.filter { near($0.1, drawn.frame) }
+    return there.count < 2 ? there.first : only(there) { calls.value($0.0, kAXTitleAttribute) as? String == drawn.title }
   }
 }
 

@@ -215,7 +215,11 @@ func jpeg(_ image: CGImage, quality: Double) throws -> Data {
 /// The target with some of what is around it, from the agent's own (already blackened) picture; nil when there is nothing to show.
 func cropped(_ image: CGImage, around frame: CGRect, point: CGPoint, area: CGRect) -> String? {
   guard let piece = pieceArea(of: area, around: frame, point: point) else { return nil }
-  guard let part = cutOut(image, piece, of: area), let small = shrunk(part, to: 640) else { return nil }
+  return cutOut(image, piece, of: area).flatMap(cardPicture)
+}
+/// Small enough for the question to the owner.
+func cardPicture(_ image: CGImage) -> String? {
+  guard let small = shrunk(image, to: 640) else { return nil }
   return (try? jpeg(small, quality: 0.6))?.base64EncodedString()
 }
 
