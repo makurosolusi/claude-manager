@@ -96,7 +96,8 @@ describe("pausing by voice", () => {
       const h = await pausedConv();
       const at = tones.hz.length;
       const html = renderToStaticMarkup(<ResumeButton onResume={() => h.c.resume()} />);
-      expect(html).toContain(`>${PAUSE_SAY.resume}</button>`);
+      expect(html).toContain(`aria-label="${PAUSE_SAY.resume}"`);
+      expect(html).toContain(`>${PAUSE_SAY.resume}</span></button>`);
       (ResumeButton({ onResume: () => h.c.resume() }) as unknown as { props: { onClick: () => void } }).props.onClick();
       await advance(300);
       expect(h.state()).toBe("listening");

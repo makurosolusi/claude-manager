@@ -66,8 +66,11 @@ describe("conversation and voice replies beside the microphone", () => {
     expect(off).not.toContain("bg-tone-info-bg");
   });
 
-  test("on a phone they stay in the menu; a running conversation takes their place", () => {
-    for (const b of tags(buttons(on))) expect(b).toContain("max-sm:hidden");
+  test("on a phone only a switched-on speaker is shown; a running conversation takes their place", () => {
+    const [conv, speaker] = tags(buttons(on));
+    expect(conv).toContain("max-sm:hidden");
+    expect(speaker).not.toContain("max-sm:hidden");
+    for (const b of tags(buttons({ ...on, on: false }))) expect(b).toContain("max-sm:hidden");
     expect(buttons(on, { ...conversation, on: true })).toBe("");
   });
 

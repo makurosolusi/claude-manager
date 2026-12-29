@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Play } from "lucide-react";
 import type { ConvDeps } from "@/lib/conversation.loop.ts";
 import { labelOf, type ConvState } from "@/lib/conversation.vad.ts";
 import { resumeLeft } from "@/lib/conversation.resume.ts";
@@ -78,5 +79,10 @@ export const RESUME_CHIP = `${CHIP} hover:bg-accent hover:text-accent-foreground
 /** Shown while paused ("manager jeda"): listens again, like saying "manager lanjut". */
 export function ResumeButton({ onResume }: { onResume: () => void }) {
   const t = CONV_BUTTON_SAY();
-  return <button type="button" title={t.listenTip} onClick={onResume} className={RESUME_CHIP}>{t.listen}</button>;
+  // A phone has no room for the word beside the state and End: the icon alone, so the state is never cut.
+  return (
+    <button type="button" title={t.listenTip} aria-label={t.listen} onClick={onResume} className={`${RESUME_CHIP} inline-flex items-center justify-center max-sm:min-w-11`}>
+      <Play aria-hidden className="size-4 sm:hidden" /><span className="max-sm:hidden">{t.listen}</span>
+    </button>
+  );
 }

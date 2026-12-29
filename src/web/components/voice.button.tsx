@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
-import { AudioLines, ChevronDown, Volume2, VolumeX, X } from "lucide-react";
-import { ActMark } from "@/components/act.mark.tsx";
+import { AudioLines, ChevronDown, PhoneOff, Volume2, VolumeX, X } from "lucide-react";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
-import { LiveDot } from "@/components/live.dot.tsx";
 import { ComposerEntry } from "@/components/workspace.composer.menu.tsx";
 import { CHIP, CONV_BUTTON_SAY, liveLabel, pauseLabel, RESUME_CHIP, ResumeButton, useConversation, VOICE_BTN, VOICE_NOTE } from "@/components/conversation.button.tsx";
 import { TalkButton, useTalk, type Talk, type TalkProps } from "@/components/mic.button.tsx";
@@ -20,19 +18,22 @@ import { dropHeld } from "@/lib/voice.browser.ts";
 /** Notes that only say voice was never set up: one calm line takes their place. */
 const NOT_SET_UP: ReadonlySet<string> = new Set([CONV_SAY.noKeys, CONV_SAY.noListenKey, CONV_SAY.noSpeakKey, MIC_SAY.noKey]);
 const LINK = "underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center";
-const STATE_CHIP = `${CHIP} max-w-44 truncate max-sm:max-w-24`;
+// Never cut: it takes its own width, and on a phone a long one takes a second line.
+const STATE_CHIP = `${CHIP} max-sm:whitespace-normal`;
 
 const SAY = words(
   {
     openVoice: "Open Settings › Voice", dismiss: "Dismiss", voice: "Voice", endConv: "End conversation", conv: "Conversation", on: "on", talk: "talk back and forth",
     replies: "Voice replies", off: "off", aloud: "on, answers are read aloud", onceSetUp: "on, once voice is set up", repliesOn: "Voice replies are on",
     more: "More ways to use your voice", moreAnd: (state: string) => `More ways to use your voice. ${state}`,
-    endTip: "End the conversation (Esc)", talkTip: "Talk: it writes what you say in the box",  },
+    endTip: "End the conversation (Esc)", talkTip: "Talk: it writes what you say in the box", end: "End", paused: "Paused",
+  },
   {
     openVoice: "Buka Settings › Voice", dismiss: "Tutup", voice: "Suara", endConv: "Akhiri percakapan", conv: "Percakapan", on: "aktif", talk: "bicara dua arah",
     replies: "Balasan suara", off: "mati", aloud: "aktif, jawaban dibacakan", onceSetUp: "aktif, setelah suara disiapkan", repliesOn: "Balasan suara aktif",
     more: "Cara lain memakai suara", moreAnd: (state) => `Cara lain memakai suara. ${state}`,
-    endTip: "Akhiri percakapan (Esc)", talkTip: "Bicara: ucapan Anda ditulis di kotak pesan",  },
+    endTip: "Akhiri percakapan (Esc)", talkTip: "Bicara: ucapan Anda ditulis di kotak pesan", end: "Akhiri", paused: "Dijeda",
+  },
 );
 
 const SetUp = ({ href }: { href: string }) => <>{REPLIES_SAY().setupText} <a href={href} className={LINK}>{REPLIES_SAY().setupLink}</a></>;
@@ -50,7 +51,7 @@ export function VoiceNote({ text, href, onDismiss }: { text: string; href: strin
 
 interface MenuProps {
   /** Left out where no conversation can be held. `busy`: the mic is in use, so none can start. */
-  conversation?: { on: boolean; busy: boolean; start: () => void; stop: () => void };
+  conversation?: { on: boolean; paused?: boolean; busy: boolean; start: () => void; stop: () => void };
   replies: Pick<ReturnType<typeof useVoiceReplies>, "view" | "turnOn" | "turnOff">;
   /** Where voice is set up; only while it is not. */
   setUp?: string;
@@ -61,7 +62,8 @@ export function VoiceMenu({ conversation: c, replies: { view, turnOn, turnOff },
   const t = SAY();
   return (
     <div role="menu" aria-label={t.voice} className="w-80 max-w-full py-1">
-      {c && <ComposerEntry icon={AudioLines} name={c.on ? t.endConv : t.conv} state={c.on ? t.on : t.talk} mark={c.on ? "info" : undefined} disabled={c.busy && !c.on} onSelect={c.on ? c.stop : c.start} />}
+      {c && <ComposerEntry icon={AudioLines} name={c.on ? t.endConv : t.conv} state={c.on ? t.on : t.talk} mark={c.on && !c.paused ? "info" : undefined} disabled={c.busy && !c.on} onSelect={c.on ? c.stop : c.start} />}
+      {c?.paused && <p className="px-3 pb-2 text-xs text-muted-foreground">{liveLabel("paused", false)}</p>}
       {c && !c.on && <p className="px-3 pb-2 text-xs text-muted-foreground">{CONV_BUTTON_SAY().tip}</p>}
       {view && <ComposerEntry icon={Volume2} name={t.replies} state={!view.on ? t.off : view.ready ? t.aloud : t.onceSetUp} mark={view.on && view.ready && !c?.on ? "info" : undefined} onSelect={view.on ? turnOff : turnOn} />}
       {setUp && <p className="border-t px-3 py-2 text-xs text-muted-foreground"><SetUp href={setUp} /></p>}
@@ -70,11 +72,11 @@ export function VoiceMenu({ conversation: c, replies: { view, turnOn, turnOff },
 }
 
 /** A button that waits for dictation to end: it keeps its place, so the mic does not move under the pointer. */
-const WAITING = "disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground";
+const WAITING = "disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-muted-foreground";
 
 /**
- * Conversation and voice replies as their own buttons beside the microphone. A phone has no room for two more 44 px targets
- * there, so they stay in the menu below sm. A running conversation takes their place: only what runs is lit.
+ * Conversation and voice replies as their own buttons beside the microphone. A phone has room for one more 44 px target:
+ * the speaker while replies are on; the rest stays in the menu below sm. A running conversation takes their place: only what runs is lit.
  */
 export function VoiceToggles({ conversation: c, replies: { view, turnOn, turnOff }, dictating }: Pick<MenuProps, "conversation" | "replies"> & { dictating?: boolean }) {
   const t = SAY();
@@ -91,7 +93,7 @@ export function VoiceToggles({ conversation: c, replies: { view, turnOn, turnOff
       {view && state && (
         <Tooltip side="top" content={state}>
           <button type="button" data-focus-skip="" aria-label={state} aria-pressed={view.on} disabled={dictating} onClick={view.on ? turnOff : turnOn}
-            className={cn(VOICE_BTN, WAITING, "max-sm:hidden", view.on && !dictating && (view.ready ? "bg-tone-info-bg text-tone-info-fg hover:bg-tone-info-bg hover:text-tone-info-fg" : "bg-accent text-accent-foreground"))}>
+            className={cn(VOICE_BTN, WAITING, !view.on && "max-sm:hidden", view.on && !dictating && (view.ready ? "bg-tone-info-bg text-tone-info-fg hover:bg-tone-info-bg hover:text-tone-info-fg" : "bg-accent text-accent-foreground"))}>
             <Speaker aria-hidden className="size-4" />
           </button>
         </Tooltip>
@@ -157,14 +159,16 @@ export function VoiceControls({ talk, conv, replies, managed, canConverse, micBu
   const { view } = replies;
   const speaks = view?.on ? (view.ready ? t.repliesOn : REPLIES_SAY().setupText) : null;
   const more = speaks ? t.moreAnd(speaks) : t.more;
-  const conversation = canConverse ? { on, busy: micBusy, start: conv.start, stop: conv.stop } : undefined;
+  const paused = conv.state === "paused";
+  const conversation = canConverse ? { on, paused, busy: micBusy, start: conv.start, stop: conv.stop } : undefined;
   return (
-    <span className="inline-flex min-w-0 items-center justify-end gap-1">
+    <span className="inline-flex min-w-0 items-center justify-end gap-1 max-sm:flex-wrap">
       {/* The state sits in its own slot beside the button, in the row's flow, so it never covers other composer text. A pause counting
           down turns it into a button that sends at once. */}
       {on && (conv.pause !== null
         ? <button type="button" title={CONV_BUTTON_SAY().sendNow} onClick={conv.sendNow} className={`${STATE_CHIP} hover:bg-accent hover:text-accent-foreground max-sm:min-h-11`}><span role="status" aria-live="polite">{pauseLabel(conv.pause)}</span><span className="sr-only">. {CONV_BUTTON_SAY().sendNow}</span></button>
-        : <span role="status" aria-live="polite" className={STATE_CHIP}>{liveLabel(conv.state, conv.hearing)}</span>)}
+        // Paused: what to say is in the title and the menu, so the chip is never cut in the middle of the phrase.
+        : <span role="status" aria-live="polite" title={paused ? liveLabel("paused", false) : undefined} className={STATE_CHIP}>{paused ? t.paused : liveLabel(conv.state, conv.hearing)}</span>)}
       {conv.state === "paused" && <ResumeButton onResume={conv.resume} />}
       {conv.resumable && (
         <button type="button" title={CONV_BUTTON_SAY().resumeTip} disabled={micBusy} onClick={conv.start} className={RESUME_CHIP}>{CONV_BUTTON_SAY().resume}</button>
@@ -172,8 +176,8 @@ export function VoiceControls({ talk, conv, replies, managed, canConverse, micBu
       <span className="inline-flex items-center">
         {on ? (
           <Tooltip side="top" content={t.endTip}>
-            <button type="button" data-focus-skip="" aria-label={t.endConv} title={t.endConv} aria-pressed="true" onClick={conv.stop} className={`${VOICE_BTN} bg-tone-info-bg text-tone-info-fg`}>
-              <ActMark act="speak" size={16} className="text-current" />
+            <button type="button" data-focus-skip="" aria-label={t.endConv} title={t.endConv} aria-pressed="true" onClick={conv.stop} className={cn(VOICE_BTN, "gap-1 px-2 text-xs font-medium", !paused && "bg-tone-info-bg text-tone-info-fg")}>
+              <PhoneOff aria-hidden className="size-4" />{t.end}
             </button>
           </Tooltip>
         ) : <TalkButton talk={talk} tip={t.talkTip} />}
@@ -182,9 +186,8 @@ export function VoiceControls({ talk, conv, replies, managed, canConverse, micBu
           <Popover align="end" label={t.voice} trigger={(p) => (
             <Tooltip side="top" content={more} suppressed={p["aria-expanded"]}>
               <button type="button" aria-haspopup="menu" aria-label={more} {...p} onClick={onMenu}
-                className={cn(VOICE_BTN, "relative min-w-6 aria-expanded:bg-accent")}>
+                className={cn(VOICE_BTN, "min-w-6 aria-expanded:bg-accent")}>
                 <ChevronDown aria-hidden className="size-3" />
-                {speaks && !on && !dictating && <span className="absolute top-2 right-2 inline-flex sm:hidden"><LiveDot tone={view?.ready ? "info" : "neutral"} label="" pulse={false} /></span>}
               </button>
             </Tooltip>
           )}>

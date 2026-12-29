@@ -27,8 +27,8 @@ const lit = (html: string) => buttons(html).filter((b) => /(?<![\w:-])bg-tone-(i
 const label = (b: string) => /aria-label="([^"]*)"/.exec(b)?.[1];
 const button = (html: string, name: string) => buttons(html).find((b) => label(b)?.startsWith(name));
 const row = (html: string, name: string) => new RegExp(`<button[^>]*role="menuitem" aria-label="${name}[^"]*".*?</button>`).exec(html)?.[0];
-const DOT = "sm:hidden";
-const dot = (html: string) => html.includes(`inline-flex ${DOT}`);
+/** What a phone shows. */
+const phone = (html: string) => buttons(html).filter((b) => !/(?<![\w-])max-sm:hidden/.test(b));
 
 describe("one lit voice control at a time", () => {
   test("1: nothing runs, replies off: mic, waveform, crossed speaker, arrow; none lit", () => {
@@ -36,7 +36,6 @@ describe("one lit voice control at a time", () => {
     expect(buttons(html).map(label)).toEqual(["Talk", "Conversation", "Voice replies: off", "More ways to use your voice"]);
     expect(html).toContain("lucide-volume-x");
     expect(lit(html)).toHaveLength(0);
-    expect(dot(html)).toBe(false);
   });
 
   test("2: nothing runs, replies on and ready: only the speaker is lit", () => {
@@ -55,12 +54,12 @@ describe("one lit voice control at a time", () => {
       const html = render({ mic, view: on });
       expect(buttons(html)).toHaveLength(4);
       expect(button(html, "Conversation")).toContain('disabled=""');
+      expect(button(html, "Conversation")).toContain("disabled:opacity-50");
       const speaker = button(html, "Voice replies: on, answers are read aloud");
       expect(speaker).toContain('disabled=""');
       expect(speaker).toContain('aria-pressed="true"');
       expect(lit(html)).toHaveLength(mic === "recording" ? 1 : 0);
       if (mic === "recording") expect(label(lit(html)[0]!)).toBe("Stop and write it down");
-      expect(dot(html)).toBe(false);
     }
   });
 
@@ -72,19 +71,23 @@ describe("one lit voice control at a time", () => {
       expect(lit(html).map(label)).toEqual(["End conversation"]);
       expect(row(html, "End conversation")).toContain("lucide-check");
       expect(row(html, "Voice replies: on")).not.toContain("lucide-check");
-      expect(dot(html)).toBe(false);
+      // The lit button says in a visible word how to end it.
+      expect(html).toMatch(/lucide-phone-off[^>]*>(?:<[^>]*>)*?<\/svg>End<\/button>/);
     }
     const counting = render({ conv: { state: "listening", pause: 2 }, view: on });
     expect(button(counting, "End conversation")).toBeDefined();
     expect(lit(counting)).toHaveLength(1);
   });
 
-  test("6: paused: state chip, neutral Resume, lit End, arrow", () => {
+  test("6: paused: a short chip, neutral Resume and End, nothing lit; the phrase is in the title and the menu", () => {
     const html = render({ conv: { state: "paused" }, view: on });
-    expect(html).toContain('role="status"');
-    expect(buttons(html)).toHaveLength(3);
-    expect(html).toMatch(/<button[^>]*bg-foreground\/\[0\.06\][^>]*>Resume<\/button>/);
-    expect(lit(html).map(label)).toEqual(["End conversation"]);
+    expect(html).toMatch(/<span role="status"[^>]*title="Paused — say “manager lanjut”"[^>]*>Paused<\/span>/);
+    expect(buttons(html).map(label)).toEqual(["Resume", "End conversation", "More ways to use your voice. Voice replies are on"]);
+    expect(button(html, "Resume")).toContain("bg-foreground/[0.06]");
+    expect(html).toContain(">End</button>");
+    expect(html).toContain(">Paused — say “manager lanjut”</p>");
+    expect(row(html, "End conversation")).not.toContain("lucide-check");
+    expect(lit(html)).toHaveLength(0);
   });
 
   test("7: after a reload the resume chip is neutral; the rest is case 1 or 2", () => {
@@ -105,16 +108,14 @@ describe("one lit voice control at a time", () => {
     }
   });
 
-  test("9: on a phone only mic or End and the arrow; the dot only when nothing runs and replies are on", () => {
-    const phone = (html: string) => buttons(html).filter((b) => !b.includes("max-sm:hidden"));
+  test("9: on a phone mic, the speaker only while replies are on, and the arrow; End in a conversation", () => {
     const idle = render({ view: on });
-    expect(phone(idle).map(label)).toEqual(["Talk", "More ways to use your voice. Voice replies are on"]);
-    expect(lit(phone(idle).join(""))).toHaveLength(0);
-    expect(dot(idle)).toBe(true);
+    expect(phone(idle).map(label)).toEqual(["Talk", "Voice replies: on, answers are read aloud", "More ways to use your voice. Voice replies are on"]);
+    expect(lit(phone(idle).join(""))).toHaveLength(1);
+    expect(phone(render()).map(label)).toEqual(["Talk", "More ways to use your voice"]);
     const talking = render({ view: on, conv: { state: "speaking" } });
-    expect(phone(talking).map(label)[0]).toBe("End conversation");
+    expect(phone(talking).map(label)).toEqual(["End conversation", "More ways to use your voice. Voice replies are on"]);
     expect(lit(phone(talking).join(""))).toHaveLength(1);
-    expect(dot(talking)).toBe(false);
   });
 
   test("10: a host without voice replies has no speaker and no menu row", () => {
