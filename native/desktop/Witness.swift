@@ -10,6 +10,8 @@ private let longText = 20_000
 /// How far up the row of an element is looked for, and the field around what has the keys.
 private let climbMax = 8
 private let statefulRoles: Set<String> = [kAXCheckBoxRole, "AXSwitch", kAXRadioButtonRole]
+/// From here up lie menus and help tags.
+private let menuLayer = Int(CGWindowLevelForKey(.popUpMenuWindow))
 
 extension Want {
   init(_ act: Act) {
@@ -139,6 +141,8 @@ final class Watched {
   private var want: Want
   private let of: Subject, calls: WitnessCalls, ledgers: Ledgers, check: () throws -> Void
   private var before = Witness(), beforeNs: UInt64 = 0, pointer: CGPoint?, active: pid_t?
+  /// Every window that was there before the step, whoever drew it.
+  private var drawn: Set<CGWindowID> = []
   /// The program was late once: from then on only macOS itself is asked.
   private var silent = false
   /// What the check threw between two reads: from then on nothing is asked.
@@ -194,7 +198,7 @@ final class Watched {
       return try watched(want, before, left: left, &ledger, &why, now: nowNs, sleep: { ns in
         let end = nowNs() + ns
         while nowNs() < end { try check(); usleep(UInt32(min(sliceNs, end - min(end, nowNs())) / 1000)) }
-      }, look: { try look(first: false) })
+      }, look: { try look(first: false) }, late: late)
     }
     if verdict == .done(.windowGone) { ledgers.forget(of.window) }
     return verdict
@@ -211,7 +215,9 @@ final class Watched {
 
   private func look(first: Bool) throws -> Witness {
     try check()
-    var w = Witness(calls.windows(), of.window, of.pid)
+    let all = calls.windows()
+    if first { drawn = Set(all.map(\.id)) }
+    var w = Witness(all, of.window, of.pid)
     if w.windowThere == false { return w }
     if case .copy = want { w.clipboard = calls.clipboard() }
     let picture = wantsPicture ? Beside { [calls, of] in try calls.tiles(of.window, $0) } : nil
@@ -221,6 +227,30 @@ final class Watched {
     if !first, case .done = judge(want, before, w, left: true, proven: { _ in false }) { return w }
     if let tiles = try picture?.wait(check), first || !disturbed(w) { w.tiles = tiles }
     return w
+  }
+
+  /// The look for a window that comes late: macOS alone is asked what is drawn, and a sheet is a window there too. No menu and no help tag counts, since
+  /// one can come up under a pointer that only rests.
+  private func late() throws -> Witness {
+    try check()
+    let all = calls.windows()
+    var w = Witness(all, of.window, of.pid)
+    if w.windows != nil {
+      let new = all.filter { !drawn.contains($0.id) && $0.layer < menuLayer && ($0.pid == of.pid || isPanelOfIt($0, among: all)) }
+      w.windows = before.windows.map { $0.union(new.map(\.id)) }
+    }
+    if let ended { throw ended }
+    return w
+  }
+  /// An Open or Save window can be drawn by a program of macOS that is its host. The program of the step then names it as its own window with the keys, or as
+  /// a sheet of that, and draws nothing in its place itself.
+  private func isPanelOfIt(_ win: Win, among all: [Win]) -> Bool {
+    guard let front = axElement(read(AXUIElementCreateApplication(of.pid), kAXFocusedWindowAttribute)) else { return false }
+    let sheets = axElements(read(front, kAXChildrenAttribute)).filter { role($0) == kAXSheetRole }
+    return ([front] + sheets).contains { el in
+      guard let at = ask({ calls.frame(el) }), near(at, win.frame) else { return false }
+      return !all.contains { $0.pid == of.pid && near($0.frame, at) }
+    }
   }
 
   /// Whether the picture may show what the owner did: his pointer lights up what it goes over, and an active program looks different.
