@@ -151,19 +151,19 @@ export function PeoplePicture({ message, name, now, get, bare }: FileProps & { /
       </button>
       {part !== null && <Progress part={part} label={PEOPLE_SAY()[mine ? "sending" : "receiving"](shown(file.name))} />}
       {(said || error) && <p className={cn("max-w-72 px-1 text-xs", error ? "text-tone-danger-fg" : "text-muted-foreground")}>{error ?? said}</p>}
-      {large && full && <PictureViewer src={full} name={shown(file.name)} size={file.size} onClose={() => setLarge(false)} />}
+      {large && full && <PictureViewer id={file.id} src={full} name={shown(file.name)} size={file.size} onClose={() => setLarge(false)} />}
     </div>
   );
 }
 
 /** The large view with zoom and download, in a modal dialog so Esc closes it and not the panel under it. */
-function PictureViewer({ src, name, size, onClose }: { src: string; name: string; size: number; onClose: () => void }) {
+function PictureViewer({ id, src, name, size, onClose }: { id: string; src: string; name: string; size: number; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   // Before the viewer's own effect puts the focus on Close; closing gives it back to the picture.
   useLayoutEffect(() => { const d = ref.current; d?.showModal(); return () => d?.close(); }, []);
   return (
     <dialog ref={ref} aria-label={name} data-drive="private" onCancel={(e) => { e.preventDefault(); onClose(); }} className="m-0 h-dvh max-h-none w-screen max-w-none bg-black p-0 open:flex">
-      <Lightbox embedded start={0} onClose={onClose} images={[{ key: name, mime: "", label: name, size, src }]} />
+      <Lightbox embedded start={0} onClose={onClose} images={[{ key: id, mime: "", label: name, size, src }]} />
     </dialog>
   );
 }

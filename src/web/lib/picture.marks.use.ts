@@ -90,7 +90,12 @@ export function usePictureMarks({ box, text, setText, dictating, attach }: Box) 
     before.current = new Map(attach.items.map((a) => [a.key, a.status]));
   }, [attach.items]);
 
-  const add = (files: readonly File[], words = "", over = false) => put(attach.add(files).map((n) => pictureMark(n, word)), words, over);
+  /** Returns the numbers the taken pictures got. */
+  const add = (files: readonly File[], words = "", over = false): number[] => {
+    const numbers = attach.add(files);
+    put(numbers.map((n) => pictureMark(n, word)), words, over);
+    return numbers;
+  };
   return {
     add: (files: readonly File[]) => add(files),
     insert: (n: number) => put([pictureMark(n, word)]),

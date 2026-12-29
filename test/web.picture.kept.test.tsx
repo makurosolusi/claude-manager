@@ -1,13 +1,21 @@
 // T-337: after drawing, the preview shows the edited picture and Copy and Download give exactly that. Canvas and clipboard are stand-ins.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { createElement } from "react";
+import { createElement, useState, type ReactElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import type { Idea } from "../src/ideas/ideas.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
-import { Lightbox } from "../src/web/components/chat.lightbox.tsx";
+import { BlobLightbox, Lightbox } from "../src/web/components/chat.lightbox.tsx";
+import { PeoplePicture } from "../src/web/components/people.file.tsx";
+import { ShownList } from "../src/web/components/results.list.tsx";
+import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
+import { IdeasPanel } from "../src/web/components/workspace.ideas.tsx";
+import type { IdeaBox } from "../src/web/lib/ideas.use.ts";
 import { drawingOf, keepDrawing } from "../src/web/lib/picture.edit.ts";
 import { commit, emptyHistory } from "../src/web/lib/screenshot.annotate.ts";
-import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
+import { IMAGES_PER_MESSAGE, useAttachments } from "../src/web/lib/workspace.attach.ts";
+import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
+import { installTinyDom, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
 
 type Node = { childNodes: Node[]; nodeName: string; textContent: string; getAttribute?: (k: string) => string | null };
 
@@ -349,5 +357,195 @@ describe("the preview after editing", () => {
     expect(button("Continue editing")).toBeUndefined();
     expect(button("Show original")).toBeUndefined();
     expect(src().startsWith("blob:")).toBe(false);
+  });
+});
+
+// T-463: a drawing stays on the picture it was made on, the editor works over a modal window, and a refused attach keeps it.
+describe("a kept drawing belongs to one picture", () => {
+  let undoStubs: (() => void)[] = [];
+  beforeAll(() => {
+    const undoDialog = stubDialog();
+    const closest = proto.closest;
+    proto.closest = function (this: any, selector: string) {
+      if (selector !== "dialog[open]") return null;
+      for (let n = this; n; n = n.parentNode) if (n.nodeName === "DIALOG" && n.open) return n;
+      return null;
+    };
+    const xhr = g.XMLHttpRequest;
+    // Uploads stay under way: these tests are about the box taking the picture, not about sending it.
+    g.XMLHttpRequest = class { upload = {}; open() {} setRequestHeader() {} send() {} abort() {} };
+    undoStubs = [undoDialog, () => { proto.closest = closest; g.XMLHttpRequest = xhr; }];
+  });
+  afterAll(() => undoStubs.forEach((undo) => undo()));
+
+  function mount(element: ReactElement) {
+    const box = tinyBox();
+    g.document.body.appendChild(box);
+    root = createRoot(box);
+    flushSync(() => root!.render(element));
+  }
+  const untouched = () => {
+    expect(button("Edit")).toBeDefined();
+    expect(button("Continue editing")).toBeUndefined();
+    expect(button("Show original")).toBeUndefined();
+  };
+  async function viewBlob(path: string, bytes: string) {
+    mount(createElement(BlobLightbox, { pictures: [{ key: path, blob: new Blob([bytes], { type: "image/png" }), label: "shot.png" }], start: path, onClose: () => {} }));
+    await settle();
+  }
+
+  test("case 1: another idea's first picture opens as it is", async () => {
+    const idea = (id: string, sha: string): Idea => ({
+      id, project: "/p", text: "[Image 1] too small", pos: 1, rev: 1, createdAt: 0, updatedAt: 0, discussedAt: null, sentUuid: null, deletedAt: null,
+      pictures: [{ sha, mime: "image/png", name: "shot.png", thumb: "data:image/jpeg;base64,x", bytes: 1 }],
+    });
+    function openPicture(of: Idea) {
+      mount(createElement(IdeasPanel, { list: { open: [of], discussed: [], deleted: [] }, box: {} as IdeaBox, act: () => {}, readOnly: true, onDeleted() {}, onBoth() {} }));
+      flushSync(() => props(nodes().find((n) => n.nodeName === "BUTTON" && props(n)["aria-expanded"] !== undefined)!).onClick({}));
+      flushSync(() => props(named("Open image 1")!).onClick({}));
+    }
+    openPicture(idea("idea-a", "sha-a"));
+    await cropAndLeave();
+    closeViewer();
+    openPicture(idea("idea-b", "sha-b"));
+    untouched();
+    closeViewer();
+    openPicture(idea("idea-a", "sha-a"));
+    expect(button("Continue editing")).toBeDefined();
+  });
+
+  test("case 2 and 8: a rewritten file opens without the old edit, an unchanged one keeps it", async () => {
+    await viewBlob("/x/shot.png", "first");
+    await cropAndLeave();
+    closeViewer();
+    await viewBlob("/x/shot.png", "first");
+    expect(button("Continue editing")).toBeDefined();
+    closeViewer();
+    await viewBlob("/x/shot.png", "other");
+    untouched();
+  });
+
+  test("case 2 in the Results list: the row's picture, rewritten, opens without the old edit", async () => {
+    let bytes = "one";
+    const fetchBefore = g.fetch;
+    g.fetch = async (u: string) => (String(u).endsWith("/api/session") ? Response.json({ write: true, token: "t" }) : new Response(bytes, { headers: { "content-type": "image/png" } }));
+    const openRow = async () => {
+      const results = [{ title: "shot.png", info: { real: "/r/shot.png", rel: null, project: null, preview: "image", size: bytes.length } }];
+      mount(createElement(ShownList, { results: results as never, root: "/p" }));
+      await settle();
+      flushSync(() => props(nodes().find((n) => n.nodeName === "BUTTON" && n.textContent === "shot.png")!).onClick({}));
+      await settle();
+    };
+    try {
+      await openRow();
+      await cropAndLeave();
+      closeViewer();
+      await openRow();
+      expect(button("Continue editing")).toBeDefined();
+      closeViewer();
+      bytes = "other";
+      await openRow();
+      untouched();
+    } finally {
+      g.fetch = fetchBefore;
+    }
+  });
+
+  /** A picture in the chat between people, opened large. */
+  function peoplePicture(id: string) {
+    const message = { mine: true, local: { url: "blob:people", progress: 1 }, file: { id, name: "image.png", size: 3 } };
+    mount(createElement(PeoplePicture, { message: message as never, name: "Ana", now: 0, get: (async () => new Blob()) as never, bare: false }));
+    flushSync(() => props(nodes().find((n) => n.nodeName === "BUTTON")!).onClick({}));
+  }
+
+  test("case 3: two files both called image.png do not share an edit", async () => {
+    peoplePicture("file-1");
+    await cropAndLeave();
+    closeViewer();
+    peoplePicture("file-2");
+    untouched();
+  });
+
+  test("case 4: the editor is inside the open window, and Escape closes only the editor", async () => {
+    const keys: ((e: object) => void)[] = [];
+    const add = g.window.addEventListener;
+    g.window.addEventListener = (type: string, fn: (e: object) => void) => { if (type === "keydown") keys.push(fn); };
+    try {
+      peoplePicture("file-3");
+      await edit();
+      expect(all(nodes().find((n) => n.nodeName === "DIALOG")!).includes(editor()!)).toBe(true);
+      let prevented = false;
+      // First press lets go of the tool, the second leaves the editor.
+      for (let i = 0; i < 2; i++) flushSync(() => keys.at(-1)!({ key: "Escape", preventDefault: () => { prevented = true; }, stopPropagation() {} }));
+      await settle();
+      expect(prevented).toBe(true); // so the window's own Escape does not close it
+    } finally {
+      g.window.addEventListener = add;
+    }
+    expect(editor()).toBeUndefined();
+    expect(nodes().some((n) => n.nodeName === "DIALOG")).toBe(true);
+  });
+
+  test("case 5: an embedded viewer outside a window puts the editor in the page", async () => {
+    view(pictures(), { embedded: true });
+    await edit();
+    expect(g.document.body.childNodes).toContain((editor() as unknown as { parentNode: Node }).parentNode);
+  });
+
+  let attach: ReturnType<typeof useAttachments>;
+  /** The real message box with a viewer beside it. */
+  function Chat({ images }: { images: ReturnType<typeof pictures> }) {
+    attach = useAttachments("/p");
+    const [open, setOpen] = useState(true);
+    return createElement("div", null,
+      createElement(WorkspaceComposer, { managerId: "m1", draftKey: `chat:${images[0]!.key}`, onSend: () => {}, working: false, onStop: () => {}, onNewChat: () => {}, meta: EMPTY_META, attach, placeholder: "Reply" }),
+      open && createElement(Lightbox, { images, start: 0, onClose: () => setOpen(false) }));
+  }
+  async function attachEdited(alreadyInBox: number) {
+    const images = pictures();
+    mount(createElement(Chat, { images }));
+    await settle();
+    flushSync(() => { if (alreadyInBox) attach.add(Array.from({ length: alreadyInBox }, (_, i) => new File(["x"], `in-${i}.png`, { type: "image/png" }))); });
+    await edit();
+    crop();
+    click("Attach to chat");
+    await settle();
+    expect(editor()).toBeUndefined();
+    expect(button("Edit")).toBeUndefined(); // the viewer closed
+    const held = attach.items.length, notice = attach.notice;
+    closeViewer();
+    await settle();
+    view(images);
+    return { held, notice };
+  }
+
+  test("case 6: a full message box refuses, says why, and the drawing is still there", async () => {
+    const { held, notice } = await attachEdited(IMAGES_PER_MESSAGE);
+    expect(held).toBe(IMAGES_PER_MESSAGE);
+    expect(notice).toBeTruthy();
+    expect(button("Continue editing")).toBeDefined();
+    expect(await json(live.get(src())!)).toEqual(CROPPED);
+  });
+
+  test("case 7: a box with room takes the picture once, and the drawing goes", async () => {
+    const { held } = await attachEdited(0);
+    expect(held).toBe(1);
+    untouched();
+  });
+
+  test("case 9: an empty or unreadable picture still opens, and the latest list wins", async () => {
+    const unreadable = new Blob(["x"], { type: "image/png" });
+    unreadable.arrayBuffer = () => Promise.reject(new Error("gone"));
+    const viewer = (key: string, blob: Blob) => createElement(BlobLightbox, { pictures: [{ key, blob, label: `${key}.png` }], start: key, onClose: () => {} });
+    mount(viewer("old", new Blob([])));
+    flushSync(() => root!.render(viewer("new", unreadable)));
+    await settle();
+    expect(named("Image viewer: new.png")).toBeDefined();
+    expect(named("Image viewer: old.png")).toBeUndefined();
+    await cropAndLeave();
+    closeViewer();
+    mount(viewer("new", unreadable));
+    await settle();
+    untouched();
   });
 });

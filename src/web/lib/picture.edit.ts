@@ -86,6 +86,16 @@ export function saveFile(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+/** Names a picture's bytes (cyrb53 and the length). Not a security hash; unlike `crypto.subtle` it is there on a plain http address too. */
+export async function contentOf(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (const byte of bytes) { a = Math.imul(a ^ byte, 2654435761); b = Math.imul(b ^ byte, 1597334677); }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return `${(4294967296 * (2097151 & b) + (a >>> 0)).toString(36)}-${bytes.length}`;
+}
+
 /** A kept drawing, the picture it gives once made, and whether it was copied or downloaded. */
 export interface Kept { drawing: History; taken: boolean; png?: Blob }
 

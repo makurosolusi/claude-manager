@@ -141,7 +141,7 @@ function Row({ idea, box, act, readOnly, onDeleted, onBoth, up, down }: RowProps
       </div>
       {picture !== null && (
         <Lightbox start={picture} onClose={() => setPicture(null)}
-          images={idea.pictures.map((p, i) => ({ key: p.sha, id: String(i), mime: p.mime, label: label(i), size: p.bytes, src: pictureUrl(p.sha) }))} />
+          images={idea.pictures.map((p, i) => ({ key: p.sha, id: `${idea.id}:${i}:${p.sha}`, mime: p.mime, label: label(i), size: p.bytes, src: pictureUrl(p.sha) }))} />
       )}
       {idea.masked && !idea.deletedAt && <p className="px-2 pt-1 text-xs text-muted-foreground">{t.masked}</p>}
       {!readOnly && (

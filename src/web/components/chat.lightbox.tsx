@@ -5,7 +5,7 @@ import { attachmentUrl } from "../../attachments/attachments.types.ts";
 import { fmtBytes, ImagePlaceholder, loadFailed } from "@/components/chat.images.tsx";
 import { ScreenshotEditor } from "@/components/screenshot.editor.lazy.tsx";
 import { usePictureAgain } from "@/lib/picture.again.ts";
-import { copyPng, copyProblem, drawingOf, dropDrawing, editedName, keepDrawing, keptOf, openProblem, pictureSource } from "@/lib/picture.edit.ts";
+import { contentOf, copyPng, copyProblem, drawingOf, dropDrawing, editedName, keepDrawing, keptOf, openProblem, pictureSource } from "@/lib/picture.edit.ts";
 import type { History } from "@/lib/screenshot.annotate.ts";
 import { exportPng, type Source } from "@/lib/screenshot.render.ts";
 import { words } from "../../lang/lang.ts";
@@ -15,7 +15,7 @@ import { lightboxAct, shownIndex, stepIndex } from "@/lib/lightbox.keys.ts";
 import { doubleZoom, pinch, readZoom, settle, wheelFactor, ZOOM, zoomAbout, type Point, type View } from "@/lib/lightbox.zoom.ts";
 
 /** One image the lightbox can show. */
-export interface LightboxImage { key: string; mime: string; label: string; size?: number; /** Names this image in its list (two entries can share a file); the viewer follows it when the list changes. Default: `key`. */ id?: string; /** A remote http(s) address to show instead of the stored attachment `key` names. */ src?: string; /** Its address lives only as long as the viewer, so there is no "Open original". */ noOriginal?: boolean; /** The name Download saves under, when `label` is words about the picture. */ file?: string }
+export interface LightboxImage { key: string; mime: string; label: string; size?: number; /** Names this image in its list (two entries can share a file); the viewer follows it when the list changes. Default: `key`. */ id?: string; /** Names the bytes shown, where the same `id` or `key` can show others: a drawing stays with these. */ content?: string; /** A remote http(s) address to show instead of the stored attachment `key` names. */ src?: string; /** Its address lives only as long as the viewer, so there is no "Open original". */ noOriginal?: boolean; /** The name Download saves under, when `label` is words about the picture. */ file?: string }
 
 const SAY = words(
   {
@@ -32,6 +32,11 @@ const SAY = words(
   },
 );
 
+/** What a picture's drawing is kept under. */
+const keptId = ({ id, key, content }: LightboxImage): string => (content ? `${id ?? key}#${content}` : id ?? key);
+/** Tells apart the openings of pictures whose bytes could not be read. */
+let unreadOpenings = 0;
+
 /** The name of a button that opens a picture in the viewer. */
 export const enlargeLabel = (name: string): string => SAY().enlarge(name);
 /** A pointer that moved further than this (px) was a drag, not a click on the backdrop. */
@@ -47,8 +52,8 @@ const FIT: View = { zoom: 1, x: 0, y: 0 };
 /** Copies the image to the clipboard; browsers take PNG only, so it is drawn to one. */
 const copyImage = (url: string): Promise<void> => copyPng(pictureSource(url).then((source) => exportPng(source, [], Infinity, Infinity)));
 
-/** The picture being edited, as it was when Edit was pressed. */
-interface Editing { id: string; name: string; source: Source }
+/** The picture being edited, as it was when Edit was pressed, and where its editor goes. */
+interface Editing { id: string; name: string; source: Source; host: Element }
 
 /** Keeps what happens in the editor from the layers around the viewer: a portal's events still bubble to its React parents. */
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
@@ -86,7 +91,9 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
   const [copied, setCopied] = useState(false);
   /** Starts another picture from the beginning: fitted, loadable again, its edited version first, not yet copied. */
   const refit = () => { setView(FIT); setFailed(false); setOriginal(false); setCopied(false); };
-  const result = edit ? keptOf(ids[index ?? 0] ?? "")?.png : undefined;
+  const image = images[index ?? 0];
+  const id = image ? keptId(image) : "";
+  const result = edit ? keptOf(id)?.png : undefined;
   const [address, setAddress] = useState<{ png: Blob; url: string } | null>(null);
   // Before paint, so the original is never on screen while the edited picture's address is made.
   useLayoutEffect(() => {
@@ -100,7 +107,6 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
   const pointers = useRef(new Map<number, Point>());
   const press = useRef({ backdrop: false, moved: 0 });
   const closeRef = useRef<HTMLButtonElement>(null);
-  const image = images[index ?? 0];
   const go = (d: number) => { if (index !== null) setShown(ids[stepIndex(index, d, images.length)]!); refit(); };
   /** The picture's fitted size, the room around it and where that room's centre is, as laid out now. */
   const measure = () => {
@@ -140,7 +146,7 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
   const again = usePictureAgain();
   /** The picture on screen, and the one Edit is loading: a slow load must not open over another picture or a closed viewer. */
   const onScreen = useRef("");
-  onScreen.current = index === null ? "" : ids[index]!;
+  onScreen.current = index === null ? "" : id;
   const loading = useRef<string | null>(null);
   /** The editor being left while its picture is made, and the pictures whose taken drawing goes with this viewer. */
   const leaving = useRef<Editing | null>(null);
@@ -224,16 +230,16 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
   const src = !edited ? url : address?.png === edited ? address.url : undefined;
   const size = edited ? edited.size : image.size;
   const file = image.file ?? image.label;
-  const copy = () => (edited ? copyPng(Promise.resolve(edited)) : copyImage(url)).then(() => say(t.copied, NOTE_MS, onScreen.current === ids[index]), (e: unknown) => say(copyProblem(e), PROBLEM_MS));
+  const copy = () => (edited ? copyPng(Promise.resolve(edited)) : copyImage(url)).then(() => say(t.copied, NOTE_MS, onScreen.current === id), (e: unknown) => say(copyProblem(e), PROBLEM_MS));
   const many = images.length > 1;
-  const id = ids[index]!;
   const openEditor = () => {
     if (editing || loading.current === id) return;
     loading.current = id;
     const wanted = () => loading.current === id && onScreen.current === id;
     const done = () => { if (loading.current === id) loading.current = null; };
     pictureSource(url).then(
-      (source) => { if (wanted()) setEditing({ id, source, name: file }); done(); },
+      // Found now, not at the first render: a modal window around an embedded viewer opens after it. Only what is inside one takes clicks.
+      (source) => { if (wanted()) setEditing({ id, source, name: file, host: stageRef.current?.closest("dialog[open]") ?? inside ?? document.body }); done(); },
       (e: unknown) => { if (wanted()) say(openProblem(e, "edit"), PROBLEM_MS); done(); },
     );
   };
@@ -255,12 +261,14 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
       (e: unknown) => { done(); say(SAY().noResult((e as Error).message), PROBLEM_MS); },
     );
   };
-  const attach = again && ((png: Blob) => {
+  const attach = again && ((png: Blob, drawing: History) => {
     if (!editing) return;
-    dropDrawing(editing.id);
     setEditing(null);
     onClose();
-    again(new File([png], editedName(editing.name), { type: "image/png" }));
+    const refused = again(new File([png], editedName(editing.name), { type: "image/png" })) === false;
+    // Dropped also when refused, then kept anew: one copied earlier would still leave with this viewer.
+    dropDrawing(editing.id);
+    if (refused && drawing.now.length > 0) keepDrawing(editing.id, drawing).png = png;
   });
   const hidden = editing ? " invisible" : "";
 
@@ -309,7 +317,7 @@ export function Lightbox({ images, start, onClose, actions, embedded = false, ed
         <div className="contents" {...KEPT_INSIDE}>
           <ScreenshotEditor source={editing.source} name={editing.name} label={t.editing} start={drawingOf(editing.id)} onCancel={closeEditor} keeps onSend={attach ?? undefined} />
         </div>,
-        inside ?? document.body,
+        editing.host,
       )}
     </>
   );
@@ -322,12 +330,27 @@ export interface BlobPicture { key: string; blob: Blob; label: string; size?: nu
  * The viewer over pictures held in memory. It makes its own addresses, so it keeps working when the preview that loaded a picture
  * drops its address; they are freed when the viewer closes. `pictures` must keep its identity between renders (useMemo).
  */
-export function BlobLightbox({ pictures, start, onClose }: { pictures: readonly BlobPicture[]; start: string; onClose: () => void }) {
+export function BlobLightbox({ pictures, start, onClose, embedded }: { pictures: readonly BlobPicture[]; start: string; onClose: () => void; embedded?: boolean }) {
   const [images, setImages] = useState<readonly LightboxImage[]>([]);
   useEffect(() => {
-    const made = pictures.map(({ key, blob, label, size, file }) => ({ key, label, size, file, mime: blob.type, noOriginal: true, src: URL.createObjectURL(blob) }));
-    setImages(made);
-    return () => made.forEach((i) => URL.revokeObjectURL(i.src));
+    let live = true;
+    const made: string[] = [];
+    // Shown once the bytes are named, so the original is never on screen before its kept edit.
+    void Promise.all(pictures.map(async ({ key, blob, label, size, file }) => {
+      const named = await contentOf(blob).then((content) => ({ content }), (e: unknown) => {
+        console.warn(`viewer: could not read a picture: ${(e as Error).message}`);
+        return { id: `${key}#unread-${++unreadOpenings}` };
+      });
+      return { blob, image: { key, label, size, file, mime: blob.type, noOriginal: true, ...named } };
+    })).then((read) => {
+      if (!live) return;
+      setImages(read.map(({ blob, image }) => {
+        const src = URL.createObjectURL(blob);
+        made.push(src);
+        return { ...image, src };
+      }));
+    });
+    return () => { live = false; made.forEach((url) => URL.revokeObjectURL(url)); };
   }, [pictures]);
-  return images.length ? <Lightbox images={images} start={Math.max(0, images.findIndex((i) => i.key === start))} onClose={onClose} /> : null;
+  return images.length ? <Lightbox images={images} start={Math.max(0, images.findIndex((i) => i.key === start))} onClose={onClose} embedded={embedded} /> : null;
 }

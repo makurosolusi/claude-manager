@@ -32,7 +32,7 @@ type Props = {
   /** The caller keeps the drawing after `onCancel`. */
   keeps?: boolean;
   /** The finishing button's action; without it there is no such button. */
-  onSend?: (png: Blob) => void;
+  onSend?: (png: Blob, drawing: History) => void;
   /** A drawing to go on with. */
   start?: History;
   /** The picture's file name, for Download. */
@@ -237,12 +237,12 @@ export function ScreenshotEditor({ source, onCancel, onSend, start, name = "scre
     if (s?.kind === "text") setTyping({ at: s.at, value: s.text, index: i, color: s.color, size: s.size });
   };
 
-  const send = async (finish: (png: Blob) => void) => {
+  const send = async (finish: (png: Blob, drawing: History) => void) => {
     setBusy(true);
     setError(null);
     try {
       const png = await exportPng(source, hist.now, IMAGE_MAX_BYTES);
-      if (alive.current) finish(png); // he may have closed the editor while it was prepared
+      if (alive.current) finish(png, hist); // he may have closed the editor while it was prepared
     } catch (e) { failed(e); setBusy(false); }
   };
   const box = canvas.current?.getBoundingClientRect();

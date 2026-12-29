@@ -1,7 +1,7 @@
 // The Results rows: what the manager showed him, each with its title, its kind (a picture: its thumbnail) and when.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FileSpreadsheet, FileText, FileType, Film, Globe, Image as ImageIcon, Music, type LucideIcon } from "lucide-react";
-import { Lightbox } from "@/components/chat.lightbox.tsx";
+import { BlobLightbox } from "@/components/chat.lightbox.tsx";
 import { PathMenu } from "@/components/chat.path.tsx";
 import { tooBig } from "@/components/chat.preview.tsx";
 import { useExpandedLayer } from "@/components/dock.expand.tsx";
@@ -25,31 +25,33 @@ const iconOf = (path: string): LucideIcon => ICONS.find(([re]) => re.test(path))
 
 const ROW = `flex min-h-10 w-full min-w-0 items-center gap-2 rounded-sm text-left text-sm hover:bg-accent max-sm:min-h-11 ${FOCUS}`;
 
-/** A picture's own bytes as an address, through the checked serve route; null until then, or when it cannot be shown. */
-function usePicture(info: FileInfo): string | null {
-  const [url, setUrl] = useState<string | null>(null);
+interface Picture { url: string; blob: Blob }
+
+/** A picture's own bytes and an address for them, through the checked serve route; null until then, or when it cannot be shown. */
+function usePicture(info: FileInfo): Picture | null {
+  const [picture, setPicture] = useState<Picture | null>(null);
   useEffect(() => {
     if (info.preview !== "image" || tooBig(info)) return;
     let live = true;
     let made: string | null = null;
-    fetchServed(info.real).then((blob) => { if (live) setUrl((made = URL.createObjectURL(blob))); },
+    fetchServed(info.real).then((blob) => { if (live) setPicture({ url: (made = URL.createObjectURL(blob)), blob }); },
       (err: unknown) => console.warn(`results: could not load a picture: ${(err as Error).message}`));
-    return () => { live = false; if (made) URL.revokeObjectURL(made); setUrl(null); };
+    return () => { live = false; if (made) URL.revokeObjectURL(made); setPicture(null); };
   }, [info.real, info.size]);
-  return url;
+  return picture;
 }
 
-interface RowProps { r: ShownResult; root: string | undefined; onOpenFile?: (path: string) => void; onView: (r: ShownResult, src: string) => void }
+interface RowProps { r: ShownResult; root: string | undefined; onOpenFile?: (path: string) => void; onView: (r: ShownResult, blob: Blob) => void }
 
 /** A project file opens beside the chat, a picture in the viewer, anything else offers what the chat offers for its path. */
 function Row({ r, root, onOpenFile, onView }: RowProps) {
   const layer = useExpandedLayer();
-  const src = usePicture(r.info);
+  const picture = usePicture(r.info);
   const Icon = iconOf(r.info.real);
   const inPanel = !!onOpenFile && r.info.rel !== null && r.info.project === root;
   const inside = (
     <>
-      {src ? <img src={src} alt="" className="size-9 shrink-0 rounded-md bg-muted object-cover" />
+      {picture ? <img src={picture.url} alt="" className="size-9 shrink-0 rounded-md bg-muted object-cover" />
         : <span className="flex w-9 shrink-0 justify-center"><Icon aria-hidden className="size-4 text-muted-foreground" /></span>}
       <span className="min-w-0 flex-1">
         <span className="block truncate">{r.title}</span>
@@ -57,7 +59,7 @@ function Row({ r, root, onOpenFile, onView }: RowProps) {
       </span>
     </>
   );
-  const open = inPanel ? () => { layer?.close(); onOpenFile(r.info.rel!); } : src ? () => onView(r, src) : null;
+  const open = inPanel ? () => { layer?.close(); onOpenFile(r.info.rel!); } : picture ? () => onView(r, picture.blob) : null;
   return (
     <li className="min-w-0" title={r.info.real}>
       {open ? <button type="button" onClick={open} className={ROW}>{inside}</button>
@@ -74,14 +76,15 @@ export function ShownList({ results, root, onOpenFile }: { results: readonly Sho
   const layer = useExpandedLayer();
   const grown = useShowMore(results, { initial: SHOW_MORE_PANEL });
   const paged = usePager(results, SHOW_MORE_WIDGET);
-  const [viewed, setViewed] = useState<{ r: ShownResult; src: string } | null>(null);
-  const viewer = viewed && <Lightbox images={[{ id: viewed.r.info.real, key: viewed.r.info.real, src: viewed.src, noOriginal: true, mime: "image/*", label: viewed.r.title, size: viewed.r.info.size }]} start={0} onClose={() => setViewed(null)} embedded={layer !== null} />;
+  const [viewed, setViewed] = useState<{ r: ShownResult; blob: Blob } | null>(null);
+  const pictures = useMemo(() => (viewed ? [{ key: viewed.r.info.real, blob: viewed.blob, label: viewed.r.title, size: viewed.r.info.size }] : []), [viewed]);
+  const viewer = viewed && <BlobLightbox pictures={pictures} start={viewed.r.info.real} onClose={() => setViewed(null)} embedded={layer !== null} />;
   // The large view is the one modal layer: the viewer takes the list's place in it.
   if (layer && viewer) return viewer;
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <ul aria-label={SAY().list} className="flex min-w-0 flex-col">
-        {(layer ? grown.visible : paged.visible).map((r) => <Row key={r.info.real} r={r} root={root} onOpenFile={onOpenFile} onView={(row, src) => setViewed({ r: row, src })} />)}
+        {(layer ? grown.visible : paged.visible).map((r) => <Row key={r.info.real} r={r} root={root} onOpenFile={onOpenFile} onView={(row, blob) => setViewed({ r: row, blob })} />)}
       </ul>
       {layer ? <ShowMore left={grown.left} onMore={grown.more} /> : <Pager {...paged.pager} label={SAY().list} />}
       {viewer}

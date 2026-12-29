@@ -6,8 +6,8 @@ import { attachmentUrl } from "../../attachments/attachments.types.ts";
 
 /** A stored picture; `key` names its file. */
 export interface OldPicture { key: string; mime: string; name?: string }
-/** A stored picture, or a file that was just made (an edited one). */
-type Take = (picture: OldPicture | File) => void;
+/** A stored picture, or a file that was just made (an edited one). For a file, false says the box refused it. */
+type Take = (picture: OldPicture | File) => boolean | void;
 
 let take: Take | null = null;
 const listeners = new Set<() => void>();
