@@ -238,7 +238,7 @@ func chosenOpens(in window: AXUIElement, _ calls: PlaceCalls, _ listing: Listing
       rows += 1
     }
     inside.formUnion(e.kids) // the program can be told by the row or by what lies in it
-    if url == nil { url = calls.value(e.el, kAXURLAttribute) as? URL }
+    if url == nil { url = realURL(calls.value(e.el, kAXURLAttribute)) }
     return rows < 2
   }
   // With part of it unread, or two rows chosen, nobody knows what Enter opens.
@@ -389,7 +389,7 @@ func selection(in roots: [AXUIElement], focus: [AXUIElement], _ calls: PlaceCall
 /// The folder in Finder that this paste, move or drop puts files into, with that of a thing it is for. Empty: no path is told, so its name decides.
 func foldersInto(_ act: Act, item: String?, on e: Element?, drop: Element?, thing: MenuThing?, in front: Front, _ calls: PlaceCalls = world.places) -> [String] {
   let role = roleIn(calls)
-  var document: [String] { (calls.value(front.window, kAXDocumentAttribute) as? String).flatMap(URL.init(string:)).map { $0.isFileURL ? [$0.path] : [] } ?? [] }
+  var document: [String] { (calls.value(front.window, kAXDocumentAttribute) as? String).flatMap { realURL(NSURL(string: $0)) }.map { $0.isFileURL ? [$0.path] : [] } ?? [] }
   /// Without a "/" at its end it can be a file, which lies in the folder, or a folder.
   func folders(_ url: URL) -> [String] { url.hasDirectoryPath ? [url.path] : [url.deletingLastPathComponent().path, url.path] }
   if act.verb == .drag {

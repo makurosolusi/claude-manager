@@ -11,13 +11,19 @@ func roadsTest() -> Never {
   world.secureInput = { false }
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent("roads-\(UUID().uuidString)", isDirectory: true)
   try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-  panelRoads(&out, folder); saveRoads(&out); namelessRoads(&out); lateRoads(&out); finderRoads(&out, folder); lookRoads(&out, folder); stackRoads(&out); listRoads(&out, folder); costOfAClick(&out, folder)
+  panelRoads(&out, folder); referenceRoads(&out, folder); saveRoads(&out); namelessRoads(&out); lateRoads(&out); finderRoads(&out, folder); lookRoads(&out, folder); stackRoads(&out); listRoads(&out, folder); costOfAClick(&out, folder)
   do { try FileManager.default.removeItem(at: folder) } catch { log("the folder of the trial stays: \(error)") }
   print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
   exit(0)
 }
 private func same(_ a: Any?, _ b: Any) -> Bool { (a as? NSObject)?.isEqual(b) == true }
-private extension PanelDesk {
+/// The address as an Open window of macOS gives it. Swift's `NSURL.fileReferenceURL()` hands back a plain path.
+private func reference(_ url: URL) -> NSURL {
+  let told = CFURLCreateFileReferenceURL(nil, url as CFURL, nil)!.takeRetainedValue() as NSURL
+  precondition(told.isFileReferenceURL() && told.absoluteString!.hasPrefix("file:///.file/id="))
+  return told
+}
+extension PanelDesk {
   func toClick(_ name: String, _ more: Json = [:]) throws -> Act {
     let found = try eyes.find(Wish(["named": ["name": name] as Json, "wait": 0, "scroll": false] as Json)) {}
     return try Act((["verb": "click", "snap": (found["snap"] as? Json)?["id"] as? String ?? "", "at": ["ref": 0]] as Json).merging(more) { $1 })
@@ -78,6 +84,29 @@ private func panelRoads(_ out: inout [String: Bool], _ there: URL) {
   let seen = try? plain.eyes.see(image: false), id = (seen?["snap"] as? Json)?["id"] ?? seen?["id"] ?? ""
   let json = try? plain.eyes.look(Act(["verb": "key", "snap": id, "keys": "esc"] as Json)).json
   out["10 another window is none"] = json != nil && json?["panel"] == nil && json?["paths"] == nil && json?["category"] == nil
+}
+
+/// Files that are told by a reference: the rules get the path they lie at, and none for one that is gone.
+private func referenceRoads(_ out: inout [String: Bool], _ folder: URL) {
+  for onPart in [false, true] {
+    // Another one each time: macOS remembers which file a path was.
+    let hidden = folder.appendingPathComponent(onPart ? ".hidden" : ".other", isDirectory: true), file = hidden.appendingPathComponent("a.plist")
+    try! FileManager.default.createDirectory(at: hidden, withIntermediateDirectories: true); try! Data("text".utf8).write(to: file)
+    let at = String(cString: realpath(file.path, nil)), d = PanelDesk("open-panel", title: "Give"), app = d.mac.app(M.letter), told = reference(file), how = onPart ? "a part of the row" : "the row"
+    world.places.onDisk = PlaceCalls.macOS.onDisk
+    d.button.more[kAXEnabledAttribute] = true as CFBoolean
+    let list = d.mac.add(kAXOutlineRole, "", CGRect(x: 220, y: 200, width: 400, height: 200), in: d.panel), row = d.mac.add(kAXRowRole, "", CGRect(x: 220, y: 210, width: 400, height: 20), in: list)
+    let text = d.mac.add(kAXStaticTextRole, "a.plist", CGRect(x: 222, y: 211, width: 200, height: 18), in: row)
+    (onPart ? text : row).more[kAXURLAttribute] = told
+    list.more[kAXSelectedRowsAttribute] = [row.el] as CFArray
+    app.more[kAXFocusedUIElementAttribute] = list.el
+    let steps: [() throws -> Json] = [{ try d.click("a.plist") }, { try d.click("a.plist", ["count": 2]) }, { try d.click("Give") }, { try d.keyed(["verb": "key", "keys": "enter"]) }]
+    out["R a file told by a reference is told by its real path, on \(how)"] = steps.allSatisfy { same(try? $0()["paths"], [at]) }
+    try! FileManager.default.removeItem(at: hidden)
+    out["R one that is gone has no address, on \(how)"] = realURL(told) == nil && steps.allSatisfy {
+      do { let json = try $0(); return json["paths"] == nil && !"\(json)".contains("file-reference") && !"\(json)".contains("/.file") } catch { log("a file that is gone: \(error)"); return false }
+    }
+  }
 }
 
 /// The folder a Save window saves into, by the values of its pop-ups.
@@ -204,6 +233,13 @@ private func finderRoads(_ out: inout [String: Bool], _ folder: URL) {
     d.window.more[kAXDocumentAttribute] = url.absoluteString as CFString
     out["4 a paste and a move say the folder of the window, \(place)"] = [try? d.key("cmd+v"), try? d.key("cmd+alt+v"), try? d.click("Paste Item", [:]), try? d.click("Move Item Here", [:])].allSatisfy { paths($0) == [url.path] }
   }
+  let hidden = folder.appendingPathComponent(".place", isDirectory: true)
+  try! FileManager.default.createDirectory(at: hidden, withIntermediateDirectories: true)
+  let at = String(cString: realpath(hidden.path, nil))
+  d.window.more[kAXDocumentAttribute] = reference(hidden).absoluteString! as CFString
+  out["R a window of a folder told by a reference says its real path"] = paths(try? d.key("cmd+v")) == [at]
+  try! FileManager.default.removeItem(at: hidden)
+  out["R and none once that folder is gone"] = paths(try? d.key("cmd+v")) == []
   out["4 another key or item says none"] = paths(try? d.key("cmd+c")) == [] && paths(try? d.click("Get Info", [:])) == []
   d.window.more[kAXDocumentAttribute] = documents.absoluteString as CFString
   out["4 a drop on a folder says that folder, not the window's"] = drop(on: "LaunchAgents") == [agents.path]
