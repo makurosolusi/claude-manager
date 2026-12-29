@@ -362,7 +362,7 @@ The 146 earlier scenes from behind: right 124, false success 0, false failure 0,
 
 `click` on a row that can be selected and not pressed should do what a person's click does there: select it (`pick` of one), proven by the selection. "The element cannot be pressed" is no answer to somebody who sees a row.
 
-**The new steps of piece 1 on the real screen (29 Dec, 14:40):** 74 pairs of scene and kit from behind: right 46, could not 22, not sure 3, false success 3. In front: right 50 of 75. The false ones and `pick-dead` are faults of the test window
+**The new steps of piece 1 on the real screen (29 Dec, 14:40):** 74 pairs of scene and kit from behind: right 46, could not 22, not sure 3, false success 3. In front: right 50 of 75. The false ones and `pick-dead` were faults of the test window (cured the same day: its pop-up now takes the choice and puts the old one back, as a program that refuses does)
 (its page writes a selection down only on events that a selection through Accessibility does not send; its dead pop-up is not dead for a real press). The engine told nothing wrongly. What an assistant would be stuck on:
 
 | Scene | Cause | Cure |
