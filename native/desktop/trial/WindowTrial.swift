@@ -37,6 +37,11 @@ func windowTest() -> [String: Bool] {
     && unsaved.windows.count == 2 && unsaved.done == [kAXPressAction]
   let deaf = mac(), fixed = mac(); deaf.closes = .ignores; fixed.closes = .never
   out["8 a window that ignores its close button is not done, and one without a button is refused"] = (try? step(deaf).run(.close)).map { $0.verdict == .sent && $0.asks == nil } == true && refusal { _ = try step(fixed).run(.close) }?.code == .disabled && fixed.done.isEmpty
+  for (what, how) in [("ignores its close button", .ignores), ("asks first", .asks)] as [(String, MadeUpMac.Closes)] {
+    let away = mac(); away.closes = how
+    TrialClock.after(1) { away.windows[0].elsewhere = true }
+    out["8 a window that \(what) and goes with its desktop meanwhile is not closed"] = (try? step(away).run(.close).verdict) == .sent
+  }
   let held2 = mac(), stopped = step(held2) { throw Refused(.stopped, "Stopped.") }
   out["8 nothing goes out once the brake is on"] = [.close, .min, .fill].allSatisfy { (op: WindowOp) in refusal { _ = try stopped.run(op) }?.code == .stopped } && held2.done.isEmpty && !stopped.began
 
