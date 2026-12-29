@@ -65,7 +65,7 @@ test("health, models, an unknown address, and speaking without and with a voice"
   expect(models.data.map((m) => m.id)).toEqual(["tinyasr-id-ms", "tinyasr-en-es-it-pt"]);
   expect((await call("/v1/other")).status).toBe(404);
   expect((await call("/v1/audio/speech", { method: "POST" })).status).toBe(501);
-  const voice = serve(async () => "", { speak: async (req) => new Response(`said ${await req.text()}`), close() {} });
+  const voice = serve(async () => "", speakerOf(async (req) => new Response(`said ${await req.text()}`)));
   expect(await (await voice.call("/v1/audio/speech", { method: "POST", body: "halo" })).text()).toBe("said halo");
 });
 
@@ -112,8 +112,17 @@ test("warming answers when the model of the language is loaded, and says why it 
   for (const body of [undefined, "{", "null", '{"language":5}']) expect((await warm(body))[0]).toBe(400);
 });
 
-const speakerOf = (speak: Speaker["speak"]): Speaker => ({ speak, close() {} });
+const speakerOf = (speak: Speaker["speak"], warm: Speaker["warm"] = async () => {}): Speaker => ({ speak, warm, close() {} });
 const SPEAK = "/v1/audio/speech";
+
+test("warming the voice asks the speaker, and is 501 without one", async () => {
+  let warmed = 0;
+  const { call } = serve(async () => "", speakerOf(async () => new Response(), async () => void warmed++));
+  const res = await call(WARM, { method: "POST", body: '{"speak":true}' });
+  expect([res.status, await res.json(), warmed]).toEqual([200, { ok: true }, 1]);
+  const none = await serve(async () => "").call(WARM, { method: "POST", body: '{"speak":true}' });
+  expect([none.status, await none.json()]).toEqual([501, { error: { message: "This computer can't speak yet." } }]);
+});
 
 test("a voice that fails names the kind of failure, never the text", async () => {
   const { call } = serve(async () => "", speakerOf(async (req) => Promise.reject(new TypeError(await req.text()))));

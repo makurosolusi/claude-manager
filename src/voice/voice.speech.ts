@@ -1,5 +1,6 @@
 import { oneshot, type OneshotRun } from "../claude/claude.oneshot.ts";
 import { maskText } from "../claude/secret.mask.ts";
+import { takeMarks } from "../managers/topic.mark.ts";
 import type { VoiceItem } from "./voice.types.ts";
 
 // Turns a batch of owner notices into 2 to 4 short spoken sentences: a cheap model writes them, a fixed template covers a
@@ -18,13 +19,22 @@ const IPV4_RE = /\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b/g;
 const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 const HEX_RE = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,}\b/gi;
 const ID_RE = /\b[a-z]{1,5}-(?=[0-9a-z]*\d)[0-9a-z]{2,40}\b/gi;
-const CODE_RE = /```[\s\S]*?```|`[^`]*`/g;
-const MARKUP_RE = /[*_#>|[\]{}<]+/g;
+/** A fenced block, or inline code with its content as the group. */
+const FENCE_OR_CODE_RE = /```[\s\S]*?```|`([^`]*)`/g;
+/** Inline code that is read: words and numbers, never a path, a call or an assignment; a dot only after a word, not inside one. */
+const PLAIN_CODE_RE = /^(?=.*[\p{L}\p{N}])(?!.*\.\S)[\p{L}\p{M}\p{N} ,.'’-]{1,60}$/u;
+const LINK_RE = /\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))*\)/g;
+const LIST_MARK_RE = /^[ \t]*[-*+][ \t]+/gm;
+const MARKUP_RE = /[*_#>|[\]{}<`]+/g;
 
-/** Plain speakable text: credentials masked; code, links, paths and hash-like ids removed; at most `SPEECH_MAX_CHARS`, cut at a sentence end when it can. */
+/** Plain speakable text: credentials masked; task marks, code (but plain words in backticks), links' addresses, paths and hash-like ids removed; at most `SPEECH_MAX_CHARS`, cut at a sentence end when it can. */
 export function cleanForSpeech(text: string, max = SPEECH_MAX_CHARS): string {
-  const plain = maskText(text, { prose: true }).text
-    .replace(CODE_RE, " ")
+  // The space keeps a masked value from taking the closing backtick with it.
+  const spaced = text.replace(FENCE_OR_CODE_RE, (m, code?: string) => (code === undefined ? m : `\`${code} \``));
+  const plain = takeMarks(maskText(spaced, { prose: true }).text).text
+    .replace(FENCE_OR_CODE_RE, (_, code?: string) => (code !== undefined && PLAIN_CODE_RE.test(code.trim()) ? code.trim() : " "))
+    .replace(LINK_RE, "$1")
+    .replace(LIST_MARK_RE, "")
     .replace(URL_RE, " ")
     .replace(EMAIL_RE, " ")
     .replace(IPV4_RE, " ")

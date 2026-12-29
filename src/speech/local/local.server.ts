@@ -53,9 +53,16 @@ async function transcription(req: Request, recognizer: Recognizer): Promise<Resp
   return Response.json({ text: await recognizer.transcribe(clip, req.signal) });
 }
 
-/** Answers when the model of the language is loaded. */
-async function warm(req: Request, recognizer: Recognizer): Promise<Response> {
-  const body = (await req.json().catch(() => null)) as { language?: unknown } | null;
+const NO_VOICE = "This computer can't speak yet.";
+
+/** Answers when the voice (`speak`) or the model of the language is loaded. */
+async function warm(req: Request, recognizer: Recognizer, speaker?: Speaker): Promise<Response> {
+  const body = (await req.json().catch(() => null)) as { language?: unknown; speak?: unknown } | null;
+  if (body?.speak === true) {
+    if (!speaker) return fail(501, NO_VOICE);
+    await speaker.warm();
+    return Response.json({ ok: true });
+  }
   if (typeof body?.language !== "string") return fail(400, "Send the language as JSON, like {\"language\":\"id\"}.");
   await recognizer.warm({ language: body.language });
   return Response.json({ ok: true });
@@ -75,9 +82,9 @@ export function startSpeechServer(o: SpeechServerOptions): SpeechServer {
       case "POST /v1/audio/transcriptions":
         return transcription(req, o.recognizer);
       case "POST /v1/warm":
-        return warm(req, o.recognizer);
+        return warm(req, o.recognizer, o.speaker);
       case "POST /v1/audio/speech":
-        return o.speaker?.speak(req) ?? fail(501, "This computer can't speak yet.");
+        return o.speaker?.speak(req) ?? fail(501, NO_VOICE);
       default:
         return fail(404, "There is nothing here.");
     }

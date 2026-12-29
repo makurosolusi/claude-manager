@@ -219,16 +219,72 @@ test("a sentence that throws or gives no sound drops the voice", async () => {
 const hundred = (start: string) => `${start} ${"a".repeat(98 - start.length)}.`;
 const THREE = [hundred("Satu"), hundred("Dua"), hundred("Tiga")];
 
-test("long sentences are said one by one, with 0.3 s of silence between them", async () => {
+test("long sentences are said one by one, and nothing is put between them", async () => {
   const { speaker, seen } = setup({ sound: (text) => new Float32Array(text.startsWith("Satu") ? 10 : text.startsWith("Dua") ? 20 : 30).fill(1) });
   const res = await speaker.speak(ask({ input: THREE.join(" ") }));
   const samples = new Int16Array(await res.arrayBuffer(), 44);
   expect(THREE.map((s) => s.length)).toEqual([100, 100, 100]);
   expect(seen.said.map((s) => s.text)).toEqual(THREE);
-  const pause = 0.3 * 44_100;
-  expect(samples.length).toBe(60 + 2 * pause);
-  const silent = [...samples.keys()].filter((i) => samples[i] === 0);
-  expect([silent.length, silent[0], silent.at(-1)]).toEqual([2 * pause, 10, 10 + pause + 20 + pause - 1]);
+  expect(samples.length).toBe(60);
+  expect(samples.every((s) => s > 0)).toBe(true);
+});
+
+const RATE = 44_100;
+const at = (seconds: number) => Math.round(seconds * RATE);
+/** Silence, an optional quiet hiss (5 % of the tone), 0.3 s of tone, silence. */
+function padded(before: number, after: number, hiss = 0): Float32Array {
+  const sound = new Float32Array(at(before) + at(hiss) + at(0.3) + at(after));
+  sound.fill(0.025, at(before), at(before) + at(hiss));
+  sound.fill(0.5, at(before) + at(hiss), at(before) + at(hiss) + at(0.3));
+  return sound;
+}
+
+async function spoken(input: string, sound: (text: string) => Float32Array): Promise<Int16Array> {
+  const { speaker } = setup({ sound });
+  return new Int16Array(await (await speaker.speak(ask({ input }))).arrayBuffer(), 44);
+}
+
+/** Seconds of silence or hiss before the tone, and after it. */
+function around(samples: Int16Array): [number, number] {
+  const tone = (v: number) => v > 8_000;
+  return [samples.findIndex(tone) / RATE, (samples.length - 1 - samples.findLastIndex(tone)) / RATE];
+}
+
+test("the silence around the words is cut: 60 ms before, 260 ms after a sentence, 90 ms else", async () => {
+  for (const [text, tail] of [["Halo.", 0.26], ['Dia bilang "halo!"', 0.26], ["Catatan:", 0.26], ["Halo, saya", 0.09]] as const) {
+    const samples = await spoken(text, () => padded(0.5, 0.7));
+    const [before, after] = around(samples);
+    expect(Math.abs(before - 0.06)).toBeLessThan(0.01);
+    expect(Math.abs(after - tail)).toBeLessThan(0.01);
+  }
+});
+
+test("shorter silence is kept as it is, and only silence is left unchanged", async () => {
+  expect((await spoken("Halo.", () => padded(0.02, 0.03))).length).toBe(at(0.02) + at(0.3) + at(0.03));
+  expect((await spoken("Halo.", () => new Float32Array(1_000))).length).toBe(1_000);
+});
+
+test("a quiet sound before the loud one is part of the word, and a cut edge fades", async () => {
+  const samples = await spoken("Sudah.", () => padded(0.5, 0.7, 0.1));
+  expect(Math.abs(around(samples)[0] - 0.16)).toBeLessThan(0.01); // 60 ms, then the 100 ms hiss
+  expect(samples[0]).toBe(0);
+  const long = await spoken("Halo.", () => new Float32Array(at(1)).fill(0.5, 0, at(0.3)).fill(0.001, at(0.3)));
+  expect(long.at(-1)).toBe(0); // the faint rest was cut and faded out
+  expect(long[0]).toBe(16384); // nothing was cut at the start, so no fade there
+});
+
+test("every piece is trimmed, also between the inner ones", async () => {
+  const samples = await spoken(THREE.join(" "), () => padded(0.5, 0.7));
+  expect(samples.length).toBe(3 * (at(0.06) + at(0.3) + at(0.26)));
+});
+
+test("warm loads the voice once, also when asked twice at once, and says why it could not", async () => {
+  const { speaker, seen } = setup();
+  await Promise.all([speaker.warm(), speaker.warm()]);
+  await speaker.speak(ask({ input: "Halo." }));
+  expect([seen.files, seen.loads, seen.said.length]).toEqual([1, 1, 1]);
+  const broken = setup({ load: async () => Promise.reject(new TypeError("inside")) });
+  expect((await failure(broken.speaker.warm())).status).toBe(500);
 });
 
 test("short sentences and marks are joined, and a long one stays whole", async () => {

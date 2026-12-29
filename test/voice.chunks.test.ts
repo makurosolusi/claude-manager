@@ -11,15 +11,17 @@ describe("createChunker", () => {
     const c = createChunker();
     expect(c.push("Oke. ")).toEqual([]); // 4 characters: too short alone
     expect(c.push("Saya cek dulu ya. Lalu")).toEqual(["Oke. Saya cek dulu ya."]);
-    expect(c.flush()).toEqual(["Lalu"]);
+    expect(c.flush()).toEqual(["Lalu."]);
   });
 
-  test("later sentences merge until about 80 characters", () => {
+  test("the second chunk goes out from 40 characters, later sentences merge until about 80", () => {
     const s = "Ini kalimat kedua yang cukup panjang.";
-    const out = run(["Halo, ini kalimat pertama. ", `${s} `, `${s} `, `${s} `, `${s} `]);
-    expect(out[0]).toBe("Halo, ini kalimat pertama.");
-    expect(out[1]).toBe(`${s} ${s} ${s}`); // 37+1+37+1+37 >= 80
-    expect(out[2]).toBe(s);
+    const out = run(["Halo, ini kalimat pertama. ", `${s} `, `${s} `, `${s} `, `${s} `, `${s} `]);
+    expect(out).toEqual(["Halo, ini kalimat pertama.", `${s} ${s}`, `${s} ${s} ${s}`]); // 37+1+37 >= 40, three of them >= 80
+    const c = createChunker();
+    c.push("Halo, ini kalimat pertama. ");
+    expect(c.push("Lalu saya periksa lagi semua berkas lama, satu per satu")).toEqual(["Lalu saya periksa lagi semua berkas lama,"]); // 41
+    expect(c.push(" sampai selesai, dan hasilnya saya catat di sana, ya")).toEqual([]); // the third waits for 80
   });
 
   test("a sentence is spoken only once the space after its mark arrives, so 3.5 stays whole", () => {
@@ -55,14 +57,37 @@ describe("createChunker", () => {
     expect(out.join(" ")).toBe("Ini perubahannya. Kode: Sudah selesai semuanya.");
   });
 
-  test("table lines are dropped, even when they arrive in pieces", () => {
-    const out = run(["Hasilnya begini.\n| a | b. c ", "|\n|---|---|\n| 1 | 2 |\nSelesai ya."]);
-    expect(out.join(" ")).toBe("Hasilnya begini. Selesai ya.");
+  test("a table is read row by row, the header only as names, also streamed one character at a time", () => {
+    const read = (text: string) => {
+      expect(run([...text]).join(" ")).toBe(run([text]).join(" "));
+      return run([...text]).join(" ");
+    };
+    expect(read("| Nama | Umur |\n|---|---|\n| Budi | 30 |")).toBe("Budi: 30.");
+    expect(read("Hasilnya begini.\n| a | b. c |\n|:--|--:|\n| 1 | 2 |\nSelesai ya.")).toBe("Hasilnya begini. 1: 2. Selesai ya.");
+    expect(read("| Nama | Umur | Kota |\n|---|---|---|\n| Budi | 30 | Solo |\n| Ani |  | Bogor |\n")).toBe("Budi: Umur 30, Kota Solo. Ani: Kota Bogor.");
+    expect(read("| satu | dua |\n\nLalu lanjut.")).toBe("satu, dua. Lalu lanjut.");
+    expect(read("| satu | dua |")).toBe("satu, dua.");
+    expect(read("```\n| a | b |\n```\n")).toBe("");
+    expect(read("| Nama | Catatan | password |\n|--|--|--|\n| Budi | ok | hunter2x |")).toBe("Budi: Catatan ok.");
   });
 
-  test("a line end closes a sentence (a list), and flush returns the unfinished line", () => {
-    const out = run(["- Satu langkah awal\n- Dua langkah akhir\nsisa tanpa titik"], { firstMin: 5 });
-    expect(out.join("|")).toBe("- Satu langkah awal|- Dua langkah akhir sisa tanpa titik");
+  test("a line end closes a sentence: a heading, a list item or a short line gets a full stop", () => {
+    const both = (text: string) => {
+      const whole = run([text]).join(" ");
+      expect(run([...text]).join(" ")).toBe(whole);
+      return whole;
+    };
+    expect(both("## Ikon bergerak\nBisa diterapkan.")).toBe("Ikon bergerak. Bisa diterapkan.");
+    expect(both("- Pindah halaman: berhenti\n- Sambungan putus")).toBe("Pindah halaman: berhenti. Sambungan putus.");
+    expect(both("**Yang belum beres**\n1. satu\nsisa tanpa titik")).toBe("**Yang belum beres**. 1. satu. sisa tanpa titik.");
+    expect(both("Ini daftarnya:\nsatu dan dua,\ntiga —\n**Catatan:**\n---\n")).toBe("Ini daftarnya: satu dan dua, tiga — **Catatan:**");
+    const long = "Kalimat yang panjangnya lebih dari enam puluh karakter dan belum selesai";
+    expect(both(`${long}\nlanjutannya.`)).toBe(`${long} lanjutannya.`);
+    expect(both(`- ${long}\n`)).toBe(`${long}.`);
+  });
+
+  test("a clause mark inside backticks is no cut", () => {
+    expect(createChunker().push("Jalankan perintah ini sekarang `satu, dua` lalu selesai")).toEqual([]);
   });
 
   test("flush resets: the next reply starts with a short first chunk again", () => {
@@ -77,7 +102,7 @@ describe("createChunker", () => {
     expect(c.push("Oke, ")).toEqual([]); // 4 characters: too short
     expect(c.push("saya sudah cek semua berkasnya, lalu")).toEqual(["Oke, saya sudah cek semua berkasnya,"]);
     expect(c.push(" saya lihat hasilnya, dan semuanya aman")).toEqual([]);
-    expect(c.flush()).toEqual(["lalu saya lihat hasilnya, dan semuanya aman"]);
+    expect(c.flush()).toEqual(["lalu saya lihat hasilnya, dan semuanya aman"]); // the line is long: no full stop added
     expect(createChunker().push("Hasil pengecekan terakhir; semua aman")).toEqual(["Hasil pengecekan terakhir;"]);
     expect(createChunker().push("Yang perlu kamu tahu sekarang: ini")).toEqual(["Yang perlu kamu tahu sekarang:"]);
   });

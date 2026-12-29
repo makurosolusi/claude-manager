@@ -32,6 +32,8 @@ export interface LiveListening {
 /** The voice of the next piece: it answers `POST /v1/audio/speech` as a whole. */
 export interface Speaker {
   speak(req: Request): Promise<Response>;
+  /** Loads the voice and keeps it as long as a sentence would. */
+  warm(): Promise<void>;
   close(): void;
 }
 

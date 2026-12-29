@@ -1,5 +1,6 @@
 import { assertUrlUsable } from "../feedback/feedback.config.ts";
-import { isLocalBase } from "../speech/local/local.here.ts";
+import { isLocalBase, LOCAL_BASE, localHere } from "../speech/local/local.here.ts";
+import { localFiles } from "../speech/local/local.ready.ts";
 import { authHeader, LOCAL_TIMEOUT_MS, retryAfterSeconds, sendsKey, speechFetch } from "../speech/speech.http.ts";
 import { FALLBACK_VOICES } from "./voice.config.ts";
 import type { VoiceInfo } from "./voice.types.ts";
@@ -46,7 +47,35 @@ const VOICES_LIMIT = 50;
 /** Statuses meaning this text was not accepted (another provider may still take it). */
 const INPUT_STATUSES: ReadonlySet<number> = new Set([400, 413, 415, 422]);
 
-/** One request with the bearer token; 401/403, 402, 429 and redirects throw `TtsError`, other statuses return. */
+const WARM_EVERY_MS = 20_000;
+let warmedAt = -Infinity;
+
+export interface WarmDeps {
+  /** This computer can speak and has its speaking files. */
+  ready(): boolean;
+  fetch: typeof speechFetch;
+  now(): number;
+  log(line: string): void;
+}
+const WARM: WarmDeps = {
+  ready: () => localHere() && localFiles.here("speak", "id"), // one set of files for every language
+  fetch: speechFetch,
+  now: Date.now,
+  log: (line) => console.error(line),
+};
+
+/** Has the engine load its voice before the first sentence. Returns at once, never throws, never starts a download. */
+export function warmVoice(d: WarmDeps = WARM): void {
+  const run = async () => {
+    if (d.now() - warmedAt < WARM_EVERY_MS || !d.ready()) return;
+    warmedAt = d.now();
+    const res = await d.fetch(`${LOCAL_BASE}/warm`, { method: "POST", body: JSON.stringify({ speak: true }), signal: AbortSignal.timeout(LOCAL_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`the engine answered HTTP ${res.status}`);
+  };
+  void run().catch((err: Error) => d.log(`voice: the voice could not be loaded ahead: ${err.message}`));
+}
+
+/** One request with the bearer token; 401/403,402, 429 and redirects throw `TtsError`, other statuses return. */
 export async function call(url: string, init: RequestInit, token: string, o: TtsOptions): Promise<Response> {
   assertUrlUsable(url, "voice.baseUrl");
   const f = o.fetch ?? speechFetch;

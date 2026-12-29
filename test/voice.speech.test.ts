@@ -13,7 +13,7 @@ const opts = (run: OneshotRun) => ({ model: "haiku", claudeBin: "claude", run })
 
 describe("cleanForSpeech", () => {
   test("drops links, paths, hex ids, report ids and code", () => {
-    const out = cleanForSpeech("See https://x.io/a?b=1 and /Users/bip/Projects/app/src/a.ts, commit 3f9a1c7d2e (r-ab12cd) `rm -rf x` done.");
+    const out = cleanForSpeech("See https://x.io/a?b=1 and /Users/bip/Projects/app/src/a.ts, commit 3f9a1c7d2e (r-ab12cd) `rm -rf ./x` done.");
     expect(out).toBe("See and, commit done.");
     expect(out).not.toMatch(/https|Users|3f9a|r-ab12|rm -rf/);
   });
@@ -39,6 +39,22 @@ describe("cleanForSpeech", () => {
     const out = cleanForSpeech("key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 re-check later");
     expect(out).not.toContain("abcdefghijklmnop");
     expect(out).toContain("re-check");
+  });
+  test("plain words in backticks are read; paths, names with marks and secrets are not", () => {
+    expect(cleanForSpeech("Jalankan `npm install` dulu")).toBe("Jalankan npm install dulu");
+    expect(cleanForSpeech("Tekan `Stop`, lalu `re-check`.")).toBe("Tekan Stop, lalu re-check.");
+    for (const code of ["src/voice/a.ts", "API_KEY=abc", "run()", "a.ts", "$HOME", "x".repeat(61), "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"]) {
+      expect(cleanForSpeech(`Lihat \`${code}\` ya`)).toBe("Lihat ya");
+    }
+    expect(cleanForSpeech("password: `hunter2x`")).not.toContain("hunter2x");
+    expect(cleanForSpeech("Ini:\n```\nnpm install\n```\nsudah")).toBe("Ini: sudah");
+  });
+  test("removes a leading mark whole, list marks, and a link's address", () => {
+    expect(cleanForSpeech("[re:fb70f4] Anda benar")).toBe("Anda benar");
+    expect(cleanForSpeech("[T-12] Sudah selesai")).toBe("Sudah selesai");
+    expect(cleanForSpeech("- Satu\n* Dua")).toBe("Satu Dua");
+    expect(cleanForSpeech("[Buka Catatan](#/notes)")).toBe("Buka Catatan");
+    expect(cleanForSpeech("Lihat [di sini](https://a.b/c_(d)).")).toBe("Lihat di sini.");
   });
   test("caps the length, cutting at a sentence end", () => {
     const long = "Kalimat satu yang cukup panjang. ".repeat(40);

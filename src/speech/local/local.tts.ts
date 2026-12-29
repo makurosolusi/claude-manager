@@ -15,10 +15,19 @@ const MAX_SPEED = 1.5;
 const STEPS = 5;
 /** Sentences are joined up to this much; a hang-up is noticed between two such pieces. */
 const PIECE_CHARS = 160;
-/** What the addon itself leaves between its parts. */
-const PAUSE_SECONDS = 0.3;
-const FREE_AFTER_MS = 60_000;
+/** Longer than the engine lives without use (3 minutes), so the voice stays as long as the engine does. */
+const FREE_AFTER_MS = 5 * 60_000;
 const SAYABLE = /[\p{L}\p{N}]/u;
+
+// The model leaves about half a second of nothing before and after the words of each piece; it is cut to this.
+const WINDOW_SECONDS = 0.01;
+/** A window is loud from this share of the loudest one's RMS. */
+const LOUD_SHARE = 0.03;
+const LEAD_SECONDS = 0.06;
+const TAIL_SENTENCE_SECONDS = 0.26;
+const TAIL_SECONDS = 0.09;
+const FADE_SECONDS = 0.005;
+const SENTENCE_END = /[.!?…:]["'”’»)\]}]*$/;
 
 export interface Voice {
   /** `keepGoing` is asked after each part; false stops the rest. */
@@ -141,6 +150,30 @@ function joined(sounds: Float32Array[]): Float32Array {
   return whole;
 }
 
+/** The piece's sound without the silence around the words. Nothing is added; sound without any loud window stays as it is. */
+function trimmed(samples: Float32Array, rate: number, text: string): Float32Array {
+  const size = Math.round(rate * WINDOW_SECONDS);
+  const loudness: number[] = [];
+  for (let at = 0; at < samples.length; at += size) {
+    const window = samples.subarray(at, at + size);
+    loudness.push(Math.sqrt(window.reduce((sum, v) => sum + v * v, 0) / window.length));
+  }
+  const floor = loudness.reduce((a, b) => Math.max(a, b), 0) * LOUD_SHARE;
+  if (!floor) return samples;
+  const first = loudness.findIndex((v) => v >= floor);
+  const last = loudness.findLastIndex((v) => v >= floor);
+  const tail = SENTENCE_END.test(text.trim()) ? TAIL_SENTENCE_SECONDS : TAIL_SECONDS;
+  const from = Math.max(0, first * size - Math.round(rate * LEAD_SECONDS));
+  const to = Math.min(samples.length, (last + 1) * size + Math.round(rate * tail));
+  const cut = samples.slice(from, to);
+  const fade = Math.min(Math.round(rate * FADE_SECONDS), cut.length);
+  for (let i = 0; i < fade; i++) {
+    if (from > 0) cut[i]! *= i / fade;
+    if (to < samples.length) cut[cut.length - 1 - i]! *= i / fade;
+  }
+  return cut;
+}
+
 /** The error's kind only: its message could hold the text. */
 const broken = (what: string, err: unknown) => new EngineError(500, `The voice on this computer ${what} (${(err as Error).name}).`);
 
@@ -209,9 +242,8 @@ export function createSpeaker(deps: Pick<TtsDeps, "files"> & Partial<TtsDeps>): 
         drop();
         throw new EngineError(500, "The voice on this computer made no sound.");
       }
-      if (rate) sounds.push(new Float32Array(Math.round(rate * PAUSE_SECONDS)));
-      else rate = made.rate;
-      sounds.push(made.samples);
+      rate = made.rate;
+      sounds.push(trimmed(made.samples, rate, piece));
     }
     return wavOf(joined(sounds), rate);
   }
@@ -222,6 +254,10 @@ export function createSpeaker(deps: Pick<TtsDeps, "files"> & Partial<TtsDeps>): 
       req.signal.throwIfAborted();
       const wav = await inLine(req.signal, () => soundOf(sentence, req.signal));
       return new Response(wav, { headers: { "content-type": "audio/wav" } });
+    },
+    warm: () => {
+      const { signal } = new AbortController(); // nobody takes a warm-up back
+      return inLine(signal, async () => void (await voiceFor(signal)));
     },
     // After whoever is speaking now: the model is not taken away under a sentence, nor kept when still loading.
     close: () => void last.then(() => {

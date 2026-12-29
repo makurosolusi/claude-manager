@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { FALLBACK_VOICES } from "../src/voice/voice.config.ts";
 import { NO_KEY } from "../src/speech/speech.catalog.ts";
-import { audioType, listModels, listVoiceInfo, listVoices, pickModel, synthesize, TtsError, type TtsConfig } from "../src/voice/voice.tts.ts";
+import { LOCAL_BASE } from "../src/speech/local/local.here.ts";
+import { audioType, listModels, listVoiceInfo, listVoices, pickModel, synthesize, TtsError, type TtsConfig, warmVoice, type WarmDeps } from "../src/voice/voice.tts.ts";
 
 const TOKEN = "tok-secret-123";
 const MP3 = new Uint8Array([0x49, 0x44, 0x33, 1, 2, 3]);
@@ -133,6 +134,44 @@ describe("listVoiceInfo", () => {
     expect(list.at(-1)!.gender).toBe("male");
     mode = "401";
     expect(await code(listVoiceInfo(cfg()))).toBe("auth");
+  });
+});
+
+describe("warmVoice", () => {
+  const settle = () => Bun.sleep(1);
+  const clock = { now: 1_000_000 };
+  const asked: [string, unknown][] = [];
+  const logged: string[] = [];
+  let ready = true;
+  let answer: () => Promise<Response> = async () => Response.json({ ok: true });
+  const deps: WarmDeps = {
+    ready: () => ready,
+    fetch: async (url, init) => (asked.push([url, JSON.parse(init!.body as string)]), answer()),
+    now: () => clock.now,
+    log: (line) => logged.push(line),
+  };
+
+  test("asks the engine at most once in 20 s, only when this computer can speak, and a failure is one line", async () => {
+    ready = false;
+    warmVoice(deps);
+    await settle();
+    expect(asked).toEqual([]);
+    ready = true;
+    warmVoice(deps);
+    warmVoice(deps);
+    clock.now += 19_999;
+    warmVoice(deps);
+    await settle();
+    expect(asked).toEqual([[`${LOCAL_BASE}/warm`, { speak: true }]]);
+    answer = async () => new Response("", { status: 501 });
+    clock.now += 1;
+    expect(warmVoice(deps)).toBeUndefined();
+    await settle();
+    answer = () => Promise.reject(new Error("no engine"));
+    clock.now += 20_000;
+    warmVoice(deps);
+    await settle();
+    expect(logged).toEqual(["voice: the voice could not be loaded ahead: the engine answered HTTP 501", "voice: the voice could not be loaded ahead: no engine"]);
   });
 });
 
