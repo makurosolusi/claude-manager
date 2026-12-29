@@ -187,7 +187,7 @@ typealias Maker = @MainActor (Stage) -> NSView
   }
 }
 
-@MainActor final class Sweep: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
+@MainActor final class Sweep: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
   static let size = NSSize(width: 640, height: 520), margin: CGFloat = 40, pageLimit = 10_000, frontLimit = 3_000
   static let standLimit: TimeInterval = 4
   static let pageKeys: Set = ["key-repeat", "key-hold"]
@@ -272,7 +272,10 @@ typealias Maker = @MainActor (Stage) -> NSView
     }
     guard let make else { return fail("scene \(id) has no kit \(kit)") }
     busy = true
-    clear { [self] in show(id, kit, make) }
+    clear { [self] in
+      if id.hasPrefix("panel-") { do { try Files.fill() } catch { return fail("files: \(error.localizedDescription)") } }
+      show(id, kit, make)
+    }
   }
 
   /// Which kits a scene has, from the list beside the page.
@@ -285,13 +288,18 @@ typealias Maker = @MainActor (Stage) -> NSView
   /// Ends what the old scene still has open. Menus and modal alerts have a loop of their own that must return first.
   private func clear(_ then: @escaping () -> Void) {
     stage?.end()
-    if menus.isEmpty, NSApp.modalWindow == nil {
+    let panels = openPanels
+    if menus.isEmpty, NSApp.modalWindow == nil, panels.isEmpty {
       stage?.leave()
       return then()
     }
     menus.last?.cancelTrackingWithoutAnimation()
     // Sent by the loop and not from here: abortModal raises, and no Swift frame may lie in between.
     if NSApp.modalWindow != nil { NSApp.perform(#selector(NSApplication.abortModal), with: nil, afterDelay: 0, inModes: [.common]) }
+    panels.forEach { panel in
+      panel.sheets.forEach { panel.endSheet($0) } // the question whether to replace a file
+      panel.cancel(nil)
+    }
     timer(20) { self.clear(then) }
   }
 
@@ -367,7 +375,7 @@ typealias Maker = @MainActor (Stage) -> NSView
     config.websiteDataStore = .nonPersistent()
     config.userContentController.add(self, name: "journal")
     let view = WKWebView(frame: .zero, configuration: config)
-    view.navigationDelegate = self
+    (view.navigationDelegate, view.uiDelegate) = (self, self)
     pageIsReady = false
     // The page can only give the keyboard to a part of itself once the window gave it to the page, as after a click there.
     if Self.pageKeys.contains(stage.id) { stage.laidOut = { [unowned stage, unowned view] in stage.window.makeFirstResponder(view) } }
@@ -387,6 +395,12 @@ typealias Maker = @MainActor (Stage) -> NSView
     } else if let event = body["event"] as? String {
       stage?.say(event, body["value"].flatMap { $0 is NSNull ? nil : "\($0)" })
     }
+  }
+
+  /// The page gets the file from here, as from every browser: WebKit shows no panel of its own.
+  func webView(_ view: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable ([URL]?) -> Void) {
+    let panel = openPanel()
+    panel.begin { answer in completionHandler(answer == .OK ? panel.urls : nil) }
   }
 
   func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

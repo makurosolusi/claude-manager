@@ -13,12 +13,19 @@ import AppKit
   var role: String { read(kAXRoleAttribute) as? String ?? "" }
   var names: [String] { [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].compactMap { read($0) as? String } + [(read(kAXTitleUIElementAttribute)).flatMap { Reach(el: $0 as! AXUIElement).read(kAXValueAttribute) as? String }].compactMap { $0 } }
   var inside: [Reach] { (read(kAXChildrenAttribute) as? [AXUIElement] ?? []).map(Reach.init) }
-  /// The first of these roles with that name. The rows of a table are left out: there may be thousands.
-  func find(_ name: String, _ roles: Set<String>) -> Reach? {
-    let role = role
-    if roles.contains(role), names.contains(name) { return self }
-    return role == kAXRowRole ? nil : inside.lazy.compactMap { $0.find(name, roles) }.first
+  /// The first that fits, from the top down, each element once: the tree may lead back to where it began, see `Check.blind`.
+  /// `rows` false leaves out what lies in the rows of a table: there may be thousands.
+  func first(rows: Bool = true, _ fits: (Reach) -> Bool) -> Reach? {
+    var seen: Set<AXUIElement> = [], next = [self]
+    while let it = next.popLast() {
+      guard seen.insert(it.el).inserted else { continue }
+      if fits(it) { return it }
+      if rows || it.role != kAXRowRole { next += it.inside.reversed() }
+    }
+    return nil
   }
+  /// The first of these roles with that name.
+  func find(_ name: String, _ roles: Set<String>) -> Reach? { first(rows: false) { roles.contains($0.role) && $0.names.contains(name) } }
   func settable(_ what: String) -> Bool {
     var can: DarwinBoolean = false
     return AXUIElementIsAttributeSettable(el, what as CFString, &can) == .success && can.boolValue
@@ -33,7 +40,8 @@ extension Check {
     let name = names.first ?? "", missing = Verdict.wrong("no \"\(name)\""), refused = Verdict.wrong("\"\(name)\" takes no write")
     switch verb {
     case "select", "caret":
-      guard let text = main({ self.writer(name) }), let notes = reach(name, [kAXTextAreaRole]) else { throw missing }
+      guard let text = main({ self.writer(name) }) else { throw missing }
+      let notes = try reach(name, [kAXTextAreaRole])
       let part = part(of: main { text.string } as NSString, step, verb, names)
       if ["text-select", "text-select-dead"].contains(id) {
         // Over two lines with the mouse first: that the living one marks them says that the dead one was really asked.
@@ -45,7 +53,7 @@ extension Check {
       if id == "text-select-dead", main({ text.selectedRange() }) != NSRange(location: 0, length: 4) { throw Verdict.wrong("the mark is another one") }
     case "set":
       let value = step.split(separator: " ").last!
-      guard let control = reach(name, [kAXSliderRole, kAXIncrementorRole, "AXDateTimeArea"]) else { throw missing }
+      let control = try reach(name, [kAXSliderRole, kAXIncrementorRole, "AXDateTimeArea"])
       let date = dates(value.contains(":") ? "HH:mm" : "yyyy-MM-dd").date(from: String(value)), amount = Double(value.replacingOccurrences(of: "%", with: ""))
       if id == "set-slider" {
         // By its knob first: that the living one moves says that the dead one was really dragged.
@@ -89,7 +97,7 @@ extension Check {
       if main({ item.isEnabled }) == (id == "menu-off") { throw Verdict.wrong("\"\(name)\" is \(id == "menu-off" ? "not " : "")greyed") }
       fire { item.menu!.performActionForItem(at: item.menu!.index(of: item)) }
     case "click" where id == "button-far-plain":
-      guard let item = reach(name, [kAXButtonRole]) else { throw missing }
+      let item = try reach(name, [kAXButtonRole])
       let offers = main { () -> Bool in
         var actions: CFArray?
         return AXUIElementCopyActionNames(item.el, &actions) == .success && (actions as! [String]).contains("AXScrollToVisible")
@@ -106,18 +114,24 @@ extension Check {
     return true
   }
 
-  @MainActor private var window: Reach? {
-    (Reach(el: AXUIElementCreateApplication(getpid())).read(kAXWindowsAttribute) as? [AXUIElement])?.first.map(Reach.init)
+  /// The windows of this process as a program outside has them.
+  @MainActor var reaches: [Reach] {
+    (Reach(el: AXUIElementCreateApplication(getpid())).read(kAXWindowsAttribute) as? [AXUIElement] ?? []).map(Reach.init)
   }
-  private func reach(_ name: String, _ roles: Set<String>) -> Reach? {
+  /// While the screen is locked macOS names the program itself in place of each of its windows, and so its own child.
+  @MainActor var blind: Bool { reaches.first?.role == kAXApplicationRole }
+  /// What Accessibility does not find is only wrong where it finds windows at all.
+  func unseen(_ what: String) -> Verdict { main { self.blind } ? .skipped("Accessibility shows no window while the screen is locked") : .wrong(what) }
+  private func reach(_ name: String, _ roles: Set<String>) throws -> Reach {
     var found: Reach?
-    _ = until(2) { found = main { self.window?.find(name, roles) }; return found != nil }
+    _ = until(2) { found = main { self.reaches.first?.find(name, roles) }; return found != nil }
+    guard let found else { throw unseen("no \"\(name)\" for Accessibility") }
     return found
   }
 
   /// Opens the pop-up and presses the item, as a program outside does it. The item acts only once the menu has closed.
   private func choose(_ item: String, in name: String, dead: Bool = false) throws {
-    guard let list = reach(name, [kAXPopUpButtonRole]) else { throw Verdict.wrong("no \"\(name)\"") }
+    let list = try reach(name, [kAXPopUpButtonRole])
     func shown() -> String { main { list.read(kAXValueAttribute) as? String ?? "" } }
     let before = shown()
     fire { AXUIElementPerformAction(list.el, kAXPressAction as CFString) }
@@ -147,7 +161,7 @@ extension Check {
     // A date takes no write in a page, and its menus do not open from inside.
     guard ["select", "caret", "fill"].contains(verb) || ["set-slider", "set-number"].contains(id) else { return false }
     let name = names[0]
-    guard let it = reach(name, [kAXTextAreaRole, kAXTextFieldRole, kAXSliderRole, kAXIncrementorRole]) else { throw Verdict.wrong("no \"\(name)\" for Accessibility") }
+    let it = try reach(name, [kAXTextAreaRole, kAXTextFieldRole, kAXSliderRole, kAXIncrementorRole])
     // Without the focus a page takes the write and changes nothing.
     _ = main { it.set(kAXFocusedAttribute, true as NSNumber) }
     pause(0.1)
@@ -181,7 +195,7 @@ extension Check {
 
   /// Marks these rows and no other, all in one write.
   private func mark(_ names: [String]) throws {
-    guard let list = main({ self.window?.find([kAXTableRole, kAXOutlineRole]) }) else { throw Verdict.wrong("no list") }
+    guard let list = main({ self.reaches.first?.find([kAXTableRole, kAXOutlineRole]) }) else { throw unseen("no list") }
     // A group that opens has its rows a moment later.
     let written = until(2) { main {
       let rows = list.read(kAXRowsAttribute) as? [AXUIElement] ?? []
@@ -232,6 +246,6 @@ extension Check {
 }
 
 private extension Reach {
-  func find(_ roles: Set<String>) -> Reach? { roles.contains(role) ? self : inside.lazy.compactMap { $0.find(roles) }.first }
-  func shows(_ name: String) -> Bool { names.contains(name) || inside.contains { $0.shows(name) } }
+  func find(_ roles: Set<String>) -> Reach? { first { roles.contains($0.role) } }
+  func shows(_ name: String) -> Bool { first { $0.names.contains(name) } != nil }
 }

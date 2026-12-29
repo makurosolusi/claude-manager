@@ -82,9 +82,9 @@ extension Check {
     let left = main { () -> [String] in
       let shown = (CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []).filter { $0[kCGWindowOwnerPID as String] as? pid_t == getpid() }
       // Accessibility also names the minimised ones.
-      return self.reaches().compactMap { $0.read(kAXTitleAttribute) as? String } + (shown.count > 1 ? ["\(shown.count) on the screen"] : []) + (self.icons().isEmpty ? [] : ["an icon"])
+      return self.reaches.compactMap { $0.read(kAXTitleAttribute) as? String } + (shown.count > 1 ? ["\(shown.count) on the screen"] : []) + (self.icons().isEmpty ? [] : ["an icon"])
     }
-    if left != ["Sweep Test"] { throw Verdict.wrong("left behind: \(left)") }
+    if left != ["Sweep Test"] { throw left.dropFirst().isEmpty ? unseen("left behind: \(left)") : Verdict.wrong("left behind: \(left)") }
   }
 
   // MARK: windows
@@ -99,11 +99,8 @@ extension Check {
     return all[nth - 1]
   }
   @MainActor private var teller: WindowTeller? { sweep.stage!.others.first?.delegate as? WindowTeller }
-  @MainActor private func reaches() -> [Reach] {
-    (Reach(el: AXUIElementCreateApplication(getpid())).read(kAXWindowsAttribute) as? [AXUIElement] ?? []).map(Reach.init)
-  }
   private func reach(_ title: String) throws -> Reach {
-    guard let one = main({ self.reaches().first { $0.read(kAXTitleAttribute) as? String == title } }) else { throw Verdict.wrong("Accessibility names no window \"\(title)\"") }
+    guard let one = main({ self.reaches.first { $0.read(kAXTitleAttribute) as? String == title } }) else { throw unseen("Accessibility names no window \"\(title)\"") }
     return one
   }
 

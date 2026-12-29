@@ -34,6 +34,7 @@
   .wide { width: 400px; overflow: auto; border: 1px solid GrayText; }
   .wide th, .wide td { min-width: 120px; padding: 4px 8px; text-align: left; }
   .map { width: 300px; height: 180px; border: 1px solid GrayText; background: repeating-linear-gradient(45deg, transparent 0 18px, GrayText 18px 19px); }
+  .far { height: 1400px; }
   .keys { width: 240px; padding: 12px; border: 1px solid GrayText; }
 </style>
 <main></main>
@@ -267,6 +268,40 @@
     return [text("Talk"), area];
   }
 
+  // Reading: most of it is out of view. The lines are those of AppKitReading.swift.
+  const LONG = Array.from({ length: 600 }, (_, i) => `Line ${i + 1}: ${(i + 1) % 10 ? "the tide came in and went out, nothing else." : "Grüße from the harbour 🚢, the last boat is in."}`).join("\n");
+  /** Tells every other place it is scrolled to. By a timer too: a window that is covered may get no `scroll`. */
+  function long() {
+    const area = el("textarea", { rows: 12, cols: 60, spellcheck: false, value: LONG, "aria-label": "Notes" }), tell = changes("scrolled", 0);
+    const look = () => tell(Math.round(area.scrollTop));
+    area.addEventListener("scroll", look);
+    setInterval(look, 50);
+    seen = () => (area.scrollTop < 1 ? "top" : "scrolled");
+    return [area];
+  }
+  function goods() {
+    const line = (tag, cells) => el("tr", {}, ...cells.map((c) => el(tag, {}, c)));
+    const rows = Array.from({ length: 200 }, (_, i) => line("td", [`Row ${i + 1}`, "Bali", String(i + 1)]));
+    return [el("div", { className: "rows" }, el("table", { "aria-label": "Goods" }, line("th", ["Name", "City", "Count"]), ...rows))];
+  }
+  function login() {
+    const name = field("User", { value: "Rina", says: null }), secret = field("Password", { type: "password", value: "Rahasia-77", says: null });
+    kept.clear(); // `state` must not tell the password either
+    return [name, secret];
+  }
+  /** Tells the name of the file only once the page has read it. */
+  function choosingFile() {
+    const line = blank(), it = el("input", { type: "file", accept: "text/plain", "aria-label": "Choose file" });
+    it.addEventListener("change", async () => {
+      const file = it.files[0];
+      if (!file) return;
+      await file.text();
+      happened("chosen", file.name);
+      line.textContent = `Has ${file.name}`;
+    });
+    return [it, line];
+  }
+
   const scenes = {
     "button": adder,
     "button-five": adder,
@@ -419,6 +454,12 @@
     "scroll-zoom": map,
     "key-repeat": steps,
     "key-hold": talk,
+    "panel-open": choosingFile,
+    "read-long": long,
+    "read-table": goods,
+    "read-page": () => [el("h1", {}, "Harbour report"), text("What happened today, from morning to night."), el("h2", {}, "Boats"),
+      el("ul", {}, ...["Two boats went out", "Three boats came in", "One boat stayed"].map((t) => el("li", {}, t))), el("div", { className: "far" }), el("h2", {}, "Night"), text("The lamp at the pier is out")],
+    "read-secret": login,
   };
 
   const id = new URLSearchParams(location.search).get("scene") ?? "";

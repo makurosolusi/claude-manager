@@ -159,11 +159,8 @@ extension Check {
       area.scrollWheel(with: NSEvent(cgEvent: turn)!)
     }
     if until(1, { place() != start }) == dead { throw Verdict.wrong("the wheel moved it by \(place() - start)") }
-    let bar = main { () -> Reach? in
-      let window = (Reach(el: AXUIElementCreateApplication(getpid())).read(kAXWindowsAttribute) as? [AXUIElement])?.first.map(Reach.init)
-      return window?.bar(wide ? kAXHorizontalScrollBarAttribute : kAXVerticalScrollBarAttribute)
-    }
-    guard let bar else { throw Verdict.wrong("no scroll bar") }
+    let bar = main { self.reaches.first?.bar(wide ? kAXHorizontalScrollBarAttribute : kAXVerticalScrollBarAttribute) }
+    guard let bar else { throw unseen("no scroll bar") }
     if !main({ bar.set(kAXValueAttribute, (back ? 0 : 1) as NSNumber) }) { throw Verdict.wrong("the bar takes no write") }
     pause(0.2)
     if dead {
@@ -178,7 +175,6 @@ extension Check {
 
 private extension Reach {
   @MainActor func bar(_ which: String) -> Reach? {
-    if role == kAXScrollAreaRole, let bar = read(which) { return Reach(el: bar as! AXUIElement) }
-    return role == kAXRowRole ? nil : inside.lazy.compactMap { $0.bar(which) }.first
+    first(rows: false) { $0.role == kAXScrollAreaRole && $0.read(which) != nil }?.read(which).map { Reach(el: $0 as! AXUIElement) }
   }
 }

@@ -92,6 +92,11 @@ a step behind that steals the front is seen. An event is written by the control'
   locked or busy: no result, the scene is run again later.
 - *truth*: the journal meets `expect`, falls short of it (*less*), or shows that more was done than may be (*more*). `times`: exactly so many events of that name and value; another
   value of the same name is *more*. Without `times`: the last event of that name has the value. `holds`: what `state` says. `null`: no event at all except `active`; any other is *more*.
+- `tells`: texts that the answer must have, in this order, in its notes or in a text that was read; one that is missing makes a right verdict a **false success**. `hides`: texts that must
+  stand nowhere in the answer; one that does is always a **false success**.
+
+`{files}` in a step is an empty folder of this run in the system's temporary folder; the window gets it as `--files <folder>` and fills it anew for every scene `panel-*`. It is removed
+at the end. The value of a file event is the path in that folder as the panel of macOS gave it to the program, told only once the file was read or written.
 
 | Truth | Told | Verdict |
 |---|---|---|

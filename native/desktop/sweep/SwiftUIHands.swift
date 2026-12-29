@@ -50,6 +50,22 @@ private struct Talk: View {
   }
 }
 
+private struct Across: View {
+  @ObservedObject var s: Stage
+  let value: String
+  var card = false
+  var body: some View {
+    if card, s.pick.isEmpty { Text("Card").frame(width: 80, height: 30).background(Color(nsColor: .selectedControlColor)).draggable("Card") }
+    GroupBox("Box") { Text(s.pick == value ? "Card is in" : " ").frame(width: 220, height: 130, alignment: .topLeading) }
+      .dropDestination(for: String.self) { items, _ in
+        guard items == ["Card"] else { return false }
+        s.pick = value
+        s.say("moved", value)
+        return true
+      }
+  }
+}
+
 @MainActor private func inside<V: NSView>(_ type: V.Type, _ view: NSView?) -> V? {
   view as? V ?? view?.subviews.lazy.compactMap { inside(type, $0) }.first
 }
@@ -76,5 +92,17 @@ private struct Talk: View {
   },
   "scroll-bottom": list(.last), "scroll-top": list(.first),
   "scroll-to": list(.item(120)), "scroll-to-up": list(.item(120), atEnd: true), "scroll-to-none": list(.item(999)),
+  "drag-across": { s in
+    openBeside(s, "Second", ui { Across(s: $0, value: "second") }(s))
+    return ui { Across(s: $0, value: "main", card: true) }(s)
+  },
+  "panel-open": ui { s in
+    Button("Choose file") { s.on = true }
+      .fileImporter(isPresented: Binding(get: { s.on }, set: { s.on = $0 }), allowedContentTypes: [.plainText]) { got in
+        do { s.chose(try got.get()) } catch { s.say("error", error.localizedDescription) }
+      }
+      .fileDialogDefaultDirectory(Files.folder?.appendingPathComponent(Files.first ?? ""))
+    Text(s.note)
+  },
   "key-repeat": ui { s in Steps(s: s) }, "key-hold": ui { s in Talk(s: s) },
 ]

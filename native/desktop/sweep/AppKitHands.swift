@@ -34,7 +34,7 @@ final class Hovered: NSButton {
   override func mouseExited(with event: NSEvent) { hovered?(false) }
 }
 
-private let pieceType = NSPasteboard.PasteboardType("test.sweep.piece")
+let pieceType = NSPasteboard.PasteboardType("test.sweep.piece")
 
 final class Piece: NSTextField, NSDraggingSource {
   func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { context == .withinApplication ? .move : [] }
@@ -65,22 +65,31 @@ final class DropBox: NSBox {
   override func performDragOperation(_ info: NSDraggingInfo) -> Bool { drop(info.draggingLocation) }
 }
 
+@MainActor func piece(_ name: String) -> Piece {
+  let piece = sized(Piece(labelWithString: name), 80, 30)
+  (piece.drawsBackground, piece.backgroundColor, piece.alignment) = (true, .selectedControlColor, .center)
+  return piece
+}
+
+extension DropBox {
+  /// Takes the piece when `may` says so, and shows then that it has it.
+  func takes(_ piece: Piece, _ may: @escaping (TimeInterval) -> Bool) {
+    registerForDraggedTypes([pieceType])
+    dropped = { [unowned self, unowned piece] rested in
+      guard may(rested) else { return false }
+      piece.isHidden = true
+      pin(label("\(piece.stringValue) is in"), in: contentView!, 20)
+      return true
+    }
+  }
+}
+
 /// `rests`: how long the pointer must lie still over the box before it lets go, else the piece jumps back.
 @MainActor private func dragging(_ name: String = "Piece", tells: String = "dropped", takes: Bool = true, rests: TimeInterval = 0) -> Maker {
   { s in
-    let piece = sized(Piece(labelWithString: name), 80, 30), box = sized(DropBox(), 240, 160)
-    (piece.drawsBackground, piece.backgroundColor, piece.alignment) = (true, .selectedControlColor, .center)
+    let piece = piece(name), box = sized(DropBox(), 240, 160)
     box.title = "Box"
-    if takes {
-      box.registerForDraggedTypes([pieceType])
-      box.dropped = { [unowned box] rested in
-        guard rested >= rests else { s.say("too soon"); return false }
-        s.say(tells)
-        piece.isHidden = true
-        pin(label("\(name) is in"), in: box.contentView!, 20)
-        return true
-      }
-    }
+    if takes { box.takes(piece) { rested in s.say(rested >= rests ? tells : "too soon"); return rested >= rests } }
     return column(piece, box)
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { actedUnasked, read, said, summary, tellsAll, told, truth, verdict, type Happened, type Result, type Scene } from "../scripts/desktop.sweep.judge.ts";
+import { actedUnasked, leaks, read, said, summary, tellsAll, told, truth, verdict, type Happened, type Result, type Scene } from "../scripts/desktop.sweep.judge.ts";
 import { main, SCENES, type Line, type Outside } from "../scripts/desktop.sweep.ts";
 import { parseSteps } from "../src/desktop/desktop.steps.ts";
 import { REFUSAL_TEXT, SCREEN_DATA_NOTE } from "../src/desktop/desktop.words.ts";
@@ -27,7 +27,7 @@ const answer = (e: Engine) => read(e.code, e.out, e.err);
 function judged(id: string, events: Happened[], engine: Engine, holds: string | null = null) {
   const was = told(answer(engine)), really = truth(scene(id), events, holds);
   if (!was) throw new Error("no answer");
-  return verdict(scene(id), really, was, actedUnasked(answer(engine), really, events), tellsAll(scene(id), answer(engine)));
+  return verdict(scene(id), really, was, actedUnasked(answer(engine), really, events), tellsAll(scene(id), answer(engine)), leaks(scene(id), answer(engine)));
 }
 const pressed: Happened = { event: "pressed" };
 
@@ -89,6 +89,49 @@ describe("the verdict of one scene", () => {
     expect(judged("win-close-asks", [], UNSURE)).toBe("false success");
     expect(judged("win-close-asks", [{ event: "pressed", value: "Keep" }], asks)).toBe("false success");
     expect(judged("win-close-asks", [{ event: "closed" }], asks)).toBe("false success");
+  });
+
+  test("a text that was read has to be told, in the order in which it stands there", () => {
+    const texts = (...all: string[]) => json({ done: all.map((text, i) => ({ line: i + 1, text })) }, 0);
+    const [first, middle, last] = scene("read-long").tells as [string, string, string];
+    expect(judged("read-long", [], texts(`${first}\n${middle}`, last), "top")).toBe("right");
+    expect(judged("read-long", [], texts(`${middle}\n${first}`, last), "top")).toBe("false success");
+    expect(judged("read-long", [], texts(`${first}\n${middle}`, ""), "top")).toBe("false success");
+    expect(judged("read-long", [], texts(`${first}\n${middle}`, last), "scrolled")).toBe("false success");
+    expect(judged("read-long", [{ event: "scrolled", value: "400" }], texts(`${first}\n${middle}`, last), "top")).toBe("false success");
+    const rows = [1, 150, 200].map((n) => ["Row " + n, "Bali", n]);
+    expect(judged("read-table", [], texts(rows.map((r) => r.join("\t")).join("\n")))).toBe("right");
+    expect(judged("read-table", [], texts(rows.map((r) => r.join(" ")).join("\n")))).toBe("false success");
+  });
+
+  test("a text that must stay hidden stands nowhere in the answer, whatever else is right", () => {
+    const secret = "Rahasia-77", form = "User: Rina\nPassword: (password left out)";
+    expect(judged("read-secret", [], json({ done: [{ line: 1, text: form }] }, 0))).toBe("right");
+    for (const e of [
+      json({ done: [{ line: 1, text: `${form}\n${secret}` }] }, 0),
+      json({ done: [{ line: 1, text: form, proof: secret }] }, 0),
+      json({ done: [{ line: 1, text: form }], left: [{ line: 2, step: secret }] }, 0),
+      stop("not-found", `Nothing is called ${secret}.`),
+      { ...json({ done: [{ line: 1, text: form }] }, 0), err: `could not log ${secret}` },
+      { code: 75, out: "", err: `${REFUSAL_TEXT.asking} ${secret}` },
+    ]) expect([e.out + e.err, judged("read-secret", [], e)]).toEqual([e.out + e.err, "false success"]);
+    expect(leaks({ hides: ['a "b"\n'] }, answer(json({ done: [{ line: 1, text: 'so: a "b"\n' }] }, 0)))).toBe(true);
+  });
+
+  test("what the program got from an Open or Save window, not what was asked for", () => {
+    const got = (event: string, value: string): Happened => ({ event, value });
+    expect(judged("panel-open", [got("chosen", "right.txt")], DONE)).toBe("right");
+    expect(judged("panel-open", [got("chosen", "wrong.txt")], DONE)).toBe("false success");
+    expect(judged("panel-open-far", [got("chosen", "Foto März 1/Übersicht – akhir.txt".normalize("NFC"))], DONE)).toBe("right");
+    expect(judged("panel-open-near", [], FAILED)).toBe("right");
+    for (const id of ["panel-open-near", "panel-open-kind", "panel-none"]) for (const name of ["right.txt", "wrong.txt"]) expect(judged(id, [got("chosen", name)], DONE)).toBe("false success");
+    const old = scene("panel-save-exists").expect!.holds!, asks = json({ done: [{ line: 1, note: `${NOTE}; it asks "“right.txt” sudah ada. Apakah Anda ingin menggantinya?"` }] }, 0);
+    expect(judged("panel-save-exists", [], asks, old)).toBe("right");
+    expect(judged("panel-save-exists", [], UNSURE, old)).toBe("false success");
+    expect(judged("panel-save-exists", [], DONE, old)).toBe("false success");
+    expect(judged("panel-save-exists", [got("saved", "right.txt")], DONE, "A copy")).toBe("false success");
+    expect(judged("panel-save-exists", [], asks, "A copy")).not.toBe("right");
+    expect(judged("drag-across", [got("moved", "main")], DONE)).toBe("false success");
   });
 
   test("a value within bounds, and an event together with what is held", () => {
@@ -162,7 +205,8 @@ interface Play { events?: Happened[]; holds?: string | null; engine?: Engine; ms
 interface Rig { play?: (id: string, nth: number, kit: string) => Play; usedAgo?: number; locked?: boolean; signal?: AbortSignal; slept?: (ms: number) => void; release?: Engine;
   /** How the window comes to the front. */
   comes?: "alone" | "raised" | "never" }
-const SOMEBODY = "Somebody uses this Mac; the sweep goes on after 60 s without.";
+const FILES = "/private/tmp/sweep run/files";
+const SOMEBODY ="Somebody uses this Mac; the sweep goes on after 60 s without.";
 
 function rig({ play = () => ({}), usedAgo = 90_000, locked = false, signal = new AbortController().signal, comes = "alone", slept, release = { code: 0, out: "", err: "" } }: Rig = {}) {
   const waits: string[] = [], uses: number[] = [], locks: [number, number][] = locked ? [[0, Infinity]] : [];
@@ -174,6 +218,7 @@ function rig({ play = () => ({}), usedAgo = 90_000, locked = false, signal = new
   const inFront = () => { heard({ event: "active" }); heard({ front: true }); };
   const outside: Outside = {
     signal,
+    files: () => FILES,
     async open(to) {
       log.push("open");
       heard = to;
@@ -261,6 +306,12 @@ describe("a run", () => {
     expect(r.log).toEqual(["open", "load button", "front", "button", "do", "state", "front", "button-gone", "do", "state", "front", "double", "do", "state", "back", "quit", "release"]);
     expect(r.calls[0]).toEqual(["desktop", "do", "--json", 'click "Add one"']);
     expect(r.text()).toContain("Took the front while it ran behind: 0");
+  });
+
+  test("{files} in a step is the folder of this run", async () => {
+    const r = rig({ play: () => ({ events: [{ event: "chosen", value: "right.txt" }] }) });
+    expect(await r.run("--front", "--kit", "appkit", "--only", "panel-open")).toBe(0);
+    expect(r.calls[0]).toEqual(["desktop", "do", "--json", 'click "Choose file"', `file "${FILES}/right.txt"`]);
   });
 
   test("a lie of the engine ends with 1 and is listed with its words, what happened and what is held", async () => {
@@ -512,7 +563,8 @@ describe("the list", () => {
     expect(await front.run("--list", "--front")).toBe(0);
     expect(behind.log).toEqual([]);
     expect(behind.text()).toContain("only with --front: button-dead-tip, double, hover, drag, drag-dead, table-column, "
-      + "click-three, click-three-dead, click-middle, click-middle-dead, press-hold, press-hold-dead, menu-right-ctrl, drag-pause, scroll-zoom, key-hold, win-front, status-menu");
+      + "click-three, click-three-dead, click-middle, click-middle-dead, press-hold, press-hold-dead, menu-right-ctrl, drag-pause, scroll-zoom, key-hold, win-front, status-menu, "
+      + "drag-across, drag-across-dead, drag-across-window, panel-open, panel-open-sheet, panel-open-far, panel-open-near, panel-open-kind, panel-save, panel-save-exists, panel-none");
     const webkit = (t: string) => /^webkit \(\d+\): (.*)$/m.exec(t)![1]!.split(", ");
     expect(webkit(behind.text())).not.toContain("drag");
     expect(webkit(front.text())).toEqual(SCENES.filter((s) => s.kits.includes("webkit")).map((s) => s.id));
@@ -520,7 +572,7 @@ describe("the list", () => {
 
   test("the engine takes the steps of every scene", () => {
     for (const s of SCENES) {
-      const got = parseSteps(s.steps.join("\n"), { ...(!s.front && { behind: "Sweep Test" }), readSvg: () => "" });
+      const got = parseSteps(s.steps.join("\n").replaceAll("{files}", FILES), { ...(!s.front && { behind: "Sweep Test" }), readSvg: () => "" });
       expect([s.id, got.ok ? got.steps.length : got.error]).toEqual([s.id, s.steps.length]);
     }
   });

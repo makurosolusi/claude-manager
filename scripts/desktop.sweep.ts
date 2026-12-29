@@ -2,13 +2,13 @@
 // runs every scene of native/desktop/sweep/scenes.json through `claude-manager desktop do` and counts how often the
 // engine told something else than what the test window's own journal says. See docs/plans/desktop-root-cause-t2081.md.
 // Exit 0: no false success and no false failure; 1: there is one, or the options are wrong; 75: it could not run.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import list from "../native/desktop/sweep/scenes.json" with { type: "json" };
 import { REFUSAL_TEXT } from "../src/desktop/desktop.words.ts";
-import { actedUnasked, KITS, read, said, summary, tellsAll, told, truth, verdict, type Answer, type Happened, type Kit, type Result, type Scene } from "./desktop.sweep.judge.ts";
+import { actedUnasked, KITS, leaks, read, said, summary, tellsAll, told, truth, verdict, type Answer, type Happened, type Kit, type Result, type Scene } from "./desktop.sweep.judge.ts";
 
 export const SCENES = list.scenes as Scene[];
 const PAGE = join(import.meta.dir, "..", "native", "desktop", "sweep", "page.html");
@@ -38,6 +38,8 @@ export interface Outside {
   say(text: string): void;
   progress(text: string): void;
   save(path: string, text: string): Promise<void>;
+  /** The folder of this run that `{files}` in a step stands for. The window fills it anew for each scene that needs it. */
+  files(): string;
   signal: AbortSignal;
 }
 
@@ -152,7 +154,7 @@ async function oneScene({ scene, kit, round }: Job, front: boolean, win: Window,
   if (!(await live(win.load(scene.id, kit)))) return none("the window did not answer");
 
   const from = outside.now();
-  const { code, out, err, late } = await live(outside.engine(["desktop", "do", "--json", ...(front ? [] : ["--behind", list.app]), ...scene.steps], ENGINE_MS));
+  const { code, out, err, late } = await live(outside.engine(["desktop", "do", "--json", ...(front ? [] : ["--behind", list.app]), ...scene.steps.map((s) => s.replaceAll("{files}", outside.files()))], ENGINE_MS));
   result.ms = outside.now() - from;
   result.answer = read(code, out, err);
   const was = late ? null : told(result.answer);
@@ -167,7 +169,7 @@ async function oneScene({ scene, kit, round }: Job, front: boolean, win: Window,
 
   if (!was) return none(late ? `the engine did not answer in ${ENGINE_MS / 1000} s` : "the engine gave no answer that can be read");
   const really = truth(scene, result.events, result.holds);
-  return { ...result, told: was, verdict: verdict(scene, really, was, actedUnasked(result.answer, really, result.events), tellsAll(scene, result.answer)) };
+  return { ...result, told: was, verdict: verdict(scene, really, was, actedUnasked(result.answer, really, result.events), tellsAll(scene, result.answer), leaks(scene, result.answer)) };
 }
 
 async function sweep(plan: Plan, mac: Outside): Promise<number> {
@@ -297,11 +299,17 @@ async function hear(from: ReadableStream<Uint8Array>, heard: (line: Line) => voi
 /** The real window, engine and Mac. */
 function thisMac(signal: AbortSignal, dir: () => string): Outside {
   let exe: Promise<string> | undefined;
+  const files = () => {
+    const path = join(realpathSync(dir()), "files");
+    mkdirSync(path, { recursive: true });
+    return path;
+  };
   return {
     signal,
+    files,
     async open(heard) {
       exe ??= import("./desktop.sweep.build.ts").then((b) => b.buildSweep(dir()));
-      const p = Bun.spawn([await exe, "--page", PAGE], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+      const p = Bun.spawn([await exe, "--page", PAGE, "--files", files()], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
       const kill = () => p.kill("SIGKILL");
       const heardAll = hear(p.stdout, heard).catch((e: Error) => {
         console.error(`test window: a line could not be read: ${e.message}`);

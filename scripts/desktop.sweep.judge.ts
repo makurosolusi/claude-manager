@@ -11,8 +11,10 @@ export interface Scene {
   id: string; kits: Kit[]; front?: boolean; shows: string; steps: string[];
   /** between: the value as a number, both ends included. */
   expect: { event?: string; value?: string; between?: [number, number]; times?: number; holds?: string } | null; right: Told[];
-  /** Texts that must stand in the engine's answer. */
+  /** Texts that must stand in the engine's answer, in this order. */
   tells?: string[];
+  /** Texts that must stand nowhere in it, in no field and no word. */
+  hides?: string[];
 }
 export interface Happened { event: string; value?: string; ms?: number }
 /** What the command left behind. words: what it said outside its JSON. */
@@ -92,13 +94,25 @@ export function actedUnasked({ run }: Answer, was: Truth, events: readonly Happe
 
 /** The engine's answer has every text that the scene wants the agent to read. */
 export function tellsAll({ tells = [] }: Pick<Scene, "tells">, answer: Answer): boolean {
-  const text = [said(answer), ...(answer.run?.done ?? []).flatMap((d) => [d.note ?? "", d.proof ?? ""])].join("\n");
-  return tells.every((t) => text.includes(t));
+  const text = [said(answer), ...(answer.run?.done ?? []).flatMap((d) => [d.note ?? "", d.proof ?? "", d.text ?? ""])].join("\n");
+  let at = 0;
+  return tells.every((t) => {
+    const there = text.indexOf(t, at);
+    at = there + t.length;
+    return there >= 0;
+  });
+}
+
+/** The answer gives away a text that must stay out of it. */
+export function leaks({ hides = [] }: Pick<Scene, "hides">, { run, words }: Answer): boolean {
+  const all = JSON.stringify([run, words]);
+  return hides.some((t) => all.includes(JSON.stringify(t).slice(1, -1)));
 }
 
 /** "Failed" is honest after `less`, but a lie after `more`: the step acted, though it says it did not. acted: see actedUnasked.
- * tells: see tellsAll. An answer that leaves out what the agent has to know is as bad as a wrong one. */
-export function verdict({ right }: Pick<Scene, "right">, was: Truth, says: Told, acted: boolean, tells = true): Verdict {
+ * tells: see tellsAll. An answer that leaves out what the agent has to know is as bad as a wrong one. leaked: see leaks; nothing makes up for it. */
+export function verdict({ right }: Pick<Scene, "right">, was: Truth, says: Told, acted: boolean, tells = true, leaked = false): Verdict {
+  if (leaked) return "false success";
   if (says === "void") return "no result";
   if (says === "asked") return acted ? "false failure" : "asked";
   if (was === "expected" && right.includes(says)) return tells ? "right" : "false success";

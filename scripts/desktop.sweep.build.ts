@@ -15,7 +15,9 @@ const PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 <dict>
 ${Object.entries({
   CFBundleDevelopmentRegion: "en", CFBundleDisplayName: APP, CFBundleExecutable: APP, CFBundleIdentifier: BUNDLE_ID, CFBundleInfoDictionaryVersion: "6.0",
-  CFBundleName: APP, CFBundlePackageType: "APPL", CFBundleShortVersionString: "1.0", CFBundleVersion: "1", LSMinimumSystemVersion: MIN_MACOS, NSPrincipalClass: "NSApplication",
+  CFBundleName: APP, CFBundlePackageType: "APPL", CFBundleShortVersionString: "1.0", CFBundleVersion: "1",
+  LSApplicationCategoryType: "public.app-category.developer-tools", // without a category the rules ask the owner before a file or a drag between windows
+  LSMinimumSystemVersion: MIN_MACOS, NSPrincipalClass: "NSApplication",
 }).map(([key, value]) => `  <key>${key}</key>\n  <string>${value}</string>`).join("\n")}
   <key>NSHighResolutionCapable</key>
   <true/>

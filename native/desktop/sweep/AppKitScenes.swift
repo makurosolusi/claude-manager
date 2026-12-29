@@ -478,7 +478,7 @@ final class Tools: NSObject, NSToolbarDelegate {
     s.avoidPointer()
     return column(sized(NSView(), 1, s.place), card, hint)
   },
-].merging(appKitControls) { $1 }.merging(appKitHands) { $1 }.merging(appKitWindows) { $1 }
+].merging(appKitControls) { $1 }.merging(appKitHands) { $1 }.merging(appKitWindows) { $1 }.merging(appKitPanels) { $1 }.merging(appKitReading) { $1 }
 
 @MainActor private func counting(key: String) -> Maker {
   { s in

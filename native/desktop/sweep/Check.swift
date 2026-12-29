@@ -85,6 +85,12 @@ final class Check: @unchecked Sendable {
       var wrong = 0
       // SwiftUI builds its Accessibility tree only once somebody asked: this process asks itself for its role.
       main { var role: AnyObject?; AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXRoleAttribute as CFString, &role) }
+      // A folder of its own unless one was named.
+      let own = FileManager.default.temporaryDirectory.appendingPathComponent("sweep-check-\(getpid())"), named = main { Files.folder != nil }
+      if !named {
+        do { try FileManager.default.createDirectory(at: own, withIntermediateDirectories: false) } catch { print("wrong no folder for the files: \(error)"); exit(1) }
+        main { Files.folder = own }
+      }
       for scene in scenes {
         let id = scene["id"] as! String, kits = scene["kits"] as! [String]
         for kit in ["appkit", "swiftui"] where !kits.contains(kit) && main({ (kit == "appkit" ? appKitScenes : swiftUIScenes)[id] != nil }) {
@@ -96,6 +102,9 @@ final class Check: @unchecked Sendable {
           do { try run(scene, id, kit) } catch Verdict.skipped(let why) { verdict = "not checked \(why)" } catch Verdict.wrong(let what) { verdict = "wrong \(what)"; wrong += 1 } catch { verdict = "wrong \(error)"; wrong += 1 }
           print("\(id) \(kit): \(verdict)")
         }
+      }
+      if !named {
+        do { try FileManager.default.removeItem(at: own) } catch { wrong += 1; print("wrong \(own.path) stays: \(error)") }
       }
       exit(wrong == 0 ? 0 : 1)
     }
@@ -133,11 +142,13 @@ final class Check: @unchecked Sendable {
     if id == "hover", kit != "webkit" { try pointerAvoided(kit) }
     try handsMeasured(id, kit)
     try windowsMeasured(id, (scene["steps"] as! [String])[0], kit)
+    try panelsMeasured(id, kit)
     try open(id, kit)
+    try readable(scene, id, kit)
     if let (text, there) = shownAfter[id], shows(text, kit) == there { throw Verdict.wrong("\"\(text)\" at the start") }
     let width = main { self.sweep.stage!.window.frame.width }
 
-    for step in scene["steps"] as! [String] { try kit == "webkit" ? pageStep(step, id) : nativeStep(step, id) }
+    for step in scene["steps"] as! [String] { try kit == "webkit" ? pageStep(step, id) : nativeStep(step, id, kit) }
 
     let expect = scene["expect"] as? [String: Any]
     if let holds = expect?["holds"] as? String {
@@ -162,6 +173,8 @@ final class Check: @unchecked Sendable {
     if id == "fill-cut", kit != "webkit", let shown = main({ self.writer("Short")?.string }), shown != "abc" { throw Verdict.wrong("the field shows \(shown)") }
     if id == "button-dead-tip", !tipped(kit) { throw Verdict.wrong("no help text \"A small tip\"") }
     if id.hasPrefix("win-") || id == "status-menu" { try windowsGone(kit) }
+    if id == "panel-save", main({ try? String(contentsOf: Files.folder!.appendingPathComponent("sub/new.txt"), encoding: .utf8) }) != "A copy" { throw Verdict.wrong("the file was not written") }
+    if id.hasPrefix("panel-") { try panelsGone(kit) }
   }
 
   /// Every way to click the card of `double`, each in a new scene: what is told at once and what after the wait for a second click.
@@ -269,9 +282,9 @@ final class Check: @unchecked Sendable {
     return (String(step.prefix { $0 != "\"" }).trimmingCharacters(in: .whitespaces), names, step.range(of: " #").flatMap { Int(step[$0.upperBound...]) } ?? 1)
   }
 
-  private func nativeStep(_ step: String, _ id: String) throws {
+  private func nativeStep(_ step: String, _ id: String, _ kit: String) throws {
     let (verb, names, nth) = parts(step), name = names.first ?? "", missing = Verdict.wrong("no \"\(name)\"")
-    if try windowStep(step, verb, names, nth, id) || handStep(verb, names, id, "") || controlStep(step, verb, names, id) { return }
+    if try windowStep(step, verb, names, nth, id) || panelStep(verb, names, id, kit) || handStep(verb, names, id, "") || controlStep(step, verb, names, id) { return }
     switch verb {
     case "click", "click field":
       if ["button-acts-errors", "button-errors"].contains(id) { return try pressAndErr(name, acts: id == "button-acts-errors") }
@@ -389,7 +402,7 @@ final class Check: @unchecked Sendable {
     let (verb, names, nth) = parts(step)
     let args = String(data: try! JSONSerialization.data(withJSONObject: [verb, names, nth, step]), encoding: .utf8)!
     if verb.hasPrefix("wait") { return }
-    if try handStep(verb, names, id, "webkit") || pageReach(step, verb, names, id) { return }
+    if try panelStep(verb, names, id, "webkit") || handStep(verb, names, id, "webkit") || pageReach(step, verb, names, id) { return }
     if ["key tab", "key enter"].contains(verb) { throw Verdict.skipped("\(verb) needs a real key in the page") }
     if ["hover", "drag"].contains(verb) { throw Verdict.skipped("\(verb) needs the real pointer") }
     // What a key would do to the text is done by the page's own editing commands: they say `input` and `selectionchange` as a key does.
