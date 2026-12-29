@@ -2,7 +2,7 @@
 import AppKit
 
 /// Programs whose elements answer as the real menu bar, Dock, desktop and Notification Center were measured to.
-private final class MadeUpZones {
+final class MadeUpZones {
   final class Node {
     let pid: pid_t, el: AXUIElement
     var role: String, more: [String: AnyObject] = [:], frame: CGRect?

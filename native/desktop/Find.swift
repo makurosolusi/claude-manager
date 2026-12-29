@@ -86,6 +86,8 @@ struct Seen {
   var lacks = false
   /// As in `Called`.
   var also: [String] = [], label: AXUIElement?
+  /// As in `Root`.
+  var rank = 0
   var called: Called { Called(name: name, also: also, label: label) }
   /// All it answers to, as it is compared.
   var plain: [String] { called.all.map(plainName) }
@@ -98,7 +100,7 @@ struct Whereabouts { let pid: pid_t, windowId: CGWindowID, frame: CGRect, bundle
 /// `page`: a web page lies in it.
 struct Round { let place: Whereabouts, seen: [Seen], complete: Bool; var page = false }
 
-/// Those with this name, never with a part of it. An open menu or sheet goes first, then what can take the step, then the whole name, then controls, then a name of its own.
+/// Those with this name, never with a part of it. An open menu or sheet goes first, of several menus the front one, then what can take the step, then the whole name, then controls, then a name of its own.
 func matches(_ n: Named, _ all: [Seen]) -> [Seen] {
   func names(_ said: [String], whole: Bool) -> Bool { said.contains { whole ? $0 == n.name : $0.hasPrefix(n.name) } }
   /// Its placeholder is a name of its own, also beside a label.
@@ -111,6 +113,7 @@ func matches(_ n: Named, _ all: [Seen]) -> [Seen] {
     return !better.isEmpty
   }
   prefer { all[$0].first }
+  if n.nth == nil, let front = fit.map({ all[$0].rank }).min() { prefer { all[$0].rank == front } }
   if let use = n.use { _ = takers[use]!.first { roles in prefer { roles.contains(all[$0].role) } } }
   prefer { !n.starts || names(all[$0].plain, whole: true) }
   prefer { n.kind != nil || isControl(all[$0].role) }

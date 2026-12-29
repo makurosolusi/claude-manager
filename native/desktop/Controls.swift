@@ -471,11 +471,14 @@ extension BehindEngine {
     guard names.count == 1 else { throw bad("A pop-up takes one value.") }
     let want = tidy(names[0])
     if try answered({ popUp.value() }) == want { return true }
+    let before = Set(aim.menus())
     try still()
     guard try left(deadlineNs, { calls.act(aim.el, kAXPressAction) }) else { return false }
-    try orClosed({ popUp.kids(aim.el).first { popUp.role($0) == kAXMenuRole } ?? aim.el }) {
+    /// Under the button, or nowhere in the tree; never one that was open already.
+    func menu() -> AXUIElement? { popUp.kids(aim.el).first { popUp.role($0) == kAXMenuRole } ?? aim.menus().first { !before.contains($0) } }
+    try orClosed({ menu() ?? aim.el }) {
       var items: [AXUIElement] = []
-      guard try comes(deadlineNs, within: opensNs, { try goesOn(deadlineNs); items = popUp.menu(of: aim.el) ?? []; return !items.isEmpty }) else { throw Refused(.helper, "The menu of the pop-up did not come up.") }
+      guard try comes(deadlineNs, within: opensNs, { try goesOn(deadlineNs); items = menu().map(popUp.kids) ?? []; return !items.isEmpty }) else { throw Refused(.helper, "The menu of the pop-up did not come up.") }
       let titles = items.map { tidy(popUp.string($0, kAXTitleAttribute)) }
       let item = items[try onlyOne(items.indices.filter { titles[$0] == want }, of: want, titles, kind: .menu)]
       guard boolean(calls.read(item, kAXEnabledAttribute)) != false else { throw isOff }

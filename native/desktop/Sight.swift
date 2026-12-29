@@ -132,14 +132,14 @@ func search(_ wish: Wish, _ sight: Sight, wait: Int? = nil, saw: (Round) -> Void
   }
 }
 
-/// Level by level through a window. A `root` that is `first` is an open menu.
-struct Root { let el: AXUIElement, clip: CGRect, first: Bool }
+/// Level by level through a window. A `root` that is `first` is an open menu; `rank`: how many menus lie in front of it.
+struct Root { let el: AXUIElement, clip: CGRect, first: Bool; var rank = 0 }
 let findLimit = 2_500, findMs: UInt64 = 1_200
 
 func gather(_ roots: [Root], _ names: [Named], limit: Int = findLimit, ms: UInt64 = findMs, listing: Listing, check: () throws -> Void) throws -> (seen: [Seen], complete: Bool) {
   /// `row`: of a long list far away. What lies in the rows is read after all else.
-  typealias Next = (el: AXUIElement, clip: CGRect, first: Bool, inside: Int?, row: Bool)
-  var queue: [Next] = roots.map { ($0.el, $0.clip, $0.first, nil, false) }, later: [Next] = [], at = 0, seen: [Seen] = [], needy: [(at: Int, e: Element)] = []
+  typealias Next = (el: AXUIElement, clip: CGRect, first: Bool, inside: Int?, row: Bool, rank: Int)
+  var queue: [Next] = roots.map { ($0.el, $0.clip, $0.first, nil, false, $0.rank) }, later: [Next] = [], at = 0, seen: [Seen] = [], needy: [(at: Int, e: Element)] = []
   let end = nowNs() + ms * 1_000_000, late = Late.count
   /// A page that was asked for names told only some of its controls: which label is whose is not sure then.
   func named() -> [Seen] {
@@ -163,20 +163,20 @@ func gather(_ roots: [Root], _ names: [Named], limit: Int = findLimit, ms: UInt6
     if !away, f.width > 1, f.height > 1, names.contains(where: { $0.fits(e.role, e.subrole) }) {
       let called = e.called(listing.calls)
       if !called.isOwn && borrows(e.role, e.subrole) { needy.append((seen.count, e)) }
-      seen.append(Seen(el: e.el, role: e.role, subrole: e.subrole, name: called.name, frame: f, secure: e.secure, enabled: e.enabled, on: e.on, inside: next.inside, first: next.first, lacks: listing.lacksState(e), also: called.also))
+      seen.append(Seen(el: e.el, role: e.role, subrole: e.subrole, name: called.name, frame: f, secure: e.secure, enabled: e.enabled, on: e.on, inside: next.inside, first: next.first, lacks: listing.lacksState(e), also: called.also, rank: next.rank))
       next.inside = seen.count - 1
     }
     if e.role == kAXScrollAreaRole && drawn && !next.clip.isInfinite { next.clip = next.clip.intersection(f) }
     // The items of a closed menu are in the tree too.
     if e.role == kAXMenuBarItemRole || (e.role == kAXMenuItemRole && boolean(axValue(e.el, kAXSelectedAttribute)) != true) { continue }
-    let rows = listing.isLongFar(e), kids: [Next] = listing.kids(e, within: next.clip).map { ($0, next.clip, next.first, next.inside, rows) }
+    let rows = listing.isLongFar(e), kids: [Next] = listing.kids(e, within: next.clip).map { ($0, next.clip, next.first, next.inside, rows, next.rank) }
     if next.row { later += kids } else { queue += kids }
   }
   let all = named() // before the count: a label may not answer either
   return (all, Late.count == late && !listing.cut) // what did not answer may hold anything
 }
 
-/// The context menu that is open: not part of the window, but it has the focus.
+/// The menu that has the focus. `openMenus` also knows those that have none.
 func openMenu(_ pid: pid_t? = nil) -> AXUIElement? { focused(pid).map { ancestors($0, max: 8) }?.last { axValue($0, kAXRoleAttribute) as? String == kAXMenuRole } }
 
 /// `whole`: also what is scrolled away. A page is asked for the names themselves then.
@@ -201,11 +201,12 @@ struct ScreenSight: Sight {
     try prepare(front)
     let bar = axElement(axValue(front.root, kAXMenuBarAttribute))
     guard let display = Display.of(front.frame, in: Display.all()) else { throw Refused(.locked, "No display is on.") }
-    let area = whole ? .infinite : Scene(front.id, frame: front.frame, display: display.frame, all: windows()).area
+    let drawn = windows(), menus = openMenus(of: front.host, in: drawn, focus: front.keysOf)
+    let area = whole ? .infinite : Scene(front.id, frame: front.frame, display: display.frame, all: drawn).area
     let pulled = bar.map { axElements(axValue($0, kAXSelectedChildrenAttribute)).flatMap { axElements(axValue($0, kAXChildrenAttribute)) } } ?? []
     let top = named.contains { $0.kind == .menu } ? bar.map { axElements(axValue($0, kAXChildrenAttribute)) } ?? [] : []
-    let roots = ([openMenu(front.keysOf)].compactMap { $0 } + pulled).map { Root(el: $0, clip: .infinite, first: true) }
-      + [Root(el: front.window, clip: area, first: false)] + top.map { Root(el: $0, clip: .infinite, first: false) }
+    let roots = menus.enumerated().map { Root(el: $1, clip: .infinite, first: true, rank: $0) } + pulled.map { Root(el: $0, clip: .infinite, first: true, rank: menus.count) }
+      + [Root(el: front.window, clip: area, first: false, rank: menus.count)] + top.map { Root(el: $0, clip: .infinite, first: false, rank: menus.count) }
     let got = try gathered(roots, named, whole: whole, check: check)
     return Round(place: Whereabouts(pid: front.pid, windowId: front.id, frame: front.frame, bundleId: front.bundleId), seen: got.seen, complete: got.complete, page: got.page)
   }

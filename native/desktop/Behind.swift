@@ -20,6 +20,8 @@ struct Aim {
   var command: Command?
   /// Only for a window in front: the pointer, for a control that ignores what is written into it.
   var hand: ((Hand) throws -> Void)?
+  /// The menus its program has open now, front to back.
+  var menus: () -> [AXUIElement] = { [] }
 }
 
 /// `scroll` is in points; down and right are positive. The last three are the same for a window in front.

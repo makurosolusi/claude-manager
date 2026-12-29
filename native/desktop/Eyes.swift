@@ -202,9 +202,10 @@ class Eyes {
       try was?.picture.map { try z.frame(picture: CGSize(width: $0.image.width, height: $0.image.height), of: $0.scene.area, scale: CGFloat(display.pxW) / display.frame.width) }
     }
     let nodes = try untilWhole(asked: { _ in world.whole.asked(front.host) }, pause: { try pause(100, may); try prepare(front) }, {
-      Nodes((openMenu(front.keysOf).map { [$0] } ?? []) + [front.window], Listing(.inView), max: nodesMax, within: part ?? scene().area)
+      Nodes(openMenus(of: front.host, in: drawn, focus: front.keysOf) + [front.window], Listing(.inView), max: nodesMax, within: part ?? scene().area)
     }, lacks: \.lacks)
-    let picked = Array((nodes.controls + nodes.labels).prefix(nodesMax))
+    var met: Set<AXUIElement> = [] // a menu that also hangs in the window is read twice
+    let picked = Array((nodes.controls + nodes.labels).filter { met.insert($0.e.el).inserted }.prefix(nodesMax))
     var snap = Kept(id: UUID().uuidString.lowercased(), pid: front.pid, windowId: front.id, frame: front.frame, displays: displays,
                     nodes: picked.map { ($0.e.el, $0.e.role, $0.called, $0.e.frame ?? .zero) }, behind: pin != nil)
     var out: Json = ["id": snap.id, "app": front.app, "bundleId": front.bundleId, "windowId": Int(front.id), "title": front.title, "display": display.json,
@@ -537,7 +538,8 @@ class Eyes {
     if var before, before.window == front.id, CFEqual(before.el, el) { before.command = judged.command; return before }
     let role = roleOf(el)
     guard axFrame(el) != nil || role == kAXMenuItemRole else { throw changed } // an item of a closed menu has no place
-    return Aim(pid: front.host, window: front.id, role: role, web: CFEqual(el, front.window) ? hasPage(el) : rolesUp(el).contains { $0.role == "AXWebArea" }, el: el, command: judged.command)
+    return Aim(pid: front.host, window: front.id, role: role, web: CFEqual(el, front.window) ? hasPage(el) : rolesUp(el).contains { $0.role == "AXWebArea" }, el: el, command: judged.command,
+               menus: { openMenus(of: front.host, in: windows(), focus: front.keysOf) })
   }
   /// Whether a window shows a web page, which may use a shortcut itself.
   private func hasPage(_ window: AXUIElement) -> Bool {

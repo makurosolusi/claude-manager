@@ -10,6 +10,7 @@ private final class Program {
   var focused: AXUIElement?, sent: [String] = [], reads = 0, hands: [String] = []
   var onSet: ((AXUIElement, String, AnyObject) -> Void)?, onAct: (AXUIElement, String) -> Void = { _, _ in }, onKey: (String, CGKeyCode) -> Void = { _, _ in }
   var onHand: ((Hand) -> Void)?
+  var menus: () -> [AXUIElement] = { [] }
 
   func add(_ role: String, _ more: [String: Any] = [:], kids: [AXUIElement] = [], can: Set<String> = [], offers: [String] = []) -> AXUIElement {
     Self.last += 1
@@ -54,6 +55,7 @@ private final class Program {
     do {
       let act = try Act(v.merging(["snap": "s", "at": ["ref": 0]]) { $1 }), engine = BehindEngine(calls: calls)
       var aim = Aim(pid: Self.pid, window: 7, role: has[el]?[kAXRoleAttribute] as? String ?? "", web: web, el: el)
+      aim.menus = menus
       if let onHand {
         aim.hand = { move in
           switch move {
@@ -227,16 +229,21 @@ private func rowCases() {
   check("C10 a row far down a list of 3,000", [("found in \(ms) ms with \(reads) reads", far.verdict == reached && long.chosen() == [2_900] && ms < 2_000 && reads < 3_000 * 10), ("a missing one", missing.r?.code == .notFound && names(missing.r).contains("Row 2900") && names(missing.r).count <= 8), ("nothing changed", gone.chosen() == [1] && gone.mac.quiet)])
 }
 
-/// `opens`: the menu comes up; `takes`: an item becomes its value.
-private func popUp(opens: Bool = true, takes: Bool = true) -> (mac: Program, el: AXUIElement, isOpen: () -> Bool) {
+/// `opens`: the menu comes up; `takes`: an item becomes its value; `apart`: the menu hangs nowhere in the tree, as in a page.
+private func popUp(opens: Bool = true, takes: Bool = true, apart: Bool = false) -> (mac: Program, el: AXUIElement, isOpen: () -> Bool) {
   let mac = Program(), items = [("Red", true), ("Green", true), ("Blue", false)].map { mac.add(kAXMenuItemRole, [kAXTitleAttribute: $0.0, kAXEnabledAttribute: $0.1]) }
   let menu = mac.add(kAXMenuRole, kids: items), el = mac.add(kAXPopUpButtonRole, [kAXValueAttribute: "Red"], offers: [kAXPressAction])
-  mac.onAct = { of, name in
-    if of == el, name == kAXPressAction { if opens { mac.show(el, kAXChildrenAttribute, [menu]) }; return }
-    if name == kAXPressAction, takes { mac.show(el, kAXValueAttribute, mac.has[of]![kAXTitleAttribute]!) }
-    mac.show(el, kAXChildrenAttribute, [AXUIElement]())
+  var open: [AXUIElement] = [] { didSet { if !apart { mac.show(el, kAXChildrenAttribute, open) } } }
+  if apart {
+    let older = mac.add(kAXMenuRole, kids: [mac.add(kAXMenuItemRole, [kAXTitleAttribute: "Green"])]) // another menu, open all the time
+    mac.menus = { open + [older] }
   }
-  return (mac, el, { !axElements(mac.has[el]?[kAXChildrenAttribute] as AnyObject?).isEmpty })
+  mac.onAct = { of, name in
+    if of == el, name == kAXPressAction { if opens { open = [menu] }; return }
+    if name == kAXPressAction, takes, items.contains(of) { mac.show(el, kAXValueAttribute, mac.has[of]![kAXTitleAttribute]!) }
+    open = []
+  }
+  return (mac, el, { !open.isEmpty })
 }
 
 private func popUpCases() {
@@ -244,6 +251,11 @@ private func popUpCases() {
   let a = same.mac.run(pick("Red"), on: same.el), b = other.mac.run(pick("Green"), on: other.el), c = none.mac.run(pick("Gree"), on: none.el), d = off.mac.run(pick("Blue"), on: off.el)
   check("C11 a pop-up", [("already chosen: not opened", a.verdict == reached && same.mac.quiet), ("another value", b.verdict == reached && other.mac.sent == [kAXPressAction, kAXPressAction]), ("missing: closed again", c.r?.code == .notFound && names(c.r).first == "Green" && !none.isOpen() && none.mac.sent.last == kAXCancelAction),
     ("switched off: closed again", d.r?.code == .disabled && !off.isOpen()), ("it says yes and keeps its value", liar.mac.run(pick("Green"), on: liar.el).verdict == .other)])
+
+  let page = popUp(apart: true), lacks = popUp(apart: true), dead = popUp(opens: false, apart: true)
+  let e = page.mac.run(pick("Green"), on: page.el, web: true), f = lacks.mac.run(pick("Gree"), on: lacks.el, web: true), g = dead.mac.run(pick("Green"), on: dead.el, web: true)
+  check("C17 a pop-up whose menu hangs nowhere under it", [("picked in its own menu", e.verdict == reached && page.mac.has[page.el]?[kAXValueAttribute] as? String == "Green" && !page.isOpen()), ("missing: closed again", f.r?.code == .notFound && !lacks.isOpen() && lacks.mac.sent.last == kAXCancelAction),
+    ("a menu that was open before is not taken for it", g.r?.code == .helper && dead.mac.sent == [kAXPressAction, kAXCancelAction])])
 }
 
 /// File > Export > PDF…, Print…, and two items named Twin; Recent is filled only once File is open. What gets pressed is noted by title.

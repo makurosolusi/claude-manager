@@ -134,6 +134,13 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     for (const i of [3, 4, 5, 6, 7, 8, 9, 10, 12]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
   }, 65_000);
 
+  test("open menus, the menu bar and controls under their own parts are reached, and nothing that lies under something else, on a made-up screen", () => {
+    const p = Bun.spawnSync([trial, `${MARKER}-reach`], { timeout: 60_000 });
+    const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
+    expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
+    for (const i of [4, 5]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // cases 2 and 3 are C18 and C17 of the engine
+  }, 65_000);
+
   test("the whole screen shows only windows that were judged, hides passwords, and names nothing it leaves out", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-screen`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
@@ -161,7 +168,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-engine`], { timeout: 100_000 }), out = p.stdout.toString();
     if (p.exitCode !== 0) console.log(out, p.stderr.toString());
     expect(p.exitCode).toBe(0);
-    expect(out.match(/^ok /gm)).toHaveLength(83);
+    expect(out.match(/^ok /gm)).toHaveLength(84);
   }, 105_000);
 
   test("a caller that is not the dashboard gets nothing, and does not keep the helper alive", async () => {
