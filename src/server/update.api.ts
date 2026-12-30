@@ -3,7 +3,8 @@ import { loadConfig } from "../config/config.store.ts";
 import { keptReady, type PreviousInfo, readPrevious } from "../install/previous.binary.ts";
 import { RELEASE_REPO } from "../update/update.config.ts";
 import { heldBackOf } from "../update/update.held.ts";
-import type { HeldBackWhy, UpdateOffer } from "../update/update.offer.types.ts";
+import { releaseNotes } from "../update/update.notes.ts";
+import type { HeldBackWhy, ReleaseNote, UpdateOffer } from "../update/update.offer.types.ts";
 import { type PreparedView, preparedView } from "../update/update.prepared.ts";
 import { updateInstallable } from "../update/update.run.ts";
 import { compareVersions, fetchLatestRelease, type LatestRelease, releaseVersion } from "../update/update.service.ts";
@@ -33,34 +34,37 @@ async function shownPreparation(): Promise<PreparedView | null> {
 }
 
 /** The one rule for offering a release, and what there is to go back to. */
-export function offerOf(view: UpdateView, installable: boolean, heldWhy: HeldBackWhy | null, previous: PreviousInfo | undefined): UpdateOffer {
+export function offerOf(view: UpdateView, installable: boolean, heldWhy: HeldBackWhy | null, previous: PreviousInfo | undefined, notes: ReleaseNote[] = []): UpdateOffer {
   const heldBack = view.newer && view.latest && heldWhy ? { version: view.latest, why: heldWhy } : null;
   const earlier = previous && compareVersions(previous.version, view.current) < 0 ? previous : undefined;
   return {
     offer: view.newer && installable && !heldBack,
     heldBack,
     previous: earlier ? { version: earlier.version, ready: keptReady(earlier) } : null,
-    notes: [], // the release's titles come with a later part of the plan (T-2416, U2)
+    notes: view.newer ? notes : [],
   };
 }
 
 async function answer(fresh: boolean): Promise<OfferAnswer> {
   const view = await updateView(fresh);
   const install = await updateInstallable();
-  const offer = offerOf(view, install.ok, view.newer && view.latest ? heldBackOf(view.latest) : null, await readPrevious());
+  const offer = offerOf(view, install.ok, view.newer && view.latest ? heldBackOf(view.latest) : null, await readPrevious(), notesOf.get(view));
   return { ...view, install, prepared: await shownPreparation(), ...offer };
 }
 
 let cached: { at: number; view: UpdateView } | undefined;
 let inflight: Promise<UpdateView> | undefined;
+/** The release's notes, read by the same check as its view. */
+const notesOf = new WeakMap<UpdateView, ReleaseNote[]>();
 
 async function check(fetchRelease: () => Promise<LatestRelease>, now: number): Promise<UpdateView> {
   const current = pkg.version;
   let view: UpdateView;
   try {
-    const { tag } = await fetchRelease();
+    const { tag, body } = await fetchRelease();
     const latest = releaseVersion(tag);
     view = { current, latest: latest ?? tag, newer: latest !== undefined && compareVersions(latest, current) > 0, url: `https://github.com/${RELEASE_REPO}/releases/tag/${encodeURIComponent(tag)}` };
+    notesOf.set(view, releaseNotes(body));
   } catch (err) {
     view = { current, latest: null, newer: false, url: null, error: `could not check for updates: ${(err as Error).message}` };
   }

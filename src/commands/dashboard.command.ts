@@ -38,6 +38,7 @@ import { startMemory } from "../memory/memory.service.ts";
 import { startOrphansLoop } from "./dashboard.orphans.tick.ts";
 import { startTrashPurgeLoop } from "./dashboard.trash.tick.ts";
 import { startUpdateLoop } from "./dashboard.update.tick.ts";
+import { startCrashGuard } from "./dashboard.crash.ts";
 import { recordSync, startSyncLoop } from "./dashboard.sync.tick.ts";
 import { formatSync } from "./sync.command.ts";
 import { rotateServiceLog } from "../service/service.manager.ts";
@@ -107,6 +108,7 @@ Options:
     const session = { readOnly, token: readOnly ? null : createSessionToken(), access: allowlists(settings, bind, port) };
 
     if (isSupervised()) rotateServiceLog();
+    const crashGuard = await startCrashGuard({ bind, port, readOnly }); // before the database: opening it can be what stops a new version
     const db = openDb();
     installProblemLog("dashboard");
     const hub = createManagersHub(session, port, { resolveRoot: (id) => rootById(db, id) });
@@ -120,6 +122,7 @@ Options:
       .catch(async (err: Error) => {
         // An "Apply now" change that can't start puts the old address back (never throws: dashboard.bind.revert.ts).
         const reverted = await revertOnStartFailure(db, err);
+        crashGuard.startFailed(err, reverted);
         hub.stop();
         db.close();
         if (reverted && isSupervised()) return null; // the supervisor starts it again on the old values
