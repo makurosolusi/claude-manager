@@ -41,6 +41,8 @@ const before: Record<string, PropertyDescriptor | undefined> = {};
 const realFetch = g.fetch, { createObjectURL, revokeObjectURL } = URL;
 let proto: any;
 
+// The viewer's code is downloaded by itself (chat.lightbox.tsx): these expect it on screen at once.
+beforeAll(() => Lightbox.preload());
 beforeAll(() => {
   restore = installTinyDom();
   proto = Object.getPrototypeOf(tinyBox());

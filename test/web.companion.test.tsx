@@ -231,7 +231,7 @@ describe("on top of every page (T-911)", () => {
     const doc = (hit: unknown) => ({ querySelector: (q: string) => { asked.push(q); return hit; } }) as unknown as Document;
     expect([pictureOpen(doc({})), pictureOpen(doc(null)), asked[0]]).toEqual([true, false, FULL_PICTURE_SELECTOR]);
     expect(renderToStaticMarkup(<i {...FULL_PICTURE} />)).toContain("data-full-picture");
-    for (const f of ["chat.lightbox", "browser.lightbox", "screenshot.editor", "update.dialog"]) expect([f, (await Bun.file(`${import.meta.dir}/../src/web/components/${f}.tsx`).text()).includes("{...FULL_PICTURE}")]).toEqual([f, true]);
+    for (const f of ["chat.lightbox.view", "browser.lightbox", "screenshot.editor", "update.dialog"]) expect([f, (await Bun.file(`${import.meta.dir}/../src/web/components/${f}.tsx`).text()).includes("{...FULL_PICTURE}")]).toEqual([f, true]);
   });
 });
 

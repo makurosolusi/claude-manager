@@ -5,13 +5,16 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang } from "../src/lang/lang.ts";
-import { Lightbox } from "../src/web/components/chat.lightbox.tsx";
+import { BlobLightbox, Lightbox } from "../src/web/components/chat.lightbox.tsx";
 import { PathPreviews } from "../src/web/components/chat.preview.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import type { FileInfo } from "../src/web/lib/chat.paths.lookup.ts";
 import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
 
 const picture = (n: string): FileInfo => ({ real: `/p/${n}`, dir: false, size: 2048, preview: "image", open: true, project: "/p", rel: n });
+
+// The viewer's code is downloaded by itself (chat.lightbox.tsx): these expect it on screen at once.
+beforeAll(() => Promise.all([Lightbox.preload(), BlobLightbox.preload()]));
 
 describe("a picture preview", () => {
   const realFetch = globalThis.fetch;

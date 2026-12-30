@@ -7,7 +7,6 @@ import { Keep } from "@/components/keep.tsx";
 import { OfflineNotice } from "@/components/install.app.tsx";
 import { SleepAmbience } from "@/components/sleep.ambience.tsx";
 import { ShowOffers } from "@/components/show.toast.tsx";
-import { UpdateDialog } from "@/components/update.dialog.tsx";
 import { CompanionLayer } from "@/components/companion.layer.tsx";
 import { lazyPage } from "@/lib/lazy.page.tsx";
 import { SpeechControls } from "@/components/speech.controls.tsx";
@@ -36,6 +35,7 @@ import { words } from "../lang/lang.ts";
 const PeerNotices = lazyPage("PeerNotices", () => import("@/components/peer.notice.tsx").then((m) => m.PeerNotices), { quiet: true });
 const DriveLayer = lazyPage("DriveLayer", () => import("@/components/drive.layer.tsx").then((m) => m.DriveLayer), { quiet: true });
 const RecordingPill = lazyPage("RecordingPill", () => import("@/components/recording.pill.tsx").then((m) => m.RecordingPill), { quiet: true });
+const UpdateDialog = lazyPage("UpdateDialog", () => import("@/components/update.dialog.tsx").then((m) => m.UpdateDialog), { quiet: true });
 
 const SKIP_SAY = words({ skip: "Skip to content" }, { skip: "Lompat ke isi" });
 import { DOCK_VAR } from "@/lib/notes.float.use.ts";

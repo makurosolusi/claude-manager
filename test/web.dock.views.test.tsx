@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Board } from "../src/board/board.types.ts";
@@ -80,6 +80,9 @@ describe("the image viewer keys", () => {
     expect(renderToStaticMarkup(<Lightbox images={images.slice(0, 1)} start={0} onClose={noop} embedded />)).not.toContain("Next image");
   });
 });
+
+// The viewer's code is downloaded by itself (chat.lightbox.tsx): these expect it on screen at once.
+beforeAll(() => Lightbox.preload());
 
 describe("Expand", () => {
   test("the button names its panel and its state", () => {

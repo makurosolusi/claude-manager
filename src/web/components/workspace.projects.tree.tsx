@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { dropOnTag } from "@/components/workspace.projects.tagdrop.tsx";
 import type { BoardMove } from "@/lib/workspace.board.ts";
-import { WorkspaceBoard } from "@/components/workspace.board.tsx";
+import { WorkspaceBoard } from "@/components/workspace.board.lazy.tsx";
 import type { BoardFeed } from "@/lib/workspace.board.status.ts";
 import { useDragAutoScroll } from "@/lib/drag.autoscroll.ts";
 import { GroupHeader, groupKey, type GroupDrag } from "@/components/workspace.projects.group.tsx";

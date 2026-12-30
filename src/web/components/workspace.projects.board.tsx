@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { WorkspaceBoard } from "@/components/workspace.board.tsx";
+import { WorkspaceBoard } from "@/components/workspace.board.lazy.tsx";
 import { dropOnTag, tagUndo } from "@/components/workspace.projects.tagdrop.tsx";
 import { waitingHref } from "@/lib/chat.next.ts";
 import { jumpToNeed } from "@/lib/needs.jump.ts";

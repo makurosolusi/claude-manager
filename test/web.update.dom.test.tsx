@@ -57,7 +57,10 @@ beforeEach(() => {
     return Response.json({ current: "3.35.0", latest: "3.36.0", newer: true, install: { ok: true } });
   }) as unknown as typeof fetch;
 });
-afterEach(() => { flushSync(() => { for (const r of roots.splice(0)) r.unmount(); }); });
+afterEach(() => {
+  flushSync(() => { for (const r of roots.splice(0)) r.unmount(); });
+  Object.assign(document, { activeElement: null }); // the tiny page is shared with the test files after this one
+});
 afterAll(async () => {
   await Bun.sleep(20); // React's last scheduled work still needs the tiny page
   globalThis.fetch = realFetch;
