@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { cleanTranscript } from "../src/speech/speech.clean.ts";
 import { SpeechHealth } from "../src/speech/speech.health.ts";
-import { audioFileName, isSilence, type ListenDeps, SAY, transcribe } from "../src/speech/speech.listen.ts";
+import { audioFileName, type ListenDeps, SAY, transcribe } from "../src/speech/speech.listen.ts";
 import type { Heard, HeardFail, UsageRow } from "../src/speech/speech.types.ts";
 import { CONV_SAY } from "../src/web/lib/conversation.vad.ts";
 import { fakeFiles } from "./fixtures/speech/engine.fixture.ts";
@@ -116,7 +117,7 @@ describe("helpers", () => {
     expect(audioFileName("audio/flac")).toBeNull();
   });
   test("silence filter", () => {
-    expect(["", "  ...  ", "Thanks for watching.", "terima kasih sudah menonton"].every(isSilence)).toBe(true);
-    expect(isSilence("terima kasih, lanjutkan")).toBe(false);
+    for (const t of ["", "  ...  ", "Thanks for watching.", "terima kasih sudah menonton"]) expect(cleanTranscript(t)).toBe("");
+    expect(cleanTranscript("terima kasih, lanjutkan")).not.toBe("");
   });
 });

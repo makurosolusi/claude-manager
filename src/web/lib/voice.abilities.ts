@@ -1,6 +1,6 @@
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { languageName } from "@/lib/languages.ts";
-import { fmtMs, getSpeech, SPEECH_API, speechError, type SpeechProviderId, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
+import { fmtMs, getSpeech, SPEECH_API, speechError, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
 import { cantHearLine, cantOf, CANT_RUN, cantRun, filesLine, filesTogether, gotWords, HERE, heardLanguages, hereCan, hereOf, mb, notYet } from "@/lib/speech.here.ts";
 import { playClipHere } from "@/lib/voice.browser.ts";
 import { agoText, problemWords, testVoice, type VoiceTestResult, type VoiceView } from "@/lib/voice.client.ts";
@@ -176,7 +176,7 @@ export async function runChecks(view: SpeechView, hostRunning: boolean, deps: Ch
 }
 
 /** The Try the mic line: what was heard and how fast. */
-export function heardLine(h: { text: string; via?: SpeechProviderId; ms?: number }): CheckLine {
+export function heardLine(h: { text: string; via?: string; ms?: number }): CheckLine {
   const text = h.text.trim();
   if (!text) return { tone: "bad", text: NOT_HEARD };
   return { tone: "ok", text: [`Heard: “${text}”`, h.ms === undefined ? "" : fmtMs(h.ms)].filter(Boolean).join(" · ") };

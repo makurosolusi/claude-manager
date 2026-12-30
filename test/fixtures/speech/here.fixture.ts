@@ -31,6 +31,6 @@ export const OLD_KEYS: SpeechView["oldKeys"] = [{ id: "openai", name: "OpenAI" }
 /** This computer's speaking voices, `using` the one in use. */
 export const spoken = (using = "F2"): ModelsAnswer => ({
   role: "speak", lang: "id", providers: [], recommended: null, using: { id: LOCAL_ID, model: "supertonic", voice: using }, then: [],
-  models: [{ id: "supertonic", provider: LOCAL_ID, role: "speak", name: "Supertonic 3", languages: ["en", "id"], price: null, source: "builtin", uses: ["speak"],
+  models: [{ id: "supertonic", provider: LOCAL_ID, role: "speak", name: "Supertonic 3", languages: ["en", "id"], price: null, source: "builtin",
     voices: [...["F1", "F2", "F3", "F4", "F5"].map((id, i) => ({ id, label: `Female ${i + 1}`, gender: "female" as const, lang: null })), ...["M1", "M2", "M3", "M4", "M5"].map((id, i) => ({ id, label: `Male ${i + 1}`, gender: "male" as const, lang: null }))] }],
 });

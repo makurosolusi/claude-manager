@@ -4,5 +4,5 @@
 export const TTS_TOKEN_SECRET = "tts-token";
 export const SPEECH_KEY_OPENAI = "speech-key-openai";
 export const SPEECH_KEY_OPENROUTER = "speech-key-openrouter";
-/** Key of the provider that is gone (RETIRED_PROVIDER in speech.catalog.ts). */
+/** Key of the service that is gone longest, Groq (OLD_KEYS in speech.catalog.ts). */
 export const SPEECH_KEY_RETIRED = "speech-key-groq";

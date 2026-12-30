@@ -11,19 +11,9 @@ export { ownLang } from "./speech.own.lang.ts";
 // Speech settings (config.json `speech`). This computer listens and speaks by itself, always: what an older version saved about
 // services (order, first choice, models, voices, addresses) is read by nobody and stays in the file as it is.
 
-export type SpeechOrder = Record<SpeechRole, SpeechProviderId[]>;
-export interface SpeechSettings extends SpeechOrder {
-  auto: boolean;
-}
-
 /** Who listens and speaks, also where this computer can't: then nobody does. */
-export const speechSettings = (_c: Config): SpeechSettings => ({ listen: ["local"], speak: ["local"], auto: true });
+export const speechSettings = (_c: Config): Record<SpeechRole, SpeechProviderId[]> & { auto: boolean } => ({ listen: ["local"], speak: ["local"], auto: true });
 
-// Four stubs until stage B of docs/plans/voice-only-here-t2258.md, for its modules and for a dashboard tab that is still open.
-export const SPEECH_DEFAULTS: Readonly<SpeechOrder> = { listen: ["local"], speak: ["local"] };
-/** A model or voice setting with this value let the provider's list decide. */
-export const AUTO = "auto";
-export const customOpen = (_c: Pick<Config, "speech">): boolean => false;
 export const choiceOf = (c: Config, role: SpeechRole): SpeechChoice => ({ primary: "local", models: {}, voices: role === "speak" ? { local: voiceSettings(c).voice } : {} });
 
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});

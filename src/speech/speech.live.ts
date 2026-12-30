@@ -1,27 +1,27 @@
 import { cleanTranscript } from "./speech.clean.ts";
 import { authHeader } from "./speech.http.ts";
-import { type LiveWriterId, lineWords } from "./speech.line.ts";
+import { LINE_WORDS } from "./speech.line.ts";
 import { LIVE_BYTES_PER_S, LIVE_RATE, type LiveMeter } from "./speech.live.meter.ts";
-import { liveLanguage } from "./speech.openai.ts";
 import type { LiveEndCode, LiveServerFrame } from "./speech.types.ts";
 
-// One live transcription session: the host's WebSocket to OpenAI, to the owner's server that passes it on (Custom), or to this computer's own engine, which speaks the same protocol. Audio goes in, words come out while the owner speaks, and a
-// committed turn answers with its final text. The key stays here; every byte is counted (speech.live.meter.ts) before it is sent.
+// One live transcription session: the host's WebSocket to this computer's own engine. Audio goes in, words come out while the owner
+// speaks, and a committed turn answers with its final text. The engine's token stays here; every byte is counted
+// (speech.live.meter.ts) before it is sent.
 //
-// Protocol checked 2026-12-22: https://developers.openai.com/api/docs/guides/realtime-transcription (wss /v1/realtime with
-// intent=transcription and no model in the URL; session.created, session.update, session.updated; input_audio_buffer.append and
-// .commit; input_audio_buffer.committed names the item; transcription .delta / .completed / .failed per item, completions of
-// different turns in any order; `languages` for gpt-live-transcribe; no server turn detection) and
-// https://developers.openai.com/api/docs/guides/realtime-websocket (the API key in Authorization, from a server).
+// The engine speaks OpenAI's realtime protocol, checked 2026-12-22: https://developers.openai.com/api/docs/guides/realtime-transcription
+// (/v1/realtime with intent=transcription and no model in the URL; session.created, session.update, session.updated;
+// input_audio_buffer.append and .commit; input_audio_buffer.committed names the item; transcription .delta / .completed / .failed per
+// item, completions of different turns in any order; no server turn detection) and
+// https://developers.openai.com/api/docs/guides/realtime-websocket (the token in Authorization).
 
 export interface LiveLimits {
   /** No audio for this long ends the session. */
   idleMs: number;
   /** A session never runs longer. */
   maxMs: number;
-  /** The cost is written down this often, so a crash loses at most this much. */
+  /** The seconds are written down this often, so a crash loses at most this much. */
   flushMs: number;
-  /** OpenAI must take the session within this. */
+  /** The engine must take the session within this. */
   readyMs: number;
   /** A committed turn must have its final text within this. */
   finalMs: number;
@@ -30,12 +30,10 @@ export interface LiveLimits {
 }
 export const LIVE_LIMITS: Readonly<LiveLimits> = { idleMs: 60_000, maxMs: 600_000, flushMs: 10_000, readyMs: 8_000, finalMs: 5_000, sendMax: 1_000_000 };
 
-/** The live endpoint under a provider's saved address. */
+/** The live endpoint under the engine's address. */
 export const liveUrl = (base: string): string => `${base.replace(/^http/, "ws")}/realtime?intent=transcription`;
 
-export const capWhy = (capUsd: number): string => `this month's limit for live voice ($${capUsd}) is reached`;
-
-interface ProviderEvent { type?: unknown; item_id?: unknown; delta?: unknown; text?: unknown; transcript?: unknown; error?: { code?: unknown } }
+interface EngineEvent { type?: unknown; item_id?: unknown; delta?: unknown; text?: unknown; transcript?: unknown; error?: { code?: unknown } }
 /** A committed turn waiting for its final text. */
 interface Turn { item: string | null; bytes: number; text: string | null }
 
@@ -43,14 +41,13 @@ export interface LiveSession {
   audio(pcm: Uint8Array): void;
   /** The owner's turn is over: its final text follows as a `final` frame. Nothing sent since the last one: does nothing. */
   commit(): void;
-  /** Ends at once; resolves when the cost is written down. */
+  /** Ends at once; resolves when the seconds are written down. */
   end(code: LiveEndCode, why: string): Promise<void>;
 }
 
-export function openLiveSession(o: { provider: LiveWriterId; url: string; key: string; model: string; lang: string; capUsd: number; meter: LiveMeter; sink: (f: LiveServerFrame) => void; limits?: Partial<LiveLimits> }): LiveSession {
+export function openLiveSession(o: { url: string; key: string; model: string; lang: string; meter: LiveMeter; sink: (f: LiveServerFrame) => void; limits?: Partial<LiveLimits> }): LiveSession {
   const lim = { ...LIVE_LIMITS, ...o.limits };
-  const words = lineWords(o.provider, o.model);
-  const { who } = words;
+  const { who } = LINE_WORDS;
   let heard = false; // something came over the line
   let ready = false;
   let finishing: { code: LiveEndCode; why: string } | null = null; // takes no more audio, waits for the final text
@@ -62,12 +59,12 @@ export function openLiveSession(o: { provider: LiveWriterId; url: string; key: s
 
   const ws = new WebSocket(o.url, { headers: authHeader(o.key) } as unknown as string[]); // Bun's option; the DOM type knows only protocols
   const give = (msg: object) => ws.send(JSON.stringify(msg));
-  const opening = setTimeout(() => void end("slow", words.notReady(heard)), lim.readyMs);
+  const opening = setTimeout(() => void end("slow", LINE_WORDS.notReady), lim.readyMs);
   const longest = setTimeout(() => finish("max", "the live session reached its longest time"), lim.maxMs);
   const flusher = setInterval(() => {
     o.meter.flush().catch((err: Error) => {
       console.error(`speech: live session of ${o.model} ended, its cost could not be recorded: ${err.message}`);
-      void end("ledger", "its cost could not be recorded"); // an unrecorded cost would slip past the cap
+      void end("ledger", "its cost could not be recorded");
     });
   }, lim.flushMs);
   const heardAudio = () => { clearTimeout(idle); idle = setTimeout(() => finish("idle", "nobody spoke for a while"), lim.idleMs); };
@@ -114,9 +111,9 @@ export function openLiveSession(o: { provider: LiveWriterId; url: string; key: s
 
   ws.onmessage = (m) => {
     if (ended) return;
-    let ev: ProviderEvent;
+    let ev: EngineEvent;
     try {
-      ev = JSON.parse(String(m.data)) as ProviderEvent;
+      ev = JSON.parse(String(m.data)) as EngineEvent;
     } catch {
       return void end("provider", `${who} sent something unreadable`);
     }
@@ -125,14 +122,14 @@ export function openLiveSession(o: { provider: LiveWriterId; url: string; key: s
     switch (ev.type) {
       case "session.created":
         return give({ type: "session.update", session: { type: "transcription", audio: { input: {
-          format: { type: "audio/pcm", rate: LIVE_RATE }, transcription: { model: o.model, ...liveLanguage(o.model, o.lang) }, turn_detection: null,
+          format: { type: "audio/pcm", rate: LIVE_RATE }, transcription: { model: o.model, ...(o.lang ? { language: o.lang } : {}) }, turn_detection: null,
         } } } });
       case "session.updated":
         if (ready) return;
         ready = true;
         clearTimeout(opening);
         heardAudio();
-        return o.sink({ type: "ready", model: o.model, by: o.provider });
+        return o.sink({ type: "ready", model: o.model, by: "local" });
       case "input_audio_buffer.committed": {
         const turn = turns.find((t) => t.item === null);
         if (turn) turn.item = item;
@@ -151,18 +148,18 @@ export function openLiveSession(o: { provider: LiveWriterId; url: string; key: s
       case "error": {
         const code = typeof ev.error?.code === "string" ? ev.error.code : "";
         console.warn(`speech: live session of ${o.model}: ${who} answered with an error (${code || "no code"})`); // its message may echo the request
-        return void end("provider", words.error(code));
+        return void end("provider", LINE_WORDS.error(code));
       }
     }
   };
-  ws.onclose = () => void end("provider", ready ? `the connection to ${who} dropped` : heard ? `${who} closed the connection` : words.closedEarly);
-  ws.onerror = (e) => void end("provider", ready ? `the connection to ${who} failed` : words.notOpened((e as ErrorEvent).message ?? ""));
+  ws.onclose = () => void end("provider", ready ? `the connection to ${who} dropped` : heard ? `${who} closed the connection` : LINE_WORDS.notOpened);
+  ws.onerror = () => void end("provider", ready ? `the connection to ${who} failed` : LINE_WORDS.notOpened);
 
   return {
     audio(pcm) {
       if (ended || finishing) return; // the page sees from `final.bytes` that this part was not heard
       if (!ready) return void end("protocol", "audio came before the session was ready");
-      if (!o.meter.add(pcm.byteLength)) return void end("cap", capWhy(o.capUsd));
+      o.meter.add(pcm.byteLength);
       turnBytes += pcm.byteLength;
       heardAudio();
       give({ type: "input_audio_buffer.append", audio: Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString("base64") });

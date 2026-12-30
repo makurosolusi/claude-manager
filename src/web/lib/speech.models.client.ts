@@ -6,7 +6,7 @@ import { sendAudio } from "@/lib/mic.record.ts";
 // Client of the speech model routes (src/server/speech.models.api.ts): this computer's voices, Try it and the voice samples.
 
 export type { ModelsAnswer, SpeechModel, TryHeard };
-export const MODELS_API = "/api/speech/models";
+const MODELS_API = "/api/speech/models";
 export const TRY_LISTEN_API = "/api/speech/try/listen";
 const TRY_SPEAK_API = "/api/speech/try/speak";
 const PREVIEW_API = "/api/speech/preview";
@@ -37,7 +37,7 @@ export const errorOf = async (res: Response): Promise<{ error: string; code?: st
 };
 
 /** GET /api/speech/models for `role`. */
-export async function getModels(role: SpeechRole, signal?: AbortSignal): Promise<ModelsAnswer> {
+async function getModels(role: SpeechRole, signal?: AbortSignal): Promise<ModelsAnswer> {
   const res = await withToken((token) => fetch(`${MODELS_API}?role=${role}`, { signal, cache: "no-store", headers: token ? { "X-CM-Token": token } : {} }));
   if (!res.ok) throw new Error(`GET ${MODELS_API} failed (${res.status}): ${(await errorOf(res)).error}`);
   return (await res.json()) as ModelsAnswer;
@@ -58,7 +58,7 @@ export function useModels(role: SpeechRole, tick: number): ModelsState {
   return state;
 }
 
-export type TryListenResult = { text: string; ms: number } | { error: string; code?: string };
+type TryListenResult = { text: string; ms: number } | { error: string; code?: string };
 /** Sends an uploaded clip to be written down. */
 export async function tryListen(blob: Blob, mime: string, seconds = 0): Promise<TryListenResult> {
   if (blob.size > TRY_CLIP_MAX_BYTES) return { error: TRY_SAY.big, code: "too-long" };
@@ -87,7 +87,7 @@ const headerNum = (res: Response, h: string): number | null => {
 };
 
 /** A spoken try: an object URL of the audio (revoke it when done) and how long it took. */
-export type TrySpoken = { url: string; ms: number | null } | { error: string; code?: string };
+type TrySpoken = { url: string; ms: number | null } | { error: string; code?: string };
 export async function trySpeak(body: { voice: string; text: string }): Promise<TrySpoken> {
   const res = await postJson(TRY_SPEAK_API, body);
   if (!res) return { error: TRY_SAY.network };

@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { statSync, writeFileSync } from "node:fs";
-import { appendUsage, lastRow, pruneUsage, readUsage, summariseUsage, usagePath, USAGE_PRUNE_BYTES } from "../src/speech/speech.usage.ts";
-import type { UsageRow } from "../src/speech/speech.types.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { SPEECH_USAGE_PATH, speechUsageModule } from "../src/server/speech.usage.api.ts";
+import { appendUsage, lastRow, readUsage, summariseUsage, usagePath, USAGE_PRUNE_BYTES } from "../src/speech/speech.usage.ts";
+import type { SpeechUsage, UsageRow } from "../src/speech/speech.types.ts";
+import { SpeechUsagePanel } from "../src/web/components/speech.usage.tsx";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -27,21 +31,13 @@ describe("ledger", () => {
     expect(await readUsage(0)).toHaveLength(2);
   });
 
-  test("pruning keeps 90 days", async () => {
-    await appendUsage(row(100));
-    await appendUsage(row(89));
-    await appendUsage(row(1));
-    expect(await pruneUsage(NOW)).toBe(1);
-    expect((await readUsage(0)).map((r) => r.at)).toEqual([row(89).at, row(1).at]);
-    expect(statSync(usagePath()).mode & 0o777).toBe(0o600);
-  });
-
-  test("an append past the size limit prunes old rows by itself", async () => {
+  test("an append past the size limit prunes by itself and keeps 90 days", async () => {
     await appendUsage(row(0));
-    const old = `${JSON.stringify(row(200))}\n`;
-    writeFileSync(usagePath(), old.repeat(Math.ceil(USAGE_PRUNE_BYTES / old.length) + 1));
+    const old = `${JSON.stringify(row(100))}\n`;
+    writeFileSync(usagePath(), old.repeat(Math.ceil(USAGE_PRUNE_BYTES / old.length) + 1) + [row(89), row(1)].map((r) => `${JSON.stringify(r)}\n`).join(""));
     await appendUsage(row(0), usagePath(), NOW);
-    expect(await readUsage(0)).toEqual([row(0)]);
+    expect(await readUsage(0)).toEqual([row(89), row(1), row(0)]);
+    expect(statSync(usagePath()).mode & 0o777).toBe(0o600);
   });
 });
 
@@ -56,6 +52,28 @@ describe("summary", () => {
       { id: "openrouter", name: "OpenRouter", listen: { n: 0, seconds: 0 }, speak: { n: 1, chars: 120 }, usd: 0, unpriced: 1, fallbacks: 1 },
     ]);
     expect(s.totalUsd).toBe(0.003);
+  });
+  test("a file with rows of services that are gone next to this computer's: the Usage page names and counts them all, Groq in the total only", async () => {
+    await appendUsage(row(0)); // makes the folder
+    writeFileSync(usagePath(), [
+      { ...row(3, { id: "openrouter", usd: 0.25, seconds: 60 }), print: "abc", countedUsd: 0.3 }, // fields of older versions
+      row(3, { id: "server", role: "speak", chars: 40, seconds: undefined, usd: null }), row(2, { id: "groq", usd: 0.05 }), row(2, { id: "openai", role: "live", seconds: 30, usd: 0.1 }),
+      row(1, { id: "local", usd: 0, seconds: 7 }), row(0, { id: "local", role: "live", usd: 0, seconds: 9 }),
+    ].map((r) => `${JSON.stringify(r)}\n`).join(""));
+    const url = `http://127.0.0.1:5757${SPEECH_USAGE_PATH}?since=${new Date(NOW - 10 * DAY).toISOString()}`;
+    const res = (await speechUsageModule.read!(null as never, new URL(url), new Request(url), null as never, 5757))!;
+    expect(res.status).toBe(200);
+    const s = (await res.json()) as SpeechUsage;
+    const none = { n: 0, chars: 0 };
+    expect(s.providers).toEqual([
+      { id: "local", name: "This computer", listen: { n: 1, seconds: 7 }, speak: none, usd: 0, unpriced: 0, fallbacks: 0 },
+      { id: "openai", name: "OpenAI", listen: { n: 0, seconds: 0 }, speak: none, usd: 0.1, unpriced: 0, fallbacks: 0 },
+      { id: "openrouter", name: "OpenRouter", listen: { n: 1, seconds: 60 }, speak: none, usd: 0.25, unpriced: 0, fallbacks: 0 },
+      { id: "server", name: "Custom", listen: { n: 0, seconds: 0 }, speak: { n: 1, chars: 40 }, usd: 0, unpriced: 1, fallbacks: 0 },
+    ]);
+    expect(s.totalUsd).toBeCloseTo(0.4, 10);
+    const html = renderToStaticMarkup(createElement(SpeechUsagePanel, { data: s }));
+    for (const shown of ["This computer", "OpenRouter", "$0.40 total"]) expect(html).toContain(shown);
   });
   test("lastRow picks the newest of a provider and role", () => {
     const rows = [row(2), row(1, { ok: false }), row(0, { role: "speak" })];

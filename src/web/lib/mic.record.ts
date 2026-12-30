@@ -5,7 +5,7 @@ import { finalWords, type Live } from "@/lib/live.transcript.ts";
 import { createServerPreview, LIVE_FALLBACK, startLivePreview, type LivePreview } from "@/lib/live.fallback.ts";
 import { dictationWords, firstWhole, liveWordsWanted, type LiveWords } from "@/lib/live.words.ts";
 import { earlyTap, tapOf, warmTap } from "@/lib/live.words.tap.ts";
-import { listenReady, type SpeechProviderId } from "@/lib/speech.client.ts";
+import { listenReady } from "@/lib/speech.client.ts";
 import { CONV, createVad, rmsOf, speechWindows, wavOf, type Span, type Vad } from "@/lib/conversation.vad.ts";
 import { speechProbe } from "@/lib/vad.probe.ts";
 import { secureHint, type SecureEnv } from "@/lib/secure.context.ts";
@@ -101,7 +101,7 @@ export const needsKey = (msg: string, code?: string | null): boolean => (code ? 
 export const SPEECH_SETTINGS_HREF = "#/settings/voice";
 
 /** Who heard it (`via`; a try answers `id`), how long that took, and for a try the model and cost, when the server says so. */
-type Facts = { via?: SpeechProviderId; ms?: number; model?: string; usd?: number | null };
+type Facts = { via?: string; ms?: number; model?: string; usd?: number | null };
 /** A transcript, with what the server says about it. */
 export type MicResult = ({ text: string; notice: string | null } & Facts) | { error: string; notice: string | null; code?: string };
 /** A clip and its length. */
@@ -134,7 +134,7 @@ export async function sendAudio(clip: Blob, seconds: number, token: string, fetc
   if (res.ok && typeof body?.text === "string") {
     const out: MicResult = { text: body.text, notice };
     const via = body.via ?? body.id;
-    if (typeof via === "string") out.via = via as SpeechProviderId;
+    if (typeof via === "string") out.via = via;
     if (typeof body.ms === "number" && Number.isFinite(body.ms)) out.ms = body.ms;
     if (typeof body.model === "string") out.model = body.model;
     if (body.usd === null || (typeof body.usd === "number" && Number.isFinite(body.usd))) out.usd = body.usd;

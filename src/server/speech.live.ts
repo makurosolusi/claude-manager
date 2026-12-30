@@ -41,9 +41,6 @@ export interface LiveDeps {
   usage: (row: UsageRow) => Promise<void>;
   limits?: Partial<LiveLimits>;
   helloMs?: number;
-  /** Stage B: read by nobody; scripts/speech.local.live.ts still passes them. */
-  rows?: unknown;
-  key?: unknown;
   now: () => number;
 }
 const DEPS: LiveDeps = { config: loadConfig, usage: (row) => appendUsage(row), now: Date.now, engine: liveAddress };
@@ -97,8 +94,7 @@ export function createLiveSocket(session: WriteSession, port: number, over: Part
     const { base, key } = await d.engine();
     if (ws.data.live.closed) return; // the page left meanwhile
     ws.data.live.session = openLiveSession({
-      provider: "local", url: liveUrl(base), key, model, lang, capUsd: Infinity, limits: d.limits, sink: (f) => tell(ws, f),
-      meter: createLiveMeter({ id: "local", model, usdPerHour: 0, usedUsd: 0, capUsd: Infinity, write: d.usage, now: d.now }),
+      url: liveUrl(base), key, model, lang, limits: d.limits, sink: (f) => tell(ws, f), meter: createLiveMeter({ model, write: d.usage, now: d.now }),
     });
   }
 

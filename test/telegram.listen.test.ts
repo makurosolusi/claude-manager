@@ -29,7 +29,7 @@ function serve(bytes: number, calls: string[]): string {
   return `http://127.0.0.1:${server.port}`;
 }
 
-function hearing(answer: Awaited<ReturnType<Transcribe>> = { text: "halo dunia", via: "openai", seconds: 4, ms: 10, notice: null }) {
+function hearing(answer: Awaited<ReturnType<Transcribe>> = { text: "halo dunia", via: "local", seconds: 4, ms: 10, notice: null }) {
   const got: { size: number; mime: string; seconds?: number }[] = [];
   const transcribe: Transcribe = async (audio, mime, hint) => (got.push({ size: audio.length, mime, seconds: hint.seconds }), answer);
   return { got, transcribe };

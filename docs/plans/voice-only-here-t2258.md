@@ -91,6 +91,7 @@ oldKeys: { id: "openai" | "openrouter" | "server" | "groq"; name: string }[];
 - Go, A1: speech.custom (and its fake), voice.custom, voice.address, speech.realtime.api. A2: web.speech.{providers,role,realtime}, qc25.voice.models.
 
 ## Stage B: the dead code goes
+Done (B2 and B1): the files named under B1 are gone, but for live.meter, which stays and only counts the seconds.
 - **B2 first**: src/notes/notes.rec.text.ts (price, cap, keys), notes.rec.host.ts, notes.rec.types.ts (old "cap" and "no-key" values stay readable),
   src/telegram/telegram.listen.ts, dead exports in wl/.
 - **B1 then**: sp/ address, models.fetch, models, openai, pick, probe, rank, reader, reader.check, reader.trial, why, keys, live.meter (about 1,550 lines) with

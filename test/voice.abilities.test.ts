@@ -35,7 +35,7 @@ describe("factsOf", () => {
     ]);
   });
   test("a call through a service from before says nothing about now; the Mac's own voice is named", () => {
-    const old = { ...READY_VIEW, last: { listen: { id: "openai", at: ago(2), fallback: false, ms: 900 }, speak: null }, builtInVoice: { only: true, lacks: null } } as SpeechView;
+    const old = { ...READY_VIEW, last: { listen: { id: "openai", at: ago(2), fallback: false, ms: 900 }, speak: null }, builtInVoice: { only: true, lacks: null } } as unknown as SpeechView;
     expect(factsOf(old, NOW).map((f) => f.value)).toEqual(["Not used yet", "This Mac's voice", "Nothing yet"]);
   });
 });

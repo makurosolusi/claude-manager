@@ -42,9 +42,6 @@ const FILE_NAMES: Readonly<Record<string, string>> = {
 /** The upload file name for an audio type (parameters such as `;codecs=opus` ignored); null = not readable. */
 export const audioFileName = (mime: string): string | null => FILE_NAMES[mime.split(";")[0]!.trim().toLowerCase()] ?? null;
 
-/** True for an empty transcript or one Whisper makes up on silence (speech.clean.ts). */
-export const isSilence = (text: string): boolean => !cleanTranscript(text);
-
 const LANG_NAMES = new Intl.DisplayNames(["en"], { type: "language" });
 const HEARS = new Intl.ListFormat("en-GB").format(Object.keys(LISTEN_SETS).map((l) => LANG_NAMES.of(l)!));
 /** Why this computer can't write down `lang`. */

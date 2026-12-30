@@ -2,17 +2,12 @@ import { assertUrlUsable } from "../feedback/feedback.config.ts";
 import { isLocalBase } from "./local/local.here.ts";
 import type { SpeechFail } from "./speech.types.ts";
 
-// One OpenAI-style request to a speech provider: the key only in the Authorization header, never in an error; redirects
+// One speech request in OpenAI's format: the key only in the Authorization header, never in an error; redirects
 // are not followed; the HTTP status picks the failure class (speech.health.ts).
 
-export const SPEECH_TIMEOUT_MS = 60_000;
-/** A listening request for a short clip (a spoken turn) gives up after this, so a slow provider costs seconds, not a minute (T-877). */
-export const LISTEN_TIMEOUT_MIN_MS = 15_000;
-/** Extra wait per second of audio: a long voice note or upload still gets up to SPEECH_TIMEOUT_MS. */
+const SPEECH_TIMEOUT_MS = 60_000;
+/** Extra wait per second of audio, for a long voice note or upload. */
 export const LISTEN_MS_PER_AUDIO_S = 500;
-/** How long one listening request may take for a clip of `seconds` (unknown length: the full SPEECH_TIMEOUT_MS). */
-export const listenTimeoutMs = (seconds?: number): number =>
-  seconds === undefined || !Number.isFinite(seconds) ? SPEECH_TIMEOUT_MS : Math.min(SPEECH_TIMEOUT_MS, LISTEN_TIMEOUT_MIN_MS + Math.max(0, seconds) * LISTEN_MS_PER_AUDIO_S);
 /** How long a call to this computer may take: its engine may have to start first. */
 export const LOCAL_TIMEOUT_MS = 135_000;
 /** The `fetch` of a speech call: this computer's address goes to its engine, loaded only then; any other goes out unchanged. */
@@ -34,7 +29,7 @@ export class SpeechCallError extends Error {
   }
 }
 
-export interface SpeechHttpOptions {
+interface SpeechHttpOptions {
   fetch?: typeof fetch;
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -52,7 +47,7 @@ export function retryAfterSeconds(value: string | null, now: number): number | n
 }
 
 /** The failure class of an HTTP status; null for a success. */
-export function classOf(status: number): SpeechFail | null {
+function classOf(status: number): SpeechFail | null {
   if (status >= 200 && status < 300) return null;
   if (status === 401 || status === 403) return "auth";
   if (status === 402) return "billing";
@@ -62,7 +57,7 @@ export function classOf(status: number): SpeechFail | null {
 }
 
 /** Largest model list read (1 MB): a provider's list is small, a runaway body is not. */
-export const LIST_MAX_BYTES = 1_000_000;
+const LIST_MAX_BYTES = 1_000_000;
 
 /** The JSON of a response read at most `max` bytes; null when it is bigger or not JSON. The body is always cancelled after. */
 export async function readJsonCapped(res: Response, max = LIST_MAX_BYTES): Promise<unknown> {

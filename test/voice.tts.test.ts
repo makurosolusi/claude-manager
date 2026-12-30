@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { FALLBACK_VOICES } from "../src/voice/voice.config.ts";
-import { NO_KEY } from "../src/speech/speech.catalog.ts";
+import { NO_KEY } from "../src/speech/speech.http.ts";
 import { LOCAL_BASE } from "../src/speech/local/local.here.ts";
 import { audioType, listModels, listVoiceInfo, listVoices, pickModel, synthesize, TtsError, type TtsConfig, warmVoice, type WarmDeps } from "../src/voice/voice.tts.ts";
 

@@ -4,7 +4,7 @@ import { createLiveSocket, type LiveDeps, SPEECH_LIVE_PATH } from "../src/server
 import type { LocalFiles } from "../src/speech/local/local.ready.ts";
 import { startSpeechServer } from "../src/speech/local/local.server.ts";
 import type { Recognizer } from "../src/speech/local/local.types.ts";
-import { lineWords } from "../src/speech/speech.line.ts";
+import { LINE_WORDS } from "../src/speech/speech.line.ts";
 import { cantHear, SAY } from "../src/speech/speech.listen.ts";
 import { machineLang } from "../src/speech/speech.machine.lang.ts";
 import type { LiveServerFrame, UsageRow } from "../src/speech/speech.types.ts";
@@ -195,8 +195,8 @@ describe("a live session at this computer", () => {
   });
 
   test("every reason speaks of this computer, never of a server or a key", () => {
-    const w = lineWords("local", "tinyasr-id-ms");
-    for (const why of [w.closedEarly, w.notOpened("Expected 101 status code: 401"), w.notReady(true), w.error("failed"), w.error("too_slow")]) {
+    const w = LINE_WORDS;
+    for (const why of [w.notOpened, w.notReady, w.error("failed"), w.error("too_slow")]) {
       expect(why).toContain("this computer");
       expect(why).not.toMatch(/server|key|OpenAI/);
     }

@@ -1,16 +1,11 @@
 import type { FetchState } from "./local/local.files.ts";
 
-// Speech providers (listening and speaking): shared shapes of the core, the server routes, the dashboard and Telegram.
+// Listening and speaking: shared shapes of the core, the server routes, the dashboard and Telegram.
 
 export type SpeechRole = "listen" | "speak";
-/** `local` is "This computer", `server` the owner's Custom one. */
-export type SpeechProviderId = "local" | "openai" | "openrouter" | "server";
-/** What a voice model does: speech to text, text to speech, live transcription, speech-to-speech conversation, or any other voice work. */
-export type VoiceUse = "listen" | "speak" | "live" | "realtime" | "other";
-/** `unknown`: neither the provider nor the built-in table says what the model does. */
-export type UseFilter = VoiceUse | "unknown";
-export type UseCounts = Record<UseFilter, number>;
-/** Why a provider call failed: picks the cooldown (speech.health.ts). */
+/** "This computer": nobody else listens or speaks. */
+export type SpeechProviderId = "local";
+/** Why a call failed: picks the cooldown (speech.health.ts). */
 export type SpeechFail = "auth" | "billing" | "rate" | "server" | "network" | "timeout" | "input";
 
 /** A transcript. `notice`: always null, kept for older tabs. */
@@ -35,40 +30,34 @@ export interface HeardFail {
 export interface UsageRow {
   /** ISO time. */
   at: string;
-  id: SpeechProviderId;
-  /** "live": audio of a live session (speech.live.meter.ts), written while it runs, or a sentence read by the realtime voice (speech.reader.ts, `chars`); in the month's spend, never in health or ranking. */
+  /** "local", or in an older row the service it went to, also one that is gone. */
+  id: string;
+  /** "live": audio of a live session (speech.live.meter.ts), written while it runs; never in health. */
   role: SpeechRole | "live";
   ok: boolean;
   cls?: SpeechFail;
   seconds?: number;
   chars?: number;
   usd: number | null;
-  /** Not a cost and never shown: what speech.monthlyCapUsd counts a paid call of unknown price at, a safe upper bound. */
-  countedUsd?: number;
-  /** ISO time the provider cools down until, when this failure started a cooldown. */
+  /** ISO time it cools down until, when this failure started a cooldown. */
   until?: string;
-  /** Fingerprint of the key and address (`accessPrint`) of a listening or speaking call: health and the automatic order count only the ones in use now. Older rows have it only on refusals and cooldowns; without it a row counts for costs alone. */
-  print?: string;
-  /** True when an earlier provider in the list was skipped or failed. */
+  /** Older rows only: true when an earlier provider in the list was skipped or failed. */
   fallback?: boolean;
   /** How long the call took, in milliseconds (older rows have none). */
   ms?: number;
   /** The model used (older rows have none). */
   model?: string;
-  /** A Settings "Try it" call, or a recording (`rec`): counted in the month's spend, never in health or ranking. */
+  /** A Settings "Try it" call, or a recording (`rec`): counted in the month, never in health. */
   try?: true;
-  /** A segment of a recording (src/notes/notes.rec.text.ts); counts toward speech.monthlyCapUsd for recordings. */
+  /** A segment of a recording (src/notes/notes.rec.text.ts). */
   rec?: true;
 }
 
-/** How a model is priced: per hour of audio, per 1M characters, or per 1M audio tokens. */
-export type PriceUnit = "audio-hour" | "mchar" | "mtoken-audio";
+/** How a model is priced: per hour of audio, or per 1M characters. */
+export type PriceUnit = "audio-hour" | "mchar";
 export interface ModelPrice {
   usd: number;
   unit: PriceUnit;
-  /** Least seconds billed per request. */
-  minSeconds?: number;
-  freeTier?: true;
 }
 export interface SpeechVoice {
   id: string;
@@ -92,38 +81,10 @@ export interface SpeechModel {
   languages: string[] | null;
   voices: SpeechVoice[];
   price: ModelPrice | null;
-  /** A live model of a Custom server: OpenAI's price, which only the monthly cap counts. What the server really charges is not known. */
-  countedAt?: ModelPrice;
   source: "live" | "builtin";
   format?: "mp3" | "wav";
   /** Most characters one speaking call takes. */
   maxChars?: number;
-  /** What the provider (or the built-in table) says it does; absent or empty = unknown. */
-  uses?: VoiceUse[];
-}
-/** A model of any use; `role` is null when no listening or speaking call takes it (live, realtime, other, unknown). */
-export type ListedModel = Omit<SpeechModel, "role"> & { role: SpeechRole | null };
-/** GET /api/speech/models?provider=&use=: exactly that provider's models of that use. */
-export interface ProviderModelsAnswer {
-  provider: SpeechProviderId;
-  use: UseFilter;
-  lang: string;
-  models: ListedModel[];
-  list: ProviderList;
-  /** The model (and voice) this provider would run for listen or speak now; null for the other uses or when it can't. */
-  pick: SpeechPickRef | null;
-  /** The owner's chosen provider for listen or speak (SpeechChoice.primary); null = Automatic, or another use. */
-  primary: SpeechProviderId | null;
-}
-/** POST /api/speech/test/:id. */
-export interface ProviderTest {
-  ok: boolean;
-  /** Why not, in plain words. */
-  reason?: string;
-  counts: UseCounts;
-  /** Connected, but no listed model is known to be for voice: how many models there are, and their names (LIST_CAPS.models at most). */
-  none?: { listed: number; names: string[] };
-  ms: number;
 }
 export interface ProviderList {
   id: SpeechProviderId;
@@ -178,19 +139,8 @@ export interface ProviderView {
   health: ProviderHealthView;
   /** Only this computer: the files it needs, listening in the owner's language. */
   files?: Record<SpeechRole, FetchState>;
-  /** Has a free tier (catalog `free`). */
+  /** Costs nothing. */
   free: boolean;
-  /** Set by speechView for every provider but this computer, which has none to show. */
-  address?: ProviderAddress;
-}
-/** Where a provider is called. */
-export interface ProviderAddress {
-  /** The address in use; "" when the saved one can't be used. */
-  baseUrl: string;
-  /** What a reset goes back to. */
-  defaultUrl: string;
-  /** Why the saved address can't be used; null = fine. */
-  problem: string | null;
 }
 /** A provider's record from the usage ledger (both roles): the last STATS_DAYS days, and this calendar month. */
 export interface ProviderHealthView {
@@ -275,7 +225,8 @@ export type LiveServerFrame =
 
 export interface SpeechUsage {
   providers: {
-    id: SpeechProviderId;
+    /** Also a service that is gone (UsageRow.id). */
+    id: string;
     name: string;
     listen: { n: number; seconds: number };
     speak: { n: number; chars: number };

@@ -46,8 +46,7 @@ const probe = Bun.serve({ port: 0, fetch: () => new Response() }); // the relay 
 const port = probe.port!;
 await probe.stop(true);
 const relay = createLiveSocket({ token: TOKEN, readOnly: false }, port, {
-  config: async () => ({ ownerLanguage: "id" }) as unknown as Config, rows: async () => [], usage: async () => {},
-  key: async () => { throw new Error("a provider's key was asked for"); },
+  config: async () => ({ ownerLanguage: "id" }) as unknown as Config, usage: async () => {},
 });
 const server = Bun.serve({ hostname: "127.0.0.1", port, fetch: (req, srv) => relay.upgrade(req, srv as never), websocket: relay.websocket });
 

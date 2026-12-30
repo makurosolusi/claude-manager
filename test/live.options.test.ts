@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { type Config, configPath } from "../src/config/config.store.ts";
 import { configModule } from "../src/server/config.api.ts";
 import type { LocalFiles } from "../src/speech/local/local.ready.ts";
-import { liveUse } from "../src/speech/speech.live.meter.ts";
+import { speechView } from "../src/speech/speech.view.ts";
 import { liveFromSettings, relayedLive, resetLiveOptions } from "../src/web/lib/live.options.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -96,7 +96,7 @@ describe("who writes the live words", () => {
     const url = "http://127.0.0.1:5757/api/config";
     globalThis.fetch = (async (input: unknown) => (String(input) === "/api/config"
       ? (await configModule.read!(null as never, new URL(url), new Request(url), null as never, 5757))!
-      : Response.json({ live: liveUse([], config, T, files) }))) as typeof fetch;
+      : Response.json(speechView(config, [], T, files)))) as typeof fetch;
     try {
       expect([await relayedLive(T), await liveFromSettings(T)]).toEqual([null, null]);
       here = true;

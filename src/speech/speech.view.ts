@@ -3,14 +3,14 @@ import { SPEECH_PROVIDERS } from "./speech.catalog.ts";
 import { type LocalFiles, localFiles } from "./local/local.ready.ts";
 import { localHere } from "./local/local.here.ts";
 import { choiceOf, ownLang, speakLang, speechSettings } from "./speech.config.ts";
-import { liveChosen, liveSource, onlyHere } from "./speech.live.config.ts";
+import { onlyHere } from "./speech.live.config.ts";
 import { localListener, localSpeaker } from "./speech.local.ts";
 import { lastRow, monthRows } from "./speech.usage.ts";
 import type { LastUse, ProviderHealthView, ProviderStatus, ProviderView, SpeechCant, SpeechRole, SpeechView, UsageRow } from "./speech.types.ts";
 
 // What Settings › Voice shows: whether this computer can listen and speak, why not, its status from the newest usage row (the
 // ledger is shared by the host and the dashboard server), its record of the last 7 days and this month's use. A field that
-// only made sense with other services keeps a neutral value until stage B of docs/plans/voice-only-here-t2258.md.
+// only made sense with other services keeps a neutral value, for a dashboard tab of an older version that is still open.
 
 const ROLES: readonly SpeechRole[] = ["listen", "speak"];
 const RECORD_MS = 7 * 24 * 60 * 60_000;
@@ -52,9 +52,8 @@ export function speechView(c: Config, rows: readonly UsageRow[], now = Date.now(
   const calls = mine.filter((r) => !r.try);
   const month = monthRows(mine, now);
   const place = (role: SpeechRole) => (cant[role] ? null : 0);
-  const { name, keyUrl } = SPEECH_PROVIDERS.local;
   const here: ProviderView = {
-    id: "local", name, can: ROLES.filter((r) => !cant[r]), listen: place("listen"), speak: place("speak"), keySaved: true, keyUrl, ...statusOf(calls, now), health: healthOf(calls, month, now), free: true,
+    id: "local", name: SPEECH_PROVIDERS.local.name, can: ROLES.filter((r) => !cant[r]), listen: place("listen"), speak: place("speak"), keySaved: true, keyUrl: null, ...statusOf(calls, now), health: healthOf(calls, month, now), free: true,
     files: { listen: files.state("listen", ownLang(c)), speak: files.state("speak", ownLang(c)) },
   };
   const { auto, ...saved } = speechSettings(c);
@@ -65,6 +64,6 @@ export function speechView(c: Config, rows: readonly UsageRow[], now = Date.now(
     choice: { listen: choiceOf(c, "listen"), speak: choiceOf(c, "speak") },
     custom: { baseUrl: "", addressProblem: null, open: false },
     monthByRole: { listen: { usd: 0, seconds: here.health.month.listenSec }, speak: { usd: 0, chars: here.health.month.speakChars } },
-    live: { source: liveSource(c), onlyHere: onlyHere(c, files), chosen: liveChosen(c), usedUsd: 0, capUsd: 0, reached: false, seconds: 0 },
+    live: { source: "local", onlyHere: onlyHere(c, files), chosen: "local", usedUsd: 0, capUsd: 0, reached: false, seconds: 0 },
   };
 }
