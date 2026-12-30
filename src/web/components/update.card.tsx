@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Download } from "lucide-react";
 import { currentLang, words } from "../../lang/lang.ts";
 import type { UpdateRunState } from "../../update/update.progress.ts";
@@ -137,28 +137,54 @@ export function UpdateCard({ showReason }: { showReason?: boolean }) {
 export function chipText(view: PageUpdate | undefined, store: UpdateStore): string | null {
   const { run } = store;
   const t = SAY();
-  if (store.watching && run && !isFinal(run)) return runTitle(run);
+  if (store.watching && run && !isFinal(run)) {
+    const pct = percent(run);
+    return pct === null ? runTitle(run) : `${runTitle(run)} · ${pct}%`;
+  }
   const note = store.watching && run ? finalNote(run) : null;
   if (note) return note.text;
   if (store.error) return store.error;
   return view?.latest && offerOf(view) && view.install?.ok !== false ? t.updateTo(view.latest) : null;
 }
 
+/**
+ * Closes the chip's panel once, when a run confirmed in this page gets under way, so it stops covering the message box's send button.
+ * The focus goes to the chip only if the panel had it; the confirmed button is gone by now, which leaves it on the body.
+ */
+function useCloseOnStart({ starting, watching, run }: UpdateStore, content: RefObject<HTMLElement | null>, chip: RefObject<HTMLElement | null>) {
+  const confirmed = useRef(false);
+  const running = watching && !!run && !isFinal(run);
+  useEffect(() => {
+    if (starting) { confirmed.current = true; return; }
+    if (!confirmed.current) return;
+    confirmed.current = false;
+    const panel = content.current?.closest<HTMLElement>("[popover]");
+    if (!running || !panel?.matches(":popover-open")) return;
+    const active = document.activeElement;
+    const held = !active || active === document.body || panel.contains(active);
+    panel.hidePopover();
+    if (held) chip.current?.focus();
+  }, [starting, running]);
+}
+
 /** The status bar's update: shown only when there is one; a click opens the Update area above it. */
 export function UpdateChip() {
   const { view, store } = useUpdate();
+  const content = useRef<HTMLDivElement>(null);
+  const chip = useRef<HTMLButtonElement>(null);
+  useCloseOnStart(store, content, chip);
   const text = chipText(view, store);
   if (!text) return null;
   return (
     <Popover label={SAY().update} align="end" trigger={(p) => (
       <Tooltip side="top" className="h-full min-w-0" content={text}>
-        <button type="button" {...p} className="status-item max-w-64 aria-expanded:bg-surface-hover">
+        <button ref={chip} type="button" {...p} className="status-item max-w-64 aria-expanded:bg-surface-hover">
           <Download aria-hidden className="size-3.5 flex-none" />
           <span className="truncate">{text}</span>
         </button>
       </Tooltip>
     )}>
-      <div className="w-72 max-w-full p-3">
+      <div ref={content} className="w-72 max-w-full p-3">
         <UpdatePanel view={view} store={store} onStart={() => void beginUpdate()} onDismiss={dismissUpdate} />
       </div>
     </Popover>

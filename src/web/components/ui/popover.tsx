@@ -76,19 +76,25 @@ export function Popover({ trigger, children, align = "start", label }: PopoverPr
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  /** The panel's size after the last placing, so only a real change places it again. */
+  const placed = useRef("");
+  const sizeOf = (el: HTMLElement) => `${el.offsetWidth}x${el.offsetHeight}`;
 
   const place = () => {
     const el = ref.current;
     const btn = document.querySelector<HTMLElement>(`[popovertarget="${CSS.escape(id)}"]`);
     if (!el || !btn) return;
     const r = btn.getBoundingClientRect();
-    const { offsetWidth: w, offsetHeight: h } = el;
+    const w = el.offsetWidth;
+    // The height the content asks for: an earlier maxHeight may hold the box smaller than that.
+    const h = el.offsetHeight + Math.max(0, el.scrollHeight - el.clientHeight);
     const below = innerHeight - r.bottom - GAP_PX - EDGE_PX;
     const flip = h > below && r.top > below;
     const left = align === "end" ? r.right - w : r.left;
     el.style.left = `${Math.max(EDGE_PX, Math.min(left, innerWidth - w - EDGE_PX))}px`;
     el.style.top = `${flip ? Math.max(EDGE_PX, r.top - h - GAP_PX) : r.bottom + GAP_PX}px`;
     el.style.maxHeight = `${Math.max(160, flip ? r.top - GAP_PX - EDGE_PX : below)}px`;
+    placed.current = sizeOf(el);
   };
 
   const close = () => {
@@ -97,6 +103,15 @@ export function Popover({ trigger, children, align = "start", label }: PopoverPr
   };
 
   useFollow(open, ref, place);
+
+  // Content that grows while open (a button turning into a progress block) places the panel again.
+  useEffect(() => {
+    const el = ref.current;
+    if (!open || !el || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => { if (sizeOf(el) !== placed.current) place(); });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [open]);
 
   // Esc while the focus is not inside (it went back to the trigger or elsewhere): closes this and nothing under it.
   useEffect(() => {

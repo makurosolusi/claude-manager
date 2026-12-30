@@ -80,7 +80,7 @@ export function UpdateBackView({ view, store, mayAct }: { view: PageUpdate | und
       )}
       {/* Only the latest can be installed, so a held-back version that is older gets no button. */}
       {heldBack && heldBack.version === view.latest && can && (
-        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void beginUpdate({ again: true })} className="-ml-3 max-sm:min-h-11">{t.anyway(heldBack.version)}</Button>
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void beginUpdate({ again: true })} className="-ml-3 underline underline-offset-4 max-sm:min-h-11">{t.anyway(heldBack.version)}</Button>
       )}
     </div>
   );

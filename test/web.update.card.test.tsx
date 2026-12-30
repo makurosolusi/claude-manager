@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { UpdateAnswer } from "../src/server/update.api.ts";
 import type { UpdateRunState } from "../src/update/update.progress.ts";
-import { confirmText, percent, UpdatePanel } from "../src/web/components/update.card.tsx";
+import { chipText, confirmText, percent, UpdatePanel } from "../src/web/components/update.card.tsx";
 import type { UpdateStore } from "../src/web/lib/update.client.ts";
 
 const noop = () => {};
@@ -40,6 +40,22 @@ describe("UpdatePanel", () => {
     expect(html(view(), store())).not.toContain("data-act=");
     expect(out).toContain("Downloading 0.0 of 0.0 MB");
     expect(out).not.toContain("Update to 3.1.0");
+  });
+
+  test("the status bar reads the title, with the share while the size is known, then the final note", () => {
+    const text = (o: Partial<UpdateRunState>) => chipText(view(), store({ watching: true, run: run(o) }));
+    expect(text({})).toBe("Updating to 3.1.0 · 25%");
+    expect(text({ done: 0 })).toBe("Updating to 3.1.0 · 0%");
+    expect(text({ total: null })).toBe("Updating to 3.1.0");
+    expect(text({ phase: "installing" })).toBe("Updating to 3.1.0");
+    expect(text({ kind: "back" })).toBe("Going back to 3.1.0 · 25%");
+    expect(text({ phase: "rolled-back", error: "no answer" })).toContain("no answer");
+    setCurrentLang("id");
+    try {
+      expect(text({})).toBe("Memperbarui ke 3.1.0 · 25%");
+    } finally {
+      setCurrentLang("en");
+    }
   });
 
   test("before the size is known the bar is indeterminate", () => {

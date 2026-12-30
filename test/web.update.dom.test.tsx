@@ -2,9 +2,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:te
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { GoBackConfirm, UpdateBackView } from "../src/web/components/update.back.tsx";
+import { UpdateChip } from "../src/web/components/update.card.tsx";
 import { UpdateDialog } from "../src/web/components/update.dialog.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { resetUpdateStore } from "../src/web/lib/update.client.ts";
+import { beginUpdate, dismissUpdate, resetUpdateStore } from "../src/web/lib/update.client.ts";
 import { LATER_KEY, OPEN_GUARD_MS } from "../src/web/lib/update.dialog.ts";
 import { installTinyDom, press, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -108,6 +109,87 @@ test("opens on Update now, keeps Tab inside, ignores an early Esc or click, then
   flushSync(() => propsOf(dialog).onCancel!({ preventDefault() {} }));
   expect(JSON.parse(kept.get(LATER_KEY)!).version).toBe("3.36.0");
   expect(all(box).some((n) => n.nodeName === "DIALOG")).toBe(false);
+});
+
+/** The chip drawn with the offer, its panel standing in as open: the tiny page has no popovers, so `closest` answers for it. */
+async function openChip(o: { focusInPanel: boolean }) {
+  const box = draw(<UpdateChip />);
+  await Bun.sleep(30);
+  flushSync(() => {});
+  const calls = { hidden: 0, open: true };
+  const elsewhere = {};
+  const panel = { matches: () => calls.open, hidePopover: () => { calls.hidden++; calls.open = false; }, contains: (n: unknown) => n !== elsewhere };
+  const content = all(box).find((n) => n.getAttribute?.("class")?.startsWith("w-72"))! as unknown as { closest: () => unknown };
+  content.closest = () => panel;
+  Object.assign(document, { activeElement: o.focusInPanel ? {} : elsewhere });
+  return { box, calls, chip: buttons(box)[0]! };
+}
+
+/** A run that stays under way: each look answers with more downloaded. */
+function downloading(): void {
+  const base = globalThis.fetch;
+  let done = 0;
+  const run = () => ({ ...ENDED, phase: "downloading", kind: "update", done: (done += 10), total: 100, to: "3.36.0" });
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") return Response.json({ run: run() });
+    if (String(url).includes("/api/update/run")) return Response.json({ run: done ? run() : null, supervised: true, openShells: 0 });
+    return base(url, init);
+  }) as unknown as typeof fetch;
+}
+
+test("a confirmed run closes the chip's panel once, and the focus it held goes to the chip", async () => {
+  downloading();
+  const { calls, chip } = await openChip({ focusInPanel: true });
+  void beginUpdate(); // it follows the run until the end, so it is not waited for
+  await Bun.sleep(30);
+  flushSync(() => {});
+  await Bun.sleep(30);
+  expect(calls.hidden).toBe(1);
+  expect(focused).toBe(chip);
+  expect(chip.textContent).toContain("Updating to 3.36.0 · ");
+
+  calls.open = true; // he opens it again while the run goes on
+  const before = chip.textContent;
+  await Bun.sleep(1100);
+  flushSync(() => {});
+  expect(chip.textContent).not.toBe(before);
+  expect(calls.hidden).toBe(1);
+  flushSync(() => dismissUpdate());
+});
+
+test("closing the panel leaves the focus in the message box", async () => {
+  downloading();
+  const { calls } = await openChip({ focusInPanel: false });
+  void beginUpdate();
+  await Bun.sleep(30);
+  flushSync(() => {});
+  await Bun.sleep(30);
+  expect(calls.hidden).toBe(1);
+  expect(focused).toBeNull();
+  flushSync(() => dismissUpdate());
+});
+
+test("a refused start leaves the panel open, and so does a run that was already under way", async () => {
+  const base = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) =>
+    init?.method === "POST" ? Response.json({ error: "an update is already running" }, { status: 409 }) : base(url, init)) as unknown as typeof fetch;
+  const refused = await openChip({ focusInPanel: true });
+  await beginUpdate();
+  flushSync(() => {});
+  await Bun.sleep(30);
+  expect(refused.calls.hidden).toBe(0);
+  expect(all(refused.box).map((n) => n.textContent).join()).toContain("an update is already running");
+  flushSync(() => dismissUpdate());
+
+  globalThis.fetch = base;
+  resetUpdateStore();
+  downloading();
+  await (globalThis.fetch as typeof fetch)("/api/update", { method: "POST" }); // a run started from elsewhere
+  const loaded = await openChip({ focusInPanel: true });
+  await Bun.sleep(30);
+  expect(loaded.chip.textContent).toContain("Updating to 3.36.0");
+  expect(loaded.calls.hidden).toBe(0);
+  flushSync(() => dismissUpdate());
 });
 
 test("confirming Go back twice sends one POST", async () => {
