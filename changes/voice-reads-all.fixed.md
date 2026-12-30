@@ -1,1 +1,0 @@
-**With voice replies on, everything a manager writes to you is read aloud to its end**, also in the middle of long work, and it stops only when you write to it, press Stop, interrupt it or turn voice replies off.

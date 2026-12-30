@@ -1,1 +1,0 @@
-**Thinking again instead of patching.** When a request goes round in circles, the manager stops, looks for new ways on the internet and tries another one; the request shows what it found and how each try went.

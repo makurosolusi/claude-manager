@@ -6,6 +6,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.36.0] - 2026-12-30
+
+### Added
+- **One command checks a whole page.** `claude-manager browser qc <url>` looks at a page on a phone, a tablet and a desktop, in light and dark, names what is broken and saves one small picture of all views. When something looks wrong on the narrow screen, it opens the address again as a real phone and tells you only what a phone shows. The check runs in a browser of its own, so your open ones stay as they are, and it stops at once when you take over. Your agents use it when they check a design. [Open Browser](#/browser) <!-- highlight -->
+- **Mouse & keyboard.** Agents can now use the apps on your Mac as you do: fill in forms, click small buttons, drag, draw, choose and save files, read long documents whole, and reach the menu bar, the Dock, notifications and Spotlight. They can work in a window behind yours while you go on with your own mouse, and the page shows you what they do. You are asked before anything risky, such as a payment, a message, a file that leaves your Mac or a script that is opened; password managers are never touched, and there is a Stop button. It is off until you turn it on. [Open Mouse & keyboard](#/desktop) <!-- highlight -->
+- **Icons that move.** Every icon in the dashboard makes one short movement when you point at its button, tap it or reach it with the keyboard: a bell rings, a bin lifts its lid, a tick grows to its full length. If your device asks for less motion, they stay still. [Open Overview](#/)
+- **Live words on your own computer.** When your own computer listens for you, the words appear while you speak, written by it, free and without internet.
+- **Edit pictures from the preview.** Open any picture and press Edit to crop it, write on it or draw on it, then copy it, download it or put it in your message.
+- **Thinking again instead of patching.** When a request goes round in circles, the manager stops, looks for new ways on the internet and tries another one; the request shows what it found and how each try went.
+- **One click to update.** When a new version is out, one big window asks you to update or leave it for later, says plainly if it did not work, and you can go back to the previous version. [Open Settings](#/settings) <!-- highlight -->
+- **Go back after an update.** The version you had before an update is now kept: if the new one does not suit you, `claude-manager update --back` goes back to it, and the one you left is not offered again. A version that does not work on your computer, or that keeps stopping, goes back by itself and is not offered again either.
+- **Say it, and your Mac does it.** In a conversation, say "open Safari and make a new tab" and the first step runs about a second and a half after you stop talking; you see every step and can say "stop". While the manager is busy, a short question such as "what are you doing?" is answered aloud at once. What needs thinking still goes to the manager. [Open Mouse & keyboard](#/desktop) <!-- highlight -->
+- **Voice on your own computer.** claude-manager now listens and speaks by itself, free and without a key. It fetches its files the first time you need them. What you say and hear stays on this computer.
+
+### Changed
+- **A lighter browser for your agents.** A browser without a window now starts without extensions and background services: about a fifth less memory and half the processor time while idle, and pages look the same. [Open Browser](#/browser)
+- **Pictures in Ideas.** Where an idea's text mentions a picture, you now see a small button that opens it, as in the chat.
+- **One command does it all.** The install command now also updates and repairs, installs Claude Code when it is missing, starts the background service and opens the dashboard.
+- **Heard in your computer's language.** If you never told claude-manager your language, dictation now listens in the one your computer is set to. A language this computer can't speak no longer pauses spoken updates. [Open Voice](#/settings/voice)
+- **One voice control at a time.** In the chat box only what is running now is lit, and a conversation shows its End button alone. [Open the chat](#/workspace)
+- **Breaking:** **Voice uses only your own computer.** OpenAI, OpenRouter and your own speech server no longer listen or speak for claude-manager, and their voice settings are ignored. Keys you saved for them are kept, unused, until you press Remove on the Voice page. Chat models are not affected. [Open Voice](#/settings/voice)
+- **Spoken replies flow as one report.** The long silence between sentences is gone, and headings, table rows and plain words in backticks are read too. [Open Voice](#/settings/voice)
+
+### Fixed
+- **Helpers no longer use each other's browser by mistake.** With several browsers open, a command that doesn't say which one is refused and names them; before, it silently took the newest, which could be another helper's.
+- **Dictation starts at once.** The microphone opens the moment you press it, your first word is kept also over a slow connection, and after Stop the text no longer waits for a live line that is late. [Open Voice settings](#/settings/voice)
+- **Doctor works right after install.** `doctor` run right after `install` no longer reports that Claude Code is missing while the background service is still looking for it.
+- **The background service stays responsive.** Opening several pages while many tasks change no longer slows it down.
+- **Chats keep running when the background service stalls.** If it stops answering and is replaced or restarted, your chats and their helpers carry on where they were instead of being stopped. Stopping it now also works while it does not answer.
+- **Remotes tab.** The Remotes tab under Devices is always there, also on a new computer that has no remote yet. [Open Remotes](#/remotes)
+- **Spoken replies are heard in Safari.** Replies that arrive while you wait now play, and one your browser holds back after a reload plays at your next click. With several pages open, a reply is read aloud once, and when that page closes or loses its connection another open page goes on with the rest. [Open Voice](#/settings/voice)
+- **With voice replies on, everything a manager writes to you is read aloud to its end**, also in the middle of long work, and it stops only when you write to it, press Stop, interrupt it or turn voice replies off.
+- **Everything a manager tells you now arrives.** Longer answers it wrote in the middle of its work went missing; now they show in the chat, stay after a reload and can be found in search.
+
 ## [3.35.0] - 2026-12-28
 
 ### Added

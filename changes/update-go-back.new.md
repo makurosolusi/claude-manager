@@ -1,1 +1,0 @@
-**Go back after an update.** The version you had before an update is now kept: if the new one does not suit you, `claude-manager update --back` goes back to it, and the one you left is not offered again. A version that does not work on your computer, or that keeps stopping, goes back by itself and is not offered again either.

@@ -1,1 +1,0 @@
-**One click to update.** When a new version is out, one big window asks you to update or leave it for later, says plainly if it did not work, and you can go back to the previous version. [Open Settings](#/settings) <!-- highlight -->

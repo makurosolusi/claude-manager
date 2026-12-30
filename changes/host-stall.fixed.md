@@ -1,1 +1,0 @@
-**Chats keep running when the background service stalls.** If it stops answering and is replaced or restarted, your chats and their helpers carry on where they were instead of being stopped. Stopping it now also works while it does not answer.

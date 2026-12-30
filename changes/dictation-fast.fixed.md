@@ -1,1 +1,0 @@
-**Dictation starts at once.** The microphone opens the moment you press it, your first word is kept also over a slow connection, and after Stop the text no longer waits for a live line that is late. [Open Voice settings](#/settings/voice)
