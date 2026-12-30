@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ActResult, AgentCall } from "../src/desktop/desktop.types.ts";
+import { LOST_NOTE } from "../src/server/quick.notes.ts";
 import type { QuickOutcome } from "../src/server/quick.session.ts";
 import { createQuickSteps } from "../src/server/quick.steps.ts";
 import { createQuickTurns } from "../src/server/quick.turns.ts";
@@ -212,6 +213,56 @@ test("7: leave of a waiting turn does not touch the order that runs", async () =
   await r.advance(20_000);
   expect((await more).more).toBe(true);
   expect([r.interrupts, r.alerts]).toEqual([0, []]);
+});
+
+const HEARD = 'Already said to him aloud: "Tests run.". Do not repeat it; correct it only if it is wrong.';
+
+test("leave after an answered sentence tells the manager once", async () => {
+  const r = rig();
+  await r.call("hint", 1, "what now?");
+  await r.settle();
+  await r.write("SAY Tests run.");
+  expect((await r.call("go", 1)).kind).toBe("say");
+  expect(r.alerts).toEqual([]);
+  await r.call("leave", 1);
+  await r.call("leave", 1);
+  await r.advance(600_000);
+  await r.stop();
+  expect(r.alerts).toEqual([HEARD]);
+});
+
+test("leave while the sentence is still being spoken tells the manager once", async () => {
+  const r = rig();
+  const heard = Promise.withResolvers<boolean>();
+  r.say = () => heard.promise;
+  await r.call("hint", 1, "what now?");
+  await r.settle();
+  await r.write("SAY Tests run.");
+  const go = r.call("go", 1);
+  await r.settle();
+  await r.call("leave", 1);
+  heard.resolve(true);
+  await r.settle();
+  await r.call("leave", 1);
+  expect(await go).toEqual(PASS);
+  expect(r.alerts).toEqual([HEARD]);
+});
+
+test("untold of an order that was asked about but is unknown tells the manager once", async () => {
+  const r = rig();
+  expect((await r.call("more", 3)).note).toBe(LOST_NOTE);
+  await r.call("untold", 3);
+  await r.call("untold", 3);
+  expect(r.alerts.join("")).toBe(LOST_NOTE);
+});
+
+test("told of an unknown order leaves nothing to alert", async () => {
+  const r = rig();
+  await r.call("more", 3);
+  await r.call("told", 3);
+  await r.call("untold", 3);
+  await r.stop();
+  expect(r.alerts).toEqual([]);
 });
 
 test("8: a sentence that comes 2.5 s after go is not begun", async () => {

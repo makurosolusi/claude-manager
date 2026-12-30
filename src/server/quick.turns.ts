@@ -43,6 +43,8 @@ interface Turn {
   /** Steps written before go. */
   held: string[];
   order: OrderRun | null;
+  /** The sentence go was answered with: the manager is told if the page never got it. */
+  said?: string;
   /** Settles with go, or when the turn died before it. */
   opened: PromiseWithResolvers<void>;
   /** An order: `view` it when the answer goes out. */
@@ -64,6 +66,8 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
   const orders = new Map<string, OrderRun>();
   /** The highest turn number of each conversation: a late hint must not revive a dropped turn. */
   const highest = new Map<string, number>();
+  /** Keys asked about whose order is not known. */
+  const lost = new Set<string>();
   let offIdle = () => {};
 
   const pass = (): QuickOut => ({ kind: "pass", mac: d.mac() });
@@ -135,6 +139,8 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     if (t.dead) return;
     // An idle manager answers better himself.
     const said = end.kind === "say" && !!facts && facts.busy !== null && d.now() - t.goAt! <= SPEAK_BY_MS && (await speak(t, end.text!));
+    // A turn that died while speaking was told by `speak` already.
+    if (said && !t.dead) t.said = end.text;
     settle(t, said ? { kind: "say", line: end.text!, mac: d.mac(), note: saidNote(end.text!) } : pass());
   }
 
@@ -225,7 +231,11 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
 
   /** The page gave up on this turn: what began for it ends, and no other turn's order is touched. */
   async function leave(key: string): Promise<QuickOut> {
-    if (newest?.key === key) kill(newest);
+    if (newest?.key === key) {
+      if (newest.said) alert(newest.managerId, saidNote(newest.said));
+      newest.said = undefined;
+      kill(newest);
+    }
     const o = orders.get(key);
     if (o && o === running) d.session.interrupt();
     await o?.leave();
@@ -237,6 +247,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     newest = null;
     ahead.forget();
     highest.clear();
+    lost.clear();
     for (const o of orders.values()) o.untold();
     orders.clear();
     await d.session.stop();
@@ -255,7 +266,12 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
       touch();
       const talk = `${call.page} ${call.managerId}`, key = `${talk} ${call.turn}`;
       if (call.do === "stop") return halt();
-      if (call.do === "more") return orders.get(key)?.more(gone) ?? { ...pass(), note: LOST_NOTE };
+      if (call.do === "more") {
+        const o = orders.get(key);
+        if (o) return o.more(gone);
+        lost.add(key);
+        return { ...pass(), note: LOST_NOTE };
+      }
       if (call.do === "start") {
         if (call.turn === 0) highest.delete(talk); // a new conversation on the same page counts from the start
         d.session.start();
@@ -263,6 +279,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
         return pass();
       }
       if (call.do === "told" || call.do === "untold") {
+        if (lost.delete(key) && call.do === "untold") alert(call.managerId, LOST_NOTE);
         orders.get(key)?.[call.do]();
         return pass();
       }

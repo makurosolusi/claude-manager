@@ -165,6 +165,36 @@ describe("the answer", () => {
     expect(h.sent()).toEqual(["hint1", "go1", "leave1"]);
   });
 
+  test("a go rejected after he spoke on: the longer sentence is not asked", async () => {
+    const h = setup({ reject: ["go"] });
+    h.beat("buka Safari", GO_MS);
+    h.beat("buka Safari", 0);
+    await flush();
+    h.beat("buka Safari dan Notes", GO_MS);
+    expect(h.sent()).toEqual(["hint1", "go1", "drop1", "leave1"]);
+  });
+
+  test("a go too late after he spoke on: the longer sentence is not asked", () => {
+    const h = setup();
+    h.beat("buka Safari", GO_MS);
+    h.beat("buka Safari", 0);
+    h.pass(ANSWER_MS);
+    h.beat("buka Safari dan Notes", GO_MS);
+    expect(h.sent()).toEqual(["hint1", "go1", "drop1", "leave1"]);
+  });
+
+  test("a go rejected while he is silent: nothing more until reset", async () => {
+    const h = setup({ reject: ["go"] });
+    h.beat("buka Safari", GO_MS);
+    await flush();
+    h.beat("buka Safari", 0);
+    h.beat("buka Safari dan Notes", GO_MS);
+    expect(h.sent()).toEqual(["hint1", "go1", "leave1"]);
+    h.q.reset();
+    h.beat("buka Notes", HINT_MS);
+    expect(h.sent()).toEqual(["hint1", "go1", "leave1", "hint2"]);
+  });
+
   test("a rejected hint and drop are silent", async () => {
     const h = setup({ reject: ["hint", "drop"] });
     h.beat("buka Safari", HINT_MS);

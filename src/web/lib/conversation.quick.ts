@@ -149,6 +149,8 @@ export function createQuick(d: {
     if (open?.turn !== n) return;
     leave(n);
     take(n, { kind: "pass", mac: "" });
+    // The lost go may have moved something: asking again in this turn could run the order twice.
+    answered = true;
   }
 
   function hint(text: string, key: string): Open {
