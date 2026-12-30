@@ -36,6 +36,17 @@ plan of 30 Dec 2026. Where the three differ, this one holds.
 - **Another agent moves the Mac:** say who, and `pass`.
 - The screen is read when he starts to speak only when the Mac is ready and nobody uses it.
 
+## The words it writes (settled 30 Dec, before P1)
+One of three, and nothing else counts:
+- `PASS`: the manager does it. Prose, an unknown first word, or two kinds in one answer mean the same.
+- `SAY <one or two short sentences>`: spoken when the answer is complete, so that a `PASS` after it still wins.
+- Step lines in the grammar of `desktop do`, each let out when its line is complete. A last line `LOOK` means: run these, show me
+  the screen again, and I go on. The next answer may again be steps, `SAY` or `PASS`, at most 6 rounds for one order. That is how a
+  task over several windows works without thinking long before the first move.
+
+After steps went out, a `PASS` or prose ends the list there; the manager gets the rest with a note of what was done.
+Steps it may write by voice: app, click, double, right, hover, fill, type, key, check, uncheck, scroll, wait, set, menu, window.
+
 ## Measured before building (30 Dec 2026, this Mac while other work ran)
 1. **Live words in time.** 20 Indonesian sentences, two voices of this computer's own speech, sent at the speed of speech with
    a quiet room's noise. The words were final 0.14 s after the last sound in the middle; within 0.35 s for 35 of 40, within
