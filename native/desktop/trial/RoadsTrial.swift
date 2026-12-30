@@ -136,6 +136,18 @@ private func saveRoads(_ out: inout [String: Bool]) {
     _ = d.popUp("Plain Text", y: 260, in: group)
     out["S its button, Enter and a text with Enter say the folder, \(how)"] = ends.allSatisfy { same(folders($0), ["LaunchAgents", "Plain Text"]) }
     out["S a file, Cancel, a name and an arrow say none, \(how)"] = steps.allSatisfy { step in same(folders { try d.eyes.look(step()).json }, "none") }
+    /// Whether the step says that not all was read.
+    func cuts(_ step: () throws -> Json) -> Any? {
+      do { return (try step()["panel"] as? Json).map { $0["foldersCut"] ?? "none" } } catch { log("a long Save window: \(error)"); return nil }
+    }
+    out["S a window that was read whole says so by nothing, \(how)"] = ends.allSatisfy { same(cuts($0), "none") }
+    // More parts than are read, and the folder comes after them.
+    let many = d.mac.add(kAXGroupRole, "", CGRect(x: 220, y: 400, width: 300, height: 60), in: d.panel)
+    for _ in 0..<1_000 { _ = d.mac.add(kAXGroupRole, "", CGRect(x: 220, y: 400, width: 10, height: 10), in: many) }
+    d.panel.kids.removeAll { $0 === many }; d.panel.kids.insert(many, at: 0)
+    out["S one that was not says so, and no folder, \(how)"] = ends.allSatisfy { same(cuts($0), true) && same(folders($0), "none") }
+    out["S but not for a step that saves nothing, \(how)"] = steps.allSatisfy { step in same(cuts { try d.eyes.look(step()).json }, "none") }
+    d.panel.kids.removeAll { $0 === many }
     let give = try? d.toClick("Give"), hash = { give.flatMap { try? d.eyes.look($0).hash } }, first = hash(), again = hash()
     place.more[kAXValueAttribute] = "Documents" as CFString
     let other = hash()

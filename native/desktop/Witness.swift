@@ -122,6 +122,8 @@ struct Subject {
   var web = false, behind = false, entered: AXUIElement?
   /// A plain click of the real mouse, which on a row is to choose it alone.
   var choosesRow = false
+  /// The window itself.
+  var frame: AXUIElement?
 }
 
 /// The macOS calls the reader needs, so that a test can stand in for them.
@@ -343,7 +345,13 @@ final class Watched {
 
   private func readTarget(_ el: AXUIElement, _ w: inout Witness, first: Bool) {
     guard let (answer, role) = ask({ calls.role(el) }) else { return }
-    if answer == .invalidUIElement { w.targetThere = false }
+    if answer == .invalidUIElement {
+      // From behind the owner can have closed the whole window, which macOS may list for a while: then not only the target went. No answer says neither.
+      if of.behind, let frame = of.frame {
+        guard let window = ask({ calls.role(frame).0 }) else { return }
+        if window == .invalidUIElement { w.windowThere = false } else { w.targetThere = false }
+      } else { w.targetThere = false }
+    }
     guard answer == .success, let role else { return }
     w.targetThere = true
     w.stateful = statefulRoles.contains(role)

@@ -364,6 +364,9 @@ func whoGetsKeys(of pid: pid_t, in window: AXUIElement, while go: () -> Bool = {
   let app = AXUIElementCreateApplication(pid)
   func ask(_ attribute: String) -> (AXError, AXUIElement?) {
     guard go() else { return (.cannotComplete, nil) }
+    #if CM_TRIAL
+    if let madeUp { let v = axElement(madeUp.value(app, attribute)); return (v == nil ? .noValue : .success, v) }
+    #endif
     var v: CFTypeRef?
     let e = AXUIElementCopyAttributeValue(app, attribute as CFString, &v)
     Late.note(e)

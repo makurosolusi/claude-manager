@@ -98,7 +98,8 @@ export interface Probe { hash: string; around?: string; spot: string; pid: numbe
   pastes?: "files";
   // For every step in it, part of the hash: the Open or Save window in front and its default button; missing: there is none. own: the target is that button.
   // folders: only for a step that ends a Save window, the values of its pop-ups, as "Where" is not told apart from a file format; as secret as `paths`.
-  panel?: { kind: "open" | "save"; button: string; own?: true; folders?: string[] };
+  // foldersCut: not all of that window was read, so "Where" can be missing in `folders`. An older helper does not say it.
+  panel?: { kind: "open" | "save"; button: string; own?: true; folders?: string[]; foldersCut?: true };
   // Part of the hash: the folder a paste, move or drop in Finder goes into, and in an Open or Save window what is chosen or pressed there. Missing: not
   // known. For the rules and the yes key only: never log, store or show it.
   paths?: string[];

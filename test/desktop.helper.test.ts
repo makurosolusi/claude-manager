@@ -143,7 +143,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-panel`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
-    for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
+    for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
     expect(p.stderr.toString()).not.toContain("hidden-name");
   }, 65_000);
 
@@ -224,7 +224,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-engine`], { timeout: 60_000 }), out = p.stdout.toString();
     if (p.exitCode !== 0) console.log(out, p.stderr.toString());
     expect(p.exitCode).toBe(0);
-    expect(out.match(/^ok /gm)).toHaveLength(96);
+    expect(out.match(/^ok /gm)).toHaveLength(99);
   }, 65_000);
 
   test("a caller that is not the dashboard gets nothing, and does not keep the helper alive", async () => {
@@ -1475,6 +1475,21 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
         expect(await h.run(click)).toMatchObject({ outcome: "done", proof });
       });
     }
+
+    for (const [what, dies, told] of [
+      ["its window lives, so the step is done", false, { outcome: "done", proof: "target-gone" }],
+      ["its window answers no more either, though macOS lists it, so the step is only sent", true, { outcome: "sent", confirmed: false }],
+    ] as const) test(`the owner's hand during a step behind, and what was pressed goes: ${what}`, async () => {
+      const h = await open();
+      flag("target-goes");
+      if (dies) flag("window-dies");
+      flag("engine-reads"); // the step holds until this goes
+      const pressing = h.run(click);
+      await until("the search", () => engine().some((e) => e.reads));
+      await hand(h);
+      rmSync(join(dir, "engine-reads"));
+      expect(await pressing).toMatchObject(told);
+    }, 15_000);
 
     test("the owner's hand in another program: the step is done, without a move of ours just after it, and a step in front waits", async () => {
       const h = await open();
