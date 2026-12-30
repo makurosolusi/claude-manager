@@ -74,19 +74,19 @@ export function UpdateButton({ latest, openShells, busy, onStart }: { latest: st
 }
 
 /** The run's headline, for an update or a going back. */
-function runTitle(run: UpdateRunState): string {
+export function runTitle(run: UpdateRunState): string {
   const t = SAY();
   if (!run.to) return t.updating;
   return run.kind === "back" ? t.goingBackTo(run.to) : t.updatingTo(run.to);
 }
 
-/** The running update: step line and a bar (indeterminate before the size is known). */
-export function UpdateProgress({ run }: { run: UpdateRunState }) {
+/** The running update: step line and a bar (indeterminate before the size is known). `untitled` where a heading already says it. */
+export function UpdateProgress({ run, untitled }: { run: UpdateRunState; untitled?: boolean }) {
   const pct = percent(run);
   const t = SAY();
   return (
     <div className="flex flex-col gap-1.5 rounded-md bg-foreground/[0.04] px-3 py-2 text-xs">
-      <p className="flex items-center gap-1.5 font-medium text-foreground"><ActMark act="tool" />{runTitle(run)}</p>
+      {!untitled && <p className="flex items-center gap-1.5 font-medium text-foreground"><ActMark act="tool" />{runTitle(run)}</p>}
       <div
         role="progressbar" aria-label={t.progress} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}
         className="h-1.5 overflow-hidden rounded-full bg-muted"

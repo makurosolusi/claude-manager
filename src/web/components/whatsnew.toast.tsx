@@ -22,13 +22,13 @@ export function armUpdateToast(onClose: () => void, target: Pick<Document, "addE
   return () => { clearTimeout(timer); target.removeEventListener("keydown", onKey); };
 }
 
-const SAY = words({ view: "View", goBack: "Go back" }, { view: "Lihat", goBack: "Kembali" });
+const SAY = words({ view: "View", goBack: (v: string) => `Go back to ${v}` }, { view: "Lihat", goBack: (v) => `Kembali ke ${v}` });
 
-/** The toast itself, without data hooks (tests render it): "Updated to <v> · N changes", View and, with `onGoBack`, Go back. Esc, X or UPDATE_TOAST_MS closes it. */
-export function UpdateToast({ view, onClose, onGoBack }: { view: Pick<WhatsnewView, "version" | "unread">; onClose: () => void; onGoBack?: () => void }) {
+/** The toast itself, without data hooks (tests render it): "Updated to <v> · N changes", View and, with `goBack`, Go back to that version. Esc, X or UPDATE_TOAST_MS closes it. */
+export function UpdateToast({ view, onClose, goBack }: { view: Pick<WhatsnewView, "version" | "unread">; onClose: () => void; goBack?: { to: string; onClick: () => void } }) {
   useEffect(() => armUpdateToast(onClose, document), [onClose]);
   return (
-    <Toast tone="info" autoDismissMs={0} action={onGoBack && { label: SAY().goBack, onClick: onGoBack }} onClose={onClose}>
+    <Toast tone="info" autoDismissMs={0} action={goBack && { label: SAY().goBack(goBack.to), onClick: goBack.onClick }} onClose={onClose}>
       <span className="font-medium">{toastText(view)}</span>{" "}
       <a href={hashHref(WHATSNEW_PATH)} onClick={onClose} className="font-medium underline underline-offset-2">{SAY().view}</a>
     </Toast>
@@ -57,7 +57,7 @@ export function WhatsnewToast({ dataVersion }: { dataVersion?: number }) {
   const current = update.view?.current;
   return (
     <>
-      {shown && <UpdateToast view={shown} onClose={close} onGoBack={previous && current ? () => setBack({ to: previous, from: current }) : undefined} />}
+      {shown && <UpdateToast view={shown} onClose={close} goBack={previous && current ? { to: previous, onClick: () => setBack({ to: previous, from: current }) } : undefined} />}
       {back && <GoBackConfirm open to={back.to} from={back.from} openShells={update.store.openShells} onClose={() => setBack(null)} />}
       <ReloadBanner />
     </>

@@ -4,7 +4,7 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import type { UpdateRunState } from "../src/update/update.progress.ts";
 import { heldBackText, UpdateBackView } from "../src/web/components/update.back.tsx";
 import { chipText, UpdatePanel, UpdateProgress } from "../src/web/components/update.card.tsx";
-import { UpdateDialogBody } from "../src/web/components/update.dialog.tsx";
+import { UpdateDialogBody, UpdateSheet } from "../src/web/components/update.dialog.tsx";
 import type { PageUpdate, UpdateStore } from "../src/web/lib/update.client.ts";
 import { justOpened, mayUpdateHere, OPEN_GUARD_MS, ownerBusy, readLater, updateDialogState, writeLater, type Later } from "../src/web/lib/update.dialog.ts";
 
@@ -147,8 +147,50 @@ describe("the dialog", () => {
     try {
       expect(body("offer")).toContain("Perbarui sekarang");
       expect(body("offer")).toContain("Nanti");
+      const notes = [{ kind: "improved" as const, title: "a", text: "x" }, { kind: "fixed" as const, title: "b", text: "y" }];
+      const out = body("offer", view({ notes }));
+      expect(out).toMatch(/>Lebih baik<\/span><span[^>]*>a</);
+      expect(out).toMatch(/>Diperbaiki<\/span><span[^>]*>b</);
     } finally {
       setCurrentLang("en");
+    }
+  });
+
+  test("a note: its kind before the title, and a long text on at most two lines", () => {
+    const text = "long words ".repeat(20).slice(0, 200);
+    const out = body("offer", view({ notes: [{ kind: "new", title: "Tasks board", text }] }));
+    expect(out).toMatch(/<span data-slot="badge" data-variant="secondary"[^>]*>New<\/span><span[^>]*>Tasks board<\/span>/);
+    const line = out.match(new RegExp(`<p class="([^"]*)">${text}</p>`))![1]!;
+    expect(line).toContain("line-clamp-2");
+    expect(line).toContain("break-words");
+    expect(line).not.toContain("truncate");
+    for (const none of [body("offer"), body("offer", view({ notes: [] }))]) {
+      expect(none).not.toContain("<ul");
+      expect(none).not.toContain('data-slot="badge"');
+    }
+  });
+
+  test("while running, the title alone says the version", () => {
+    const running = (o: Partial<UpdateRunState> = {}) => body("running", view(), store({ run: run(o), watching: true }));
+    expect(running()).toMatch(/<h2[^>]*>Updating to 3\.36\.0<\/h2>/);
+    expect(running().split("Updating to 3.36.0")).toHaveLength(2);
+    expect(running()).toContain('role="progressbar"');
+    expect(running({ kind: "back", to: "3.34.0" }).split("Going back to 3.34.0")).toHaveLength(2);
+    const unknown = running({ to: null });
+    expect(unknown).toMatch(/<h2[^>]*>Updating<\/h2>/);
+    expect(unknown.split(">Updating<")).toHaveLength(2);
+  });
+
+  test("in every state the dialog keeps the floating robot away", () => {
+    const stores = [
+      ["offer", store()],
+      ["running", store({ run: run(), watching: true })],
+      ["failed", store({ run: run({ phase: "failed" }) })],
+      ["failed", store({ run: run({ kind: "back", crashed: true, phase: "done" }) })],
+    ] as const;
+    for (const [s, st] of stores) {
+      const out = renderToStaticMarkup(<UpdateSheet state={s} view={view()} store={st} titleId="t" openedAt={0} onEscape={noop} onUpdate={noop} onLater={noop} onKeep={noop} onContinue={noop} />);
+      expect(out).toMatch(/^<dialog [^>]*data-full-picture=""/);
     }
   });
 });
@@ -168,7 +210,7 @@ describe("chip, Settings and notice", () => {
     expect(out).toContain("3.36.0 did not work on this computer");
     expect(out).toContain("Update anyway");
     expect(out).toContain("Previous version: 3.34.0");
-    expect(out).toContain("Go back");
+    expect(out).toContain(">Go back to 3.34.0</button>");
     expect(renderToStaticMarkup(<UpdateBackView view={v} store={store()} mayAct={false} />)).not.toContain("<button");
     expect(heldBackText({ version: "3.36.0", why: "left" })).toContain("You went back from 3.36.0");
     for (const word of [/downgrade/i, /rollback/i]) expect(out).not.toMatch(word);

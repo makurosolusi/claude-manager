@@ -12,14 +12,14 @@ import { mayUpdateHere } from "@/lib/update.dialog.ts";
 
 const SAY = words(
   {
-    previous: (v: string) => `Previous version: ${v}`, goBack: "Go back", ask: (v: string) => `Go back to ${v}?`,
+    previous: (v: string) => `Previous version: ${v}`, goBack: (v: string) => `Go back to ${v}`, ask: (v: string) => `Go back to ${v}?`,
     askBody: (from: string) => `Your chats and settings stay. ${from} is not offered here again.`,
     failed: (v: string) => `${v} did not work on this computer. It is not offered here again; the next version will be.`,
     left: (v: string) => `You went back from ${v}. It is not offered here again; the next version will be.`,
     anyway: "Update anyway",
   },
   {
-    previous: (v) => `Versi sebelumnya: ${v}`, goBack: "Kembali", ask: (v) => `Kembali ke ${v}?`,
+    previous: (v) => `Versi sebelumnya: ${v}`, goBack: (v) => `Kembali ke ${v}`, ask: (v) => `Kembali ke ${v}?`,
     askBody: (from) => `Chat dan pengaturan tetap ada. ${from} tidak ditawarkan lagi di sini.`,
     failed: (v) => `${v} tidak berjalan di komputer ini. Versi itu tidak ditawarkan lagi di sini; versi berikutnya akan ditawarkan.`,
     left: (v) => `Anda kembali dari ${v}. Versi itu tidak ditawarkan lagi di sini; versi berikutnya akan ditawarkan.`,
@@ -37,7 +37,7 @@ export function GoBackConfirm({ open, to, from, openShells, onClose }: { open: b
       open={open}
       title={t.ask(to)}
       body={openShells > 0 ? `${t.askBody(from)} ${dashboardShellsText(openShells)}` : t.askBody(from)}
-      confirmLabel={t.goBack}
+      confirmLabel={t.goBack(to)}
       onConfirm={() => { onClose(); void beginUpdate({ to: "previous" }); }}
       onCancel={onClose}
     />
@@ -64,7 +64,7 @@ export function UpdateBackView({ view, store, mayAct }: { view: PageUpdate | und
       {previous && can && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>{t.previous(previous.version)}</span>
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setAsking(true)} className="max-sm:min-h-11">{t.goBack}</Button>
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setAsking(true)} className="max-sm:min-h-11">{t.goBack(previous.version)}</Button>
           <GoBackConfirm open={asking} to={previous.version} from={view.current} openShells={store.openShells} onClose={() => setAsking(false)} />
         </div>
       )}

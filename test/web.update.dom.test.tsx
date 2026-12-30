@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { GoBackConfirm } from "../src/web/components/update.back.tsx";
+import { GoBackConfirm, UpdateBackView } from "../src/web/components/update.back.tsx";
 import { UpdateDialog } from "../src/web/components/update.dialog.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { resetUpdateStore } from "../src/web/lib/update.client.ts";
@@ -113,8 +113,25 @@ test("opens on Update now, keeps Tab inside, ignores an early Esc or click, then
 test("confirming Go back twice sends one POST", async () => {
   const box = draw(<GoBackConfirm open to="3.35.0" from="3.36.0" openShells={0} onClose={() => {}} />);
   const element = box as unknown as HTMLElement;
-  press(element, "Go back");
-  press(element, "Go back");
+  press(element, "Go back to 3.35.0");
+  press(element, "Go back to 3.35.0");
+  await Bun.sleep(30);
+  expect(posts).toEqual([{ to: "previous" }]);
+});
+
+test("Settings: Go back to the version asks first, and its confirm button says the same", async () => {
+  const view = { current: "3.35.0", latest: "3.35.0", newer: false, url: "", install: { ok: true }, previous: { version: "3.34.0", ready: true } };
+  const store = { run: null, watching: false, starting: false, error: null, openShells: 0, supervised: true };
+  const box = draw(<UpdateBackView view={view} store={store} mayAct />);
+  const asked = () => all(box).find((n) => n.nodeName === "DIALOG") as unknown as (HTMLDialogElement | undefined);
+  expect(!!asked()?.open).toBe(false);
+  flushSync(() => press(box as unknown as HTMLElement, "Go back to 3.34.0"));
+  const question = asked()!;
+  expect(question.open).toBe(true);
+  expect(question.textContent).toContain("Go back to 3.34.0?");
+  expect(posts).toEqual([]);
+  press(question, "Go back to 3.34.0");
+  press(question, "Go back to 3.34.0");
   await Bun.sleep(30);
   expect(posts).toEqual([{ to: "previous" }]);
 });
