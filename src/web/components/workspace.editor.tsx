@@ -186,13 +186,18 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
 
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
   // The tab was asked to close: save through the same save as ever, then say whether the text is on disk.
+  // A save that already failed gets one more try per ×; `tried` keeps it from going round.
+  const tried = useRef(false);
   useEffect(() => {
-    if (!closing) return;
-    if (save === "unsaved") saveNow.current();
-    else if (save !== "saving") onClosing?.(save === "saved");
+    if (!closing) { tried.current = false; return; }
+    if (save === "saving") tried.current = true;
+    else if (save === "unsaved" || (save === "error" && !tried.current)) { tried.current = true; saveNow.current(); }
+    else onClosing?.(save === "saved");
   }, [closing, save]);
+  const flush = useRef(auto.flush);
+  flush.current = auto.flush;
   // Closing the file saves first: this runs before the editor is disposed below, and useAutosave's own clean-up only after that.
-  useLayoutEffect(() => () => saveNow.current(), []);
+  useLayoutEffect(() => () => flush.current(), []);
   // An editor that is already loaded mounts before the first paint.
   useLayoutEffect(() => {
     let alive = true;

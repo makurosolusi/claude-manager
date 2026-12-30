@@ -14,7 +14,7 @@ const roots: Root[] = [];
 let restore: () => void;
 let unstub: () => void;
 /** The editors mounted so far, by file. */
-let editors: Record<string, { edit(v: string): void }> = {};
+let editors: Record<string, { edit(v: string): void; cmdS(): void }> = {};
 /** Every write asked of the server; each waits for the test to answer it. */
 let puts: { path: string; text: string; answer(status: number): void }[] = [];
 let setPanelOpen: (open: boolean) => void;
@@ -23,8 +23,9 @@ const fakeMonaco = {
   mountEditor: (_el: unknown, o: { value: string; path: string }) => {
     let value = o.value;
     let changed = (_v: string) => {};
-    editors[o.path] = { edit: (v) => { value = v; changed(v); } };
-    return { getValue: () => value, setValue() {}, onChange: (f: (v: string) => void) => { changed = f; }, onSave() {}, replaceKeepingUndo() {}, focus() {}, revealLine() {}, relayout() {}, scrollTo() {}, dispose() {} };
+    let save = () => {};
+    editors[o.path] = { edit: (v) => { value = v; changed(v); }, cmdS: () => save() };
+    return { getValue: () => value, setValue() {}, onChange: (f: (v: string) => void) => { changed = f; }, onSave: (f: () => void) => { save = f; },replaceKeepingUndo() {}, focus() {}, revealLine() {}, relayout() {}, scrollTo() {}, dispose() {} };
   },
 };
 
@@ -119,6 +120,64 @@ test("a tab with nothing unsaved closes at once, with no save", async () => {
   expect(puts).toEqual([]);
 });
 
+/** Types in a.ts, presses Save and has the server refuse it. */
+async function failedSave() {
+  const box = await openPanel();
+  type("a.ts", "new");
+  flushSync(() => press(box, "Save"));
+  await tick();
+  puts[0]!.answer(500);
+  await tick();
+  return box;
+}
+
+test("after a failed save, Save and Cmd/Ctrl+S each send it again, one request at a time", async () => {
+  const box = await failedSave();
+  flushSync(() => press(box, "Save"));
+  flushSync(() => press(box, "Save"));
+  flushSync(() => editors["a.ts"]!.cmdS());
+  await tick();
+  expect(puts).toHaveLength(2);
+  puts[1]!.answer(500);
+  await tick();
+  flushSync(() => editors["a.ts"]!.cmdS());
+  await tick();
+  expect(puts.map((p) => p.text)).toEqual(["new", "new", "new"]);
+});
+
+test("x on a tab whose save failed tries once more per click: failure asks, success closes", async () => {
+  const box = await failedSave();
+  close(box, "a.ts");
+  close(box, "a.ts");
+  await tick();
+  expect(puts).toHaveLength(2);
+  expect(questions(box)).toEqual([]);
+  puts[1]!.answer(500);
+  await tick(900); // past the autosave delay: nothing tries by itself
+  expect(puts).toHaveLength(2);
+  expect(questions(box)).toHaveLength(1);
+  flushSync(() => press(box, "Keep editing"));
+  close(box, "a.ts");
+  await tick();
+  expect(puts).toHaveLength(3);
+  puts[2]!.answer(200);
+  await tick();
+  expect(tabs(box)).toEqual([]);
+  expect(questions(box)).toEqual([]);
+});
+
+test("Close without saving after a failed save sends nothing on the way out", async () => {
+  const box = await failedSave();
+  close(box, "a.ts");
+  await tick();
+  puts[1]!.answer(500);
+  await tick();
+  flushSync(() => press(box, "Close without saving"));
+  await tick(900);
+  expect(tabs(box)).toEqual([]);
+  expect(puts).toHaveLength(2);
+});
+
 test("a failed save asks; Keep editing keeps the tab, Close without saving closes it without another write", async () => {
   const box = await openPanel();
   type("a.ts", "new");
@@ -132,10 +191,12 @@ test("a failed save asks; Keep editing keeps the tab, Close without saving close
   expect(tabs(box)).toEqual(["a.ts"]);
   close(box, "a.ts");
   await tick();
+  puts[1]!.answer(500);
+  await tick();
   flushSync(() => press(box, "Close without saving"));
   await tick();
   expect(tabs(box)).toEqual([]);
-  expect(puts).toHaveLength(1);
+  expect(puts).toHaveLength(2);
 });
 
 test("a file changed on disk is not overwritten: the question appears", async () => {

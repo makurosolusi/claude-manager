@@ -103,9 +103,10 @@ export function useAutosave({ root, path, handle, host, initial, ready, active }
     if (st.current === "unsaved") schedule();
   }, [root, path, handle, send]);
 
-  const flush = useCallback((keepalive = false) => {
+  /** `retry`: the owner asked (Save, Cmd/Ctrl+S, ×), so a failed save goes again. Nothing automatic or on the way out sets it: text he discarded must not reach the disk. */
+  const flush = useCallback((keepalive = false, retry = false) => {
     clearTimeout(timer.current);
-    if (st.current === "unsaved") void save(etag.current, keepalive);
+    if (st.current === "unsaved" || (retry && st.current === "error")) void save(etag.current, keepalive);
   }, [save]);
   const schedule = () => { clearTimeout(timer.current); timer.current = setTimeout(() => flush(), AUTOSAVE_MS); };
 
@@ -168,5 +169,5 @@ export function useAutosave({ root, path, handle, host, initial, ready, active }
     };
   }, [host, flush, root, path]);
 
-  return { state, error, deleted, disk, untracked, onEdit, saveNow: () => flush(), takeDisk, keepMine };
+  return { state, error, deleted, disk, untracked, onEdit, saveNow: () => flush(false, true), flush: () => flush(), takeDisk, keepMine };
 }
