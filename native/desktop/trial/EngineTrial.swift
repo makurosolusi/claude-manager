@@ -644,6 +644,8 @@ private final class SeenMac {
   /// `readMs`: how long each answer takes, which is not too late yet.
   var ledgers = Ledgers(), web = true, readMs: UInt32 = 0
   var place = CGRect(x: 10, y: 10, width: 80, height: 20), windows: [Int] = [7], gone = false, hangs = false, role = kAXButtonRole, secret = false, shows: (String) -> String? = { $0 }, clip = 1, pointer = CGPoint(x: 1, y: 1), active: pid_t = 1
+  /// Where any other element lies; where none is given, all lie at `place`.
+  var places: [AXUIElement: CGRect] = [:]
   var focus: (() -> Keys)?, tiles = [Int](repeating: 0, count: 130), shade = 0, clock = false, noScreen = false, lasting = 5.0
   /// How often it was asked: for the window list, for pictures, through Accessibility after it began to hang, and for which attributes of the element.
   private(set) var looks = 0, pictures = 0, late = 0, asked: Set<String> = []
@@ -683,7 +685,7 @@ private final class SeenMac {
         if name == kAXValueAttribute { return self.shows(self.mac.shown) as CFString? }
         return self.mac.calls.read(of, name)
       },
-      frame: { _ in self.slow() ? nil : self.place }, settable: { _, _ in !self.slow() },
+      frame: { of in self.slow() ? nil : self.places[of] ?? self.place }, settable: { _, _ in !self.slow() },
       keys: { self.slow() ? .unknown : self.focus?() ?? .element(el) }, newest: { _ in _ = self.slow() },
       tiles: { _, _ in
         if self.noScreen { throw Refused(.permission, "") }
@@ -766,7 +768,7 @@ private func ruleCases() {
     let moved = tab.step(text("type", "a\tb"), front: front) { posted += 1 }
     parts += [("typed, front \(front)", typed.verdict == .done(.text)), ("ignored, front \(front)", deaf.verdict == .sent), ("a Tab, front \(front), not \(moved)", moved.verdict == .done(.keys))]
     let password = fresh(kAXTextFieldRole) { $0.secret = true; $0.mac.shown = "geheim" }
-    for v in [click, text("fill", "x"), text("type", "x"), text("type", "a\tb"), key("down")] { _ = password.step(v, front: front) }
+    for v in [click, text("fill", "x"), text("type", "x"), text("type", "a\tb"), key("down")] + (front ? [click.merging(["count": 3]) { $1 }] : []) { _ = password.step(v, front: front) }
     parts.append(("a password is never asked for, front \(front)", password.asked.contains(kAXSubroleAttribute) && password.asked.isDisjoint(with: [kAXValueAttribute, kAXNumberOfCharactersAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXSelectedTextRangeAttribute])))
   }
   check("58 what a field shows proves a fill and typing", parts)
@@ -835,6 +837,45 @@ private func ruleCases() {
   }
   check("71 a press on a field behind is done only when it has the keys", [("another field gets them", pressed(page, other) == .sent), ("another field had them", pressed(other, other) == .sent), ("it gets them", pressed(other, el) == .done(.keys)), ("it had them", pressed(el, el) == .done(.keys)),
     ("a new window", pressed(other, other) { $0.windows.append(8) } == .done(.newWindow)), ("the field is gone", pressed(other, other) { $0.gone = true } == .done(.targetGone))])
+
+  /// Clicks of the real mouse. The keys go from a button far off, whose ring goes out with that, to what is clicked or to `to`.
+  func clicked(_ role: String, _ more: Json, from: AXUIElement = save, to: AXUIElement = el, had: CFRange? = CFRange(location: 0, length: 0), prepare: (SeenMac) -> Void = { _ in }, _ change: @escaping (SeenMac) -> Void = { _ in }) -> Verdict? {
+    let s = fresh(role)
+    var isDown = false
+    s.mac.around[save] = [kAXRoleAttribute: kAXButtonRole]; s.places[save] = CGRect(x: 580, y: 455, width: 50, height: 40) // over `farTile`
+    s.mac.selected = had; prepare(s)
+    s.focus = { .element(isDown ? to : from) }
+    s.stood()
+    return s.step(click.merging(more) { $1 }, front: true) { if !isDown, !CFEqual(from, to) { far(s) }; isDown = true; change(s) }.verdict
+  }
+  let two: Json = ["count": 2], three: Json = ["count": 3], shift: Json = ["hold": ["shift"]], labelTile = 3
+  func mark(_ at: Int, _ length: Int) -> (SeenMac) -> Void { { $0.mac.selected = CFRange(location: at, length: length) } }
+  parts = []
+  for (name, more) in [("two", two), ("three", three), ("one with shift", shift)] {
+    for role in [kAXTextAreaRole, kAXTextFieldRole] {
+      let dead = clicked(role, more), had = clicked(role, more, from: el), caret = clicked(role, more, mark(4, 0)), same = clicked(role, more, had: CFRange(location: 4, length: 6)), marks = clicked(role, more, mark(4, 6))
+      parts += [("\(name) on \(role), only the keys came, not \(dead as Any)", dead == .sent), ("\(name) on \(role), it had them, not \(had as Any)", had == .sent), ("\(name) on \(role), only the caret moved, not \(caret as Any)", caret == .sent),
+        ("\(name) on \(role), the same was marked before, not \(same as Any)", same == .sent), ("\(name) on \(role), a text is marked, not \(marks as Any)", marks == .done(.caret))]
+    }
+    let only = clicked(kAXButtonRole, more, to: other), shown = clicked(kAXButtonRole, more) { $0.tiles[labelTile] += 1 }, opens = clicked(kAXButtonRole, more, to: other) { $0.windows.append(8) }
+    let row = clicked(kAXCellRole, more, prepare: { $0.mac.around[el, default: [:]][kAXSelectedAttribute] = kCFBooleanFalse }) { $0.mac.around[el, default: [:]][kAXSelectedAttribute] = kCFBooleanTrue }
+    parts += [("\(name) beside a field, which only gets the keys, not \(only as Any)", only == .sent), ("\(name), a label says it, not \(shown as Any)", shown == .done(.picture)), ("\(name), a window opens, not \(opens as Any)", opens == .done(.newWindow)), ("\(name) choose it, not \(row as Any)", row == .done(.state))]
+    // What had the keys holds what was clicked, as a page or a list does: what changes in it is no ring.
+    let within = clicked(kAXButtonRole, more, to: other, prepare: { $0.places[save] = CGRect(x: 0, y: 0, width: 800, height: 600) })
+    parts.append(("\(name), it changes what lies around it, not \(within as Any)", within == .done(.picture)))
+    let editor = clicked(kAXCellRole, more, to: other, prepare: { $0.mac.around[other] = [kAXRoleAttribute: kAXTextFieldRole, kAXParentAttribute: el] })
+    parts.append(("\(name), a field opens in it for the text, not \(editor as Any)", editor == .done(.keys)))
+    // In a page the text under the pointer is a part of the field.
+    var range = CFRange(location: 4, length: 6)
+    let whole = AXValueCreate(.cfRange, &range)!
+    range = CFRange(location: 0, length: 0)
+    let none = AXValueCreate(.cfRange, &range)!
+    let inside: (SeenMac) -> Void = { $0.mac.around[el] = [kAXParentAttribute: inner]; $0.mac.around[inner] = [kAXRoleAttribute: kAXTextAreaRole, kAXParentAttribute: page, kAXSelectedTextRangeAttribute: none] }
+    let deadPart = clicked(kAXStaticTextRole, more, to: inner, prepare: inside), part = clicked(kAXStaticTextRole, more, to: inner, prepare: inside) { $0.mac.around[inner]![kAXSelectedTextRangeAttribute] = whole }
+    parts += [("\(name) on a part of a field, not \(deadPart as Any)", deadPart == .sent), ("\(name) on a part of a field, a text is marked, not \(part as Any)", part == .done(.caret))]
+  }
+  let single = clicked(kAXTextFieldRole, [:])
+  check("78 clicks that are to mark text are done by what is marked or opened, never by the keys that come along", parts + [("one click wants the keys, not \(single as Any)", single == .done(.keys))])
 
   parts = []
   for (name, end) in [("his hand", Refused(.paused, "")), ("Stop", Refused(.stopped, "")), ("the deadline", nil)] {

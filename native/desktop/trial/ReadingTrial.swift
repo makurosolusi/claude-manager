@@ -12,12 +12,16 @@ func readTest() -> Never {
   final class Desk {
     let mac = M(), page: M.Node, eyes = Eyes(Camera())
     var texts: [AXUIElement: String] = [:], asked: [String] = [], slow = false
+    /// What has the keyboard, as macOS itself names it.
+    var focus: M.Node?
     init(_ frame: CGRect, title: String = "Letter", pid: pid_t = M.letter) {
       page = mac.add(kAXWindowRole, title, frame, in: mac.app(pid))
       mac.front = pid
       mac.app(pid).more = [kAXFocusedWindowAttribute: page.el, kAXWindowsAttribute: [page.el] as CFArray]
       mac.windows = [mac.window(1, pid, title, frame)]
-      madeUp = mac.screen; world.places = mac.calls
+      let screen = mac.screen
+      madeUp = screen; world.places = mac.calls
+      madeUp!.value = { [unowned self] el, name in CFEqual(el, AXUIElementCreateSystemWide()) && name == kAXFocusedUIElementAttribute ? focus?.el : screen.value(el, name) }
       world.askWith = { [unowned self] el, name, with, _ in
         asked.append(name)
         if slow { usleep(50_000); Late.note(.cannotComplete); return nil }
@@ -118,6 +122,40 @@ func readTest() -> Never {
     out["the document is the large text"] = (try? desk.read())?.text == "the letter"
     let reader = Reader(.macOS, world.askWith, from: 0, endNs: nowNs() + 1_000_000_000) {}
     out["without one it is the text or list with the keyboard"] = reader.writing(entry.el).map { CFEqual($0.el, list.el) } == true && reader.writing(field.el).map { CFEqual($0.el, field.el) } == true && reader.writing(desk.page.el) == nil
+  }
+  do { // a form, and what has the keyboard while it is read
+    let form = "User\nRina\nPassword\n(password left out)"
+    func filled() -> Desk {
+      let desk = Desk(big, title: "Form")
+      _ = desk.say("User", line(0)); _ = desk.say("Rina", line(0, x: 200), kAXTextFieldRole); _ = desk.say("Password", line(40))
+      desk.focus = desk.mac.add(kAXTextFieldRole, "Password", line(40, x: 200), in: desk.page, [kAXSubroleAttribute: kAXSecureTextFieldSubrole as CFString, value: "hunter2" as CFString])
+      return desk
+    }
+    func list(_ s: String, in parent: M.Node, _ desk: Desk) -> M.Node { let list = desk.mac.add(kAXListRole, "", line(70, x: 200), in: parent); _ = desk.say(s, line(70, x: 200), in: list); return list }
+    out["12 a form is read whole while its password has the keyboard"] = (try? filled().read())?.text == form
+    for hangs in [false, true] { // on the program, or on the window without being one of its children
+      let desk = filled(), popup = desk.mac.add(kAXWindowRole, "", line(70, x: 200), in: desk.mac.app(M.letter))
+      if hangs { popup.parent = desk.page }
+      desk.mac.windows.insert(desk.mac.window(2, M.letter, "", popup.frame!, layer: 101), at: 0)
+      desk.focus = list("Passwords…", in: popup, desk)
+      let got = try? desk.read()
+      if got?.text != form { log("read beside a popup: \(got?.text ?? "nothing")") }
+      out["12 a list that macOS puts up beside a field is not the window, hangs on it \(hangs)"] = got?.text == form
+    }
+    let sheet = filled()
+    sheet.focus = list("in the sheet", in: sheet.mac.add(kAXSheetRole, "", line(70, x: 200), in: sheet.page), sheet)
+    out["12 a list with the keyboard in a sheet of the window is read"] = (try? sheet.read())?.text == "in the sheet"
+    let own = filled()
+    own.focus = list("in the window", in: own.page, own)
+    out["12 so is one in the window itself"] = (try? own.read())?.text == "in the window"
+    let dialog = filled(), ask = dialog.mac.add(kAXWindowRole, "Ask", line(70, x: 200), in: dialog.mac.app(M.letter))
+    dialog.mac.app(M.letter).more[kAXFocusedWindowAttribute] = ask.el; dialog.mac.windows.insert(dialog.mac.window(2, M.letter, "Ask", ask.frame!), at: 0)
+    dialog.focus = list("in the dialog", in: ask, dialog)
+    out["12 a dialog of the program that is in front is what is read"] = (try? dialog.read())?.text == "in the dialog"
+    let menu = filled(), bar = menu.mac.add(kAXMenuBarRole, "", CGRect(x: 0, y: 0, width: 300, height: 24), in: menu.mac.app(M.letter))
+    menu.focus = menu.mac.add(kAXMenuItemRole, "Copy", line(0), in: menu.mac.add(kAXMenuRole, "", line(0), in: bar))
+    out["12 under an open menu it is the window"] = (try? menu.read())?.text == form
+    out["12 a window without a text is an empty text"] = (try? Desk(big).read()).map { $0.text == "" && $0.more == nil } == true
   }
   do {
     let desk = Desk(big), empty = desk.text("")
