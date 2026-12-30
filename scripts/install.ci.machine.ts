@@ -23,8 +23,8 @@ export interface Machine {
   run(cmd: string[], o: { limitMs: number; env?: Env; cwd?: string }): Promise<Ran>;
   /** Starts a program that stays. Its end is known from our own handle on it, never from its pid. */
   start(cmd: string[], o: { env: Env; cwd: string }): Promise<{ ended(): boolean; out(): Promise<string> }>;
-  /** Asks the dashboard on the default port; null when nothing answers. The token stays inside. */
-  api(method: "GET" | "POST", path: string, body?: unknown): Promise<{ status: number; body: unknown } | null>;
+  /** Asks the dashboard on the default port; null when nothing answers, by default within 5 s. The token stays inside. */
+  api(method: "GET" | "POST", path: string, body?: unknown, limitMs?: number): Promise<{ status: number; body: unknown } | null>;
   /** The registered dashboards whose pid is alive. */
   dashboards(): Promise<Dashboard[]>;
   exists(path: string): Promise<boolean>;
@@ -56,6 +56,7 @@ export function placesOf(m: Pick<Machine, "platform" | "home">) {
     /** The name on PATH; Windows has the folder of the program there instead. */
     link: m.platform === "win32" ? null : at(".local", "bin", "claude-manager"),
     log: at(".claude-manager", "logs", "daemon.log"),
+    updateLog: at(".claude-manager", "logs", "update.log"),
     registry: at(".claude-manager", "run", "dashboards"),
   };
 }
@@ -136,8 +137,8 @@ export function thisMachine(work: string): Machine {
       void p.exited.then(() => { over = true; });
       return { ended: () => over, out: () => Bun.file(path).text() };
     },
-    async api(method, path, body) {
-      const ask = (to: string, init: RequestInit = {}) => fetch(`${base}${to}`, { ...init, signal: AbortSignal.timeout(API_MS) });
+    async api(method, path, body, limitMs = API_MS) {
+      const ask = (to: string, init: RequestInit = {}) => fetch(`${base}${to}`, { ...init, signal: AbortSignal.timeout(to === path ? limitMs : API_MS) });
       try {
         const { token, ...session } = (await (await ask("/api/session")).json()) as { token?: string };
         if (path === "/api/session") return { status: 200, body: session };

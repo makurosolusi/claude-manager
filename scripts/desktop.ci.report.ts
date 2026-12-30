@@ -16,9 +16,9 @@ export const JOBS: Record<string, { sweep: readonly string[] | null; times: numb
 
 /** One run of a case of the voice job. `first`, `end`: ms from `go` to the first answer and to the end. */
 export interface VoiceRow { case: number; round: number; passed: boolean; first: number | null; end: number | null; reason?: string }
-/** Not one of this sweep: the workflow's own job for install.ci.ts, on three systems. It runs only when it is named. */
-const INSTALL = "install";
-const KNOWN = [...Object.keys(JOBS), INSTALL], NAMES = KNOWN.join(", ");
+/** Not of this sweep: the workflow's own jobs for install.ci.ts and update.ci.ts, on three systems. They run only when they are named. */
+const INSTALL = "install", UPDATE = "update";
+const KNOWN = [...Object.keys(JOBS), INSTALL, UPDATE], NAMES = KNOWN.join(", ");
 
 const splitUp = (name: string): string[] => {
   const { times } = JOBS[name]!;
@@ -32,15 +32,15 @@ export function jobOf(id: string): (typeof JOBS)[string] {
   return JOBS[name]!;
 }
 
-/** What a commit asks for with `Desktop-Jobs: panels web install`: jobs of the sweep, all of them without that line, and whether the install trial runs. */
-export function planned(message: string): { jobs: string[]; install: boolean } {
+/** What a commit asks for with `Desktop-Jobs: panels web install`: jobs of the sweep, all of them without that line, and whether the install and the update trial run. */
+export function planned(message: string): { jobs: string[]; install: boolean; update: boolean } {
   const lines = [...message.matchAll(/^Desktop-Jobs:(.*)$/gim)];
-  if (!lines.length) return { jobs: Object.keys(JOBS).flatMap(splitUp), install: false };
+  if (!lines.length) return { jobs: Object.keys(JOBS).flatMap(splitUp), install: false, update: false };
   const asked = lines.flatMap((l) => l[1]!.split(/[\s,]+/).filter(Boolean));
   const unknown = asked.filter((n) => !KNOWN.includes(n));
   if (unknown.length) throw new Error(`Desktop-Jobs names no job "${unknown.join('", "')}"; the jobs are ${NAMES}.`);
   if (!asked.length) throw new Error(`Desktop-Jobs names no job at all; the jobs are ${NAMES}.`);
-  return { jobs: Object.keys(JOBS).filter((n) => asked.includes(n)).flatMap(splitUp), install: asked.includes(INSTALL) };
+  return { jobs: Object.keys(JOBS).filter((n) => asked.includes(n)).flatMap(splitUp), install: asked.includes(INSTALL), update: asked.includes(UPDATE) };
 }
 
 const kitsOf = (results: readonly Result[]): Kit[] => KITS.filter((k) => results.some((r) => r.kit === k));

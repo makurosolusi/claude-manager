@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_REPO, filePath, type ReleaseServer, serveReleases } from "../scripts/ci.release.serve.ts";
+import { UPDATE_TEST_ENV } from "../src/update/update.config.ts";
+import { releaseNotes } from "../src/update/update.notes.ts";
+import { fetchLatestRelease } from "../src/update/update.service.ts";
+import { apiPath, DEFAULT_REPO, filePath, type ReleaseServer, serveReleases } from "../scripts/ci.release.serve.ts";
 import { type Case, CASES, noClaude } from "../scripts/install.ci.cases.ts";
 import { type Dashboard, type Env, loginEnv, type Machine, placesOf, type Ran } from "../scripts/install.ci.machine.ts";
 import { CASE_MS, main } from "../scripts/install.ci.ts";
@@ -231,6 +234,24 @@ test("the release server: latest follows the switch, an unknown file is 404 and 
     expect([server.count(missing), server.count(missing, "HEAD"), server.count(`${latest}/download/tool`, "GET")]).toEqual([1, 0, 2]);
     expect(() => server.latest("v9")).toThrow("there is no release v9");
   } finally {
+    await server.stop();
+  }
+});
+
+test("the updater itself understands the release server's API answer, and its text has titles", async () => {
+  const server = serveReleases(), flag = process.env[UPDATE_TEST_ENV];
+  process.env[UPDATE_TEST_ENV] = "1"; // only so may an update come from this machine
+  try {
+    await server.add("v1.0.0", "tool", new Blob(["old"]));
+    await server.add("v2.0.0", "tool", new Blob(["newer"]));
+    server.latest("v2.0.0");
+    const latest = await fetchLatestRelease({ api: server.base, repo: DEFAULT_REPO, download: server.base });
+    expect(latest).toMatchObject({ tag: "v2.0.0", sizes: { tool: 5 } });
+    expect(releaseNotes(latest.body)).toEqual([{ kind: "new", title: "Trial release v2.0.0", text: "made on this machine to try an update" }]);
+    expect(server.count(apiPath())).toBe(1);
+  } finally {
+    if (flag === undefined) delete process.env[UPDATE_TEST_ENV];
+    else process.env[UPDATE_TEST_ENV] = flag;
     await server.stop();
   }
 });

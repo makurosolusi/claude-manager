@@ -224,18 +224,19 @@ describe("which jobs", () => {
   const ALL = ["panels", "page", "web", "behind-1", "behind-2", "behind-3", "front-1", "front-2", "front-3", "voice"];
 
   test("all without the line, else those it names", () => {
-    expect(planned("ci: try\n\nCo-Authored-By: x")).toEqual({ jobs: ALL, install: false });
-    expect(planned("ci: try\n\nDesktop-Jobs: web, panels panels\n")).toEqual({ jobs: ["panels", "web"], install: false });
-    expect(planned("Desktop-Jobs: front")).toEqual({ jobs: ["front-1", "front-2", "front-3"], install: false });
+    expect(planned("ci: try\n\nCo-Authored-By: x")).toEqual({ jobs: ALL, install: false, update: false });
+    expect(planned("ci: try\n\nDesktop-Jobs: web, panels panels\n")).toEqual({ jobs: ["panels", "web"], install: false, update: false });
+    expect(planned("Desktop-Jobs: front")).toEqual({ jobs: ["front-1", "front-2", "front-3"], install: false, update: false });
     expect(() => planned("Desktop-Jobs:")).toThrow("names no job at all; the jobs are panels");
   });
 
-  test("the install trial runs only when it is named, alone or beside others", async () => {
+  test("the install and the update trial run only when they are named, alone or beside others", async () => {
     for (const [trailer, output] of [
-      ["Desktop-Jobs: install", "jobs=[]\ninstall=true\n"],
-      ["Desktop-Jobs: panels install", 'jobs=["panels"]\ninstall=true\n'],
-      ["Desktop-Jobs: panels", 'jobs=["panels"]\ninstall=false\n'],
-      ["No-Line: install", `jobs=${JSON.stringify(ALL)}\ninstall=false\n`],
+      ["Desktop-Jobs: install", "jobs=[]\ninstall=true\nupdate=false\n"],
+      ["Desktop-Jobs: update", "jobs=[]\ninstall=false\nupdate=true\n"],
+      ["Desktop-Jobs: panels install update", 'jobs=["panels"]\ninstall=true\nupdate=true\n'],
+      ["Desktop-Jobs: panels", 'jobs=["panels"]\ninstall=false\nupdate=false\n'],
+      ["No-Line: install update", `jobs=${JSON.stringify(ALL)}\ninstall=false\nupdate=false\n`],
     ] as const) {
       const m = machine({ message: `x\n\n${trailer}` });
       expect(await main(["plan"], m.mac)).toBe(0);
@@ -249,7 +250,7 @@ describe("which jobs", () => {
   test("an unknown name fails with the list", async () => {
     const m = machine({ message: "x\n\nDesktop-Jobs: panels pannels" });
     expect(await main(["plan"], m.mac)).toBe(1);
-    expect(m.said).toEqual(['Desktop-Jobs names no job "pannels"; the jobs are panels, page, web, behind, front, voice, install.']);
+    expect(m.said).toEqual(['Desktop-Jobs names no job "pannels"; the jobs are panels, page, web, behind, front, voice, install, update.']);
     expect(m.file("output")).toBe("");
     const run = machine();
     expect(await main(["run", "front"], run.mac)).toBe(1);
@@ -259,7 +260,7 @@ describe("which jobs", () => {
   test("the plan goes to the matrix as JSON", async () => {
     const m = machine({ message: "x\n\nDesktop-Jobs: page" });
     expect(await main(["plan"], m.mac)).toBe(0);
-    expect(m.file("output")).toBe('jobs=["page"]\ninstall=false\n');
+    expect(m.file("output")).toBe('jobs=["page"]\ninstall=false\nupdate=false\n');
   });
 
   test("every scene that is asked for is there", () => {
@@ -291,7 +292,7 @@ test("the workflow runs only when asked for, may only read, and never stops at t
 test("the workflow's install job: only when named, on three systems, its evidence always kept; the sweep is skipped when nothing of it is asked", async () => {
   interface Job { if: string; needs: string; "runs-on": string; "timeout-minutes": number; permissions?: object; strategy: object; steps: Record<string, unknown>[]; outputs: object }
   const { jobs } = Bun.YAML.parse(await Bun.file(join(ROOT, ".github/workflows/desktop.yml")).text()) as { jobs: Record<"plan" | "sweep" | "install", Job> };
-  expect(jobs.plan.outputs).toEqual({ jobs: "${{ steps.plan.outputs.jobs }}", install: "${{ steps.plan.outputs.install }}" });
+  expect(jobs.plan.outputs).toEqual({ jobs: "${{ steps.plan.outputs.jobs }}", install: "${{ steps.plan.outputs.install }}", update: "${{ steps.plan.outputs.update }}" });
   expect(jobs.sweep.if).toBe("needs.plan.outputs.jobs != '[]'");
   const { install } = jobs;
   expect(install).toMatchObject({ if: "needs.plan.outputs.install == 'true'", needs: "plan", "runs-on": "${{ matrix.os }}", "timeout-minutes": 40 });

@@ -1,5 +1,5 @@
 // Mouse & keyboard on GitHub's own macOS machines (.github/workflows/desktop.yml), so no Mac of ours must be unlocked for it.
-//   bun scripts/desktop.ci.ts plan         what the last commit asks for ("Desktop-Jobs: panels web install"): `jobs` for the matrix, `install`
+//   bun scripts/desktop.ci.ts plan         what the last commit asks for ("Desktop-Jobs: panels web install"): `jobs` for the matrix, `install`, `update`
 //   bun scripts/desktop.ci.ts run <job>    makes the machine ready, runs one job, leaves its evidence in $RUNNER_TEMP/desktop-ci
 // `run` writes permissions straight into macOS's own list. That is right only on a machine that is thrown away afterwards, so it
 // refuses everywhere else. Exit: that of the sweep; 1 when a step failed or nothing was measured.
@@ -269,8 +269,8 @@ async function run(id: string, mac: Machine): Promise<number> {
 
 /** Reads one commit and changes nothing, so it may run anywhere. */
 async function plan(mac: Machine): Promise<number> {
-  const { jobs, install } = planned(await must(mac, ["git", "-C", ROOT, "log", "-1", "--format=%B"]));
-  const output = `jobs=${JSON.stringify(jobs)}\ninstall=${install}\n`;
+  const { jobs, install, update } = planned(await must(mac, ["git", "-C", ROOT, "log", "-1", "--format=%B"]));
+  const output = `jobs=${JSON.stringify(jobs)}\ninstall=${install}\nupdate=${update}\n`;
   mac.say(output);
   if (mac.env.GITHUB_OUTPUT) await mac.append(mac.env.GITHUB_OUTPUT, output);
   return 0;

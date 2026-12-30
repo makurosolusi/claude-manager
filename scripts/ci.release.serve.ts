@@ -24,13 +24,23 @@ export interface ReleaseServer {
 /** The path of a release's file, the same as on github.com. */
 export const filePath = (tag: string, name: string, repo = DEFAULT_REPO) => `/${repo}/releases/download/${tag}/${name}`;
 
+/** What an update asks GitHub's API for the newest release. The same server answers it: CLAUDE_MANAGER_RELEASE_API holds `base` too. */
+export const apiPath = (repo = DEFAULT_REPO) => `/repos/${repo}/releases/latest`;
+/** Release text as ours is written: with titles, which the dashboard shows. */
+const textOf = (tag: string) => `### Added\n\n- **Trial release ${tag}:** made on this machine to try an update\n`;
+
 export function serveReleases(o: { repo?: string; hostname?: string; port?: number } = {}): ReleaseServer {
   const repo = o.repo || DEFAULT_REPO, latestPath = `/${repo}/releases/latest`;
   const releases = new Map<string, Record<string, Blob>>();
   const asked = new Map<string, number>();
+  const published = new Date().toISOString();
   let current: string | undefined;
 
   const answer = (path: string): Response => {
+    if (path === apiPath(repo) && current) {
+      const assets = Object.entries(releases.get(current)!).map(([name, file]) => ({ name, size: file.size }));
+      return Response.json({ tag_name: current, body: textOf(current), assets, published_at: published });
+    }
     // The install scripts resolve `latest` from this redirect, like github.com does.
     if (path === latestPath && current) return new Response(null, { status: 302, headers: { location: `/${repo}/releases/tag/${current}` } });
     for (const [tag, files] of releases) {
