@@ -1,7 +1,7 @@
 import { maskText } from "../../claude/secret.mask.ts";
 import type { NeedItem } from "../../needs/needs.types.ts";
-import { PRIVATE_SELECTOR, SECRET_FIELD } from "./drive.guard.ts";
-import { chainOf, type DocLike, isPrivate, LABEL_MAX, nameOf, refOf, roleOf, SPOT_ROLE } from "./drive.target.ts";
+import { PRIVATE_SELECTOR, SECRET_FIELD } from "./drive.private.ts";
+import { chainOf, type DocLike, isPrivate, LABEL_MAX, nameOf, refOf, roleOf, SPOT_ROLE } from "./drive.read.ts";
 import { EXCLUDED_SELECTOR } from "./selection.filter.ts";
 import { readSelection } from "./selection.use.ts";
 

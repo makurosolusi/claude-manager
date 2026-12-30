@@ -7,7 +7,7 @@ import { workspaceNavHref } from "@/lib/workspace.restore.ts";
 import { RequestsScreen, TasksView, WorkspacePage } from "@/pages/workspace.page.tsx";
 import { requestsShown } from "@/components/requests.toggle.tsx";
 import { tasksPlace } from "@/lib/tasks.route.ts";
-import { isSettingsSection } from "@/lib/settings.registry.ts";
+import { isSettingsSection } from "@/lib/settings.sections.id.ts";
 import { settingsRedirect, SettingsRedirect, SETTINGS_PATH } from "@/lib/settings.routes.ts";
 import { inboxRedirect } from "@/lib/shell.routes.ts";
 

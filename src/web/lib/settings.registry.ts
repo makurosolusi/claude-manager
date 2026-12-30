@@ -3,6 +3,7 @@ import { EVENTS, soundSpot } from "@/lib/sounds.api.ts";
 import { SOUND_KEYS } from "../../sounds/sounds.types.ts";
 import { words } from "../../lang/lang.ts";
 import { ENTRY_TEXT_ID, type EntryText } from "./settings.registry.id.ts";
+import { isSettingsSection, SECTION_IDS, type SectionId } from "./settings.sections.id.ts";
 
 // Section names are English in both languages; titles and descriptions follow the page's language (the entries' Indonesian: settings.registry.id.ts).
 const SAY = words(
@@ -63,8 +64,8 @@ type SaidId = "protection" | "managerApprovals" | "managerApprovalGraceMin" | "l
 /** An entry whose label and help are read in the current language each time. */
 const said = (id: SaidId, e: SettingEntry): SettingEntry =>
   Object.defineProperties(e, { label: { get: () => SAY()[id].label, enumerable: true }, help: { get: () => SAY()[id].help, enumerable: true } });
-const section = <I extends keyof ReturnType<typeof SAY>["about"]>(id: I) =>
-  ({ id, get description(): string { return SAY().about[id]; }, get label(): string { return SAY().sections[id]; } });
+const section = (id: SectionId) =>
+  ({ id, get description(): string { return id === "protection" ? SAY().protectionAbout : SAY().about[id]; }, get label(): string { return SAY().sections[id]; } });
 
 // Settings hub (PLAN/plan.settings.md, docs/plans/settings-cleanup-t654.md): its sections and every entry in them. Type, range and default of a config.json key
 // come from GET /api/config; this file only says where a setting lives on the page and how to find it.
@@ -83,22 +84,8 @@ export const valueLabel = (key: string, value: string): string => {
   return key === "logDetail" ? ((SAY().logValues as Readonly<Record<string, string>>)[value] ?? value) : value;
 };
 
-export const SECTIONS = [
-  section("general"),
-  section("notifications"),
-  section("messages"),
-  section("voice"),
-  section("managers"),
-  { id: "protection" as const, get label(): string { return SAY().sections.protection; }, get description(): string { return SAY().protectionAbout; } },
-  section("budget"),
-  section("models"),
-  section("claude-code"),
-  section("market"),
-  section("feedback"),
-  section("system"),
-] as const;
-
-export type SectionId = (typeof SECTIONS)[number]["id"];
+export const SECTIONS = SECTION_IDS.map(section);
+export { isSettingsSection, type SectionId };
 
 export interface SettingEntry {
   /** Stable id, used in `?focus=` and as the element id `setting-<id>`. */
@@ -261,8 +248,6 @@ export const ENTRIES: readonly SettingEntry[] = ALL.map((e) => (e.section === "p
 /** An entry's titles and descriptions in both languages: search matches either, whatever the page shows. */
 export const namesOf = (e: SettingEntry): readonly string[] => [SAY("en"), SAY("id")].flatMap((t) => [t.sections[e.section], ...(e.id in t ? [t[e.id as SaidId].label, t[e.id as SaidId].help] : [])])
   .concat([TEXT("en")[e.id], TEXT("id")[e.id]].flatMap((t) => (t ? [t.label, t.help, ...Object.values(t.spots ?? {})] : [])));
-
-export const isSettingsSection = (x: string | null | undefined): x is SectionId => SECTIONS.some((s) => s.id === x);
 
 export const sectionOf = (id: SectionId) => SECTIONS.find((s) => s.id === id)!;
 

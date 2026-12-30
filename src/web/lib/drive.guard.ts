@@ -1,3 +1,4 @@
+import { type GuardNode, PRIVATE_DRIVE, PRIVATE_SELECTOR, SECRET_FIELD } from "./drive.private.ts";
 import { ENTRIES } from "./settings.registry.ts";
 
 // T-838 guard: which clicks and sets a manager may never do for the owner (docs/plans/manager-drives-dashboard-t838.md, Guard).
@@ -40,12 +41,7 @@ export const RISKY_NAME = new RegExp([
   "\\bkunci|rahasia|\\bsandi(?!ng|wara)", // key, secret, password
 ].join("|"), "i");
 
-/** One element in the chain, the target first, then its parents up to the root. */
-export type GuardNode = {
-  tag: string; role?: string | null; drive?: string | null; id?: string | null; variant?: string | null; type?: string | null;
-  /** The field's name and autocomplete attributes (the target only), for the type guard. */
-  name?: string | null; autocomplete?: string | null;
-};
+export { type GuardNode, PRIVATE_SELECTOR };
 export type GuardInput = { route: string; name: string; chain: readonly GuardNode[] };
 
 const SETTING_ROW = "setting-";
@@ -60,9 +56,6 @@ export function ownerSettingRow(id: string): boolean {
 
 export const ownerRoute = (route: string): boolean => OWNER_ROUTES.some((r) => route === r || route.startsWith(`${r}/`));
 
-/** `data-drive` of a region no manager may see at all, not even its labels (the chat between people); "owner" is seen but not clicked. */
-export const PRIVATE_DRIVE = "private";
-export const PRIVATE_SELECTOR = `[data-drive="${PRIVATE_DRIVE}"]`;
 /** Never says what is in there. */
 const PRIVATE_REFUSAL = "a private part of the page";
 export const inPrivate = (chain: readonly GuardNode[]): boolean => chain.some((n) => n.drive === PRIVATE_DRIVE);
@@ -82,9 +75,6 @@ export function refusal({ route, name, chain }: GuardInput): string | null {
   if (RISKY_NAME.test(name)) return `"${name}" needs the owner`;
   return null;
 }
-
-/** A field that holds a secret by its label, name, id or autocomplete, in English or Indonesian (an id joins its words: "kata_sandi"). */
-export const SECRET_FIELD = /key|token|secret|password|passwd|passphrase|one-time-code|kunci|rahasia|sandi(?!ng|wara)|kode[ _-]?(?:otp|pin|verifikasi|akses|masuk)|\botp\b|^pin$/i;
 
 /** Why a manager may not type into this field (said to the manager), or null when it may (T-857). */
 export function typeRefusal({ route, name, chain }: GuardInput): string | null {
