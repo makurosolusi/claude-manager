@@ -43,7 +43,7 @@ export function VoiceNote({ text, href, onDismiss }: { text: string; href: strin
   const t = SAY();
   return (
     <span role="status" className={VOICE_NOTE}>
-      <span className="flex-1">{NOT_SET_UP.has(text) && href ? <SetUp href={href} /> : <>{convNote(micNote(text))}{href && <> <a href={href} className={LINK}>{t.openVoice}</a></>}</>}</span>
+      <span className="flex-1">{(NOT_SET_UP.has(text) || text === REPLIES_SAY().setupText) && href ? <SetUp href={href} /> : <>{convNote(micNote(text))}{href && <> <a href={href} className={LINK}>{t.openVoice}</a></>}</>}</span>
       <button type="button" aria-label={t.dismiss}onClick={onDismiss} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-accent max-sm:size-11"><X aria-hidden className="size-3" /></button>
     </span>
   );
@@ -139,6 +139,7 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
   // One note at a time: what he just did comes first.
   const note = mic.message ? { text: mic.code === "no-key" ? MIC_SAY.noKey : mic.message, href: needsKey(mic.message, mic.code) ? SPEECH_SETTINGS_HREF : null, onDismiss: mic.dismiss }
     : conv.note ? { text: conv.note, href: conv.noteHref, onDismiss: conv.dismiss }
+    : replies.unready ? { text: REPLIES_SAY().setupText, href: VOICE_KEY_HREF, onDismiss: replies.dismiss }
     : view?.idle && !view.on ? { text: REPLIES_SAY().idle, href: null, onDismiss: replies.dismiss } : null;
   return <VoiceControls talk={talk} conv={conv} replies={switches} managed={!!managerId} canConverse={canConverse} micBusy={micBusy} onMenu={check} note={note}
     setUp={noKey ? SPEECH_SETTINGS_HREF : view?.on && !view.ready ? VOICE_KEY_HREF : undefined} />;

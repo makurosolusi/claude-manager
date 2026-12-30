@@ -1,6 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { ManagersSocket } from "../src/web/lib/managers.socket.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 import { VoiceButton, VoiceMenu, VoiceNote, VoiceToggles } from "../src/web/components/voice.button.tsx";
 import { applyFrame, REPLIES_SAY, viewOf,VOICE_KEY_HREF, type RepliesState, type RepliesView } from "../src/web/lib/voice.replies.ts";
 
@@ -105,6 +111,96 @@ describe("conversation and voice replies beside the microphone", () => {
   test("the message box has them next to the microphone", () => {
     const html = renderToStaticMarkup(createElement(VoiceButton, { managerId: "m1", canConverse: true, canSwitch: true, working: false, send: () => undefined, onText: noop }));
     expect(html.indexOf('aria-label="Conversation"')).toBeGreaterThan(html.indexOf('aria-label="Talk"'));
+  });
+});
+
+describe("the first press says what is missing", () => {
+  const boxes: Root[] = [];
+  const realFetch = globalThis.fetch;
+  let restore = () => {};
+  let host: RepliesState;
+  let ready = false;
+  let frames: (ev: unknown) => void = noop;
+  let listen: { mockRestore: () => void };
+  const settle = async () => { await Bun.sleep(10); flushSync(noop); };
+
+  beforeAll(() => {
+    restore = installTinyDom();
+    const real = ManagersSocket.prototype.on;
+    listen = spyOn(ManagersSocket.prototype, "on").mockImplementation(function (this: ManagersSocket, event, cb) {
+      if ((event as string) === "voiceMode") frames = cb as (ev: unknown) => void;
+      return real.call(this, event, cb);
+    });
+  });
+  beforeEach(() => {
+    resetSession();
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (String(url).includes("/api/session")) return Response.json({ write: true, token: "t" }); // test-only token
+      if (!String(url).includes("/voice/replies")) return Response.json({ error: "not found" }, { status: 404 });
+      if (init?.method === "PUT") host = { ...host, ready, web: { m1: { on: (JSON.parse(String(init.body)) as { on: boolean }).on, at: 2, by: "owner" } } };
+      return Response.json({ state: host });
+    }) as unknown as typeof fetch;
+  });
+  afterEach(() => flushSync(() => { for (const r of boxes.splice(0)) r.unmount(); }));
+  afterAll(async () => { await Bun.sleep(20); listen.mockRestore(); globalThis.fetch = realFetch; resetSession(); closeManagersSocket(); restore(); });
+
+  /** The box as the page opens: replies `on`, voice working or not. */
+  async function open(on: boolean, works: boolean) {
+    ready = works;
+    host = { web: { m1: { on, at: 1, by: "owner" } }, ready: works, why: null };
+    const box = tinyBox();
+    const root = createRoot(box);
+    boxes.push(root);
+    flushSync(() => root.render(createElement(VoiceButton, { managerId: "m1", canConverse: false, canSwitch: true, working: false, send: () => undefined, onText: noop })));
+    await settle();
+    return box;
+  }
+  interface Node { childNodes: Node[]; textContent: string; getAttribute?: (k: string) => string | null }
+  const notes = (n: Node): string[] => n.getAttribute?.("role") === "status" ? [n.textContent] : n.childNodes.flatMap(notes);
+  const hrefs = (n: Node): unknown[] => [
+    ...Object.entries(n).filter(([k]) => k.startsWith("__reactProps$")).map(([, p]) => (p as { href?: string }).href).filter(Boolean),
+    ...n.childNodes.flatMap(hrefs),
+  ];
+  const note = (box: HTMLElement) => notes(box as unknown as Node);
+  const pressSpeaker = async (box: HTMLElement) => { press(box, "Voice replies: off"); await settle(); };
+  const SAID = "Voice doesn't work on this computer yet. See why";
+
+  test("off and not set up: the press raises the note with its link; closed, it stays closed", async () => {
+    const box = await open(false, false);
+    expect(note(box)).toEqual([]);
+    await pressSpeaker(box);
+    expect(note(box)).toEqual([SAID]);
+    expect(hrefs(box as unknown as Node)).toContain(VOICE_KEY_HREF);
+    press(box, "Dismiss");
+    await settle();
+    expect(note(box)).toEqual([]);
+    frames(frame({ ready: false }));
+    await settle();
+    expect(note(box)).toEqual([]);
+  });
+
+  test("off and set up: the press raises no note", async () => {
+    const box = await open(false, true);
+    await pressSpeaker(box);
+    expect(note(box)).toEqual([]);
+  });
+
+  test("a page that opens with replies on and not set up has no note", async () => {
+    expect(note(await open(true, false))).toEqual([]);
+  });
+
+  test("the note leaves once voice works or replies go off, and does not come back", async () => {
+    for (const change of [{ ready: true }, { on: false, ready: false }]) {
+      const box = await open(false, false);
+      await pressSpeaker(box);
+      expect(note(box)).toEqual([SAID]);
+      frames(frame(change));
+      await settle();
+      expect(note(box)).toEqual([]);
+      frames(frame({ ready: false }));
+      await settle();
+      expect(note(box)).toEqual([]);
+    }
   });
 });
 
