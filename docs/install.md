@@ -7,12 +7,14 @@ curl -fsSL https://github.com/makurosolusi/claude-manager/releases/latest/downlo
 curl -fsSL https://github.com/makurosolusi/claude-manager/releases/latest/download/install.sh | sh -s -- --version 2.3.1 --quiet
 ```
 
+The same command installs, updates and repairs, on macOS and Linux here and with [`install.ps1`](#windows) on Windows. Run it again at any time. It ends with `claude-manager setup ready`, which installs or repairs the hooks and agents, installs Claude Code with its own installer when it is missing, installs or starts the background service and opens the dashboard (over SSH or without a screen it prints the address). See [`setup ready`](#setup-ready).
+
 The script prints one step per stage (detecting the platform, resolving the version, downloading, verifying the SHA-256 checksum, installing), with a progress bar for the download when stderr is a terminal. When output is piped, or `CI`, `NO_COLOR` or `TERM=dumb` is set, it prints plain lines with no control characters.
 
 | Option | Env | Effect |
 |---|---|---|
 | `-V`, `--version X` | `CLAUDE_MANAGER_VERSION` | Release to install (default `latest`) |
-| `-f`, `--force` | `CLAUDE_MANAGER_FORCE=1` | Reinstall when up to date; replace a file that is not claude-manager |
+| `-f`, `--force` | `CLAUDE_MANAGER_FORCE=1` | Download again when up to date; replace a file that is not claude-manager |
 | `-q`, `--quiet` | `CLAUDE_MANAGER_QUIET=1` | Print only warnings and errors |
 | `--no-service` | `CLAUDE_MANAGER_NO_SERVICE=1` | Do not install the user service |
 | `-h`, `--help` | | Usage |
@@ -20,18 +22,28 @@ The script prints one step per stage (detecting the platform, resolving the vers
 
 Behavior:
 
-- It shows what it replaces (`Updating 2.2.0 -> 2.3.1`) and stops with "already up to date" before downloading when the installed version matches. `--force` reinstalls.
+- It shows what it replaces (`Updating 2.2.0 -> 2.3.1`). When no version is asked for and the installed one is the latest or newer, it downloads nothing, says so and still runs the setup. `--version` and `--force` download.
 - It checks write permission and free space first, downloads into a temp directory next to the destination, verifies the checksum, then renames the file into place. The temp directory is removed on failure, Ctrl-C and `SIGTERM`. A checksum mismatch deletes the download and installs nothing. Without `sha256sum` or `shasum` it refuses to install.
 - Transient network errors are retried three times and a partial download is resumed. It honors `HTTPS_PROXY`. It uses `curl`, or `wget` when curl is missing.
 - It refuses unsupported systems with the reason: Windows (use [`install.ps1`](#windows)), musl Linux (Alpine) and unknown architectures. On an Intel shell under Rosetta it installs the native arm64 build.
-- It never uses `sudo`. After the download it does the setup itself, three steps that each print their own one-line fix when they fail and never stop the others: it puts the install folder on your PATH when needed (one marked line in `~/.zshenv`, `~/.bashrc` on Linux bash, `~/.bash_profile`, the fish `conf.d` folder or `~/.profile`; re-running adds nothing twice), runs `claude-manager install`, and installs the user service (launchd agent or `systemd --user` unit, never system-wide) so the dashboard outlives the terminal. The service is skipped, with the reason printed and no failure, when no user service manager answers (containers, CI, ssh without a login session) or when you run as root. Opt out with `--no-service` or `CLAUDE_MANAGER_NO_SERVICE=1`.
+- It never uses `sudo`. It puts the install folder on your PATH when needed (one marked line in `~/.zshenv`, `~/.bashrc` on Linux bash, `~/.bash_profile`, the fish `conf.d` folder or `~/.profile`; re-running adds nothing twice), then runs `claude-manager setup ready`. When that fails, the script exits 1; the program stays installed, and running the command again is safe. `--no-service` or `CLAUDE_MANAGER_NO_SERVICE=1` is passed on.
+- A release pinned with `--version` that has no `setup ready` is set up with `claude-manager install` and `claude-manager service install`; each prints its own one-line fix when it fails. There the service is skipped, with the reason, where no user service manager answers or when you run as root.
 - CI runs this script on a headless server: the `linux-vps` job installs a fresh build in bare Ubuntu 24.04 (non-root, under `/home`) and Debian 12 (root) containers, then checks `doctor`, `service status` and a folder listing of the home (`scripts/ci.linux.smoke.sh`).
-- If `<dir>/claude-manager` is a link to the live binary (`claude-manager install` creates it), the script replaces the link with the downloaded file, then runs `claude-manager install`, which relinks it. "Already up to date" compares with the version behind the link.
+- If `<dir>/claude-manager` is a link to the live binary (`claude-manager install` creates it), a download replaces the link with the downloaded file, and the setup relinks it. "Already up to date" compares with the version behind the link.
 - A file at the destination that does not print a version is left alone unless you pass `--force`. A directory is never replaced.
+
+## setup ready
+
+`claude-manager setup ready [--no-service] [--no-claude] [--no-open] [--json]` makes this computer ready and leaves alone what is already fine:
+
+- the hooks and agents, and the program they run; a damaged copy is installed again
+- [Claude Code](configuration.md#finding-claude-code), installed with its own installer when missing (`--no-claude` or `CLAUDE_MANAGER_NO_CLAUDE=1` skips it)
+- the background [service](service.md): installed, or started when stopped; where none is possible (or with `--no-service`) the dashboard is started on its own, and it says that it will not start by itself after a restart
+- the dashboard: it moves to a free port when another program holds its port, and opens in the browser when there is a screen
 
 ## Windows
 
-Needs Windows 10 1809 or later, or Windows 11 (x64 or arm64), and [Claude Code](configuration.md#finding-claude-code). [Git for Windows](https://git-scm.com/downloads/win) is recommended: without it Undo is off, and the status line runs under PowerShell. No admin rights are needed. In PowerShell:
+Needs Windows 10 1809 or later, or Windows 11 (x64 or arm64). [Claude Code](configuration.md#finding-claude-code) is installed for you when it is missing. [Git for Windows](https://git-scm.com/downloads/win) is recommended: without it Undo is off, and the status line runs under PowerShell. No admin rights are needed. In PowerShell:
 
 ```powershell
 irm https://github.com/makurosolusi/claude-manager/releases/latest/download/install.ps1 | iex
@@ -39,7 +51,7 @@ irm https://github.com/makurosolusi/claude-manager/releases/latest/download/inst
 
 For a fixed version, save `install.ps1` and run `powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 2.3.1` (or set `CLAUDE_MANAGER_VERSION`; `CLAUDE_MANAGER_REPO` picks another `owner/name`).
 
-The script downloads `claude-manager-windows-x64.exe` or `-arm64.exe` for the machine's own architecture, checks it against `SHA256SUMS`, then runs `claude-manager.exe install`. That copies the binary to `%USERPROFILE%\.claude-manager\bin\claude-manager.exe`, adds that folder to your user PATH and installs the hooks. The script also adds that folder to the PowerShell window it runs in (when you run it as above), so `claude-manager doctor` works right away; terminals that were already open need a restart. Double-clicking the `.exe` only prints a short note and waits for Enter: it is a command-line tool.
+The same command installs, updates and repairs. The script downloads `claude-manager-windows-x64.exe` or `-arm64.exe` for the machine's own architecture only when a newer release than the installed one exists (or you ask for a version), and checks it against `SHA256SUMS`. It then runs `claude-manager.exe setup ready` (see [above](#setup-ready)), which keeps the program at `%USERPROFILE%\.claude-manager\bin\claude-manager.exe`, adds that folder to your user PATH, sets up the background service and opens the dashboard. Set `CLAUDE_MANAGER_NO_SERVICE=1` to leave the service out. A pinned release without `setup ready` gets `claude-manager.exe install`. The script also adds that folder to the PowerShell window it runs in (when you run it as above), so `claude-manager` works there right away; terminals that were already open need a restart. Double-clicking the `.exe` only prints a short note and waits for Enter: it is a command-line tool.
 
 To install by hand, download the `.exe` and `SHA256SUMS` from the Releases page, then:
 

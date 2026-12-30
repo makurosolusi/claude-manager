@@ -13,6 +13,14 @@ const asset = assetName(); // the script picks the host's asset via uname
 const sha = (s: string) => new Bun.CryptoHasher("sha256").update(s).digest("hex");
 const binFor = (v: string) => `#!/bin/sh\necho ${v}\n`; // test-only: a stand-in that answers `-v`
 const BIN = binFor("1.2.3");
+/** test-only: a release with `setup ready`; logs every other call with what it could read from stdin, exits CM_READY_RC. */
+const readyBin = (v: string) => `#!/bin/sh
+case "$*" in
+  -v) echo ${v} ;;
+  "setup --help") echo "  ready [options]" ;;
+  *) echo "$* stdin=$(cat)" >> "$HOME/calls.log"; echo "setup ready ran"; exit "\${CM_READY_RC:-0}" ;;
+esac
+`;
 const ESC = String.fromCharCode(27);
 const shells = ["sh", ...(Bun.which("dash") ? ["dash"] : [])];
 
@@ -127,12 +135,13 @@ for (const sh of shells) {
       expect(readFileSync(r.bin, "utf8")).toBe(BIN);
     });
 
-    test("up to date skips the download; --force repeats it", async () => {
+    test("up to date skips the download, not the setup; --force downloads again", async () => {
       serveOk();
       place(BIN);
       const r = await install({ sh });
       expect(r.code).toBe(0);
-      expect(r.out).toContain("already up to date");
+      expect(r.out).toContain("claude-manager 1.2.3 is already up to date");
+      expect(r.out).toContain("Setting up (claude-manager install)");
       expect(seen.some((p) => p.includes(asset))).toBe(false);
       const f = await install({ sh, args: ["--force"] });
       expect(f.out).toContain("Reinstalling claude-manager 1.2.3");
@@ -408,6 +417,81 @@ unix.describe("an existing claude-manager at the destination", () => {
     const r = await install({ args: ["--force"] });
     expect(r.code).not.toBe(0);
     expect(r.err).toContain("is a directory");
+  });
+});
+
+unix.describe("the one call `setup ready`", () => {
+  const serveReady = () => serve("download/v1.2.3", `${sha(readyBin("1.2.3"))}  ${asset}\n`, readyBin("1.2.3"));
+  const calls = () => (existsSync(join(dir, "calls.log")) ? readFileSync(join(dir, "calls.log"), "utf8").trim().split("\n") : []);
+  const downloaded = () => seen.some((p) => p.includes(asset) || p.includes("SHA256SUMS"));
+
+  test("a fresh machine: download, PATH, then setup ready and nothing after it", async () => {
+    serveReady();
+    const r = await install();
+    expect(r.code).toBe(0);
+    expect(calls()).toEqual(["setup ready stdin="]);
+    expect(r.out.indexOf("PATH:")).toBeLessThan(r.out.indexOf("setup ready ran"));
+    expect(r.out).not.toContain("Done.");
+    expect(r.out).not.toContain("Setting up");
+  });
+
+  test("an older one is updated; the same or a newer one is only set up, with no download", async () => {
+    serveReady();
+    place(readyBin("1.1.9"));
+    expect((await install()).out).toContain("Updating 1.1.9 -> 1.2.3");
+    for (const [v, text] of [
+      ["1.2.3", "claude-manager 1.2.3 is already up to date"],
+      ["1.10.0", "claude-manager 1.10.0 is newer than the latest release 1.2.3"],
+    ] as const) {
+      seen = [];
+      rmSync(join(dir, "calls.log"), { force: true });
+      place(readyBin(v));
+      const r = await install();
+      expect([v, r.code]).toEqual([v, 0]);
+      expect(r.out).toContain(text);
+      expect(downloaded()).toBe(false);
+      expect(calls()).toEqual(["setup ready stdin="]);
+      expect(readFileSync(r.bin, "utf8")).toBe(readyBin(v));
+    }
+  });
+
+  test("--force and an asked-for version download even when nothing is older", async () => {
+    serveReady();
+    for (const args of [["--force"], ["--version", "1.2.3"]]) {
+      seen = [];
+      place(readyBin("1.2.3"));
+      expect((await install({ args })).code).toBe(0);
+      expect(got(`/${REPO}/releases/download/v1.2.3/${asset}`)).toBe(true);
+    }
+  });
+
+  test("--no-service and CLAUDE_MANAGER_NO_SERVICE are passed on", async () => {
+    serveReady();
+    await install({ args: ["--no-service"] });
+    await install({ env: { CLAUDE_MANAGER_NO_SERVICE: "1" } });
+    expect(calls()).toEqual(["setup ready --no-service stdin=", "setup ready --no-service stdin="]);
+  });
+
+  test("a failing setup ready exits 1 with the hint and the program stays; --quiet keeps the error", async () => {
+    serveReady();
+    const r = await install({ args: ["--quiet"], env: { CM_READY_RC: "1" } });
+    expect(r.code).toBe(1);
+    expect(r.out).toBe("");
+    expect(r.err).toContain("claude-manager 1.2.3 is installed, but not everything is ready");
+    expect(r.err).toContain(`Run this command again, or: ${r.bin} setup ready`);
+    expect(existsSync(r.bin)).toBe(true);
+  });
+
+  test("curl | sh: setup ready gets an empty stdin, not the script", async () => {
+    serveReady();
+    const proc = Bun.spawn(["sh"], {
+      stdin: Bun.file("install.sh"),
+      env: { PATH: process.env.PATH ?? "", HOME: dir, CLAUDE_MANAGER_REPO: REPO, CLAUDE_MANAGER_RELEASE_DOWNLOAD: `http://127.0.0.1:${server.port}`, CLAUDE_MANAGER_INSTALL_DIR: bindir },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(await proc.exited).toBe(0);
+    expect(calls()).toEqual(["setup ready stdin="]);
   });
 });
 

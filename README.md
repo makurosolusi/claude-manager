@@ -17,7 +17,7 @@ The screenshots use generated demo data. More are in [docs/dashboard.md](docs/da
 
 ## Install
 
-You need [Claude Code](docs/configuration.md#finding-claude-code). macOS and Linux (x64 or arm64):
+One command. macOS and Linux (x64 or arm64):
 
 ```bash
 curl -fsSL https://github.com/makurosolusi/claude-manager/releases/latest/download/install.sh | sh
@@ -29,11 +29,11 @@ Windows 10 (1809 or later) or 11, in PowerShell, no admin rights needed:
 irm https://github.com/makurosolusi/claude-manager/releases/latest/download/install.ps1 | iex
 ```
 
-The script checks the download against `SHA256SUMS` and sets up the agents and hooks. Manual install, upgrade and options: [docs/install.md](docs/install.md).
+The same command installs, updates and repairs. It checks the download against `SHA256SUMS`, sets up the agents and hooks, installs [Claude Code](docs/configuration.md#finding-claude-code) when it is missing, starts the background service and opens the dashboard. `--no-service` (Windows: `CLAUDE_MANAGER_NO_SERVICE=1`) leaves the service out. Manual install, upgrade and options: [docs/install.md](docs/install.md).
 
 ## Start
 
-Open the dashboard and tell a manager what you want in Workspace:
+Tell a manager what you want in Workspace. To open the dashboard again later:
 
 ```bash
 claude-manager open workspace

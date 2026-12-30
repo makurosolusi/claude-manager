@@ -1,1 +1,1 @@
-One command, `claude-manager setup ready`, now installs or repairs everything, Claude Code and the background service included, and is safe to run again.
+**One command does it all.** The install command now also updates and repairs, installs Claude Code when it is missing, starts the background service and opens the dashboard.
