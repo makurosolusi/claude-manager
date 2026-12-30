@@ -1,6 +1,7 @@
 // One-command release: `bun scripts/release.ts <version> [--dry-run] [--resume-from <step>]`.
 // Flags: --dry-run (plan only), --resume-from <step>, --skip-preflight (skips the clean-clone check before the first push).
 // Every command has a hard timeout; each step prints one line with its elapsed time and any failure exits non-zero.
+// The whole test suite runs here (step full-suite, scripts/release.suite.ts); CI on the branch adds what only Linux can check.
 // Verification reads the release through the API and SHA256SUMS only: binaries are never downloaded.
 import {
   bumpChangelog, bumpPackageJson, classifyFailures, foldFragments, foldProblem, parseSemver, semverGreater, unreleasedBody,
@@ -9,6 +10,7 @@ import {
 import { ciReport, readCiFailures } from "./release.ci";
 import { buildFeedbackBinaries } from "./release.feedback.build";
 import { runPreflight } from "./release.preflight";
+import { dirtyFiles, recordSuite, runSuite, sh, suiteDeps } from "./release.suite";
 import { runSetup } from "./ci.setup";
 import { CHANGES_DIR } from "../src/whatsnew/whatsnew.fragment.ts";
 import { readFragments } from "../src/whatsnew/whatsnew.source.ts";
@@ -21,16 +23,8 @@ const SCAN_MS = 5 * MIN;
 const SUMS_CURL_S = 20;
 const RUN_LOOKUP_MS = 3 * MIN;
 const TRAILER = "Co-Authored-By: Claude Code <noreply@anthropic.com>";
-const STEPS = ["preconditions", "branch-and-bump", "secret-scan", "preflight", "ci-gate", "merge-push-tag", "release-workflow", "verify", "cleanup", "feedback-binaries"] as const;
+const STEPS = ["preconditions", "branch-and-bump", "secret-scan", "preflight", "full-suite", "ci-gate", "merge-push-tag", "release-workflow", "verify", "cleanup", "feedback-binaries"] as const;
 
-async function sh(cmd: string[], timeoutMs: number, opts: { input?: string } = {}): Promise<string> {
-  const p = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", stdin: opts.input ? new Blob([opts.input]) : "ignore", timeout: timeoutMs, killSignal: "SIGKILL" });
-  const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-  const label = cmd.slice(0, 3).join(" ");
-  if (p.signalCode) throw new Error(`\`${label}\` timed out after ${Math.round(timeoutMs / 1000)}s`);
-  if (p.exitCode !== 0) throw new Error(`\`${label}\` exited ${p.exitCode}: ${(err || out).trim().slice(-600)}`);
-  return out;
-}
 const git = (args: string[], ms = GIT_MS) => sh(["git", ...args], ms).then((s) => s.trim());
 const gh = (args: string[], ms = API_MS) => sh(["gh", ...args], ms).then((s) => s.trim());
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -56,7 +50,7 @@ async function preconditions({ v, tag }: Ctx): Promise<string[]> {
   if (!parseSemver(v)) return [`"${v}" is not a valid x.y.z version`];
   const pkg = JSON.parse(await Bun.file("package.json").text()).version as string;
   if (!semverGreater(v, pkg)) bad.push(`version ${v} is not greater than package.json ${pkg}`);
-  const dirty = (await git(["status", "--porcelain"])).split("\n").filter((l) => l && l !== "?? xnote.md");
+  const dirty = dirtyFiles(await git(["status", "--porcelain"]));
   if (dirty.length) bad.push(`working tree is not clean: ${dirty.slice(0, 5).join("; ")}`);
   const branch = await git(["rev-parse", "--abbrev-ref", "HEAD"]);
   if (branch !== "main") bad.push(`on branch ${branch}, release from main`);
@@ -97,13 +91,13 @@ async function watchRun(id: string): Promise<boolean> {
 
 async function checkJobsPassed(id: string): Promise<boolean> {
   const { jobs } = JSON.parse(await gh(["run", "view", id, "--json", "jobs"])) as { jobs: { name: string; conclusion: string }[] };
-  const checks = [1, 2, 3, 4].map((n) => jobs.find((j) => j.name === `check (${n})`));
-  return checks.every((j) => j?.conclusion === "success");
+  return jobs.find((j) => j.name === "check (1)")?.conclusion === "success"; // a dispatched run has one shard
 }
 
 async function ciGate({ branch }: Ctx) {
   await git(["push", "-u", "origin", branch]);
   const sha = await git(["rev-parse", "HEAD"]);
+  await recordSuite(sha, suiteDeps()); // the status needs the commit on GitHub, so only after the push
   await gh(["workflow", "run", "ci.yml", "--ref", branch]);
   let id = await findRun("ci.yml", branch, "workflow_dispatch", sha);
   for (let attempt = 0; ; attempt++) {
@@ -160,7 +154,7 @@ async function feedbackBinaries() {
   for (const line of await buildFeedbackBinaries()) console.log(`    ${line}`);
 }
 
-/** Steps 3 and 4 act on the release branch; a resumed run may start somewhere else. */
+/** The steps from secret-scan to ci-gate act on the release branch; a resumed run may start somewhere else. */
 async function onBranch(branch: string) {
   if ((await git(["rev-parse", "--abbrev-ref", "HEAD"])) !== branch) await git(["checkout", branch]);
 }
@@ -171,6 +165,7 @@ const RUN: Record<(typeof STEPS)[number], (c: Ctx) => Promise<unknown>> = {
   preconditions: async (c) => { const bad = await preconditions(c); if (bad.length) throw new Error(bad.map((b) => `\n  - ${b}`).join("")); },
   "branch-and-bump": branchAndBump,
   "secret-scan": async (c) => { await onBranch(c.branch); await secretScan(); },
+  "full-suite": async (c) => { await onBranch(c.branch); await runSuite(suiteDeps()); },
   "ci-gate": async (c) => { await onBranch(c.branch); await ciGate(c); },
   "merge-push-tag": mergePushTag,
   "release-workflow": releaseWorkflow,

@@ -21,12 +21,14 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # Linux in 4 shards (scripts/test.shard.ts); typecheck, feedback-server tests, secret scan and build run once, in shard 1.
+  # A pull request runs the whole suite on Linux in 4 shards (scripts/test.shard.ts): a stranger's code never runs on the
+  # release Mac. A push to main and a dispatch have shard 1 only and skip the suite: it passed on the release Mac
+  # (scripts/release.suite.ts). Typecheck, feedback-server tests, secret scan and build run once, in shard 1.
   check:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1, 2, 3, 4]' || '[1]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -41,7 +43,8 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends zsh
       # Root deps, feedback-server deps and its console bundle: the peers tests start the relay in-process (scripts/ci.setup.ts).
       - run: bun scripts/ci.setup.ts
-      - run: bun scripts/test.shard.ts ${{ matrix.shard }} 4
+      - if: github.event_name == 'pull_request'
+        run: bun scripts/test.shard.ts ${{ matrix.shard }} 4
       - if: matrix.shard == 1
         run: bun run typecheck
 

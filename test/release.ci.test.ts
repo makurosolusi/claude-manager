@@ -65,6 +65,6 @@ describe("CI failures from whole job logs", () => {
     const found = await readCiFailures("77", fakeGh({}, [{ databaseId: 4, name: "check (1)", conclusion: "skipped" }]).gh);
     expect(found).toEqual({ names: [], unnamed: [] });
     await expect(readCiFailures("77", fakeGh({}, []).gh)).resolves.toEqual({ names: [], unnamed: [] });
-    expect(ciReport(found)).toBe("  (no job of this run reports a failure; check that check (1..4) all ran)");
+    expect(ciReport(found)).toBe("  (no job of this run reports a failure; check that check (1) ran)");
   });
 });

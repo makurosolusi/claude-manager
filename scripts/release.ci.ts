@@ -39,5 +39,5 @@ export function ciReport({ names, unnamed }: CiFailures): string {
     ...names.map((n) => `  (fail) ${n}`),
     ...unnamed.map((j) => `  job ${j}: no failed test name in its log; see the run log`),
   ];
-  return lines.length ? lines.join("\n") : "  (no job of this run reports a failure; check that check (1..4) all ran)";
+  return lines.length ? lines.join("\n") : "  (no job of this run reports a failure; check that check (1) ran)";
 }
