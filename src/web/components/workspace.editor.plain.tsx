@@ -20,7 +20,7 @@ function editorFont(): string {
 
 /** The first lines of `text`, cut at a line end (only a single line longer than the limit is cut inside). */
 export function plainLines(text: string): string[] {
-  let head = text.startsWith("﻿") ? text.slice(1) : text;
+  let head = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text; // without the byte order mark
   if (head.length > PLAIN_MAX_CHARS) {
     head = head.slice(0, PLAIN_MAX_CHARS);
     const end = Math.max(head.lastIndexOf("\n"), head.lastIndexOf("\r"));

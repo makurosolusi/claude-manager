@@ -129,7 +129,7 @@ test("grey bars appear only when the text takes longer than 150 ms", async () =>
 
 test("lines: empty file, Windows ends, BOM, and the two limits", () => {
   expect(plainLines("")).toEqual([""]);
-  expect(plainLines("﻿a\r\nb\r\n")).toEqual(["a", "b", ""]);
+  expect(plainLines(`${String.fromCharCode(0xfeff)}a\r\nb\r\n`)).toEqual(["a", "b", ""]);
   const long = plainLines("x\n".repeat(50_000));
   expect(long).toHaveLength(PLAIN_MAX_LINES);
   expect(plainLines("y".repeat(500_000))).toEqual(["y".repeat(PLAIN_MAX_CHARS)]);
@@ -145,30 +145,137 @@ test("markup is shown literally, only prose wraps, and the view is not focusable
   expect(view(true)).toContain("whitespace-pre-wrap");
 });
 
-test("warm-up loads once when idle, not on a data saver, and only logs a failure", async () => {
-  // `warmMonaco` is the real one; the load it asks for is this file's stand-in (mock.module rebinds it inside the module too).
-  const g = globalThis as unknown as { window: Record<string, unknown>; navigator: Record<string, unknown> };
-  let loads = 0;
-  load = () => { loads++; return Promise.reject(new Error("offline")); };
-  const logged: unknown[] = [];
-  const debug = console.debug;
-  console.debug = (...a: unknown[]) => void logged.push(a[0]);
-  g.window.requestIdleCallback = (run: () => void) => run();
+test("reveal scrolls the line to the middle, and past the end to the last line", () => {
+  const proto = Object.getPrototypeOf(tinyBox()) as object;
+  Object.defineProperties(proto, {
+    offsetTop: { configurable: true, get(this: { parentNode: { childNodes: unknown[] } }) { return this.parentNode.childNodes.indexOf(this) * 20; } },
+    offsetHeight: { configurable: true, get: () => 20 },
+  });
   try {
-    Object.defineProperty(g.navigator, "connection", { value: { saveData: true }, configurable: true });
-    realLoader.warmMonaco();
-    expect(loads).toBe(0);
-    Object.defineProperty(g.navigator, "connection", { value: undefined, configurable: true });
-    realLoader.warmMonaco();
-    delete g.window.requestIdleCallback;
-    realLoader.warmMonaco(); // the timer stands in where the browser has no idle callback
-    expect(loads).toBe(1);
-    await tick(300);
-    expect(loads).toBe(2);
-    expect(logged).toEqual(["editor warm-up failed", "editor warm-up failed"]);
+    const box = tinyBox();
+    const root = createRoot(box);
+    roots.push(root);
+    const text = Array.from({ length: 1000 }, (_, i) => `l${i + 1}`).join("\n");
+    const draw = (line?: number) => flushSync(() => root.render(<PlainText text={text} wrap={false} reveal={line ? { line, n: 1 } : undefined} onScroll={() => {}} />));
+    draw();
+    const view = plain(box)[0] as unknown as { clientHeight: number; scrollTop: number };
+    view.clientHeight = 400;
+    draw(500);
+    expect(view.scrollTop).toBe(499 * 20 - 190);
+    draw(99_999);
+    expect(view.scrollTop).toBe(999 * 20 - 190);
   } finally {
-    console.debug = debug;
-    delete g.navigator.connection;
+    Reflect.deleteProperty(proto, "offsetTop");
+    Reflect.deleteProperty(proto, "offsetHeight");
+  }
+});
+
+// The real loader from here on: a fresh copy of the module each time, with stand-ins for the script's address and the stylesheet link.
+const SCRIPT = "/assets/monaco/workspace.monaco.js";
+let copies = 0;
+const freshLoader = async () => (await import(`../src/web/lib/workspace.monaco.load.ts?copy=${++copies}`)) as typeof loader;
+
+function fakePage() {
+  const doc = globalThis.document as unknown as Record<string, unknown>;
+  const old = { createElement: doc.createElement as (n: string) => unknown, querySelector: doc.querySelector, head: doc.head };
+  const links: { sheet: object | null; fire(type: "load" | "error"): void }[] = [];
+  doc.createElement = (name: string) => {
+    if (name !== "link") return old.createElement(name);
+    const heard: [string, () => void][] = [];
+    const link = {
+      sheet: null as object | null,
+      addEventListener: (type: string, f: () => void) => void heard.push([type, f]),
+      remove: () => void links.splice(links.indexOf(link), 1),
+      fire: (type: "load" | "error") => { if (type === "load") link.sheet = {}; for (const [t, f] of [...heard]) if (t === type) f(); },
+    };
+    return link;
+  };
+  doc.head = { append: (l: (typeof links)[number]) => void links.push(l) };
+  doc.querySelector = () => links[0] ?? null;
+  return { links, restore: () => Object.assign(doc, old) };
+}
+
+// First of these on purpose: until a test below stands in for it, the script's own address does not exist here, so it fails for real.
+test("after a failed script or stylesheet, the next try asks a new address", async () => {
+  const page = fakePage();
+  const asked: string[] = [];
+  void mock.module(`${SCRIPT}?try=2`, () => { asked.push("?try=2"); return fakeMonaco; });
+  void mock.module(`${SCRIPT}?try=3`, () => { asked.push("?try=3"); return fakeMonaco; });
+  try {
+    const fresh = await freshLoader();
+    await expect(fresh.loadMonaco()).rejects.toThrow("could not be loaded");
+    page.links[0]!.fire("load");
+    expect((await fresh.loadMonaco()).mountEditor).toBe(fakeMonaco.mountEditor as never);
+    expect(asked).toEqual(["?try=2"]);
+    // A new page: the script arrives, the stylesheet does not.
+    page.links.length = 0;
+    const other = await freshLoader();
+    void mock.module(SCRIPT, () => fakeMonaco);
+    const styleless = other.loadMonaco();
+    await tick();
+    page.links[0]!.fire("error");
+    await expect(styleless).rejects.toThrow("could not be loaded");
+    expect(page.links).toHaveLength(0);
+    const again = other.loadMonaco();
+    page.links[0]!.fire("load");
+    await again;
+    expect(page.links).toHaveLength(1);
+  } finally {
+    page.restore();
+  }
+});
+
+test("warm-up twice and a file opened import the script once, with one stylesheet link", async () => {
+  const page = fakePage();
+  const g = globalThis as unknown as { window: Record<string, unknown> };
+  let imports = 0;
+  void mock.module(SCRIPT, () => { imports++; return fakeMonaco; });
+  try {
+    const fresh = await freshLoader();
+    g.window.requestIdleCallback = (run: () => void) => run();
+    fresh.warmMonaco();
     delete g.window.requestIdleCallback;
+    fresh.warmMonaco(); // the timer stands in where the browser has no idle callback
+    load = () => fresh.loadMonaco();
+    await open("a", "a.ts");
+    await tick(300);
+    page.links[0]!.fire("load");
+    await tick();
+    expect(mounts).toHaveLength(1);
+    expect(imports).toBe(1);
+    expect(page.links).toHaveLength(1);
+  } finally {
+    delete g.window.requestIdleCallback;
+    page.restore();
+  }
+});
+
+test("a data saver gets no warm-up", async () => {
+  const page = fakePage();
+  const g = globalThis as unknown as { navigator: object };
+  Object.defineProperty(g.navigator, "connection", { value: { saveData: true }, configurable: true });
+  try {
+    (await freshLoader()).warmMonaco();
+    await tick(300);
+    expect(page.links).toHaveLength(0);
+  } finally {
+    Reflect.deleteProperty(g.navigator, "connection");
+    page.restore();
+  }
+});
+
+test("a late stylesheet holds the editor back", async () => {
+  const page = fakePage();
+  void mock.module(SCRIPT, () => fakeMonaco);
+  try {
+    let done = false;
+    const loading = (await freshLoader()).loadMonaco().then(() => { done = true; });
+    await tick(30);
+    expect(done).toBe(false);
+    page.links[0]!.fire("load");
+    await loading;
+    expect(done).toBe(true);
+  } finally {
+    page.restore();
   }
 });

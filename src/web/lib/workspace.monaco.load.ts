@@ -13,18 +13,29 @@ const SAY = words(
 );
 
 let loading: Promise<typeof Monaco> | null = null;
+let failures = 0;
+
+/** Resolves when the editor's stylesheet applies; one that fails is taken out, so that the next try asks for it again. */
+function loadStyle(): Promise<void> {
+  const found = document.querySelector<HTMLLinkElement>(`link[href="${MONACO_CSS}"]`);
+  if (found?.sheet) return Promise.resolve();
+  const link = found ?? Object.assign(document.createElement("link"), { rel: "stylesheet", href: MONACO_CSS });
+  return new Promise((resolve, reject) => {
+    link.addEventListener("load", () => resolve());
+    link.addEventListener("error", () => { link.remove(); reject(new Error(`stylesheet ${MONACO_CSS} did not load`)); });
+    if (!found) document.head.append(link);
+  });
+}
 
 /** Loads the editor module and its stylesheet once; a failed load can be retried by calling again. */
 export function loadMonaco(): Promise<typeof Monaco> {
   if (!loading) {
-    if (!document.querySelector(`link[href="${MONACO_CSS}"]`)) {
-      const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href: MONACO_CSS });
-      document.head.append(link);
-    }
     // A variable URL: the bundler leaves it alone, and the browser fetches it from the server at run time.
-    const url: string = MONACO_JS;
-    loading = (import(/* @vite-ignore */ url) as Promise<typeof Monaco>).catch((e: unknown) => {
+    // A browser may keep a failed import() for the same address, so each try after a failure has its own.
+    const url: string = failures ? `${MONACO_JS}?try=${failures + 1}` : MONACO_JS;
+    loading = Promise.all([import(/* @vite-ignore */ url) as Promise<typeof Monaco>, loadStyle()]).then(([monaco]) => monaco, (e: unknown) => {
       loading = null;
+      failures++;
       throw new Error(SAY().failed, { cause: e });
     });
   }
