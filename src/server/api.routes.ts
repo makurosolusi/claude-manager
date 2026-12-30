@@ -76,6 +76,7 @@ import { checkedModule } from "./checked.api.ts";
 import { browserModule } from "./browser.api.ts";
 import { desktopModule } from "./desktop.api.ts";
 import { shellsApiModule } from "./shells.api.ts";
+import { shortcutsOutsideModule } from "./shortcuts.outside.api.ts";
 import { remindersModule } from "./reminders.api.ts";
 import { selfWorkModule } from "./selfwork.api.ts";
 import { serviceModule } from "./service.api.ts";
@@ -207,6 +208,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
   autopilotModule, // /api/autopilot (exact path)
   configModule, // /api/config (exact path)
+  shortcutsOutsideModule, // /api/shortcuts/outside (exact path, read-only)
   updateModule, // /api/update (exact path, read-only)
   healthModule, // /api/health (exact path, read-only; this computer only)
   updateHoldModule, // /api/update/hold (exact path, POST only)

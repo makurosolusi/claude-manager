@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { RotateCcw, TriangleAlert } from "lucide-react";
 import { AgentNotice } from "@/components/agent.notice.tsx";
 import { isMac } from "@/components/command.palette.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
-import { ON_COMPUTER, OnComputerNote, readOnlyNote, SettingGroup } from "@/components/settings.generic.tsx";
+import { ON_COMPUTER, OnComputerNote, readOnlyNote, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { LineMark } from "@/components/settings.mark.tsx";
 import { KeyCaps } from "@/components/shortcuts.list.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Switch } from "@/components/ui/switch.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import type { Notice } from "@/lib/agent.write.ts";
 import { getJson } from "@/lib/api.client.ts";
@@ -15,11 +16,15 @@ import { touchScreen } from "@/lib/first.field.ts";
 import { isAppWindow } from "@/lib/install.app.ts";
 import { shortcutSpot } from "@/lib/palette.shortcuts.ts";
 import { CONFIG_PATH, putSetting, type ConfigView } from "@/lib/settings.client.ts";
-import { sectionOf } from "@/lib/settings.registry.ts";
-import { DEFAULTS, isChanged, pressFor, problemOf, setOverrides, setRecording, type ActionId } from "@/lib/shortcuts.keys.ts";
+import { sectionOf, type SettingEntry } from "@/lib/settings.registry.ts";
+import { DEFAULTS, isChanged, pressFor, pressOf, problemOf, setOverrides, setRecording, type ActionId } from "@/lib/shortcuts.keys.ts";
 import { ACTION_IDS, keysOf, MORE_SHORTCUTS, nameOfAction, topShortcuts, useAllKeys, type Shortcut } from "@/lib/shortcuts.list.ts";
+import { onOwnComputer, ownComputerAnswer, sameComputer } from "@/lib/sound.ring.ts";
+import type { OutsideKeysState } from "../../server/keys.child.ts";
 import { words } from "../../lang/lang.ts";
 import { formatChord, parseChord, signOf, type Chord } from "../../shortcuts/shortcuts.chord.ts";
+import { outsideKey } from "../../shortcuts/shortcuts.defaults.ts";
+import { DASHBOARD_PORT } from "../../sounds/sounds.ring.ts";
 
 const SAY = words(
   {
@@ -28,6 +33,10 @@ const SAY = words(
     resetAll: "Reset all", allBack: "Every shortcut is back to its default.", swap: "Swap", none: "None",
     used: (what: string) => `This is the key for ${what}.`, bare: "Add Alt, Cmd or Ctrl.", browser: "The browser keeps this key.", cannot: "Use a letter, a digit or a sign.",
     failed: "Not saved. Try again.", unread: "Your own shortcuts couldn't be read.", retry: "Retry",
+    outside: "Also in other apps",
+    outsideHelp: (key: string) => `Hold Control as well${key ? `, such as ${key} to dictate` : ""}. Pausing a reply works only on this page.`,
+    elsewhere: "They are heard on the Mac this dashboard runs on.", deaf: "The keys can't be heard right now. Trying again by itself.",
+    takenApp: (key: string) => `${key} is used by another app. Choose another key.`, takenSystem: (key: string) => `macOS uses ${key}. Choose another key.`,
   },
   {
     voice: "Suara", everywhere: "Di semua halaman", workspace: "Workspace", fixed: "Tombol tetap",
@@ -35,6 +44,10 @@ const SAY = words(
     resetAll: "Kembalikan semua ke bawaan", allBack: "Semua shortcut kembali ke bawaan.", swap: "Tukar", none: "Tidak ada",
     used: (what) => `Ini tombol untuk ${what}.`, bare: "Tambahkan Alt, Cmd, atau Ctrl.", browser: "Tombol ini dipakai browser.", cannot: "Pakai huruf, angka, atau tanda baca.",
     failed: "Belum tersimpan. Coba lagi.", unread: "Shortcut pilihan Anda gagal dibaca.", retry: "Coba lagi",
+    outside: "Juga di aplikasi lain",
+    outsideHelp: (key) => `Tekan juga Control${key ? `, misalnya ${key} untuk dikte` : ""}. Jeda balasan hanya bisa di halaman ini.`,
+    elsewhere: "Tombolnya didengar di Mac tempat dashboard ini berjalan.", deaf: "Tombolnya belum bisa didengar. Dicoba lagi otomatis.",
+    takenApp: (key) => `${key} dipakai aplikasi lain. Pilih tombol lain.`, takenSystem: (key) => `${key} dipakai macOS. Pilih tombol lain.`,
   },
 );
 
@@ -101,6 +114,63 @@ export async function saveKeys(edit: Edit, view: ConfigView): Promise<{ view: Co
   const fresh = await getJson<ConfigView>(CONFIG_PATH);
   setOverrides(entriesOf(fresh));
   return put(fresh);
+}
+
+const OUTSIDE_SETTING = "shortcutsOutside";
+/** Saves the switch; like `saveKeys`, a page that is stale reads the settings again and sends once more. */
+async function saveOutside(on: boolean, view: ConfigView): Promise<ConfigView> {
+  const put = (etag: string) => putSetting(OUTSIDE_SETTING, on ? { reset: true } : { value: false }, etag);
+  try {
+    return await put(view.etag);
+  } catch (err) {
+    if (!(err instanceof ApiWriteError) || err.status !== HTTP_STALE) throw err;
+  }
+  const fresh = await getJson<ConfigView>(CONFIG_PATH);
+  setOverrides(entriesOf(fresh));
+  return put(fresh.etag);
+}
+
+const OUTSIDE_PATH = "/api/shortcuts/outside";
+const OUTSIDE_EVERY_MS = 10_000;
+/** The listener reads the settings every 2 s. */
+const OUTSIDE_AFTER_SAVE_MS = 3_000;
+
+/** What the server says about the keys in other apps: read on opening, after each of `saves`, and every 10 s, only while the page is visible. */
+function useOutside(saves: number): OutsideKeysState | null {
+  const [state, setState] = useState<OutsideKeysState | null>(null);
+  const turn = useRef(0);
+  const warned = useRef(false);
+  const read = useRef(async () => {
+    if (document.visibilityState !== "visible") return;
+    const mine = ++turn.current;
+    try {
+      const next = await getJson<OutsideKeysState>(OUTSIDE_PATH);
+      warned.current = false;
+      if (mine === turn.current) setState(next);
+    } catch (err) {
+      if (!warned.current) console.warn("shortcuts: the state of the keys in other apps was not read", err);
+      warned.current = true;
+    }
+  }).current;
+  useEffect(() => {
+    void read();
+    const every = setInterval(() => void read(), OUTSIDE_EVERY_MS);
+    return () => { turn.current++; clearInterval(every); };
+  }, []);
+  useEffect(() => {
+    if (!saves) return;
+    const later = setTimeout(() => void read(), OUTSIDE_AFTER_SAVE_MS);
+    return () => clearTimeout(later);
+  }, [saves]);
+  return state?.works ? state : null;
+}
+
+/** The key heard in other apps for `id`, as written on a Mac (that is where it is heard); "" when the action has no key. */
+function outsideText(id: ActionId): string {
+  const press = pressOf(id, true);
+  if (!press.key) return "";
+  const { mods } = outsideKey({ code: press.code, alt: press.altKey, shift: press.shiftKey, mod: press.metaKey });
+  return keysOf({ press: () => ({ ...press, ctrlKey: mods.includes("ctrl") }) }, true).map((k) => (k === "Ctrl" ? "⌃" : k)).join("");
 }
 
 type Held = Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
@@ -200,6 +270,8 @@ interface RowProps {
   busy: boolean;
   listening: boolean;
   said: Said | null;
+  /** Why the key is not heard in other apps; an error of the row comes first. */
+  taken?: string;
   onListen: () => void;
   onKeys: (chord: Chord | null) => boolean;
   onCancel: () => void;
@@ -207,7 +279,7 @@ interface RowProps {
 }
 
 /** One action: its name, its key, Change, and Reset once it has another key than the default. */
-function Row({ shortcut: s, mac, edit, busy, listening, said, onListen, onKeys, onCancel, onGive }: RowProps) {
+function Row({ shortcut: s, mac, edit, busy, listening, said, taken, onListen, onKeys, onCancel, onGive }: RowProps) {
   const t = SAY();
   const row = useRef<HTMLDivElement>(null);
   const change = useRef<HTMLButtonElement>(null);
@@ -240,6 +312,7 @@ function Row({ shortcut: s, mac, edit, busy, listening, said, onListen, onKeys, 
           {said.why === "used" && <Button type="button" size="xs" variant="outline" disabled={busy} onClick={() => { back.current = true; onGive(said.chord, said.by); }}>{t.swap}</Button>}
         </span>
       )}
+      {!said && taken && <span role="status" className="basis-full text-xs text-tone-warning-fg"><LineMark icon={TriangleAlert} small />{taken}</span>}
     </div>
   );
 }
@@ -250,7 +323,12 @@ export function ShortcutsSettings({ write, config }: { write: boolean; config: {
   useAllKeys();
   /** The newest settings this page knows: what it loaded, or the answer to its last save. */
   const latest = useRef(config.view);
-  useEffect(() => { latest.current = config.view; }, [config.view]);
+  /** Where the switch was moved to, until the settings are loaded again. */
+  const [wanted, setWanted] = useState<boolean | null>(null);
+  useEffect(() => { latest.current = config.view; setWanted(null); }, [config.view]);
+  const [saves, setSaves] = useState(0);
+  const outside = useOutside(saves);
+  useSyncExternalStore(onOwnComputer, ownComputerAnswer, ownComputerAnswer);
   const [listening, setListening] = useState<ActionId | null>(null);
   const [said, setSaid] = useState<Said | null>(null);
   const [busy, setBusy] = useState(false);
@@ -271,6 +349,7 @@ export function ShortcutsSettings({ write, config }: { write: boolean; config: {
       latest.current = r.view;
       config.reload();
       if (r.usedBy) usedBy(r.usedBy);
+      else setSaves((n) => n + 1);
       return !r.usedBy;
     } catch (err) {
       console.warn("shortcuts: the change was not saved", err);
@@ -298,9 +377,44 @@ export function ShortcutsSettings({ write, config }: { write: boolean; config: {
     if (await save(() => ({ keys: DEFAULTS }), notSaved, notSaved)) setNotice({ tone: "success", text: t.allBack, undo });
   };
 
+  const outsideRow = config.view?.settings.find((s) => s.key === OUTSIDE_SETTING);
+  const on = wanted ?? outsideRow?.value !== false;
+  const move = async (to: boolean) => {
+    if (!latest.current) return;
+    setWanted(to);
+    setBusy(true);
+    setNotice(null);
+    try {
+      latest.current = await saveOutside(to, latest.current);
+      config.reload();
+      setSaves((n) => n + 1);
+    } catch (err) {
+      console.warn(`shortcuts: ${OUTSIDE_SETTING} was not saved`, err);
+      setWanted(null);
+      notSaved();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const takenText = (id: ActionId): string | undefined => {
+    const why = on ? outside?.taken.find((x) => x.id === id)?.why : undefined;
+    const key = why && outsideText(id);
+    return key ? (why === "system" ? t.takenSystem(key) : t.takenApp(key)) : undefined;
+  };
+  const outsideBlock = () => {
+    const at = globalThis.location;
+    const help = [t.outsideHelp(outsideText("dictate")), !(at && sameComputer(at, DASHBOARD_PORT)) && t.elsewhere].filter(Boolean).join(" ");
+    const entry: SettingEntry = { id: "shortcuts-outside", section: "shortcuts", label: t.outside, help, store: "config", scope: "machine", gate: "local" };
+    return (
+      <SettingBlock entry={entry} note={outside?.failed && on && <span role="status" className="text-xs text-tone-warning-fg"><LineMark icon={TriangleAlert} small />{t.deaf}</span>}>
+        <Switch showState label={t.outside} checked={on} disabled={!write || !outsideRow || !!outsideRow.lock} busy={busy} onCheckedChange={(to) => void move(to)} />
+      </SettingBlock>
+    );
+  };
+
   const all = [...topShortcuts(isAppWindow()), ...MORE_SHORTCUTS];
   const rowOf = (id: ActionId) => (
-    <Row key={id} shortcut={{ ...all.find((s) => s.id === id)!, id }} mac={mac} edit={edit} busy={busy} listening={edit && listening === id} said={said?.id === id ? said : null}
+    <Row key={id} shortcut={{ ...all.find((s) => s.id === id)!, id }} mac={mac} edit={edit} busy={busy} listening={edit && listening === id} said={said?.id === id ? said : null} taken={takenText(id)}
       onListen={() => { setSaid(null); setListening(id); }} onKeys={(chord) => heard(id, chord)} onCancel={() => { setSaid(null); setListening(null); }} onGive={(chord, swap) => give(id, chord, swap)} />
   );
   return (
@@ -312,7 +426,7 @@ export function ShortcutsSettings({ write, config }: { write: boolean; config: {
         <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg"><LineMark icon={TriangleAlert} />{t.unread}<Button type="button" size="xs" variant="outline" onClick={config.reload}>{t.retry}</Button></p>
       )}
       {!write ? <p className="px-4 text-xs text-muted-foreground">{readOnlyNote()}</p> : setting?.lock === ON_COMPUTER && <OnComputerNote labels={[]} all />}
-      {(["voice", "everywhere", "workspace"] as const).map((g) => <SettingGroup key={g} title={t[g]}>{SHORTCUT_GROUPS[g].map(rowOf)}</SettingGroup>)}
+      {(["voice", "everywhere", "workspace"] as const).map((g) => <SettingGroup key={g} title={t[g]}>{SHORTCUT_GROUPS[g].map(rowOf)}{g === "voice" && outside && outsideBlock()}</SettingGroup>)}
       <SettingGroup title={t.fixed}>
         {all.filter((s) => !s.id).map((s) => (
           <div key={s.what} className={ROW}>

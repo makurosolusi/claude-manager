@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { embedsHelper, writeKeysProgram } from "../scripts/build.ts";
-import { spawnKeys, startKeys, type KeysDeps, type KeysProc } from "../src/server/keys.child.ts";
+import { outsideKeysState, spawnKeys, startKeys, type KeysDeps, type KeysProc } from "../src/server/keys.child.ts";
 import type { KeysEvent, KeysLine, OutsideRules } from "../src/server/keys.types.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -13,6 +13,8 @@ const OLD_VERSION = "ffffffffffff";
 
 /** Lets file reads and stream reads finish. */
 const settle = () => Bun.sleep(20);
+/** For a long span of the fake clock, where `settle` after every poll would take seconds. */
+const brief = () => Bun.sleep(1);
 
 function fakeProc() {
   let out!: ReadableStreamDefaultController<Uint8Array>;
@@ -80,11 +82,11 @@ function world(over: Partial<KeysDeps> = {}) {
     log: (line) => void logs.push(line),
     ...over,
   };
-  /** Runs every timer that falls due, in order. */
-  const pass = async (ms: number) => {
+  /** Runs every timer that falls due, in order; `wait` follows each. */
+  const pass = async (ms: number, wait = settle) => {
     const until = time + ms;
     for (;;) {
-      await settle();
+      await wait();
       const next = timers.filter((t) => t.at <= until).sort((a, b) => a.at - b.at)[0];
       if (!next) break;
       timers = timers.filter((t) => t !== next);
@@ -108,8 +110,63 @@ test("another system, or a copy that is not the service, does nothing", async ()
     expect(w.pending()).toBe(0);
     expect(existsSync(w.folder)).toBe(false);
     expect(keys.taken()).toEqual([]);
+    expect(outsideKeysState()).toEqual({ works: false, failed: false, taken: [] });
     keys.stop();
   }
+});
+
+test("the state says it hears keys, also while switched off, and what is taken", async () => {
+  const w = world();
+  const keys = startKeys(w.rules, w.deps);
+  await settle();
+  w.procs[0]!.print('{"ev":"taken","id":"dictate","why":"system"}\n');
+  await settle();
+  expect(outsideKeysState()).toEqual({ works: true, failed: false, taken: [{ id: "dictate", why: "system" }] });
+  w.config({ shortcutsOutside: false });
+  await w.pass(2_000);
+  expect(outsideKeysState()).toEqual({ works: true, failed: false, taken: [] });
+  keys.stop();
+  expect(outsideKeysState()).toEqual({ works: false, failed: false, taken: [] });
+});
+
+test("after giving up it tries again every 10 minutes, logs once, and a start clears the failure", async () => {
+  const w = world();
+  const version = join(w.bundle, "version");
+  writeFileSync(version, "spoiled");
+  const keys = startKeys(w.rules, w.deps);
+  await w.pass(1_000);
+  expect(outsideKeysState().failed).toBe(true);
+  await w.pass(20 * 60_000, brief);
+  expect(w.logs).toHaveLength(1);
+  writeFileSync(version, VERSION);
+  await w.pass(10 * 60_000, brief);
+  await settle();
+  expect(w.spawned).toHaveLength(1);
+  expect(outsideKeysState().failed).toBe(false);
+  keys.stop();
+  expect(w.pending()).toBeLessThanOrEqual(1); // only the kill of the ended program
+});
+
+test("a program that ends again after a later try is not logged again; switching off drops the retry", async () => {
+  const w = world();
+  const keys = startKeys(w.rules, w.deps);
+  await settle();
+  w.procs[0]!.die();
+  await w.pass(2_000);
+  w.procs[1]!.die();
+  await w.pass(10 * 60_000, brief);
+  await settle();
+  expect(w.spawned).toHaveLength(3);
+  w.procs[2]!.die();
+  await w.pass(1_000);
+  expect(outsideKeysState().failed).toBe(true);
+  expect(w.logs).toHaveLength(1);
+  w.config({ shortcutsOutside: false });
+  await w.pass(30 * 60_000, brief);
+  expect(outsideKeysState().failed).toBe(false);
+  expect(w.spawned).toHaveLength(3);
+  expect(w.pending()).toBe(1); // the config poll
+  keys.stop();
 });
 
 test("a test run is never taken for the service, even with its marker inherited", async () => {

@@ -1,9 +1,10 @@
-import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { SHORTCUT_ACTIONS, SHORTCUT_SETTINGS } from "../src/shortcuts/shortcuts.config.ts";
 import { chordOfPress, SHORTCUT_GROUPS, ShortcutsSettings } from "../src/web/components/shortcuts.settings.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { resetSoundRing } from "../src/web/lib/sound.ring.ts";
 import { shortcutItems } from "../src/web/lib/palette.shortcuts.ts";
 import type { ConfigView } from "../src/web/lib/settings.client.ts";
 import { actionOf, DEFAULTS, keyLabel, setOverrides, setRecording } from "../src/web/lib/shortcuts.keys.ts";
@@ -36,22 +37,36 @@ const X = key("˛", "KeyX", ALT_SHIFT), R = key("‰", "KeyR", ALT_SHIFT), ESC =
 
 /** The server's side of `/api/config`. */
 let stored: string[], version: number, puts: unknown[], broken: boolean, coarse: boolean;
-const viewNow = (lock?: string) => ({ etag: `v${version}`, settings: [{ key: "shortcuts", type: "list", value: stored, default: [], ...(lock ? { lock } : {}) }] }) as unknown as ConfigView;
+const viewNow = (lock?: string) => ({
+  etag: `v${version}`,
+  settings: [{ key: "shortcuts", type: "list", value: stored, default: [], ...(lock ? { lock } : {}) }, { key: "shortcutsOutside", type: "bool", value: outsideOn, default: true, ...(lock ? { lock } : {}) }],
+}) as unknown as ConfigView;
+/** The stored switch and the server's side of `/api/shortcuts/outside`; null = an older server without it. */
+let outsideOn: boolean, outside: { works: boolean; failed: boolean; taken: { id: string; why: string }[] } | null, reads: number;
 let box: HTMLElement, root: Root;
 
 beforeEach(() => {
   [stored, version, puts, broken, coarse, heard] = [[], 1, [], false, false, []];
+  [outsideOn, outside, reads] = [true, { works: false, failed: false, taken: [] }, 0];
   resetSession();
+  resetSoundRing();
+  Object.assign(globalThis, { location: { protocol: "http:", host: "127.0.0.1:5757", hostname: "127.0.0.1", port: "5757", hash: "" } });
   setOverrides([]);
   Object.assign(globalThis, { matchMedia: () => ({ matches: coarse, addEventListener() {}, removeEventListener() {} }) });
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (String(url).startsWith("/api/shortcuts/outside")) {
+      reads++;
+      return outside ? Response.json(outside) : Response.json({ error: "not found" }, { status: 404 });
+    }
     if (!String(url).startsWith("/api/config")) return Response.json({ token: "t", write: true });
     if (init?.method !== "PUT") return Response.json(viewNow());
-    const body = JSON.parse(String(init.body)) as { value?: string[] };
+    const body = JSON.parse(String(init.body)) as { key: string; value?: string[] | boolean };
     puts.push(body);
     if (broken) return Response.json({ error: "disk full" }, { status: 500 });
     if (new Headers(init.headers).get("If-Match") !== `v${version}`) return Response.json({ error: "stale" }, { status: 412 });
-    [stored, version] = [body.value ?? [], version + 1];
+    if (body.key === "shortcutsOutside") outsideOn = body.value !== false;
+    else stored = (body.value as string[] | undefined) ?? [];
+    version++;
     return Response.json(viewNow());
   }) as typeof fetch;
   box = tinyBox();
@@ -276,4 +291,176 @@ test("the box keys: the setting takes a key for them, and the search shows it", 
   setOverrides(["question=Alt+Shift+KeyX"]);
   expect(shortcutItems("just a question", true, true)[0]).toMatchObject({ id: "key:question", shortcut: "⌥⇧X" });
   expect(shortcutItems("lampirkan", true, true)[0]).toMatchObject({ id: "key:attach", shortcut: "⌥⇧U" });
+});
+
+describe("keys in other apps", () => {
+  const HELP = "Hold Control as well, such as ⌃⌥V to dictate. Pausing a reply works only on this page.";
+  const hears = (taken: { id: string; why: string }[] = [], failed = false) => ({ works: true, failed, taken });
+  const toggle = () => click("Also in other apps");
+  const checked = () => /aria-checked="(\w+)"/.exec(markupOf(box))?.[1];
+  /** The page's own timers: the 10 s reading and the one 3 s after a save are run by hand. */
+  let every: () => void, afterSave: (() => void)[];
+  let spies: { mockRestore(): void }[] = [];
+  beforeEach(() => {
+    afterSave = [];
+    const interval = globalThis.setInterval, timeout = globalThis.setTimeout;
+    spies = [
+      spyOn(globalThis, "setInterval").mockImplementation(((fn: () => void, ms: number) => (ms === 10_000 ? void (every = fn) : interval(fn, ms))) as typeof setInterval),
+      spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms: number) => (ms === 3_000 ? void afterSave.push(fn) : timeout(fn, ms))) as typeof setTimeout),
+    ];
+  });
+  afterEach(() => spies.forEach((s) => s.mockRestore()));
+  const open = async (state: NonNullable<typeof outside>, view = viewNow()) => { outside = state; draw(view); await saved(); };
+
+  test("a host that cannot hear the keys draws the page as before", async () => {
+    outside = null;
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+    draw();
+    await saved();
+    const before = markupOf(box);
+    warn.mockRestore();
+    outside = { works: false, failed: false, taken: [] };
+    every();
+    await saved();
+    expect(markupOf(box)).toBe(before);
+    expect(text()).not.toContain("other apps");
+  });
+
+  test("the row is last in Voice, with the switch on and no warning", async () => {
+    await open(hears());
+    expect(text()).toContain(`Pause or go on with the reply being read aloud⌥⇧PChangeAlso in other apps${HELP}OnEverywhere`);
+    expect(checked()).toBe("true");
+    expect(text()).not.toContain("heard on the Mac");
+    expect(text()).not.toContain("another app.");
+  });
+
+  test("a page elsewhere says which Mac hears them; the user's own dictate key is written", async () => {
+    Object.assign(globalThis, { location: { protocol: "https:", host: "mac.local", hostname: "mac.local", port: "", hash: "" } });
+    stored = ["dictate=Alt+Shift+KeyD"];
+    setOverrides(stored);
+    await open(hears());
+    expect(text()).toContain("such as ⌃⌥⇧D to dictate. Pausing a reply works only on this page. They are heard on the Mac this dashboard runs on.");
+  });
+
+  test("a taken key is said under its action until the next reading no longer has it", async () => {
+    await open(hears([{ id: "dictate", why: "app" }, { id: "replies", why: "system" }]));
+    expect(text()).toContain("Change⌃⌥V is used by another app. Choose another key.");
+    expect(text()).toContain("macOS uses ⌃⌥⇧S. Choose another key.");
+    outside = hears();
+    listen("Dictate (tap, or hold while you talk)");
+    fire("keydown", X);
+    await saved();
+    const before = reads;
+    afterSave.at(-1)!();
+    await saved();
+    expect(reads).toBe(before + 1);
+    expect(text()).not.toContain("Choose another key.");
+  });
+
+  test("an error of the row comes before the taken line", async () => {
+    await open(hears([{ id: "dictate", why: "app" }]));
+    listen("Dictate (tap, or hold while you talk)");
+    fire("keydown", R);
+    expect(text()).toContain("This is the key for Reminders.");
+    expect(text()).not.toContain("used by another app");
+  });
+
+  test("switching off stores false and drops the taken lines at once; on resets", async () => {
+    await open(hears([{ id: "dictate", why: "app" }], true));
+    toggle();
+    expect(checked()).toBe("false");
+    expect(text()).not.toContain("used by another app");
+    expect(text()).not.toContain("can't be heard");
+    await saved();
+    expect(puts).toEqual([{ key: "shortcutsOutside", value: false }]);
+    expect(afterSave).toHaveLength(1);
+    draw(viewNow());
+    toggle();
+    await saved();
+    expect(puts.at(-1)).toEqual({ key: "shortcutsOutside", reset: true });
+    expect(checked()).toBe("true");
+  });
+
+  test("a stale page reads the settings again and sends once more", async () => {
+    await open(hears());
+    version = 2;
+    toggle();
+    await saved();
+    expect([puts.length, outsideOn, checked()]).toEqual([2, false, "false"]);
+  });
+
+  test("a failed save moves the switch back and says so", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      await open(hears());
+      broken = true;
+      toggle();
+      await saved();
+      expect(checked()).toBe("true");
+      expect(text()).toContain("Not saved. Try again.");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("Reset all leaves the switch alone", async () => {
+    [outsideOn, stored] = [false, ["notes=Alt+Shift+KeyX"]];
+    setOverrides(stored);
+    await open(hears());
+    click("Reset all");
+    await saved();
+    expect(puts).toEqual([{ key: "shortcuts", reset: true }]);
+    expect(outsideOn).toBe(false);
+  });
+
+  test("a read-only page or a locked setting cannot move it; a touch screen can", async () => {
+    const disabled = () => /<BUTTON[^>]*disabled=""[^>]*role="switch"/.test(markupOf(box));
+    await open(hears());
+    draw(viewNow(), false);
+    expect(disabled()).toBe(true);
+    draw(viewNow("this-computer"));
+    expect(disabled()).toBe(true);
+    coarse = true;
+    draw();
+    expect(disabled()).toBe(false);
+  });
+
+  test("an older server gives no row and one warning, however often it is asked", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      outside = null;
+      draw();
+      await saved();
+      every();
+      await saved();
+      expect(reads).toBe(2);
+      expect(text()).not.toContain("other apps");
+      expect(text()).not.toContain("Not saved");
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("a listener that gave up is said until a reading says it started", async () => {
+    await open(hears([], true));
+    expect(text()).toContain("The keys can't be heard right now. Trying again by itself.");
+    outside = hears();
+    every();
+    await saved();
+    expect(text()).not.toContain("can't be heard");
+  });
+
+  test("a hidden page asks for nothing", async () => {
+    const page = document as unknown as { visibilityState: string };
+    page.visibilityState = "hidden";
+    try {
+      await open(hears());
+      every();
+      await saved();
+      expect(reads).toBe(0);
+    } finally {
+      page.visibilityState = "visible";
+    }
+  });
 });

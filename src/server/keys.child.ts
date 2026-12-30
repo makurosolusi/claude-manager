@@ -21,6 +21,23 @@ const RESTART_MS = 2_000;
 const STABLE_MS = 60_000;
 const KILL_MS = 1_000;
 const MAX_LINE = 4096;
+/** How long after giving up the listener is tried again. */
+const GIVEN_UP_RETRY_MS = 10 * 60_000;
+
+/** What the settings page is told about the keys heard in other apps (GET /api/shortcuts/outside). */
+export interface OutsideKeysState {
+  /** This dashboard is the one that hears keys, also while the setting is off. */
+  works: boolean;
+  /** Switched on, but the listener gave up. */
+  failed: boolean;
+  /** Keys that another app or macOS has. */
+  taken: { id: OutsideAction; why: "app" | "system" }[];
+}
+
+/** The listener `startKeys` started in this process. */
+let running: (() => OutsideKeysState) | null = null;
+
+export const outsideKeysState = (): OutsideKeysState => running?.() ?? { works: false, failed: false, taken: [] };
 
 export interface KeysProc {
   stdin: { write(data: string): number | Promise<number>; flush(): number | Promise<number>; end(): number | Promise<number> };
@@ -101,6 +118,7 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
   let starting = false;
   let retried = false;
   let gaveUp = false;
+  let loggedGiveUp = false;
   let stopped = false;
   let cancelPoll: (() => void) | undefined;
   let cancelRetry: (() => void) | undefined;
@@ -175,14 +193,25 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
     child = null;
     taken.clear();
     tell("detach", () => rules.attach(null));
-    if (d.now() - run.at > STABLE_MS) retried = false;
+    if (d.now() - run.at > STABLE_MS) retried = loggedGiveUp = false;
     if (retried) {
-      gaveUp = true;
-      d.log("keys: the key listener ended twice in a row; not started again until the setting is switched off and on or the dashboard restarts");
+      giveUp("keys: the key listener ended twice in a row; tried again every 10 minutes");
       return;
     }
     retried = true;
     cancelRetry = d.after(RESTART_MS, () => {
+      cancelRetry = undefined;
+      void start();
+    });
+  }
+
+  /** Waits a long while, then tries once more; only the first of a row of failures is logged. */
+  function giveUp(line: string) {
+    if (stopped || !on) return;
+    gaveUp = true;
+    if (!loggedGiveUp) d.log(line);
+    loggedGiveUp = true;
+    cancelRetry = d.after(GIVEN_UP_RETRY_MS, () => {
       cancelRetry = undefined;
       void start();
     });
@@ -216,13 +245,14 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
   }
 
   async function start() {
-    if (stopped || !on || child || starting || gaveUp || cancelRetry) return;
+    if (stopped || !on || child || starting || cancelRetry) return;
     starting = true;
     try {
       const { file, version } = await install();
       if (stopped || !on) return;
       const run: Run = { proc: d.spawn([file]), at: d.now() };
       child = run;
+      gaveUp = false;
       run.proc.exited.then(() => exited(run)).catch((err) => d.log(`keys: after the key listener's exit: ${text(err)}`));
       read(run).catch((err) => d.log(`keys: read from the key listener: ${text(err)}`));
       sendSet(run);
@@ -230,8 +260,7 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
       tell("attach", () => rules.attach(line));
       removeOtherVersions(version);
     } catch (err) {
-      gaveUp = true;
-      d.log(`keys: start the key listener: ${text(err)}`);
+      giveUp(`keys: start the key listener: ${text(err)}`);
     } finally {
       starting = false;
     }
@@ -252,7 +281,7 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
       if (!on) {
         cancelRetry?.();
         cancelRetry = undefined;
-        retried = gaveUp = false;
+        retried = gaveUp = loggedGiveUp = false;
         end();
       } else if (changed && child) sendSet(child);
     } catch (err) {
@@ -266,15 +295,19 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
     cancelPoll = d.after(POLL_MS, poll);
   }
   poll();
+  const heldKeys = () => [...taken].map(([id, why]) => ({ id, why }));
+  const state = (): OutsideKeysState => ({ works: true, failed: on && gaveUp, taken: heldKeys() });
+  running = state;
 
   return {
     stop() {
+      if (running === state) running = null;
       stopped = true;
       cancelPoll?.();
       cancelRetry?.();
       cancelRetry = undefined;
       end();
     },
-    taken: () => [...taken].map(([id, why]) => ({ id, why })),
+    taken: heldKeys,
   };
 }
