@@ -59,6 +59,8 @@ export const FINAL_PHASES: readonly UpdatePhase[] = ["done", "done-by-hand", "ro
 export interface UpdateRunState {
   /** Missing on a file written by an older version: an update. */
   kind?: UpdateRunKind;
+  /** Going back that nobody pressed: the version kept stopping (update.crash.ts). */
+  crashed?: true;
   phase: UpdatePhase;
   step: string;
   done: number;
