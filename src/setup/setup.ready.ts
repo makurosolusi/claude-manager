@@ -147,7 +147,7 @@ async function useService(run: Run, port: number, status: ServiceStatus, restart
       const refreshed = await refreshStaleService(service);
       if (!status.running) await serviceOp("start", port, service);
       else if (restart) await serviceOp("restart", port, service);
-      else return { ok: true, changed: refreshed };
+      else return { ok: true, changed: refreshed === "folders" }; // "limit" only wrote the file
     }
     return { ok: true, changed: true };
   } catch (err) {
