@@ -179,7 +179,7 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
     const first = !p.told || f.have !== undefined, opened = p.opened; // `have` on the same line: it said goodbye and is shown again
     const starts = f.hand === true || (f.talk && !p.talk);
     if (f.visible || (f.on !== false) !== p.on) p.away = false;
-    Object.assign(p, { told: true, opened: false, old: f.asks !== true, audio: f.audio, visible: f.visible, talk: f.talk, on: f.on !== false, paused: f.paused === true, reading: f.reading === true });
+    Object.assign(p, { told: true, opened: false, old: f.asks !== true, audio: f.audio, visible: f.visible, talk: f.talk, mic: f.mic === true, on: f.on !== false, paused: f.paused === true, reading: f.reading === true });
     if (f.input) p.inputAt = now() - (typeof f.ago === "number" && f.ago > 0 ? f.ago : 0);
     if (p.old) { p.alive = Infinity; return step(); }
     if (p.paused || !p.reading) free(p);
@@ -256,9 +256,9 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
       step();
     },
     /** What an outside voice key needs to know of the page on this line. */
-    page(ws: Ws): { talk: boolean; inputAt: number } | null {
+    page(ws: Ws): { talk: boolean; mic: boolean; inputAt: number } | null {
       const p = lines.get(ws);
-      return p ? { talk: p.talk, inputAt: p.inputAt } : null;
+      return p ? { talk: p.talk, mic: p.mic, inputAt: p.inputAt } : null;
     },
     /** What a page said. */
     onFrame(ws: Ws, f: VoiceFrame) {

@@ -66,7 +66,7 @@ const browserEnv = (): RecEnv => ({
   lock: takeLock,
   awake: async () => (await navigator.wakeLock?.request("screen")) ?? null,
   micBusy: () => isConversationOn() || isPlainMicBusy(),
-  holdMic: holdPlainMic,
+  holdMic: () => holdPlainMic("note"),
   visible: () => document.visibilityState === "visible",
   window, document,
   remember: (note) => {

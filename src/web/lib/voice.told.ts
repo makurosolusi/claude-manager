@@ -1,3 +1,4 @@
+import { isDictating, onMicLock } from "./conversation.lock.ts";
 import type { ManagersSocket } from "./managers.socket.ts";
 import { audioReady, onVoiceEvent, soundOn, tabPlayer, talking, type VoiceEvent } from "./voice.browser.ts";
 import { clipState, doneClips, forgetClips, givenClips, isQueued, onClipState, takeClip } from "./voice.given.ts";
@@ -18,6 +19,7 @@ const turns = new Map<string, "here" | "lost">();
 const TURNS_MAX = 64;
 /** Whether he paused here and a player is active, as last told. */
 let told = { paused: false, reading: false };
+let toldMic = false; // a dictation runs here, as last told
 
 function holds(): boolean {
   if (givenClips().length > 0) reads = true;
@@ -46,9 +48,13 @@ function report(input: boolean, newLine = false): void {
   const fresh = lease.fresh();
   if (!holds() || pausedByOwner()) lease.check(); // before the server hears so: it gives the voice away then
   told = { paused: pausedByOwner(), reading: getSpeech().state !== "idle" || holds() };
-  const sent = line.sendVoice({ type: "vpage", audio: audioReady(), visible: document.visibilityState === "visible", input, ...(input ? { ago: Date.now() - inputAt! } : {}), talk: talking(), on: soundOn(), asks: true,
+  const mic = isDictating();
+  const sent = line.sendVoice({ type: "vpage", ...(mic ? { mic: true as const } : {}), audio: audioReady(), visible: document.visibilityState === "visible", input, ...(input ? { ago: Date.now() - inputAt! } : {}), talk: talking(), on: soundOn(), asks: true,
     ...told, ...(goOn ? { hand: true as const } : {}), ...(newLine ? { fresh: fresh && !told.paused, have: givenClips(), done: doneClips() } : {}) });
-  if (sent) goOn = false;
+  if (sent) {
+    goOn = false;
+    toldMic = mic;
+  }
   if (off) line.sendVoice({ type: "vbye" });
   lease.check();
 }
@@ -79,6 +85,7 @@ export function listenVoice(socket: VoiceLine, toast: (t: { id: string; text: st
   win.addEventListener?.("pageshow", shown);
   const offs = [
     onSpeechChange(speechTold),
+    onMicLock(() => { if (isDictating() !== toldMic) tellPage(); }),
     onGoOn(() => { if (!holds()) return; goOn = true; tellPage(true); }),
     () => { win.removeEventListener?.("pagehide", bye); win.removeEventListener?.("pageshow", shown); },
     socket.on("voice", (ev: VoiceEvent) => {
@@ -101,5 +108,5 @@ export function listenVoice(socket: VoiceLine, toast: (t: { id: string; text: st
     socket.on("connection", (f: { up: boolean }) => { gaveBack = false; if (f.up) back(); else setSpeechElsewhere(false); }),
   ];
   if (socket.up) back();
-  return () => { for (const off of offs) off(); forgetClips(); turns.clear(); reads = false; mine.check(); line = lease = null; };
+  return () => { for (const off of offs) off(); forgetClips(); turns.clear(); reads = toldMic = false; mine.check(); line = lease = null; };
 }

@@ -130,13 +130,14 @@ export type ClientFrame =
  * when one changes and on every new line. `ago`: ms since that input (a page on a new line tells of an earlier one). `asks`: it speaks only
  * with a lease; an earlier build does not say so. `hand`: he just pressed Go on here. Only on a new line, for a server that has just started:
  * `fresh`, its lease still runs; `have`, the clips it is not done with; `done`, the ids of the last ones it is done with.
+ * `mic`: a dictation runs here (absent otherwise); only the voice keys pressed in another app read it, never who reads a reply.
  * `vclip`: a clip this page was given started, or is done with (played, skipped or dropped).
  * `vask`: may it speak? Answered by `vmay` with the same `n`. `vbye`: it is silent and gives the voice back.
  * `vkeyed`: what a `vkey` press did here, and again whenever that changes. `on`: the microphone is open; `paused`: a conversation that
  * waits; `off`: nothing runs; `blocked`: it could not start; `none`: nothing here takes it. `say`: that in the user's words, for the sign.
  */
 export type VoiceFrame =
-  | { type: "vpage"; audio: boolean; visible: boolean; input: boolean; ago?: number; talk: boolean; on?: boolean; paused?: boolean; reading?: boolean; asks?: true; hand?: true; fresh?: boolean; have?: ({ type: "voice"; base?: number } & BrowserClip)[]; done?: string[] }
+  | { type: "vpage"; audio: boolean; visible: boolean; input: boolean; ago?: number; talk: boolean; on?: boolean; paused?: boolean; reading?: boolean; asks?: true; hand?: true; mic?: true; fresh?: boolean; have?: ({ type: "voice"; base?: number } & BrowserClip)[]; done?: string[] }
   | { type: "vclip"; id: string; state: "start" | "end" }
   | { type: "vask"; n: number }
   | { type: "vbye" }

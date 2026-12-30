@@ -681,6 +681,24 @@ describe("the relay", () => {
     expect([early.mine(), off.mine()]).toEqual([["0", "t-end", "1"], []]);
   });
 
+  test("a page dictates only when it says so with `true`, and that gives it no replies", () => {
+    const { r, add } = relay();
+    const reads = add("reads", { audio: true, input: true });
+    const dictates = add("dictates", null);
+    const mic = () => r.page(dictates.ws)!.mic;
+    const say = (more: object) => dictates.say({ audio: true, ...more });
+    for (const not of [{}, { mic: "yes" }, { mic: 1 }]) {
+      say(not);
+      expect(mic()).toBe(false);
+    }
+    say({ mic: true });
+    expect(mic()).toBe(true);
+    r.announce(clip("0", "t", 0));
+    expect([reads.mine(), dictates.mine()]).toEqual([["0"], []]);
+    say({});
+    expect(mic()).toBe(false);
+  });
+
   test("a switched-off page is given nothing; what was said meanwhile waits for one that is on", () => {
     const { r, add } = relay();
     const off = add("off", { on: false });

@@ -16,7 +16,7 @@ interface FakePage { ws: Ws; got: Frame[] }
 function rig(o: { off?: boolean; lang?: "en" | "id" } = {}) {
   let t = 0;
   let timers: { at: number; fn: () => void }[] = [];
-  const facts = new Map<Ws, { talk: boolean; inputAt: number }>();
+  const facts = new Map<Ws, { talk: boolean; mic: boolean; inputAt: number }>();
   const got = new Map<Ws, Frame[]>();
   const signs: KeySign[] = [];
   let opens = 0;
@@ -28,10 +28,10 @@ function rig(o: { off?: boolean; lang?: "en" | "id" } = {}) {
   });
   const line = { sign: (s: KeySign) => void signs.push(s) };
   outside.attach(line);
-  const page = (data: Partial<WsData> = { own: true }, f: { talk?: boolean; inputAt?: number } = {}): FakePage => {
+  const page = (data: Partial<WsData> = { own: true }, f: { talk?: boolean; mic?: boolean; inputAt?: number } = {}): FakePage => {
     const ws = { readyState: 1, data: { hello: true, ...data } } as unknown as Ws;
     got.set(ws, []);
-    facts.set(ws, { talk: false, inputAt: 0, ...f });
+    facts.set(ws, { talk: false, mic: false, inputAt: 0, ...f });
     return { ws, got: got.get(ws)! };
   };
   const wait = (ms: number) => {
@@ -77,6 +77,22 @@ describe("which page", () => {
     const [talks, recent] = [s.page({ own: true }, { talk: true }), s.page({ own: true }, { inputAt: 9 })];
     s.key("conversation");
     expect([downs(talks).length, recent.got.length]).toEqual([1, 0]);
+  });
+
+  test("the dictate key goes to the page that dictates, not the one used later", () => {
+    const r = rig();
+    const [dictates, later] = [r.page({ own: true }, { mic: true, inputAt: 5 }), r.page({ own: true }, { inputAt: 9 })];
+    r.tap();
+    expect([downs(dictates).length, later.got.length]).toEqual([1, 0]);
+  });
+
+  test("with a conversation and a dictation open, each key goes to its own page", () => {
+    for (const [action, at] of [["dictate", 1], ["conversation", 0]] as const) {
+      const r = rig();
+      const pages = [r.page({ own: true }, { talk: true, inputAt: 9 }), r.page({ own: true }, { mic: true, inputAt: 5 })];
+      r.key(action);
+      expect(pages.map((p) => downs(p).length)).toEqual(at === 0 ? [1, 0] : [0, 1]);
+    }
   });
 
   test("a tunnelled page and a phone are not picked: the dashboard opens once, the key's up is ignored", () => {

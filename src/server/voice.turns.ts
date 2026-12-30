@@ -26,6 +26,8 @@ export interface Page {
   old: boolean;
   audio: boolean; visible: boolean; talk: boolean; on: boolean; paused: boolean; reading: boolean;
   inputAt: number;
+  /** A dictation runs there; only the outside voice keys read it, never `rank`. */
+  mic: boolean;
   /** Its unanswered question. */
   ask: number | null;
   /** Not heard from by then, its reply goes to another page. */
@@ -68,7 +70,7 @@ export const RANK = { talks: 0, plays: 1, silent: 2, off: 3 } as const;
 export const rank = (p: Page): number => (p.old ? RANK.plays : !p.on ? RANK.off : p.talk ? RANK.talks : p.audio ? RANK.plays : RANK.silent);
 
 export const newPage = (id: string | null, opened: boolean): Page => ({ id, ws: null, order: 0, opened, told: id === null, old: id === null, audio: false, visible: false,
-  talk: false, on: true, paused: false, reading: false, inputAt: 0, ask: null, alive: id === null ? Infinity : 0, away: false, moved: false, playing: null });
+  talk: false, mic: false, on: true, paused: false, reading: false, inputAt: 0, ask: null, alive: id === null ? Infinity : 0, away: false, moved: false, playing: null });
 
 /** The page that would read a new reply: of those that ask for the voice, else of the older ones. */
 export function pick(pages: Iterable<Page>, not?: Page): Page | null {

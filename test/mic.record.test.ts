@@ -167,20 +167,38 @@ test("listenReady: asks once, caches briefly, asks again after the TTL, and says
 });
 
 /** The part to send of a clip that was read at `at` (ms after its start) and heard nothing at those moments. */
-function readsAt(at: number[], clipMs: number) {
+function readsAt(at: number[], clipMs: number, hidden: (ms: number) => boolean = () => true) {
   const realNow = Date.now, realInterval = globalThis.setInterval;
+  const realDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+  let ms0 = 0;
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { get visibilityState() { return hidden(ms0) ? "hidden" : "visible"; } } });
   let now = 1000, read: () => void = () => {};
   Date.now = () => now;
   globalThis.setInterval = ((fn: () => void) => { read = fn; return 0; }) as unknown as typeof setInterval;
   try {
     const ctx = { state: "running", createAnalyser: () => ({ fftSize: 0, getFloatTimeDomainData() {} }), createMediaStreamSource: () => ({ connect() {} }), close: async () => {} };
     const level = watchLevel(ctx as unknown as AudioContext, {} as MediaStream, now, () => {});
-    for (const ms of at) { now = 1000 + ms; read(); }
+    for (const ms of at) { ms0 = ms; now = 1000 + ms; read(); }
+    ms0 = clipMs;
     const speech = level.speech(clipMs);
     level.close();
     return speech;
-  } finally { Date.now = realNow; globalThis.setInterval = realInterval; }
+  } finally {
+    Date.now = realNow;
+    globalThis.setInterval = realInterval;
+    if (realDocument) Object.defineProperty(globalThis, "document", realDocument);
+    else delete (globalThis as { document?: unknown }).document;
+  }
 }
+
+test("a page in front that was busy for a moment still sends only its speech", () => {
+  const visible = () => false;
+  expect(readsAt([1000, 2000, 3000], 3000, visible)).toEqual([]);
+  expect(readsAt([50, 100], 1500, visible)).toEqual([]); // the end of the clip too
+  expect(readsAt([50, 1100], 1120, (ms) => ms === 50)).toBeUndefined(); // hidden as the gap began
+  expect(readsAt([50, 1100], 1120, (ms) => ms === 1100)).toBeUndefined(); // hidden as it ended
+  expect(readsAt([50], 1500, (ms) => ms === 1500)).toBeUndefined(); // hidden only at the end of the clip
+});
 
 test("a clip read only now and then is sent whole; one read all along is cut to its speech", () => {
   const every = (step: number, until: number) => Array.from({ length: until / step }, (_, i) => (i + 1) * step);

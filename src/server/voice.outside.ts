@@ -28,7 +28,7 @@ export interface OutsideDeps {
   sockets: Iterable<Ws>;
   port: number;
   send: (ws: Ws, frame: ServerFrame) => void;
-  page: (ws: Ws) => { talk: boolean; inputAt: number } | null;
+  page: (ws: Ws) => { talk: boolean; mic: boolean; inputAt: number } | null;
   openDashboard?: () => void;
   lang?: () => OwnerLang;
   now?: () => number;
@@ -70,10 +70,12 @@ export function createOutside(d: OutsideDeps) {
 
   const here = (ws: Ws) => ws.data.hello && ws.readyState === OPEN && (ws.data.own === true || (ws.data.own === undefined && ws.data.hostPort === d.port));
 
-  function pick(): Ws | null {
+  function pick(action: OutsideAction): Ws | null {
     if (active) return active.ws;
     const pages = [...d.sockets].filter(here).flatMap((ws) => { const p = d.page(ws); return p ? [{ ws, ...p }] : []; });
-    return pages.sort((a, b) => Number(b.talk) - Number(a.talk) || b.inputAt - a.inputAt)[0]?.ws ?? null;
+    // The page the key would end comes first: the dictating one for the dictate key, the talking one for any other.
+    const [first, then] = action === "dictate" ? (["mic", "talk"] as const) : (["talk", "mic"] as const);
+    return pages.sort((a, b) => Number(b[first]) - Number(a[first]) || Number(b[then]) - Number(a[then]) || b.inputAt - a.inputAt)[0]?.ws ?? null;
   }
 
   function sign(s: KeySign) {
@@ -120,7 +122,7 @@ export function createOutside(d: OutsideDeps) {
   }
 
   function down(action: OutsideAction) {
-    const ws = pick();
+    const ws = pick(action);
     if (!ws) {
       held = null;
       open();
