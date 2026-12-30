@@ -1,12 +1,13 @@
 # Voice shortcuts while another app is in front (T-2496, stage 2 of T-2494)
 
-Status: designed 31 December 2026; P1 is built, P3 and P4 are being built. Way A is chosen; the trial (section 6) decides whether it stands.
+Status: designed 31 December 2026; P1, P3 and P4 are built, P2 is being built. Way A is chosen; the trial (section 6) decides whether it stands.
 
 **Decided by the manager**
 
 - On by default, with one switch in Settings › Shortcuts: no character is taken from another app, and one click undoes it.
 - The trial uses a recorded sentence as the microphone, so nobody's voice is recorded. Its page half runs first, because it can kill way A by itself; the key half needs an unlocked screen.
-- P2 rebuilds the helper of Mouse & keyboard, so it waits until that engine's freeze ends. Until then the trial, P1, P3 and P4 may be done, on their own branch: they do not touch that engine, and they hold whichever way the key half of the trial ends. Nothing of stage 2 is installed before all of it is there.
+- The listener is a **program of its own** (`native/keys`, about 100 KB per processor type), not a part of the Mouse & keyboard helper. It then waits for nothing in that engine, and an update of it never touches the permissions the user gave Mouse & keyboard. Nothing of stage 2 is installed before all of it is there.
+- The sign is a **small pill at the top centre of the screen, under the menu bar**, not a menu bar item. A menu bar item is out of sight in every full-screen app and behind a notch or a crowded menu bar, and no sign means no microphone, so the key would fail there. The pill floats above every app and every full-screen space, shows a red dot, what runs and the running time, and a click on it ends the recording. It never takes the keyboard focus. No sound: the microphone would hear it.
 - The page says in the user's language what the sign shows (`say`), because the page knows it. The host has only two texts of its own: opening the dashboard, and a page that does not answer.
 - `lost` (screen locked, a click on the sign) ends whatever runs. Missed beats end only what an outside key began, and never on the page in front.
 - The listener runs only beside the installed service, so a test copy never takes the keys from it.
@@ -42,11 +43,11 @@ On by default, with one switch in Settings › Shortcuts.
 
 ## 3. The cases
 
-1. **Tab in background.** The page records. Words land in the message box of the chat open there and are not sent. Proof: a short sound, a menu bar item with the running time (click stops it), and the orange dot.
+1. **Tab in background.** The page records. Words land in the message box of the chat open there and are not sent. Proof: the pill with the running time (click stops it), and the orange dot.
 2. **Dashboard closed.** The key opens the dashboard. Nothing records; he presses again.
 3. **Several tabs or devices.** Only pages on the computer where the key was pressed count. First the one already recording or talking, else the one used last. A press is never retried on a second page.
 4. **Laptop keyboard, chat on the office Mac.** The laptop's claude-manager hears the key and passes it through its existing forward. The office host picks the page opened through that forward's port. Without claude-manager on the laptop, or with the page opened by direct address, the key does not work, and Settings says so.
-5. **Mic not allowed.** The menu bar item says "Microphone not allowed"; a click opens the dashboard, where the browser asks. macOS has nothing to deny the listener. Firefox and Safari show "Bring the dashboard to the front". A mic request answered after its press ended is closed at once.
+5. **Mic not allowed.** The pill says "Microphone not allowed"; a click opens the dashboard, where the browser asks. macOS has nothing to deny the listener. Firefox and Safari show "Bring the dashboard to the front". A mic request answered after its press ended is closed at once.
 6. **Key already held.** Settings shows "Used by another app" or "Used by macOS" beside it, with Change. An app holding it non-exclusively cannot be detected; both may react.
 7. **Release lost.** The recording ends on the release message, on socket close, or after 6 s without a beat from the host. That check runs on recorded data arriving, not on a timer. The 5-minute cap stays as a backstop.
 8. **Locked or switched off.** Locking removes the keys and ends any recording or conversation started from outside. Switched off means no listener process.
@@ -84,15 +85,15 @@ New config key: `shortcutsOutside: boolean`, default true. No migration.
 - Test: `test/shortcuts.outside.test.ts` (new). An override changes both keys.
 
 **P2. Listener**
-- `native/desktop/Keys.swift` (new): exclusive Carbon hot keys, lock watch, menu bar item, sound. It must not use `frontmostApplication`; `test/desktop.helper.test.ts:46` allows one use.
-- `native/desktop/main.swift:545`: one branch for `helper keys`, before the launchd check. Judging, seeing and acting code stays as is.
-- `native/desktop/bin`: rebuild with `bun run build:desktop`. The helper version changes, so Macs with Mouse & keyboard reinstall it; the update code is written to keep permissions.
-- Test: `test/desktop.keys.test.ts` (new, Mac only). It exits when stdin closes and reports a taken key.
+- `native/keys/*.swift` (new): exclusive Carbon hot keys, lock watch, the pill.
+- `native/keys/bin` (committed, because Linux cannot compile Swift): `keys` for both processor types, `version`, `binary.sha256`; built by `bun run build:keys` (`scripts/build.keys.ts`, new).
+- `scripts/build.ts`: the macOS releases carry it. `src/server/keys.child.ts`: starts this program instead of the helper.
+- Test: `test/keys.program.test.ts` (new). It was built from the committed sources; on a Mac it exits when stdin closes and reports a taken key.
 
 **P3. Host**
 - `src/server/keys.types.ts` (done): what the listener and the host say to each other.
 - `src/server/voice.outside.ts` (new): page choice, press ids, beats, opening the dashboard.
-- `src/server/keys.child.ts` (new): copies the helper via `readBundle` into a folder per version, starts it, restarts it once.
+- `src/server/keys.child.ts` (new): copies the listener into a folder per version, starts it, restarts it once.
 - `src/server/managers.term.ts`, `src/server/managers.ws.ts`: keep the Host port at upgrade; route `vkeyed`.
 - `src/commands/dashboard.command.ts:147`: start unless read-only; stop on exit.
 - Test: `test/voice.outside.test.ts` (new). Two tabs give one press; a tunnel page is ignored for an office key; a lost sign stops the beats.
