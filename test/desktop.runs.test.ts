@@ -1009,6 +1009,88 @@ test("outcome: another text in the field stops the list there, also when the old
   }
 });
 
+/** Ten fields and a click, with a helper that keeps every field that is sent with `later`; `looks`: what it says of those in the end. */
+function formOf(r: Rig, looks: (n: number) => unknown) {
+  const kept: number[] = [], list = [...Array.from({ length: 10 }, (_, i) => doing({ verb: "fill", at: { name: "Name" }, text: `secret${i}` })), press("Reload")];
+  let going = true;
+  r.rig.on.act = ({ act }) => {
+    const { verb, later } = act as { verb: string; later?: number };
+    if (verb !== "fill") return ((going = false), { outcome: "done", proof: "target-gone" });
+    if (later === undefined) return { typed: 7, outcome: "done", proof: "text" };
+    if (later !== kept.length) throw new Error("the count is wrong");
+    kept.push(later);
+    return { typed: 7, outcome: "done", proof: "text-once" };
+  };
+  // After the click the form is empty: a look then would find every field wrong.
+  r.rig.on.settle = ({ fills }) => (fills ? { fills: going ? looks(kept.splice(0).length) : ["other"] } : {});
+  return list;
+}
+const asked = (r: Rig) => r.rig.calls.filter((c) => c.m === "settle" && c.fields.fills);
+const UNSURE = "sent; the program did not confirm it";
+
+test("a form: ten fields have one second look together, before the click that empties it", async () => {
+  for (const { r, o } of bothWays()) {
+    const list = formOf(r, (n) => Array(n).fill("done")), got = listOf(await run(r, list, o));
+    expect(got.stop).toBeUndefined();
+    expect(got.done).toEqual(list.map(({ line }, i) => ({ line, proof: i < 10 ? "text" : "target-gone" })));
+    expect(asked(r)).toHaveLength(1);
+    const sent = r.rig.calls.filter((c) => c.m === "act" || (c.m === "settle" && c.fields.fills)).map((c) => (c.m === "act" ? (c.fields.act as { verb: string }).verb : c.m));
+    expect(sent).toEqual([...Array(10).fill("fill"), "settle", "click"]);
+  }
+});
+
+test("a form whose third field is cut: that line stops the list, the others are told, the click is not sent", async () => {
+  for (const { r, o } of bothWays()) {
+    const list = formOf(r, (n) => Array.from({ length: n }, (_, i) => (i === 2 ? "other" : "done"))), got = listOf(await run(r, list, o));
+    expect(got.stop).toMatchObject({ line: list[2]!.line, why: { refused: "not-as-typed", typed: 7, began: true } });
+    expect(lines(got.done)).toEqual(lines(list.slice(0, 10).filter((_, i) => i !== 2)));
+    expect(lines(got.left)).toEqual(lines([list[2]!, list[10]!]));
+    expect(pressed(r)).toBe(10);
+    expect(why(await goOn(r))).toBe("see-first"); // no rest that would click after all
+    expect(JSON.stringify([r.rig.audits, r.rig.note, logged, got.stop, got.done])).not.toContain("secret");
+  }
+});
+
+test("a form: a field without an answer at the second look is not sure, and the list goes on", async () => {
+  const looks: [string, (n: number) => unknown, number[]][] = [
+    ["gone", (n) => Array.from({ length: n }, (_, i) => (i === 4 ? "sent" : "done")), [4]], ["a new word", (n) => Array.from({ length: n }, (_, i) => (i === 4 ? "strange" : "done")), [4]],
+    ["one too few", (n) => Array(n - 1).fill("done"), [0, 1, 2, 3, 4, 5, 6, 7, 8]], ["nothing", () => undefined, [0, 1, 2, 3, 4, 5, 6, 7, 8]],
+    ["a refusal", () => { throw new HelperError("changed", "The screen changed."); }, [0, 1, 2, 3, 4, 5, 6, 7, 8]],
+  ];
+  for (const [what, look, unsure] of looks) {
+    const r = frontRig(), list = formOf(r, look), got = listOf(await run(r, list));
+    expect([what, got.stop, got.done]).toEqual([what, undefined, list.map(({ line }, i) => (unsure.includes(i) ? { line, note: UNSURE } : { line, proof: i < 10 ? "text" : "target-gone" }))]);
+    expect(logged.join("\n")).not.toContain("secret");
+  }
+});
+
+test("a form that stops at a later field: those before it are looked at first, and a cut one is the stop", async () => {
+  for (const cut of [false, true]) {
+    const r = frontRig(), list = formOf(r, (n) => Array.from({ length: n }, (_, i) => (cut && i === 0 ? "other" : "done"))), find = r.rig.on.find!;
+    r.rig.on.find = (f) => (r.rig.count("find") === 4 ? Promise.reject(new HelperError("not-found", "none")) : find(f));
+    const got = listOf(await run(r, list));
+    expect([reason(got), got.stop!.line, lines(got.done)]).toEqual(cut ? ["not-as-typed", list[0]!.line, lines(list.slice(1, 3))] : ["not-found", list[3]!.line, lines(list.slice(0, 3))]);
+    expect([got.done.length + got.left.length, pressed(r)]).toEqual([11, 3]);
+  }
+});
+
+test("a form: Stop during the second look tells what went out, and nothing more is sent", async () => {
+  const r = frontRig(), list = formOf(r, () => null), keep = r.rig.on.settle!;
+  r.rig.on.settle = (f) => (f.fills ? (r.broker.stop(), new Promise(() => {})) : keep(f));
+  const got = listOf(await run(r, list));
+  expect([reason(got), got.stop!.line, pressed(r)]).toEqual(["stopped", list[10]!.line, 10]);
+  expect(got.done).toEqual(list.slice(0, 10).map(({ line }, i) => (i < 9 ? { line, note: UNSURE } : { line, proof: "text" })));
+});
+
+test("a field filled alone, or last, waits by itself; an older helper that never puts one off is asked nothing", async () => {
+  const fill = (text: string) => doing({ verb: "fill", at: { name: "Name" }, text });
+  const r = frontRig();
+  r.rig.on.act = () => ({ typed: 1, outcome: "done", proof: "text" });
+  const got = listOf(await run(r, [fill("a"), press("Reload"), fill("b"), fill("c"), fill("d")]));
+  expect([got.stop, got.done.length, asked(r).length]).toEqual([undefined, 5, 0]);
+  expect(r.rig.calls.filter((c) => c.m === "act").map((c) => (c.fields.act as { later?: number }).later)).toEqual([undefined, undefined, 0, 0, undefined]);
+});
+
 test("no outcome, an older helper: in front only `confirmed` gives the note, as before", async () => {
   for (const [answer, expected] of [[{ confirmed: false }, { note: "sent; the program did not confirm it" }], [{ typed: 4, same: null }, {}], [{}, {}]] as const) {
     const r = frontRig(), s = press("Reload");

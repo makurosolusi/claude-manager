@@ -1214,6 +1214,80 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     });
   });
 
+  describe("a filled field is looked at twice", () => {
+    const behind = { pid: 4242, windowId: 7 }, ways = [["behind", { behind }], ["in front", {}]] as const;
+    const open = async () => (await start(), dial());
+    const fill = (ref: number, more: object = {}) => ({ act: { verb: "fill", snap: "s1", at: { ref }, text: "abcdef", ...more }, expect: "h1" });
+    const looks = async (h: Awaited<ReturnType<typeof open>>, where: object): Promise<string[]> => (await h.call<any>("settle", { fills: true, ...where })).fills;
+    /** Ten fields filled as the dashboard does it, and how long that took until all were told. */
+    const form = async (h: Awaited<ReturnType<typeof open>>, where: object) => {
+      const from = performance.now(), told: string[] = [];
+      for (let ref = 1; ref <= 10; ref++) {
+        const field = { ...fill(ref, ref < 10 ? { later: ref - 1 } : {}), ...where };
+        await h.call("probe", field);
+        const { outcome, proof } = await h.call<any>("act", field);
+        told.push(proof ?? outcome);
+      }
+      return { told, fills: await looks(h, where), ms: Math.round(performance.now() - from) };
+    };
+    const once = Array(9).fill("text-once");
+
+    // With one look each the ten took 115 ms on this Mac; ten waits would take 2,500 more.
+    for (const kind of ["page", "program"]) test(`ten fields of a ${kind} wait once, not ten times`, async () => {
+      const h = await open();
+      if (kind === "program") flag("native-field");
+      const { told, fills, ms } = await form(h, { behind });
+      console.log(`ten fields of a ${kind}, ms: ${ms}`);
+      expect([told, fills]).toEqual([[...once, "text"], Array(9).fill("done")]);
+      expect(ms).toBeGreaterThan(250);
+      expect(ms).toBeLessThan(1_000);
+    });
+
+    test("behind: of a form, the field that is cut is told so, one that is gone or says nothing is not sure, and the others are done", async () => {
+      const h = await open();
+      for (const name of ["cuts-60-3", "cuts-150-5", "mutes-6", "goes-7"]) flag(name);
+      const { told, fills } = await form(h, { behind });
+      expect(told).toEqual([...once, "text"]);
+      expect(fills).toEqual(["done", "done", "other", "done", "other", "sent", "sent", "done", "done"]);
+      expect(await looks(h, { behind })).toEqual([]); // told once
+    });
+
+    test("in front: the same, and another step in between drops what waited", async () => {
+      const h = await open();
+      flag("cuts-150-3");
+      expect((await form(h, {})).fills).toEqual(["done", "done", "other", ...Array(6).fill("done")]);
+      await h.call("act", fill(1, { later: 0 }));
+      await h.call("act", click);
+      expect(await looks(h, {})).toEqual([]);
+    });
+
+    for (const [name, where] of ways) test(`${name}: a field filled alone is done only when its text stands`, async () => {
+      const h = await open(), told = (ref: number, more = {}) => h.call<any>("act", { ...fill(ref, more), ...where });
+      for (const name of ["cuts-0-1", "cuts-60-2", "cuts-150-3", "mutes-4", "goes-5"]) flag(name);
+      for (const ref of [1, 2, 3]) expect([ref, await told(ref)]).toEqual([ref, expect.objectContaining({ outcome: "other", same: false })]);
+      for (const ref of [4, 5]) expect([ref, await told(ref)]).toEqual([ref, expect.objectContaining({ outcome: "sent", same: null })]);
+      expect(await told(6)).toMatchObject({ ...shown, same: true });
+      expect(await told(7, { later: 4 })).toMatchObject(shown); // no four are waiting: it is not put off
+    });
+
+    for (const [name, where] of ways) test(`${name}: a field that is filled twice in a row has its second look before the second text`, async () => {
+      const h = await open();
+      expect(await h.call<any>("act", { ...fill(1, { later: 0 }), ...where })).toMatchObject({ proof: "text-once" });
+      expect(await h.call<any>("act", { ...fill(1, { later: 1, text: "xyz" }), ...where })).toMatchObject({ proof: "text-once" });
+      expect(await looks(h, where)).toEqual(["done", "done"]);
+    });
+
+    test("Stop ends the wait, and nothing is kept", async () => {
+      const h = await open();
+      await h.call("act", { ...fill(1, { later: 0 }), behind });
+      const waiting = looks(h, { behind }).then(() => "ok", (e: HelperError) => e.code);
+      expect(await h.code("stop")).toBe("ok");
+      expect(await waiting).toBe("stopped");
+      expect(await h.code("resume")).toBe("ok");
+      expect(await looks(h, { behind })).toEqual([]);
+    });
+  });
+
   describe("behind other windows", () => {
     const behind = { pid: 4242, windowId: 7 }, engine = (): any[] => (existsSync(join(dir, "engine.jsonl")) ? readFileSync(join(dir, "engine.jsonl"), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l)) : []); // read while it is written: a line counts once its end is there
     const deeds = () => engine().filter((e) => e.deed).map((e) => e.deed);

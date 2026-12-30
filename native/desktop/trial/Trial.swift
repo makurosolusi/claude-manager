@@ -256,7 +256,7 @@ private final class FakeEyes: Eyes {
   /// The real reader and judge, of a pretended window.
   override func watch(_ act: Act, check: @escaping () throws -> Void) throws -> Watched {
     inOrder(folder, "watch")
-    return try Watched(Want(act), of: Subject(pid: 4242, window: 7, el: AXUIElementCreateApplication(4242), behind: pin != nil, frame: FakeField.frame), calls: field.witness(act) { [folder] in
+    return try Watched(Want(act), of: Subject(pid: 4242, window: 7, el: FakeField.handle(FakeField.ref(act)), behind: pin != nil, frame: FakeField.frame), calls: field.witness(act) { [folder] in
       FileManager.default.createFile(atPath: folder.appendingPathComponent("read").path, contents: nil)
     }, ledgers: ledgers, check: check)
   }
@@ -292,7 +292,7 @@ private final class FakeEyes: Eyes {
     return name == "Trial" ? Pin(pid: 4242, windowId: 7) : try super.window(of: name)
   }
   /// `native-field`: it does not lie in a web page.
-  override func aim(_ before: Aim?) throws -> Aim { let at = pin ?? Pin(pid: 4242, windowId: 7); inOrder(folder, "aim"); return Aim(pid: at.pid, window: at.windowId, role: "AXButton", web: !flag("native-field"), el: AXUIElementCreateApplication(at.pid)) }
+  override func aim(_ before: Aim?) throws -> Aim { let at = pin ?? Pin(pid: 4242, windowId: 7); inOrder(folder, "aim"); return Aim(pid: at.pid, window: at.windowId, role: "AXButton", web: !flag("native-field"), el: field.target) }
   override func sight() -> Sight { FakeSight(folder: folder) }
   override func knows(_ id: String) -> Bool { pictures[id] != nil || super.knows(id) }
   /// A made-up Save window that takes no written value, so all of its text goes out as keys. `panel-asks`: the file is there already. `panel-stays`: it does nothing.
@@ -317,6 +317,7 @@ private final class FakeEyes: Eyes {
   override func look(_ act: Act, crop: Bool = false) throws -> Look {
     try here()
     looks += "x"
+    field.look(at: FakeField.ref(act))
     inOrder(folder, "look")
     FileManager.default.createFile(atPath: folder.appendingPathComponent("looks").path, contents: Data(looks.utf8))
     guard knows(act.snap) else { throw Refused(.seeFirst, "This picture is not the newest one.") }

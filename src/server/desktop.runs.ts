@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { ActResult, Agent, Reason, RunView, Snap, Step } from "../desktop/desktop.types.ts";
+import type { ActResult, Agent, DoneStep, Reason, RunView, Snap, Step } from "../desktop/desktop.types.ts";
+import { unsureText } from "../desktop/desktop.words.ts";
 import { restOf } from "./desktop.away.ts";
 import { errorText } from "./desktop.deps.ts";
 import { behindName, inList, refusal, type Refusal } from "./desktop.say.ts";
-import { createStepper, type Front, type Job, type Mark, RUN_MAX_MS, type StepHost, type Stopped, type Turn } from "./desktop.step.ts";
+import { createStepper, type Filled, type Front, type Job, type Mark, RUN_MAX_MS, type StepHost, type Stopped, TEXT_ONCE, type Turn } from "./desktop.step.ts";
 
 // Lists of steps (`desktop do`; docs/plans/desktop-fast-t2140.md, section 3): one step after the other, ended by the first that does
 // not fit. What is left can go on after the owner's answer. A list never takes the Mac by itself: whatever breaks its turn ends it.
@@ -42,6 +43,8 @@ interface Run {
   /** The window the kept rest belongs to. */
   from: Front | null;
   done: RunView["done"];
+  /** Fields filled in a row after those, told only when their texts still stand. `once`: the helper owes the second look. */
+  fills: { step: FillStep; done: DoneStep; once: boolean }[];
   /** Dropped rests so far when it began; more of them mean that it keeps none. */
   drops: number;
   started: number;
@@ -56,6 +59,9 @@ interface Run {
   left: boolean;
   finished: Promise<void>;
 }
+
+type FillStep = Extract<Step, { do: "act" }> & { act: Extract<Extract<Step, { do: "act" }>["act"], { verb: "fill" }> };
+const isFill = (s: Step | undefined): s is FillStep => s?.do === "act" && s.act.verb === "fill" && !s.end;
 
 /** What a list begins with; `from` and `before` as in Run, `behind` and `app` as in Turn, `back` as in Job. */
 type Start = Pick<Run, "steps" | "before" | "from"> & Pick<Turn, "behind" | "app"> & Pick<Job, "back"> & { snap?: string };
@@ -137,7 +143,7 @@ export function createRuns(host: RunHost) {
     const now = deps.now();
     const gone = () => run.left || (run.waiting === 0 && deps.now() - run.quietSince >= ASK_AGAIN_MS);
     const job: Job = { turn: { agent, was: host.mark(), gone, behind, app }, snap, bound: null, ...(back ? { back } : {}), stirred: false, until: now + RUN_MAX_MS };
-    const run: Run = { id: randomUUID(), job, steps: list, before, from, done: [], drops, started: now, over: null, waiting: 0, quietSince: now, left: false, finished: Promise.resolve() };
+    const run: Run = { id: randomUUID(), job, steps: list, before, from, done: [], fills: [], drops, started: now, over: null, waiting: 0, quietSince: now, left: false, finished: Promise.resolve() };
     runs.set(run.id, run);
     run.finished = host.inTurn(job.turn, () => work(run));
     return answer(run, 0, by, signal);
@@ -150,12 +156,14 @@ export function createRuns(host: RunHost) {
     let stop: Stopped | null;
     try {
       stop = await stepAll(run);
+      stop = (await prove(run)) ?? stop; // a field that was cut comes before whatever stopped the list after it
       if (stop) run.stop = { line: run.steps[run.done.length]!.line, ...stop };
       if (stop && isAway(stop)) host.putAway(run.job.turn);
       if (stop && "refused" in stop.why && stop.why.refused === "asking" && !run.done.length && kept()) run.stop!.why = { ...stop.why, message: NOT_BEGUN };
       else if (stop) await keepRest(run, stop.why);
       if (!stop || !noLook(stop)) run.snap = await lastLook(run);
     } catch (err) {
+      tell(run, []);
       console.error(`desktop: list ${run.id}, step ${run.before + run.done.length + 1} of ${run.before + run.steps.length}: ${errorText(err)}`);
       const next = run.steps[run.done.length];
       if (next) run.stop ??= { line: next.line, why: { ...refusal("helper"), message: "This step failed and may have happened.", began: true } };
@@ -172,23 +180,53 @@ export function createRuns(host: RunHost) {
       const no = await sameWindow(run, run.from);
       if (no) return { why: no };
     }
-    while (run.done.length < list.length) {
-      const s = list[run.done.length]!;
-      turn.step = { n: run.before + run.done.length + 1, of: run.before + list.length };
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i]!;
+      // Before a step that may empty or close the form.
+      const other = isFill(s) ? null : await prove(run);
+      if (other) return other;
+      turn.step = { n: run.before + i + 1, of: run.before + list.length };
       const no = steps.ended(job);
       if (no) return { why: no };
       host.touch(turn.agent);
-      const r = await steps.step(job, s);
+      const later = isFill(list[i + 1]) ? run.fills.filter((f) => f.once).length : undefined;
+      const r = await steps.step(job, isFill(s) ? { ...s, act: { ...s.act, later } } : s);
       const cut = "why" in r ? restOf(s, r.why, turn.app ?? "") : null;
       if (cut && cut !== "done") {
-        run.steps = run.steps.with(run.done.length, cut.step);
+        run.steps = run.steps.with(i, cut.step);
         return { why: cut.why };
       }
       if ("why" in r && !cut) return r;
       const read = "text" in r && r.text !== undefined ? { text: r.text, ...(r.more ? { more: r.more, again: r.again } : {}) } : {};
-      run.done.push({ line: s.line, ...("note" in r && r.note ? { note: r.note } : {}), ...("proof" in r && r.proof ? { proof: r.proof } : {}), ...("numbers" in r && r.numbers ? { numbers: r.numbers } : {}), ...read });
+      const done = { line: s.line, ...("note" in r && r.note ? { note: r.note } : {}), ...("proof" in r && r.proof ? { proof: r.proof } : {}), ...("numbers" in r && r.numbers ? { numbers: r.numbers } : {}), ...read };
+      if (isFill(s)) run.fills.push({ step: s, done, once: done.proof === TEXT_ONCE });
+      else run.done.push(done);
     }
     return null;
+  }
+
+  /** Has the fields filled last looked at once more, all together. The stop when one of them shows another text by now. */
+  async function prove(run: Run): Promise<Stopped | null> {
+    const owed = run.fills.filter((f) => f.once).length;
+    return tell(run, owed ? await steps.filled(run.job, owed) : []);
+  }
+  /** Tells of these fields; `looks` has the owed ones, and one without a look is not sure. Those that were cut come after the others, as the first steps not done. */
+  function tell(run: Run, looks: Filled[]): Stopped | null {
+    const { fills } = run, from = run.done.length, next = looks.values();
+    const good: Step[] = [], cut: FillStep[] = [];
+    run.fills = [];
+    for (const { step, done, once } of fills) {
+      const look = once ? (next.next().value ?? "sent") : null;
+      if (look === "other") {
+        cut.push(step);
+        continue;
+      }
+      good.push(step);
+      run.done.push(look === null ? done : look === "done" ? { ...done, proof: "text" } : { line: done.line, note: `sent; ${unsureText({ unconfirmed: true })}` });
+    }
+    if (!cut.length) return null;
+    run.steps = [...run.steps.slice(0, from), ...good, ...cut, ...run.steps.slice(from + fills.length)];
+    return { why: refusal("not-as-typed", { typed: [...cut[0]!.act.text].length, began: true }) };
   }
 
   /** The rest goes on only where it stopped. */

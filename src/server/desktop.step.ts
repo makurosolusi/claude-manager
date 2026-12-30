@@ -101,6 +101,10 @@ export interface Job {
 }
 export type Stopped = { why: NotDone; near?: Near; numbers?: LookNumbers };
 export type Stepped = ({ note?: string; proof?: string; comes?: Comes } & Pick<DoneStep, "numbers" | "text" | "more" | "again">) | Stopped;
+/** What the second look at a filled field shows: its text, another one, or nothing that tells. */
+export type Filled = "done" | "other" | "sent";
+/** The helper's proof for a field that showed its text once and waits for that look. */
+export const TEXT_ONCE = "text-once";
 
 export const RUN_MAX_MS = 120_000;
 /** Characters of one `read`, and of all reads of one list (UTF-16 units). */
@@ -222,6 +226,18 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     }
     job.stirred = false;
     return ended(job);
+  }
+
+  /** What the helper says of the `count` fields that waited for their second look. No answer about them, as after a Stop, is no proof. */
+  async function filled({ turn }: Job, count: number): Promise<Filled[]> {
+    try {
+      const { fills } = await host.request<{ fills?: unknown }>("settle", { fills: true, ...pinned(turn) }, ACT_MS);
+      if (Array.isArray(fills) && fills.length === count) return fills.map((f) => (f === "done" || f === "other" ? f : "sent"));
+      console.error(`desktop: settle: the helper did not tell of all ${count} fields`);
+    } catch (err) {
+      host.failed("settle", err, turn);
+    }
+    return Array<Filled>(count).fill("sent");
   }
 
   /** Looks for it; `still`: without scrolling; `any`: for a wait only, its beginning or one of several will do. The window is asked for anew, a step before may have changed its page. */
@@ -702,7 +718,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     return null;
   }
 
-  return { step, front, bind, bindTo, settle, ended, goBack, openPlace };
+  return { step, front, bind, bindTo, settle, filled, ended, goBack, openPlace };
 }
 
 const costOf = (strokes: Strokes) => strokes.reduce((ms, s) => ms + s.length * POINT_MS + STROKE_MS, 0);

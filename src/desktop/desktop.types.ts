@@ -44,7 +44,8 @@ export type Act =
   | { verb: "type"; snap: string; text: string }
   | { verb: "key"; snap: string; keys: string; times?: number; ms?: number } // "cmd+shift+s"; pressed `times` over, or held `ms`
   | { verb: "hover"; snap: string; at: Point }
-  | { verb: "fill"; snap: string; at: Point; text: string } // text may be ""
+  // text may be "". later: set by a list whose next step fills too, never by an agent: so many fields wait already for the second look they get together.
+  | { verb: "fill"; snap: string; at: Point; text: string; later?: number }
   | { verb: "set"; snap: string; at: Point; value: string } // "7", "-1.5", "40%", "2026-12-31", "14:30" or "2026-12-31 14:30"
   // mark: the text, with `end` up to the end of the first `end` after it. before, after: only the caret, next to it. nth counts from 1.
   | { verb: "select"; snap: string; at: Point; text: string; end?: string; nth?: number; mode: "mark" | "before" | "after" }

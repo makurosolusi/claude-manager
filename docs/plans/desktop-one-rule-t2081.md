@@ -47,7 +47,7 @@ that the step does not wait for it.
 | mark: a click twice or more, or with Shift held | window gone; target gone; new window of the program; its state changed; another text is marked in the field; a field that opened in the target, which was none, has the keys. Keys that only come along with the click prove nothing: a dead field takes them too | as press |
 | press on a field in a window behind | window gone; target gone; new window of the program; the field itself has the keys, also when it had them before | no: another field with the keys or a redraw does not tell that this one got them |
 | right click, menu | new window of the program | no |
-| fill | the field shows the text; another text is `other` | no |
+| fill | the field shows the text, and still does 250 ms later (see "What has to be reached"); another text is `other` | no |
 | type | the text changed and holds what was typed once more than before, or nothing else, or its length grew by as much | no |
 | key | as press; or the text or the caret of the field with the keys changed; or the keys moved to another element | yes |
 | copy, cut | the clipboard's number changed | no |
@@ -91,6 +91,14 @@ A program can show the wanted state for a moment and put the old one back, or ta
 apart (`reachNs`) with nothing else between them. Another state that stands as long is `other`. The old state never counts as another, however long it
 stands: after 2 s (`reachMostNs`) it is `sent`.
 
+The text of a fill is such a state too: a program can take six characters and cut them to three one moment later. What the field held before is not read, so
+another text is `other` once the 0.4 s are over. A field that is gone or gives no text at the second look is `sent`.
+
+A form waits once, not once per field. In a list, a fill that is followed by another fill is told `text-once` after its first look, and the helper keeps it. Before
+the first step that is no fill, and before the list is answered, whatever ends it, the server asks for the second look at all of them. A field that shows another
+text by then stops the list at its own line, so the click that would send the form does not go out; the fields after it are told as they are. When the same field
+is filled again in one row, the helper takes its second look before the new text goes in. A field that another field of the same form changes is told as cut too.
+
 ## In front
 
 Events have no answer, so `left` is always true. Before: right after the pointer arrived (`N/main.swift:314`); for key and type at the first `still`; for hover before the pointer moves. After: when
@@ -111,6 +119,9 @@ line of its own, the work stops and the rule is thought over; no exception is ad
 
 The helper's answer to `act` gains `outcome` ("done", "sent", "other") and `proof` (a name such as "target-gone"). `confirmed`, `same` and `typed` stay for an older server. A server that gets no `outcome` reads
 them as today, since a remote machine may lag. `failed` is a refusal without `began`. Steps in front can carry the note "sent; …" too.
+
+A fill with `later` (how many fields wait already) may be answered with the proof `text-once`; `settle` with `fills: true` then answers `fills`, one of "done",
+"other" and "sent" for each of them in order, and never a text. An older helper knows no `later` and an older server sends none: then each fill waits by itself, or has one look as before.
 
 ## Known limits, told and not hidden
 

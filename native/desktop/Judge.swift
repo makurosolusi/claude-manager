@@ -515,7 +515,7 @@ struct Reach<State: Equatable> {
     return dueNs.map { began >= $0 } == true ? isIt ? .done(.goal) : .other : nil
   }
 }
-private let reachNs: UInt64 = 250_000_000
+let reachNs: UInt64 = 250_000_000
 /// How long an unchanged state is waited for: there are programs that move their window only after 700 ms.
 let reachMostNs: UInt64 = 2_000_000_000
 
@@ -532,20 +532,22 @@ func settled<State: Equatable>(from old: State?, now: () -> UInt64, sleep: () th
 }
 
 /// What of a look the rule above is about.
-private enum StateSeen: Equatable { case shown(Shown), alone(Bool), marks(on: Int?, selected: Bool?, open: Bool?, alone: Bool?) }
+private enum StateSeen: Equatable { case shown(Shown), alone(Bool), text(String), marks(on: Int?, selected: Bool?, open: Bool?, alone: Bool?) }
 private extension Want {
-  /// Nil: nothing was read of it, or the step has nothing to reach. A scroll is over when it is there, and a fill once its field gives the text back.
+  /// Nil: nothing was read of it, or the step has nothing to reach. A scroll is over when it is there.
   func held(_ look: Witness) -> StateSeen? {
     switch self {
     case .goal(.edge), .goal(.inView): return nil
     case .goal: return look.shown.map(StateSeen.shown)
     case .row: return look.alone.map(StateSeen.alone)
+    case .fill: return look.text.map(StateSeen.text)
     case .press, .mark, .key: return .marks(on: look.on, selected: look.selected, open: look.open, alone: look.alone)
     default: return nil
     }
   }
   /// Whether the step names the state itself; a press only wants another one than before.
   var namesState: Bool { switch self { case .goal, .row: return true; default: return false } }
+  var isFill: Bool { if case .fill = self { return true } else { return false } }
   /// Whether a window that comes or goes proves it.
   var opensWindows: Bool { switch self { case .press, .mark, .key: return true; default: return false } }
 }
@@ -555,7 +557,8 @@ private extension Want {
 /// `before` and been told of the step. `late`: only the windows. A program can open one after the time in which anything else counts, so a step that can do
 /// that and has shown nothing at all is given until `stillNs` for it. On a slow Mac, where `effectNs` is over before `looksLeast` looks, both go on for longer.
 /// But a change first seen in one of those longer looks came by itself: only a window, or a state or the text of a fill that the step names, still tells there.
-func watched(_ want: Want, _ before: Witness, left: Bool, _ ledger: inout Stillness, _ why: inout Why, now: () -> UInt64, sleep: (UInt64) throws -> Void, look: () throws -> Witness, late: () throws -> Witness) rethrows -> Verdict {
+/// `once`: the first look that shows the text of a fill is enough, since somebody else takes the second one.
+func watched(_ want: Want, _ before: Witness, left: Bool, once: Bool = false, _ ledger: inout Stillness, _ why: inout Why, now: () -> UInt64, sleep: (UInt64) throws -> Void, look: () throws -> Witness, late: () throws -> Witness) rethrows -> Verdict {
   guard left else { return .failed }
   let stepped = now(), end = stepped + Stillness.effectNs
   /// The time was over before there were enough looks.
@@ -580,7 +583,7 @@ func watched(_ want: Want, _ before: Witness, left: Bool, _ ledger: inout Stilln
       switch proof {
       case .windowGone, .newWindow: return true
       case .state, .goal: return isHeld
-      case .text: if case .fill = want { return true } else { return false }
+      case .text: return want.isFill
       default: return false
       }
     }
@@ -591,10 +594,12 @@ func watched(_ want: Want, _ before: Witness, left: Bool, _ ledger: inout Stilln
     why.looked(from: began, to: over, picture: after.tiles != nil)
     let held = want.held(after)
     if let held {
-      let there = verdict == .done(.state) || verdict == .done(.goal)
+      let there = verdict == .done(.state) || verdict == .done(.goal) || want.isFill && verdict == .done(.text)
       isHeld = there
       let told = rule.saw(held, wanted: want.namesState ? want.reached(before, after) : there, from: began, to: over)
-      if there || verdict == .other { verdict = told == nil ? .sent : told == .other ? .other : verdict }
+      if there, want.isFill, once { return verdict }
+      // What the field held before was not read, so another text of a fill is told by the time alone.
+      if there || verdict == .other && !want.isFill { verdict = told == nil ? .sent : told == .other ? .other : verdict }
       if verdict == .other, over >= end { return .other }
     }
     if case .done = verdict { return verdict }
@@ -629,7 +634,8 @@ func watched(_ want: Want, _ before: Witness, left: Bool, _ ledger: inout Stilln
       why.ended = why.pictured && seen == nil ? .picture : isQuiet ? .time : .proof
       return verdict
     }
-    let next = waits || over >= end ? began + betweenNs : min(end, began + betweenNs)
+    var next = waits || over >= end ? began + betweenNs : min(end, began + betweenNs)
+    if want.isFill, due > over { next = min(next, due) } // a form waits no longer than it has to
     if next > over { try sleep(next - over) }
   }
 }

@@ -175,7 +175,8 @@ private func drawn() -> [Win] { windows() } // inside of the struct, `windows` i
 /// One step under watch: made right before it, asked right after it. What it reads of texts is only compared and goes nowhere.
 final class Watched {
   private var want: Want
-  private let of: Subject, calls: WitnessCalls, ledgers: Ledgers, check: () throws -> Void
+  private let of: Subject, calls: WitnessCalls, ledgers: Ledgers
+  private var check: () throws -> Void
   private var before = Witness(), beforeNs: UInt64 = 0, pointer: CGPoint?, active: pid_t?
   /// Every window that was there before the step, whoever drew it, and those of the program that were out of view then.
   private var drawn: Set<CGWindowID> = [], asleep: Set<CGWindowID> = []
@@ -217,15 +218,15 @@ final class Watched {
 
   /// Of a step from behind, whose engine also tells where to look. `left`: false when its last part never went out. What began is never told as not done;
   /// but after a part of it only what was asked for proves it, not that something changed.
-  func verdict(of engine: Background, left: Bool) throws -> Verdict {
+  func verdict(of engine: Background, left: Bool, once: Bool = false) throws -> Verdict {
     step = engine.step; found = engine.found; row = engine.row; hasSeconds = engine.hasSeconds
-    let verdict = try verdict(left: left || engine.began)
+    let verdict = try verdict(left: left || engine.began, once: once)
     guard !left, case let .done(proof) = verdict else { return verdict }
     if case .key = want { return .sent }
     return [.goal, .text].contains(proof) ? verdict : .sent
   }
-  /// `left`: false when the step provably never went out.
-  func verdict(left: Bool) throws -> Verdict {
+  /// `left`: false when the step provably never went out. `once`: `stillFilled` takes the second look at the text of a fill.
+  func verdict(left: Bool, once: Bool = false) throws -> Verdict {
     guard left else { return .failed }
     if let crossing { return try crossing.verdict(ledgers) }
     var why = Why(pictured: wantsPicture)
@@ -233,13 +234,24 @@ final class Watched {
     let verdict = try ledgers.use(of.window, of.pid) { ledger in
       ledger.see(at: beforeNs, before)
       ledger.step(at: nowNs())
-      return try watched(want, before, left: left, &ledger, &why, now: nowNs, sleep: { ns in
-        let end = nowNs() + ns
-        while nowNs() < end { try check(); usleep(UInt32(min(sliceNs, end - min(end, nowNs())) / 1000)) }
-      }, look: { try look(first: false) }, late: late)
+      return try watched(want, before, left: left, once: once, &ledger, &why, now: nowNs, sleep: sleep, look: { try look(first: false) }, late: late)
     }
     if verdict == .done(.windowGone) { ledgers.forget(of.window) }
     return verdict
+  }
+  private func sleep(_ ns: UInt64) throws {
+    let end = nowNs() + ns
+    while nowNs() < end { try check(); usleep(UInt32(min(sliceNs, end - min(end, nowNs())) / 1000)) }
+  }
+
+  /// Whether both steps are about the same field.
+  func isIn(_ other: Watched) -> Bool { of.el.flatMap { el in other.of.el.map { CFEqual($0, el) } } == true }
+  /// The second look at a field that showed its text at `since`, under the check of the request that asks for it. A field that is gone or gives no text is `sent`.
+  func stillFilled(since: UInt64, check: @escaping () throws -> Void) throws -> Verdict {
+    self.check = check
+    let due = since + reachNs, now = nowNs()
+    if due > now { try sleep(due - now) }
+    return judge(want, before, try look(first: false), left: true) { _ in false }
   }
 
   private var wantsPicture: Bool {

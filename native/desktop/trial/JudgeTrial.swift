@@ -80,7 +80,12 @@ private func strongCases() {
 
   check("9 fill", [("shown", said(.fill("Rina"), from: { $0.text = "" }) { $0.text = "Rina" } == .done(.text)), ("another text", said(.fill("Rina"), from: { $0.text = "" }) { $0.text = "Rin" } == .other),
     ("the old text", said(.fill("Rina"), from: { $0.text = "abc" }) { _ in } == .other), ("not readable", said(.fill("Rina"), from: { $0.text = "" }) { $0.text = nil } == .sent),
-    ("written in another way by the field", said(.fill("0812 34"), from: { $0.text = "" }) { $0.text = "0812-34" } == .sent), ("shown a little later", step(.fill("Rina")) { ms in witness { $0.text = ms < 100 ? "" : "Rina" } }.verdict == .done(.text))])
+    ("gone at the second look", step(.fill("Rina")) { ms in witness { $0.text = ms < 100 ? "Rina" : nil; $0.targetThere = ms < 100 } }.verdict == .sent), ("no text at the second look", step(.fill("Rina")) { ms in witness { $0.text = ms < 100 ? "Rina" : nil } }.verdict == .sent),
+    ("written in another way by the field",said(.fill("0812 34"), from: { $0.text = "" }) { $0.text = "0812-34" } == .sent), ("shown a little later", step(.fill("Rina")) { ms in witness { $0.text = ms < 100 ? "" : "Rina" } }.verdict == .done(.text))])
+  func cut(at end: Int) -> Told { step(.fill("abcdef")) { ms in witness { $0.text = ms < end ? "abcdef" : "abc" } } }
+  let kept = step(.fill("abcdef")) { _ in witness { $0.text = "abcdef" } }, back = step(.fill("abcdef")) { ms in witness { $0.text = (100..<150).contains(ms) ? "abc" : "abcdef" } }
+  check("58 the text of a fill has to stand", [0, 1, 60, 150, 249].map { ms in let told = cut(at: ms); return ("cut after \(ms) ms: \(told)", told.verdict == .other) } + [("it stands: \(kept)", kept.verdict == .done(.text) && (250...260).contains(kept.ms)),
+    ("another text in between, so the time starts anew: \(back)", back.verdict == .done(.text) && back.ms >= 400)])
   check("10 type", [("there already", said(.type("Rina"), from: { $0.text = "Rina" }) { _ in } == .sent), ("changed and holds it", said(.type("Rina"), from: { $0.text = "abc" }) { $0.text = "Rina" } == .done(.text)),
     ("only the number, as many more", said(.type("Rina"), from: { $0.count = 3 }) { $0.count = 7 } == .done(.text)), ("another number", said(.type("Rina"), from: { $0.count = 3 }) { $0.count = 6 } == .sent),
     ("a number as macOS counts", said(.type("é😀"), from: { $0.count = 0 }) { $0.count = 3 } == .done(.text)), ("another text", said(.type("Rina"), from: { $0.text = "abc" }) { $0.text = "ab" } == .sent), ("only the picture", said(.type("Rina")) { $0.tiles = tiles([other: 1]) } == .sent)])
@@ -431,7 +436,7 @@ private func blindCases() {
   // The field gives no text before the third look.
   func inThird(_ want: Want, _ text: String) -> Told { drawnAt(1_000, want, from: { $0.text = nil }) { $0.text = text } }
   let filled = inThird(.fill("abc"), "abc"), wrong = inThird(.fill("abc"), "abd"), typed = drawnAt(1_000, .type("abc"), from: { $0.text = "x" }) { $0.text = "xabc" }
-  check("57 on a slow Mac the text of a fill counts whenever it is seen", [("first in the third look: \(filled)", filled.verdict == .done(.text) && filled.why.looks == 3), ("another text: \(wrong)", wrong.verdict == .other), ("what was typed is not the whole text: \(typed)", typed.verdict == .sent)])
+  check("57 on a slow Mac the text of a fill counts whenever it is seen", [("first in the third look: \(filled)", filled.verdict == .done(.text) && filled.why.looks == 5), ("another text: \(wrong)", wrong.verdict == .other), ("what was typed is not the whole text: \(typed)", typed.verdict == .sent)])
 
   struct Stopped: Error {}
   var ledger = Stillness(), why = Why(pictured: true), now = ns(1_000), n = 0, stopped = false
