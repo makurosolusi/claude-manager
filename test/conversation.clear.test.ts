@@ -3,7 +3,7 @@ import { BARGE, createBargeIn, INTERRUPT_MARK } from "../src/web/lib/conversatio
 import { createConversation, PRESS_MS } from "../src/web/lib/conversation.loop.ts";
 import { WRITE_MIN_MS } from "../src/web/lib/conversation.mic.ts";
 import { CONV, createVad, phantomThanks, type ConvState, type Hear } from "../src/web/lib/conversation.vad.ts";
-import { getHeld, setHeld } from "../src/web/lib/held.client.ts";
+import { getHeld, HELD_LEFT_MS, HELD_MS, setHeld } from "../src/web/lib/held.client.ts";
 import { LIVE_FALLBACK } from "../src/web/lib/live.fallback.ts";
 import { resetLiveOptions } from "../src/web/lib/live.options.ts";
 import { loadVad, resetVad } from "../src/web/lib/vad.silero.ts";
@@ -477,6 +477,137 @@ describe("in a conversation", () => {
       await advance(100);
       expect(playing()).toBe(0);
       expect(h.state()).toBe("listening");
+      expect(h.sent).toEqual([]);
+      h.c.stop(null);
+    });
+
+    const writes = () => fx.fetched.filter((u) => u === "/api/speech/transcribe").length;
+
+    test.each([[["", "Stop.", ""]], [["", "", "Stop."]]])("10: three brief sounds, %j, are all written down, one at a time and in order", async (texts) => {
+      const h = await speaking();
+      const n = writes();
+      let next = hold();
+      for (const text of texts) await sound(text, [SHORT], 1_000);
+      for (const [i, text] of texts.entries()) {
+        expect(writes()).toBe(n + i + 1);
+        const known = next;
+        next = hold();
+        fx.transcript = text;
+        known();
+        await advance(100);
+        const stopped = texts.slice(0, i + 1).includes("Stop.");
+        expect(playing()).toBe(stopped ? 0 : 1);
+        expect(h.state()).toBe(stopped ? "listening" : "speaking");
+      }
+      expect(writes()).toBe(n + 3);
+      expect(h.sent).toEqual([]);
+      expect(getHeld()).toBeNull();
+      h.c.stop(null);
+    });
+
+    test("10: two words that begin his sentence while a cough is written down are part of it", async () => {
+      const h = await speaking();
+      const cough = hold();
+      await sound("", [SHORT], 1_000);
+      await sound("Stop.", [SHORT, SHORT], 200);
+      await voice("stop stop servernya sebelum rilis", 1_500);
+      expect(h.state()).toBe("hearing");
+      fx.transcript = "";
+      cough();
+      await advance(0);
+      expect(h.state()).toBe("hearing");
+      fx.transcript = "stop stop servernya sebelum rilis";
+      await quiet();
+      expect(h.sent).toEqual([`stop stop servernya sebelum rilis\n\n${INTERRUPT_MARK}`]);
+      expect(getHeld()).toBeNull();
+      h.c.stop(null);
+    });
+
+    const ROW = "nanti kita makan siang di mana";
+    /** A row that waits while the reply plays on. */
+    async function rowOver() {
+      answer = HOLD;
+      const h = await speaking();
+      await voice(ROW, 1_500);
+      await quiet();
+      expect(getHeld()?.text).toBe(ROW);
+      expect(h.state()).toBe("speaking");
+      frame(0.02); // the model reads the reopened mic before he speaks
+      await pause();
+      return h;
+    }
+
+    test("a brief kirim: the microphone opens once, though the row went out before it did", async () => {
+      const h = await rowOver();
+      const media = navigator.mediaDevices, real = media.getUserMedia;
+      const granted = Promise.withResolvers<void>();
+      media.getUserMedia = async (o) => { await granted.promise; return real.call(media, o); };
+      const n = fx.streams.length;
+      await voice("Kirim.", 200);
+      await pause();
+      expect(h.sent).toEqual([ROW]);
+      expect(h.state()).toBe("adding");
+      granted.resolve();
+      await advance(100);
+      expect(fx.streams).toHaveLength(n + 1);
+      expect(openMic()).not.toBeNull();
+      expect(h.state()).toBe("adding");
+      h.c.stop(null);
+    });
+
+    test.each(["kirim", "nothing", "the talk ends"])("a brief sound at 11.5 s of the row's 12 s, known later: %s", async (how) => {
+      const h = await rowOver();
+      const { at } = getHeld()!;
+      await advance(at + 11_500 - fx.now);
+      const known = hold();
+      await sound(how === "kirim" ? "Kirim." : "", [SHORT], 250);
+      if (how === "the talk ends") h.c.stop(null);
+      await advance(at + HELD_MS + 300 - fx.now);
+      expect(getHeld()?.text).toBe(ROW);
+      if (how !== "the talk ends") known();
+      await advance(100);
+      expect(h.sent).toEqual(how === "kirim" ? [ROW] : []);
+      expect(getHeld()?.text ?? null).toBe(how === "kirim" ? null : ROW);
+      await advance(HELD_LEFT_MS);
+      expect(getHeld()).toBeNull();
+      h.c.stop(null);
+    });
+
+    test("a ringtone that paused the reply for nothing goes on: the reply plays on, and his sentence pauses it at once", async () => {
+      const h = await speaking();
+      await voice("", 6_000, 0.8);
+      expect(h.states).toContain("hearing");
+      expect(h.state()).toBe("speaking");
+      const n = h.states.length;
+      await voice("", 3_000, 0.8);
+      expect(h.states).toHaveLength(n);
+      expect(playing()).toBe(1);
+      await voice("tunda rilis sampai besok pagi", 1_500);
+      expect(h.state()).toBe("hearing");
+      expect(playing()).toBe(0);
+      await quiet();
+      expect(h.sent).toEqual([`tunda rilis sampai besok pagi\n\n${INTERRUPT_MARK}`]);
+      h.c.stop(null);
+    });
+
+    test("12: a brief manager jeda known after another voice paused the reply, with a sentence queued: silent until manager lanjut", async () => {
+      const h = await speaking();
+      const known = hold();
+      await sound("Manager jeda.", [SHORT], 2_000);
+      await voice("Manager jeda.", 1_000);
+      expect(h.state()).toBe("hearing");
+      deliver({ ...clip("c1", M), text: "the next sentence" });
+      const n = fx.sources.length;
+      known();
+      await advance(3_000);
+      expect(h.state()).toBe("paused");
+      expect(playing()).toBe(0);
+      expect(fx.sources).toHaveLength(n);
+      expect(fx.streams.filter((s) => !s.tracks[0]!.stopped)).toHaveLength(1);
+      await voice("manager lanjut", 1_000);
+      await advance(CONV.QUICK_SILENCE_MS + 1_000);
+      expect(h.state()).toBe("listening");
+      expect(openMic()).not.toBeNull();
       expect(h.sent).toEqual([]);
       h.c.stop(null);
     });

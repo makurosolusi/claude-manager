@@ -102,8 +102,8 @@ export interface BargeDecision { speechMs: number; meanProb: number | null; drop
 /** The duck-and-see detector for one playing reply. `feed` gets each tick's mic reading, the reply's level (kept for the callers'
  *  traces; the duck is the echo check), the room's noise floor and the time (ms). After any other step than "duck", `decision()` says why.
  *  `bar`: the sound that paused this reply `bar` times for nothing still goes on, so it only ducks until AGAIN_QUIET_MS of quiet
- *  (AGAIN_MAX_MS); 0: no such sound. */
-export function createBargeIn(bar = 0) {
+ *  (AGAIN_MAX_MS); 0: no such sound. `tone`: that sound had no clear voice, so a stretch with clear voice is another one and pauses. */
+export function createBargeIn(bar = 0, tone = false) {
   let barred = bar > 0;
   let barredAt: number | null = null; // the first reading
   let voiceAt = 0; // the last reading with that sound in it
@@ -155,7 +155,8 @@ export function createBargeIn(bar = 0) {
       if (sustained(h, floor)) { speechMs += dt; rmsSum += h.rms; rmsN++; lastLoud = t; }
       // The level is judged on the mean of his speech, not tick by tick: a 20 ms reading dips between syllables.
       const kept = rmsN > 0 && rmsSum / rmsN >= before * BARGE.DROP;
-      if (speechMs >= BARGE.CONFIRM_MS && kept && !barred) return decide("cut", "sustained speech through the duck");
+      const other = !barred || (tone && (clear ?? 0) >= CONV.CLEAR_MS);
+      if (speechMs >= BARGE.CONFIRM_MS && kept && other) return decide("cut", "sustained speech through the duck");
       if (t - duckAt < BARGE.GIVE_UP_MS) return "none";
       if (speechMs < BARGE.CONFIRM_MS) return decide("restore", "brief: too little speech after the duck");
       return decide("restore", kept ? "same sound: it paused the reply before" : "echo: the level fell with the duck");

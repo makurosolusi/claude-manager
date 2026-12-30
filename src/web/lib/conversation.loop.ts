@@ -159,25 +159,26 @@ export function createConversation(d: ConvDeps) {
     if (queue.pending() && !hushed) return b.playNext();
     if (sound === "turn") replyDue = false;
     if (mic) void closeMic(false); // he paused while a turn waited for its verdict or its send: that mic would stay on unseen
-    const s: ConvState = paused.on ? "paused" : replyDue ? "adding" : "listening";
-    go(s);
+    go(paused.on ? "paused" : replyDue ? "adding" : "listening");
     quietSince = Date.now();
     const my = ++turn;
+    // The turn number alone says so: "listening" may become "adding" meanwhile, when words of his go out.
+    const wanted = () => my === turn && ctx !== null;
     heard = shown = "";
     heardAt = null;
     r.cutText = null; // this turn does not begin over a reply
     if (sound && !(paused.on && sound === "turn")) {
       await cue(sound); // ended before the mic opens so it is neither recorded nor heard as speech
-      if (my !== turn || state !== s || !ctx) return;
+      if (!wanted()) return;
     }
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     } catch (err) {
-      if (my === turn) end(micError(err));
+      if (wanted()) end(micError(err));
       return;
     }
-    if (!keepStream(stream, () => my !== turn || state !== s || !ctx) || !ctx) return;
+    if (!keepStream(stream, () => !wanted())) return;
     mic = record(levelOf(ctx, stream));
     if (press && !paused.on) press.until ??= Date.now() + PRESS_MS;
     // The mic was unplugged or the system took it (iOS): end now instead of waiting out the quiet limit.
@@ -259,7 +260,7 @@ export function createConversation(d: ConvDeps) {
     const echo = r.cutText; // this turn began by talking over a reply: its words may be that reply's echo
     r.cutText = null;
     r.quiet = mic?.vad.quiet(Date.now()) ?? Infinity;
-    const clear = mic?.vad.clear() ?? null;
+    const clear = r.clear = mic?.vad.clear() ?? null;
     const clip = await closeMic(true); // null: the mic was lost, and only the live words are left
     const words = liveWords; // what the browser heard while the clip was recorded (a preview; the server's text wins)
     if (stale(g)) return;

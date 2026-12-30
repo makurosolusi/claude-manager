@@ -770,6 +770,84 @@ describe("once, and only when judged (T-2469)", () => {
   });
 });
 
+describe("the microphone opens though his words go out meanwhile", () => {
+  const LONG = "tolong cek laporan penjualan";
+  const openMics = () => fx.streams.filter((s) => !s.tracks[0]!.stopped).length;
+  /** No microphone is granted until the returned function runs. */
+  function holdMic(): () => void {
+    const media = navigator.mediaDevices, real = media.getUserMedia;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    media.getUserMedia = async (o) => { await promise; return real.call(media, o); };
+    return resolve;
+  }
+
+  test.each(["its tone", "the microphone"])("Send tapped while his turn waits for %s", async (what) => {
+    const h = await later();
+    rest = HOLD;
+    await h.say(LONG);
+    deliver(clip("c1", M));
+    await advance(100);
+    expect(h.state()).toBe("speaking");
+    const n = fx.streams.length;
+    const grant = what === "its tone" ? () => {} : holdMic();
+    stopAllSpeech(); // the tone, then the microphone
+    if (what !== "its tone") await advance(500);
+    expect(fx.streams).toHaveLength(n);
+    sendHeld(M);
+    await advance(0);
+    expect(h.state()).toBe("adding");
+    expect(fx.streams).toHaveLength(n);
+    grant();
+    await advance(500);
+    expect(h.sent).toHaveLength(1);
+    expect(fx.streams).toHaveLength(n + 1);
+    expect(openMics()).toBe(1);
+    expect(h.state()).toBe("adding");
+    h.c.stop(null);
+  });
+
+  test("an order that fails sends his words while the microphone is asked for", async () => {
+    const h = await later();
+    answers = [{ kind: "steps", mac: "Studio", did: [], more: false, note: "It did not work." }];
+    await h.speak("buka Safari");
+    const grant = holdMic();
+    const written = Promise.withResolvers<void>();
+    fx.transcribeGate = written.promise;
+    await advance(3_000);
+    expect(h.state()).toBe("listening");
+    expect(h.sent).toEqual([]);
+    written.resolve();
+    await advance(100);
+    expect(h.sent).toHaveLength(1);
+    expect(h.state()).toBe("adding");
+    expect(openMics()).toBe(0);
+    grant();
+    await advance(100);
+    expect(openMics()).toBe(1);
+    expect(h.state()).toBe("adding");
+    h.c.stop(null);
+  });
+
+  test("the talk ended, or its next reply began, before the microphone was granted: it does not open", async () => {
+    for (const how of ["ended", "reply"]) {
+      const h = await later({ live: false });
+      rest = "hang";
+      await h.speak("mau kopi atau teh");
+      while (h.state() !== "sending") await advance(CONV.TICK_MS);
+      const grant = holdMic();
+      h.c.pause(); // its microphone waits for "manager lanjut"
+      if (how === "ended") h.c.stop(null);
+      else deliver(clip("c1", M));
+      await advance(JUDGE_MS + 1_000);
+      expect(h.state()).toBe(how === "ended" ? "off" : "speaking");
+      grant();
+      await advance(100);
+      expect(openMics()).toBe(0);
+      h.c.stop(null);
+    }
+  });
+});
+
 describe("the sent tone", () => {
   test("sending does not wait for it, the mic does", async () => {
     const h = await later({ live: false });

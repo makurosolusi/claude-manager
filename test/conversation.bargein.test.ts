@@ -154,6 +154,19 @@ describe("duck-and-see detector", () => {
     });
   });
 
+  test("barred by a tone, a clear voice pauses at once and the tone does not; by a voice, or without the model, nothing does", () => {
+    const first = (tone: boolean, mic: number | Hear) => {
+      const d = createBargeIn(1, tone);
+      run(d, 0, 3_000, { rms: LOUD, prob: 0.8 }); // the sound goes on
+      return run(d, 3_000, 2_000, mic).map((s) => s.step);
+    };
+    const his = { rms: LOUD, prob: 0.97 };
+    expect(first(true, his)).toContain("cut");
+    expect(first(true, { rms: LOUD, prob: 0.8 })).not.toContain("cut");
+    expect(first(false, his)).not.toContain("cut");
+    expect(first(true, LOUD)).not.toContain("cut");
+  });
+
   test("his own sentence gets through a barred sound after 30 s at most, or 5 s of quiet", () => {
     const barred = run(createBargeIn(BARGE.AGAIN_MAX_MS.length), 0, 32_000, LOUD);
     expect(barred.map((s) => s.step)).toContain("cut");

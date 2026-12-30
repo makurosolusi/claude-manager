@@ -20,9 +20,9 @@ export function setHeldClock(next: HeldClock = REAL): void {
 let row: HeldRow | null = null;
 let until = 0;
 let timer: unknown = null;
-/** What keeps the row: he is on it, or he is speaking and may be about to send it. It is not the row's own, so a row that replaces
- *  another stays kept. */
-type Keeper = "pointer" | "focus" | "speech";
+/** What keeps the row: he is on it, or he is speaking and may be about to send it, or a brief sound over a reply is written down
+ *  ("check"), which may be "Kirim.". It is not the row's own, so a row that replaces another stays kept. */
+type Keeper = "pointer" | "focus" | "speech" | "check";
 const kept = new Set<Keeper>();
 /** The row that went out last, until there is another. */
 let sent: { managerId: string; text: string; at: number } | null = null;
@@ -45,7 +45,7 @@ export function setHeld(next: HeldRow | null): void {
   subs.forEach((f) => f());
 }
 
-/** The pointer or the focus came onto the row, or left it; or he began to speak, or that turn is over. */
+/** The pointer or the focus came onto the row, or left it; or he began to speak, or that is over. */
 export function keepHeld(by: Keeper, on: boolean): void {
   if (on) kept.add(by);
   else if (!kept.delete(by)) return;

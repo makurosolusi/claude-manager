@@ -6,6 +6,7 @@ import { traceInfo, traceTick } from "@/lib/voice.trace.ts";
 import { BARGE, type BargeDecision, createBargeIn } from "@/lib/conversation.bargein.ts";
 import { outcomeOf } from "@/lib/conversation.outcome.ts";
 import { warn } from "@/lib/conversation.start.ts";
+import { keepHeld } from "@/lib/held.client.ts";
 import { playClip, playLevel, type Playing } from "@/lib/conversation.play.ts";
 import { stopAllSpeech, whileHeTalks } from "@/lib/voice.stop.ts";
 import type { CueName } from "@/lib/cue.sets.ts";
@@ -31,14 +32,14 @@ type ReplyStep = (typeof STEPS)[number];
 const LAST_WORDS = 20;
 
 const fresh = () => ({ ticks: 0, maxProb: 0, voiced: 0, step: "none" as ReplyStep });
-/** One reply: how often it was paused for nothing, and the bar for the sound that did it last (createBargeIn). */
-export const newReply = () => ({ paused: 0, bar: 0 });
+/** One reply: how often it was paused for nothing, and the bar for the sound that did it last, a tone or not (createBargeIn). */
+export const newReply = () => ({ paused: 0, bar: 0, tone: false });
 
 /** A brief sound over the reply of detector `det`, said in session `g` while the clips `said` were heard, as recorded in `clip`. */
 interface Brief { det: unknown; d: BargeDecision; clip: Promise<Clip>; reply: ReturnType<typeof newReply>; said: string[]; g: number }
 /** One being written down. `ducks`: the reply stays low meanwhile; `done`: what its words do, once known; `joined`: a sentence followed at
- *  once, so its words are part of his turn; `next`: the latest one that came meanwhile, checked after it. */
-interface Check extends Brief { ducks: boolean; done: (() => void) | null; joined: boolean; next: Brief | null }
+ *  once, so its words are part of his turn; `next`: those that came meanwhile, checked after it, one at a time. */
+interface Check extends Brief { ducks: boolean; done: (() => void) | null; joined: boolean; next: Brief[] }
 
 /** What the reply side needs from the loop. */
 export interface BargeEnv {
@@ -90,6 +91,7 @@ export function createBarge(e: BargeEnv) {
     det: null as ReturnType<typeof createBargeIn> | null, // the talk-over detector while a reply plays with the mic open
     reply: newReply(), // a new one for each reply
     quiet: 0, // how long it had been quiet when his turn over the reply ended
+    clear: null as number | null, // the clear voice in that turn
     check: null as Check | null,
     vol: 1, // the reply's volume (BARGE.DUCK while the owner may be talking over it)
     cuts: 0, // one per reply cut short (or paused): a clip decoded for it meanwhile is not played
@@ -103,6 +105,9 @@ export function createBarge(e: BargeEnv) {
     sum: fresh(), // this reply's talk-over summary
     said: new Map<string, string>(), // clip id -> its words, for the echo check
   };
+  const checks = new Set<Check>(); // the ones not done yet, also of an older detector
+  /** One of them may be the "Kirim." that sends the held row, so it waits for them; for none of a talk that ended. */
+  const keepRow = () => keepHeld("check", [...checks].some((c) => !e.stale(c.g)));
 
   /** Fetches and decodes the next ready clip; null when none is ready. */
   function load(): ReplyClip | null {
@@ -134,7 +139,10 @@ export function createBarge(e: BargeEnv) {
     r.playing = true;
     r.cur = next;
     e.go("speaking");
-    if (e.barge() && !e.paused() && !e.mic()) void openBarge();
+    if (!e.mic()) {
+      if (e.barge() && !e.paused()) void openBarge();
+      else e.nextTurn(); // a listen() still waiting for its microphone is over
+    }
     const audio = await next.audio;
     const c = e.ctx();
     if (e.stale(g) || !c || k !== r.cuts) return; // ended, or the owner cut (or paused) the reply meanwhile
@@ -168,7 +176,7 @@ export function createBarge(e: BargeEnv) {
     const c = e.ctx();
     if (!keepStream(stream, () => my !== e.turn() || e.state() !== "speaking" || !e.ctx()) || !c) return;
     e.setMic(e.record(levelOf(c, stream)));
-    r.det = createBargeIn(r.reply.bar);
+    r.det = createBargeIn(r.reply.bar, r.reply.tone);
     traceInfo("open", { ...micReport(stream), out: r.out?.mode ?? "direct" });
     // A dead or silent mic (a system-audio tap that ended, R1 of the plan) is logged; an ended one stops talk-over for this reply.
     stream.getAudioTracks().forEach((t) => {
@@ -188,6 +196,7 @@ export function createBarge(e: BargeEnv) {
     r.play?.volume(1);
     void e.closeMic(false);
     settle();
+    keepRow(); // the talk may have ended
   }
 
   const reach = (s: ReplyStep) => { if (STEPS.indexOf(s) > STEPS.indexOf(r.sum.step)) r.sum.step = s; };
@@ -245,16 +254,24 @@ export function createBarge(e: BargeEnv) {
   }
 
   /** Writes a brief sound down. After a duck (`ducks`) the reply stays low for at most STOP_CHECK_MS; its words count also when they come
-   *  later. */
-  async function check(b: Brief, ducks: boolean): Promise<void> {
-    const c: Check = { ...b, ducks, done: null, joined: false, next: null };
+   *  later. Then the first of `next` is. */
+  async function check(b: Brief, ducks: boolean, next: Brief[] = []): Promise<void> {
+    const c: Check = { ...b, ducks, done: null, joined: false, next };
+    checks.add(c);
+    keepRow();
     if (!r.check || r.check.det !== r.det) r.check = c;
     const wait = setTimeout(() => { c.ducks = false; volume(); }, BARGE.STOP_CHECK_MS);
     const out = await c.clip.then((clip) => transcribe(clip, true)).catch((err: unknown) => { warn(`a brief sound over ${e.managerId}'s reply could not be written down`)(err); return null; });
     clearTimeout(wait);
     c.ducks = false;
     if (c.joined) return;
-    c.done = () => { if (out && !("error" in out)) act(c, out.text); if (c.next) void check(c.next, false); };
+    c.done = () => {
+      if (out && !("error" in out)) act(c, out.text);
+      const [first, ...rest] = c.next;
+      if (first) void check(first, false, rest);
+      checks.delete(c);
+      keepRow();
+    };
     if (r.check === c) settle();
     else c.done();
   }
@@ -288,10 +305,12 @@ export function createBarge(e: BargeEnv) {
       clear = clear === null || b.d.clear === null ? null : clear + b.d.clear;
       return true;
     };
-    if (c?.next && near(c.next)) c.next = null;
-    if (c && !c.next && near(c)) {
+    while (c?.next.length && near(c.next.at(-1)!)) c.next.pop();
+    if (c && !c.next.length && near(c)) {
       c.joined = true;
       r.check = null;
+      checks.delete(c);
+      keepRow();
     }
     return { from, clear };
   }
@@ -312,7 +331,7 @@ export function createBarge(e: BargeEnv) {
     if (step === "duck") reach("duck");
     const c = r.check?.det === r.det ? r.check : null; // one at a time, and the recording it reads from goes on
     if (d?.brief && m.rec.state !== "inactive") { // else the mic just ended
-      if (c) c.next = brief(m, d);
+      if (c) c.next.push(brief(m, d));
       else void check(brief(m, d), step === "restore");
     } else if (!c && r.det.idle() && now - m.recAt >= BARGE.ROLL_MS) e.restart(m); // keeps the pre-roll before his first word short
     if (step !== "none") volume();
@@ -350,6 +369,7 @@ export function createBarge(e: BargeEnv) {
     r.held = null;
     const times = Math.min(++r.reply.paused, BARGE.AGAIN_QUIET_MS.length);
     r.reply.bar = r.quiet < BARGE.AGAIN_QUIET_MS[times - 1]! ? times : 0; // what paused it may still sound
+    r.reply.tone = r.clear !== null && r.clear < CONV.CLEAR_MS;
     return h?.at === undefined ? h : { ...h, at: Math.max(0, h.at - BARGE.RESUME_BACK_S) };
   }
 
