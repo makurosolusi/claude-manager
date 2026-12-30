@@ -24,32 +24,27 @@ enum PanelLook {
 
   /// The look of `PanelStep.chosen`, with its limits and its questions, and what each kind of question took.
   private static func look(_ panel: FilePanel, _ calls: PlaceCalls) -> Json {
-    var spent: [String: (n: Int, ns: UInt64, most: UInt64)] = [:], seen = 0, chosen: [Json] = []
+    var spent: [String: (n: Int, ns: UInt64, most: UInt64)] = [:], chosen: [Json] = []
     func timed<T>(_ what: String, _ ask: () -> T) -> T {
       let from = nowNs(), got = ask(), ns = nowNs() - from, was = spent[what] ?? (0, 0, 0)
       spent[what] = (was.n + 1, was.ns + ns, max(was.most, ns))
       return got
     }
     func ms(_ ns: UInt64) -> Double { Double(ns / 10_000) / 100 }
-    var tree = calls.tree
-    tree.read = { el in timed("read") { calls.tree.read(el) } }
-    tree.value = { el, name in timed("value") { calls.tree.value(el, name) } }
-    tree.frame = { el in timed("frame") { calls.tree.frame(el) } }
-    tree.ask = { el, question in timed("ask") { calls.tree.ask(el, question) } }
-    let listing = Listing(.inView, tree), late = Late.count, from = nowNs()
-    let isRead = walk([panel.el], limit: 1_000, ms: 800, listing: listing) { e in
-      seen += 1
-      guard listRoles.contains(e.role) else { return true }
+    var timely = calls
+    timely.value = { el, name in timed("select") { calls.value(el, name) } }
+    timely.tree.read = { el in timed("read") { calls.tree.read(el) } }
+    timely.tree.value = { el, name in timed("value") { calls.tree.value(el, name) } }
+    timely.tree.frame = { el in timed("frame") { calls.tree.frame(el) } }
+    timely.tree.ask = { el, question in timed("ask") { calls.tree.ask(el, question) } }
+    let late = Late.count, from = nowNs()
+    let isRead = lists(in: panel.el, timely) { e, all in
       timed("chosen") {
-        for item in selected(e.el, calls).prefix(100) { chosen.append(["list": e.role, "address": address(of: item, calls), "name": name(of: item, calls)]) }
+        for item in all.prefix(100) { chosen.append(["list": e.role, "address": address(of: item, calls), "name": name(of: item, calls), "on": boolean(calls.value(item, kAXEnabledAttribute)) as Any? ?? NSNull()]) }
       }
-      return true
     }
-    return ["ms": ms(nowNs() - from), "seen": seen, "read": isRead, "cut": listing.cut, "late": Late.count - late, "chosen": chosen,
+    return ["ms": ms(nowNs() - from), "read": isRead, "late": Late.count - late, "chosen": chosen,
             "spent": spent.mapValues { ["n": $0.n, "ms": ms($0.ns), "most": ms($0.most)] as Json }]
-  }
-  private static func selected(_ list: AXUIElement, _ calls: PlaceCalls) -> [AXUIElement] {
-    [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute].lazy.map { axElements(calls.value(list, $0)) }.first { !$0.isEmpty } ?? []
   }
   private static func address(of item: AXUIElement, _ calls: PlaceCalls) -> Any {
     switch itemAddress(item, calls) {

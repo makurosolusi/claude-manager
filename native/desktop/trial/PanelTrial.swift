@@ -32,6 +32,9 @@ final class PanelDesk {
   var enters = false, hears = true
   /// Another file that the panel chooses in place of the asked one, files that are chosen beside it in the same list, and the address it tells of each.
   var lands: String?, beside: [String] = [], address: (String) -> AnyObject = { NSURL(fileURLWithPath: $0) }
+  /// Files in the list beside the chosen one. Set: a file in a column is a group with a picture and its name, and only the name tells an address,
+  /// as GitHub's Macs with macOS 15.8 do.
+  var others: Int?
   /// Windows that macOS still lists though they are not on the screen, and whether they have a place on a desktop: one that is closed and kept has none.
   var away: [Win] = [], hasDesktop = true
   /// macOS does not answer which windows there are, or on which desktop one is.
@@ -130,6 +133,7 @@ final class PanelDesk {
       let at = CGRect(x: 220, y: 200 + i * 20, width: 200, height: 20), title: [String: AnyObject] = [kAXValueAttribute: shows(path) as CFString]
       let item: M.Node, named: M.Node
       switch view {
+      case .columns where others != nil: (item, named) = parted(path, at, in: list)
       case .columns: item = mac.add(kAXTextFieldRole, "", at, in: list, title); named = item
       case .list: item = mac.add(kAXRowRole, "", at, in: list); named = mac.add(kAXTextFieldRole, "", at, in: mac.add(kAXCellRole, "", at, in: item), title)
       case .icons: item = mac.add(kAXGroupRole, "", at, in: list, [kAXEnabledAttribute: !dimmed as CFBoolean]); named = mac.add(kAXStaticTextRole, "", at, in: item, title)
@@ -139,7 +143,24 @@ final class PanelDesk {
       return item
     }
     list.more[view == .list ? kAXSelectedRowsAttribute : kAXSelectedChildrenAttribute] = items.map(\.el) as CFArray
+    for i in 0..<(others ?? 0) { _ = parted("/hidden-file \(i)", CGRect(x: 220, y: 240 + i, width: 200, height: 1), in: list) }
     if view == .list { list.more[kAXColumnsAttribute] = [items[0].el, panel.el] as CFArray } // the name and the date; a sidebar has one
+  }
+  private func parted(_ path: String, _ at: CGRect, in list: M.Node) -> (item: M.Node, name: M.Node) {
+    let item = mac.add(kAXGroupRole, "", at, in: list)
+    _ = mac.add(kAXImageRole, "", at, in: item)
+    return (item, mac.add(kAXTextFieldRole, "", at, in: item, [kAXValueAttribute: shows(path) as CFString, kAXURLAttribute: address(path)]))
+  }
+  /// All of the recorded window but its last column: the sidebar with nothing chosen in it, buttons and bars, and each folder on the way with what lies beside it.
+  func recorded(_ way: [(folder: String, kids: Int)]) {
+    let at = CGRect(x: 202, y: 190, width: 6, height: 20), side = mac.add(kAXOutlineRole, "", at, in: panel), bars = mac.add(kAXGroupRole, "", at, in: panel)
+    for i in 0..<17 { _ = mac.add(kAXStaticTextRole, "", at, in: mac.add(kAXCellRole, "", at, in: mac.add(kAXRowRole, "", at, in: side)), [kAXValueAttribute: "Favourite \(i)" as CFString]) }
+    for _ in 0..<80 { _ = mac.add(kAXButtonRole, "", at, in: bars) }
+    for (folder, kids) in way {
+      let list = mac.add(kAXListRole, "", CGRect(x: 208, y: 190, width: 2, height: 250), in: panel), small = CGRect(x: 208, y: 200, width: 2, height: 2)
+      let all = (0..<kids).map { parted($0 == kids / 2 ? folder : "/hidden-folder \($0)", small, in: list).item }
+      list.more[kAXSelectedChildrenAttribute] = [all[kids / 2].el] as CFArray
+    }
   }
   /// The file that was chosen is chosen no more.
   func unchoose() { panel.kids.removeAll { $0 === files } }
@@ -570,7 +591,12 @@ func panelTest() -> Never {
     open(view, tells: tells) { desk in
       change(desk)
       var slow: AXUIElement?
-      func add() { slow = desk.mac.add(kAXGroupRole, "", CGRect(x: 220, y: 450, width: 80, height: 20), in: desk.panel).el }
+      // What lies in it is never reached: one more list, with another file chosen.
+      func add() {
+        let at = CGRect(x: 220, y: 450, width: 80, height: 20), part = desk.mac.add(kAXGroupRole, "", at, in: desk.panel), list = desk.mac.add(kAXListRole, "", at, in: part)
+        list.more[kAXSelectedChildrenAttribute] = [desk.mac.add(kAXTextFieldRole, "", at, in: list, [kAXValueAttribute: "hidden-unread.png" as CFString]).el] as CFArray
+        slow = part.el
+      }
       if first { add() }
       let screen = madeUp!
       madeUp!.value = { [unowned desk] el, name in
@@ -613,6 +639,47 @@ func panelTest() -> Never {
     }
   }
   out["43 the name of what is chosen is not reached: \(String(describing: deep.no?.message))"] = refuses(deep, unsure)
+  // The Open window as GitHub's Macs with macOS 15.8 kept it: 641 parts, each read in 2.0 ms at the median and 3.2 ms at the slowest, and only names.
+  let lost = real.appendingPathComponent("hidden-lost.txt")
+  try! Data("x".utf8).write(to: lost)
+  let nowhere = reference(lost)
+  try! FileManager.default.removeItem(at: lost)
+  let way = ["/private", "/private/var", "/private/var/folders", "/private/var/folders/q5", "/private/var/folders/q5/x0", "/private/var/folders/q5/x0/T", "/private/var/folders/q5/x0/T/work", "/private/var/folders/q5/x0/T/work/files"]
+  let asked = way.last! + "/hidden-name.txt"
+  func recorded(_ ms: Double, _ change: (PanelDesk) -> Void = { _ in }) -> (end: (got: WindowResult?, no: Refused?, desk: PanelDesk, ms: UInt64), parts: Int) {
+    let desk = PanelDesk("open-panel", there: [asked])
+    desk.others = 3; desk.address = { _ in nowhere }
+    desk.recorded(Array(zip(way, [5, 4, 31, 2, 1, 4, 108, 3])))
+    desk.choose(way.last! + "/hidden-wrong.txt"); isOn(desk); change(desk)
+    var parts = 0
+    walk([desk.panel.el], limit: 5_000, ms: 1_000) { _ in parts += 1; return true }
+    // Asked once for each part that is read whole, and for nothing else.
+    let screen = madeUp!
+    madeUp!.value = { el, name in if name == kAXServesAsTitleForUIElementsAttribute { usleep(UInt32(ms * 1_000)) }; return screen.value(el, name) }
+    let began = nowNs(), end = run(desk, asked)
+    return ((end.got, end.no, desk, (nowNs() - began) / 1_000_000), parts)
+  }
+  for ms in [2.0, 3.2] {
+    let took = recorded(ms), other = recorded(ms) { $0.lands = way.last! + "/hidden-other.txt" }, old = recorded(ms) { $0.keeps = 60 }, first = recorded(ms) { $0.unchoose(); $0.button.more[kAXEnabledAttribute] = false as CFBoolean }
+    out["44 a window of \(took.parts) parts with the asked file chosen, \(ms) ms for each: its button is pressed, \(String(describing: took.end.no?.message))"] = took.parts > 600 && gives(took.end)
+    out["44 the same with nothing chosen before, \(ms) ms: \(String(describing: first.end.no?.message))"] = gives(first.end)
+    out["44 the same with another file chosen, \(ms) ms: \(String(describing: other.end.no?.message))"] = refuses(other.end, kind)
+    out["44 the same with the old file chosen still, \(ms) ms: \(String(describing: old.end.no?.message))"] = refuses(old.end, kind)
+  }
+  let tooSlow = recorded(9)
+  out["44 a window that cannot be read in time stays unsure: \(String(describing: tooSlow.end.no?.message))"] = refuses(tooSlow.end, unsure)
+  // A list of lists that names the inner one as chosen, whose first file is the asked one: the one that is chosen in it counts.
+  let nested = open(.icons, tells: false) { desk in
+    desk.lands = "/Users/x/hidden-other.png"
+    desk.after = { [unowned desk] in
+      guard $0 == "enter", let inner = desk.panel.kids.last else { return }
+      let at = inner.frame!, outer = desk.mac.add(kAXListRole, "", at, in: desk.panel), first = desk.mac.add(kAXGroupRole, "", at, in: inner)
+      _ = desk.mac.add(kAXStaticTextRole, "", at, in: first, [kAXValueAttribute: name as CFString])
+      inner.kids.reverse(); desk.panel.kids.removeAll { $0 === inner }; outer.kids = [inner]
+      outer.more[kAXSelectedChildrenAttribute] = [inner.el] as CFArray
+    }
+  }
+  out["45 a list in a list is read too: \(String(describing: nested.no?.message))"] = nested.no != nil && nested.desk.presses == 0 && nested.desk.isUp
   do { try FileManager.default.removeItem(at: real) } catch { log("the folder of the trial stays") }
   // The panel or its folder sheet is still arriving: what is drawn moves, and the keyboard is with another window for a moment.
   for asSheet in [false, true] {
