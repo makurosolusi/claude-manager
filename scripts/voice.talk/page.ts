@@ -153,7 +153,7 @@ function hook(heldLabel: string, endSelector: string, companion: string, barLabe
   const besideOf = (button: Element): string => {
     for (let e = button.parentElement; e && e.tagName !== "HEADER"; e = e.parentElement) {
       const text = [...e.childNodes].filter((n) => !n.contains(button)).map((n) => (n instanceof HTMLElement ? n.innerText : n instanceof Text ? n.data : "")).join(" ").trim();
-      if (text) return text;
+      if (text && text !== button.getAttribute("aria-label")) return text; // its tooltip, which may be open under the pointer
     }
     return "";
   };
