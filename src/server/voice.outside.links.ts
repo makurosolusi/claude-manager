@@ -64,7 +64,7 @@ async function browserOn(port: number): Promise<boolean> {
 /** This Mac's lasting id from ioreg's answer; null when it names none. Only a hash: the hardware's own id is told to nobody. */
 export function computerIn(out: string): string | null {
   const uuid = /"IOPlatformUUID" = "([\dA-F-]{36})"/i.exec(out)?.[1];
-  return uuid ? new Bun.CryptoHasher("sha256").update(`claude-manager voice link ${uuid}`).digest("hex").slice(0, 32) : null;
+  return uuid ? new Bun.CryptoHasher("sha256").update(`voice keys of ${uuid}`).digest("hex").slice(0, 32) : null;
 }
 
 /** From the hardware, not from a file: a copied or restored Mac has another one. */

@@ -633,7 +633,7 @@ describe("whose page", () => {
     const out = (uuid: string) => `+-o J314sAP  <class IOPlatformExpertDevice, id 0x100000227>\n    {\n      "IOPlatformSerialNumber" = "TESTSERIAL"\n      "IOPlatformUUID" = "${uuid}"\n    }\n`;
     const uuid = "00000000-1111-2222-3333-444444444444"; // test-only
     const id = computerIn(out(uuid));
-    expect(id).toBe(new Bun.CryptoHasher("sha256").update(`claude-manager voice link ${uuid}`).digest("hex").slice(0, 32));
+    expect(id).toBe(new Bun.CryptoHasher("sha256").update(`voice keys of ${uuid}`).digest("hex").slice(0, 32));
     expect(id).toMatch(/^[\da-f]{32}$/);
     expect(computerIn(out(uuid))).toBe(id);
     expect(computerIn(out(uuid.replace("4444", "5555")))).not.toBe(id);
