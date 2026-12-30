@@ -39,6 +39,7 @@ import "monaco-editor/languages/definitions/ini/register.js";
 import "monaco-editor/languages/definitions/dockerfile/register.js";
 
 import { followTheme, MENU_COLORS, menuThemeColors } from "../lib/workspace.monaco.menu.ts";
+import { EDITOR_SCROLLBAR } from "../lib/workspace.editor.wrap.ts";
 
 /** Built next to this module by src/server/monaco.assets.ts (MONACO_PREFIX + the worker's entry name). */
 const EDITOR_WORKER_URL = "/assets/monaco/editor.worker.js";
@@ -62,7 +63,7 @@ monaco.languages.setMonarchTokensProvider("json", {
 monaco.editor.defineTheme("cm-dark", { base: "vs-dark", inherit: true, rules: [], colors: menuThemeColors(MENU_COLORS.dark) });
 monaco.editor.defineTheme("cm-light", { base: "vs", inherit: true, rules: [], colors: menuThemeColors(MENU_COLORS.light) });
 
-const BASE_OPTIONS = { automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false, fontSize: 13, lineHeight: 20, tabSize: 2, fixedOverflowWidgets: true, padding: { top: 8 }, renderLineHighlight: "line", scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 } } as const;
+const BASE_OPTIONS = { automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false, fontSize: 13, lineHeight: 20, tabSize: 2, fixedOverflowWidgets: true, padding: { top: 8 }, renderLineHighlight: "line", scrollbar: { verticalScrollbarSize: EDITOR_SCROLLBAR, horizontalScrollbarSize: 10 } } as const;
 let seq = 0;
 /** A model whose URI ends in the file name, so Monaco picks the language from the extension. */
 const modelFor = (value: string, path: string) => monaco.editor.createModel(value, undefined, monaco.Uri.from({ scheme: "inmemory", path: `/${++seq}/${path}` }));

@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { PLAIN_MAX_CHARS, PLAIN_MAX_LINES, PlainText, plainLines } from "../src/web/components/workspace.editor.plain.tsx";
 import { EditorPane } from "../src/web/components/workspace.editor.tsx";
 import * as loader from "../src/web/lib/workspace.monaco.load.ts";
-import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
+import { installTinyDom, layout, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 const realLoader = { ...loader };
 const realFetch = globalThis.fetch;
@@ -142,7 +142,31 @@ test("markup is shown literally, only prose wraps, and the view is not focusable
   expect(view(false)).toContain("&lt;script&gt;&amp;amp;&lt;/script&gt;");
   expect(view(false)).toContain('tabindex="-1"');
   expect(view(false)).not.toContain("pre-wrap");
-  expect(view(true)).toContain("whitespace-pre-wrap");
+  expect(view(true)).not.toContain("pre-wrap");
+  expect(view(true)).toContain("[scrollbar-width:none]");
+});
+
+test("a wrapped file is broken into the editor's rows from the measured width, before anything is painted", () => {
+  const proto = Object.getPrototypeOf(tinyBox()) as { getBoundingClientRect: () => unknown };
+  const measure = proto.getBoundingClientRect;
+  const clientWidth = layout.clientWidth;
+  // 50 px of gutter, 10 px for one character, and room for 20 columns beside the scroll bar and the cursor.
+  proto.getBoundingClientRect = function (this: { textContent: string }) {
+    return { width: this.textContent === "n" ? 10 : this.textContent === "ｍ" ? 20 : 50 };
+  };
+  layout.clientWidth = () => 262;
+  try {
+    const box = tinyBox();
+    const root = createRoot(box);
+    roots.push(root);
+    flushSync(() => root.render(<PlainText text="  - the demo tool reads a folder" wrap onScroll={() => {}} />));
+    const parts = plain(box)[0]!.childNodes[0]!.childNodes[1]!.childNodes;
+    expect(parts.map((p) => p.textContent)).toEqual(["  - the demo tool ", "reads a folder"]);
+    expect((parts[1] as unknown as { style: { paddingLeft?: string } }).style.paddingLeft).toBe("2ch");
+  } finally {
+    proto.getBoundingClientRect = measure;
+    layout.clientWidth = clientWidth;
+  }
 });
 
 test("reveal scrolls the line to the middle, and past the end to the last line", () => {
