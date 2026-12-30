@@ -90,8 +90,14 @@ describe("conversation and voice replies beside the microphone", () => {
   test("a click turns replies on or off; before voice works it opens the voice settings instead", () => {
     const calls: string[] = [];
     const click = (view: RepliesView) => {
-      const toggles = VoiceToggles({ replies: { view, turnOn: () => calls.push("on"), turnOff: () => calls.push("off") } }) as unknown as { props: { children: (false | undefined | { props: { children: { props: { onClick: () => void } } } })[] } };
-      toggles.props.children.find((c) => !!c)!.props.children.props.onClick();
+      let press = noop;
+      const Probe = () => { // it reads its key with a hook, so it is called while something renders
+        const toggles = VoiceToggles({ replies: { view, turnOn: () => calls.push("on"), turnOff: () => calls.push("off") } }) as unknown as { props: { children: (false | undefined | { props: { children: { props: { onClick: () => void } } } })[] } };
+        press = toggles.props.children.find((c) => !!c)!.props.children.props.onClick;
+        return null;
+      };
+      renderToStaticMarkup(createElement(Probe));
+      press();
     };
     const before = Object.getOwnPropertyDescriptor(globalThis, "location");
     const location = { hash: "" };

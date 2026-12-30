@@ -114,11 +114,12 @@ describe("E2 and E3: the voice buttons", () => {
     expect(states.map((s) => off(s, { noting: true }))).toEqual([true, false, false, true]);
     expect(states.map((s) => html(s).includes('aria-busy="true"'))).toEqual([false, true, false, true]);
     const tip = () => (TalkButton(props("asking", { noting: true })) as unknown as { props: { content: string } }).props.content;
-    expect(html("asking")).toMatch(/aria-label="Cancel" title="Cancel"/);
+    expect(html("asking")).toContain('aria-label="Cancel"');
+    expect(html("asking")).not.toContain(" title="); // one tooltip, not the browser's as well
     expect(tip()).toBe("Cancel");
     try {
       setCurrentLang("id");
-      expect(html("asking")).toMatch(/aria-label="Batal" title="Batal"/);
+      expect(html("asking")).toContain('aria-label="Batal"');
       expect(tip()).toBe("Batal");
     } finally { setCurrentLang("en"); }
   });
