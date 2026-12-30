@@ -13,8 +13,8 @@ import { stopVoiceReply } from "@/lib/voice.client.ts";
 export interface SpeechPlayer {
   /** It plays (or is paused in) a clip, or holds one to play. */
   active(): boolean;
-  /** Ends that now; true when something was stopped. */
-  stop(): boolean;
+  /** Ends that now; true when something was stopped. `byHim`: he pressed for it here, the host did not ask. */
+  stop(byHim: boolean): boolean;
   /** Holds the sentence where it is, and until `resume` starts nothing new; an idle player holds back what comes meanwhile. */
   pause(): void;
   /** Goes on from the same place, then with what waited. */
@@ -112,7 +112,7 @@ export function holdForLine(on: boolean): void {
  */
 export function stopAllSpeech(o: { cut?: boolean; host?: boolean } = {}): boolean {
   let any = o.cut === true;
-  each("stop", (p) => { if (p.stop()) any = true; });
+  each("stop", (p) => { if (p.stop(o.host !== false)) any = true; });
   speechChanged();
   if (!any) return false;
   if (o.host !== false) tell().catch((err: unknown) => console.warn(`voice: the host was not told to stop the reply: ${err instanceof Error ? err.message : String(err)}`));

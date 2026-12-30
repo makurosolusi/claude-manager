@@ -4,7 +4,7 @@ import type { QuickCall, QuickOut } from "../../voice/quick.types.ts";
 
 // The page's side of quick answers that is not about timing: the route, the note that travels with his words, and what the row shows.
 
-const KINDS = new Set<string>(["say", "steps", "pass"] satisfies QuickOut["kind"][]);
+const KINDS = new Set<string>(["say", "steps", "pass", "hold"] satisfies QuickOut["kind"][]);
 
 export async function postQuick(c: QuickCall): Promise<QuickOut> {
   const out = await call<QuickOut>("POST", "/api/quick", c);

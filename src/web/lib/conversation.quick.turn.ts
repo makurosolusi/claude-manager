@@ -1,4 +1,5 @@
 import { echoOf, INTERRUPT_MARK } from "@/lib/conversation.bargein.ts";
+import type { Judged } from "@/lib/conversation.gate.ts";
 import { pauseWords } from "@/lib/conversation.pause.ts";
 import { createQuick, type Answered } from "@/lib/conversation.quick.ts";
 import { CONV, endWords } from "@/lib/conversation.vad.ts";
@@ -123,7 +124,7 @@ export function createQuickTurns(d: {
   function onOut(out: QuickOut, of: Answered): void {
     let run = runs.get(of.turn);
     if (!run && out.kind !== "steps") {
-      // pass keeps the usual pause; a say ends the turn at once, unless he is already speaking on.
+      // pass and hold keep the usual pause; a say ends the turn at once, unless he is already speaking on.
       if (out.note) mine = { ...mine, note: out.note, turn: undefined };
       if (out.kind === "say" && !of.spokeOn) d.cut();
       return;
@@ -192,10 +193,11 @@ export function createQuickTurns(d: {
     moving: (): boolean => [...runs.values()].some((r) => r.note === undefined),
     /** The order the turn was answered with, when that is known already. */
     order: (): number | undefined => mine.order,
-    /** What the turn got; waits for an answer that is on its way. */
-    async take(): Promise<Taken> {
-      await quick.settle();
-      const got = mine;
+    /** What the turn got; waits for an answer that is on its way. `ask`: its final words, asked about when nobody has judged them
+     *  yet; null when no verdict is needed. */
+    async take(ask: string | null): Promise<Taken & { judged: Judged }> {
+      await (ask === null ? quick.settle() : quick.judge(ask));
+      const got = { ...mine, judged: quick.judged() };
       mine = {};
       tail = null;
       return got;

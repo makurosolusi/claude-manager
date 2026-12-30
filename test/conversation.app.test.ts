@@ -5,7 +5,9 @@ import { attachChat, bindCentral, bindConversation, getAppConversation, pauseCon
 import { sendsNow as buttonSendsNow } from "../src/web/components/conversation.button.tsx";
 import { VoiceButton } from "../src/web/components/voice.button.tsx";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import { PRESS_MS } from "../src/web/lib/conversation.loop.ts";
 import { CONV, CONV_SAY } from "../src/web/lib/conversation.vad.ts";
+import { resetManagerRows, subscribeManagerRows } from "../src/web/lib/managers.list.store.ts";
 import { advance, clip, deliver, fx, M, openMic, speak, useConversationFakes } from "./conversation.harness.ts";
 
 // T-857: one conversation for the whole app. It talks to the bound manager, borrows the open chat's send and `working` while that chat
@@ -278,6 +280,31 @@ describe("a hidden tab (T-913)", () => {
       await advance(0);
     });
   });
+});
+
+test("the bound manager's call name makes words his; without its row they are judged (T-2469)", async () => {
+  const inner = g.fetch as typeof fetch;
+  g.fetch = (async (input: unknown, init?: RequestInit) =>
+    String(input) === "/api/quick" ? new Response(JSON.stringify({ kind: "hold", mac: "" })) : inner(input as string, init)) as typeof fetch;
+  const doc = { visibilityState: "hidden", addEventListener() {}, removeEventListener() {} } as never;
+  const timers = { setTimeout: () => 0, clearTimeout() {} } as never;
+  const sent: string[] = [];
+  const detach = attachChat(M, { send: async (t) => { sent.push(t); return true; }, working: () => false });
+  fx.transcript = "Amel, buka laporan";
+  for (const [id, words] of [["other", 0], [M, 1]] as const) {
+    resetManagerRows();
+    const off = subscribeManagerRows({ on: () => () => {} } as never, () => {}, { fetchRows: async () => [{ id, callName: "Amel", status: "idle" }] as never, doc, timers });
+    startConversation(M);
+    await advance(0);
+    await advance(PRESS_MS + 1_000);
+    await speak();
+    expect(sent).toHaveLength(words);
+    stopConversation();
+    await advance(0);
+    off();
+  }
+  detach();
+  resetManagerRows();
 });
 
 test("sendsNow moved to the shared conversation and is still re-exported by the button", () => {

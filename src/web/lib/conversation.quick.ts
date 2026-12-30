@@ -1,4 +1,5 @@
 import { soundsOpen } from "@/lib/conversation.endpoint.ts";
+import type { Judged } from "@/lib/conversation.gate.ts";
 import type { QuickCall, QuickOut } from "../../voice/quick.types.ts";
 import { isStopWord } from "../../voice/quick.words.ts";
 
@@ -8,6 +9,8 @@ import { isStopWord } from "../../voice/quick.words.ts";
 export const HINT_MS = 350;
 export const GO_MS = 800;
 export const ANSWER_MS = 4_000;
+/** How long the end of a turn waits for a verdict on words nobody judged while he spoke. */
+export const JUDGE_MS = 1_500;
 export const MORE_RETRY_MS = 1_000;
 export const MORE_TRIES = 5;
 /** How often a told or untold that did not arrive is sent again; after that the dashboard tells the manager by itself. */
@@ -48,8 +51,10 @@ export function createQuick(d: {
   let turn = 0;
   let open: Open | null = null;
   let answered = false;
-  /** The words answered "pass" in this pause. */
+  /** The words answered "pass" or "hold" in this pause. */
   let passed: string | null = null;
+  /** Whether the turn's words are for the manager. Once `answered` nothing lowers it. */
+  let judged: Judged = "none";
   let lastQuiet = 0;
   let moves = false;
   let stopSent = false;
@@ -70,8 +75,14 @@ export function createQuick(d: {
   function take(n: number, out: QuickOut): void {
     if (open?.turn !== n) return;
     const of: Answered = { turn: n, text: open.text, spokeOn: open.dropped };
-    if (out.kind !== "pass") answered = true;
-    else if (!open.dropped) passed = open.key;
+    if (out.kind === "say" || out.kind === "steps") {
+      answered = true;
+      judged = "pass";
+    } else if (!open.dropped) {
+      // Of words he has spoken on after, only the first part was judged: that says nothing about the whole.
+      passed = open.key;
+      judged = out.late ? "late" : out.kind;
+    }
     open = null;
     const follows = out.kind === "steps" && out.more === true;
     if (follows) running.set(n, of.text);
@@ -105,6 +116,16 @@ export function createQuick(d: {
     if (open.goAt === null) return cancel();
     const n = open.turn;
     await Promise.race([open.answer, wait(Math.max(0, open.goAt + ANSWER_MS - d.now())).then(() => fail(n))]);
+  }
+
+  /** The turn ends with `text`: words nobody has judged are asked about once, for at most JUDGE_MS. */
+  async function judge(text: string): Promise<void> {
+    if (open && open.goAt !== null) await settle();
+    if (judged !== "none") return cancel();
+    const key = keyOf(text);
+    const asked = open?.key === key ? open : hint(text, key);
+    go(asked, text);
+    await Promise.race([asked.answer, wait(JUDGE_MS).then(() => fail(asked.turn))]);
   }
 
   /** Asks for the movement to stop. */
@@ -155,13 +176,22 @@ export function createQuick(d: {
     take(n, { kind: "pass", mac: "" });
     // The lost go may have moved something: asking again in this turn could run the order twice.
     answered = true;
+    judged = "late";
   }
 
   function hint(text: string, key: string): Open {
+    judged = "none";
     open = { turn: ++turn, text, key, goAt: null, dropped: false };
     // Silent: if the session is gone, go fails too and is handled there.
     void call("hint", turn, text).catch(() => {});
     return open;
+  }
+
+  function go(asked: Open, text: string): void {
+    asked.goAt = d.now();
+    const n = asked.turn;
+    // A rejected go is today's path (404 and 500 are expected from an older dashboard).
+    asked.answer = call("go", n, text).then((out) => take(n, out), () => fail(n));
   }
 
   function beat(i: { text: string; textAt: number | null; quietMs: number }): void {
@@ -171,6 +201,7 @@ export function createQuick(d: {
     lastQuiet = i.quietMs;
     if (spoke) {
       passed = null;
+      if (!answered) judged = "none";
       cancel();
     }
     if (i.quietMs < HINT_MS || answered || (open && open.goAt !== null)) return;
@@ -180,10 +211,7 @@ export function createQuick(d: {
     if (!open && key === passed) return;
     const asked = open?.key === key ? open : hint(text, key);
     if (i.quietMs < GO_MS) return;
-    asked.goAt = d.now();
-    const n = asked.turn;
-    // A rejected go is today's path (404 and 500 are expected from an older dashboard).
-    asked.answer = call("go", n, text).then((out) => take(n, out), () => fail(n));
+    go(asked, text);
   }
 
   function heard(text: string): "stop" | null {
@@ -206,8 +234,9 @@ export function createQuick(d: {
     open = null;
     answered = false;
     passed = null;
+    judged = "none";
     lastQuiet = 0;
   }
 
-  return { page, begin, beat, heard, moving, reset, settle, stop, end, report, words };
+  return { page, begin, beat, heard, moving, reset, settle, judge, judged: (): Judged => judged, stop, end, report, words };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ANSWER_MS, createQuick, GO_MS, HINT_MS } from "../src/web/lib/conversation.quick.ts";
+import { ANSWER_MS, createQuick, GO_MS, HINT_MS, JUDGE_MS } from "../src/web/lib/conversation.quick.ts";
 import type { QuickCall, QuickOut } from "../src/voice/quick.types.ts";
 
 // T-2358 part B: hint after a short pause, go after a longer one, drop when the owner speaks on.
@@ -7,7 +7,7 @@ import type { QuickCall, QuickOut } from "../src/voice/quick.types.ts";
 const M = "m1";
 const flush = () => new Promise<void>((r) => setImmediate(r));
 
-function setup(opts: { reject?: QuickCall["do"][] } = {}) {
+function setup(opts: { reject?: QuickCall["do"][]; wait?: (ms: number) => Promise<void> } = {}) {
   let now = 1_000;
   const calls: QuickCall[] = [];
   const outs: QuickOut[] = [];
@@ -16,6 +16,7 @@ function setup(opts: { reject?: QuickCall["do"][] } = {}) {
     managerId: M,
     now: () => now,
     onOut: (o) => outs.push(o),
+    wait: opts.wait,
     call: (c) => {
       calls.push(c);
       if (opts.reject?.includes(c.do)) return Promise.reject(new Error("gone"));
@@ -239,6 +240,92 @@ test("every conversation has its own page id, kept for all its calls", () => {
   expect(pages(a).size).toBe(1);
   expect(pages(b).size).toBe(1);
   expect([...pages(a)][0]).not.toBe([...pages(b)][0]);
+});
+
+describe("the verdict on a turn's words (T-2469)", () => {
+  const never = () => new Promise<void>(() => {});
+
+  test("hold is a pass that says no: not asked again, and speaking on or new words open it again", async () => {
+    const h = setup();
+    expect(h.q.judged()).toBe("none");
+    h.beat("mau kopi", GO_MS);
+    await h.answer("hold");
+    expect(h.q.judged()).toBe("hold");
+    h.beat("mau kopi.", 2_000);
+    expect(h.sent()).toEqual(["hint1", "go1"]);
+    h.beat("mau kopi", 0);
+    expect(h.q.judged()).toBe("none");
+    h.beat("mau kopi", GO_MS);
+    await h.answer("pass");
+    expect(h.q.judged()).toBe("pass");
+    h.beat("mau kopi atau teh", 2_100); // late words, same pause
+    expect(h.q.judged()).toBe("none");
+  });
+
+  test.each(["say", "steps"] as const)("%s passes the whole turn, whatever he says on", async (kind) => {
+    const h = setup();
+    h.beat("buka Safari", GO_MS);
+    await h.answer(kind);
+    h.beat("buka Safari", 0);
+    h.beat("buka Safari kata dia", GO_MS);
+    await h.q.judge("buka Safari kata dia");
+    expect(h.q.judged()).toBe("pass");
+    expect(h.sent()).toEqual(["hint1", "go1"]);
+    h.q.reset();
+    expect(h.q.judged()).toBe("none");
+  });
+
+  test("an answer to words he has spoken on after judges nothing", async () => {
+    const h = setup();
+    h.beat("jadi kemarin", GO_MS);
+    h.beat("jadi kemarin", 0);
+    await h.answer("hold");
+    expect(h.q.judged()).toBe("none");
+  });
+
+  test("a go that fails, or nobody judged in time, is late", async () => {
+    const h = setup({ reject: ["go"] });
+    h.beat("mau kopi", GO_MS);
+    await flush();
+    expect(h.q.judged()).toBe("late");
+    await h.q.judge("mau kopi");
+    expect(h.sent()).toEqual(["hint1", "go1", "leave1"]);
+  });
+
+  test("judge asks once, and lets an open hint with the same words go", async () => {
+    const h = setup({ wait: never });
+    h.beat("mau kopi", HINT_MS);
+    const done = h.q.judge("Mau kopi.");
+    expect(h.sent()).toEqual(["hint1", "go1"]);
+    await h.answer("hold");
+    await done;
+    expect(h.q.judged()).toBe("hold");
+    await h.q.judge("Mau kopi.");
+    expect(h.sent()).toEqual(["hint1", "go1"]);
+  });
+
+  test("judge asks about the final words when the hint had others", async () => {
+    const h = setup({ wait: never });
+    h.beat("mau kopi", HINT_MS);
+    const done = h.q.judge("mau kopi atau teh");
+    await h.answer("hold");
+    await done;
+    expect(h.calls.filter((c) => c.do === "go").map((c) => c.text)).toEqual(["mau kopi atau teh"]);
+  });
+
+  test("judge waits JUDGE_MS, then it is late and a later answer changes nothing", async () => {
+    const waits: { ms: number; done: () => void }[] = [];
+    const h = setup({ wait: (ms) => new Promise((done) => { waits.push({ ms, done }); }) });
+    const done = h.q.judge("mau kopi");
+    await flush();
+    expect(waits.map((w) => w.ms)).toEqual([JUDGE_MS]);
+    waits[0]!.done();
+    await done;
+    expect(h.q.judged()).toBe("late");
+    expect(h.sent()).toEqual(["hint1", "go1", "leave1"]);
+    await h.answer("hold");
+    expect(h.q.judged()).toBe("late");
+  });
 });
 
 describe("stop words", () => {

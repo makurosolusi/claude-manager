@@ -6,6 +6,7 @@ import { speechActive, stopAllSpeech } from "@/lib/voice.stop.ts";
 import { CONV_SAY, type ConvState } from "@/lib/conversation.vad.ts";
 import { endedOnPurpose, forgetOn, rememberOn } from "@/lib/conversation.resume.ts";
 import { loadEndOnLeave } from "@/lib/conversation.leave.ts";
+import { callNameOf } from "@/lib/manager.callname.ts";
 import { getManagerRows } from "@/lib/managers.list.store.ts";
 import { chatDraftKey, loadDraft, saveDraft } from "@/lib/chat.draft.ts";
 import { ManagersApiError, NotConfirmedError, sendUntilLanded } from "@/lib/managers.client.ts";
@@ -168,6 +169,7 @@ export function startConversation(managerId: string | null = targetOf()): void {
   }
   const id = managerId;
   const c = createConversation({ managerId: id, send: (t) => sendTo(id, t), working: () => workingOf(id),
+    name: () => { const row = getManagerRows()?.find((r) => r.id === id); return row ? callNameOf(row) : null; },
     onState: (s) => {
       if (conv !== c) return;
       // A new turn starts: keep what the owner may be looking at now for its send (the chat's send or sendTo takes it).

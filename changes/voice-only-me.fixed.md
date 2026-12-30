@@ -1,0 +1,1 @@
+**A voice conversation no longer sends what you say to someone else.** When you talk to a friend, take a call or a TV runs, the words stay for 12 seconds as "Heard, not sent"; tap Send, or say "kirim" or "send it", if they were for the manager after all.

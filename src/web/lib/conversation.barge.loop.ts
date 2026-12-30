@@ -21,6 +21,8 @@ export interface ReplyClip { id: string; audio: Promise<AudioBuffer | null>; at?
 /** How far the talk-over detector got on one reply, for its `[barge] reply` summary. */
 const STEPS = ["none", "duck", "pause", "resume", "cut"] as const;
 type ReplyStep = (typeof STEPS)[number];
+/** How many of a reply's last words the microphone may still hear once it has ended. */
+const LAST_WORDS = 20;
 
 const fresh = () => ({ ticks: 0, maxProb: 0, voiced: 0, step: "none" as ReplyStep });
 
@@ -68,6 +70,8 @@ export function createBarge(e: BargeEnv) {
     vol: 1, // the reply's volume (BARGE.DUCK while the owner may be talking over it)
     cuts: 0, // one per reply cut short (or paused): a clip decoded for it meanwhile is not played
     saying: [] as string[], // the words of the reply played so far
+    tail: "", // the last LAST_WORDS words of the reply played so far
+    ended: null as { at: number; words: string } | null, // the reply that played to its end last: when, and its last words
     cutText: null as string | null, // the words of the reply the owner talked over: a transcript that is mostly them is echo
     interrupted: false, // the next message says the owner cut the spoken reply short
     out: null as ReplyOut | null, // where replies leave the page (the loopback while talk-over is on)
@@ -89,6 +93,13 @@ export function createBarge(e: BargeEnv) {
     r.wait = setTimeout(() => { r.wait = null; fn(); }, ms);
   }
 
+  /** Clip `id` is being read out: its words count as said. */
+  function saying(id: string): void {
+    const text = r.said.get(id) ?? "";
+    r.saying = [...r.saying, text].slice(-3);
+    r.tail = `${r.tail} ${text}`.trim().split(/\s+/).slice(-LAST_WORDS).join(" ");
+  }
+
   /** Plays the next ready clip; `from` is a paused clip playing on from its `at`. */
   async function playNext(from: ReplyClip | null = null): Promise<void> {
     if (r.playing || !e.live() || !e.ctx()) return;
@@ -105,7 +116,7 @@ export function createBarge(e: BargeEnv) {
     if (e.stale(g) || !c || k !== r.cuts) return; // ended, or the owner cut (or paused) the reply meanwhile
     if (!audio || e.queue.stale(next.id)) { clipState(next.id, "end"); r.cur = null; r.playing = false; return playNext(); } // skipped: gone, unreadable, or of a turn a newer one cut short
     r.ahead ??= load();
-    if (!from) r.saying = [...r.saying, r.said.get(next.id) ?? ""].slice(-3);
+    if (!from) saying(next.id);
     clipState(next.id, "start");
     r.play = playClip(c, audio, () => { clipState(next.id, "end"); r.play = null; r.cur = null; r.playing = false; void playNext(); }, next.id, next.at ?? 0);
     r.play.volume(r.vol);
@@ -172,6 +183,8 @@ export function createBarge(e: BargeEnv) {
     r.det = null;
     r.vol = 1;
     r.saying = [];
+    r.tail = "";
+    r.ended = null;
     e.queue.cut();
     endTalkClips();
     if (r.wait) clearTimeout(r.wait);
@@ -254,9 +267,11 @@ export function createBarge(e: BargeEnv) {
     r.det = null;
     r.vol = 1;
     r.saying = [];
+    if (r.tail) r.ended = { at: Date.now(), words: r.tail };
+    r.tail = "";
     if (!e.paused() && !e.queue.over(e.managerId) && e.working()) return later(() => e.think(true), CONV.POST_PLAY_MS);
     later(() => void e.listen("turn"), CONV.POST_PLAY_MS);
   }
 
-  return { r, load, later, playNext, openOut, openBarge, bargeTick, resumeReply, confirmCut, cutHere, stopReply, report };
+  return { r, saying, load, later, playNext, openOut, openBarge, bargeTick, resumeReply, confirmCut, cutHere, stopReply, report };
 }
