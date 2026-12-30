@@ -44,6 +44,25 @@ Sleep mode: refuses as `install` does, before anything changes. Root through `su
 ## Proof
 
 1. Unit tests with fakes for every row of the table; the script tests that exist (`test/install.sh*.test.ts`, `test/install.ps1.test.ts`).
-2. Real systems on GitHub (macOS, Ubuntu with systemd, Windows): `scripts/ci.install.ts` builds two programs (an older version and this one), serves them as releases and runs the real script: fresh install → running and answering; again → nothing changed, same process; service stopped → running again; older version installed → updated and running; a dashboard started by hand → taken over. It is a job of the existing test-branch workflow. The full Windows suite stays paused.
+2. Real systems on GitHub: `scripts/install.ci.ts`, see below. The full Windows suite stays paused.
+3. The bare Linux containers of ci.yml (`scripts/ci.linux.smoke.sh`): one command ends with a dashboard that answers on 5757, without systemd.
 
 Never on the owner's own computer with his real folders.
+
+### The real-system trial (`scripts/install.ci.ts`)
+
+- **Where:** a job `install` in `.github/workflows/desktop.yml`, matrix `ubuntu-latest`, `macos-15`, `windows-latest`, only when the last commit says `Desktop-Jobs: install`. Without that line, and for the other names, everything stays as it is. The script refuses anywhere but on a GitHub-hosted machine (like `desktop.ci.ts`): it installs into the real home of the machine.
+- **Programs:** old = the real newest release from GitHub (binary and its own SHA256SUMS). New = this source, its version raised by one minor in the job's own checkout, built by `bun run build`. Both are served by the script itself in GitHub's release layout; which one is "latest" can be switched. The release server counts requests per file, so "nothing was downloaded" is a fact, not a guess.
+- **The command is the owner's own line**, only with our server as host: `curl -fsSL <base>/<repo>/releases/latest/download/install.sh | sh`, and `irm <base>/…/install.ps1 | iex` in Windows PowerShell 5.1 **and** in PowerShell 7 (case 1 in 5.1, case 2 in 7, the others in 5.1). `CLAUDE_MANAGER_RELEASE_DOWNLOAD` points to the server.
+- **Linux** first gets what a normal login has: `loginctl enable-linger`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`.
+
+| # | Before | Expected after the one command |
+|---|---|---|
+| 1 | nothing of ours, no Claude Code | exit 0; the last lines name the version and the address; the service is installed and running; `GET /api/session` on 5757 answers; the running version is the new one; `claude --version` answers |
+| 2 | case 1, everything fine | exit 0; no program downloaded; the same dashboard process as before; ≤ 15 s |
+| 3 | service stopped (`claude-manager service stop`) | exit 0; no program downloaded; service running; dashboard answers |
+| 4 | everything removed; the old release installed with its own script, its service running | exit 0; says it updates old to new; service running with the new version; a chat folder and a settings change made under the old version are still there |
+| 5 | service uninstalled; `claude-manager dashboard` started by hand | exit 0; one dashboard, now the service's; the by-hand process is gone |
+| 6 | the program file is damaged (cut to half) | exit 0; downloaded again; dashboard answers |
+
+Every case leaves: the command's output, its time, service status, log tail, the process list of ours, in `$RUNNER_TEMP/install-ci`, and a table in the job summary. One failed case does not stop the next. Exit 1 when any case failed or none ran.
