@@ -326,6 +326,24 @@ describe("the verdict on a turn's words (T-2469)", () => {
     await h.answer("hold");
     expect(h.q.judged()).toBe("late");
   });
+
+  test.each([[["hold"], "hold"], [["pass"], "late"], [["hold", "pass"], "late"]] as const)("late words in the same pause, after %p, get no answer: %p", async (before, want) => {
+    const reject: QuickCall["do"][] = [];
+    const h = setup({ reject });
+    let text = "mau kopi";
+    for (const kind of before) {
+      h.beat((text += " lagi"), GO_MS);
+      await h.answer(kind);
+    }
+    reject.push("go");
+    h.beat(`${text} atau teh`, 2_000);
+    await flush();
+    expect(h.q.judged()).toBe(want);
+    h.q.reset(); // the next turn begins without it
+    h.beat("buka Safari", GO_MS);
+    await flush();
+    expect(h.q.judged()).toBe("late");
+  });
 });
 
 describe("stop words", () => {

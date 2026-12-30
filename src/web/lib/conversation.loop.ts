@@ -19,7 +19,7 @@ import { startConvLive } from "@/lib/conversation.live.ts";
 import { setAudioSession, watchPage } from "@/lib/conversation.page.ts";
 import { endSilenceOf } from "@/lib/conversation.endpoint.ts";
 import { createQuickTurns } from "@/lib/conversation.quick.turn.ts";
-import { asksToSend, callsName, gateOf, sameWords, sendsIt } from "@/lib/conversation.gate.ts";
+import { addsNothing, asksToSend, callsName, gateOf, sameWords, sendsIt } from "@/lib/conversation.gate.ts";
 import { getHeld, keepHeld, sendHeld, sentSince, setHeld } from "@/lib/held.client.ts";
 import { playCueSound } from "@/lib/conversation.cue.ts";
 import { addSpeechPlayer, speechChanged, stopAllSpeech } from "@/lib/voice.stop.ts";
@@ -198,7 +198,7 @@ export function createConversation(d: ConvDeps) {
     tail = r.ended && from - r.ended.at <= TAIL_MS ? r.ended.words : null;
   }
 
-  /** The words ask for the row's held ones to go out: he says to send them, or says them again. */
+  /** The words need no verdict because of the row: he says to send it, or says its words again, maybe corrected. */
   function repeatsHeld(text: string): boolean {
     const held = getHeld();
     return held?.managerId === d.managerId && asksToSend(text, held.text);
@@ -207,10 +207,10 @@ export function createConversation(d: ConvDeps) {
   /** The row went out (by its Send) after the turn that began at `since`: these words of it only say so again. */
   function alreadyOut(text: string, since: number): boolean {
     const out = sentSince(d.managerId, since);
-    return out !== null && (sendsIt(text) || sameWords(text, out));
+    return out !== null && addsNothing(text, out);
   }
 
-  /** The turn said the row's words again and they became its message or its order: a tap must not send them twice. */
+  /** The turn said the row's words again, maybe corrected, and they became its message or its order: the old ones must not go out too. */
   function clearRepeated(text: string): void {
     const held = getHeld();
     if (held?.managerId === d.managerId && sameWords(text, held.text)) setHeld(null);
@@ -283,10 +283,11 @@ export function createConversation(d: ConvDeps) {
     // A repeat needs no verdict, but a question already let out is waited for: it may have become an order.
     const got = await quick.take(byPress || own || calls || repeat || alreadyOut(text, since) ? null : text);
     const gone = alreadyOut(text, since); // asked again: Send may have been tapped meanwhile
-    if (stale(g)) return repeat || gone ? undefined : holdBack(text, g); // he ended the talk before the verdict: neither sent nor lost
+    // He ended the talk before the verdict: neither sent nor lost. The row stays when it says it all.
+    if (stale(g)) return gone || (repeat && addsNothing(text, getHeld()?.text ?? "")) ? undefined : holdBack(text, g);
     if (got.order === undefined && gone) { b.confirmCut(); return listen(); }
-    // An answer to the repeat stands for the row. "Kirim" has nothing to answer: the row goes out.
-    if (repeat && got.order === undefined && (got.note === undefined || got.judged === "busy" || sendsIt(text))) {
+    // Only "kirim" sends the row's own words. The row said again goes out below as he says it now: it may be a correction.
+    if (repeat && got.order === undefined && sendsIt(text)) {
       b.confirmCut();
       const tone = cue("sent");
       sendHeld(d.managerId);

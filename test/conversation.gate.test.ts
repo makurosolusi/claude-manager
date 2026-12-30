@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asksToSend, callsName, gateOf, sameWords, sendsIt, type Judged, type Voice } from "../src/web/lib/conversation.gate.ts";
+import { addsNothing, asksToSend, callsName, gateOf, sameWords, sendsIt, type Judged, type Voice } from "../src/web/lib/conversation.gate.ts";
 
 // T-2469: which spoken words are sent, held back or dropped.
 
@@ -63,6 +63,19 @@ describe("asksToSend", () => {
     ["tolong tutup pintu", "tolong cek laporan", false],
   ] as const)("%p with %p held: %p", (text, held, want) => {
     expect(asksToSend(text, held)).toBe(want);
+  });
+});
+
+describe("addsNothing", () => {
+  test.each([
+    ["Kirim laporan, ke Budi.", "kirim laporan ke budi", true],
+    ["Iya, kirim.", "kirim laporan ke Budi", true],
+    ["jangan kirim laporan ke Budi", "kirim laporan ke Budi", false],
+    ["kirim laporan bulanan ke Andi", "kirim laporan bulanan ke Budi", false],
+    ["ke Budi kirim laporan", "kirim laporan ke Budi", false],
+    ["...", "", false],
+  ] as const)("%p with %p held: %p", (text, held, want) => {
+    expect(addsNothing(text, held)).toBe(want);
   });
 });
 

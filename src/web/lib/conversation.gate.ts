@@ -43,12 +43,17 @@ export function sendsIt(text: string): boolean {
 const FUZZY_MIN_WORDS = 3;
 const SHARED_MIN = 0.8;
 
+/** The same words in the same order; text without a word is the same as nothing. */
+function equalWords(a: string, b: string): boolean {
+  const x = wordsOf(a);
+  return x.length > 0 && x.join(" ") === wordsOf(b).join(" ");
+}
+
 /** Whether he said the same thing again, allowing for a word heard differently. The share is of the longer sentence, so a short
- *  one inside a long one is not the same. */
+ *  one inside a long one is not the same. That word may also be a "jangan" or another name: never send or drop one for the other. */
 export function sameWords(a: string, b: string): boolean {
+  if (equalWords(a, b)) return true;
   const x = wordsOf(a), y = wordsOf(b);
-  if (!x.length || !y.length) return false;
-  if (x.join(" ") === y.join(" ")) return true;
   if (x.length < FUZZY_MIN_WORDS || y.length < FUZZY_MIN_WORDS) return false;
   const left = [...y];
   let shared = 0;
@@ -61,6 +66,10 @@ export function sameWords(a: string, b: string): boolean {
   return shared >= SHARED_MIN * Math.max(x.length, y.length);
 }
 
-/** Whether `text` asks for the `held` words to go out. A word or two is said again by chance ("halo"), so that is judged instead. */
+/** Whether `text` needs no verdict because of the `held` words: he says to send them, or says them again, maybe corrected. A word or
+ *  two is said again by chance ("halo"), so that is judged instead. */
 export const asksToSend = (text: string, held: string): boolean =>
   sendsIt(text) || (wordsOf(text).length >= FUZZY_MIN_WORDS && sameWords(text, held));
+
+/** Whether nothing of `text` is lost when only the `held` words are kept or sent. */
+export const addsNothing = (text: string, held: string): boolean => sendsIt(text) || equalWords(text, held);

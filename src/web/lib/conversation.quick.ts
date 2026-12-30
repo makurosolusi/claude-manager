@@ -57,6 +57,8 @@ export function createQuick(d: {
   let judged: Judged = "none";
   /** The words `judged` is about. */
   let judgedText = "";
+  /** The turn's last verdict was "hold". */
+  let held = false;
   let lastQuiet = 0;
   let moves = false;
   let stopSent = false;
@@ -74,6 +76,9 @@ export function createQuick(d: {
     else open.dropped = true;
   }
 
+  /** A question ended without a verdict: an earlier "hold" stays, so words judged not for the manager don't go out unjudged. */
+  const without = (as: Judged): Judged => (held ? "hold" : as);
+
   function take(n: number, out: QuickOut): void {
     if (open?.turn !== n) return;
     const of: Answered = { turn: n, text: open.text, spokeOn: open.dropped };
@@ -83,7 +88,8 @@ export function createQuick(d: {
     } else if (!open.dropped) {
       // Of words he has spoken on after, only the first part was judged: that says nothing about the whole.
       passed = open.key;
-      judged = out.busy ? "busy" : out.late ? "late" : out.kind;
+      judged = out.busy ? without("busy") : out.late ? without("late") : out.kind;
+      held = judged === "hold";
       judgedText = open.text;
     }
     open = null;
@@ -177,10 +183,11 @@ export function createQuick(d: {
   function fail(n: number, as: Judged = "late"): void {
     if (open?.turn !== n) return;
     leave(n);
+    const left = without(as); // before take, which reads this pass as a verdict
     take(n, { kind: "pass", mac: "" });
     // The lost go may have moved something: asking again in this turn could run the order twice.
     answered = true;
-    judged = as;
+    judged = left;
   }
 
   /** No answer in time. While an order of his moves, that is what the question waits for. */
@@ -242,6 +249,7 @@ export function createQuick(d: {
     answered = false;
     passed = null;
     judged = "none";
+    held = false;
     lastQuiet = 0;
   }
 

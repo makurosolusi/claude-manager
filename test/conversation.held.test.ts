@@ -562,6 +562,102 @@ describe("once, and only when judged (T-2469)", () => {
     }
   });
 
+  const BUDI = "kirim laporan ke Budi";
+
+  test.each([
+    [BUDI, `Jangan ${BUDI}.`],
+    ["kirim laporan bulanan ke Budi", "kirim laporan bulanan ke Andi"],
+    [BUDI, "Kirim laporan ke Budi."],
+  ])("corrected: %p held, he says %p: only the words he says now, once, unasked", async (text, now) => {
+    const h = await row(text);
+    await h.say(now);
+    expect(h.sent).toEqual([now]);
+    expect(getHeld()).toBeNull();
+    expect(asked()).toEqual([]);
+    expect(sentTones()).toBe(1);
+    expect(h.state()).toBe("adding");
+    sendHeld(M);
+    await advance(HELD_MS);
+    expect(h.sent).toEqual([now]);
+    h.c.stop(null);
+  });
+
+  test.each([PASS, HOLD, { ...PASS, busy: true, note: "An earlier order still runs." }] as QuickOut[])("corrected while a question is open, answered %p: only the new words", async (out) => {
+    const h = await row(BUDI);
+    let answer!: (o: QuickOut) => void;
+    answers = [new Promise<QuickOut>((r) => { answer = r; })];
+    await h.speak("jangan kirim");
+    await advance(1_000);
+    fx.transcript = `jangan ${BUDI}`;
+    await until(() => h.state() === "sending");
+    answer(out);
+    await advance(1_000);
+    expect(h.sent).toEqual([out.note ? `jangan ${BUDI}\n\n[By voice: ${out.note}]` : `jangan ${BUDI}`]);
+    expect(getHeld()).toBeNull();
+    h.c.stop(null);
+  });
+
+  test.each([
+    [`${BUDI} besok`, PASS], [`${BUDI} besok`, HOLD], [`jangan ${BUDI}`, PASS], [`jangan ${BUDI}`, HOLD], [`${BUDI}.`, PASS], ["kirim", PASS],
+  ])("corrected: Send tapped while he says %p, judged %p: dropped only when it adds nothing", async (now, verdict) => {
+    const h = await row(BUDI);
+    rest = verdict;
+    await h.speak(now);
+    sendHeld(M);
+    await advance(CONV.END_SILENCE_MS + JUDGE_MS + 500);
+    const adds = /besok|jangan/.test(now);
+    expect(h.sent).toEqual(adds && verdict === PASS ? [BUDI, now] : [BUDI]);
+    expect(getHeld()?.text ?? null).toBe(adds && verdict === HOLD ? now : null);
+    h.c.stop(null);
+  });
+
+  test("corrected: Send tapped while the correction waits for an answer: both go, once each", async () => {
+    const h = await row(BUDI);
+    answers = ["hang"];
+    await h.speak("jangan kirim");
+    await advance(1_000);
+    fx.transcript = `jangan ${BUDI}`;
+    await until(() => h.state() === "sending");
+    sendHeld(M);
+    await advance(5_000);
+    expect(h.sent).toEqual([BUDI, `jangan ${BUDI}`]);
+    expect(getHeld()).toBeNull();
+    h.c.stop(null);
+  });
+
+  test.each([[`jangan ${BUDI}`, `jangan ${BUDI}`], ["Kirim laporan ke Budi.", BUDI], ["kirim", BUDI]])("corrected: the talk ends while %p waits: the row says %p", async (now, shown) => {
+    const h = await row(BUDI);
+    answers = ["hang"];
+    await h.speak("jangan dulu");
+    await advance(1_000);
+    await writtenAs(h, now);
+    expect(h.state()).toBe("sending");
+    h.c.stop(null);
+    await advance(3_000);
+    expect(getHeld()?.text).toBe(shown);
+    expect(h.sent).toEqual([]);
+    h.c.stop(null);
+  });
+
+  test.each(["hang", 500, { ...PASS, busy: true }, { ...PASS, late: true }] as Answer[])("the live words judged, the final ones differ and that question ends with %p: hold stays, pass does not", async (second) => {
+    const busy = typeof second === "object" && "busy" in second;
+    for (const first of [HOLD, PASS]) {
+      const h = await later();
+      answers = [first, second];
+      await h.speak("mau kopi");
+      await advance(1_000);
+      await writtenAs(h, "mau kopi atau teh");
+      await advance(JUDGE_MS);
+      expect(asked().slice(-2)).toEqual(["mau kopi", "mau kopi atau teh"]);
+      const stays = first === HOLD || busy;
+      expect(h.sent).toEqual(stays ? [] : ["mau kopi atau teh"]);
+      expect(getHeld()?.text ?? null).toBe(stays ? "mau kopi atau teh" : null);
+      h.c.stop(null);
+      setHeld(null);
+      fx.transcribeGate = null;
+    }
+  });
+
   test("8: another order stood in the way: held, with the manager's name sent", async () => {
     for (const text of ["mau kopi atau teh", "Amel, buka laporan"]) {
       const named = text.startsWith("Amel");
