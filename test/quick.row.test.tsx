@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { QuickRowView } from "../src/web/components/quick.row.tsx";
 import type { QuickRowState } from "../src/web/lib/quick.client.ts";
@@ -68,6 +71,79 @@ test("after an end there is no spinner and nothing is looked at", () => {
     expect(out).not.toContain("sent, not sure");
   }
 });
+
+const steps = (n: number) => Array.from({ length: n }, (_, i) => `Step ${i + 1}.`);
+const shown = (out: string): string[] => [...(out.match(/Step \d+\./g) ?? [])];
+
+describe("a long order", () => {
+  test("five done steps are all listed, with no button and no scroll box", () => {
+    const out = html({ did: steps(5) });
+    expect(shown(out)).toEqual(steps(5));
+    expect(out).not.toContain("aria-expanded");
+    expect(out).not.toContain("overflow-y-auto");
+  });
+
+  test("six done steps: the last four under one button line", () => {
+    const out = html({ did: steps(6), unsure: ["Open Finder"] });
+    expect(shown(out)).toEqual(steps(6).slice(2));
+    const button = /<button[^>]*aria-expanded="false".*?<\/button>/.exec(out)![0];
+    expect(button).toContain("2 earlier steps");
+    expect(button).toContain("lucide-check");
+    expect(button).toContain("lucide-chevron-down");
+    for (const name of ["focus-ring", "hover:underline", "max-sm:min-h-11"]) expect(button).toContain(name);
+    expect(out.indexOf("Open Finder")).toBeGreaterThan(out.indexOf("Step 6."));
+    expect(out).not.toContain("overflow-y-auto");
+    setCurrentLang("id");
+    expect(html({ did: steps(7) })).toContain("3 langkah sebelumnya");
+  });
+
+  test("an unsure step alone is only itself", () => {
+    const out = html({ unsure: ["Open Finder"] });
+    expect(out).toContain("Open Finder");
+    expect(out).not.toContain("aria-expanded");
+    expect(out).not.toContain("lucide-check");
+  });
+
+  test("the button lists all and folds again; unfolded it stays so and follows the newest step", async () => {
+    const restore = installTinyDom();
+    const box = tinyBox();
+    const root = createRoot(box);
+    const draw = (over: Partial<QuickRowState>) => flushSync(() => root.render(<QuickRowView row={{ ...ROW, ...over }} />));
+    const click = () => flushSync(() => press(box, "2 earlier steps"));
+    try {
+      draw({ did: steps(6), unsure: ["Open Finder"] });
+      click();
+      expect(shown(markupOf(box))).toEqual(steps(6));
+      expect(markupOf(box)).toContain('aria-expanded="true"');
+      // Only the done steps scroll.
+      const scroller = /<UL class="max-h-40 overflow-y-auto">.*?<\/>(?=<UL)/s.exec(markupOf(box))![0];
+      expect(scroller).toContain("Step 6.");
+      expect(scroller).not.toContain("Open Finder");
+      click();
+      expect(shown(markupOf(box))).toEqual(steps(6).slice(2));
+
+      click();
+      const list = find(box, "UL")!;
+      list.scrollHeight = 500;
+      draw({ did: steps(7), unsure: ["Open Finder"] });
+      expect(shown(markupOf(box))).toEqual(steps(7));
+      expect(list.scrollTop).toBe(500);
+
+      draw({ heard: "another order", did: steps(6) });
+      expect(shown(markupOf(box))).toEqual(steps(6).slice(2));
+    } finally {
+      flushSync(() => root.unmount());
+      await Bun.sleep(20); // React's scheduler still reads window
+      restore();
+    }
+  });
+});
+
+interface Tiny { nodeName: string; childNodes: Tiny[]; scrollHeight: number; scrollTop: number }
+function find(node: unknown, name: string): Tiny | undefined {
+  const n = node as Tiny;
+  return n.nodeName === name ? n : n.childNodes.map((c) => find(c, name)).find(Boolean);
+}
 
 test.each([
   [{ how: "done" }, "lucide-check"],

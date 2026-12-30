@@ -8,7 +8,7 @@ import { refLine, stripRef } from "../src/tasks/reply.line.ts";
 
 // T-2373: a quick answer's note travels with his words in one form, and nothing shows or keeps it as something he said.
 
-const CHIP = "Includes what is already done";
+const CHIP = "With a note on the voice order";
 const POINTING = 'Owner is pointing at: button "Save" on /workspace (ref button:Save)';
 const bubble = (text: string) => renderToStaticMarkup(<SentText text={text}>{(said) => <p>{said}</p>}</SentText>);
 /** A message as sendWorkspaceMessage builds it. */
