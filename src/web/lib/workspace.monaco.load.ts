@@ -14,6 +14,7 @@ const SAY = words(
 
 let loading: Promise<typeof Monaco> | null = null;
 let failures = 0;
+let loaded: typeof Monaco | null = null;
 
 /** Resolves when the editor's stylesheet applies; one that fails is taken out, so that the next try asks for it again. */
 function loadStyle(): Promise<void> {
@@ -33,13 +34,18 @@ export function loadMonaco(): Promise<typeof Monaco> {
     // A variable URL: the bundler leaves it alone, and the browser fetches it from the server at run time.
     // A browser may keep a failed import() for the same address, so each try after a failure has its own.
     const url: string = failures ? `${MONACO_JS}?try=${failures + 1}` : MONACO_JS;
-    loading = Promise.all([import(/* @vite-ignore */ url) as Promise<typeof Monaco>, loadStyle()]).then(([monaco]) => monaco, (e: unknown) => {
+    loading = Promise.all([import(/* @vite-ignore */ url) as Promise<typeof Monaco>, loadStyle()]).then(([monaco]) => (loaded = monaco), (e: unknown) => {
       loading = null;
       failures++;
       throw new Error(SAY().failed, { cause: e });
     });
   }
   return loading;
+}
+
+/** The editor when it can be shown at once; null until then. */
+export function loadedMonaco(): typeof Monaco | null {
+  return loaded;
 }
 
 /** Fetches the editor ahead of the first file, when the page is idle; not on a connection that asks to save data. */

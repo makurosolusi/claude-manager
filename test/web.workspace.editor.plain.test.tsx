@@ -10,28 +10,33 @@ import { installTinyDom, layout, press, tinyBox } from "./tiny.dom.helpers.ts";
 const realLoader = { ...loader };
 const realFetch = globalThis.fetch;
 let load: () => Promise<unknown>;
-let mounts: { value: string; disposed: boolean; scrolled: [number, number][] }[] = [];
+/** What `loadedMonaco` gives: the editor once it is loaded. */
+let here: unknown = null;
+let mounts: { value: string; disposed: number; scrolled: [number, number][]; revealed: number[]; relayouts: number; edit(v: string): void }[] = [];
 const roots: Root[] = [];
 let restore: () => void;
 
 const fakeMonaco = {
   mountEditor: (_el: unknown, o: { value: string }) => {
-    const m = { value: o.value, disposed: false, scrolled: [] as [number, number][] };
+    let changed = (_v: string) => {};
+    const m = { value: o.value, disposed: 0, scrolled: [] as [number, number][], revealed: [] as number[], relayouts: 0, edit: (v: string) => { m.value = v; changed(v); } };
     mounts.push(m);
     return {
-      getValue: () => m.value, setValue() {}, onChange() {}, onSave() {}, replaceKeepingUndo() {}, revealLine() {}, focus() {}, relayout() {},
-      scrollTo: (top: number, left: number) => void m.scrolled.push([top, left]), dispose: () => { m.disposed = true; },
+      getValue: () => m.value, setValue() {}, onChange: (f: (v: string) => void) => { changed = f; }, onSave() {}, replaceKeepingUndo() {}, focus() {},
+      revealLine: (line: number) => void m.revealed.push(line), relayout: () => void m.relayouts++,
+      scrollTo: (top: number, left: number) => void m.scrolled.push([top, left]), dispose: () => { m.disposed++; },
     };
   },
 };
 
 beforeAll(() => {
   restore = installTinyDom();
-  void mock.module("../src/web/lib/workspace.monaco.load.ts", () => ({ ...realLoader, loadMonaco: () => load() }));
+  void mock.module("../src/web/lib/workspace.monaco.load.ts", () => ({ ...realLoader, loadMonaco: () => load(), loadedMonaco: () => here }));
 });
 afterEach(() => {
   for (const r of roots.splice(0)) flushSync(() => r.unmount());
   mounts = [];
+  here = null;
   globalThis.fetch = realFetch;
 });
 afterAll(() => {
@@ -113,6 +118,106 @@ test("closing the file before the editor arrives mounts nothing", async () => {
   arrive(fakeMonaco);
   await tick();
   expect(mounts).toHaveLength(0);
+});
+
+/** The editor is loaded; `seen` counts every plain view React creates, painted or not. */
+function loaded() {
+  here = fakeMonaco;
+  load = () => Promise.resolve(fakeMonaco);
+  const doc = globalThis.document as unknown as { createElement: (n: string) => { setAttribute(k: string, v: string): void } };
+  const create = doc.createElement;
+  const seen = { plain: 0, restore: () => { doc.createElement = create; } };
+  doc.createElement = (name) => {
+    const el = create.call(doc, name);
+    const set = el.setAttribute.bind(el);
+    el.setAttribute = (k, v) => { if (k === "data-plain-text") seen.plain++; set(k, v); };
+    return el;
+  };
+  return seen;
+}
+const pane = (path: string, more: { root?: string; active?: boolean; reveal?: { line: number; n: number } } = {}) =>
+  <EditorPane root="p" path={path} active onDirty={() => {}} onMention={() => {}} {...more} />;
+
+test("a loaded editor is there with the text, with no plain view or loading text, and saves", async () => {
+  const seen = loaded();
+  const puts: string[] = [];
+  try {
+    const { box, root } = await open("a\nb", "a.ts");
+    expect(seen.plain).toBe(0);
+    expect(mounts.map((m) => [m.value, m.disposed])).toEqual([["a\nb", 0]]);
+    expect(box.textContent).not.toContain("Loading editor");
+    globalThis.fetch = (async (_u: unknown, init?: RequestInit) => { puts.push(String(init?.body)); return Response.json({ etag: "e2", tracked: true }); }) as unknown as typeof fetch;
+    flushSync(() => mounts[0]!.edit("changed"));
+    flushSync(() => press(box, "Save"));
+    await tick();
+    expect(puts).toHaveLength(1);
+    expect(puts[0]).toContain("changed");
+    // Closing with an unsaved edit saves it before the editor goes away.
+    flushSync(() => mounts[0]!.edit("last words"));
+    flushSync(() => root.unmount());
+    roots.pop();
+    await tick();
+    expect(puts).toHaveLength(2);
+    expect(puts[1]).toContain("last words");
+    expect(mounts[0]!.disposed).toBe(1);
+  } finally {
+    seen.restore();
+  }
+});
+
+test("a loaded editor shows the line asked for, and Preview works at once", async () => {
+  const seen = loaded();
+  try {
+    globalThis.fetch = (async () => Response.json({ text: "# Title", etag: "e1", path: "a.md" })) as unknown as typeof fetch;
+    const box = tinyBox();
+    const root = createRoot(box);
+    roots.push(root);
+    flushSync(() => root.render(pane("a.md", { reveal: { line: 3, n: 1 } })));
+    await tick();
+    expect(mounts[0]!.revealed).toEqual([3]);
+    flushSync(() => press(box, "Preview"));
+    expect(find(box, (n) => n.nodeName === "ARTICLE")[0]!.textContent).toContain("Title");
+    flushSync(() => press(box, "Edit"));
+    expect(find(box, (n) => n.nodeName === "ARTICLE")).toHaveLength(0);
+    expect(mounts.map((m) => m.disposed)).toEqual([0]);
+    expect(seen.plain).toBe(0);
+  } finally {
+    seen.restore();
+  }
+});
+
+test("a file read again replaces the loaded editor once, and a hidden tab is measured when shown", async () => {
+  const seen = loaded();
+  try {
+    const { root } = await open("old", "a.ts");
+    globalThis.fetch = (async () => Response.json({ text: "new", etag: "e2", path: "a.ts" })) as unknown as typeof fetch;
+    flushSync(() => root.render(pane("a.ts", { root: "q", active: false })));
+    await tick();
+    expect(mounts.map((m) => [m.value, m.disposed])).toEqual([["old", 1], ["new", 0]]);
+    expect(mounts[1]!.relayouts).toBe(0);
+    flushSync(() => root.render(pane("a.ts", { root: "q" })));
+    expect(mounts[1]!.relayouts).toBe(1);
+    expect(seen.plain).toBe(0);
+  } finally {
+    seen.restore();
+  }
+});
+
+test("after Try again worked, the next file opens straight in the editor", async () => {
+  load = () => Promise.reject(new Error("no editor"));
+  const { box } = await open("kept", "a.ts");
+  load = () => Promise.resolve(fakeMonaco);
+  press(box, "Try again");
+  await tick();
+  expect(mounts).toHaveLength(1);
+  const seen = loaded();
+  try {
+    await open("next", "b.ts");
+    expect(mounts.map((m) => m.value)).toEqual(["kept", "next"]);
+    expect(seen.plain).toBe(0);
+  } finally {
+    seen.restore();
+  }
 });
 
 test("grey bars appear only when the text takes longer than 150 ms", async () => {
@@ -293,12 +398,15 @@ test("a late stylesheet holds the editor back", async () => {
   void mock.module(SCRIPT, () => fakeMonaco);
   try {
     let done = false;
-    const loading = (await freshLoader()).loadMonaco().then(() => { done = true; });
+    const fresh = await freshLoader();
+    const loading = fresh.loadMonaco().then(() => { done = true; });
     await tick(30);
     expect(done).toBe(false);
+    expect(fresh.loadedMonaco()).toBeNull();
     page.links[0]!.fire("load");
     await loading;
     expect(done).toBe(true);
+    expect(fresh.loadedMonaco()?.mountEditor).toBe(fakeMonaco.mountEditor as never);
   } finally {
     page.restore();
   }

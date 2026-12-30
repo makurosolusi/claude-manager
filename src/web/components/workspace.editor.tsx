@@ -16,7 +16,7 @@ import { words } from "../../lang/lang.ts";
 import { deletedNote, useAutosave, type SaveState } from "@/lib/workspace.autosave.ts";
 import { useDownloading } from "@/lib/workspace.downloading.ts";
 import { baseName, fetchRaw, FilesError, IMAGE_EXT, readText, whyFailed } from "@/lib/workspace.files.ts";
-import { loadMonaco } from "@/lib/workspace.monaco.load.ts";
+import { loadedMonaco, loadMonaco } from "@/lib/workspace.monaco.load.ts";
 import type { EditorHandle } from "@/components/workspace.monaco.ts";
 
 const SAY = words(
@@ -185,8 +185,31 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
   onEdit.current = auto.onEdit;
 
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+  // Closing the file saves first: this runs before the editor is disposed below, and useAutosave's own clean-up only after that.
+  useLayoutEffect(() => () => saveNow.current(), []);
+  // An editor that is already loaded mounts before the first paint.
+  useLayoutEffect(() => {
+    let alive = true;
+    let mounted: EditorHandle | undefined;
+    const mount = (m: NonNullable<ReturnType<typeof loadedMonaco>>) => {
+      if (!host.current) return;
+      mounted = m.mountEditor(host.current, { value: initial.text, path, ariaLabel: SAY().editing(path), wordWrap: WRAPS.test(path) });
+      mounted.onChange((v) => onEdit.current(v));
+      mounted.onSave(() => saveNow.current());
+      handle.current = mounted;
+      pending.current = plainAt.current;
+      setState("ready");
+    };
+    const ready = loadedMonaco();
+    if (ready) mount(ready);
+    else {
+      setState("loading");
+      loadMonaco().then((m) => { if (alive) mount(m); }, (e: unknown) => { if (alive) { setLoadError(whyFailed(e)); setState("failed"); } });
+    }
+    return () => { alive = false; handle.current = null; mounted?.dispose(); };
+  }, [initial, path, attempt]);
   // A line to show wins over the plain text's scroll position.
-  useEffect(() => { if (reveal && state === "ready") { pending.current = null; handle.current?.revealLine(reveal.line); } }, [reveal, state]);
+  useEffect(() => { if (reveal && state === "ready") { pending.current = null; handle.current?.revealLine(reveal.line); } }, [reveal, state, initial]);
   // A hidden tab lays Monaco out at ~0 px wide; automaticLayout only catches up a frame after the tab shows again, and a click or
   // keystroke in that frame scrolls the text sideways to "reveal" the cursor in a 5 px viewport. Measure before the first paint instead.
   useLayoutEffect(() => { if (active && state === "ready") handle.current?.relayout(); }, [active, state, preview]);
@@ -195,25 +218,11 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
     if (!active || state !== "ready" || preview !== null || !pending.current) return;
     handle.current?.scrollTo(pending.current.top, pending.current.left);
     pending.current = null;
-  }, [active, state, preview]);
-  useEffect(() => {
-    let alive = true;
-    let mounted: EditorHandle | undefined;
-    setState("loading");
-    loadMonaco().then((m) => {
-      if (!alive || !host.current) return;
-      mounted = m.mountEditor(host.current, { value: initial.text, path, ariaLabel: SAY().editing(path), wordWrap: WRAPS.test(path) });
-      mounted.onChange((v) => onEdit.current(v));
-      mounted.onSave(() => saveNow.current());
-      handle.current = mounted;
-      pending.current = plainAt.current;
-      setState("ready");
-    }, (e: unknown) => { if (alive) { setLoadError(whyFailed(e)); setState("failed"); } });
-    return () => { alive = false; handle.current = null; mounted?.dispose(); };
-  }, [initial, path, attempt]);
+  }, [active, state, preview, initial]);
   const t = SAY();
   const pill: Record<SaveState, string> = t.pill;
   const saveLabel = auto.deleted ? deletedNote() : pill[save];
+  const plainShown = state === "failed" || (state === "loading" && !loadedMonaco());
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -235,7 +244,7 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
       {save === "conflict" && <ConflictBanner path={path} mine={() => handle.current?.getValue() ?? ""} disk={auto.disk} onUseDisk={auto.takeDisk} onKeepMine={auto.keepMine} />}
       {(error ?? note) && <Banner tone="danger">{error ?? note}</Banner>}
       {auto.untracked && !error && save !== "conflict" && <Banner tone="info">{t.saved(untrackedSaveNote())}</Banner>}
-      {state === "loading" && <p role="status" className="sr-only">{t.loading}</p>}
+      {state === "loading" && plainShown && <p role="status" className="sr-only">{t.loading}</p>}
       {state === "failed" && (
         <div role="alert" className="flex flex-col items-start gap-2 p-4 text-sm">
           <p className="text-tone-danger-fg">{loadError}</p>
@@ -245,7 +254,7 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
       {/* Until the editor is there it mounts unseen but full size, under the plain text, so it takes the place with no blank frame. */}
       <div hidden={preview !== null} className="relative flex min-h-0 flex-1 flex-col [&[hidden]]:hidden">
         <div ref={host} className={state === "ready" ? "min-h-0 flex-1" : "absolute inset-0 [visibility:hidden]"} />
-        {state !== "ready" && <PlainText text={initial.text} wrap={WRAPS.test(path)} reveal={reveal} onScroll={onPlainScroll} />}
+        {plainShown && <PlainText text={initial.text} wrap={WRAPS.test(path)} reveal={reveal} onScroll={onPlainScroll} />}
       </div>
       {state === "ready" && preview === null && <p className="flex-none border-t px-3 py-1 text-xs text-muted-foreground max-sm:hidden">{t.hint}</p>}
       {preview !== null && <article aria-label={t.previewOf(baseName(path))} data-select-source="preview" className="min-h-0 flex-1 overflow-auto px-6 py-5 text-sm leading-relaxed break-words [&>*+*]:mt-3 [&_h1]:text-xl [&_h2]:border-b [&_h2]:pb-1 [&_pre]:p-3"><Markdown text={preview} /></article>}
