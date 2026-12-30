@@ -50,10 +50,23 @@ extension Witness {
   }
 }
 extension PlaceCalls {
-  /// Whether a window that is not drawn is there still, only on another desktop, hidden or minimised: that is not closed.
-  func isAway(_ id: CGWindowID, _ pid: pid_t) -> Bool { isPutAway(Pin(pid: pid, windowId: id), all: all(), hasDesktop: keeps) }
+  /// Whether a window that is not drawn may be there still, only on another desktop, hidden or minimised: that is not closed. So is one of which nobody
+  /// says. `isNamed`: whether its program names it still, nil when that does not answer. A program that closes a window and keeps it does not, but neither
+  /// does it name one on another desktop: so it is asked only where macOS answers for other windows that this one has no desktop.
+  func isAway(_ id: CGWindowID, _ pid: pid_t, isNamed: () -> Bool?) -> Bool {
+    let all = all()
+    guard !all.isEmpty else { return true } // no answer: there is always some window
+    guard all.contains(where: { $0.id == id && $0.pid == pid }) else { return false }
+    return keeps(id) || !tellsDesktops() || isNamed() != false
+  }
+  /// Whether macOS answers at all which windows have a desktop.
+  func tellsDesktops() -> Bool { drawn().contains { keeps($0.id) } }
+  /// Nil when the program does not answer.
+  func names(_ window: AXUIElement, _ pid: pid_t) -> Bool? {
+    value(AXUIElementCreateApplication(pid), kAXWindowsAttribute).map { axElements($0).contains { CFEqual($0, window) } }
+  }
   /// Nil while nobody says, and while it is away.
-  func isThere(_ id: CGWindowID, _ pid: pid_t) -> Bool? { Witness(after: drawn(), id, pid) { isAway(id, pid) }.windowThere }
+  func isThere(_ id: CGWindowID, _ pid: pid_t, isNamed: () -> Bool?) -> Bool? { Witness(after: drawn(), id, pid) { isAway(id, pid, isNamed: isNamed) }.windowThere }
 }
 
 /// One ledger for each of the last windows. Belongs to the work queue.
@@ -114,9 +127,12 @@ struct Subject {
 /// The macOS calls the reader needs, so that a test can stand in for them.
 struct WitnessCalls {
   var windows: () -> [Win] = drawn
-  var isAway: (CGWindowID, pid_t) -> Bool = { world.places.isAway($0, $1) }
-  /// The windows of a program that have a place on some desktop, drawn or not.
-  var kept: (pid_t) -> Set<CGWindowID> = { pid in Set(world.places.all().filter { $0.pid == pid }.map(\.id).filter(world.places.keeps)) }
+  var isAway: (CGWindowID, pid_t) -> Bool = { world.places.isAway($0, $1) { nil } }
+  /// The windows of a program that have a place on some desktop, drawn or not. All that it has when macOS does not tell.
+  var kept: (pid_t) -> Set<CGWindowID> = { pid in
+    let own = world.places.all().filter { $0.pid == pid }.map(\.id)
+    return Set(world.places.tellsDesktops() ? own.filter(world.places.keeps) : own)
+  }
   /// `.invalidUIElement` once the element is gone.
   var role: (AXUIElement) -> (AXError, String?) = {
     #if CM_TRIAL
@@ -249,7 +265,8 @@ final class Watched {
   /// A window whose element is gone is away no more, though macOS may list it for a while.
   private func seen(_ all: [Win]) -> Witness {
     var w = Witness(after: all, of.window, of.pid) { calls.isAway(of.window, of.pid) && of.el.flatMap { el in ask { calls.role(el).0 } } != .invalidUIElement }
-    w.windows?.subtract(asleep) // one that only came into view was not opened
+    // One that only came into view was not opened, and a help tag comes up under a pointer that only rests. A menu that opens lies in the menu layer itself.
+    w.windows?.subtract(asleep.union(all.filter { $0.layer > menuLayer }.map(\.id)))
     return w
   }
   /// The look for a window that comes late: macOS alone is asked what is drawn, and a sheet is a window there too. No menu and no help tag counts, since
