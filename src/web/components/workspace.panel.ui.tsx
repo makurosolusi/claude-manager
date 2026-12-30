@@ -25,7 +25,7 @@ export function PanelToast({ text, tone = "success", action, also, onClose }: Pa
       {text}
       {both && (
         <div className="mt-2 flex flex-wrap gap-2">
-          {both.map((a) => <Button key={a.label} type="button" size="xs" variant="outline" onClick={() => { a.onClick(); onClose(); }}>{a.label}</Button>)}
+          {both.map((a) => <Button key={a.label} type="button" size="xs" variant="outline" onClick={() => { onClose(); a.onClick(); }}>{a.label}</Button>)}
         </div>
       )}
     </Toast>
