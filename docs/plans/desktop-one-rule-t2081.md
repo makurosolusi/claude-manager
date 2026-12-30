@@ -74,10 +74,12 @@ Typed text that holds a Tab or a line break ends as a key does, so it is judged 
 
 **The look after**: at once, then every 40 ms for at most 400 ms, and it ends with the first proof. After the first late answer of the program it reads only what macOS itself answers. A press, a
 key or a choice that has changed nothing at all by then is looked at until 1.1 s after the step, every 40 ms, but only for a window that comes or closes. A press that hangs the program is answered
-after about 2.1 s at most, as `sent`.
+after about 2.1 s at most, as `sent`. On a slow Mac, where one look takes longer than that time, there are three looks; what the third shows first came too late to be told from what happens by itself, and
+only a window that comes or closes, or a state that the step names, still counts there.
 
-A window of the step counts as closed only when macOS lists it nowhere any more, or has no desktop for it, or when what was pressed is gone with it. One that is only away, since the owner went to another
-desktop or hid or minimised the program, says nothing, and neither do the windows that are on the screen instead.
+A window of the step counts as closed only when macOS lists it nowhere any more, or has no desktop for it and its program names it no more, or when what was pressed is gone with it. One that is only away,
+since the owner went to another desktop or hid or minimised the program, says nothing, and neither do the windows that are on the screen instead. No answer of macOS says nothing either. A help tag is no new
+window: it comes up under a pointer that only rests.
 
 ## What has to be reached
 
@@ -113,7 +115,9 @@ them as today, since a remote machine may lag. `failed` is a refusal without `be
   a card that lights up under the pointer beside a dead button. Nor can the rule tell a watch that the step before has just started from the effect of a dead button pressed within the next second.
 - A page of a Chrome-like program that is wholly covered may not repaint: `sent`.
 - A press that only shows its effect after more than 0.4 s is `sent` (button-late), unless the effect is a window that comes or closes within 1.1 s.
-- A window of the same program that comes by itself within 1.1 s after a dead press is told as done: nothing says which of the two brought it.
+- A window of the same program that comes by itself within 1.1 s after a dead press is told as done: nothing says which of the two brought it. While the owner's
+  own hand moves beside a step from behind, no window that comes or closes is a proof, so such a step is `sent`.
+- On a slow Mac a part that changes by itself between the step and the end of the second look (up to about 1 s) can pass for its effect.
 - A press that itself hides or minimises the window is `sent`: the owner could have done the same in that moment.
 
 ## The work
