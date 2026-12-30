@@ -32,7 +32,7 @@ const SAY = words(
   {
     voice: "Suara", everywhere: "Di semua halaman", workspace: "Workspace", fixed: "Tombol tetap",
     change: "Ganti", changeOf: (what) => `Ganti shortcut untuk ${what}`, press: "Tekan tombol baru", reset: "Kembalikan ke bawaan", back: (key) => `Kembali ke ${key}`,
-    resetAll: "Kembalikan ke bawaan semuanya", allBack: "Semua shortcut kembali ke bawaan.", swap: "Tukar", none: "Tidak ada",
+    resetAll: "Kembalikan semua ke bawaan", allBack: "Semua shortcut kembali ke bawaan.", swap: "Tukar", none: "Tidak ada",
     used: (what) => `Ini tombol untuk ${what}.`, bare: "Tambahkan Alt, Cmd, atau Ctrl.", browser: "Tombol ini dipakai browser.", cannot: "Pakai huruf, angka, atau tanda baca.",
     failed: "Belum tersimpan. Coba lagi.", unread: "Shortcut pilihan Anda gagal dibaca.", retry: "Coba lagi",
   },

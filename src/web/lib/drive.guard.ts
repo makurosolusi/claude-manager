@@ -30,7 +30,7 @@ export const RISKY_NAME = new RegExp([
   "delete|remove|revoke|forget|trash|reset|uninstall|push|release|publish|deploy|approve|allow|deny|reject|block|kill|quit|pair|key|token|secret|password",
   "hapus|buang|singkirkan|sampah|eluarkan", // delete, remove, trash
   "cabut|tarik kembali|lupakan", // revoke, forget
-  "(?:setel|atur) ulang|kembalikan ke (?:\\S+ )?(?:awal|bawaan|semula)|copot", // reset, uninstall
+  "(?:setel|atur) ulang|kembalikan (?:semua(?:nya)? )?ke (?:\\S+ )?(?:awal|bawaan|semula)|copot", // reset, uninstall
   "\\bdorong\\b|mendorong|kirim\\b.*\\b(?:git\\w*|remote|origin|repo\\w*)", // push
   "rilis|luncurkan|lepaskan|[tn]erbitkan|penerbitan|publikasi|sebarkan", // release, publish, deploy
   "\\bsetuju\\b|[sy]etujui|(?<!pi)sahkan", // approve

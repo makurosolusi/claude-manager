@@ -34,7 +34,7 @@ const SAY = words(
   },
   {
     description: "deskripsi", prompt: "prompt sistem", model: "model", effort: "tingkat usaha", tools: "tool", blocked: "tool yang diblokir",
-    reload: "Muat ulang", enabled: "Aktif", resetAll: "Kembalikan ke bawaan semuanya", cancel: "Tidak jadi", saving: "Menyimpan…", save: "Simpan",
+    reload: "Muat ulang", enabled: "Aktif", resetAll: "Kembalikan semua ke bawaan", cancel: "Tidak jadi", saving: "Menyimpan…", save: "Simpan",
     discardTitle: "Buang perubahan yang belum disimpan?", discardBody: "Perubahan Anda belum disimpan dan akan hilang.", discard: "Buang", keep: "Lanjut mengubah",
   },
 );
