@@ -726,7 +726,7 @@ class Eyes {
     let behind = pin != nil, chromeLike = behind && world.whole.isChromeLike(front.pid), go = { (try? check()) != nil }
     // An icon in the menu bar opens a window of its own program.
     let host = front.zone == .menubar ? target.flatMap { front.iconProgram($0)?.pid } ?? front.pid : front.host
-    let calls = WitnessCalls(windows: { front.zone == nil ? windows() : front.windowsWithPlace(host) }, keys: {
+    let calls = WitnessCalls(windows: { front.zone == nil ? windows() : front.windowsWithPlace(host) }, isAway: { id, pid in world.places.isAway(id, pid) { world.places.names(front.window, pid) } }, keys: {
       let late = Late.count
       if let pid = front.keysOf { return whoGetsKeys(of: pid, in: front.window, while: go) }
       // WebKit names nothing for the whole Mac either while its page has the keys.

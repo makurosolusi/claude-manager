@@ -31,6 +31,21 @@ func windowTest() -> [String: Bool] {
 
   let saved = mac(), gone = try? step(saved).run(.close)
   out["8 a window that closes is gone"] = gone?.verdict == .done(.windowGone) && gone?.asks == nil && saved.windows.map(\.id) == [11] && saved.done == [kAXPressAction]
+  let quiet = mac(); var silent = quiet.calls, asked = 0
+  let drawn = silent.drawn
+  silent.drawn = { asked += 1; return asked == 1 ? [] : drawn() }
+  let unknown = try? WindowStep(MadeUpMac.el(10), id: 10, pid: MadeUpMac.letter, silent, check: {}).run(.close)
+  out["8 a window that closes is gone, though macOS did not say before that it was there"] = asked > 1 && unknown?.verdict == .done(.windowGone)
+  // The other way round: no answer after the press is not a window that is gone. `mute`: which desktop a window is on.
+  for mute in [false, true] {
+    let away = mac(); away.closes = .ignores
+    var calls = away.calls, began = false
+    let all = calls.all, press = calls.press
+    calls.press = { began = true; away.windows[0].elsewhere = true; return press($0, $1) }
+    if mute { calls.keeps = { _ in !began } } else { calls.all = { began ? [] : all() } }
+    let told = try? WindowStep(MadeUpMac.el(10), id: 10, pid: MadeUpMac.letter, calls, check: {}).run(.close)
+    out["8 a window that leaves the screen while macOS does not say \(mute ? "where the windows are" : "which there are") is not closed"] = told?.verdict == .sent
+  }
   let unsaved = mac(); unsaved.closes = .asks
   let asks = try? step(unsaved).run(.close)
   out["8 a window with something unsaved stays, and its question is told but not answered"] = asks?.verdict == .sent && asks?.asks?["text"] as? String == "Keep the changes?" && asks?.asks?["buttons"] as? [String] == ["Save", "Delete"]

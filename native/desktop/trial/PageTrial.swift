@@ -64,8 +64,10 @@ func pageTest() -> Never {
 
   /// A date as WebKit keeps it: an empty part starts at its least, goes round at its ends, and the page hears only when the date of the whole field is
   /// another one; none while a part is empty or there is no such day. `heard`: these dates. `back`: whether the page puts the old date back after so many
-  /// steps, `stopAt`: the brake is pulled after so many, `types`: whether digits do something.
-  func kept(_ start: [Double], to want: String, types: Bool = false, back: @escaping (Int) -> Bool = { _ in false }, stopAt: Int = .max) -> (verdict: Verdict?, r: Refused?, now: [Int], heard: [String], steps: Int, atStop: Int) {
+  /// steps, `stopAt`: the brake is pulled after so many, `types`: whether digits do something, `leaves`: the page shows each digit 50 ms later and gives the
+  /// keyboard to another field with that many. `strays` are those that land there.
+  var strays = ""
+  func kept(_ start: [Double], to want: String, types: Bool = false, leaves: Int = .max, back: @escaping (Int) -> Bool = { _ in false }, stopAt: Int = .max) -> (verdict: Verdict?, r: Refused?, now: [Int], heard: [String], steps: Int, atStop: Int) {
     let mac = Program(), ends = [31.0, 12, 275_760], parts = start.map { mac.add(kAXIncrementorRole, [kAXValueAttribute: $0, kAXMinValueAttribute: -3.4e38, kAXMaxValueAttribute: 3.4e38], offers: [kAXIncrementAction, kAXDecrementAction]) }
     let el = mac.add("AXDateTimeArea", kids: parts)
     _ = mac.add(kAXWindowRole, kids: [mac.add("AXWebArea", kids: [el])])
@@ -91,6 +93,15 @@ func pageTest() -> Never {
       show(part, new > end ? 1 : new < 1 ? end : new)
     }
     mac.onKey = { digit, _ in digits += digit; if types, let part = mac.focused { show(part, Double(digits)!) } }
+    if leaves < .max {
+      let other = mac.add(kAXTextFieldRole)
+      mac.onKey = { digit, _ in
+        guard let part = mac.focused, part != other else { strays += digit; return }
+        digits += digit
+        let now = digits
+        TrialClock.after(0.05) { show(part, Double(now)!); if now.count == leaves { mac.focused = other } }
+      }
+    }
     let got = mac.run(set(want), on: el, web: true) { _ in if steps >= stopAt { atStop = max(atStop, steps); throw Refused(.paused, "The owner has the mouse.") } }
     return (got.verdict, got.r, now(), heard, steps, atStop)
   }
@@ -98,6 +109,8 @@ func pageTest() -> Never {
   out["17 an empty date: the page hears of it only once it is there: \(blank)"] = blank.verdict == reached && blank.now == [31, 12, 2026] && blank.heard.last == "2026-12-31" && blank.heard.count <= 31
   out["17 a birthday: \(birthday)"] = birthday.verdict == reached && birthday.now == [28, 2, 1987] && birthday.heard.last == "1987-02-28" && birthday.heard.count <= 31
   out["17 a page that takes digits needs no step for the year: \(typed)"] = typed.verdict == reached && typed.now == [31, 12, 2026] && typed.steps == 31 + 12 && typed.heard.last == "2026-12-31"
+  let left = kept([4, 5, 1000], to: "2026-12-31", types: true, leaves: 2)
+  out["25 the keyboard leaves the year after its second digit: no digit lands elsewhere, and it is not told as done: \(left.now), \(strays)"] = strays.isEmpty && left.now[2] == 20 && left.r == nil && [.sent, .other].contains(left.verdict)
   let month = kept([0, 5, 0], to: "2026-12-31"), noYear = kept([4, 5, 0], to: "2026-12-31"), long = kept([4, 5, 1000], to: "2026-12-31")
   for (name, half) in [("only the month", month), ("all but the year", noYear), ("a year long ago", long)] {
     // One that is there is a date all the way, so the page hears of each year.

@@ -34,6 +34,8 @@ final class PanelDesk {
   var lands: String?, beside: [String] = [], address: (String) -> AnyObject = { NSURL(fileURLWithPath: $0) }
   /// Windows that macOS still lists though they are not on the screen, and whether they have a place on a desktop: one that is closed and kept has none.
   var away: [Win] = [], hasDesktop = true
+  /// macOS does not answer which windows there are, or on which desktop one is.
+  var listsNone = false, isMute = false
   /// Keys and actions in their order, what the program was given, and what is to happen once a key of that name went out, or "set" a text.
   var sent: [String] = [], given: String?, after: (String) -> Void = { _ in }
   /// Throws from the check of the brake, and from every key.
@@ -157,8 +159,8 @@ final class PanelDesk {
   private var calls: PlaceCalls {
     var c = mac.calls
     c.category = { $0 == M.letter ? "public.app-category.productivity" : nil }
-    c.all = { [unowned self] in mac.windows + away }
-    c.keeps = { [unowned self] _ in hasDesktop }
+    c.all = { [unowned self] in listsNone ? [] : mac.windows + away }
+    c.keeps = { [unowned self] id in !isMute && (hasDesktop || mac.windows.contains { $0.id == id }) }
     c.onDisk = PlaceCalls.macOS.onDisk // the folder that is entered is a real one
     c.set = { [unowned self] el, name, value in
       sent.append("set \(name)")
@@ -202,6 +204,8 @@ final class PanelDesk {
     away += mac.windows.filter { $0.pid == M.letter }
     mac.windows.removeAll { $0.pid == M.letter }
   }
+  /// As the program names only its windows on this desktop, and none that it closed and keeps.
+  func names(_ windows: [MadeUpZones.Node]) { mac.app(M.letter).more[kAXWindowsAttribute] = windows.map(\.el) as CFArray }
   /// Another desktop, on which the program has a window as well.
   func otherDesktop() {
     putAway()
@@ -331,13 +335,40 @@ private func lateWindows(_ out: inout [String: Bool], _ file: String) {
     let hidden = press(desk(), seconds) { $0.putAway() }, other = press(desk(), seconds) { $0.otherDesktop() }
     out["29 the owner hides the program after \(seconds) s: that proves nothing: \(hidden)"] = isSent(hidden)
     out["29 he goes to another desktop with a window of the program after \(seconds) s: nor does that: \(other)"] = isSent(other)
-    let closed = press(desk(), seconds) { $0.mac.windows.removeAll { $0.id == 10 } }, kept = press(desk(), seconds) { $0.putAway(); $0.hasDesktop = false }
-    let beside = press(desk(), seconds) { desk in let own = desk.mac.windows.filter { $0.id == 10 }; desk.raise(desk.panel, 20); desk.mac.windows.removeAll { $0.id == 10 }; desk.away = own; desk.hasDesktop = false }
+    let closed = press(desk(), seconds) { $0.mac.windows.removeAll { $0.id == 10 } }, kept = press(desk(), seconds) { $0.putAway(); $0.names([]); $0.hasDesktop = false }
+    let beside = press(desk(), seconds) { desk in let own = desk.mac.windows.filter { $0.id == 10 }; desk.raise(desk.panel, 20); desk.mac.windows.removeAll { $0.id == 10 }; desk.away = own; desk.names([desk.panel]); desk.hasDesktop = false }
     let dead = press(desk(), seconds) { desk in desk.putAway(); let screen = madeUp!; madeUp!.value = { CFEqual($0, desk.page.kids.last!.el) ? nil : screen.value($0, $1) } }
     out["30 its window closes after \(seconds) s: \(closed)"] = isClosed(closed, ms)
     out["30 its program closes it and keeps it: \(kept), another one stays: \(beside)"] = isClosed(kept, ms) && isClosed(beside, ms)
     out["30 what was pressed is gone with it: \(dead)"] = isClosed(dead, ms)
+    // He goes to another desktop, and macOS does not say what became of the window: that is no answer, not a closed one.
+    let empty = press(desk(), seconds) { $0.otherDesktop(); $0.names([]); $0.listsNone = true }, mute = press(desk(), seconds) { $0.otherDesktop(); $0.names([]); $0.isMute = true }
+    let named = press(desk(), seconds) { $0.otherDesktop(); $0.hasDesktop = false }
+    out["37 it leaves the screen after \(seconds) s and the list of all windows is empty: \(empty), no window has a desktop: \(mute), or it has none and its program names it: \(named)"] = isSent(empty) && isSent(mute) && isSent(named)
   }
+
+  // A help tag comes up under a pointer that only rests. A menu that opens is what was pressed for.
+  let tag = press(desk(), 0.3, draw(M.letter, layer: Int(CGWindowLevelForKey(.helpWindow)))), opens = press(desk(), 0.3, draw(M.letter, layer: Int(CGWindowLevelForKey(.popUpMenuWindow))))
+  out["38 a help tag after 0.3 s proves nothing: \(tag)"] = isSent(tag)
+  out["38 a menu after 0.3 s does: \(opens)"] = isOpened(opens, 300)
+
+  /// Looks of half a second at a window that was looked at for a while, so that a change of its picture is proof.
+  func slowly(_ seconds: Double) -> Told {
+    do {
+      let desk = desk(), act = try desk.toClick("Choose file"), calm = desk.eyes.calm()
+      for _ in 0..<20 { _ = calm(0.5); usleep(150_000) }
+      _ = try desk.eyes.look(act)
+      let watch = try desk.eyes.watch(act) {}, began = nowNs(), drawn = madeUp!.windows
+      madeUp!.windows = { usleep(500_000); return drawn() }
+      TrialClock.after(seconds) { desk.camera.changed = true }
+      let verdict = try withExtendedLifetime(desk) { try watch.verdict(left: true) }
+      return (verdict, Int((nowNs() - began) / 1_000_000), watch.why?.json["ended"] as? String)
+    } catch { log("a press with slow looks: \(error)"); return (nil, 0, nil) }
+  }
+  // The second look is over after 1 s, and what is there by then counts.
+  let own = slowly(1.1), effect = slowly(0.15), second = slowly(0.6)
+  out["39 looks of half a second: a known part that changes by itself after 1.1 s proves nothing: \(own)"] = own.verdict == .sent
+  out["39 and one that changed after 0.15 s does: \(effect), also seen only in the second look: \(second)"] = effect.verdict == .done(.picture) && second.verdict == .done(.picture)
   for asSheet in [false, true] {
     let desk = PanelDesk("open-panel", asSheet: asSheet, there: [file]); desk.answer = .putAway
     desk.mac.windows.append(desk.mac.window(90, M.notes, "Notes", CGRect(x: 20, y: 620, width: 60, height: 60)))
@@ -520,6 +551,27 @@ func panelTest() -> Never {
       let next = open(view, tells: tells, there: folder) { desk in stays(0.5)(desk); desk.after = { [unowned desk] in if $0 == "enter" { desk.unchoose() } } }
       out["33 the old file is chosen no more, the asked folder not yet: it is waited for: \(view), \(how), \(next.ms) ms"] = gives(next)
     }
+  }
+  // A part of the panel that answers too slowly cuts the look short. `first`: it lies before the files, so none of them is seen.
+  func cut(_ view: PanelDesk.View, tells: Bool, first: Bool, _ change: @escaping (PanelDesk) -> Void = { _ in }) -> (got: WindowResult?, no: Refused?, desk: PanelDesk, ms: UInt64) {
+    open(view, tells: tells) { desk in
+      change(desk)
+      var slow: AXUIElement?
+      func add() { slow = desk.mac.add(kAXGroupRole, "", CGRect(x: 220, y: 450, width: 80, height: 20), in: desk.panel).el }
+      if first { add() }
+      let screen = madeUp!
+      madeUp!.value = { [unowned desk] el, name in
+        if let slow, name == kAXRoleAttribute, desk.sent.contains("enter"), CFEqual(el, slow) { usleep(900_000) }
+        return screen.value(el, name)
+      }
+      desk.after = { if $0 == "enter", !first { add() } }
+    }
+  }
+  for view in PanelDesk.View.allCases {
+    let other = cut(view, tells: true, first: true) { $0.lands = "/Users/x/hidden-other.png" }, named = cut(view, tells: false, first: false), asked = cut(view, tells: true, first: false)
+    out["40 the look at the files is cut short, and another one is chosen: \(view), \(String(describing: other.no?.message))"] = refuses(other, unsure)
+    out["40 nor does the name of the asked one do then: \(view), \(String(describing: named.no?.message))"] = refuses(named, unsure)
+    out["40 its address does: \(view)"] = gives(asked)
   }
   do { try FileManager.default.removeItem(at: real) } catch { log("the folder of the trial stays") }
   // The panel or its folder sheet is still arriving: what is drawn moves, and the keyboard is with another window for a moment.
