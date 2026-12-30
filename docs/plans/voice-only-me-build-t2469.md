@@ -137,6 +137,15 @@ voiceOf(near: number, seconds: number): "his" | "maybe" | "other" | "unsure"
 
 **Order:** {1, 2} together → 3 → 4 → 8. Brief 5 can run beside 3 or 4. Briefs 3, 4 and 8 share `conversation.loop.ts`, so never run them together. Each ends with `bun test <its files>` and `bunx tsc --noEmit`.
 
+## Added after the review of 1 to 3
+- **3b, the gate's gaps:** a repeat sends the held words only from 3 words on; words already sent do not go out again; the row waits
+  while he speaks; a verdict counts only for the sentence it was given for; words nobody could judge because an order or another
+  device stood in the way (`busy`) are held, not sent.
+- **3c, always visible:** the held row stands above a running order's row, and outside the chat the companion's balloon has the words
+  and Send.
+- **With 8, still open:** the companion minimized, switched off, popped out, or under a full-screen picture draws no balloon, so
+  there the held words show as the app's usual short notice with Send.
+
 ## Cases 9 and 10
 - **Two devices:** the sample is kept per page, so no microphone is compared with another.
 - **Another person presses the button:** that voice is "his" for that conversation only.
