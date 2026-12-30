@@ -67,6 +67,14 @@ It can be undone, so it needs no question. It is measured, not argued, in this o
 
 If the rule does not get there, the engine under it is the next thing to change, not another exception.
 
+**30 Dec 2026, the finish line is fixed.** The owner saw that repairs went on without an end: 60 in three days. The rule did its work (27 false reports
+became none), but "cured" kept growing with every new scene and review. So points 1 to 3 are closed and this counts instead:
+
+- Done means: the 25 everyday tasks in docs/plans/desktop-everyday-tasks-t2081.md end right with no needless question (those behind a licence only
+  he may accept are left out), and the whole test suite is green on GitHub. One sweep runs as a check against going backwards, not as a hunt.
+- The engine is frozen. Only a fault that makes one of these tasks fail is repaired, once, at its root. Any other rare case goes to "Known limits" in docs/desktop.md.
+- More than three tasks failing because of the engine, or a second repair for the same task: no more repairs. Then the engine stops judging and only tells what it sees.
+
 ## The sweep
 
 `native/desktop/sweep/scenes.json` is the one list: what is shown, what the engine is told to do, what must have happened, and which answers are right. Nobody repeats it

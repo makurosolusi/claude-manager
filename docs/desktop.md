@@ -116,6 +116,18 @@ An agent that runs on your Mac under your account could still fake your yes: by 
 another machine, by signing with our local certificate and replacing the dashboard's background job, or by editing the
 program files. The rules that block the known commands for this are a belt, not a wall.
 
+## Known limits
+
+- **Two windows with the same title** differ for the agent only by their order. Two open files with the same name are safer
+  with a name of their own.
+- **A program that does not answer** (it froze, or it is showing nothing while it works) keeps the keyboard. The agent
+  says that the step was not done; it does not name the program that is in the way.
+- **The first look at a program that has only just started** may be refused with "The screen changed." The agent looks again.
+- **A program that draws everything itself,** such as a game or some paint programs, shows no names. The agent works by the
+  picture there and is less sure.
+- **Not possible:** pinch, rotate and force click, the login window, and fields for passwords.
+- **The first start of some programs** shows a licence or a welcome window. Accepting a licence is yours to do.
+
 ## The agent's commands
 
 An agent looks once with `see`, then sends its whole list of steps to one `do`: one step per line on standard input, at
