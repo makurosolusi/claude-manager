@@ -86,7 +86,7 @@ function rig(file = tempFile()) {
       stop: async () => r.asks.at(-1)?.resolve("dropped"),
     },
     steps: createQuickSteps({ broker, mac: () => "Studio", after }),
-    facts: async () => ({ busy: "running tests", sinceMs: 1_000, unanswered: [], lastReply: null, tasks: [] }),
+    facts: async () => ({ busy: "running tests", sinceMs: 1_000, unanswered: [], lastReply: null, tasks: [], name: null }),
     say: async () => true,
     alert: (_id, text) => void r.alerts.push(text),
     past,

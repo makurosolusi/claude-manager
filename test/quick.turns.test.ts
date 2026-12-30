@@ -11,7 +11,7 @@ import type { QuickFacts } from "../src/voice/quick.words.ts";
 
 // Early spoken words on the real step runner, with a made-up session, Mac and clock. The numbers are the cases of the brief (task #509).
 
-const BUSY: QuickFacts = { busy: "running tests", sinceMs: 1_000, unanswered: [], lastReply: null, tasks: [] };
+const BUSY: QuickFacts = { busy: "running tests", sinceMs: 1_000, unanswered: [], lastReply: null, tasks: [], name: null };
 const IDLE: QuickFacts = { ...BUSY, busy: null };
 const SNAP = { id: "s1", app: "Finder", bundleId: "com.apple.finder", windowId: 1, title: "SECRET-SCREEN", display: { id: 1 }, nodes: [] } as unknown as Snap;
 const SAFARI = 'app "Safari"', TAB = "key cmd+t", NEXT = 'click "Go"';
@@ -66,8 +66,8 @@ function rig() {
       if (!o.open) ask.resolve(o.how ?? "done");
       await settle();
     },
-    async call(what: QuickCall["do"], turn: number, text?: string, page = "p1", gone?: AbortSignal): Promise<QuickOut> {
-      return turns.handle({ do: what, managerId: "m1", page, turn, ...(text === undefined ? {} : { text }) }, gone);
+    async call(what: QuickCall["do"], turn: number, text?: string, page = "p1", gone?: AbortSignal, otherMs?: number): Promise<QuickOut> {
+      return turns.handle({ do: what, managerId: "m1", page, turn, ...(text === undefined ? {} : { text }), ...(otherMs === undefined ? {} : { otherMs }) }, gone);
     },
     /** A hint that has been answered with `answer`. */
     async hint(turn: number, text: string, answer: string, page = "p1") {
@@ -118,7 +118,48 @@ function rig() {
 }
 
 const PASS = { kind: "pass", mac: "Studio" } as const;
+const LATE = { ...PASS, late: true } as const;
+const HELD = { kind: "hold", mac: "Studio" } as const;
 const hold = <T>() => Promise.withResolvers<T>();
+
+test("HOLD written before go: go gets it at once, nothing is spoken, moved or told", async () => {
+  for (const facts of [BUSY, IDLE]) {
+    const r = rig();
+    r.facts = facts;
+    await r.hint(1, "tutup pintunya", "HOLD");
+    expect([r.lists, r.said]).toEqual([[], []]);
+    expect(await r.call("go", 1)).toEqual(HELD);
+    await r.advance(60_000);
+    expect([r.lists, r.said, r.alerts]).toEqual([[], [], []]);
+  }
+});
+
+test("HOLD written after go answers it, also when go opened the turn", async () => {
+  const r = rig();
+  const go = r.call("go", 1, "halo apa kabar", "p1", undefined, 2_600);
+  await r.settle();
+  expect(r.asks[0]!.prompt).toContain("heard 3 s ago");
+  await r.write("HOLD");
+  expect(await go).toEqual(HELD);
+});
+
+test("another voice told with a hint is in the question", async () => {
+  const r = rig();
+  await r.call("hint", 1, "halo", "p1", undefined, 2_600);
+  await r.settle();
+  expect(r.asks[0]!.prompt).toContain("heard 3 s ago");
+});
+
+test("HOLD after an order began leaves the rest to the manager", async () => {
+  const r = rig();
+  await r.hint(1, "x", `${SAFARI}\nLOOK`);
+  const go = r.call("go", 1);
+  await r.advance(60);
+  await go;
+  await r.write("HOLD");
+  const out = await r.call("more", 1);
+  expect([out.kind, out.why, out.did]).toEqual(["steps", "manager", [SAFARI]]);
+});
 
 test("1: go answers at the first step, more tells the rest, one alert and no note", async () => {
   const r = rig();
@@ -210,12 +251,12 @@ test("3: a sentence is spoken only while the manager is busy, and only when he h
 });
 
 test("4: PASS, prose, mixed answers and a session that fails are a plain pass; nothing moves", async () => {
-  for (const [text, how] of [["PASS", "done"], ["Tentu, saya buka.", "done"], [`${SAFARI}\nPASS`, "done"], [`${SAFARI}\n`, "failed"], ["", "failed"]] as const) {
+  for (const [text, how, want] of [["PASS", "done", PASS], ["Tentu, saya buka.", "done", PASS], [`${SAFARI}\nPASS`, "done", PASS], [`${SAFARI}\nHOLD`, "done", PASS], [`${SAFARI}\n`, "failed", LATE], ["", "failed", LATE]] as const) {
     const r = rig();
     await r.call("hint", 1, "x");
     await r.settle();
     await r.write(text, { how });
-    expect(await r.call("go", 1)).toEqual(PASS);
+    expect(await r.call("go", 1)).toEqual(want);
     await r.advance(60_000);
     expect([r.lists, r.said, r.alerts]).toEqual([[], [], []]);
   }
@@ -227,7 +268,7 @@ test("4: no answer in time is a pass, and what is written later moves nothing", 
   await r.settle();
   const go = r.call("go", 1);
   await r.advance(3_500);
-  expect(await go).toEqual(PASS);
+  expect(await go).toEqual(LATE);
   await r.write(SAFARI);
   await r.advance(1_000);
   expect(r.lists).toEqual([]);
@@ -489,7 +530,7 @@ test("go that gives up behind a running order says so once, and its words never 
   await r.call("hint", 2, "dua");
   const late = r.call("go", 2);
   await r.advance(3_500);
-  expect(await late).toEqual({ ...PASS, note: `An earlier voice order is still running on his Mac (Studio): "${"w".repeat(119)}…". Nothing of these words was done.` });
+  expect(await late).toEqual({ ...LATE, note: `An earlier voice order is still running on his Mac (Studio): "${"w".repeat(119)}…". Nothing of these words was done.` });
   slow.resolve({});
   await r.advance(60_000);
   expect([r.lists, r.asks.length]).toEqual([[[SAFARI]], 1]);

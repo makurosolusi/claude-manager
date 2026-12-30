@@ -5,6 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ToolUse } from "../host/chat.events.ts";
+import { personName } from "../host/manager.people.ts";
 import type { ManagerStatusView } from "../host/manager.types.ts";
 import { withTurnLinks } from "../host/turn.links.ts";
 import { withTurnParts } from "../host/turn.parts.store.ts";
@@ -112,6 +113,7 @@ export function quickFacts({ status, rows, work, now }: FactsInput): QuickFacts 
   const helperStarts = helpers.map((h) => Date.parse(h.resumedAt ?? h.startedAt)).filter(Number.isFinite);
   const start = Number.isFinite(turnStart) ? turnStart : helperStarts.length ? Math.min(...helperStarts) : null;
   return {
+    name: personName(status.manager.callName?.trim() ?? "") || null,
     busy,
     sinceMs: busy === null || start === null ? null : Math.max(0, now - start),
     unanswered: unanswered(rows, turnAt),

@@ -52,8 +52,11 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
   /** Keys asked about whose order is not known. */
   const lost = new Set<string>();
   let offIdle = () => {};
+  /** Turns whose answer came whole: past the deadline they are slow to be spoken, not unjudged. */
+  const judged = new WeakSet<Turn>();
 
   const pass = (): QuickOut => ({ kind: "pass", mac: d.mac() });
+  const latePass = (): QuickOut => ({ ...pass(), late: true });
   const settle = (t: Turn, out: QuickOut | OrderRun): void => (t.offDeadline(), t.answer.resolve(out));
 
   /** A turn whose steps have begun is not undone by this. */
@@ -72,10 +75,13 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
       opened: Promise.withResolvers(), answer: Promise.withResolvers(), offDeadline: () => {},
     };
     newest = t;
-    void run(t).catch((err) => {
+    void run(t, call.otherMs).catch((err) => {
       d.log(`quick turns: a turn of ${t.managerId}: ${errorText(err)}`);
       if (t.order) void t.order.finish({ code: "error" });
-      else kill(t);
+      else {
+        settle(t, latePass());
+        kill(t);
+      }
     });
     return t;
   }
@@ -85,7 +91,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     t.goAt = d.now();
     t.offDeadline = d.after(GO_MAX_MS, () => {
       // It waited for the order before it: the manager is to know why nothing happened.
-      if (running && !t.dead) settle(t, { ...pass(), note: waitingText(d.mac(), running.words) });
+      if (!t.dead) settle(t, { ...(judged.has(t) ? pass() : latePass()), ...(running ? { note: waitingText(d.mac(), running.words) } : {}) });
       kill(t);
     });
     for (const line of t.held) step(t, line);
@@ -109,17 +115,20 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     return end;
   }
 
-  async function run(t: Turn): Promise<void> {
+  async function run(t: Turn, otherMs?: number): Promise<void> {
     while (running) await running.ended;
     if (t.dead) return;
     const [facts, screen] = await ahead.read(t.managerId);
     if (t.dead) return;
-    const end = await ask(t, quickPrompt(facts, screen, t.text));
-    // Not one clean answer, and nothing has moved yet: the manager gets it whole.
-    if (!t.order && (end.kind === "pass" || end.kind === "failed")) t.held = [];
+    const end = await ask(t, quickPrompt(facts, screen, t.text, otherMs));
+    if (end.kind !== "failed") judged.add(t);
+    // Not one clean answer, and nothing has moved yet: the manager gets it whole, or on hold nobody does.
+    if (!t.order && (end.kind === "pass" || end.kind === "hold" || end.kind === "failed")) t.held = [];
     await t.opened.promise;
     if (t.order) return follow(t, t.order, end);
     if (t.dead) return;
+    if (end.kind === "hold") return settle(t, { kind: "hold", mac: d.mac() });
+    if (end.kind === "failed") return settle(t, latePass());
     // An idle manager answers better himself.
     const said = end.kind === "say" && !!facts && facts.busy !== null && d.now() - t.goAt! <= SPEAK_BY_MS && (await speak(t, end.text!));
     // A turn that died while speaking was told by `speak` already.
@@ -140,7 +149,8 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     }
     if (o.closing()) return o.ended;
     if (end.kind === "say" && !(await speak(t, end.text!))) return o.finish({ code: "unsaid", said: end.text! });
-    await o.finish(end.kind === "pass" ? { code: "manager" } : end.kind === "failed" ? { code: "broke-off" } : null);
+    // An order that began is his: what is left of it can't be held back any more.
+    await o.finish(end.kind === "pass" || end.kind === "hold" ? { code: "manager" } : end.kind === "failed" ? { code: "broke-off" } : null);
   }
 
   async function speak(t: Turn, text: string): Promise<boolean> {

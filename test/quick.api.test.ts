@@ -54,6 +54,12 @@ test("a call goes through as it is, trimmed, and gets the answer", async () => {
   expect(calls.slice(0, 2)).toEqual([HINT as QuickCall, { do: "start", managerId: "m-1", page: "p1", turn: 0 }]);
 });
 
+test("otherMs goes through when it is a time; any other value is left out, never refused", async () => {
+  calls = [];
+  for (const otherMs of [2_600, 0, "x", -1, null, {}]) expect((await post({ ...HINT, otherMs })).status).toBe(200);
+  expect(calls.map((c) => c.otherMs)).toEqual([2_600, 0, undefined, undefined, undefined, undefined]);
+});
+
 test("7: an agent, another machine, a wrong token and another method are refused, and nothing is asked", async () => {
   const before = made;
   expect((await post(HINT, { agent: true })).status).toBe(409);

@@ -38,6 +38,11 @@ test("a running command and a helper: both named, since the turn began", async (
   expect(f!.sinceMs).toBe(90_000);
 });
 
+test("the call name is told as it is shown, or not at all", async () => {
+  const named = async (callName?: string) => (await gather({ view: status("waiting", { manager: { status: "waiting", callName } as FactsInput["status"]["manager"] }) }).facts())!.name;
+  expect([await named(" amel "), await named("  "), await named()]).toEqual(["Amel", null, null]);
+});
+
 test("idle without a helper is not busy", async () => {
   const f = await gather({ view: status("waiting", { openCalls: [bash({ description: "Old call" })] }) }).facts();
   expect(f!.busy).toBeNull();

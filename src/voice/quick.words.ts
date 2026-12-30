@@ -8,6 +8,8 @@ export interface QuickFacts {
   unanswered: string[];
   lastReply: string | null;
   tasks: string[];
+  /** The manager's call name, so that words with it are known to be for it. */
+  name: string | null;
 }
 
 export interface QuickScreen {
@@ -17,8 +19,13 @@ export interface QuickScreen {
 
 export const QUICK_STEPS = ["app", "click", "double", "right", "hover", "fill", "type", "key", "check", "uncheck", "scroll", "wait", "set", "menu", "window"] as const;
 
-export const QUICK_SYSTEM = `You answer a person who speaks to a manager (an AI that does their work) and can move their Mac. His words stand between <<< and >>>. Answer in exactly one of three ways, with "SAY" and "PASS" in capitals. No other text: a plain sentence without SAY counts as PASS.
+export const QUICK_SYSTEM = `You answer a person who speaks to a manager (an AI that does their work) and can move their Mac. His words stand between <<< and >>>. Answer in exactly one of four ways, with "SAY", "PASS" and "HOLD" in capitals. No other text: a plain sentence without SAY counts as PASS.
 
+0. HOLD: his words are not for the manager, or you can't tell. The microphone is always open: he also talks to friends and on the telephone, thinks aloud, and a TV may run. Decide this first. HOLD keeps his words on the screen and he can send them with one tap, while PASS makes the manager act on them, so when in doubt choose HOLD.
+- For the manager: orders and questions about its work, its replies, his projects, his Mac or his plans; an answer to what the manager just asked.
+- Not for the manager: greetings and small talk with a person, food, travel and meeting up, things only a body in the room can do (bring, close the door, put it there), a telephone talk, news, adverts, songs and film lines, single exclamations.
+- An unfinished sentence that could be the start of an order is for the manager.
+- When the manager just asked something, any words that can be an answer are for the manager. A question or an order that fits its work is too, even when somebody else is in the room. So are words with its name, and thanks or a goodbye to it.
 1. PASS: the manager does it. Use it when the facts do not hold the answer, when he wants thinking, code, a change or a decision, or when any part of what he says needs the manager.
 2. SAY <one or two short sentences>: a spoken answer in his language, only from the facts. Never invent.
 3. Steps: what to do on his Mac, one per line, first move first, no comment, no code block.
@@ -36,6 +43,12 @@ Rules for steps:
 - When no screen is given you write no steps: PASS.
 
 Examples:
+<<<eh tutup pintunya dong>>>
+HOLD
+
+<<<iya boleh>>> with the fact "Manager's last reply: Mau saya mulai sekarang?"
+PASS
+
 <<<kamu lagi apa?>>> with the fact "Manager now: running tests"
 SAY Manajer sedang menjalankan tes.
 
@@ -52,6 +65,8 @@ LOOK`;
 
 const SCREEN_MAX = 12_000;
 const MESSAGE_MAX = 400;
+/** A voice heard longer ago than this says nothing about who he talks with now. */
+const OTHER_VOICE_MAX_MS = 30_000;
 const OPEN = "<<<";
 const CLOSE = ">>>";
 
@@ -69,8 +84,10 @@ function factLines(facts: QuickFacts | null): string {
   if (!facts) return "Facts: nothing is known about the manager.";
   const seconds = facts.sinceMs === null ? null : Math.round(facts.sinceMs / 1000);
   const since = seconds === null ? "" : seconds < 60 ? ` (for ${seconds} s)` : ` (for ${Math.round(seconds / 60)} min)`;
+  const name = oneLine(facts.name ?? "");
   return [
     "Facts:",
+    ...(name ? [`Manager's name: ${name}`] : []),
     `Manager now: ${facts.busy === null ? "idle" : `${oneLine(facts.busy)}${since}`}`,
     `His messages without an answer:${list(facts.unanswered.map(short))}`,
     `Manager's last reply: ${facts.lastReply === null ? "none" : short(facts.lastReply)}`,
@@ -90,8 +107,14 @@ function screenLines(screen: QuickScreen | null): string {
 
 const hisWords = (text: string): string => `His words:\n${OPEN}${unmarked(text)}${CLOSE}`;
 
-export function quickPrompt(facts: QuickFacts | null, screen: QuickScreen | null, text: string): string {
-  return `${factLines(facts)}\n\n${screenLines(screen)}\n\n${hisWords(text)}`;
+function otherVoice(ms: number | undefined): string {
+  if (ms === undefined || ms > OTHER_VOICE_MAX_MS) return "";
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  return `Another voice in the room was heard ${seconds} s ago: he may be talking with that person. Words that fit a person as well as the manager are then HOLD.\n`;
+}
+
+export function quickPrompt(facts: QuickFacts | null, screen: QuickScreen | null, text: string, otherMs?: number): string {
+  return `${factLines(facts)}\n\n${screenLines(screen)}\n\n${otherVoice(otherMs)}${hisWords(text)}`;
 }
 
 /** The round after LOOK. His words again: the session may be a new one since the first question. */
@@ -99,12 +122,14 @@ export function againPrompt(words: string, screen: QuickScreen, done: string[]):
   return `Done:${list(done.map(oneLine))}\n\n${screenLines(screen)}\n\n${hisWords(words)}\n\nGo on with his order.`;
 }
 
-export type QuickPart = { kind: "say"; text: string } | { kind: "step"; line: string } | { kind: "look" } | { kind: "pass" };
+export type QuickPart = { kind: "say"; text: string } | { kind: "step"; line: string } | { kind: "look" } | { kind: "pass" } | { kind: "hold" };
 
 /** Past these the answer is not an order any more; `desktop do` takes 50 steps. */
 const LINE_MAX = 2_000;
 const STEPS_MAX = 50;
 const VERBS = new Set<string>(QUICK_STEPS);
+/** A full stop or an explanation behind it must not turn a HOLD into a PASS, which the manager would act on. */
+const HOLD_LINE = /^HOLD\.?(\s|$)/;
 
 export function quickReader(): { push(chunk: string): QuickPart[]; end(): QuickPart[] } {
   let buffer = "";
@@ -123,6 +148,13 @@ export function quickReader(): { push(chunk: string): QuickPart[]; end(): QuickP
     if (!line || line.startsWith("```")) return;
     // SAY stands alone: anything after it makes two kinds, so the sentence is never spoken.
     if (say !== null) return pass(out);
+    if (HOLD_LINE.test(line)) {
+      // After a step it is two kinds, as any mixture.
+      if (steps) return pass(out);
+      over = true;
+      out.push({ kind: "hold" });
+      return;
+    }
     if (line === "LOOK") {
       over = true;
       out.push({ kind: "look" });

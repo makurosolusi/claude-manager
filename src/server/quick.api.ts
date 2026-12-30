@@ -94,7 +94,9 @@ function callOf(body: unknown): QuickCall | string {
   if (b.text !== undefined && b.text.length > TEXT_MAX) return `text: at most ${TEXT_MAX} characters`;
   const text = b.text?.trim();
   if ((b.do === "hint" || b.do === "words") && !text) return "text: send his words";
-  return { do: b.do as QuickCall["do"], managerId: b.managerId, page: b.page, turn: b.turn, ...(text ? { text } : {}) };
+  // Only a hint about the room: a value nobody can use is left out, his words must still get an answer.
+  const otherMs = typeof b.otherMs === "number" && Number.isFinite(b.otherMs) && b.otherMs >= 0 ? b.otherMs : undefined;
+  return { do: b.do as QuickCall["do"], managerId: b.managerId, page: b.page, turn: b.turn, ...(text ? { text } : {}), ...(otherMs === undefined ? {} : { otherMs }) };
 }
 
 /** The module; `turns` is made at the first call, so a dashboard nobody speaks to starts nothing. The store is apart: a read needs no turns. */

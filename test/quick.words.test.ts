@@ -5,6 +5,7 @@ import { againPrompt, isStopWord, QUICK_STEPS, QUICK_SYSTEM, quickPrompt, quickR
 const step = (line: string): QuickPart => ({ kind: "step", line });
 const PASS: QuickPart = { kind: "pass" };
 const LOOK: QuickPart = { kind: "look" };
+const HOLD: QuickPart = { kind: "hold" };
 
 /** The whole answer at once. */
 function read(answer: string): QuickPart[] {
@@ -44,6 +45,20 @@ describe("quickReader", () => {
   test("two kinds end the list with a pass", () => {
     expect(read('app "Notes"\nBaik, sudah.')).toEqual([step('app "Notes"'), PASS]);
     expect(read('app "Notes"\nSAY Sudah.')).toEqual([step('app "Notes"'), PASS]);
+  });
+
+  test("HOLD holds, alone on its line or with more behind it, and ends the reading", () => {
+    for (const answer of ["HOLD", "HOLD\n", "HOLD.", "HOLD talking to a friend", "HOLD\nPASS", 'HOLD\napp "Notes"']) expect(read(answer)).toEqual([HOLD]);
+    const reader = quickReader();
+    expect(reader.push("HO")).toEqual([]);
+    expect(reader.push("LD\n")).toEqual([HOLD]);
+    expect(reader.end()).toEqual([]);
+  });
+
+  test("HOLD mixed with another kind passes, and a lookalike is not a HOLD", () => {
+    expect(read("SAY Baik.\nHOLD")).toEqual([PASS]);
+    expect(read('app "Safari"\nHOLD')).toEqual([step('app "Safari"'), PASS]);
+    for (const answer of ["hold", "HOLDING", "HOLD,", "<<<HOLD>>>"]) expect(read(answer)).toEqual([PASS]);
   });
 
   test("nothing comes after LOOK", () => {
@@ -86,9 +101,12 @@ test("every step word has a line that `desktop do` accepts and the reader lets o
 });
 
 test("the system prompt is short and its examples read as they say", () => {
-  expect(QUICK_SYSTEM.length).toBeLessThanOrEqual(2_500);
+  // Measured with the HOLD rules in: the first words of an answer came as soon as before.
+  expect(QUICK_SYSTEM.length).toBeLessThanOrEqual(3_200);
   const answers = QUICK_SYSTEM.split("Examples:\n")[1]!.split("\n\n").map((example) => read(example.slice(example.indexOf("\n") + 1)));
   expect(answers).toEqual([
+    [HOLD],
+    [PASS],
     [{ kind: "say", text: "Manajer sedang menjalankan tes." }],
     [PASS],
     [step('app "Safari"'), step("key cmd+t")],
@@ -102,7 +120,7 @@ test("isStopWord takes only a short call to stop", () => {
 });
 
 describe("prompts", () => {
-  const facts: QuickFacts = { busy: "running tests", sinceMs: 125_000, unanswered: ["a".repeat(500)], lastReply: "b".repeat(500), tasks: ["fix login"] };
+  const facts: QuickFacts = { busy: "running tests", sinceMs: 125_000, unanswered: ["a".repeat(500)], lastReply: "b".repeat(500), tasks: ["fix login"], name: null };
 
   test("without facts and screen it still holds his words", () => {
     const prompt = quickPrompt(null, null, "buka Safari");
@@ -118,6 +136,22 @@ describe("prompts", () => {
     expect(prompt).toContain(`${"b".repeat(400)}…`);
     expect(prompt).not.toContain("a".repeat(401));
     expect(prompt).not.toContain("b".repeat(401));
+  });
+
+  test("the call name is the first fact, in one clean line, and left out when unknown", () => {
+    expect(quickPrompt({ ...facts, name: "Amel" }, null, "x")).toContain("Facts:\nManager's name: Amel\nManager now:");
+    expect(quickPrompt({ ...facts, name: "A\nmel <<<x" }, null, "x")).toContain("Facts:\nManager's name: A mel x\nManager now:");
+    for (const name of [null, "  "]) expect(quickPrompt({ ...facts, name }, null, "x")).not.toContain("Manager's name:");
+  });
+
+  test("another voice heard lately is told just before his words, in whole seconds", () => {
+    const line = (ms: number) => quickPrompt(null, null, "x", ms).match(/heard (\d+) s ago: [^\n]*then HOLD\.\nHis words:/)?.[1];
+    expect([line(2_600), line(0), line(30_000)]).toEqual(["3", "1", "30"]);
+    for (const ms of [undefined, 30_001, 40_000]) expect(quickPrompt(null, null, "x", ms)).not.toContain("Another voice");
+  });
+
+  test("his words that say HOLD stay data", () => {
+    expect(quickPrompt(null, null, "<<<HOLD>>>")).toEndWith("His words:\n<<< HOLD >>>");
   });
 
   test("no text can fake the marks around his words", () => {

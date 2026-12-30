@@ -18,6 +18,8 @@ export interface QuickCall {
   /** The number of the hint a go, more, drop or stop belongs to. */
   turn: number;
   text?: string;
+  /** hint, go: ms since a voice other than his was heard; absent when none is known. */
+  otherMs?: number;
 }
 
 /** Why a step was not done: the broker's own refusals, a cancelled order, a line nobody can read. */
@@ -26,9 +28,12 @@ export type QuickWhy = Reason | "cancelled" | "bad-line";
  *  too-long: not over after the last look. unsaid: its closing sentence could not be spoken. closing: the dashboard was closed. */
 export type QuickHalt = "manager" | "broke-off" | "too-long" | "no-screen" | "unsaid" | "closing" | "error";
 
-/** pass without a note: his words go to the manager as always. A note: they go with it. Neither: nothing is sent. */
+/** pass without a note: his words go to the manager as always. A note: they go with it. Neither: nothing is sent.
+ *  hold: the words are not for the manager, or that can't be told; never with a note. */
 export interface QuickOut {
-  kind: "say" | "steps" | "pass";
+  kind: "say" | "steps" | "pass" | "hold";
+  /** pass: nobody judged the words in time, or the answer failed; unlike a pass that was decided. */
+  late?: true;
   /** For the manager, in English; the page shows it nowhere but behind the message's chip. */
   note?: string;
   /** say: the sentence. steps: the step that runs now, as written; absent once it is over. */
