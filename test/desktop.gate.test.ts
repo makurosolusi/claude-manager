@@ -251,6 +251,64 @@ describe("Enter and shortcuts", () => {
   });
 });
 
+describe("the space bar", () => {
+  const space = key("space");
+  const shortcut = { ask: "shortcut", name: "space" } as const;
+  const unnamed = { ask: "unnamed", name: "an unnamed control" } as const;
+
+  test.each<[string, Partial<Target>, object]>([
+    ["a text field", { role: "AXTextField", name: "Message" }, go],
+    ["a text field with a risky name", { role: "AXTextField", name: "Send to" }, go],
+    ["a password field", { role: "AXTextField", secure: true }, { refuse: "secure" }],
+    ["a harmless button", { name: "Play" }, go],
+    ["Send", { name: "Send" }, { ask: "send", name: "Send" }],
+    ["Delete", { name: "Delete" }, { ask: "delete", name: "Delete" }],
+    ["OK in a question about deleting", { name: "OK", context: ["Delete this file?"] }, { ask: "delete", name: "OK" }],
+    ["a named group", { role: "AXGroup", name: "Talk" }, go],
+    ["a window", { role: "AXWindow", name: "Untitled" }, shortcut],
+    ["an application", { role: "AXApplication", name: "Mail" }, shortcut],
+    ["a sheet", { role: "AXSheet" }, shortcut],
+    ["a web dialog", { role: "AXGroup", subrole: "AXApplicationDialog", name: "Settings" }, shortcut],
+    ["an empty role", { role: "" }, shortcut],
+    ["an unknown role", { role: "AXUnknown" }, shortcut],
+    ["an unnamed button", {}, unnamed],
+    ["an unnamed checkbox", { role: "AXCheckBox" }, unnamed],
+    ["an unnamed table", { role: "AXTable" }, go],
+    ["an unnamed list", { role: "AXList" }, go],
+    ["an unnamed outline", { role: "AXOutline" }, go],
+    ["an unnamed row", { role: "AXRow" }, go],
+    ["an unnamed scroll area", { role: "AXScrollArea" }, go],
+    ["an unnamed web area", { role: "AXWebArea" }, go],
+    ["a web area", { role: "AXWebArea", name: "News" }, go],
+    ["a web area that asks for money", { role: "AXWebArea", name: "Pay your bill" }, { ask: "pay", name: "Pay your bill" }],
+  ])("on %s", (_, t, verdict) => {
+    for (const act of [space, key("shift+space"), { ...space, ms: 2000 }, { ...space, times: 3 }] as Act[]) {
+      // A shortcut is named by what is pressed.
+      expect(run(act, probe(t))).toMatchObject(verdict === shortcut ? { ...shortcut, name: (act as { keys: string }).keys } : verdict);
+    }
+  });
+
+  test("with cmd, alt or ctrl it is judged as before", () => {
+    for (const t of [{ role: "AXWebArea", name: "News" }, { role: "AXTextField", name: "Message" }]) {
+      for (const k of ["alt+space", "ctrl+space"]) expect(run(key(k), probe(t))).toEqual({ ask: "shortcut", name: k });
+      expect(run(key("cmd+space"), probe(t))).toEqual(go); // it opens Spotlight
+    }
+  });
+
+  test("a menu command of its own goes where nothing has the keyboard, not on an unnamed button", () => {
+    expect(run(space, probe({ role: "AXWindow" }, { effect: "Play" }))).toEqual(go);
+    expect(run(space, probe({}, { effect: "Play" }))).toEqual(unnamed);
+  });
+
+  test("a Save window that would replace a file, and a protected program, ask as before", () => {
+    const replace = probe({ name: "Replace" }, { panel: { kind: "save", button: "Replace", own: true } });
+    expect(run(space, replace)).toEqual(run(click, replace));
+    expect(run(space, replace)).toHaveProperty("ask");
+    const terminal = probe({ role: "AXTextArea", name: "shell" }, { app: "Terminal", bundleId: "com.apple.Terminal" });
+    expect(run(space, terminal)).toEqual({ ask: "protected-app", name: "shell" });
+  });
+});
+
 describe("Enter in a browser's address bar", () => {
   const bar = (enterIn: unknown, over: Partial<Probe> = {}, name = "Address and search bar") =>
     probe({ role: "AXTextField", name }, { app: "Google Chrome", bundleId: "com.google.Chrome", enterIn: enterIn as Probe["enterIn"], ...over });

@@ -533,7 +533,21 @@ function namesCount(act: Act, t: Target): boolean {
   if (movesCaret(keys, t)) return false;
   if (mods.join() === "cmd") return !EDIT_KEYS.has(key);
   if (mods.some((m) => m !== "shift")) return true;
-  return !(PLAIN_KEYS.has(key) || (DELETE_KEYS.has(key) && isTextField(t)));
+  // In a text field these edit what is typed there; a space is a typed character.
+  return !(PLAIN_KEYS.has(key) || ((DELETE_KEYS.has(key) || key === "space") && isTextField(t)));
+}
+
+/** Roles that say no more than that nothing known has the keyboard. */
+const NO_FOCUS = new Set(["", "unknown", "window", "application", "sheet", "dialog"]);
+
+/** Space, alone or with shift, after the word check: it types, presses what has the keyboard as a click does, or scrolls. */
+function space(act: Act & { verb: "key" }, probe: Probe): Verdict {
+  const t = probe.target;
+  if (isTextField(t)) return { go: true };
+  if (NO_FOCUS.has(kind(t.role)) || kind(t.subrole).endsWith("dialog")) return tidy(probe.effect ?? "") ? { go: true } : { ask: "shortcut", name: act.keys };
+  // It scrolls or previews there.
+  if (LISTS.has(kind(t.role)) || kind(t.role) === "webarea") return { go: true };
+  return unnamed(act, probe);
 }
 
 const TAB_LEAVES = "A Tab leaves this field. End the text there, look again and type the rest.";
@@ -631,6 +645,7 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
     const held = mods.filter((m) => m !== "shift");
     if (movesCaret(keys, probe.target)) return { go: true };
     if (key === "enter") return enter(probe, held.length > 0);
+    if (!held.length && key === "space") return space(act, probe);
     if (!held.length && DELETE_KEYS.has(key)) return isTextField(probe.target) ? { go: true } : { ask: "delete", name: nameOf(probe.target) || probe.app };
     if ((!held.length && PLAIN_KEYS.has(key)) || (mods.join() === "cmd" && EDIT_KEYS.has(key))) return { go: true };
     // "Open" in Finder that has no menu item of its own; what runs was asked about before.
