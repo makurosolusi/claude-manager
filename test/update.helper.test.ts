@@ -45,6 +45,7 @@ function fakes(over: Partial<HelperDeps> = {}) {
     finish: async () => (calls.push("finish"), `live binary 2.0.0; host restarted (pid 9)\n${HOST_LINE}\n`),
     restore: async () => void calls.push("restore"),
     liveAhead: async () => undefined,
+    holdBack: (v) => void calls.push(`hold ${v}`),
     dropPrevious: () => void calls.push("drop"),
     answers: async () => (calls.push("answers"), true),
     sleep: async (ms) => void (t += ms),
@@ -80,7 +81,7 @@ describe("runUpdateHelper", () => {
     const { p, states, phases } = recorder();
     const { deps, calls } = fakes({ answers: async () => false });
     expect(await runUpdateHelper(p, { awaitDashboard: true }, deps)).toBe(1);
-    expect(calls).toEqual(["ready", "install", "finish", "restore"]);
+    expect(calls).toEqual(["ready", "install", "finish", "restore", "hold 2.0.0"]); // not offered here again
     expect(phases()).toEqual(["starting", "checking", "downloading", "restarting", "ready", "rolling-back", "rolled-back"]);
     expect(states.at(-1)?.error).toBe(`2.0.0 did not answer within ${ANSWER_WAIT_MS / 1000} s`);
     expect(states.at(-1)?.step).toBe(`Back on ${FROM}`);
@@ -90,7 +91,7 @@ describe("runUpdateHelper", () => {
     const { p, states } = recorder();
     const { deps, calls } = fakes({ finish: async () => { throw new Error("exit 3"); } });
     expect(await runUpdateHelper(p, { awaitDashboard: true }, deps)).toBe(1);
-    expect(calls).toEqual(["ready", "install", "restore"]);
+    expect(calls).toEqual(["ready", "install", "restore", "hold 2.0.0"]);
     expect(states.at(-1)).toMatchObject({ phase: "rolled-back", error: "exit 3" });
   });
 

@@ -1,25 +1,48 @@
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { defaultDeps } from "../service/service.manager.ts";
+import { allowAgain, heldBackMessage, heldBackOf } from "../update/update.held.ts";
+import type { UpdateRunRequest } from "../update/update.offer.types.ts";
 import { currentRun, probeUrlFor, realRunDeps, type RunDeps, startUpdateRun } from "../update/update.run.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
 import { trim } from "./policy.api.ts";
+import { updateView } from "./update.api.ts";
 import { checkWrite, isTunnelRequest } from "./write.guard.ts";
 import { shells } from "./workspace.shells.ts";
 
 // GET /api/update/run: how the update the Update button started stands (read from the helper's state file, so any
-// dashboard process answers it, also the one that replaced the old one). POST starts one: 202, or 409 when one runs or
-// this copy can't be updated. The helper itself is update.helper.ts; the page polls this.
+// dashboard process answers it, also the one that replaced the old one). POST starts one ({} update, {again: true} update
+// to a held-back version, {to: "previous"} go back): 202, or 409 when one runs, this copy can't be updated or the newest
+// version is held back. The helper itself is update.helper.ts; the page polls this.
 
 export const UPDATE_RUN_PATH = "/api/update/run";
 const FORBIDDEN = 403;
 const ACCEPTED = 202;
+const BAD_REQUEST = 400;
 
 /** What the module needs of the system; tests pass fakes. */
-export interface UpdateRunEnv { run: () => RunDeps; openShells: () => number }
+export interface UpdateRunEnv { run: () => RunDeps; openShells: () => number; /** The newer release on offer, else null. */ latest: () => Promise<string | null> }
 
-const realEnv = (): UpdateRunEnv => ({ run: () => realRunDeps(defaultDeps(true).supervised), openShells: () => shells.openCount() });
+const realEnv = (): UpdateRunEnv => ({
+  run: () => realRunDeps(defaultDeps(true).supervised),
+  openShells: () => shells.openCount(),
+  latest: async () => {
+    const view = await updateView();
+    return view.newer ? view.latest : null;
+  },
+});
+
+/** The body, when it is exactly one of the three requests. */
+function parseRequest(body: unknown): UpdateRunRequest | undefined {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return undefined;
+  const entries = Object.entries(body);
+  if (entries.length === 0) return {};
+  const [key, value] = entries[0]!;
+  if (entries.length > 1) return undefined;
+  if (key === "again" && value === true) return { again: true };
+  return key === "to" && value === "previous" ? { to: "previous" } : undefined;
+}
 
 /**
  * Who may press Update: the owner's page on this computer, or through the owner's own ssh tunnel to it (the same
@@ -47,8 +70,17 @@ export function makeUpdateRunModule(env: () => UpdateRunEnv = realEnv): ApiModul
       if (!checked.ok) return checked.res;
       const refused = refuseUpdate(req, port);
       if (refused) return refused;
+      const request = parseRequest(checked.body);
+      if (!request) return Response.json({ error: 'the body must be {}, {"again": true} or {"to": "previous"}' }, { status: BAD_REQUEST });
       try {
-        const run = await startUpdateRun(probeUrlFor(session.access?.bind, port), env().run());
+        const e = env();
+        const back = "to" in request;
+        const latest = back ? null : await e.latest();
+        const again = "again" in request;
+        if (latest && !again && heldBackOf(latest)) return Response.json({ error: heldBackMessage(latest) }, { status: REASON_STATUS.conflict });
+        const run = await startUpdateRun(probeUrlFor(session.access?.bind, port), e.run(), { back });
+        // Only once a run really started: a refused one leaves the version held back.
+        if (again && latest) allowAgain(latest);
         return Response.json({ run }, { status: ACCEPTED });
       } catch (err) {
         if (err instanceof CliError) return Response.json({ error: err.message }, { status: REASON_STATUS[err.reason] });

@@ -29,7 +29,7 @@ export interface AutoFacts {
   /** When the latest release was published (ms); null when unknown. */
   publishedAt: number | null;
   now: number;
-  /** Versions whose automatic install was rolled back or failed. */
+  /** Versions held back on this computer (update.held.ts). */
   failed: readonly string[];
   busyChats: number;
   openTerminals: number;
@@ -47,8 +47,9 @@ export function decideAutoUpdate(f: AutoFacts): AutoDecision {
   if (f.latestTag === null) return wait("check-failed");
   const version = releaseVersion(f.latestTag);
   if (!version || compareVersions(version, f.current) <= 0) return wait("up-to-date");
-  if (f.publishedAt === null || f.now - f.publishedAt < SOAK_MS) return wait("soak");
+  // Before the soak: a held-back version must not be downloaded ahead either.
   if (f.failed.includes(version)) return wait("failed-before");
+  if (f.publishedAt === null || f.now - f.publishedAt < SOAK_MS) return wait("soak");
   if (f.busyChats > 0) return wait("busy");
   if (f.openTerminals > 0) return wait("terminals");
   return { act: "install", version };
@@ -68,17 +69,21 @@ export interface AutoMarker {
   waitingVersion?: string;
   waitNotified?: boolean;
   failed?: string[];
+  /** Versions the owner went back from; each is in `failed` too. */
+  left?: string[];
 }
 
 export const autoMarkerPath = () => join(appDir(), "run", "auto-update.json");
 
-export const emptyMarker = (): AutoMarker => ({ version: "", pid: 0, startedAt: 0 });
+export const emptyMarker = (): AutoMarker => ({ version: "", pid: 0, startedAt: 0, left: [] });
+
+const versions = (list: unknown): string[] => (Array.isArray(list) ? list.filter((v): v is string => typeof v === "string") : []);
 
 /** The marker, or an empty one when none (or an unreadable one) exists: a lost marker only means a retry. */
 export function readMarker(path: string = autoMarkerPath()): AutoMarker {
   try {
     const m = JSON.parse(readFileSync(path, "utf8")) as Partial<AutoMarker>;
-    return { ...emptyMarker(), ...m, failed: Array.isArray(m.failed) ? m.failed.filter((v) => typeof v === "string") : [] };
+    return { ...emptyMarker(), ...m, failed: versions(m.failed), left: versions(m.left) };
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") console.error(`update: ignoring unreadable ${path}: ${(err as Error).message}`);
     return emptyMarker();

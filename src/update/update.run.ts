@@ -121,12 +121,12 @@ export function probeUrlFor(bind: string | undefined, port: number): string {
  * file: a supervised dashboard exits with UPDATE_EXIT_CODE once the helper says `ready`; one started by hand records the
  * "Update ready" marker when the helper is done (it has nothing to restart for it).
  */
-export async function startUpdateRun(probeUrl: string, d: RunDeps): Promise<UpdateRunState> {
+export async function startUpdateRun(probeUrl: string, d: RunDeps, opts: { back?: boolean } = {}): Promise<UpdateRunState> {
   // Set before the first await: two simultaneous POSTs would both pass the checks below and spawn two helpers.
   if (starting) throw new CliError(alreadyRunning(), 1, "conflict");
   starting = true;
   try {
-    return await start(probeUrl, d);
+    return await start(probeUrl, d, opts.back ?? false);
   } finally {
     starting = false;
   }
@@ -136,14 +136,14 @@ let starting = false;
 const alreadyRunning = () =>
   `an update is already running (state ${updateStatePath()}, lock ${updateLockPath()}); if none really is (a crashed update whose process id was reused), delete both files and try again`;
 
-async function start(probeUrl: string, d: RunDeps): Promise<UpdateRunState> {
+async function start(probeUrl: string, d: RunDeps, back: boolean): Promise<UpdateRunState> {
   const can = await d.installable();
   if (!can.ok) throw new CliError(can.why ?? "this copy cannot be updated here", 1, "conflict");
   const running = currentRun(d);
   if ((running && !FINAL_PHASES.includes(running.phase)) || (await d.lockHeld())) throw new CliError(alreadyRunning(), 1, "conflict");
-  const argv = [d.execPath, "update", "--progress-file", updateStatePath(), ...(d.supervised ? ["--await-dashboard", "--probe-url", probeUrl] : [])];
+  const argv = [d.execPath, "update", "--progress-file", updateStatePath(), ...(back ? ["--go-back"] : []), ...(d.supervised ? ["--await-dashboard", "--probe-url", probeUrl] : [])];
   const pid = d.spawn(argv, updateLogPath());
-  const state: UpdateRunState = { phase: "starting", step: "Starting…", done: 0, total: null, from: pkg.version, to: null, pid, supervised: d.supervised };
+  const state: UpdateRunState = { phase: "starting", step: "Starting…", done: 0, total: null, from: pkg.version, to: null, pid, supervised: d.supervised, ...(back ? { kind: "back" as const } : {}) };
   d.write(state);
   const stop = d.every(() => {
     const s = currentRun(d);

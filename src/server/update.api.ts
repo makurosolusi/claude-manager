@@ -1,6 +1,9 @@
 import pkg from "../../package.json" with { type: "json" };
 import { loadConfig } from "../config/config.store.ts";
+import { keptReady, type PreviousInfo, readPrevious } from "../install/previous.binary.ts";
 import { RELEASE_REPO } from "../update/update.config.ts";
+import { heldBackOf } from "../update/update.held.ts";
+import type { HeldBackWhy, UpdateOffer } from "../update/update.offer.types.ts";
 import { type PreparedView, preparedView } from "../update/update.prepared.ts";
 import { updateInstallable } from "../update/update.run.ts";
 import { compareVersions, fetchLatestRelease, type LatestRelease, releaseVersion } from "../update/update.service.ts";
@@ -20,10 +23,32 @@ export interface UpdateView { current: string; latest: string | null; newer: boo
 /** GET /api/update: the check plus whether Update may run here (`why` in words when not). */
 export interface UpdateAnswer extends UpdateView { install: { ok: boolean; why?: string }; /** The release downloaded ahead, if any. */ prepared?: PreparedView | null }
 
+/** What the route answers: the check plus the offer (update.offer.types.ts). */
+export type OfferAnswer = UpdateAnswer & UpdateOffer;
+
 /** A failed download is only worth saying while automatic updates are on: only then is it tried again. */
 async function shownPreparation(): Promise<PreparedView | null> {
   const p = preparedView();
   return p?.state === "failed" && (await loadConfig()).autoUpdate === false ? null : p;
+}
+
+/** The one rule for offering a release, and what there is to go back to. */
+export function offerOf(view: UpdateView, installable: boolean, heldWhy: HeldBackWhy | null, previous: PreviousInfo | undefined): UpdateOffer {
+  const heldBack = view.newer && view.latest && heldWhy ? { version: view.latest, why: heldWhy } : null;
+  const earlier = previous && compareVersions(previous.version, view.current) < 0 ? previous : undefined;
+  return {
+    offer: view.newer && installable && !heldBack,
+    heldBack,
+    previous: earlier ? { version: earlier.version, ready: keptReady(earlier) } : null,
+    notes: [], // the release's titles come with a later part of the plan (T-2416, U2)
+  };
+}
+
+async function answer(fresh: boolean): Promise<OfferAnswer> {
+  const view = await updateView(fresh);
+  const install = await updateInstallable();
+  const offer = offerOf(view, install.ok, view.newer && view.latest ? heldBackOf(view.latest) : null, await readPrevious());
+  return { ...view, install, prepared: await shownPreparation(), ...offer };
 }
 
 let cached: { at: number; view: UpdateView } | undefined;
@@ -62,6 +87,6 @@ export const updateModule: ApiModule = {
   matches: (p) => trim(p) === UPDATE_PATH,
   isWrite: () => false,
   // install: whether the Update button may run here now (a source run, the app's own copy or sleep mode say why not); never cached.
-  read: async (_db, url) => Response.json({ ...(await updateView(url.searchParams.get("fresh") === "1")), install: await updateInstallable(), prepared: await shownPreparation() }, { headers: { "Cache-Control": "no-store" } }),
+  read: async (_db, url) => Response.json(await answer(url.searchParams.get("fresh") === "1"), { headers: { "Cache-Control": "no-store" } }),
   write: async () => Response.json({ error: "method not allowed" }, { status: 405 }),
 };

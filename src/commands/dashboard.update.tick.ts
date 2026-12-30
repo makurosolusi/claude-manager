@@ -50,34 +50,35 @@ function trackWaiting(m: AutoMarker, d: AutoDecision, latestTag: string | null, 
 }
 
 /** Reasons to wait that only come up for a newer release this copy can install: it is downloaded ahead meanwhile. */
-const PREPARE_WHILE: readonly AutoWait[] = ["soak", "failed-before", "busy", "terminals"];
+const PREPARE_WHILE: readonly AutoWait[] = ["soak", "busy", "terminals"];
 
 /** One check: installs by itself when decideAutoUpdate says so, else downloads a newer release ahead. Never throws. */
 export async function updateTick(d: UpdateTickDeps): Promise<AutoDecision | null> {
   try {
     if (!(await d.enabled())) return { act: "wait", why: "off" };
     if (!d.supervised) return { act: "wait", why: "not-supervised" };
-    const marker = d.readMarker();
     let release: LatestRelease | null = null;
     try {
       release = await d.latest();
     } catch (err) {
       d.log(`auto-update: release check failed: ${err instanceof Error ? err.message : String(err)}`);
     }
+    const marker = d.readMarker();
     const facts: AutoFacts = {
       enabled: true, supervised: true, installable: await d.installable(), current: d.current,
       latestTag: release?.tag ?? null, publishedAt: release?.publishedAt ?? null, now: d.now(),
-      failed: marker.failed ?? [], busyChats: await d.busyChats(), openTerminals: d.openTerminals(),
+      failed: [...(marker.failed ?? []), ...(marker.left ?? [])], busyChats: await d.busyChats(), openTerminals: d.openTerminals(),
     };
     const decision = decideAutoUpdate(facts);
-    const next = trackWaiting(marker, decision, facts.latestTag, d.now());
+    const fresh = d.readMarker(); // read again: going back or a failed run may have held a version back meanwhile
+    const next = trackWaiting(fresh, decision, facts.latestTag, d.now());
     if (decision.act === "install") {
       d.writeMarker({ ...next, version: decision.version, pid: 0, startedAt: d.now(), announced: false });
       const pid = await d.start();
       d.writeMarker({ ...d.readMarker(), pid });
       d.log(`auto-update: installing v${decision.version} (from v${d.current})`);
     } else {
-      if (JSON.stringify(next) !== JSON.stringify(marker)) d.writeMarker(next);
+      if (JSON.stringify(next) !== JSON.stringify(fresh)) d.writeMarker(next);
       if (facts.latestTag !== null && PREPARE_WHILE.includes(decision.why)) {
         const installed = await d.installed();
         if (installed === null || compareVersions(installed, facts.latestTag) < 0) await d.prepare(facts.latestTag);

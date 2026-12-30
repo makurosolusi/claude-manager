@@ -14,13 +14,15 @@ import { readLive, liveAheadMessage } from "./update.local.ts";
 import { withUpdateLock } from "./update.lock.ts";
 import { finishIn, previousPath, restorePrevious } from "./update.rollback.ts";
 import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary, releaseVersion } from "./update.service.ts";
+import { backDeps, runGoBack } from "./update.back.ts";
+import { holdBack } from "./update.held.ts";
+import { ANSWER_WAIT_MS, hostLineOf, messageOf, waitAnswer } from "./update.wait.ts";
 
 // The detached helper the dashboard's Update button starts (`claude-manager update --progress-file …`): it outlives the
 // dashboard it restarts, so it is the one that knows whether the new version came up, and puts the old binary back if not.
 
-/** How long the new dashboard gets to answer before the old binary is put back. */
-export const ANSWER_WAIT_MS = 60_000;
-const POLL_MS = 1_000;
+export { ANSWER_WAIT_MS };
+
 const PROBE_TIMEOUT_MS = 2_000;
 const LIVE_PROBE_TIMEOUT_MS = 2_000;
 
@@ -37,24 +39,14 @@ export interface HelperDeps {
   restore: () => Promise<void>;
   /** The note when the installed (live) binary is newer than `latest`, else undefined; going back to an older release is never done. */
   liveAhead: (latest: string) => Promise<string | undefined>;
+  /** `version` did not work here: it is not offered on this computer again. */
+  holdBack: (version: string) => void;
   /** Deletes `<target>.prev` once the update is confirmed. */
   dropPrevious: () => void;
   /** True when a dashboard of `version` is running and answers. */
   answers: (version: string) => Promise<boolean>;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
-}
-
-const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
-/** The one-line report `update --finish` prints for the host restart ("… work lost 0"), when it printed it. */
-const hostLineOf = (out: string): string | undefined => out.split("\n").find((l) => l.includes("work lost"));
-
-async function waitAnswer(d: HelperDeps, version: string): Promise<boolean> {
-  for (const end = d.now() + ANSWER_WAIT_MS; d.now() < end; await d.sleep(POLL_MS)) {
-    if (await d.answers(version)) return true;
-  }
-  return false;
 }
 
 /**
@@ -70,6 +62,12 @@ export async function runUpdateHelper(p: FileProgress, opts: { awaitDashboard: b
       p.set({ phase: "failed", step: "Rolling back failed", error: `${why}; rolling back also failed: ${messageOf(err)}` });
       return 1;
     }
+    // Before the final phase is written, so the page sees the version held back as soon as it sees the run end.
+    try {
+      if (latest) d.holdBack(latest);
+    } catch (err) {
+      console.error(`update: could not record that ${latest} did not work here: ${messageOf(err)}`);
+    }
     p.set({ phase: "rolled-back", step: `Back on ${d.current}`, error: why });
     return 1;
   };
@@ -82,11 +80,12 @@ export async function runUpdateHelper(p: FileProgress, opts: { awaitDashboard: b
     }
   };
   let swapped = false;
+  let latest: string | undefined;
   try {
     p.set({ phase: "checking", step: "Checking latest release…" });
     await d.assertReady();
     const tag = await d.fetchTag();
-    const latest = releaseVersion(tag);
+    latest = releaseVersion(tag);
     const nothing = async (step: string): Promise<number> => (p.set({ phase: "done", step }), 0);
     if (!latest) return await nothing(`The latest release ${tag} is not a plain version; nothing to update (current ${d.current})`);
     const order = compareVersions(latest, d.current);
@@ -137,11 +136,11 @@ export async function assertUpdatableNow(): Promise<void> {
   assertAwake(await loadConfig()); // a host restart mid-night would suspend the managers the owner left working
 }
 
-/** `update --progress-file <path> [--await-dashboard --probe-url <url>]`: the real helper. */
-export async function updateHelperMain(statePath: string, opts: { awaitDashboard: boolean; probeUrl: string | undefined }): Promise<number> {
+/** `update --progress-file <path> [--go-back] [--await-dashboard --probe-url <url>]`: the real helper. */
+export async function updateHelperMain(statePath: string, opts: { awaitDashboard: boolean; probeUrl: string | undefined; goBack?: boolean }): Promise<number> {
   if (opts.awaitDashboard && !opts.probeUrl) throw new CliError("--await-dashboard needs --probe-url");
   const target = realPath(process.execPath);
-  const initial: UpdateRunState = { phase: "starting", step: "Starting…", done: 0, total: null, from: pkg.version, to: null, pid: process.pid, supervised: opts.awaitDashboard };
+  const initial: UpdateRunState = { phase: "starting", step: "Starting…", done: 0, total: null, from: pkg.version, to: null, pid: process.pid, supervised: opts.awaitDashboard, ...(opts.goBack ? { kind: "back" as const } : {}) };
   const deps: HelperDeps = {
     current: pkg.version,
     assertReady: async () => {
@@ -153,16 +152,21 @@ export async function updateHelperMain(statePath: string, opts: { awaitDashboard
     finish: () => finishIn(target, { dashboard: false }),
     restore: () => restorePrevious(target),
     liveAhead: async (latest) => liveAheadMessage(await readLive(liveBinPath(), (bin) => probeVersion(bin, LIVE_PROBE_TIMEOUT_MS)), latest),
+    holdBack: (version) => void holdBack(version, "failed"),
     dropPrevious: () => rmSync(previousPath(target), { force: true }),
     answers: (version) => dashboardAnswers(opts.probeUrl ?? "", version),
     sleep: (ms) => Bun.sleep(ms),
     now: Date.now,
   };
+  const run = (ui: FileProgress) =>
+    opts.goBack
+      ? runGoBack(ui, { awaitDashboard: opts.awaitDashboard }, backDeps(target, pkg.version, { answers: deps.answers, assertReady: deps.assertReady }))
+      : runUpdateHelper(ui, { awaitDashboard: opts.awaitDashboard }, deps);
   let p: FileProgress | undefined;
   try {
     // One update at a time with `claude-manager update` in a terminal: the lock is held until the run ends. The state
     // file is written only once the lock is ours, so a helper that lost never overwrites the winner's state.
-    return await withUpdateLock(() => runUpdateHelper((p = fileProgress(statePath, initial)), { awaitDashboard: opts.awaitDashboard }, deps));
+    return await withUpdateLock(() => run((p = fileProgress(statePath, initial))));
   } catch (err) {
     if (!p) throw err; // never got the lock: the other update owns the state file; the CLI prints this into update.log
     p.set({ phase: "failed", step: "Update stopped; nothing was changed", error: messageOf(err) });

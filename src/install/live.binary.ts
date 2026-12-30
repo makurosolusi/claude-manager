@@ -69,6 +69,8 @@ export async function promoteBinary(src: string): Promise<LiveInfo> {
     const version = await probeVersion(bin);
     const sha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(bin).arrayBuffer()).digest("hex");
     const configDirs = [...new Set([...((await liveInfo())?.configDirs ?? []), resolve(claudeDir())])];
+    // Before the swap and before live.json changes: the last moment the old program and its version are both known.
+    await (await import("./previous.binary.ts")).keepPreviousVersion(src, version); // lazy: hooks import this file. Never throws
     if (!inPlace) replaceExecutable(tmp, live);
     const info: LiveInfo = { version, sha256, from: src, at: new Date().toISOString(), app: resolve(appDir()), home: resolve(home()), configDirs };
     await writeJson(liveInfoPath(), info);

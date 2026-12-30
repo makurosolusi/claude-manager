@@ -43,7 +43,7 @@ function fake(over: Partial<RunDeps> = {}): Fake {
 }
 
 const setPhase = (f: Fake, phase: UpdateRunState["phase"], extra: Partial<UpdateRunState> = {}) => void (f.state.current = { ...f.state.current!, phase, ...extra });
-const env = (f: Fake): UpdateRunEnv => ({ run: () => f.deps, openShells: () => 2 });
+const env = (f: Fake, latest: string | null = null): UpdateRunEnv => ({ run: () => f.deps, openShells: () => 2, latest: async () => latest });
 
 const post = (m: ReturnType<typeof makeUpdateRunModule>, req: Request) => m.write(req, db, "/api/update/run", session, PORT);
 const postReq = (origin: string, host: string, headers: Record<string, string> = {}) =>
