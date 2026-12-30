@@ -347,7 +347,8 @@ class Eyes {
       return try reader.read(only: e.el)
     }
     if front.zone != nil { let parts = try front.parts(); return try reader.read((parts.menus + parts.all).compactMap(tree.read)) }
-    let focus = element(keys(front)).flatMap { isIn(front, $0) ? $0 : nil }
+    // Only within the window that is read: a list that macOS puts up beside a field belongs to the same program and can have the keys, but is a window of its own.
+    let focus = element(keys(front)).flatMap { el in rolesUp(el).first { $0.role == kAXWindowRole || CFEqual($0.el, front.window) }.map { CFEqual($0.el, front.window) } == true ? el : nil }
     // A page may only not have told what lies in it yet.
     let document = try untilWhole(asked: { _ in world.whole.asked(front.host) }, pause: { try pause(100, check); try prepare(front) }, {
       try reader.document(in: front.window, frame: front.frame, focus: focus)

@@ -3,8 +3,9 @@
 import CoreGraphics
 import Foundation
 
-/// `scroll`: which ways were asked for. `row`: a press that our engine turned into choosing the row, so only that tells.
-enum Want { case press, row, menu, drag, hover, key, copy, fill(String), type(String), scroll(x: Bool, y: Bool), draw, goal(Goal) }
+/// `scroll`: which ways were asked for. `row`: a press that our engine turned into choosing the row, so only that tells. `mark`: a click twice or more, or
+/// with Shift held: in a field it is to mark text, and the keys that come along with any click are not what it was for.
+enum Want { case press, mark, row, menu, drag, hover, key, copy, fill(String), type(String), scroll(x: Bool, y: Bool), draw, goal(Goal) }
 
 /// What a control is to show in the end, by the request alone. `inView`: what a scroll was to find.
 enum Goal { case value(Setting), marked(Mark), rows([String]), edge(Edge), inView }
@@ -190,11 +191,11 @@ struct Witness {
   /// Neither a control nor a field, as the window itself that has the keys: what changes on it after a key is no flash of its own.
   var holds = false
   var on: Int?, selected: Bool?, open: Bool?
-  /// Of the target, whoever has the keys by now. `count` is in UTF-16 units, as macOS counts.
+  /// Of the target, whoever has the keys by now; for `mark` the caret is that of the field the target is or lies in. `count` is in UTF-16 units, as macOS counts.
   var text: String?, count: Int?, caret: NSRange?
-  /// Who has the keys. That nobody has them is a value of its own, not nil. `keysFrame`: only of a field.
+  /// Who has the keys. That nobody has them is a value of its own, not nil. `keysFrame`: only of a field, for `mark` of anything.
   var keys: AnyHashable?, keysInField: Bool?, keysFrame: CGRect?
-  /// Whether the target itself is a field and has them.
+  /// Whether the target itself is a field and has them. For `mark`: whether a field that opened in the target has them, which was none before.
   var targetHasKeys: Bool?
   var barX: Double?, barY: Double?, clipboard: Int?
   var tiles: Tiles?
@@ -217,6 +218,7 @@ private extension Want {
     let press: Set<Proof> = [.windowGone, .targetGone, .newWindow, .state, .keys]
     switch self {
     case .press: return old.asksKeys ? press.subtracting([.state]) : press.union([.goal])
+    case .mark: return press.union([.caret])
     case .key: return press.union([.text, .caret])
     case .menu, .hover: return [.newWindow]
     case .fill, .type: return [.text]
@@ -236,10 +238,13 @@ private extension Want {
     case .state: return differs(old.on, new.on) || differs(old.selected, new.selected) || differs(old.open, new.open)
     case .keys:
       if case .key = self { return differs(old.keys, new.keys) }
+      if case .mark = self { return new.targetHasKeys == true && differs(old.keys, new.keys) }
       // A press on a field wants the keys there, and has them also when they were there before.
       return new.targetHasKeys == true || !old.asksKeys && differs(old.keys, new.keys) && new.keysInField == true
     case .text: return texts(old, new)
-    case .caret: return differs(old.caret, new.caret)
+    case .caret:
+      if case .mark = self, new.caret?.length == 0 { return false } // the caret goes wherever a field is clicked
+      return differs(old.caret, new.caret)
     case .clipboard: return differs(old.clipboard, new.clipboard)
     case .bar:
       guard case let .scroll(x, y) = self, x || y else { return false }
@@ -278,7 +283,8 @@ private extension Want {
 private let ringPt: CGFloat = 4
 
 /// The tiles that changed, without those over the target and over the field with the keys, which are `hidden`: a press flash, a focus ring and a caret
-/// prove nothing. Only a drawing shows on its target itself. The small picture smears each of them by up to one of its pixels.
+/// prove nothing. Nor does the ring of a button or the grey of a list that lost the keys to a click that is to mark text, unless the click was inside of it.
+/// Only a drawing shows on its target itself. The small picture smears each of them by up to one of its pixels.
 /// Nil: the two could not be compared, for want of a picture or of who has the keys.
 private func tilesChanged(_ want: Want, _ old: Witness, _ new: Witness) -> (shown: [Int], hidden: Int)? {
   guard let was = old.tiles, let now = new.tiles else { return nil }
@@ -291,9 +297,12 @@ private func tilesChanged(_ want: Want, _ old: Witness, _ new: Witness) -> (show
   case .scroll: break
   default: guard old.target != nil else { return ([], 0) } // its flash could be anywhere
   }
+  var keysMoved = false
+  if case .mark = want { keysMoved = differs(old.keys, new.keys) }
   for look in [old, new] {
     guard let inField = look.keysInField, !inField || look.keysFrame != nil else { return nil } // so could the caret
-    for place in [flashes ? look.target : nil, inField ? look.keysFrame : nil] {
+    let isBeside = keysMoved && look.keysFrame.map { frame in old.target.map(frame.contains) == false } == true
+    for place in [flashes ? look.target : nil, inField || isBeside ? look.keysFrame : nil] {
       if let place, let window = look.window, let area = now.under(place.insetBy(dx: -reach, dy: -reach), in: window) { hidden.append(area) }
     }
   }
@@ -306,10 +315,10 @@ func weakChanges(_ want: Want, _ old: Witness, _ new: Witness) -> [Weak] {
   func tiles() -> [Weak] { tilesChanged(want, old, new)?.shown.map { .tile($0) } ?? [] }
   switch want {
   case .menu, .copy, .fill, .type, .goal, .row: return []
-  case .press where old.stateful || old.asksKeys: return []
+  case .press where old.stateful || old.asksKeys, .mark where old.stateful: return []
   case .scroll(x: true, y: true): return [] // a picture does not tell whether it went both ways
   case .scroll, .draw: return tiles()
-  case .press, .key, .hover, .drag:
+  case .press, .mark, .key, .hover, .drag:
     return tiles() + (differs(old.title, new.title) ? [.title] : [])
       + (differs(old.window?.size, new.window?.size) ? [.size] : []) + (differs(old.name, new.name) ? [.name] : [])
   }
@@ -531,14 +540,14 @@ private extension Want {
     case .goal(.edge), .goal(.inView): return nil
     case .goal: return look.shown.map(StateSeen.shown)
     case .row: return look.alone.map(StateSeen.alone)
-    case .press, .key: return .marks(on: look.on, selected: look.selected, open: look.open, alone: look.alone)
+    case .press, .mark, .key: return .marks(on: look.on, selected: look.selected, open: look.open, alone: look.alone)
     default: return nil
     }
   }
   /// Whether the step names the state itself; a press only wants another one than before.
   var namesState: Bool { switch self { case .goal, .row: return true; default: return false } }
   /// Whether a window that comes or goes proves it.
-  var opensWindows: Bool { switch self { case .press, .key: return true; default: return false } }
+  var opensWindows: Bool { switch self { case .press, .mark, .key: return true; default: return false } }
 }
 
 /// Looks at once and then again until the first proof, for `effectNs` at most; longer only while a change that is not proven may still come to stand, or

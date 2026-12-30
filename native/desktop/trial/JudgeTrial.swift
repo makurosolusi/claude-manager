@@ -66,7 +66,7 @@ private let everything: (inout Witness) -> Void = { gone(&$0); $0.windows = [7, 
 private let nothingRead: (inout Witness) -> Void = { $0 = Witness() }
 /// As every field but the window's own is set, so that one that got lost afterwards would show.
 private let full: (inout Witness) -> Void = { $0.on = 0; $0.selected = false; $0.open = false; $0.text = "abc"; $0.count = 3; $0.caret = NSRange(location: 1, length: 0); $0.barX = 0; $0.barY = 0; $0.clipboard = 4 }
-private let all: [Want] = [.press, .menu, .drag, .hover, .key, .copy, .fill("abc"), .type("abc"), .scroll(x: false, y: true), .draw]
+private let all: [Want] = [.press, .mark, .menu, .drag, .hover, .key, .copy, .fill("abc"), .type("abc"), .scroll(x: false, y: true), .draw]
 
 private func strongCases() {
   check("1 the target is gone after a press", [("alone", said(.press, gone) == .done(.targetGone)), ("whatever else changed", said(.press, everything) == .done(.targetGone)),

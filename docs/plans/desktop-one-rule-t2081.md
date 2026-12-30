@@ -9,7 +9,7 @@ A step is judged once, in one place, by what is different after it. What the pro
 
 ```swift
 // N/Judge.swift, Foundation and CoreGraphics only: tested without macOS.
-enum Want { case press, menu, drag, hover, key, copy, fill(String), type(String), scroll }
+enum Want { case press, mark, menu, drag, hover, key, copy, fill(String), type(String), scroll }
 enum Verdict: Equatable { case done(Proof), sent, other, failed }
 func judge(_ want: Want, _ before: Witness, _ after: Witness, left: Bool, proven: (Weak) -> Bool) -> Verdict
 ```
@@ -30,7 +30,7 @@ func judge(_ want: Want, _ before: Witness, _ after: Witness, left: Bool, proven
 | window there, its size and title, ids of the program's windows | `windows()`: one macOS call, works while the program hangs (`N/Tree.swift:141`) | `Front` (`N/Tree.swift:215`) |
 | target there, name, frame | `Element` | `still` (`N/Eyes.swift:343`) |
 | state: on/off, selected (also of its row), open/closed | `Element.on`, AXSelected, AXExpanded | `on` in the probe (`N/Eyes.swift:308`) |
-| text of the field, or its number of characters; for `key` also the caret | AXValue, AXNumberOfCharacters, AXSelectedTextRange | `shown()` (`N/Eyes.swift:381`) |
+| text of the field, or its number of characters; for `key` also the caret, for `mark` only that, of the field the target is or lies in | AXValue, AXNumberOfCharacters, AXSelectedTextRange | `shown()` (`N/Eyes.swift:381`) |
 | who has the keys, and whether that is a field | `keys(front)` | `still` (`N/Eyes.swift:332`) |
 | place of the scroll bar | `bar`, `place` | `N/BehindEngine.swift:295,323` |
 | number of the clipboard's changes, never its content; only for `copy` | `NSPasteboard.general.changeCount` | new |
@@ -43,7 +43,8 @@ that the step does not wait for it.
 
 | Step | Strong: enough alone | Weak counts |
 |---|---|---|
-| press, menu item, double | window gone; target gone; new window of the program; its state changed; the keys arrived in a field | yes, but not on a check box or radio button, whose state can be read |
+| press, menu item | window gone; target gone; new window of the program; its state changed; the keys arrived in a field | yes, but not on a check box or radio button, whose state can be read |
+| mark: a click twice or more, or with Shift held | window gone; target gone; new window of the program; its state changed; another text is marked in the field; a field that opened in the target, which was none, has the keys. Keys that only come along with the click prove nothing: a dead field takes them too | as press |
 | press on a field in a window behind | window gone; target gone; new window of the program; the field itself has the keys, also when it had them before | no: another field with the keys or a redraw does not tell that this one got them |
 | right click, menu | new window of the program | no |
 | fill | the field shows the text; another text is `other` | no |
@@ -69,7 +70,7 @@ Typed text that holds a Tab or a line break ends as a key does, so it is judged 
 - A step does not take the proof away. The first change of a part after a step, seen while that step is being looked at (0.4 s), is taken as its effect, and the part stays proven. Every other change came
   by itself and takes the proof away. So a list that writes into the same place with each step (a calculator) does not wait 1.1 s each time.
 - Not proven yet (a list that starts without a look): only then, and only when a weak change is all there is, the step goes on looking. A part that changed within the 0.4 s, however often (a fade), and then stands for 1.1 s is done.
-- Squares over the target and over the field with the keys never count: press flash, focus ring, caret. The target's own name uses the proof of the tiles under it.
+- Squares over the target and over the field with the keys never count: press flash, focus ring, caret. For `mark` neither do those over whatever else lost or got the keys, unless it holds the target. The target's own name uses the proof of the tiles under it.
 - If the pointer of the owner moved inside that window, or the active program changed, the picture counts as unread.
 
 **The look after**: at once, then every 40 ms for at most 400 ms, and it ends with the first proof. After the first late answer of the program it reads only what macOS itself answers. A press, a
@@ -119,6 +120,7 @@ them as today, since a remote machine may lag. `failed` is a refusal without `be
 - A window of the same program that comes by itself within 1.1 s after a dead press is told as done: nothing says which of the two brought it. While the owner's
   own hand moves beside a step from behind, no window that comes or closes is a proof, so such a step is `sent`.
 - On a slow Mac a part that changes by itself between the step and the end of the second look (up to about 1 s) can pass for its effect.
+- A second or third click that marks what was marked already, or marks text that lies in no field, is `sent`: nothing else is marked after it, and the squares over the target tell nothing.
 - A press that itself hides or minimises the window is `sent`: the owner could have done the same in that moment.
 
 ## The work

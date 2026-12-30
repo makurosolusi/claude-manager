@@ -16,7 +16,7 @@ private let menuLayer = Int(CGWindowLevelForKey(.popUpMenuWindow))
 extension Want {
   init(_ act: Act) {
     switch act.verb {
-    case .click: self = act.button == .right || act.hold.contains(.maskControl) ? .menu : .press
+    case .click: self = act.button == .right || act.hold.contains(.maskControl) ? .menu : act.count > 1 || act.hold.contains(.maskShift) ? .mark : .press
     case .window, .file: self = .press // never watched: Windows.swift and Panel.swift read the window themselves
     case .hover: self = .hover
     case .drag: self = .drag
@@ -188,8 +188,8 @@ final class Watched {
   var row: ListRow? { didSet { if row != nil { want = .row } } }
   /// Whether the engine made sure that a time has its seconds.
   var hasSeconds = false
-  /// Found once: the scroll bars that would move, and what says whether the target is selected.
-  private var barX: AXUIElement?, barY: AXUIElement?, chosen: AXUIElement?
+  /// Found once: the scroll bars that would move, what says whether the target is selected, and the field in which a click is to mark text.
+  private var barX: AXUIElement?, barY: AXUIElement?, chosen: AXUIElement?, field: AXUIElement?
   /// The row that a click of the real mouse is to choose.
   private var clicked: ListRow?
   /// What the looks after the step came to. Nil: there were none of this kind.
@@ -241,7 +241,7 @@ final class Watched {
 
   private var wantsPicture: Bool {
     switch want {
-    case .press: return !before.stateful && !before.asksKeys
+    case .press, .mark: return !before.stateful && !before.asksKeys
     case .key, .hover, .drag, .draw: return true
     case .scroll: return of.web && !of.behind
     case .menu, .copy, .fill, .type, .goal, .row: return false
@@ -340,7 +340,10 @@ final class Watched {
       w.alone = row.flatMap(isAlone)
       return
     } else if let el = of.el { readTarget(el, &w, first: first) }
-    if case .press = want { readKeys(&w) } else if wantsPicture { readKeys(&w) }
+    switch want {
+    case .press, .mark: readKeys(&w)
+    default: if wantsPicture { readKeys(&w) }
+    }
   }
 
   private func readTarget(_ el: AXUIElement, _ w: inout Witness, first: Bool) {
@@ -361,7 +364,7 @@ final class Watched {
     // Asked each time: a field can turn into one for passwords.
     let secret = read(el, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole || silent
     switch want {
-    case .press, .key:
+    case .press, .mark, .key:
       if w.stateful || role == kAXDisclosureTriangleRole { w.on = (read(el, kAXValueAttribute) as? NSNumber)?.intValue }
       if first { chosen = read(el, kAXSelectedAttribute) != nil ? el : up(el, climbMax) { self.role($0) == kAXRowRole } }
       w.selected = chosen.flatMap { boolean(read($0, kAXSelectedAttribute)) }
@@ -369,11 +372,12 @@ final class Watched {
       if case .press = want, of.choosesRow, !pressable.contains(role) {
         if first { clicked = rowTaking(el) } else { w.alone = clicked.flatMap(isAlone) }
       }
+      if case .mark = want, first { field = up(el, climbMax) { self.role($0).map(fieldRoles.contains) == true } }
     default: break
     }
     if secret { return }
     switch want {
-    case .press, .key, .hover, .drag: w.name = [kAXTitleAttribute, kAXDescriptionAttribute].lazy.compactMap { self.read(el, $0) as? String }.first { !$0.isEmpty }
+    case .press, .mark, .key, .hover, .drag: w.name = [kAXTitleAttribute, kAXDescriptionAttribute].lazy.compactMap { self.read(el, $0) as? String }.first { !$0.isEmpty }
     default: break
     }
     switch want {
@@ -383,6 +387,8 @@ final class Watched {
       w.count = integer(read(el, kAXNumberOfCharactersAttribute))
       if w.count ?? 0 <= longText { w.text = read(el, kAXValueAttribute) as? String }
       if case .key = want { w.caret = control(el).range() }
+    case .mark:
+      if let field, CFEqual(field, el) || read(field, kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole { w.caret = control(field).range() }
     case .goal(.rows) where first: break // what was chosen before says nothing, and can be a whole list
     case let .goal(goal): w.step = step; w.shown = control(el).shown(for: goal)
     default: break
@@ -418,7 +424,10 @@ final class Watched {
     guard let role = role(el) else { return }
     w.keysInField = fieldRoles.contains(role)
     if w.keysInField == true { w.keysFrame = ask { calls.frame(el) } }
-    if let target = of.el, self.role(target).map(fieldRoles.contains) == true { w.targetHasKeys = up(el, climbMax) { CFEqual($0, target) } != nil }
+    if case .mark = want {
+      w.keysFrame = w.keysFrame ?? ask { calls.frame(el) }
+      w.targetHasKeys = field == nil && w.keysInField == true && of.el.flatMap { target in up(el, climbMax) { CFEqual($0, target) } } != nil
+    } else if let target = of.el, self.role(target).map(fieldRoles.contains) == true { w.targetHasKeys = up(el, climbMax) { CFEqual($0, target) } != nil }
   }
 
   // MARK: scroll bars
