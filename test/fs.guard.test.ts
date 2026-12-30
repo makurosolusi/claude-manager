@@ -45,6 +45,7 @@ const ALLOWED: Record<string, [number, string]> = {
   "src/server/browser.steps.ts": [1, "a session's ledger file in the claude-manager browser history folder (the id is checked by HISTORY_ID_RE)"],
   "src/server/dashboard.registry.ts": [1, "the dashboards folder in the claude-manager home"],
   "src/server/desktop.deps.ts": [2, "the stopped marker in the claude-manager home, and the version file beside the Desktop helper in the program's own files"],
+  "src/server/keys.child.ts": [3, "the key listener's own folder and config.json, both in the claude-manager home"],
   "src/server/devices.store.ts": [1, "the paired-devices file in the claude-manager home"],
   "src/server/quick.facts.ts": [1, "whether tasks.db is there, in the claude-manager home"],
   "src/server/nodes.read.api.ts": [1, "the nodes database in the claude-manager home"],
