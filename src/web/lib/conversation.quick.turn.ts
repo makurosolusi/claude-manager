@@ -3,14 +3,15 @@ import { pauseWords } from "@/lib/conversation.pause.ts";
 import { createQuick, type Answered } from "@/lib/conversation.quick.ts";
 import { CONV, endWords } from "@/lib/conversation.vad.ts";
 import { postQuick, setQuickRow, stashNote, withNote, type QuickRowState } from "@/lib/quick.client.ts";
+import { loadPast, markSent } from "@/lib/quick.past.ts";
 import { stepSay, whySay } from "@/lib/quick.say.ts";
 import type { QuickOut } from "../../voice/quick.types.ts";
 import { isStopWord } from "../../voice/quick.words.ts";
 
 // What a quick answer does to the conversation's turns (T-2373): which words go to the manager, with which note, and what the row shows.
 
-/** What the turn being spoken got: a note to send with it (`turn`: it is an ended order's, so the dashboard waits to be told),
- *  or (`order`) steps that carry its words until they are over. */
+/** What the turn being spoken got: a note to send with it (`turn`: the order whose note or words it carries, so the dashboard
+ *  waits to be told), or (`order`) steps that carry its words until they are over. */
 export interface Taken { note?: string; turn?: number; order?: number }
 
 interface Run {
@@ -36,7 +37,9 @@ export function createQuickTurns(d: {
   /** Orders that ended with a note the dashboard has not yet been told about. */
   const owed = new Set<number>();
   /** The note of `turn` can no longer go with his words: the dashboard tells the manager itself. */
-  const untold = (turn: number): void => { if (owed.delete(turn)) void quick.report("untold", turn); };
+  const untold = (turn: number): void => { if (owed.delete(turn)) report("untold", turn); };
+  /** The dashboard's list of ended orders changes with what it hears. */
+  const report = (what: "told" | "untold", turn: number): void => void quick.report(what, turn).then(() => loadPast(d.managerId));
 
   /** Sends words with the note of what was already said or done (`turn`: of that ended order); null when accepted, else the
    *  reason ("" = none known). */
@@ -44,11 +47,15 @@ export function createQuickTurns(d: {
     if (note) stashNote(d.managerId, message, note);
     // Out of `owed` before the await: an end meanwhile must not say untold about words on their way.
     const owes = turn !== undefined && owed.delete(turn);
+    // The message carries an order's words or its note: the chat must not show the order beside it.
+    const carries = turn !== undefined && (owes || !!runs.get(turn)?.inTurn);
+    if (carries) markSent(quick.page, turn, true);
     const ok = await (async () => d.send(message))().catch((err: unknown) => { console.warn(`quick: sending to ${d.managerId} failed`, err); return false; });
     const failed = ok === false ? "" : typeof ok === "object" && ok !== null ? ok.failed : null;
     // A note the send never picked up must not join later words.
     if (failed !== null && note) withNote(d.managerId, message, undefined);
-    if (owes) void quick.report(failed === null ? "told" : "untold", turn);
+    if (carries && failed !== null) markSent(quick.page, turn, false);
+    if (failed === null ? carries : owes) report(failed === null ? "told" : "untold", turn!);
     return failed;
   }
 
@@ -97,7 +104,7 @@ export function createQuickTurns(d: {
     });
   }
 
-  function progress(out: QuickOut, turn: number, heard: string): void {
+  function progress(out: QuickOut, turn: number, heard: string, inTurn: boolean): void {
     if (turn < shown) return;
     shown = turn;
     const before = row?.turn === turn ? row : null;
@@ -105,7 +112,7 @@ export function createQuickTurns(d: {
     // A shortcut reads by the app opened ahead of it.
     const did = out.did ?? [], unsure = out.unsure ?? [];
     show({
-      managerId: d.managerId, turn, heard: before?.heard ?? heard, mac: out.mac || before?.mac || "", end: before?.end?.how === "stopped" ? before.end : real, stop: stopRow,
+      managerId: d.managerId, turn, page: quick.page, ...(inTurn && { inTurn }), heard: before?.heard ?? heard, mac: out.mac || before?.mac || "", end: before?.end?.how === "stopped" ? before.end : real, stop: stopRow,
       step: out.more && out.line ? stepSay(out.line, [...did, ...unsure]) : null,
       did: out.did?.map((line, i) => stepSay(line, did.slice(0, i))) ?? before?.did ?? [],
       unsure: out.kind === "steps" ? unsure.map((line, i) => stepSay(line, [...did, ...unsure.slice(0, i)])) : before?.unsure ?? [],
@@ -120,9 +127,10 @@ export function createQuickTurns(d: {
       if (out.kind === "say" && !of.spokeOn) d.cut();
       return;
     }
-    progress(out, of.turn, of.text);
     const first = !run;
-    if (!run) runs.set(of.turn, (run = {}));
+    if (!run) runs.set(of.turn, (run = of.spokeOn ? { inTurn: true } : {}));
+    // A note still to go out takes his words with it.
+    progress(out, of.turn, of.text, !!run.inTurn || (!out.more && !!out.note));
     if (!out.more) {
       run.note = out.note ?? null;
       if (out.note) owed.add(of.turn);
@@ -133,8 +141,7 @@ export function createQuickTurns(d: {
       if (of.spokeOn) {
         // His turn holds more than the order: it goes as usual, saying what is already being done.
         tail = of.turn;
-        run.inTurn = true;
-        mine.turn = out.note ? of.turn : undefined;
+        mine.turn = of.turn;
         const steps = [...(out.did ?? []), ...(out.unsure ?? []).map((step) => `${step} (sent, not sure)`), ...(out.line ? [out.line] : [])];
         mine.note = out.note ?? `Already being done on his Mac (${out.mac}) by voice, from the start of these words: ${steps.join("; ")}`;
       } else {

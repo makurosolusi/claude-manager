@@ -111,6 +111,7 @@ function rig() {
       return r.heard;
     },
     alert: (id, text) => { expect(id).toBe("m1"); r.alerts.push(text); },
+    past: { keep: () => {}, drop: () => {} }, // what is kept: quick.past.test.ts
     mac: () => "Studio", now: () => now, after, log: (line) => void r.logs.push(line),
   });
   return r;
@@ -145,7 +146,7 @@ test("1: go answers at the first step, more tells the rest, one alert and no not
 
 /** The row's list after a Stop that came with `out` on screen. */
 const stoppedList = (out: QuickOut) => {
-  const row = { managerId: "m1", turn: 1, heard: "buka",mac: out.mac, step: out.line ?? null, did: out.did ?? [], unsure: [], end: { how: "stopped" as const }, stop: () => {} };
+  const row = { managerId: "m1", page: "p1", turn: 1, heard: "buka",mac: out.mac, step: out.line ?? null, did: out.did ?? [], unsure: [], end: { how: "stopped" as const }, stop: () => {} };
   return renderToStaticMarkup(createElement(QuickRowView, { row }));
 };
 

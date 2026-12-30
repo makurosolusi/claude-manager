@@ -205,5 +205,5 @@ export function createQuick(d: {
     lastQuiet = 0;
   }
 
-  return { begin, beat, heard, moving, reset, settle, stop, end, report };
+  return { page, begin, beat, heard, moving, reset, settle, stop, end, report };
 }

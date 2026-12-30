@@ -33,8 +33,11 @@ export function withNote(chat: string, text: string, context: string | undefined
 
 export interface QuickRowState {
   managerId: string;
-  /** The order's turn: the same row while it holds, whatever its words become. */
+  /** The order's turn: the same row while it holds, whatever its words become. With `page` it names the order. */
   turn: number;
+  page: string;
+  /** His turn, or the message that follows, carries the words: the chat leaves the order to the row. */
+  inTurn?: true;
   heard: string;
   mac: string;
   /** The step that runs now. step, did, unsure and why are already in the owner's words (quick.say.ts). */
@@ -50,6 +53,7 @@ export interface QuickRowState {
 let row: QuickRowState | null = null;
 const subs = new Set<() => void>();
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+export const onQuickRow = subscribe;
 export const getQuickRow = (): QuickRowState | null => row;
 export const useQuickRow = (): QuickRowState | null => useSyncExternalStore(subscribe, getQuickRow, getQuickRow);
 /** Stops the order of `managerId`'s chat, when one still runs. */

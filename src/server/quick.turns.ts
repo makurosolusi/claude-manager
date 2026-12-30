@@ -3,7 +3,8 @@ import { againPrompt, quickPrompt, quickReader, type QuickFacts, type QuickPart 
 import { errorText } from "./desktop.deps.ts";
 import { createQuickAhead } from "./quick.ahead.ts";
 import { LOOKS_MAX, LOST_NOTE, saidNote, waitingText } from "./quick.notes.ts";
-import { createOrderRun, type OrderRun } from "./quick.order.ts";
+import { alertPieces, createOrderRun, type OrderRun, type Turn } from "./quick.order.ts";
+import type { QuickPastStore } from "./quick.past.ts";
 import type { QuickSession } from "./quick.session.ts";
 import type { createQuickSteps } from "./quick.steps.ts";
 
@@ -18,6 +19,7 @@ export interface QuickTurnsDeps {
   say(managerId: string, text: string, ownerAt: number): Promise<boolean>;
   /** A line the manager reads with its next turn. */
   alert(managerId: string, text: string): void;
+  past: Pick<QuickPastStore, "keep" | "drop">;
   mac(): string;
   now(): number;
   after(ms: number, fn: () => void): () => void;
@@ -31,26 +33,7 @@ const REFUSED_MS = 50;
 const IDLE_MS = 5 * 60_000;
 /** A sentence begun later than this after go would still be on its way when the page gives up. */
 const SPEAK_BY_MS = 2_000;
-/** An alert holds 240 characters; what is longer goes in pieces. */
-const ALERT_MAX = 240;
 
-interface Turn {
-  key: string;
-  managerId: string;
-  text: string;
-  goAt: number | null;
-  dead: boolean;
-  /** Steps written before go. */
-  held: string[];
-  order: OrderRun | null;
-  /** The sentence go was answered with: the manager is told if the page never got it. */
-  said?: string;
-  /** Settles with go, or when the turn died before it. */
-  opened: PromiseWithResolvers<void>;
-  /** An order: `view` it when the answer goes out. */
-  answer: PromiseWithResolvers<QuickOut | OrderRun>;
-  offDeadline: () => void;
-}
 /** How the session's answer ended; "end": after its last step. */
 interface Ending { kind: QuickPart["kind"] | "end" | "failed"; text?: string }
 
@@ -85,7 +68,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
   function open(call: QuickCall, key: string): Turn {
     kill(newest);
     const t: Turn = {
-      key, managerId: call.managerId, text: call.text ?? "", goAt: null, dead: false, held: [], order: null,
+      key, managerId: call.managerId, page: call.page, turn: call.turn, text: call.text ?? "", goAt: null, dead: false, held: [], order: null,
       opened: Promise.withResolvers(), answer: Promise.withResolvers(), offDeadline: () => {},
     };
     newest = t;
@@ -183,9 +166,11 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
 
   function begin(t: Turn): OrderRun {
     t.offDeadline();
+    const said = { page: t.page, turn: t.turn, at: new Date(t.goAt!).toISOString(), words: t.text };
     const o = createOrderRun({
       q: d.steps.order(), words: t.text, mac: d.mac, after: d.after,
       alert: (text) => alert(t.managerId, text),
+      past: { keep: (how) => d.past.keep(t.managerId, { ...said, mac: d.mac(), ...how }), drop: () => d.past.drop(t.managerId, t.page, t.turn) },
       onOver(screen) {
         ahead.moved(screen);
         running = null;
@@ -198,8 +183,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
 
   function alert(managerId: string, text: string): void {
     try {
-      const all = [...text];
-      for (let i = 0; i < all.length; i += ALERT_MAX) d.alert(managerId, all.slice(i, i + ALERT_MAX).join(""));
+      for (const piece of alertPieces(text)) d.alert(managerId, piece);
     } catch (err) {
       d.log(`quick turns: alert for ${managerId}: ${errorText(err)}`);
     }
@@ -230,7 +214,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
   }
 
   /** The page gave up on this turn: what began for it ends, and no other turn's order is touched. */
-  async function leave(key: string): Promise<QuickOut> {
+  async function leave(call: QuickCall, key: string): Promise<QuickOut> {
     if (newest?.key === key) {
       if (newest.said) alert(newest.managerId, saidNote(newest.said));
       newest.said = undefined;
@@ -238,7 +222,8 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     }
     const o = orders.get(key);
     if (o && o === running) d.session.interrupt();
-    await o?.leave();
+    if (o) await o.leave();
+    else d.past.drop(call.managerId, call.page, call.turn); // forgotten at rest, perhaps after it was kept
     return pass();
   }
 
@@ -280,12 +265,14 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
       }
       if (call.do === "told" || call.do === "untold") {
         if (lost.delete(key) && call.do === "untold") alert(call.managerId, LOST_NOTE);
-        orders.get(key)?.[call.do]();
+        const o = orders.get(key);
+        if (o) o[call.do]();
+        else if (call.do === "told") d.past.drop(call.managerId, call.page, call.turn); // forgotten at rest
         return pass();
       }
       const known = call.turn <= (highest.get(talk) ?? 0);
       if (!known) highest.set(talk, call.turn);
-      if (call.do === "leave") return leave(key);
+      if (call.do === "leave") return leave(call, key);
       if (call.do === "go") return go(call, key, known, gone);
       if (call.do === "hint" && !known && call.text) open(call, key);
       if (call.do === "drop" && newest?.key === key) kill(newest);

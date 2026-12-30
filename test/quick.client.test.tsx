@@ -20,7 +20,7 @@ const sent = (words: string, note: string, pointing?: string) => {
 
 test("stopQuickRow stops only that chat's running row", () => {
   let stops = 0;
-  const row = { managerId: "m1", turn: 1, heard: "buka Safari", mac: "Studio", step: null, did: [], unsure: [], end: null, stop: () => { stops++; } };
+  const row = { managerId: "m1", turn: 1, page: "p1", heard: "buka Safari", mac: "Studio", step: null, did: [], unsure: [], end: null, stop: () => { stops++; } };
   setQuickRow(null);
   client.stopQuickRow("m1");
   setQuickRow(row);

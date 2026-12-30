@@ -178,10 +178,15 @@ function Pointed({ pointing }: { pointing: NonNullable<ReturnType<typeof splitPo
 
 /** A quick voice answer's note that went with his words (T-2373). */
 function ByVoice({ note }: { note: string }) {
+  return <VoiceChip label={SAY().byVoice} title={note} />;
+}
+
+/** The quiet chip under his words that says they were spoken. */
+export function VoiceChip({ label, title }: { label: string; title?: string }) {
   return (
-    <span title={note} className={`${CHIP} px-2`}>
+    <span title={title} className={`${CHIP} px-2`}>
       <AudioLines aria-hidden className="size-3 flex-none" />
-      <span className="truncate">{SAY().byVoice}</span>
+      <span className="truncate">{label}</span>
     </span>
   );
 }

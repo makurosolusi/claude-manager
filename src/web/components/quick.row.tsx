@@ -1,7 +1,8 @@
 import { ArrowRight, Check, ChevronDown, CircleAlert, LoaderCircle, Square } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button.tsx";
-import { useQuickRow, type QuickRowState } from "@/lib/quick.client.ts";
+import type { QuickRowState } from "@/lib/quick.client.ts";
+import { useVoiceOrders } from "@/lib/quick.past.ts";
 import { words } from "../../lang/lang.ts";
 
 // What a voice order does on the Mac (T-2373), where the live words stand: what was heard, the steps, the Mac, and Stop while it runs.
@@ -11,12 +12,12 @@ const SAY = words(
   { label: "Perintah suara", on: (mac) => `Di ${mac}`, stop: "Hentikan", done: "Selesai", stopped: "Dihentikan", lost: "Sambungan putus, jadi belum pasti apakah selesai.", manager: "Manager", nothingDone: (why, who) => (why ? `${why}, belum ada yang dijalankan. ${who} melanjutkan.` : `Belum ada yang dijalankan. ${who} melanjutkan.`), rest: (why, who) => (why ? `${why}. ${who} melanjutkan sisanya.` : `${who} melanjutkan sisanya.`), unsure: "terkirim, belum pasti berhasil", looking: "Melihat layar", earlier: (n) => `${n} langkah sebelumnya` },
 );
 
-const END_ICON = { done: Check, stopped: Square, "not-done": ArrowRight, lost: CircleAlert };
+export const END_ICON = { done: Check, stopped: Square, "not-done": ArrowRight, lost: CircleAlert };
 
 /** A sentence's first letter; a quote and "macOS" stay as they are. */
 const capital = (s: string): string => (s.startsWith("macOS") ? s : s.charAt(0).toUpperCase() + s.slice(1));
 
-const endLine = (end: NonNullable<QuickRowState["end"]>, moved: boolean, name?: string): string => {
+export const endLine = (end: NonNullable<QuickRowState["end"]>, moved: boolean, name?: string): string => {
   const t = SAY();
   if (end.how !== "not-done") return t[end.how];
   return (moved ? t.rest : t.nothingDone)(capital(end.why), name || t.manager);
@@ -25,17 +26,19 @@ const endLine = (end: NonNullable<QuickRowState["end"]>, moved: boolean, name?: 
 /** More done steps than this are folded to the last FOLDED_STEPS. */
 const LISTED_STEPS = 5, FOLDED_STEPS = 4;
 
-/** The done steps, the older ones folded away, and below them the unsure ones, which are always in sight. */
-function Steps({ did, unsure }: { did: string[]; unsure: string[] }) {
+/** The done steps, the older ones folded away, and below them the unsure ones, which are always in sight. `all`: every done step
+ *  from the first, for a list the caller folds. */
+export function Steps({ did, unsure, all = false }: { did: string[]; unsure: string[]; all?: boolean }) {
   const t = SAY();
-  const [open, setOpen] = useState(false);
+  const [unfolded, setOpen] = useState(false);
+  const open = all || unfolded;
   const list = useRef<HTMLUListElement>(null);
-  useLayoutEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, [did.length]);
+  useLayoutEffect(() => { if (list.current && !all) list.current.scrollTop = list.current.scrollHeight; }, [did.length]);
   const long = did.length > LISTED_STEPS;
   const from = long && !open ? did.length - FOLDED_STEPS : 0;
   return (
     <div className="min-w-0">
-      {long && (
+      {long && !all && (
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-w-0 items-center gap-1.5 rounded-sm hover:underline focus-ring max-sm:min-h-11">
           <Check aria-hidden className="size-3 flex-none" />{t.earlier(did.length - FOLDED_STEPS)}
           <ChevronDown aria-hidden className={`size-3 flex-none ${open ? "rotate-180" : ""}`} />
@@ -86,6 +89,6 @@ export function QuickRowView({ row, name }: { row: QuickRowState; name?: string 
 
 /** The row of `managerId`'s chat; nothing while no voice order was given. */
 export function QuickRow({ managerId, name }: { managerId: string; name?: string }) {
-  const row = useQuickRow();
-  return row?.managerId === managerId ? <QuickRowView row={row} name={name} /> : null;
+  const { row } = useVoiceOrders(managerId);
+  return row ? <QuickRowView row={row} name={name} /> : null;
 }

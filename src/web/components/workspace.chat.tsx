@@ -153,8 +153,8 @@ interface Props {
   topics?: readonly Topic[];
   /** The one request he chose to see; his own messages, questions, approvals and errors stay. */
   only?: number;
-  /** Restart rows of the manager's record, each drawn at its own time. */
-  restarts?: readonly { key: string; text: string; at: string }[];
+  /** Restart rows of the manager's record and ended voice orders (`node`, drawn as it is), each at its own time. */
+  restarts?: readonly { key: string; at: string; text?: string; node?: ReactNode }[];
   /** The chat he can reply in: each message then has a Reply button. */
   chatId?: string;
 }
@@ -219,7 +219,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   /** Whether a reply's row has nothing for the chosen task and nothing that must stay. */
   const offTask = (ids: readonly string[], text: string) => only !== undefined && !asks(text) && !ids.some((id) => about.get(id)?.ids.has(only));
   const restartsAt = placeRows(restarts, [...older, ...chat.messages]);
-  const restartRows = (id: string | null) => restartsAt.get(id)?.map((r) => <li key={r.key}><SystemRow text={r.text} /></li>);
+  const restartRows = (id: string | null) => restartsAt.get(id)?.map((r) => <li key={r.key} className="min-w-0">{r.node ?? <SystemRow text={r.text!} />}</li>);
   /** The earlier steps; the transcript marks only the failed ones, so the rest read as done. */
   const olderSteps = useMemo(() => new Map(older.flatMap((m) => m.steps ?? []).map((t) => [t.id, { call: { ...t, status: t.status ?? ("done" as const) } }] as const)), [older]);
   /** The earlier messages a reply starts in. */

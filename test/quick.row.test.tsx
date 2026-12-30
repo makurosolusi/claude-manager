@@ -11,7 +11,7 @@ import type { QuickRowState } from "../src/web/lib/quick.client.ts";
 
 afterEach(() => setCurrentLang("en"));
 
-const ROW: QuickRowState = { managerId: "m1", turn: 1, heard: "buka tab baru", mac: "Studio", step: null, did: [], unsure: [], end: null, stop: () => {} };
+const ROW: QuickRowState = { managerId: "m1", turn: 1, page: "p1", heard: "buka tab baru", mac: "Studio", step: null, did: [], unsure: [], end: null, stop: () => {} };
 const html = (over: Partial<QuickRowState>) => renderToStaticMarkup(<QuickRowView row={{ ...ROW, ...over }} />);
 /** The list of steps, without the status line. */
 const list = (out: string) => /<ul[^>]*>.*<\/ul>/.exec(out)?.[0] ?? "";

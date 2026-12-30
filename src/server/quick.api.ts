@@ -18,14 +18,16 @@ import type { ApiModule } from "./api.routes.ts";
 import { desktop } from "./desktop.broker.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
 import { gatherFacts } from "./quick.facts.ts";
+import { createQuickPast, quickPastFile, type QuickPastStore } from "./quick.past.ts";
 import { createQuickSession } from "./quick.session.ts";
 import { createQuickSteps } from "./quick.steps.ts";
 import { createQuickTurns } from "./quick.turns.ts";
 import { hostFailure, localOnly, ownerPlace } from "./telegram.api.guard.ts";
-import { checkWrite } from "./write.guard.ts";
+import { checkRead, checkWrite } from "./write.guard.ts";
 
 // POST /api/quick QuickCall -> QuickOut : early spoken words as a sentence, steps on this Mac, or "the manager does it".
 // Owner only, from this computer or his own tunnel: it moves his Mac and speaks to him.
+// GET /api/quick?manager=<id> -> { orders: QuickPast[] } : ended orders for his chat; the same owner only, it holds what he said.
 
 export const QUICK_PATH = "/api/quick";
 const TEXT_MAX = 2_000;
@@ -44,8 +46,10 @@ function childEnv(): Record<string, string> {
   return { ...Object.fromEntries(set), [ONESHOT_ENV]: "1", [BRAIN_RUN_ENV]: "1", [NO_ATTACHMENTS_ENV]: "1" };
 }
 
-function realTurns(): QuickTurns {
-  const log = (line: string) => console.error(line);
+const log = (line: string) => console.error(line);
+const realPast = (): QuickPastStore => createQuickPast({ file: quickPastFile(), log });
+
+function realTurns(past: QuickPastStore): QuickTurns {
   const after = (ms: number, fn: () => void) => {
     const timer = setTimeout(fn, ms);
     return () => clearTimeout(timer);
@@ -61,6 +65,7 @@ function realTurns(): QuickTurns {
   });
   return createQuickTurns({
     session,
+    past,
     steps: createQuickSteps({ broker: desktop, mac: () => machineName(), after }),
     facts: gatherFacts,
     async say(managerId, text, ownerAt) {
@@ -92,14 +97,28 @@ function callOf(body: unknown): QuickCall | string {
   return { do: b.do as QuickCall["do"], managerId: b.managerId, page: b.page, turn: b.turn, ...(text ? { text } : {}) };
 }
 
-/** The module; `turns` is made at the first call, so a dashboard nobody speaks to starts nothing. */
-export function makeQuickModule(make: () => QuickTurns = realTurns): ApiModule & { stop(): Promise<void> } {
+/** The module; `turns` is made at the first call, so a dashboard nobody speaks to starts nothing. The store is apart: a read needs no turns. */
+export function makeQuickModule(make: (past: QuickPastStore) => QuickTurns = realTurns, makePast = realPast): ApiModule & { stop(): Promise<void> } {
   let turns: QuickTurns | null = null;
+  let past: QuickPastStore | null = null;
+  const store = () => (past ??= makePast());
   const isQuick = (method: string, p: string) => method === "POST" && trim(p) === QUICK_PATH;
   return {
     matches: (p) => trim(p) === QUICK_PATH,
     isWrite: isQuick,
-    read: async () => fail(STATUS.notFound, "not found"),
+    async read(_db, url, req, session, port) {
+      const denied = checkRead(req, session);
+      if (denied) return denied;
+      try {
+        ownerOnly(callerOfRequest(req!), "read what the owner said by voice"); // checkRead refused a missing request
+        if (port === undefined || !ownerPlace(req!, port)) return localOnly();
+        const managerId = url.searchParams.get("manager");
+        if (!isId(managerId)) return fail(STATUS.badRequest, "manager: send the manager whose chat is shown");
+        return Response.json({ orders: store().list(managerId) });
+      } catch (err) {
+        return hostFailure(err, `GET ${QUICK_PATH}`);
+      }
+    },
     async write(req, _db, pathname, session, port) {
       const checked = await checkWrite(req, { ...session, port, isWriteRoute: isQuick(req.method, pathname) });
       if (!checked.ok) return checked.res;
@@ -108,7 +127,7 @@ export function makeQuickModule(make: () => QuickTurns = realTurns): ApiModule &
         if (!ownerPlace(req, port)) return localOnly();
         const call = callOf(checked.body);
         if (typeof call === "string") return fail(STATUS.badRequest, call);
-        return Response.json(await (turns ??= make()).handle(call, req.signal));
+        return Response.json(await (turns ??= make(store())).handle(call, req.signal));
       } catch (err) {
         return hostFailure(err, `POST ${QUICK_PATH}`);
       }

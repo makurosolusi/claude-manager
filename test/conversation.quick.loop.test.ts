@@ -286,7 +286,7 @@ test("settle keeps a quick sentence whose end came before its last clip", () => 
 });
 
 test("the row shows Stop only while it runs", () => {
-  const row = { managerId: M, turn: 1, heard: "buka Safari", mac: "Studio", step: "Open Safari", did: ["Press ⌘T"], unsure: [], end: null, stop: () => {} };
+  const row = { managerId: M, turn: 1, page: "p1", heard: "buka Safari", mac: "Studio", step: "Open Safari", did: ["Press ⌘T"], unsure: [], end: null, stop: () => {} };
   const running = renderToStaticMarkup(createElement(QuickRowView, { row }));
   expect(running).toContain("Stop");
   expect(running).toContain("Studio");

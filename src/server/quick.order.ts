@@ -1,4 +1,4 @@
-import type { QuickOut, QuickWhy } from "../voice/quick.types.ts";
+import type { QuickOut, QuickPast, QuickWhy } from "../voice/quick.types.ts";
 import type { QuickScreen } from "../voice/quick.words.ts";
 import { CUT_OFF, doneList, type Halt, type OrderFacts, orderText, unfinishedText } from "./quick.notes.ts";
 import type { QuickOrder, QuickRound } from "./quick.steps.ts";
@@ -11,6 +11,13 @@ const MORE_MAX_MS = 20_000, UNFETCHED_MS = 30_000;
 const UNTOLD_MS = 2 * 60_000;
 /** The reasons that are about one thing on the screen, so the page may name it. */
 const ABOUT_A_THING = new Set<QuickOut["why"]>(["not-found", "ambiguous", "covered", "disabled"]);
+/** An alert holds 240 characters; what is longer goes in pieces. */
+const ALERT_MAX = 240;
+
+export function alertPieces(text: string): string[] {
+  const all = [...text];
+  return Array.from({ length: Math.ceil(all.length / ALERT_MAX) }, (_, i) => all.slice(i * ALERT_MAX, (i + 1) * ALERT_MAX).join(""));
+}
 
 export interface OrderRunDeps {
   q: QuickOrder;
@@ -18,10 +25,33 @@ export interface OrderRunDeps {
   mac(): string;
   after(ms: number, fn: () => void): () => void;
   alert(text: string): void;
+  /** The order in his chat later: kept only while no message with his words told of it. */
+  past: { keep(how: Pick<QuickPast, "end" | "did" | "unsure" | "why" | "who" | "about">): void; drop(): void };
   /** Once, when nothing of it moves any more. */
   onOver(screen: QuickScreen | null): void;
 }
 export type OrderRun = ReturnType<typeof createOrderRun>;
+
+/** One turn of a conversation, from its first words to the order they may become (quick.turns.ts). */
+export interface Turn {
+  key: string;
+  managerId: string;
+  page: string;
+  turn: number;
+  text: string;
+  goAt: number | null;
+  dead: boolean;
+  /** Steps written before go. */
+  held: string[];
+  order: OrderRun | null;
+  /** The sentence go was answered with: the manager is told if the page never got it. */
+  said?: string;
+  /** Settles with go, or when the turn died before it. */
+  opened: PromiseWithResolvers<void>;
+  /** An order: `view` it when the answer goes out. */
+  answer: PromiseWithResolvers<QuickOut | OrderRun>;
+  offDeadline: () => void;
+}
 
 export function createOrderRun(d: OrderRunDeps) {
   const sent: string[] = [], did: string[] = [], unsure: string[] = [], left: string[] = [];
@@ -35,6 +65,8 @@ export function createOrderRun(d: OrderRunDeps) {
   let finishing: Promise<void> | null = null;
   /** Set at the end when the manager must go on with it; gone once the page or an alert told it. */
   let note: string | null = null;
+  /** His words are in a message to the manager: the chat shows them there. */
+  let inMessage = false;
   let offUntold = () => {};
   /** What the page saw last. */
   let shown = "";
@@ -65,11 +97,23 @@ export function createOrderRun(d: OrderRunDeps) {
     note = null;
   }
 
+  function wordsWent(): void {
+    inMessage = true;
+    forget();
+    d.past.drop();
+  }
+
+  function keep(end: QuickPast["end"], because: Pick<QuickPast, "why" | "who" | "about"> = {}): void {
+    if (!inMessage) d.past.keep({ end, did: [...did], unsure: [...unsure], ...because });
+  }
+
   /** The page can't, or did not say in time: whatever is still owed goes as an alert. */
   function untold(): void {
     const owed = note;
     forget();
-    if (owed) d.alert(owed);
+    if (!owed) return;
+    d.alert(owed);
+    keep("handed", reason());
   }
 
   /** Of a turn the page left, only what moved is news. */
@@ -84,9 +128,13 @@ export function createOrderRun(d: OrderRunDeps) {
       left.push(...sent.slice(counted()));
       over = true;
       if (cut) alertCut();
-      else if (stopped) d.alert(orderText(facts(), "he stopped it"));
-      else if (!why && !halt && !left.length) d.alert(orderText(facts(), "carried out, nothing more to do"));
-      else {
+      else if (stopped) {
+        d.alert(orderText(facts(), "he stopped it"));
+        keep("stopped");
+      } else if (!why && !halt && !left.length) {
+        d.alert(orderText(facts(), "carried out, nothing more to do"));
+        keep("done");
+      } else {
         note = unfinishedText(facts());
         offUntold = d.after(UNFETCHED_MS, untold);
       }
@@ -130,7 +178,7 @@ export function createOrderRun(d: OrderRunDeps) {
     steps,
     finish,
     /** The note went out with his words. */
-    told: forget,
+    told: wordsWent,
     untold,
     view,
     wasCut: () => cut,
@@ -139,8 +187,9 @@ export function createOrderRun(d: OrderRunDeps) {
     async leave(): Promise<void> {
       if (over) {
         if (note) alertCut();
-        return forget();
+        return wordsWent();
       }
+      wordsWent();
       cut = true;
       void d.q.cancel();
       await finish(null);
@@ -173,7 +222,7 @@ export function createOrderRun(d: OrderRunDeps) {
     /** Ended with nothing moved: the caller answers as if nobody had tried, and no ending is told. */
     waive(): boolean {
       if (!over || stopped || moved()) return false;
-      forget();
+      wordsWent();
       return true;
     },
     /** Answers when there is news, after 20 s at the latest. */

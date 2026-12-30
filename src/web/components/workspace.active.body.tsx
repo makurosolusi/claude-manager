@@ -17,6 +17,9 @@ import { ChatThread } from "@/components/workspace.chat.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
 import { GoesOnFrom, GoesOnIn } from "@/components/workspace.next.chat.tsx";
 import { ProblemCard } from "@/components/workspace.states.tsx";
+import { QuickPastRow } from "@/components/quick.past.row.tsx";
+import { useChatOrders } from "@/lib/quick.past.ts";
+import { speakerName } from "@/lib/workspace.persona.ts";
 import { stoppedAsleep } from "@/lib/answer.facts.ts";
 import { PathContext } from "@/lib/chat.paths.context.ts";
 import { dropCarried } from "@/lib/chat.reply.ts";
@@ -76,6 +79,10 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
     </>
   );
   const restarts = f.startup ? [] : systemRows(m, crashMaxOf(m), chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => ({ ...r, text: restartWords(r.text) }));
+  const orders = useChatOrders(m.id, m.transcriptPath !== null && act.earlier.before !== null, [...act.earlier.items, ...chat.messages]);
+  // Restart rows and voice orders share their places between the messages, so they go in one order of time.
+  const between = [...restarts, ...orders.map((o) => ({ key: `voice:${o.page}:${o.turn}`, at: o.at, node: <QuickPastRow order={o} name={speakerName(f.crew.speaker)} /> }))]
+    .sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
   return (
     <PathContext.Provider value={d.paths}><RequestOpenContext.Provider value={requests.open}><RequestStateContext.Provider value={requests.states}>
       {/* On a phone a few lines of the conversation stay, however much stands around it. */}
@@ -90,9 +97,9 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
         <ScrollPane scroll={standing ? { ...scroll, atBottom: true } : scroll} className="overscroll-contain">
           <div className={`${CHAT_COLUMN} ${READING_LINES} py-6`}>
             {!act.earlier.before && <GoesOnFrom from={m.continuedFrom} hidePaths={hidePaths} />}
-            {f.empty ? (!f.startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters central={f.central} onPick={(text) => setFill((p) => ({ text, n: (p?.n ?? 0) + 1 }))} /></div>) : (
+            {f.empty && !orders.length ? (!f.startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters central={f.central} onPick={(text) => setFill((p) => ({ text, n: (p?.n ?? 0) + 1 }))} /></div>) : (
               <ChatThread
-                chatId={readOnly ? undefined : m.id} view={view} topics={d.board.board?.topics} only={focus?.id} restarts={restarts} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} running={f.turnRuns} newAt={d.newAt}
+                chatId={readOnly ? undefined : m.id} view={view} topics={d.board.board?.topics} only={focus?.id} restarts={between} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} running={f.turnRuns} newAt={d.newAt}
                 crew={f.crew} sys={sys} connection={m.conn?.name} fates={d.board.board?.fates} cards={requests.cards} unreadSince={requests.unreadSince} onGo={requests.go} onShowCard={(uuid) => void d.locator.locate({ kind: "user", uuid })} footer={d.changesOf} answered={f.cards.approvals.filter((x) => x.status !== "pending")} after={after}
                 pending={out.pending} onDismissPending={out.dismiss} onEditPending={d.editPending} onTakeBack={f.canSend ? d.takeBack : undefined}
                 onRetryPending={f.canSend ? (key) => { setStopped(false); dropCarried(m.id, out.pending.find((p) => p.key === key)?.text); out.retry(key); } : undefined}

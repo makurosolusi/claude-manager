@@ -4,7 +4,7 @@ import { useAppConversation } from "@/lib/conversation.app.ts";
 import { BALLOON, balloonOf, createHold, errorLabel, wakingOf, type BalloonStatus } from "@/lib/companion.status.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
-import { useQuickRow } from "@/lib/quick.client.ts";
+import { useVoiceOrders } from "@/lib/quick.past.ts";
 
 // The companion's comic balloon (T-890): a hand-drawn speech balloon beside the avatar that says what it is doing, in a couple of emoji and
 // icons and two or three words: listening, hearing you, writing down, sending, waking a suspended manager, processing, the team at work, speaking, paused, a failure, then a short
@@ -91,9 +91,9 @@ export function CompanionBalloon({ size, toward, open, greet = false }: { size: 
   const id = conv.activeId ?? conv.boundId ?? conv.centralId;
   const row = rows?.find((r) => r.id === id);
   const on = conv.state !== "off";
-  const order = useQuickRow();
+  const order = useVoiceOrders(conv.activeId ?? "").row;
   // A step that runs on the Mac is what it is doing now (T-2373).
-  const step = on && order && !order.end && order.managerId === conv.activeId ? order.step : null;
+  const step = on && order && !order.end ? order.step : null;
   const live = step ? { ...BALLOON.thinking, label: step } : balloonOf({ state: conv.state, pause: conv.pause, note: conv.note, workers: row?.workers ?? 0, waking: row ? wakingOf(row.status, callNameOf(row)) : null })
     ?? (greet && !on ? BALLOON.ready : null);
   const [held, setHeld] = useState<BalloonStatus | null>(null);

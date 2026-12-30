@@ -91,6 +91,39 @@ test("stop before any call makes nothing; after a call it stops what was made", 
   expect([built, stopped]).toEqual([1, 1]);
 });
 
+const ORDER = { page: "p1", turn: 1, at: "2026-01-02T03:04:05.000Z", words: "buka Safari", mac: "Studio", end: "done" as const, did: ['app "Safari"'], unsure: [] };
+
+async function get(m: ReturnType<typeof makeQuickModule>, query: string, o: { agent?: boolean; from?: string; token?: string } = {}) {
+  const url = new URL(`http://127.0.0.1:${PORT}${PATH}${query}`);
+  const req = new Request(url, { headers: { "x-cm-token": o.token ?? SESSION, ...(o.from ? { "x-forwarded-for": o.from } : {}) } });
+  if (o.agent) markActor(req, "manager:abc");
+  const res = (await m.read(db, url, req, { readOnly: false, token: SESSION }, PORT))!;
+  return { status: res.status, body: (await res.json()) as { orders?: unknown[] } };
+}
+
+test("11: GET lists a chat's orders for the owner without making the turns, and shares the store with them", async () => {
+  let built = 0;
+  let shared: unknown;
+  const own = makeQuickModule((past) => (built++, (shared = past), { handle: async () => ({ kind: "pass", mac: "Studio" }), stop: async () => {} }));
+  expect(await get(own, "?manager=m-1")).toEqual({ status: 200, body: { orders: [] } });
+  expect(built).toBe(0);
+  const req = new Request(`http://127.0.0.1:${PORT}${PATH}`, {
+    method: "POST", body: JSON.stringify(HINT),
+    headers: { origin: `http://127.0.0.1:${PORT}`, "x-cm-token": SESSION, "content-type": "application/json" },
+  });
+  await own.write(req, db, PATH, { readOnly: false, token: SESSION }, PORT);
+  (shared as { keep(id: string, item: typeof ORDER): void }).keep("m-1", ORDER);
+  expect(await get(own, "?manager=m-1")).toEqual({ status: 200, body: { orders: [ORDER] } });
+  expect((await get(own, "?manager=other")).body).toEqual({ orders: [] });
+});
+
+test("11: GET without a good manager id is a 400; an agent, another machine and a wrong token are refused", async () => {
+  for (const query of ["", "?manager=", "?manager=..%2Fx"]) expect((await get(module, query)).status).toBe(400);
+  expect((await get(module, "?manager=m-1", { agent: true })).status).toBe(409);
+  expect((await get(module, "?manager=m-1", { from: "10.0.0.9" })).status).toBe(403);
+  expect((await get(module, "?manager=m-1", { token: "x".repeat(64) })).status).toBe(403);
+});
+
 test("the module answers its own path only, and a failure is an error answer", async () => {
   expect([module.matches(PATH), module.matches(`${PATH}/x`), module.isWrite("POST", PATH), module.isWrite("GET", PATH)]).toEqual([true, false, true, false]);
   fails = new Error("broken");

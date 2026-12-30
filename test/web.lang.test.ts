@@ -303,6 +303,7 @@ const DONE: readonly string[] = [
   "components/protection.card.tsx",
   "components/protection.cells.tsx",
   "components/protection.notices.tsx",
+  "components/quick.past.row.tsx",
   "components/quick.row.tsx",
   "components/read.error.tsx",
   "components/readonly.chip.tsx",

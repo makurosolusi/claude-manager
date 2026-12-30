@@ -84,11 +84,56 @@ describe("what is owed", () => {
     more.answer(failed);
     await advance(5_000);
     expect(count("untold")).toBe(1);
-    expect(count("told")).toBe(0);
+    // His words went out while it still ran.
+    expect(count("told")).toBe(1);
     expect(h.sent).toHaveLength(1);
     h.c.stop(null);
     await advance(100);
     expect(count("untold")).toBe(1);
+  });
+
+  test("he spoke on and the turn went out, the order without a note: told once, no untold", async () => {
+    const h = await talk();
+    const more = await spokenOn(h);
+    expect(h.sent).toHaveLength(1);
+    expect(count("told")).toBe(1);
+    expect(getQuickRow()).toMatchObject({ inTurn: true });
+    more.answer({ kind: "steps", mac: "Studio", did: ['app "Safari"'], more: false });
+    await advance(5_000);
+    expect(count("told")).toBe(1);
+    expect(count("untold")).toBe(0);
+    h.c.stop(null);
+  });
+
+  test("he spoke on and the turn is given up: nothing is told, the row no longer carries his words", async () => {
+    const h = await talk();
+    const go = later();
+    answers = [go.promise, Promise.resolve({ kind: "steps", mac: "Studio", did: ['app "Safari"'], more: false })];
+    await h.say("buka Safari");
+    await advance(1_000);
+    fx.level = LOUD;
+    await advance(500);
+    go.answer(await running());
+    await advance(100);
+    // The conversation ends before his turn does.
+    h.c.stop(null);
+    await advance(1_000);
+    expect(h.sent).toEqual([]);
+    expect(count("told")).toBe(0);
+    expect(getQuickRow()).toBeNull();
+  });
+
+  test("after told arrived the list of ended orders is read again", async () => {
+    const h = await talk();
+    const read: string[] = [];
+    const inner = g.fetch as typeof fetch;
+    g.fetch = (async (input: unknown, init?: RequestInit) => {
+      if (String(input).startsWith("/api/quick?")) read.push(`${String(input)} after ${count("told")} told`);
+      return inner(input as string, init);
+    }) as typeof fetch;
+    await spokenOn(h);
+    expect(read).toContain(`/api/quick?manager=${M} after 1 told`);
+    h.c.stop(null);
   });
 
   test("his words go out with the note: told only once they are accepted", async () => {
