@@ -692,6 +692,25 @@ func panelTest() -> Never {
   let away = run(moved)
   out["with another program in front the button is not pressed"] = away.no != nil && moved.presses == 0
 
+  // What the sweep on GitHub's Macs keeps of a panel that ended "could not": another file chosen than the one asked, and once more with a slow part.
+  for (view, slow) in [(PanelDesk.View.columns, false), (.list, false), (.columns, true)] {
+    let desk = PanelDesk("open-panel", there: [file]), other = "/Users/x/hidden-other.png"
+    desk.view = view; desk.tells = true; desk.lands = other; desk.column("/Users/x"); desk.sidebar()
+    let end = run(desk)
+    if slow {
+      let part = desk.mac.add(kAXGroupRole, "", CGRect(x: 220, y: 450, width: 80, height: 20), in: desk.panel).el, screen = madeUp!
+      _ = desk.mac.add(kAXStaticTextRole, "", CGRect(x: 220, y: 480, width: 80, height: 20), in: desk.panel)
+      madeUp!.value = { el, name in if name == kAXRoleAttribute, CFEqual(el, part) { usleep(900_000) }; return screen.value(el, name) }
+    }
+    let kept = PanelLook.json(in: desk.panel.el, world.places) { _ in [kAXURLAttribute, kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute, kAXSelectedTextAttribute] } ?? [:]
+    let looks = kept["looks"] as? [Json] ?? [], parts = kept["parts"] as? Json, holders = parts?["holders"] as? [Json] ?? []
+    let addresses = (looks.first?["chosen"] as? [Json] ?? []).map { $0["address"] as? String ?? "none" }.sorted(), raw = "\(holders)"
+    out["look: what was kept of a panel says each chosen thing, its address and its button, \(view)\(slow ? ", a part of it slow" : "")"] = end.no != nil && desk.isUp && looks.count == 3 && holders.count == 3
+      && addresses == ["/Users/x", other, "none"] && raw.contains("file://\(other)") && raw.contains("Favourite") && (kept["button"] as? Json)?["on"] as? Bool == true && kept["kind"] as? String == "open"
+      && looks.allSatisfy { ($0["read"] as? Bool) == !slow && ($0["ms"] as? Double).map { ($0 > 800) == slow } == true } && parts?["whole"] as? Bool == true && JSONSerialization.isValidJSONObject(kept)
+  }
+  out["look: another window is none"] = PanelLook.json(in: PanelDesk("open-panel").page.el, world.places) { _ in [] } == nil
+
   out["no refusal says the path"] = !refusals.isEmpty && refusals.allSatisfy { !"\($0.message) \($0.near ?? []) \($0.app ?? "")".contains("hidden-name") }
   print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
   exit(0)
