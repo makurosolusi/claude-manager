@@ -226,6 +226,26 @@ test("down and up before the permission answer: it starts as a tap", async () =>
   await written(box);
 });
 
+test.each([["tapped", 150, true], ["held", 700, false]])("%s while the permission is still read: the time between the frames decides", async (_how, held, goesOn) => {
+  const answer = Promise.withResolvers<{ state: string }>();
+  permission = () => answer.promise;
+  const box = composer();
+  const s = server();
+  s.down();
+  await settle();
+  wait(held);
+  s.up();
+  wait(900);
+  answer.resolve({ state: "granted" });
+  await s.got(1);
+  await look();
+  expect([reads(box) === "Stop and write it down", live]).toEqual(goesOn ? [true, 1] : [false, 0]);
+  if (!goesOn) return;
+  wait(900);
+  s.tap();
+  await written(box);
+});
+
 test.each(["denied", "prompt"])("permission %s: blocked, the microphone is not asked, and the up says nothing more", async (state) => {
   permission = async () => ({ state });
   composer();

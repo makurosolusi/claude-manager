@@ -6,7 +6,7 @@ import type { ServerFrame, VoiceFrame } from "../../server/managers.types.ts";
 import { words } from "../../lang/lang.ts";
 import { getAppConversation, isRunning, stopConversation } from "./conversation.app.ts";
 import type { ManagersSocket } from "./managers.socket.ts";
-import { pressVoiceReplies, voicePress, voiceTaker } from "./voice.keys.ts";
+import { HOLD_MS, pressVoiceReplies, voicePress, voiceTaker } from "./voice.keys.ts";
 
 const SAY = words(
   {
@@ -52,7 +52,7 @@ async function refusal(action: OutsideAction): Promise<string | null> {
 /** Acts on the outside keys this page is given; returns the stop. Mounted once. */
 export function listenOutside(socket: Line): () => void {
   let press = "";
-  let held: string | null = null; // the press whose dictate down reached the key, so its up may
+  let held: { press: string; at: number } | null = null; // the dictate down that reached the key, so its up may, and when it arrived
   let ran: Running = null; // what the last answer was about
   let sent = "";
   let begun = false; // what runs was begun from outside
@@ -105,7 +105,8 @@ export function listenOutside(socket: Line): () => void {
     report(was, { ended: missed, changed: true });
   }
 
-  async function down(action: OutsideAction): Promise<void> {
+  /** `at`: when the frame arrived; the queue may reach it much later. */
+  async function down(action: OutsideAction, at: number): Promise<void> {
     const before = running();
     if (!before && (action === "dictate" || action === "conversation")) {
       const why = await refusal(action);
@@ -120,22 +121,23 @@ export function listenOutside(socket: Line): () => void {
       return report(before);
     }
     if (!voicePress(action, true)) return tell("none", SAY().openChat);
-    if (action === "dictate") held = press;
+    if (action === "dictate") held = { press, at };
     if (!before && running()) begun = true;
     // A second tap stops the dictation; a microphone still being asked for is given up at once, with nothing to write.
     const stopped = action === "dictate" && before === "dictate";
     report(before, { ended: stopped, byKey: stopped && dictating() });
   }
 
-  function up(action: OutsideAction): void {
-    if (action !== "dictate" || held !== press) return;
+  function up(action: OutsideAction, at: number): void {
+    if (action !== "dictate" || held?.press !== press) return;
+    const long = at - held.at >= HOLD_MS; // held that long, also when both were acted on together
     held = null;
     const before = running();
-    if (!voicePress("dictate", false)) return; // a tap: nothing changed
+    if (!voicePress("dictate", false, long)) return; // a tap: nothing changed
     report(before, { ended: true, byKey: before === "dictate" && dictating(), changed: true });
   }
 
-  async function handle(f: Press): Promise<void> {
+  async function handle(f: Press, at: number): Promise<void> {
     press = f.press;
     if (f.lost) {
       held = null;
@@ -143,16 +145,17 @@ export function listenOutside(socket: Line): () => void {
       end();
       return report(before, { ended: true });
     }
-    if (f.down) await down(f.action);
-    else up(f.action);
+    if (f.down) await down(f.action, at);
+    else up(f.action, at);
   }
 
   const offs = [
     socket.on("vkey", (f: Press) => {
       if (typeof f.press !== "string" || !OUTSIDE_ACTIONS.includes(f.action) || typeof f.down !== "boolean") return;
-      if (f.down) beat = Date.now(); // the count starts at the press
+      const at = Date.now();
+      if (f.down) beat = at; // the count starts at the press
       // One after the other: an up that comes while the permission is still being read waits for its down.
-      queue = queue.then(() => (gone ? undefined : handle(f))).catch((err: unknown) => console.warn(`outside keys: press ${f.press} (${f.action}) failed: ${(err as Error).message}`));
+      queue = queue.then(() => (gone ? undefined : handle(f, at))).catch((err: unknown) => console.warn(`outside keys: press ${f.press} (${f.action}) failed: ${(err as Error).message}`));
     }),
     socket.on("vbeat", () => { beat = Date.now(); }),
   ];
