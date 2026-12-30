@@ -51,7 +51,7 @@ describe("voice replies in the voice menu", () => {
 });
 
 describe("conversation and voice replies beside the microphone", () => {
-  const conversation = { on: false, busy: false, start: noop, stop: noop };
+  const conversation = { busy: false, start: noop };
   const buttons = (view: RepliesView | null, conv: typeof conversation | undefined = conversation) => renderToStaticMarkup(createElement(VoiceToggles, { conversation: conv, replies: { view, turnOn: noop, turnOff: noop } }));
   const tags = (html: string) => html.match(/<button[^>]*>/g) ?? [];
 
@@ -66,12 +66,11 @@ describe("conversation and voice replies beside the microphone", () => {
     expect(off).not.toContain("bg-tone-info-bg");
   });
 
-  test("on a phone only a switched-on speaker is shown; a running conversation takes their place", () => {
+  test("on a phone only a switched-on speaker is shown", () => {
     const [conv, speaker] = tags(buttons(on));
     expect(conv).toContain("max-sm:hidden");
     expect(speaker).not.toContain("max-sm:hidden");
     for (const b of tags(buttons({ ...on, on: false }))) expect(b).toContain("max-sm:hidden");
-    expect(buttons(on, { ...conversation, on: true })).toBe("");
   });
 
   test("a click turns replies on or off; before voice works it opens the voice settings instead", () => {

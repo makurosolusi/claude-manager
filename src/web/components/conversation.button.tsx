@@ -81,7 +81,7 @@ export function ResumeButton({ onResume }: { onResume: () => void }) {
   const t = CONV_BUTTON_SAY();
   // A phone has no room for the word beside the state and End: the icon alone, so the state is never cut.
   return (
-    <button type="button" title={t.listenTip} aria-label={t.listen} onClick={onResume} className={`${RESUME_CHIP} inline-flex items-center justify-center max-sm:min-w-11`}>
+    <button type="button" title={t.listenTip} aria-label={t.listen} onClick={onResume} className={`${RESUME_CHIP} inline-flex items-center justify-center max-sm:min-w-11 max-sm:rounded-md`}>
       <Play aria-hidden className="size-4 sm:hidden" /><span className="max-sm:hidden">{t.listen}</span>
     </button>
   );

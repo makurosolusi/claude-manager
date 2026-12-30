@@ -151,16 +151,28 @@ describe("a 320 px phone: the mic never covers the camera", () => {
   test("under 22rem options, switch and buttons each take a row, so nothing above the buttons sizes their columns", () => {
     const html = box({ working: true, options: createElement("span", null, "OPTIONS") });
     // Full-width rows span the flexible column, which keeps them out of the button columns' widths.
-    expect(html).toMatch(/class="[^"]*row-start-1 [^"]*@max-\[22rem\]\/box:col-span-5 [^"]*"><div class="flex min-w-0 flex-1[^"]*"><span>OPTIONS/);
+    expect(html).toMatch(/class="col-span-5 col-start-1 row-start-1 [^"]*"><div class="flex min-w-0 flex-1[^"]*"><span>OPTIONS/);
     expect(html).toMatch(/class="[^"]*@max-\[22rem\]\/box:col-span-5 @max-\[22rem\]\/box:col-start-1 @max-\[22rem\]\/box:row-start-2 [^"]*"><span class="group\/tip[^>]*><span role="radiogroup"/);
     // The three button slots (+ and camera, voice, Send) move together to the third row.
     const slots = [...html.matchAll(/class="(col-start-[135] row-start-2 [^"]*)"/g)].map((m) => m[1]!);
     expect(slots).toHaveLength(3);
     for (const slot of slots) expect(slot).toContain("@max-[22rem]/box:row-start-3 ");
     expect(slots[1]).toContain("@max-[22rem]/box:[&amp;&gt;span]:flex-wrap ");
-    // One of each control in the DOM.
-    expect(html.match(/role="radiogroup"/g)).toHaveLength(1);
     expect(html.match(/OPTIONS/g)).toHaveLength(1);
+  });
+
+  test("from 22rem to 26rem the switch stands in the options line and the buttons share one bottom line", () => {
+    const html = box({ working: true, options: createElement("span", null, "OPTIONS") });
+    // Two copies, and at every width exactly one is not display:none.
+    expect(html.match(/role="radiogroup"/g)).toHaveLength(2);
+    expect(html).toContain('<span>OPTIONS</span><div class="ml-auto flex-none @[26rem]/box:hidden @max-[22rem]/box:hidden">');
+    expect(html).toMatch(/class="col-span-2 col-start-4 row-start-1 [^"]* @\[22rem\]\/box:@max-\[26rem\]\/box:hidden"/);
+    const slots = [...html.matchAll(/class="(col-start-[135] row-start-2 [^"]*)"/g)].map((m) => m[1]!);
+    expect(slots).toHaveLength(3);
+    for (const slot of slots) expect(slot).toContain("@max-[26rem]/box:self-end ");
+    // The voice buttons take the switch's empty column too, so Send follows them without a hole.
+    // An end line, not a span: a span would override col-start and let the grid place the cell itself.
+    expect(slots[1]).toContain("@max-[26rem]/box:col-end-5 ");
   });
 
   test("recording there puts the time under the stop icon", async () => {
