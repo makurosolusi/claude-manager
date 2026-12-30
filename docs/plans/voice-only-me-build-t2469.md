@@ -58,10 +58,13 @@ interface HeldRow { managerId: string; text: string; at: number; send(): void }
 // W conversation.quick.turn.ts:15 and conversation.loop.ts:39
 Taken += judged: Judged;  ConvDeps += name?: () => string | null
 // print
-POST /v1/voice (engine): audio -> { print: number[]; seconds: number; sound: string | null }
-POST /api/speech/voice (raw audio; page, mic, pressed in headers) -> { voice: Voice }
-DELETE /api/speech/voice -> { removed: boolean }
-interface PrintFile { v: 1; model: string; mics: Record<string, { prints: number[][]; at: string }> } // key = sha-256 of mic label
+POST /v1/voice (engine): audio -> { print: number[]; seconds: number }   // seconds = speech in it
+POST /api/speech/voice (raw audio) -> the same, or { print: null } while the model is on its way and on any fault
+// W conversation.voice.ts (new, pure but for the sample it keeps in memory)
+nearness(a: number[], b: number[]): number                               // cosine
+voiceOf(near: number, seconds: number): "his" | "maybe" | "other" | "unsure"
+// under 1 s: unsure. other: below 0.216 (from 1 s), 0.25 (from 1.5 s). maybe: below 0.283, 0.339, 0.350 (from 1, 1.5, 2 s). Else his.
+// "maybe" goes into the gate as "unsure" and sets otherMs for the judge of the words
 ```
 **`gateOf`, first match wins:**
 1. pressed → send
@@ -72,7 +75,7 @@ interface PrintFile { v: 1; model: string; mics: Record<string, { prints: number
 6. late or none → hold if `other`, else send
 7. pass → send
 
-**Stored:** only `appDir()/speech/voiceprint.json` (0600, folder 0700, pattern `S quick.past.ts:11-13`). Held rows and conversation samples stay in memory.
+**Stored:** nothing. Held rows and the sample of this conversation stay in the page's memory, so there is no setting and nothing to forget.
 
 ## Briefs
 **1. Server HOLD**
@@ -114,36 +117,32 @@ interface PrintFile { v: 1; model: string; mics: Record<string, { prints: number
 - Tests: cases 3, 5 (first word included), 6; quick clip while paused.
 - He sees: a ringtone or a friend only pauses the reply; "stop" stops it.
 
-**5. Engine print** (after trial 1)
-- New `L local.voice.ts` (queue pattern `L local.tts.ts`:180-268). Export `addonAt` (`local.tts.ts`:50). Add set "voice" in `L local.pins.ts`:3. Route in `L local.server.ts`:76-91; wiring in `L local.engine.ts`:26 and `src/commands/speech.engine.command.ts`:18.
+**5. Engine print and route** (6 and 7 went: nothing is stored, the page compares)
+- New `L local.voice.ts` (queue pattern `L local.tts.ts`:180-268), 2 threads. Export `addonAt` (`local.tts.ts`:50). Route in `L local.server.ts`:76-91; wiring in `L local.engine.ts`:26 and `src/commands/speech.engine.command.ts`:18.
+- Add set "voice" in `L local.pins.ts`:3: `wespeaker_en_voxceleb_resnet34_LM.onnx`, 26,530,589 bytes, sha256 `ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b`, from `https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/`. Name WeSpeaker in the licences list (CC BY 4.0).
 - **Add "voice" to the list at `L local.files.ts`:295, or cleanup deletes the model.**
-- Tests: fake addon, missing model, crash, no content in errors.
+- New `S speech.voice.api.ts` (copy `S speech.warm.api.ts`; raw audio check as in `S speech.api.ts`:140). Register in `S api.routes.ts`:201, `src/control/ops.catalog.ts`:256, `S topics.ts`:31. The first conversation fetches the model in the background; until then the print is null.
+- Tests: fake addon, missing model, crash, owner only, no print and no content in logs or errors.
+- He sees: nothing yet.
 
-**6. Compare and store**
-- New `V voice.print.ts` (compare; every threshold and the model id in one constants block) and `V voice.print.store.ts`.
-- Tests: made-up vectors, model change drops old prints, file mode 0600, nothing logged.
-
-**7. Route** (after 5 and 6)
-- New `S speech.voice.api.ts` (copy `S speech.warm.api.ts`; raw audio check as in `S speech.api.ts`:140). Register in `S api.routes.ts`:201, `src/control/ops.catalog.ts`:256, `S topics.ts`:31.
-- It fetches the model in the background. Any fault, or under 1.5 s of speech → "unsure".
-- Tests: owner only, fault, two pages.
-
-**8. Page print** (after 4 and 7)
-- New `W conversation.voice.ts`: `whoSpoke(clip)` runs in parallel with `transcribe` and is bounded, so it adds no wait.
-- `W conversation.loop.ts` feeds `voice` and `otherMs`. `W mic.record.ts`:392 learns from pressed dictation. "Forget my voice" goes in `C voice.page.tsx`:127. Update the guide.
-- Tests: trial 1 recordings as fixtures only if they are synthetic or public, never his voice.
+**8. Page print** (after 4 and 5)
+- New `W conversation.voice.ts`, as above. The sample: the speech of the first turn, then of turns that were sent and are not "other" or "maybe", until it holds 5 s. A sample under 1.5 s judges nothing. Another microphone starts a new sample.
+- `whoSpoke(clip)` runs in parallel with `transcribe` and is bounded by it, so it adds no wait. Late or null → "unsure".
+- The agent's voice: one print of the first reply clip. Nearer to it than to the sample, while or just after a reply plays → "agent".
+- `W conversation.loop.ts` feeds `voice`, `other` (another voice within 60 s) and `otherMs`. While a reply is paused, "other" resumes it.
+- Tests: made-up vectors for each band, growing the sample, null print = as before. Never his voice as a fixture.
 - He sees: strangers are held even when their words sound like an order.
 
 **9. Silero v6** (optional): `W vad.silero.ts`:11, `S vad.assets.ts`:19. Recheck thresholds first.
 
-**Order:** {1, 2, 6} together → 3 → 4 → 8. Brief 5 can run beside 3 or 4, then 7. Briefs 3, 4 and 8 share `conversation.loop.ts`, so never run them together. Each ends with `bun test <its files>` and `bunx tsc --noEmit`.
+**Order:** {1, 2} together → 3 → 4 → 8. Brief 5 can run beside 3 or 4. Briefs 3, 4 and 8 share `conversation.loop.ts`, so never run them together. Each ends with `bun test <its files>` and `bunx tsc --noEmit`.
 
 ## Cases 9 and 10
-- **Two devices:** the conversation sample is kept per page and stored prints per microphone, so neither is compared with the other.
-- **Another person presses the button:** that voice becomes "his" for that conversation only. It is not stored if far from the owner's prints. With no print stored yet, the first presser is learned; "Forget my voice" repairs that.
+- **Two devices:** the sample is kept per page, so no microphone is compared with another.
+- **Another person presses the button:** that voice is "his" for that conversation only.
 
 ## Risks and rollback
 - His own orders were held in 2/30, 2/20 and 3/20 of trials. The cure is one tap, a repeat, or the call name.
 - Pausing was dropped on 22 Dec because the reply played on. Here the sound still stops at once; only the final cut waits for words.
-- Trial 1 may change the model: only `local.voice.ts`, the pins and the constants change.
-- Rollback: revert the brief. 1-3 do not depend on the print; without the "voice" files it behaves as today.
+- The thresholds come from public recordings. If his own turns are marked too often on this Mac, only the lower band stays.
+- Rollback: revert the brief. 1-4 do not depend on the print; without the "voice" file it behaves as today.
