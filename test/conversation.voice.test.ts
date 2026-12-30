@@ -3,7 +3,7 @@ import { INTERRUPT_MARK } from "../src/web/lib/conversation.bargein.ts";
 import { createConversation, PRESS_MS } from "../src/web/lib/conversation.loop.ts";
 import { CONV, type ConvState, wavOf } from "../src/web/lib/conversation.vad.ts";
 import * as voices from "../src/web/lib/conversation.voice.ts";
-import { createVoices, lastOf, nearness, voiceOf, type Print } from "../src/web/lib/conversation.voice.ts";
+import { createVoices, lastOf, nearness, VOICE, voiceOf, type Print } from "../src/web/lib/conversation.voice.ts";
 import { getHeld, sendHeld, setHeld } from "../src/web/lib/held.client.ts";
 import { resetLiveOptions } from "../src/web/lib/live.options.ts";
 import { withNote } from "../src/web/lib/quick.client.ts";
@@ -692,13 +692,127 @@ describe("in a conversation", () => {
     h.c.stop(null);
   });
 
-  test("a quiet room costs no look: one print for the whole turn", async () => {
+  /** When the looks came from now on, and whether each heard him. */
+  function lookTimes(): { at: number; his: boolean }[] {
+    const print = speaks, out: { at: number; his: boolean }[] = [];
+    speaks = () => { const p = print() as Print; out.push({ at: fx.now, his: p.print === HIS }); return p; };
+    return out;
+  }
+
+  test("a quiet room: he is looked at while he speaks, and his sentence goes out whole, once, when it did before", async () => {
+    try {
+      const h = await talk(), asked = cuttable();
+      is(HIS, 3);
+      await voice("buka laporan yang kemarin", 6_000);
+      expect(looked).toBeGreaterThanOrEqual(4);
+      expect(h.sent).toEqual([]);
+      const last = fx.now;
+      let out = 0;
+      while (!out && fx.now - last < 5_000) { await quiet(250); if (h.sent.length) out = fx.now - last; }
+      expect(out).toBe(CONV.END_SILENCE_MS + 250); // his pause, seen in steps of 250 ms
+      expect(h.sent).toEqual(["buka laporan yang kemarin"]);
+      expect(h.states.filter((s) => s === "transcribing")).toHaveLength(2); // his first turn and this one
+      expect(written(asked)).toBeGreaterThanOrEqual(6);
+      h.c.stop(null);
+    } finally { delete g.OfflineAudioContext; }
+  });
+
+  test("no reply, and a TV nobody heard before begins in his turn: just his words go out, soon after his last one", async () => {
+    try {
+      const h = await talk(), asked = cuttable();
+      const began = fx.now, end = began + 8_500;
+      speaks = () => ({ print: fx.now - began <= 5_000 || fx.now > end ? TV : HIS, seconds: 3 });
+      const looks = lookTimes();
+      let over = Infinity;
+      await voice("buka kalender", 28_500, () => { if (over === Infinity && fx.now > end && h.state() !== "hearing") over = fx.now - end; return !h.sent.length; });
+      expect(over).toBeLessThanOrEqual(2_300);
+      expect(h.sent).toEqual(["buka kalender"]);
+      const first = looks.findIndex((l) => l.his), missed = looks.findIndex((l, i) => i > first && !l.his);
+      expect(first).toBeGreaterThan(0);
+      expect(looks).toHaveLength(missed + 2);
+      // 5 s before the look that heard him, up to 1.5 s before the first that missed him, with the 250 ms on both sides.
+      expect(Math.abs(written(asked) - (looks[missed]!.at - 1_500 - (looks[first]!.at - 5_000) + 500) / 1_000)).toBeLessThanOrEqual(0.2);
+      h.c.stop(null);
+    } finally { delete g.OfflineAudioContext; }
+  });
+
+  test("a soft TV after him, of which 300 ms in each second are found, ends his turn about as fast", async () => {
+    try {
+      const h = await talk(), asked = cuttable();
+      is(HIS, 3);
+      await voice("buka kalender", 3_500);
+      const end = fx.now;
+      speaks = () => ({ print: fx.now - end < VOICE.LOOK_MS / 2 ? HIS : TV, seconds: 3 }); // half of a look must be the TV
+      for (let t = 0; t < 20_000 && h.state() === "hearing"; t += CONV.TICK_MS) {
+        if (t % 250 === 0) slice();
+        frame(t % 1_000 >= 700 ? 0.97 : 0.02);
+        await advance(CONV.TICK_MS);
+      }
+      expect(fx.now - end).toBeLessThanOrEqual(4_000);
+      await advance(500);
+      expect(h.sent).toEqual(["buka kalender"]);
+      const lengths = asked.filter((a) => a.path === "/api/speech/voice").map((a) => a.seconds);
+      expect(Math.max(...lengths)).toBeLessThanOrEqual(3.5); // one piece of the recording, not many pieces with 250 ms around each
+      expect(written(asked)).toBeGreaterThanOrEqual(3.5); // nothing of his is cut: the 1.5 s before the first miss are counted by the clock
+      h.c.stop(null);
+    } finally { delete g.OfflineAudioContext; }
+  });
+
+  test("he thinks for 2.5 s: the silence is not looked at, and all of it is one turn", async () => {
+    try {
+      const h = await talk(), asked = cuttable();
+      is(HIS, 3);
+      const looks = lookTimes();
+      await voice("buka laporan yang", 3_200);
+      const from = fx.now;
+      await quiet(2_500);
+      expect(looks.length).toBeGreaterThan(0);
+      expect(looks.filter((l) => l.at > from + VOICE.LOOK_EVERY_MS)).toEqual([]); // until then one more, for the speech since the look before
+      expect(h.state()).toBe("hearing");
+      await voice("buka laporan yang kemarin", 3_000);
+      await quiet();
+      expect(h.sent).toEqual(["buka laporan yang kemarin"]);
+      expect(h.states.filter((s) => s === "transcribing")).toHaveLength(2); // his first turn and this one
+      expect(written(asked)).toBeGreaterThanOrEqual(6.2);
+      h.c.stop(null);
+    } finally { delete g.OfflineAudioContext; }
+  });
+
+  test.each([[0.4, "his", 10.5, 11], [0.3, "maybe another's", 5, 7.6]])("looks %p near, so %s, for 8 s before one hears him: %p to %p s go out", async (x, _, least, most) => {
+    try {
+      const h = await talk(), asked = cuttable(), began = fx.now;
+      speaks = () => ({ print: near(fx.now - began <= 8_000 ? x : 0.6), seconds: 3 });
+      await voice("buka laporan yang kemarin", 10_000);
+      await quiet();
+      expect(h.sent).toEqual(["buka laporan yang kemarin"]);
+      expect(written(asked)).toBeGreaterThanOrEqual(least);
+      expect(written(asked)).toBeLessThanOrEqual(most);
+      h.c.stop(null);
+    } finally { delete g.OfflineAudioContext; }
+  });
+
+  test("a look still on its way when the turn ends changes nothing", async () => {
     const h = await talk();
-    await voice("buka laporan yang kemarin", 8_000);
+    const late = Promise.withResolvers<Print>();
+    speaks = () => (looked === 1 ? late.promise : { print: HIS, seconds: 2 });
+    await say("buka kalender");
+    expect(h.sent).toEqual(["buka kalender"]);
+    late.resolve({ print: TV, seconds: 3 });
+    calls.length = 0;
+    await say("tutup kalender");
+    expect(h.sent).toEqual(["buka kalender", "tutup kalender"]);
+    expect(judged().some((c) => "otherMs" in c)).toBe(false);
+    h.c.stop(null);
+  });
+
+  test("no look while there is no sample of him yet: only the whole turn is printed", async () => {
+    const h = await talk(null);
+    is(HIS);
+    await voice("buka laporan", 5_000);
     expect(looked).toBe(0);
     await quiet();
     expect(looked).toBe(1);
-    expect(h.sent).toEqual(["buka laporan yang kemarin"]);
+    expect(h.sent).toEqual(["buka laporan"]);
     h.c.stop(null);
   });
 
@@ -715,8 +829,6 @@ describe("in a conversation", () => {
   test("with no reply, a TV alone is not ended by the looks", async () => {
     const h = await talk();
     is(TV);
-    await say("berita malam ini");
-    looked = 0;
     await voice("cuaca besok cerah", 8_000);
     expect(looked).toBeGreaterThanOrEqual(5);
     expect(h.state()).toBe("hearing");

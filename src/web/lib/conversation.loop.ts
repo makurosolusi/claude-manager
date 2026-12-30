@@ -453,11 +453,11 @@ export function createConversation(d: ConvDeps) {
     if (!his && since === spokeAt) endTurn();
   }
 
-  /** Another voice than his keeps the turn being spoken open after his last word, or keeps a reply waiting: then the turn ends. In a room
-   *  where nobody else was heard nothing is looked at. */
+  /** Another voice than his keeps the turn being spoken open after his last word, or keeps a reply waiting: then the turn ends. Every turn
+   *  is looked at, for a TV may begin in this one. */
   function lookWhose(m: Mic): void {
     const v = whose;
-    v.look(m, () => v === whose && state === "hearing" && (b.r.held !== null || v.heard() || voices.recent()),
+    v.look(m, () => v === whose && state === "hearing",
       () => !b.r.held || pressed || callsName(liveNow(), d.name?.() ?? null), endTurn);
   }
 
