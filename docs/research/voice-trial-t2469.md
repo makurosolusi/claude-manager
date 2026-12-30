@@ -177,6 +177,16 @@ the recording, one per second; a look at 0.45 or nearer has heard him.
 - The second rule in a quiet room: his own talk of 11.5 s was cut in 0 of 60; with a thinking pause of 1 to 2.8 s in it, in 1 of 160.
 - The windows must go by the clock. Counted in detected speech they came up to 7 s late, because a soft TV is only partly detected.
 
+The whole conversation, spoken in a copy of the app with recorded TV voices (`scripts/voice.talk.check.ts --tv`): 30 of 30 situations
+passed, one round each. Nothing of the TV was sent.
+
+| With the TV on | Measured |
+|---|---|
+| he speaks over a reply | broken off, his words out 4.7 s after his last word |
+| he gives an order, no reply | his words alone, out 7.5 s after his last word |
+| the answer comes while it is on | silent 1.1 s, then read to the end |
+| it goes on through a whole reply | silent 5.3 s in all, longest 4.2 s |
+
 ## What was not tested, and what flatters or limits the numbers
 
 - The owner, his microphone, phone, room, a cold, another day. Each public speaker is one recording set-up: own turns are likely
