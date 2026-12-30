@@ -35,7 +35,7 @@ const ID = /^[A-Za-z0-9_-]{1,100}$/;
 const SAY_TIMEOUT_MS = 10_000;
 /** Claude Code then attaches no file that the words or the screen happen to name (claude.oneshot.ts does the same). */
 const NO_ATTACHMENTS_ENV = "CLAUDE_CODE_DISABLE_ATTACHMENTS";
-const DOES: readonly string[] = ["start", "hint", "go", "more", "drop", "stop"] satisfies QuickCall["do"][];
+const DOES: readonly string[] = ["start", "hint", "go", "more", "drop", "leave", "stop", "told", "untold"] satisfies QuickCall["do"][];
 
 export type QuickTurns = ReturnType<typeof createQuickTurns>;
 

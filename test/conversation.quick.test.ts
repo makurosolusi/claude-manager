@@ -156,13 +156,13 @@ describe("the answer", () => {
     expect(h.sent()).toEqual(["hint1", "go1", "drop1", "hint2"]);
   });
 
-  test("a rejected go: pass once and a drop", async () => {
+  test("a rejected go: pass once and a leave", async () => {
     const h = setup({ reject: ["go"] });
     h.beat("buka Safari", GO_MS);
     await flush();
     h.beat("buka Safari", 1_500);
     expect(h.outs).toEqual([{ kind: "pass", mac: "" }]);
-    expect(h.sent()).toEqual(["hint1", "go1", "drop1"]);
+    expect(h.sent()).toEqual(["hint1", "go1", "leave1"]);
   });
 
   test("a rejected hint and drop are silent", async () => {
@@ -184,7 +184,7 @@ describe("the answer", () => {
     h.beat("buka Safari", 4_900);
     await h.answer("steps");
     expect(h.outs).toEqual([{ kind: "pass", mac: "" }]);
-    expect(h.sent()).toEqual(["hint1", "go1", "drop1"]);
+    expect(h.sent()).toEqual(["hint1", "go1", "leave1"]);
   });
 
   test("after reset an answer is ignored, and reset twice drops once", async () => {

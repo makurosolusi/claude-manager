@@ -29,6 +29,8 @@ const GO_MAX_MS = 3_500;
 /** A Mac that is closed refuses the first step within this, and then go can still answer pass. */
 const REFUSED_MS = 50;
 const IDLE_MS = 5 * 60_000;
+/** A sentence begun later than this after go would still be on its way when the page gives up. */
+const SPEAK_BY_MS = 2_000;
 /** An alert holds 240 characters; what is longer goes in pieces. */
 const ALERT_MAX = 240;
 
@@ -132,7 +134,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     if (t.order) return follow(t, t.order, end);
     if (t.dead) return;
     // An idle manager answers better himself.
-    const said = end.kind === "say" && !!facts && facts.busy !== null && (await speak(t, end.text!));
+    const said = end.kind === "say" && !!facts && facts.busy !== null && d.now() - t.goAt! <= SPEAK_BY_MS && (await speak(t, end.text!));
     settle(t, said ? { kind: "say", line: end.text!, mac: d.mac(), note: saidNote(end.text!) } : pass());
   }
 
@@ -145,15 +147,19 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
       const screen = o.takeScreen() ?? (await d.steps.look());
       if (o.closing()) break;
       if (!screen) return o.finish({ code: "no-screen" });
-      end = await ask(t, againPrompt(screen, o.done()));
+      end = await ask(t, againPrompt(t.text, screen, o.done()));
     }
     if (o.closing()) return o.ended;
     if (end.kind === "say" && !(await speak(t, end.text!))) return o.finish({ code: "unsaid", said: end.text! });
     await o.finish(end.kind === "pass" ? { code: "manager" } : end.kind === "failed" ? { code: "broke-off" } : null);
   }
 
-  const speak = (t: Turn, text: string): Promise<boolean> =>
-    d.say(t.managerId, text, t.goAt!).catch((err) => (d.log(`quick turns: say for ${t.managerId}: ${errorText(err)}`), false));
+  async function speak(t: Turn, text: string): Promise<boolean> {
+    const heard = await d.say(t.managerId, text, t.goAt!).catch((err) => (d.log(`quick turns: say for ${t.managerId}: ${errorText(err)}`), false));
+    // Nobody takes the answer any more: without this the manager would answer him a second time.
+    if (heard && (t.dead || t.order?.wasCut())) alert(t.managerId, saidNote(text));
+    return heard;
+  }
 
   function step(t: Turn, line: string): void {
     const first = !t.order;
@@ -217,6 +223,15 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     return { kind: "steps", mac: d.mac(), ...o.steps(), more: false };
   }
 
+  /** The page gave up on this turn: what began for it ends, and no other turn's order is touched. */
+  async function leave(key: string): Promise<QuickOut> {
+    if (newest?.key === key) kill(newest);
+    const o = orders.get(key);
+    if (o && o === running) d.session.interrupt();
+    await o?.leave();
+    return pass();
+  }
+
   async function rest(): Promise<void> {
     kill(newest);
     newest = null;
@@ -247,8 +262,13 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
         ahead.begin(call.managerId, !running);
         return pass();
       }
+      if (call.do === "told" || call.do === "untold") {
+        orders.get(key)?.[call.do]();
+        return pass();
+      }
       const known = call.turn <= (highest.get(talk) ?? 0);
       if (!known) highest.set(talk, call.turn);
+      if (call.do === "leave") return leave(key);
       if (call.do === "go") return go(call, key, known, gone);
       if (call.do === "hint" && !known && call.text) open(call, key);
       if (call.do === "drop" && newest?.key === key) kill(newest);

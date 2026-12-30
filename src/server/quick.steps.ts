@@ -127,10 +127,19 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
       let next: AgentCall = { agent: AGENT, do: "run", steps: withNeeds(steps) };
       let got = 0, waited = 0;
       let waitedFor: Reason | null = null;
+      /** Cancelled with the list under way: its first step not yet reported may be happening. */
+      const underWay = (): "cancelled" => {
+        const [first] = todo;
+        if (first) {
+          unsure.push(first[1]);
+          todo.delete(first[0]);
+        }
+        return "cancelled";
+      };
       for (;;) {
         if (abort.signal.aborted) return "cancelled";
         const r = await call(next);
-        if (!r) return "cancelled";
+        if (!r) return underWay();
         let no: NotDone;
         if (r.ok) {
           const run = r.run;
@@ -143,21 +152,22 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
             todo.delete(line);
             (note?.startsWith("sent") ? unsure : did).push(text);
           }
-          if (abort.signal.aborted) return "cancelled";
           if (run.more) {
+            if (abort.signal.aborted) return underWay();
             next = { agent: AGENT, do: "more", run: run.id, after: got };
             continue;
           }
           screen = run.snap ? screenOf(run.snap) : null;
-          if (!run.stop) return null;
-          no = run.stop.why;
-          if ("refused" in no && no.began) {
+          if (run.stop && "refused" in run.stop.why && run.stop.why.began) {
             // It may have happened, so it is not one to send again.
             const text = todo.get(run.stop.line);
             if (text !== undefined) unsure.push(text);
             todo.delete(run.stop.line);
-            return no.refused;
+            return run.stop.why.refused;
           }
+          if (abort.signal.aborted) return "cancelled";
+          if (!run.stop) return null;
+          no = run.stop.why;
         } else {
           if (abort.signal.aborted) return "cancelled";
           // A locked screen drops the broker's rest: what stopped the list says more than "see first".

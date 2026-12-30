@@ -136,7 +136,7 @@ test("a question nobody answers ends the order after two minutes, and the questi
   free(q.r);
 });
 
-test("5: cancel during a run settles at once and frees the Mac; a second one does nothing", async () => {
+test("5: cancel during a click that never answers: that step is unsure, the later ones left", async () => {
   const q = quick();
   q.r.rig.on.act = () => NEVER;
   const order = q.steps.order();
@@ -145,7 +145,7 @@ test("5: cancel during a run settles at once and frees the Mac; a second one doe
   const waiting = order.rest();
   await settle();
   const first = await order.cancel();
-  expect(first).toMatchObject({ did: [], left: ['click "One"', 'click "Two"'], why: "cancelled" });
+  expect(first).toMatchObject({ did: [], unsure: ['click "One"'], left: ['click "Two"'], why: "cancelled" });
   expect(await waiting).toEqual(first);
   free(q.r);
   expect(await order.cancel()).toEqual(first);

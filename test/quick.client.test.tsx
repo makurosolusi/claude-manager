@@ -12,8 +12,9 @@ const POINTING = 'Owner is pointing at: button "Save" on /workspace (ref button:
 const bubble = (text: string) => renderToStaticMarkup(<SentText text={text}>{(said) => <p>{said}</p>}</SentText>);
 /** A message as sendWorkspaceMessage builds it. */
 const sent = (words: string, note: string, pointing?: string) => {
-  stashNote("m1", words, note);
-  return `${words}\n\n[${withNote("m1", words, pointing)}]`;
+  // An id of its own: other test files leave unsent notes under "m1".
+  stashNote("chip", words, note);
+  return `${words}\n\n[${withNote("chip", words, pointing)}]`;
 };
 
 test("words and note: his words and the chip, no bracket; the note is the chip's title", () => {

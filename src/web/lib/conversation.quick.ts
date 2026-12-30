@@ -10,6 +10,8 @@ export const GO_MS = 800;
 export const ANSWER_MS = 4_000;
 export const MORE_RETRY_MS = 1_000;
 export const MORE_TRIES = 5;
+/** How often a told or untold that did not arrive is sent again; after that the dashboard tells the manager by itself. */
+export const REPORT_RETRIES = 3;
 /** What an answer belongs to: the hint's number and words, and whether he spoke on after go. */
 export interface Answered { turn: number; text: string; spokeOn: boolean }
 
@@ -34,6 +36,8 @@ export function createQuick(d: {
   onOut(out: QuickOut, of: Answered): void;
   /** The steps of `turn` can no longer be followed. */
   onLost?(turn: number): void;
+  /** A stop was asked for, by button, voice or the conversation's end; `sent` rejects when it did not arrive. */
+  onStop?(sent: Promise<unknown>): void;
   wait?(ms: number): Promise<void>;
 }) {
   const wait = d.wait ?? ((ms: number) => new Promise<void>((r) => { setTimeout(r, ms); }));
@@ -104,10 +108,34 @@ export function createQuick(d: {
   }
 
   /** Asks for the movement to stop. */
-  const stop = (): Promise<unknown> => call("stop", [...running.keys()].at(-1) ?? turn);
+  const stop = (): Promise<unknown> => {
+    const sent = call("stop", [...running.keys()].at(-1) ?? turn);
+    d.onStop?.(sent);
+    return sent;
+  };
+
+  /** Whether the turn's note went out with his words. */
+  async function report(what: "told" | "untold", n: number): Promise<void> {
+    for (let again = 0; ; again++) {
+      try {
+        await call(what, n);
+        return;
+      } catch (err) {
+        if (again === REPORT_RETRIES) return console.warn(`quick: ${what} for turn ${n} did not arrive`, err);
+        await wait(MORE_RETRY_MS);
+      }
+    }
+  }
+
+  // Silent: an unheard leave means an older or unreachable dashboard, where go failed the same way.
+  const leave = (n: number): void => void call("leave", n).catch(() => {});
 
   /** The conversation is over: what still moves is stopped and no longer followed. */
   function end(): void {
+    if (open && open.goAt !== null) {
+      leave(open.turn);
+      open = null;
+    }
     reset();
     if (running.size) void stop().catch((err: unknown) => console.warn("quick: the stop at the end did not arrive", err));
     running.clear();
@@ -116,10 +144,10 @@ export function createQuick(d: {
   /** Lets the waiting session get ready. Silent: without it the hint starts the session. */
   const begin = (): void => void call("start", turn).catch(() => {});
 
-  /** No answer to go: today's path takes over. */
+  /** No answer to go: today's path takes over, so what began under the turn is cancelled. */
   function fail(n: number): void {
     if (open?.turn !== n) return;
-    if (!open.dropped) drop(n);
+    leave(n);
     take(n, { kind: "pass", mac: "" });
   }
 
@@ -175,5 +203,5 @@ export function createQuick(d: {
     lastQuiet = 0;
   }
 
-  return { begin, beat, heard, moving, reset, settle, stop, end };
+  return { begin, beat, heard, moving, reset, settle, stop, end, report };
 }

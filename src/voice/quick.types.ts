@@ -2,9 +2,15 @@ import type { Reason } from "../desktop/desktop.types.ts";
 
 // What the page and the dashboard say to each other about a quick answer (docs/plans/voice-commands-build-t2373.md, Shape 4).
 
+// The dashboard owes the manager every ending with a note. The page takes the note along with his words, but the debt is gone only when it
+// says told; untold, or nothing for two minutes, and the dashboard tells the manager itself.
+
 export interface QuickCall {
-  /** start: he begins to speak, get ready. hint: the words so far. go: the pause is long enough. more: how far the steps are. */
-  do: "start" | "hint" | "go" | "more" | "drop" | "stop";
+  /** start: he begins to speak, get ready. hint: the words so far. go: the pause is long enough. more: how far the steps are.
+   *  drop: the answer is not wanted, steps that have begun go on. leave: the page waits no longer and his words go to the manager, so
+   *  what began under this turn is cancelled. stop: he stops what moves, whatever the turn.
+   *  told: the turn's note went out with his words. untold: it can't any more. */
+  do: "start" | "hint" | "go" | "more" | "drop" | "leave" | "stop" | "told" | "untold";
   managerId: string;
   /** One conversation on one open page; turns are counted per page. */
   page: string;

@@ -239,7 +239,8 @@ test("5: a failed or doubtful step ends with a note that names what is done and 
     expect(out).toEqual({ kind: "steps", mac: "Studio", more: false, why: "not-found", note: out.note!, did: [SAFARI], ...(began ? { unsure: [TAB] } : {}) });
     expect(out.note).toContain(`Done: ${SAFARI}. ${began ? `Sent, not sure it worked: ${TAB}. Not done: ${NEXT}.` : `Not done: ${TAB}; ${NEXT}.`} Why: nothing with that name`);
     expect((await r.call("more", 1)).note).toBe(out.note!); // the answer got lost on its way: asked again
-    await r.advance(60_000);
+    await r.call("told", 1);
+    await r.advance(600_000);
     expect(r.alerts).toEqual([]);
   }
 });
@@ -327,6 +328,7 @@ test("LOOK shows the screen again and goes on; a sentence after steps is spoken 
   await go;
   expect(r.asks.length).toBe(2);
   expect(r.asks[1]!.prompt).toContain(`Done:\n- ${SAFARI}`);
+  expect(r.asks[1]!.prompt).toContain("<<<buka Safari>>>"); // the session may be a new one by now
   await r.write("SAY Sudah terbuka.");
   expect(r.said).toEqual(["Sudah terbuka."]);
   expect(await r.call("more", 1)).toEqual({ kind: "steps", mac: "Studio", did: [SAFARI], more: false });

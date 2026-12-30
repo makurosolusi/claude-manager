@@ -1,12 +1,14 @@
 import type { QuickOut, QuickWhy } from "../voice/quick.types.ts";
 import type { QuickScreen } from "../voice/quick.words.ts";
-import { doneList, type Halt, type OrderFacts, orderText, unfinishedText } from "./quick.notes.ts";
+import { CUT_OFF, doneList, type Halt, type OrderFacts, orderText, unfinishedText } from "./quick.notes.ts";
 import type { QuickOrder, QuickRound } from "./quick.steps.ts";
 
 // The steps of one spoken order from the first to the end: what was done, what the page is told, and who learns how it ended.
-// The ending is told once: as a note through the page, or as an alert when nobody asks for it.
+// The ending is told once: as a note through the page, or as an alert. A note is owed until the page says it went out.
 
 const MORE_MAX_MS = 20_000, UNFETCHED_MS = 30_000;
+/** A page that has the note says within this whether it went out with his words. */
+const UNTOLD_MS = 2 * 60_000;
 
 export interface OrderRunDeps {
   q: QuickOrder;
@@ -27,13 +29,13 @@ export function createOrderRun(d: OrderRunDeps) {
   const ended = Promise.withResolvers<void>();
   let why: QuickWhy | null = null, who: string | null = null, halt: Halt | null = null;
   let screen: QuickScreen | null = null;
-  let stopped = false, over = false;
+  let stopped = false, over = false, cut = false;
   let finishing: Promise<void> | null = null;
-  /** Set at the end when the manager must go on with it; gone once told. */
+  /** Set at the end when the manager must go on with it; gone once the page or an alert told it. */
   let note: string | null = null;
   let offUntold = () => {};
-  /** What the page was told last. */
-  let told = "";
+  /** What the page saw last. */
+  let shown = "";
 
   const moved = () => did.length + unsure.length > 0;
   const counted = () => did.length + unsure.length + left.length;
@@ -54,12 +56,20 @@ export function createOrderRun(d: OrderRunDeps) {
     poke();
   }
 
-  /** Nobody asked for the ending. */
-  function untold(): void {
+  function forget(): void {
     offUntold();
-    if (note) d.alert(note);
     note = null;
   }
+
+  /** The page can't, or did not say in time: whatever is still owed goes as an alert. */
+  function untold(): void {
+    const owed = note;
+    forget();
+    if (owed) d.alert(owed);
+  }
+
+  /** Of a turn the page left, only what moved is news. */
+  const alertCut = (): void => { if (moved()) d.alert(orderText(facts(), CUT_OFF)); };
 
   /** Once. `because`: why it ends although no step failed; null when he got all he asked for. */
   function finish(because: Halt | null): Promise<void> {
@@ -69,7 +79,8 @@ export function createOrderRun(d: OrderRunDeps) {
       // Lines written after a step failed were never taken.
       left.push(...sent.slice(counted()));
       over = true;
-      if (stopped) d.alert(orderText(facts(), "he stopped it"));
+      if (cut) alertCut();
+      else if (stopped) d.alert(orderText(facts(), "he stopped it"));
       else if (!why && !halt && !left.length) d.alert(orderText(facts(), "carried out, nothing more to do"));
       else {
         note = unfinishedText(facts());
@@ -93,9 +104,12 @@ export function createOrderRun(d: OrderRunDeps) {
     const at = { mac: d.mac(), ...steps() };
     // Nobody reads this answer: the ending stays for the alert.
     if (gone?.aborted) return { kind: "steps", ...at, more: true };
-    told = state();
+    shown = state();
     if (!over) return { kind: "steps", ...at, line: lineNow(), more: true };
-    offUntold();
+    if (note) {
+      offUntold();
+      offUntold = d.after(UNTOLD_MS, untold);
+    }
     return note ? { kind: moved() ? "steps" : "pass", ...at, ...reason(), more: false, note } : { kind: "steps", ...at, more: false };
   }
 
@@ -109,8 +123,22 @@ export function createOrderRun(d: OrderRunDeps) {
     words: d.words,
     steps,
     finish,
+    /** The note went out with his words. */
+    told: forget,
     untold,
     view,
+    wasCut: () => cut,
+
+    /** The page waits no longer and his words go to the manager: what is under way ends. */
+    async leave(): Promise<void> {
+      if (over) {
+        if (note) alertCut();
+        return forget();
+      }
+      cut = true;
+      void d.q.cancel();
+      await finish(null);
+    },
 
     add(line: string): void {
       if (finishing) return;
@@ -139,16 +167,15 @@ export function createOrderRun(d: OrderRunDeps) {
     /** Ended with nothing moved: the caller answers as if nobody had tried, and no ending is told. */
     waive(): boolean {
       if (!over || stopped || moved()) return false;
-      offUntold();
-      note = null;
+      forget();
       return true;
     },
     /** Answers when there is news, after 20 s at the latest. */
     async more(gone?: AbortSignal): Promise<QuickOut> {
-      if (!over && state() === told && !gone?.aborted) {
+      if (!over && state() === shown && !gone?.aborted) {
         await new Promise<void>((resolve) => {
           const done = () => (off(), waiters.delete(wake), gone?.removeEventListener("abort", done), resolve());
-          const wake = () => { if (state() !== told) done(); };
+          const wake = () => { if (state() !== shown) done(); };
           const off = d.after(MORE_MAX_MS, done);
           waiters.add(wake);
           gone?.addEventListener("abort", done);

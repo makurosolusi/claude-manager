@@ -69,6 +69,8 @@ export const doneList = (o: Pick<OrderFacts, "did" | "unsure">): string[] => [..
 
 const shortWords = (words: string): string => (words.length > WORDS_MAX ? `${words.slice(0, WORDS_MAX - 1)}…` : words);
 
+export const CUT_OFF = "cut off, it began too late; if his words also reach you as a message, do not repeat what is done";
+
 /** For words that gave up waiting: `words` are the earlier order's. */
 export const waitingText = (mac: string, words: string): string =>
   `An earlier voice order is still running on his Mac (${mac}): "${shortWords(words)}". Nothing of these words was done.`;

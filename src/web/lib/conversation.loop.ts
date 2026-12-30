@@ -210,7 +210,7 @@ export function createConversation(d: ConvDeps) {
     const got = await quick.take();
     if (stale(g)) return;
     if (got.order !== undefined) { quick.hold(got.order, Promise.resolve(marked(text))); return listen(); }
-    const failed = await quick.send(marked(text), got.note);
+    const failed = await quick.send(marked(text), got.note, got.turn);
     if (stale(g)) return;
     if (failed !== null) {
       // One failed send does not end the talk (the sender keeps the words): listen on with the reason; a second in a row ends it.
