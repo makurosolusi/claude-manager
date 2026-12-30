@@ -75,3 +75,24 @@ Steps run in this order, so an earlier one keeps a later one off its text. After
 1. Unit cases: the table above, both languages, plus: empty, only signs, very long (5,000 characters under 20 ms), twice gives the same.
 2. The sentences in the owner's picture and the trial set spoken before and after, heard by the local listener (files only, no speakers).
 3. The owner listens to one before/after clip.
+
+## Details decided
+
+- In `id`, `.` groups thousands and `,` is the decimal; in `en` the reverse. `1.5` in `id` right before a unit or % is a decimal ("satu koma lima"); any other `a.b` that is neither a time nor a group of thousands is read with "titik".
+- A dotted `hh.mm` is a time when "pukul"/"jam" stands before it, WIB/WITA/WIT follows, the other side of its range is a time, or it has two digits on each side, is a valid time and no version word (versi, version, v, macOS, iOS, Windows, Android, Bun, Node, Chrome) stands before it. `hh:mm` is always a time.
+- `id` numbers: sebelas, seratus, seribu, "satu juta", "satu miliar", "satu triliun". Decimals digit by digit.
+- Letter names in `id`: a be ce de e ef ge ha i je ka el em en o pe ki er es te u ve we eks ye zet.
+- Tech list, each with its own spelling: API "a pi ai", UI "yu ai", UX "yu eks", URL "yu ar el", QA "kiu e", AI "e ai", CPU "si pi yu", GPU "ji pi yu", PDF "pi di ef", USB "yu es bi", TV "ti vi", IP "ai pi", TCP "ti si pi", HTML "eich ti em el", CSS "si es es", CI "si ai", CLI "si el ai", MCP "em si pi", PR "pi ar", OS "o es", iOS "ai o es", macOS "mek o es", ID "ai di"; SSD, VPN, SSH, DNS, HTTP, HTTPS, SDK, TTS, PNG in the same way.
+- English words, first list (more only after a listening test; the voice reads most English words right by itself): manager "menejer", Mac "mek", shortcut "syortkat", code "kod", bug "bag", office "ofis", tab "teb", dock "dok".
+- The engine and the Mac's own voice both get the words. The usage row `chars` and the `tooLong` check keep counting the original text.
+
+## Whole sentences
+
+| Lang | Written | Spoken |
+|---|---|---|
+| id | Perkiraan bisa Anda coba tetap sekitar pukul 08.30. Uji Control+Option+K masih menunggu "Ya" Anda di kartu Mac. | Perkiraan bisa Anda coba tetap sekitar pukul delapan tiga puluh. Uji kontrol opsyen ka masih menunggu "Ya" Anda di kartu mek. |
+| id | Versi 3.37.0 selesai 12–15 menit lagi, 99,5% lulus. | Versi tiga titik tiga puluh tujuh titik nol selesai dua belas sampai lima belas menit lagi, sembilan puluh sembilan koma lima persen lulus. |
+| id | File kedua: 452 → 448 ms (8 Mbit/s). | File kedua: empat ratus lima puluh dua menjadi empat ratus empat puluh delapan milidetik, delapan megabit per detik. |
+| en | Version 3.37.0 is ready at 8:30, about $20/month. | Version three point thirty-seven point zero is ready at eight thirty, about twenty dollars per month. |
+| id | Halo Malik, semuanya sudah selesai. | the same, byte for byte |
+| fr | Il est 8:30 | the same |
