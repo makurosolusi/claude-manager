@@ -17,9 +17,10 @@ describe("install.ps1", () => {
   test("checks the SHA-256 against SHA256SUMS before running anything", () => {
     expect(code).toContain("Get-FileHash -Algorithm SHA256");
     expect(code).toContain("$SumsName = 'SHA256SUMS'");
-    const check = code.indexOf("if ($got -ne $want) { throw");
+    const check = code.indexOf("if ($got -ne $expected) { throw");
     expect(check).toBeGreaterThan(0);
     expect(code.indexOf("& $exe install")).toBeGreaterThan(check);
+    expect(code.indexOf("& $exe setup ready")).toBeGreaterThan(check);
   });
 
   test("never evaluates downloaded text as code", () => {
@@ -41,6 +42,27 @@ describe("install.ps1", () => {
     expect(first).toBe("& {"); // no statement (preference, variable, function) outside the block
   });
 
+  test("ends with `setup ready` when the program lists it, else `install`; no homework and no exit", () => {
+    expect(code).toContain("if (@(& $exe setup --help) -match '^  ready')");
+    expect(code).not.toContain("Next steps");
+    expect(code).not.toMatch(/^\s*exit\b/m); // `exit` would close the window under irm | iex
+    expect(code).toContain("is installed, but not everything is ready. Run this command again, or: $installed setup ready");
+  });
+
+  test("an installed version that is not older is set up without a download", () => {
+    const skip = code.indexOf("if (-not $Ver -and $have -and [version]$have -ge [version]$want)");
+    expect(skip).toBeGreaterThan(0);
+    expect(code.indexOf('Save-Url "$url/$asset"')).toBeGreaterThan(code.indexOf("} else {", skip));
+    expect(code).toContain("$exe = $installed");
+  });
+
+  test("both downloads come from the one tag behind releases/latest, and a 404 is not retried", () => {
+    expect(code).toContain("$request.AllowAutoRedirect = $false");
+    expect(code).toContain('$url = "$ReleaseHost/$repo/releases/download/v$want"');
+    expect(code).not.toContain("latest/download");
+    expect(code).toContain("$status -eq 404 -or $try -ge $DownloadTries");
+  });
+
   test.skipIf(!pwsh)("parses without errors in PowerShell (skipped: pwsh is not installed here)", () => {
     const path = join(import.meta.dir, "..", "install.ps1");
     const cmd = "$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($env:PS1_PATH, [ref]$null, [ref]$e); $e.Count";
@@ -49,7 +71,8 @@ describe("install.ps1", () => {
   }, 60_000); // cold pwsh start on CI runners exceeds bun's 5 s default; keep above the spawn's 30 s timeout
 
   test("puts the install dir on this session's PATH after the install, once", () => {
-    expect(code.indexOf("Add-SessionPath (Get-BinDir)")).toBeGreaterThan(code.indexOf("& $exe install"));
+    expect(code.indexOf("Add-SessionPath $binDir")).toBeGreaterThan(code.indexOf("& $exe setup ready"));
+    expect(code.lastIndexOf("Add-SessionPath $binDir")).toBeGreaterThan(code.indexOf("& $exe install"));
     expect(code).toContain("$env:Path = \"$Dir;$env:Path\"");
   });
 

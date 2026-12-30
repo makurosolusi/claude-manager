@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
 import { appDir } from "../app.paths.ts";
@@ -40,18 +39,19 @@ const firstLine = (err: unknown) => (err as Error).message.split("\n")[0]!;
 
 interface Run { deps: ReadyDeps; notes: string[]; errors: Record<string, string> }
 
+/** Undefined for a missing or unreadable file, which therefore differs from every readable one. */
+const sha256 = (path: string): Promise<string | undefined> =>
+  Bun.file(path).arrayBuffer().then((b) => new Bun.CryptoHasher("sha256").update(b).digest("hex"), () => undefined);
+
 /** Returns the version this run updated from, when it did. */
 async function claudeSetup(run: Run): Promise<{ ran: boolean; deferred: boolean; from: string | null }> {
   const { deps } = run;
   const none = { ran: false, deferred: false, from: null };
   if (!deps.binary) return none;
   try {
-    const live = existsSync(liveBinPath()) ? await liveInfo() : undefined;
-    if (live?.version === pkg.version && (await deps.claudeSetupOk())) {
-      const sha = new Bun.CryptoHasher("sha256").update(await Bun.file(deps.binary).arrayBuffer()).digest("hex");
-      if (sha === live.sha256) return none;
-    }
     const before = (await liveInfo())?.version;
+    // The live file itself, not what live.json recorded about it: a damaged file is installed again.
+    if (before === pkg.version && (await deps.claudeSetupOk()) && (await sha256(liveBinPath())) === (await sha256(deps.binary))) return none;
     const { dashboardLine } = await deps.installSetup(deps.binary);
     if (dashboardLine) run.notes.push(dashboardLine);
     return { ran: true, deferred: !!dashboardLine, from: before && before !== pkg.version ? before : null };

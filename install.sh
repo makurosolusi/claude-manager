@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the claude-manager binary from GitHub Releases (macOS and Linux).
+# Installs, updates or repairs claude-manager from GitHub Releases (macOS and Linux); safe to run again.
 #   curl -fsSL https://github.com/makurosolusi/claude-manager/releases/latest/download/install.sh | sh
 #   curl -fsSL .../install.sh | sh -s -- --version 2.3.1 --quiet
 # Env: CLAUDE_MANAGER_VERSION (default latest), CLAUDE_MANAGER_INSTALL_DIR (default ~/.local/bin),
@@ -17,17 +17,18 @@ CHILD="" # pid of the running transfer, killed by the exit trap
 
 usage() {
   cat <<EOF
-Install the claude-manager binary from GitHub Releases.
+Install, update or repair claude-manager from GitHub Releases.
 
 Usage: install.sh [options]
   -V, --version X   install release X (default: latest)
-  -f, --force       reinstall even when up to date, and replace a file that is not claude-manager
+  -f, --force       download again even when up to date, and replace a file that is not claude-manager
   -q, --quiet       print only warnings and errors
       --no-service  do not install the user service (the dashboard at login)
   -h, --help        show this help
 
-After the download it puts the install folder on your PATH, runs "claude-manager install" and installs the user
-service (skipped where no user service manager is available).
+It downloads only when a newer release (or the one you ask for) is not installed yet. Then, every time, it puts the
+install folder on your PATH and runs "claude-manager setup ready": hooks and agents, Claude Code when missing, the
+user service and the dashboard. An older release without "setup ready" gets "install" and "service install".
 
 Env: CLAUDE_MANAGER_VERSION, CLAUDE_MANAGER_INSTALL_DIR (default ~/.local/bin), CLAUDE_MANAGER_QUIET=1,
      CLAUDE_MANAGER_FORCE=1, CLAUDE_MANAGER_NO_SERVICE=1, NO_COLOR, HTTPS_PROXY
@@ -70,6 +71,13 @@ cleanup() {
 version_of() {
   [ -x "$1" ] || return 0
   "$1" -v </dev/null 2>/dev/null | head -n 1 | sed -n 's/^v\{0,1\}\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[0-9A-Za-z.+-]*\)$/\1/p'
+}
+
+# Prints -1, 0 or 1: how the three version numbers of $1 compare with those of $2.
+compare_versions() {
+  awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, /[^0-9]+/); split(b, y, /[^0-9]+/)
+    for (i = 1; i <= 3; i++) if (x[i] + 0 != y[i] + 0) { print (x[i] + 0 < y[i] + 0 ? -1 : 1); exit }
+    print 0 }'
 }
 
 human_mb() { awk -v b="${1:-0}" 'BEGIN { printf "%.1f MB", b / 1048576 }'; }
@@ -354,11 +362,21 @@ setup_service() {
   fi
 }
 
-# What the manual steps used to be: PATH, `install`, `service install`. Each reports its own failure and the others still run.
+# `setup --help` lists `ready` from the release that has it; a pinned older one does not.
+has_setup_ready() { "$dest" setup --help </dev/null 2>/dev/null | grep '^  ready' >/dev/null; }
+
+# Everything after the program is in place: PATH, then the one `setup ready` call, which prints its own ending. A release
+# without it gets the two steps it has; each reports its own failure and the others still run.
 setup_after() {
-  on_path=1
-  case ":$PATH:" in *":$INSTALL_DIR:"*) ;; *) on_path=0 ;; esac
-  [ "$on_path" = 1 ] || warn "$INSTALL_DIR is not in PATH"
+  case ":$PATH:" in *":$INSTALL_DIR:"*) ;; *) warn "$INSTALL_DIR is not in PATH" ;; esac
+  if has_setup_ready; then
+    setup_path
+    set -- setup ready
+    [ "$NO_SERVICE" != 1 ] || set -- "$@" --no-service
+    run_cm "$@" || fail "claude-manager $have_version is installed, but not everything is ready" \
+      "Run this command again, or: $dest setup ready"
+    return 0
+  fi
   step "Setting up (claude-manager install)"
   if ! run_cm install; then
     warn "claude-manager install failed (hooks still run ${old_version:-the previous version}). Fix: run: $dest install"
@@ -398,10 +416,21 @@ main() {
   info "$tag$([ "$VERSION" != latest ] || echo ' (latest)')"
 
   inspect_destination
-  if [ -n "$old_version" ] && [ "$old_version" = "$new_version" ] && [ "$FORCE" != 1 ]; then
-    good "claude-manager $old_version is already up to date at $dest (use --force to reinstall)"
-    exit 0
+  # Nothing to download when no release was asked for and the installed one is not older; setup still runs, to repair.
+  if [ -n "$old_version" ] && [ "$VERSION" = latest ] && [ "$FORCE" != 1 ]; then
+    order="$(compare_versions "$old_version" "$new_version")"
+    if [ "$order" != -1 ]; then
+      if [ "$order" = 0 ]; then
+        good "claude-manager $old_version is already up to date"
+      else
+        good "claude-manager $old_version is newer than the latest release $new_version"
+      fi
+      have_version="$old_version"
+      setup_after
+      return 0
+    fi
   fi
+  have_version="$new_version"
   if [ -z "$old_version" ]; then
     step "Installing claude-manager $new_version"
   elif [ "$old_version" = "$new_version" ]; then

@@ -16,8 +16,8 @@ beforeEach(() => {
   writeFileSync(lib, readFileSync("install.sh", "utf8").replace(/^main "\$@"$/m, ""));
   mkdirSync(join(dir, "bin"));
   mkdirSync(join(dir, "stubs"));
-  // test-only stand-in: logs every call except -v, fails the one command line named in CM_FAIL
-  writeFileSync(join(dir, "bin", "claude-manager"), '#!/bin/sh\ncase "$1" in -v) echo 1.2.3 ;; *) echo "$*" >> "$CM_LOG"; [ "$*" != "$CM_FAIL" ] || exit 1 ;; esac\n', { mode: 0o755 });
+  // test-only stand-in for a release without `setup ready`: logs every call but the two questions (-v, `setup --help`), fails the one command line named in CM_FAIL
+  writeFileSync(join(dir, "bin", "claude-manager"), '#!/bin/sh\ncase "$*" in -v) echo 1.2.3 ;; "setup --help") ;; *) echo "$*" >> "$CM_LOG"; [ "$*" != "$CM_FAIL" ] || exit 1 ;; esac\n', { mode: 0o755 });
   for (const name of ["launchctl", "systemctl"]) writeFileSync(join(dir, "stubs", name), '#!/bin/sh\nexit "${STUB_RC:-0}"\n', { mode: 0o755 });
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -36,7 +36,7 @@ async function setup(opts: { os?: string; shell?: string; env?: Record<string, s
 }
 const read = (name: string) => readFileSync(join(dir, name), "utf8");
 
-unix.describe("install.sh setup after the download", () => {
+unix.describe("install.sh setup of a release without `setup ready`", () => {
   for (const os of ["linux", "darwin"]) {
     test(`${os}: runs install, then the user service, and says so`, async () => {
       const r = await setup({ os });

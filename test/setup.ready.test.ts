@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import { CliError } from "../src/cli.error.ts";
 import { loadConfig } from "../src/config/config.store.ts";
 import { liveBinPath } from "../src/install/live.binary.ts";
+import { hookCommand } from "../src/policy/policy.hook.ts";
 import { setupCommand } from "../src/setup/setup.command.ts";
 import { type ReadyOptions, setupReady } from "../src/setup/setup.ready.ts";
 import type { ReadyDeps } from "../src/setup/setup.ready.deps.ts";
@@ -148,6 +149,25 @@ unix.test("a different program under the same version runs the setup again", asy
   t.calls.length = 0;
   await t.run();
   expect(t.calls).toContain("installSetup");
+});
+
+unix.test("a damaged or missing live file is installed again although live.json still matches", async () => {
+  const t = world();
+  await t.run();
+  for (const damage of [() => writeFileSync(liveBinPath(), "half a prog"), () => rmSync(liveBinPath())]) {
+    damage();
+    t.calls.length = 0;
+    await t.run();
+    expect(t.calls).toContain("installSetup");
+    expect(await Bun.file(liveBinPath()).text()).toBe(`program ${pkg.version}`);
+  }
+});
+
+test("a dashboard started without the service runs from the live program, not the downloaded file", () => {
+  const t = world();
+  seedLive(t.binary, pkg.version);
+  // What startDashboard spawns: the install script deletes its download right afterwards.
+  expect(hookCommand(t.binary, false, ["dashboard"])).toEqual({ command: liveBinPath(), args: ["dashboard"] });
 });
 
 unix.test("a service that is installed but stopped is started", async () => {
