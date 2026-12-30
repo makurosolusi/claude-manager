@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import type { Idea } from "../src/ideas/ideas.types.ts";
+import { Lightbox } from "../src/web/components/chat.lightbox.tsx";
 import { IdeasPanel } from "../src/web/components/workspace.ideas.tsx";
 import type { IdeaBox } from "../src/web/lib/ideas.use.ts";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
@@ -23,6 +24,8 @@ const all = (n: Node): Node[] => [n, ...n.childNodes.flatMap(all)];
 let restore = (): void => undefined;
 let root: Root | null = null;
 let box: HTMLElement;
+// The viewer's code is downloaded by itself (chat.lightbox.tsx): these expect it on screen at once.
+beforeAll(() => Lightbox.preload());
 beforeAll(() => { restore = installTinyDom(); });
 afterEach(() => {
   flushSync(() => root?.unmount());

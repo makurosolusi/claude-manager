@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { RequestRow } from "../src/tasks/requests.types.ts";
+import { Lightbox } from "../src/web/components/chat.lightbox.tsx";
 import { Row, type Opened, type RowContext } from "../src/web/components/requests.row.tsx";
 import { barStateWord } from "../src/web/lib/journey.timeline.words.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
@@ -35,6 +36,8 @@ function clickNamed(box: unknown, label: string): void {
 
 let restore = () => {};
 let root: Root | null = null;
+// The viewer's code is downloaded by itself (chat.lightbox.tsx): these expect it on screen at once.
+beforeAll(() => Lightbox.preload());
 beforeAll(() => { restore = installTinyDom(); });
 afterAll(async () => { await Bun.sleep(20); restore(); });
 afterEach(() => { flushSync(() => root?.unmount()); root = null; opened.length = 0; setCurrentLang("en"); });

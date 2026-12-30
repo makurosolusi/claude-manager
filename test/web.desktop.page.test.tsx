@@ -1,10 +1,11 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DesktopStatus, State } from "../src/desktop/desktop.types.ts";
 import { setCurrentLang, type Lang } from "../src/lang/lang.ts";
 import { preloadAt, renderPage } from "../src/web/app.routes.tsx";
+import { Lightbox } from "../src/web/components/chat.lightbox.tsx";
 import { createDesktopStore, pollMs, STOP_WAIT_MS, type DesktopView } from "../src/web/lib/desktop.ts";
 import { fmtClock } from "../src/web/lib/format.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
@@ -24,6 +25,8 @@ const draw = (v: DesktopView) => renderToStaticMarkup(<DesktopScreen view={v} ru
 const buttons = (html: string) => [...html.split("<dialog")[0]!.matchAll(/<button(?![^>]*aria-label="(?:Enlarge|Perbesar) )[^>]*>(.*?)<\/button>/g)].map((m) => m[1]!.replace(/<[^>]*>/g, ""));
 const INSIDE_WORDS = /helper|broker|socket|TCC/i;
 
+// The viewer's code is downloaded by itself (chat.lightbox.tsx): these expect it on screen at once.
+beforeAll(() => Lightbox.preload());
 afterAll(() => setCurrentLang("en"));
 
 const STATES: [State, Partial<DesktopStatus>, Record<Lang, [string, string[]]>][] = [
