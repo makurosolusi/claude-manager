@@ -1,1 +1,1 @@
-Small notices now always appear in the top right corner under the header, in one calm card with a small icon for their kind.
+Small notices now always appear in the top right corner under the header, in one calm card with a small icon for their kind. Cards for messages from other devices look the same and speak your language.

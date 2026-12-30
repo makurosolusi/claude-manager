@@ -29,6 +29,8 @@ export interface RequestAnswerProps {
   onDecide: (action: ReviewAction) => void;
   /** More buttons after No. */
   children?: ReactNode;
+  /** On the floating card: the small buttons of a toast. */
+  card?: boolean;
 }
 
 /** A request's buttons, in the conversation and on the pop-up card. Do it covers the whole message, so it is offered only once all of it was shown. */
@@ -42,6 +44,7 @@ export function RequestAnswer(p: RequestAnswerProps) {
     box.current?.focus({ preventScroll: true });
     box.current?.parentElement?.scrollIntoView({ block: "nearest" });
   }, [p.opened]);
+  const size = p.card ? "xs" : "sm";
   return (
     <>
       {p.opened && words && (
@@ -54,9 +57,9 @@ export function RequestAnswer(p: RequestAnswerProps) {
       {!words && <p className="text-xs text-muted-foreground">{t.noText}</p>}
       {words && !p.able && <p className="text-xs text-muted-foreground">{t.gone}</p>}
       <div className="flex flex-wrap items-center gap-2">
-        {words && p.unread && <Button type="button" size="sm" className={TAP} onClick={p.onRead}>{t.readAll}</Button>}
-        {words && !p.unread && p.able && <Button type="button" size="sm" className={TAP} disabled={p.busy} onClick={() => p.onDecide("forward")}>{t.doIt}</Button>}
-        <Button type="button" size="sm" variant="outline" className={TAP} disabled={p.busy} onClick={() => p.onDecide("reject")}>{t.no}</Button>
+        {words && p.unread && <Button type="button" size={size} className={TAP} onClick={p.onRead}>{t.readAll}</Button>}
+        {words && !p.unread && p.able && <Button type="button" size={size} className={TAP} disabled={p.busy} onClick={() => p.onDecide("forward")}>{t.doIt}</Button>}
+        <Button type="button" size={size} variant="outline" className={TAP} disabled={p.busy} onClick={() => p.onDecide("reject")}>{t.no}</Button>
         {p.children}
       </div>
     </>

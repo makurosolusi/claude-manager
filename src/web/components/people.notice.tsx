@@ -4,6 +4,7 @@ import { TEXT_MAX_CHARS, type ChatSummary } from "../../people/people.types.ts";
 import { CHAT_RING } from "../../sounds/sounds.ring.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { peopleDraftKey } from "@/components/people.composer.tsx";
+import { CARD, CLOSE, QUIET_CLOSE, SAY as CLOSE_SAY } from "@/components/notice.bar.tsx";
 import { openPeopleChat } from "@/components/people.float.tsx";
 import { PeopleFace } from "@/components/people.list.tsx";
 import { CARD_SECONDS } from "@/components/message.popup.tsx";
@@ -71,8 +72,6 @@ export function usePeopleCards(): { cards: readonly PeopleCard[]; close: (card: 
   return { cards, close };
 }
 
-const TAP = "min-h-11 sm:min-h-8";
-
 export interface PeopleCardViewProps {
   card: PeopleCard; showText: boolean; now: number; replying: boolean; draft: string; busy: boolean; done: boolean; error: string | null;
   onReply: () => void; onDraft: (text: string) => void; onSend: () => void; onOpen: () => void; onClose: () => void;
@@ -87,34 +86,34 @@ export function PeopleCardView(p: PeopleCardViewProps) {
   const title = joined ? t.joined(name) : t.newFrom(name);
   return (
     <section role="status" aria-label={title} data-drive="private" data-companion-row="never"
-      className="pointer-events-auto flex w-full min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 text-sm text-card-foreground shadow-lg motion-safe:transition motion-safe:duration-200 motion-safe:starting:-translate-y-3 motion-safe:starting:opacity-0">
-      <header className="flex items-start gap-2.5">
-        <PeopleFace chat={chat} size={36} />
+      className={cn("pointer-events-auto flex w-full min-w-0 flex-col gap-2 text-sm", CARD, "motion-safe:transition motion-safe:duration-200 motion-safe:starting:-translate-y-3 motion-safe:starting:opacity-0")}>
+      <header className="flex items-start gap-3">
+        <PeopleFace chat={chat} size={24} />
         <div className="min-w-0 flex-1">
-          <h2 className="line-clamp-2 font-semibold [overflow-wrap:anywhere]">{title}</h2>
+          <h2 className="line-clamp-2 font-medium [overflow-wrap:anywhere]">{title}</h2>
           <p className="text-xs text-muted-foreground">{listTime(chat.last?.at ?? p.now, p.now)}{chat.unread > 1 && ` · ${unreadLine(chat.unread)}`}</p>
         </div>
-        <Button type="button" size="icon" variant="ghost" className="-mt-1 -mr-1 size-11 shrink-0 sm:size-8" aria-label={t.close}onClick={p.onClose}><X aria-hidden /></Button>
+        <button type="button" aria-label={CLOSE_SAY().dismiss} onClick={p.onClose} className={cn(CLOSE, QUIET_CLOSE)}><X aria-hidden className="size-4" /></button>
       </header>
       {joined ? <p className="text-muted-foreground">{t.canWrite}</p>
         : p.showText ? <p dir="auto" className="line-clamp-3 [overflow-wrap:anywhere]">{lastLine(chat.last)}</p> : <p className="text-muted-foreground">{t.textHidden}</p>}
       {joined ? (
         <div className="flex gap-2">
-          <Button type="button" size="sm" className={TAP} onClick={p.onOpen}>{t.sayHello}</Button>
-          <Button type="button" size="sm" variant="ghost" className={cn(TAP, "text-tone-danger-fg")} disabled={p.busy} onClick={p.onBlock}>{t.block}</Button>
+          <Button type="button" size="xs" variant="outline" onClick={p.onOpen}>{t.sayHello}</Button>
+          <Button type="button" size="xs" variant="outline" className="text-tone-danger-fg" disabled={p.busy} onClick={p.onBlock}>{t.block}</Button>
         </div>
       ) : p.done ? <p role="status" className="text-muted-foreground">{t.sent}</p> : (
         <>
           <div className="flex gap-2">
-            {chat.link === "linked" && <Button type="button" size="sm" className={TAP} aria-expanded={p.replying} onClick={p.onReply}>{t.reply}</Button>}
-            <Button type="button" size="sm" variant="ghost" className={TAP} onClick={p.onOpen}>{t.open}</Button>
+            {chat.link === "linked" && <Button type="button" size="xs" variant="outline" aria-expanded={p.replying} onClick={p.onReply}>{t.reply}</Button>}
+            <Button type="button" size="xs" variant="outline" onClick={p.onOpen}>{t.open}</Button>
           </div>
           {p.replying && (
             <div className="flex items-center gap-1">
               <input autoFocus value={p.draft} maxLength={TEXT_MAX_CHARS} aria-label={t.replyTo(name)} placeholder={t.messageTo(name)} onChange={(e) => p.onDraft(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); p.onSend(); } }}
                 className="focus-ring h-11 min-w-0 flex-1 rounded-full border border-input bg-transparent px-4 text-base sm:h-9 sm:text-sm" />
-              <Button type="button" size="icon" className="size-11 shrink-0 rounded-full sm:size-9" aria-label={t.sendReply} disabled={p.busy || !p.draft.trim()} onClick={p.onSend}><SendHorizontal aria-hidden /></Button>
+              <Button type="button" size="icon" variant="outline" className="size-11 shrink-0 rounded-full sm:size-9" aria-label={t.sendReply} disabled={p.busy || !p.draft.trim()} onClick={p.onSend}><SendHorizontal aria-hidden /></Button>
             </div>
           )}
         </>

@@ -2,11 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { cardTitle, closesItself, MessagePopupView, type MessagePopupViewProps } from "../src/web/components/message.popup.tsx";
 import { CARDS_MAX, FoldedCount, offerFor,onScreen } from "../src/web/components/peer.notice.tsx";
-import { TOASTER_REGION } from "../src/web/components/toaster.tsx";
+import { RequestAnswer } from "../src/web/components/inbox.request.tsx";
+import { PeopleCardView, type PeopleCard } from "../src/web/components/people.notice.tsx";
+import { Toast, TOASTER_REGION } from "../src/web/components/toaster.tsx";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { MessageNotifyView, systemState } from "../src/web/components/settings.notify.messages.tsx";
 import { detailsOf, frameDetails, waitsForDecision } from "../src/web/lib/peer.details.ts";
 import { addCard, addKeys, CLOSED_KEY, dropClosed, readKeys, showsThread, type PeerMessage, type PopupCard } from "../src/web/lib/peer.notice.ts";
-import { DEFAULT_PREFS, INSECURE_LINE, notifySystem, parsePrefs, permissionOf, type SystemDeps } from "../src/web/lib/peer.system.ts";
+import { DEFAULT_PREFS, INSECURE_LINE, notifySystem, OFFER_LINE, parsePrefs, permissionOf, type SystemDeps } from "../src/web/lib/peer.system.ts";
 import { secureHint } from "../src/web/lib/secure.context.ts";
 import { tabStatus, titleFor } from "../src/web/lib/tab.status.ts";
 
@@ -18,6 +21,8 @@ const review = { id: "r1", fromDevice: "DEV", msgId: "m1", threadId: "t 1", targ
 const details = detailsOf(MSG, { threads: [thread], reviews: [review], overview });
 
 const noop = () => undefined;
+/** [label, variant, size] of the text buttons. */
+const buttons = (html: string) => [...html.matchAll(/data-variant="(\w+)" data-size="([\w-]+)"[^>]*>([^<]+)</g)].map((m) => [m[3], m[1], m[2]]);
 const view = (p: Partial<MessagePopupViewProps> = {}) => renderToStaticMarkup(
   <MessagePopupView card={card()} details={details} showText busy={false} done={null} error={null} replying={false} draft="" left={null}
     opened={false} onReadAll={noop} onDraft={noop} onReply={noop} onSend={noop} onDecide={noop} onOpen={noop} onClose={noop} {...p} />);
@@ -46,13 +51,16 @@ describe("the card", () => {
     const html = view({ details: { ...details, review: { ...details.review!, ask: null } } });
     expect(html).toContain('role="status"');
     expect(html).toContain(">Reply<");
-    for (const s of [">Do it<", ">No<", "Send to", "Read it all", "border-tone-warning"]) expect(html).not.toContain(s);
+    for (const s of [">Do it<", ">No<", "Send to", "Read it all", "lucide-triangle-alert"]) expect(html).not.toContain(s);
     expect(view({ card: card({ kind: "unanswered" }), details: { ...details, review: null } })).toContain('role="alertdialog"'); // a failed reply
   });
 
   test("a request is an alertdialog with the Inbox card's buttons and no countdown; a handled one is a status", () => {
     const needs = view();
-    for (const s of ['role="alertdialog"', "border-tone-warning", ">Do it<", ">No<", ">Reply<", ">Open<"]) expect(needs).toContain(s);
+    for (const s of ['role="alertdialog"', "lucide-triangle-alert", ">Do it<", ">No<", ">Reply<", ">Open<"]) expect(needs).toContain(s);
+    for (const s of ["border-tone-warning", "border-2"]) expect(needs).not.toContain(s);
+    // Small buttons as in a toast; only the yes is filled.
+    expect(buttons(needs)).toEqual([["Do it", "default", "xs"], ["No", "outline", "xs"], ["Reply", "outline", "xs"], ["Open", "outline", "xs"]]);
     for (const s of ["Send to", "Yes, let", "Another manager", ">Block<"]) expect(needs).not.toContain(s);
     const calm = view({ card: card({ kind: "handled" }), details: { ...details, review: null }, left: 7 });
     expect(calm).toContain('role="status"');
@@ -68,7 +76,7 @@ describe("the card", () => {
     const html = view({ card: read, details: answered });
     expect(html).toContain("Parrot read it. It does not answer.");
     expect(html).toContain('role="status"'); // nothing is asked
-    expect(html).not.toContain("border-tone-warning");
+    expect(html).not.toContain("lucide-triangle-alert");
     for (const s of [">Reply<", ">Open<"]) expect(html).toContain(s);
     expect(view({ card: read, details: frameDetails(read.latest) })).toContain("Central read it. It does not answer.");
     expect(view({ card: read, details: answered, done: "Sent." })).not.toContain("does not answer");
@@ -93,8 +101,56 @@ describe("the card", () => {
   });
 
   test("targets are 44px on a phone, the box is top right or a top sheet and leaves the page clickable", () => {
-    expect(view()).toContain("min-h-11");
-    for (const s of ["pointer-events-none", "sm:right-2", "sm:w-[25rem]", "max-h-[65dvh]"]) expect(TOASTER_REGION).toContain(s);
+    const html = view({ offer: { onAsk: noop } });
+    const all = html.match(/<button[^>]*>/g)!;
+    expect(all).toHaveLength(6); // X, Do it, No, Reply, Open, Turn on
+    for (const b of all) expect(b).toContain("max-sm:min-h-11");
+    expect(all[0]).toContain("max-sm:min-w-11");
+    for (const s of ["pointer-events-none", "sm:right-0", "sm:w-[25.5rem]", "max-h-[65dvh]"]) expect(TOASTER_REGION).toContain(s);
+  });
+
+  test("two cards and a toast share the box and the X", () => {
+    const person: PeopleCard = { chat: { device: "d1", name: "Nabila", nickname: null, link: "linked", ready: "ready", caps: ["text"], online: false, lastSeen: null, muted: false, keep: 0, unread: 1, last: null }, seq: 1 };
+    const all = [
+      view(),
+      renderToStaticMarkup(<PeopleCardView card={person} showText now={1} replying={false} draft="" busy={false} done={false} error={null} onReply={noop} onDraft={noop} onSend={noop} onOpen={noop} onClose={noop} onBlock={noop} />),
+      renderToStaticMarkup(<Toast tone="info" onClose={noop}>Saved</Toast>),
+    ];
+    const x = (html: string) => /<button[^>]*aria-label="Dismiss notice"[^>]*>.*?<\/button>/.exec(html)![0];
+    for (const html of all) {
+      expect(html).toContain("rounded-xl border bg-card p-3 text-card-foreground shadow-lg");
+      expect(x(html)).toBe(x(all[2]!));
+    }
+  });
+
+  test("in the Inbox conversation a request's buttons keep their size", () => {
+    const inbox = renderToStaticMarkup(<RequestAnswer from="Peacock" text="run the checks" able unread={false} opened={false} busy={false} onRead={noop} onDecide={noop} />);
+    expect(buttons(inbox)).toEqual([["Do it", "default", "sm"], ["No", "outline", "sm"]]);
+  });
+
+  test("an Indonesian owner reads Indonesian; a plain message has Balas and Buka, no alarm", () => {
+    setCurrentLang("id");
+    try {
+      const plain = view({ card: card({ kind: "handled" }), details: { ...details, review: null }, left: 7, replying: true, offer: { onAsk: noop } });
+      for (const s of ["Peacock menulis kepada Parrot</h2>", ">Balas<", ">Buka<", 'aria-label="Tutup pemberitahuan"', 'aria-label="Balas Peacock"', 'placeholder="Tulis balasan"', 'aria-label="Kirim balasan"',
+        "Tampilkan juga saat tab ini di latar belakang?", ">Nyalakan<", "Tertutup dalam 7 detik"]) expect(plain).toContain(s);
+      expect(plain).not.toContain("lucide-triangle-alert");
+      for (const s of [">Reply<", ">Open<", "Closes in", "Turn on", "wrote to"]) expect(plain).not.toContain(s);
+      expect(cardTitle(frameDetails(MSG))).toBe("Rina, manager fox menulis kepada Anda");
+      expect(cardTitle(details)).toBe("Peacock meminta sesuatu dikerjakan");
+      expect(view()).toContain("Peacock meminta: run the checks");
+      expect(view()).toContain(">Kerjakan<");
+      expect(view({ showText: false })).toContain("Isi pesan disembunyikan.");
+      expect(view({ card: card({ kind: "read" }), details: frameDetails(MSG) })).toContain("Central sudah membacanya. Pesan ini tidak dijawab.");
+      expect(view({ card: addCard(addCard([], MSG), { ...MSG, id: "DEV:m2" })[0]!, details: frameDetails(MSG) })).toContain("2 pesan baru");
+      const two = addCard(addCard([], MSG), { ...MSG, id: "DEV:m2", kind: "answer" })[0]!;
+      expect(view({ card: two })).toContain("+1 pesan lebih baru");
+      expect(renderToStaticMarkup(<FoldedCount count={2} onExpand={noop} />)).toContain("2 lagi");
+      expect(OFFER_LINE()).toBe("Tampilkan juga saat tab ini di latar belakang?");
+    } finally {
+      setCurrentLang("en");
+    }
+    expect(OFFER_LINE()).toBe("Show these also when this tab is in the background?");
   });
 });
 

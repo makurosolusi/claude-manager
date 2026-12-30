@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { animalOf } from "@/components/manager.avatar.tsx";
 import { managerDocument } from "@/managers/manager.drawing.ts";
 import { LOOKS, type Look } from "@/managers/manager.looks.ts";
+import { words } from "../../lang/lang.ts";
 import { conversationHref, personHref } from "./inbox.conversations.ts";
 import { addKeys, frameKey, readKeys, type PeerMessage } from "./peer.notice.ts";
 import { isSecureContext, secureHint } from "./secure.context.ts";
@@ -66,7 +67,8 @@ export function permissionOf(w: Win = globalThis as Win): Permission {
 export const INSECURE_LINE = secureHint("notifications") ?? secureHint("notifications", { isSecureContext: false })!;
 export const BLOCKED_LINE = "Blocked by the browser. Allow Notifications for this site (the icon left of the address), then reload.";
 export const UNSUPPORTED_LINE = "This browser has no system notifications.";
-export const OFFER_LINE = "Show these also when this tab is in the background?";
+const OFFER = words({ line: "Show these also when this tab is in the background?" }, { line: "Tampilkan juga saat tab ini di latar belakang?" });
+export const OFFER_LINE = (): string => OFFER().line;
 
 /** Call from a click only. */
 export async function askPermission(): Promise<Permission> {

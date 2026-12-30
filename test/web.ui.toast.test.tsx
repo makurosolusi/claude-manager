@@ -45,7 +45,9 @@ describe("Toast action", () => {
 
 describe("one place for every notice", () => {
   test("the top right corner under the header, full width on phones; no page or message box moves it", async () => {
-    for (const c of ["top-[calc(3rem+env(safe-area-inset-top))]", "bottom-auto", "p-2", "left-0", "right-0", "sm:right-2", "sm:left-auto", "sm:w-[25rem]", "pointer-events-none"]) expect(TOASTER_REGION.split(" ")).toContain(c);
+    for (const c of ["top-[calc(3rem+env(safe-area-inset-top))]", "bottom-auto", "left-0", "right-0", "sm:right-0", "sm:left-auto", "pointer-events-none"]) expect(TOASTER_REGION.split(" ")).toContain(c);
+    // Room for the cards' shadow inside the scrolling region; the cards stay 1rem from the right and 24rem wide (phones: 0.5rem).
+    for (const c of ["px-2", "pt-2", "pb-6", "sm:pr-4", "sm:w-[25.5rem]"]) expect(TOASTER_REGION.split(" ")).toContain(c);
     expect(await Bun.file(new URL("../src/web/components/toaster.tsx", import.meta.url)).text()).not.toContain("data-composer-stack");
   });
   test("newest toast on top, older than three hidden, the drive plan card never", () => {

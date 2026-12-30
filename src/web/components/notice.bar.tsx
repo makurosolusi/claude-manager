@@ -47,11 +47,12 @@ interface Props {
 }
 
 const ICONS = { success: CircleCheck, info: Info, warning: TriangleAlert, danger: CircleAlert } as const;
-const CARD = "rounded-xl border bg-card p-3 text-card-foreground shadow-lg";
-const CLOSE = "flex shrink-0 items-center justify-center p-0.5 outline-hidden max-sm:min-h-11 max-sm:min-w-11 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
-const QUIET_CLOSE = "rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:-my-3 max-sm:-mr-3";
+// The look of every floating card; the message cards use these too.
+export const CARD = "rounded-xl border bg-card p-3 text-card-foreground shadow-lg";
+export const CLOSE = "flex shrink-0 items-center justify-center p-0.5 outline-hidden max-sm:min-h-11 max-sm:min-w-11 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+export const QUIET_CLOSE = "rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:-my-3 max-sm:-mr-3";
 
-const SAY = words({ dismiss: "Dismiss notice" }, { dismiss: "Tutup pemberitahuan" });
+export const SAY = words({ dismiss: "Dismiss notice" }, { dismiss: "Tutup pemberitahuan" });
 const ACTION = "shrink-0 self-center rounded-sm font-medium underline underline-offset-2 outline-hidden hover:opacity-70 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:-my-2 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center";
 
 /** Inline notice bar; success/info are polite status, danger is an alert. The auto-dismiss pauses while hovered or focused. */

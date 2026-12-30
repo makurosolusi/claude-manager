@@ -9,6 +9,7 @@ import { addKeys, CLOSED_KEY, usePopupCards, type PeerMessage, type PopupCard } 
 import { askPermission, getPrefs, INSECURE_LINE, notifySystem, usePermission, usePrefs, type Permission } from "@/lib/peer.system.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { refreshCounts } from "@/lib/use.nav.live.ts";
+import { words } from "../../lang/lang.ts";
 
 /** How many cards are on screen; older ones wait under "N more in Inbox". */
 export const CARDS_MAX = 3;
@@ -30,12 +31,17 @@ const onPhoneWidth = (changed: () => void) => {
 };
 const usePhoneWidth = (): boolean => useSyncExternalStore(onPhoneWidth, () => matchMedia(PHONE_QUERY).matches, () => false);
 
+const SAY = words(
+  { more: (n: number) => `${n} more`, moreInInbox: (n: number) => `${n} more in Inbox` },
+  { more: (n) => `${n} lagi`, moreInInbox: (n) => `${n} lagi di Inbox` },
+);
+
 /** A phone shows one card; the others wait behind this. */
 export function FoldedCount({ count, onExpand }: { count: number; onExpand: () => void }) {
   return (
     <button type="button" style={{ order: 1 }} onClick={onExpand}
       className="focus-ring pointer-events-auto flex min-h-11 shrink-0 items-center justify-center rounded-xl border bg-card text-sm font-medium shadow-lg">
-      {count} more
+      {SAY().more(count)}
     </button>
   );
 }
@@ -115,7 +121,7 @@ export function PeerNotices() {
       {!folded && count > CARDS_MAX && (
         <a href={conversationHref()} style={{ order: 1 }} onClick={() => { addKeys(CLOSED_KEY, cards.flatMap((c) => c.keys)); people.cards.forEach(people.close); }}
           className="focus-ring pointer-events-auto flex min-h-11 shrink-0 items-center justify-center rounded-xl border bg-card text-sm font-medium shadow-lg">
-          {count - CARDS_MAX} more in Inbox
+          {SAY().moreInInbox(count - CARDS_MAX)}
         </a>
       )}
     </>

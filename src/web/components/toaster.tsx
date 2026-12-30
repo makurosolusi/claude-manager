@@ -9,9 +9,10 @@ export const TOASTER_ID = "cm-toaster";
 // One fixed place: the top right corner under the header (below 640 px: the full width). Nothing is typed or sent there and the
 // message cards already live there, so it never moves for a page, a message box or the status bar.
 // The region is a manual popover in the browser's top layer, so a notice shows above a modal <dialog>; the popover defaults
-// (centered, bordered, full inset) are reset here. Its p-2 keeps the scroll from clipping shadows, so the boxes themselves stand
-// 3.5rem from the top, 1rem from the right and 24rem wide (phones: 0.5rem from each side).
-export const TOASTER_REGION = `pointer-events-none fixed top-[calc(3rem+env(safe-area-inset-top))] right-0 bottom-auto left-0 m-0 flex h-auto max-h-[65dvh] w-auto max-w-none flex-col gap-2 overflow-y-auto border-0 bg-transparent p-2 ${Z.toast} sm:right-2 sm:left-auto sm:max-h-[calc(100dvh-13rem)] sm:w-[25rem]`;
+// (centered, bordered, full inset) are reset here. Its padding keeps the scroll from clipping shadows (they fall down and to the
+// right: pb-6, and sm:pr-4 with sm:right-0); the boxes themselves stand 3.5rem from the top, 1rem from the right and 24rem wide
+// (phones: 0.5rem from each side).
+export const TOASTER_REGION = `pointer-events-none fixed top-[calc(3rem+env(safe-area-inset-top))] right-0 bottom-auto left-0 m-0 flex h-auto max-h-[65dvh] w-auto max-w-none flex-col gap-2 overflow-y-auto border-0 bg-transparent px-2 pt-2 pb-6 ${Z.toast} sm:right-0 sm:left-auto sm:max-h-[calc(100dvh-13rem)] sm:w-[25.5rem] sm:pr-4`;
 
 /** The two parts of the region, in this order: message cards, then toasts and the drive plan card. */
 export type ToasterSlotName = "messages" | "toasts";

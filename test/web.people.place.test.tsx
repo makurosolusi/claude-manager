@@ -110,6 +110,16 @@ describe("a new message", () => {
     }
     expect(freshChats([], [joined.chat])).toHaveLength(1);
   });
+  test("the card's buttons are small and outlined, Block keeps the danger colour; a phone gets 44px targets", () => {
+    const joined: PeopleCard = { chat: chat({ unread: 1, last: said("Nabila", NOW, { kind: "joined" }) }), seq: 1 };
+    for (const out of [view(true), view(true, { card: joined })]) {
+      const all = out.match(/<button[^>]*>/g)!;
+      expect(all).toHaveLength(3);
+      for (const b of all) expect(b).toContain("max-sm:min-h-11");
+      for (const b of all.slice(1)) expect(b).toContain('data-variant="outline" data-size="xs"');
+    }
+    expect(view(true, { card: joined })).toMatch(/text-tone-danger-fg[^>]*>Block</);
+  });
   test("people's and managers' cards share one stack: newest on top, three at most, one per person", () => {
     const ranks = new Map();
     rankCards(ranks, [{ thread: "a", seq: 1 }]);

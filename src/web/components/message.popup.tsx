@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { SendHorizontal, X } from "lucide-react";
+import { SendHorizontal, TriangleAlert, X } from "lucide-react";
 import { hasFace, ManagerAvatar } from "@/components/manager.avatar.tsx";
+import { CARD, CLOSE, QUIET_CLOSE, SAY as CLOSE_SAY } from "@/components/notice.bar.tsx";
 import { RequestAnswer } from "@/components/inbox.request.tsx";
 import { DeviceName } from "@/components/name.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -8,6 +9,7 @@ import { loadDraft, saveDraft } from "@/lib/chat.draft.ts";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { conversationHref } from "@/lib/inbox.conversations.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { asksWork, decide, mustRead, oneAtATime, outcomeText, revealHidden, type Act } from "@/lib/inbox.thread.view.ts";
 import { actOn, type ReviewAction } from "@/lib/messages.client.ts";
 import { frameDetails, loadDetails, waitsForDecision, type CardDetails } from "@/lib/peer.details.ts";
@@ -20,22 +22,39 @@ import { whyFailed } from "@/lib/workspace.files.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
-  { hiddenNote: "Hidden characters found. Each one is shown as its code, like ⟨U+202E⟩." },
-  { hiddenNote: "Ada karakter tersembunyi. Masing-masing ditampilkan sebagai kodenya, misalnya ⟨U+202E⟩." },
+  {
+    hiddenNote: "Hidden characters found. Each one is shown as its code, like ⟨U+202E⟩.",
+    asks: (name: string, ask: string) => `${name} asks: ${ask}`, asksWork: (name: string) => `${name} asks for work`,
+    wroteTo: (name: string, to: string | null) => `${name} wrote to ${to ?? "you"}`,
+    reply: "Reply", open: "Open", sendReply: "Send reply", writeReply: "Write a reply", replyTo: (name: string) => `Reply to ${name}`,
+    textHidden: "Message text is hidden.", newMessages: (n: number) => `${n} new messages`,
+    newer: (n: number) => `+${n} newer ${n === 1 ? "message" : "messages"}`,
+    onlyRead: (who: string) => `${who} read it. It does not answer.`, closesIn: (s: number) => `Closes in ${s} s`,
+    turnOn: "Turn on", sent: "Sent.", send: "send the message", thatManager: "That manager",
+  },
+  {
+    hiddenNote: "Ada karakter tersembunyi. Masing-masing ditampilkan sebagai kodenya, misalnya ⟨U+202E⟩.",
+    asks: (name, ask) => `${name} meminta: ${ask}`, asksWork: (name) => `${name} meminta sesuatu dikerjakan`,
+    wroteTo: (name, to) => `${name} menulis kepada ${to ?? "Anda"}`,
+    reply: "Balas", open: "Buka", sendReply: "Kirim balasan", writeReply: "Tulis balasan", replyTo: (name) => `Balas ${name}`,
+    textHidden: "Isi pesan disembunyikan.", newMessages: (n) => `${n} pesan baru`,
+    newer: (n) => `+${n} pesan lebih baru`,
+    onlyRead: (who) => `${who} sudah membacanya. Pesan ini tidak dijawab.`, closesIn: (s) => `Tertutup dalam ${s} detik`,
+    turnOn: "Nyalakan", sent: "Terkirim.", send: "mengirim pesan", thatManager: "Manager itu",
+  },
 );
 
 /** How long a card stays that closes by itself (closesItself). */
 export const CARD_SECONDS = 10;
 /** How long a card says what happened before it closes. */
 const DONE_MS = 3_000;
-const TAP = "min-h-11 sm:min-h-8";
 
 /** Whether the card counts down: only one that was answered, or needed no answer, with nothing left to decide. */
 export const closesItself = (m: PeerMessage, review: CardDetails["review"]): boolean => !needsOwner(m) && !waitsForDecision(m, review);
 
 /** `text`: false leaves out what is asked, for a screen where message text is hidden. */
 export const cardTitle = (d: CardDetails, text = false): string =>
-  asksWork(d.review) ? (text ? `${d.name} asks: ${revealHidden(d.review!.ask!).text}` : `${d.name} asks for work`) : `${d.name} wrote to ${d.manager?.name ?? "you"}`;
+  asksWork(d.review) ? (text ? SAY().asks(d.name, revealHidden(d.review!.ask!).text) : SAY().asksWork(d.name)) : SAY().wroteTo(d.name, d.manager?.name ?? null);
 
 export interface MessagePopupViewProps {
   card: PopupCard;
@@ -79,8 +98,8 @@ export function MessagePopupView(p: MessagePopupViewProps) {
   const newer = d.requestId && d.requestId !== card.latest.id ? card.ids.length - 1 - card.ids.indexOf(d.requestId) : 0;
   const more = (
     <>
-      {d.hasThread && <Button type="button" size="sm" variant={asks ? "ghost" : "default"} className={TAP} aria-expanded={p.replying} onClick={p.onReply}>Reply</Button>}
-      <Button type="button" size="sm" variant="ghost" className={TAP} onClick={p.onOpen}>Open</Button>
+      {d.hasThread && <Button type="button" size="xs" variant="outline" aria-expanded={p.replying} onClick={p.onReply}>{SAY().reply}</Button>}
+      <Button type="button" size="xs" variant="outline" onClick={p.onOpen}>{SAY().open}</Button>
     </>
   );
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -90,35 +109,35 @@ export function MessagePopupView(p: MessagePopupViewProps) {
   };
   return (
     <section role={needs ? "alertdialog" : "status"} aria-label={title} data-companion-row="never"
-      className={cn("pointer-events-auto flex w-full min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 text-sm text-card-foreground shadow-lg", "motion-safe:transition motion-safe:duration-200 motion-safe:starting:-translate-y-3 motion-safe:starting:opacity-0", needs && "border-2 border-tone-warning")}>
-      <header className="flex items-start gap-2">
-        {hasFace(d.animal) ? <ManagerAvatar animal={d.animal} call={d.name} size={36} />
-          : <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted font-semibold text-muted-foreground">{d.name.charAt(0).toUpperCase()}</span>}
+      className={cn("pointer-events-auto flex w-full min-w-0 flex-col gap-2 text-sm", CARD, "motion-safe:transition motion-safe:duration-200 motion-safe:starting:-translate-y-3 motion-safe:starting:opacity-0")}>
+      <header className="flex items-start gap-3">
+        {hasFace(d.animal) ? <ManagerAvatar animal={d.animal} call={d.name} size={24} />
+          : <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">{d.name.charAt(0).toUpperCase()}</span>}
         <div className="min-w-0 flex-1">
-          <h2 className="font-semibold [overflow-wrap:anywhere]">{title}</h2>
+          <h2 className="font-medium [overflow-wrap:anywhere]">{needs && <TriangleAlert aria-hidden className={cn("mr-1.5 inline size-4 align-text-bottom", TONE_CLASSES.warning.text)} />}{title}</h2>
           <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-            {d.device && d.device !== d.name && <><DeviceName name={d.device} className="max-w-full align-bottom" /> · </>}<Stamp at={new Date(card.latest.at).toISOString()} />{card.ids.length > 1 && !newer ? ` · ${card.ids.length} new messages` : ""}
+            {d.device && d.device !== d.name && <><DeviceName name={d.device} className="max-w-full align-bottom" /> · </>}<Stamp at={new Date(card.latest.at).toISOString()} />{card.ids.length > 1 && !newer ? ` · ${SAY().newMessages(card.ids.length)}` : ""}
           </p>
         </div>
-        <Button type="button" size="icon" variant="ghost" className="-mt-1 -mr-1 size-11 shrink-0 sm:size-8" aria-label="Close" onClick={p.onClose}><X aria-hidden /></Button>
+        <button type="button" aria-label={CLOSE_SAY().dismiss} onClick={p.onClose} className={cn(CLOSE, QUIET_CLOSE)}><X aria-hidden className="size-4" /></button>
       </header>
-      {expanded ? null : !p.showText ? <p className="text-muted-foreground">Message text is hidden.</p>
+      {expanded ? null : !p.showText ? <p className="text-muted-foreground">{SAY().textHidden}</p>
         // A short text is never clamped, so it cannot be cut at any width.
         : words.text && <p className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", long && "line-clamp-3")}>{words.text}</p>}
       {!expanded && p.showText && words.hidden && <p className="text-xs text-tone-warning-fg">{SAY().hiddenNote}</p>}
-      {newer > 0 && <p className="text-xs font-medium">+{newer} newer {newer === 1 ? "message" : "messages"}</p>}
-      {onlyRead && !p.done && <p className="text-xs font-medium">{d.manager?.name ?? CENTRAL_NAME} read it. It does not answer.</p>}
+      {newer > 0 && <p className="text-xs font-medium">{SAY().newer(newer)}</p>}
+      {onlyRead && !p.done && <p className="text-xs font-medium">{SAY().onlyRead(d.manager?.name ?? CENTRAL_NAME)}</p>}
       {p.done ? <p role="status" className="text-muted-foreground">{p.done}</p> : (
         <>
           {asks ? (
-            <RequestAnswer from={d.name} text={d.stored ? d.text : null} file={p.showText || expanded ? d.file : null} able={d.manager !== null} opened={expanded}
+            <RequestAnswer card from={d.name} text={d.stored ? d.text : null} file={p.showText || expanded ? d.file : null} able={d.manager !== null} opened={expanded}
               unread={!expanded && (!p.showText || long || !!d.file)} busy={p.busy} onRead={p.onReadAll} onDecide={p.onDecide}>{more}</RequestAnswer>
           ) : <div className="flex flex-wrap gap-2">{more}</div>}
           {p.replying && d.hasThread && (
             <div className="flex items-center gap-1">
-              <input autoFocus value={p.draft} aria-label={`Reply to ${d.name}`} placeholder="Write a reply" onChange={(e) => p.onDraft(e.target.value)} onKeyDown={onKey}
+              <input autoFocus value={p.draft} aria-label={SAY().replyTo(d.name)} placeholder={SAY().writeReply} onChange={(e) => p.onDraft(e.target.value)} onKeyDown={onKey}
                 className="focus-ring h-11 min-w-0 flex-1 rounded-md border border-input bg-transparent px-3 text-base sm:h-9 sm:text-sm" />
-              <Button type="button" size="icon" className="size-11 shrink-0 sm:size-9" aria-label="Send reply" disabled={p.busy || !p.draft.trim()} onClick={p.onSend}><SendHorizontal aria-hidden /></Button>
+              <Button type="button" size="icon" variant="outline" className="size-11 shrink-0 sm:size-9" aria-label={SAY().sendReply} disabled={p.busy || !p.draft.trim()} onClick={p.onSend}><SendHorizontal aria-hidden /></Button>
             </div>
           )}
         </>
@@ -126,8 +145,8 @@ export function MessagePopupView(p: MessagePopupViewProps) {
       {p.error && <p role="alert" className="text-xs text-tone-danger-fg">{p.error}</p>}
       {p.offer && !p.done && (
         <p className="flex flex-wrap items-center gap-x-2 pt-2 text-xs text-muted-foreground">
-          {p.offer.note ?? OFFER_LINE}
-          {p.offer.onAsk && <Button type="button" size="sm" variant="link" className="min-h-11 px-0 sm:min-h-6" onClick={p.offer.onAsk}>Turn on</Button>}
+          {p.offer.note ?? OFFER_LINE()}
+          {p.offer.onAsk && <Button type="button" size="xs" variant="outline" onClick={p.offer.onAsk}>{SAY().turnOn}</Button>}
         </p>
       )}
       {p.left !== null && !p.done && (
@@ -136,7 +155,7 @@ export function MessagePopupView(p: MessagePopupViewProps) {
             <span className="block h-full bg-primary transition-[width] duration-1000 ease-linear motion-reduce:transition-none" style={{ width: `${(p.left / CARD_SECONDS) * 100}%` }} />
           </span>
           {/* Not announced: a status that changes every second would be read every second. */}
-          <span aria-hidden className="tabular-nums">Closes in {p.left} s</span>
+          <span aria-hidden className="tabular-nums">{SAY().closesIn(p.left)}</span>
         </div>
       )}
     </section>
@@ -216,14 +235,14 @@ export function MessagePopup({ card, showText, hidden, replying, offer, onReply,
     try {
       await postToThread(card.thread, draft);
       write("");
-      finish("Sent.");
+      finish(SAY().sent);
     } catch (err) {
-      setError(couldnt("send the message", whyFailed(err)));
+      setError(couldnt(SAY().send, whyFailed(err)));
     }
   });
   const onDecide = (action: ReviewAction) => run(async () => {
     if (!details.review) return;
-    const manager = details.manager?.name ?? "That manager";
+    const manager = details.manager?.name ?? SAY().thatManager;
     let went = false;
     const act: Act = async (a, id, to) => {
       const res = await actOn(a, id, to);
