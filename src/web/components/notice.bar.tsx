@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from "lucide-react";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -42,13 +42,21 @@ interface Props {
   autoDismissMs?: number;
   /** The one thing to do about it: a link (`href`) or a button (`onClick`). */
   action?: { label: string; href?: string; onClick?: () => void };
+  /** The floating card of a toast: normal text, and the tone only in one icon. */
+  floating?: boolean;
 }
+
+const ICONS = { success: CircleCheck, info: Info, warning: TriangleAlert, danger: CircleAlert } as const;
+const CARD = "rounded-xl border bg-card p-3 text-card-foreground shadow-lg";
+const CLOSE = "flex shrink-0 items-center justify-center p-0.5 outline-hidden max-sm:min-h-11 max-sm:min-w-11 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const QUIET_CLOSE = "rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:-my-3 max-sm:-mr-3";
 
 const SAY = words({ dismiss: "Dismiss notice" }, { dismiss: "Tutup pemberitahuan" });
 const ACTION = "shrink-0 self-center rounded-sm font-medium underline underline-offset-2 outline-hidden hover:opacity-70 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:-my-2 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center";
 
 /** Inline notice bar; success/info are polite status, danger is an alert. The auto-dismiss pauses while hovered or focused. */
-export function NoticeBar({ tone, children, onClose, autoDismissMs, action }: Props) {
+export function NoticeBar({ tone, children, onClose, autoDismissMs, action, floating }: Props) {
+  const Icon = ICONS[tone];
   const ms = onClose ? (autoDismissMs ?? (tone === "success" ? NOTICE_AUTO_DISMISS_MS.success : 0)) : 0;
   const timer = useRef<PausableTimer | null>(null);
   useEffect(() => {
@@ -73,9 +81,10 @@ export function NoticeBar({ tone, children, onClose, autoDismissMs, action }: Pr
       onMouseLeave={() => hold("hover", false)}
       onFocus={() => hold("focus", true)}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hold("focus", false); }}
-      className={`flex items-start gap-3 rounded-md px-3 py-2 text-sm ${TONE_CLASSES[tone].badge}`}
+      className={`flex items-start gap-3 text-sm ${floating ? CARD : `rounded-md px-3 py-2 ${TONE_CLASSES[tone].badge}`}`}
     >
-      <div className="min-w-0 flex-1">{children}</div>
+      {floating && <Icon aria-hidden className={`mt-0.5 size-4 shrink-0 ${TONE_CLASSES[tone].text}`} />}
+      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</div>
       {action && (action.href
         ? <a href={action.href} onClick={action.onClick} className={ACTION}>{action.label}</a>
         : <button type="button" onClick={action.onClick} className={ACTION}>{action.label}</button>)}
@@ -83,7 +92,7 @@ export function NoticeBar({ tone, children, onClose, autoDismissMs, action }: Pr
         type="button"
         aria-label={SAY().dismiss}
         onClick={onClose}
-        className="flex shrink-0 items-center justify-center rounded-sm p-0.5 outline-hidden hover:opacity-70 max-sm:-my-2 max-sm:-mr-2 max-sm:min-h-11 max-sm:min-w-11 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+        className={`${CLOSE} ${floating ? QUIET_CLOSE : "rounded-sm hover:opacity-70 max-sm:-my-2 max-sm:-mr-2"}`}
       >
         <X aria-hidden className="size-4" />
       </button>}

@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { pausableTimer } from "../src/web/components/notice.bar.tsx";
 import { Panel } from "../src/web/components/panel.tsx";
-import { ACTION_TOAST_MS, Toast } from "../src/web/components/toaster.tsx";
+import { ACTION_TOAST_MS, placeRegion, raiseRegion, SLOT_CLASSES, Toast, TOASTER_REGION } from "../src/web/components/toaster.tsx";
 import { armUpdateToast, UPDATE_TOAST_MS } from "../src/web/components/whatsnew.toast.tsx";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
@@ -13,12 +13,12 @@ const html = (el: ReactElement) => renderToStaticMarkup(el);
 type El = ReactElement<{ children?: unknown; onClick?: () => void; autoDismissMs?: number }>;
 
 /** The NoticeBar element inside a Toast (Toast has no hooks, so it can be called directly). */
-const bar = (t: ReactElement) => (((t as El).props.children as El[])[1]) as El;
+const bar = (t: ReactElement) => (t as El).props.children as El;
 
 describe("Toast action", () => {
   test("renders the action button after the text", () => {
     const out = html(<Toast tone="success" onClose={noop} action={{ label: "Undo", onClick: noop }}>Deleted</Toast>);
-    expect(out).toMatch(/Deleted<button type="button"[^>]*>Undo<\/button>/);
+    expect(out).toMatch(/Deleted<button [^>]*data-variant="outline" data-size="xs"[^>]*>Undo<\/button>/);
   });
   test("clicking it runs the action, then closes the toast", () => {
     const calls: string[] = [];
@@ -34,6 +34,79 @@ describe("Toast action", () => {
     const custom = Toast({ tone: "danger", onClose: noop, autoDismissMs: 0, action: { label: "Undo", onClick: noop }, children: "x" });
     expect(bar(custom).props.autoDismissMs).toBe(0);
     expect(bar(Toast({ tone: "danger", onClose: noop, children: "x" })).props.autoDismissMs).toBeUndefined();
+  });
+});
+
+describe("one place for every notice", () => {
+  test("the top right corner under the header, full width on phones; no page or message box moves it", async () => {
+    for (const c of ["top-[calc(3rem+env(safe-area-inset-top))]", "bottom-auto", "p-2", "left-0", "right-0", "sm:right-2", "sm:left-auto", "sm:w-[25rem]", "pointer-events-none"]) expect(TOASTER_REGION.split(" ")).toContain(c);
+    expect(await Bun.file(new URL("../src/web/components/toaster.tsx", import.meta.url)).text()).not.toContain("data-composer-stack");
+  });
+  test("newest toast on top, older than three hidden, the drive plan card never", () => {
+    expect(SLOT_CLASSES.toasts).toContain("flex-col-reverse");
+    expect(SLOT_CLASSES.toasts).toContain("[&>*:nth-last-child(n+4):not([role=alertdialog])]:hidden");
+  });
+
+  /** A page with a body and at most one open modal dialog, for the shared element to move between. */
+  function page() {
+    const g = globalThis as unknown as { document?: unknown };
+    const had = g.document;
+    const calls: string[] = [];
+    const doc = { body: {} as object, dialogs: [] as object[], activeElement: null as unknown, querySelectorAll: () => doc.dialogs };
+    const el = { parentElement: null as unknown, contains: (x: unknown) => x === reply, matches: () => true, hidePopover() {}, showPopover: () => void calls.push("show") };
+    const home = (name: string) => {
+      const node = { append: () => { calls.push(`to ${name}`); el.parentElement = node; doc.activeElement = null; } };
+      return node;
+    };
+    const reply = { focus: () => { doc.activeElement = reply; } };
+    const dialog = home("dialog");
+    doc.body = home("body");
+    el.parentElement = doc.body;
+    g.document = doc;
+    return { doc, dialog, el: el as unknown as HTMLElement, reply, calls, restore: () => { g.document = had; } };
+  }
+
+  test("into an open modal dialog, and back into the body once it is gone", () => {
+    const p = page();
+    try {
+      p.doc.dialogs = [p.dialog];
+      placeRegion(p.el, false);
+      expect(p.calls).toEqual(["to dialog", "show"]);
+      p.doc.dialogs = [];
+      placeRegion(p.el, false);
+      expect(p.calls.slice(2)).toEqual(["to body", "show"]);
+    } finally { p.restore(); }
+  });
+  test("typing in a card's reply box keeps the focus through a new toast and a move", () => {
+    const p = page();
+    try {
+      p.reply.focus();
+      raiseRegion(p.el);
+      expect(p.doc.activeElement).toBe(p.reply);
+      p.calls.length = 0;
+      placeRegion(p.el, true); // nothing to move: left alone while he types
+      expect(p.calls).toEqual([]);
+      p.doc.dialogs = [p.dialog];
+      placeRegion(p.el, false);
+      expect(p.doc.activeElement).toBe(p.reply);
+    } finally { p.restore(); }
+  });
+});
+
+describe("one look", () => {
+  test.each(["success", "info", "warning", "danger"] as const)("%s: card colours and text, the tone only in one icon", (tone) => {
+    const out = html(<Toast tone={tone} onClose={noop}>Saved</Toast>);
+    expect(out).toContain("rounded-xl border bg-card p-3 text-card-foreground shadow-lg");
+    expect(out.match(new RegExp(`text-tone-${tone}-fg`, "g"))).toHaveLength(1);
+    expect(out).not.toContain(`bg-tone-${tone}`);
+    expect(out.match(/<svg/g)).toHaveLength(2); // the tone's icon and the ×
+    expect(out).toContain(`role="${tone === "danger" ? "alert" : "status"}"`);
+  });
+  test("a long word wraps and the × stays; empty text is fine", () => {
+    const out = html(<Toast tone="info" onClose={noop}>{"x".repeat(500)}</Toast>);
+    expect(out).toContain("min-w-0 flex-1 [overflow-wrap:anywhere]");
+    expect(out).toContain('aria-label="Dismiss notice"');
+    expect(html(<Toast tone="info" onClose={noop}>{""}</Toast>)).toContain('role="status"');
   });
 });
 

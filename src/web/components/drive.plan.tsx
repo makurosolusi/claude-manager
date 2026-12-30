@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { DRIVE_PLAN_CONFIRM_MS } from "../../host/drive.types.ts";
 import { Button } from "@/components/ui/button.tsx";
-import { Z } from "@/lib/layers.ts";
+import { inToaster } from "@/components/toaster.tsx";
 
 // T-857: the one confirmation card of a drive plan. It lists the steps in plain words; Run starts them, Cancel, Esc (handled
 // by the drive layer) or DRIVE_PLAN_CONFIRM_MS without an answer cancels. Marked for the owner only, so a drive op can never press Run.
@@ -13,9 +13,9 @@ export function DrivePlanCard({ ask }: { ask: PlanAsk }) {
     const t = setTimeout(() => ask.answer(false), DRIVE_PLAN_CONFIRM_MS);
     return () => clearTimeout(t);
   }, [ask]);
-  return (
+  return inToaster("toasts", (
     <div role="alertdialog" aria-label={`${ask.by} wants to do ${ask.steps.length} steps`} data-drive="owner"
-      className={`fixed bottom-24 right-4 w-[min(24rem,calc(100vw-2rem))] rounded-lg border bg-popover p-4 text-sm text-popover-foreground shadow-lg ${Z.toast}`}>
+      className="pointer-events-auto w-full min-w-0 rounded-xl border bg-card p-3 text-sm text-card-foreground shadow-lg [overflow-wrap:anywhere] motion-safe:transition motion-safe:duration-200 motion-safe:starting:-translate-y-3 motion-safe:starting:opacity-0">
       <p className="font-medium">{ask.by} wants to do this for you:</p>
       <ol className="mt-2 list-decimal space-y-1 pl-5">
         {ask.steps.map((s, i) => <li key={i}>{s}</li>)}
@@ -26,5 +26,5 @@ export function DrivePlanCard({ ask }: { ask: PlanAsk }) {
       </div>
       <p className="mt-2 text-xs text-muted-foreground">Esc cancels; you can Undo or Stop while it runs.</p>
     </div>
-  );
+  ));
 }

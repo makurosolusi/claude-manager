@@ -282,7 +282,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       onRename={writable && !requestsTab && chatActionsShown(place) ? renameChat : undefined}
       chat={chatMenu()}
       newChatHref={workspaceHref(root?.id)}
-      notice={tidy.toast && <div className={`${CHAT_COLUMN} pb-2`}><UndoToast toast={tidy.toast} onUndo={tidy.toast.undo && tidy.undo} onClose={tidy.dismiss} /></div>}
+      notice={tidy.toast && <UndoToast toast={tidy.toast} onUndo={tidy.toast.undo && tidy.undo} onClose={tidy.dismiss} />}
       panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, max: ctl.max && (ctl.tab === "preview" || ctl.tab === "terminal"), min: ctl.min && ctl.tab === "terminal", node: <WorkspacePanel key={here.id} ctl={ctl} rootId={here.id} chatId={chat ?? null} changes={changes} onMention={(path) => { const text = mentionToken(path); if (text) setMention((m) => ({ text, n: (m?.n ?? 0) + 1 })); }} onMentionItems={(items) => setMention((m) => ({ items, n: (m?.n ?? 0) + 1 }))} onAsk={(text) => setMention((m) => ({ text, n: (m?.n ?? 0) + 1 }))} /> } : undefined}
       tasks={place === "panel" && roots ? { docked: tasksDocked, node: tasksDocked ? <TasksPanel place="panel" params={params}>{tasksView}</TasksPanel> : <TasksDrawer params={params}><TasksPanel place="panel" params={params} autoFocus>{tasksView}</TasksPanel></TasksDrawer> } : undefined}
       rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={() => { close(); first.close(); }} onChanged={recents.reload} onRootsChanged={reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} onFolder={onFolder} />}

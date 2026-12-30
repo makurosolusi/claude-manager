@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { CircleCheck } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import type { JobDone } from "@/components/job.form.tsx";
@@ -94,7 +93,7 @@ export function JobToast({ done, onClose, link = true }: { done: JobDone | null;
   const wait = pending ? null : state;
   return (
     <Toast tone={done.warning || wait ? "warning" : pending ? "info" : "success"} onClose={onClose}>
-        <p className="flex items-center gap-1.5 font-medium"><CircleCheck aria-hidden className="size-4" />{done.said ?? (pending ? t.requested(jobTitle(done.job)) : t.job(jobTitle(done.job), wait ? t.wait[wait] : t.title[done.how]))}</p>
+        <p className="font-medium">{done.said ?? (pending ? t.requested(jobTitle(done.job)) : t.job(jobTitle(done.job), wait ? t.wait[wait] : t.title[done.how]))}</p>
         <p className="text-xs break-words">{done.name ?? (pending ? t.checking : doneText(done, wait))}</p>
         {done.warning && <p className="mt-1 text-xs">{done.warning}</p>}
         {link && <a className="mt-1 inline-flex min-h-9 items-center underline underline-offset-2 max-sm:min-h-11" href={hashHref(`/jobs/${done.job.id}`)}>{t.open}</a>}

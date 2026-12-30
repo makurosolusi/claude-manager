@@ -1,11 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { cardTitle, MessagePopup } from "@/components/message.popup.tsx";
 import { PeopleNotice, usePeopleCards, type PeopleCard } from "@/components/people.notice.tsx";
-import { raiseRegion } from "@/components/toaster.tsx";
+import { inToaster } from "@/components/toaster.tsx";
 import { conversationHref } from "@/lib/inbox.conversations.ts";
 import { revealHidden } from "@/lib/inbox.thread.view.ts";
-import { Z } from "@/lib/layers.ts";
 import { loadDetails } from "@/lib/peer.details.ts";
 import { addKeys, CLOSED_KEY, usePopupCards, type PeerMessage, type PopupCard } from "@/lib/peer.notice.ts";
 import { askPermission, getPrefs, INSECURE_LINE, notifySystem, usePermission, usePrefs, type Permission } from "@/lib/peer.system.ts";
@@ -16,9 +14,6 @@ import { refreshCounts } from "@/lib/use.nav.live.ts";
 export const CARDS_MAX = 3;
 /** After a page is opened: by then the conversation has been read, so the unread count can be read again. */
 const READ_SETTLE_MS = 1_000;
-
-// A sheet from the top on a phone, the top right corner elsewhere; capped so the message box below stays free.
-export const REGION = `pointer-events-none fixed inset-x-0 top-0 bottom-auto m-0 flex h-auto max-h-[65dvh] w-auto max-w-none flex-col gap-2 overflow-y-auto border-0 bg-transparent p-2 ${Z.toast} sm:top-14 sm:right-4 sm:left-auto sm:max-h-[calc(100dvh-13rem)] sm:w-[25rem] sm:p-1`;
 
 /** Ids of the cards to show: the newest CARDS_MAX, and always the one being replied to. */
 export function onScreen(cards: readonly Pick<PopupCard, "thread" | "seq">[], replying: string | null, max = CARDS_MAX): Set<string> {
@@ -43,36 +38,6 @@ export function FoldedCount({ count, onExpand }: { count: number; onExpand: () =
       {count} more
     </button>
   );
-}
-
-/**
- * One box above everything: in the top layer, and inside the open modal dialog when there is one (the rest of the page takes no
- * clicks then). The box is moved, not remounted, so a half-written reply survives. `raise` changing puts it back on top.
- */
-function Region({ raise, children }: { raise: number; children: ReactNode }) {
-  const [el] = useState(() => {
-    const div = document.createElement("div");
-    div.className = REGION;
-    div.setAttribute("popover", "manual");
-    div.setAttribute("aria-label", "Messages");
-    return div;
-  });
-  useLayoutEffect(() => {
-    const place = (again: boolean) => {
-      const home = [...document.querySelectorAll("dialog:modal")].at(-1) ?? document.body;
-      const active = el.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
-      if (el.parentElement !== home) home.append(el);
-      else if (!again || active) return;
-      raiseRegion(el);
-      active?.focus();
-    };
-    place(true);
-    const watch = new MutationObserver((list) => place(list.some((r) => r.type === "attributes")));
-    watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
-    return () => watch.disconnect();
-  }, [el, raise]);
-  useEffect(() => () => el.remove(), [el]);
-  return createPortal(children, el);
 }
 
 /** What the first card says about notifications while the tab is behind; null when there is nothing to offer or explain. */
@@ -132,8 +97,8 @@ export function PeerNotices() {
   const visible = onScreen(stack, replying, folded ? 1 : CARDS_MAX);
   const top = stack.reduce((a, b) => (b.seq > a.seq ? b : a));
   const offer = offerFor(permission, prefs.system, () => void askPermission());
-  return (
-    <Region raise={top.seq}>
+  return inToaster("messages", (
+    <>
       {people.cards.map((c) => {
         const thread = personThread(c);
         return (
@@ -153,6 +118,6 @@ export function PeerNotices() {
           {count - CARDS_MAX} more in Inbox
         </a>
       )}
-    </Region>
-  );
+    </>
+  ), top.seq);
 }

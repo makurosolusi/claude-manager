@@ -16,19 +16,27 @@ describe("Toast portal", () => {
     const appended: Record<string, unknown>[] = [];
     g.document = {
       getElementById: (id: string) => appended.find((e) => e.id === id) ?? null,
-      createElement: () => { const el: Record<string, unknown> = { nodeType: 1, attrs: {} }; el.setAttribute = (k: string, v: string) => { (el.attrs as Record<string, string>)[k] = v; }; return el; },
+      createElement: () => {
+        const kids: { attrs: Record<string, string> }[] = [];
+        const el: Record<string, unknown> = { nodeType: 1, attrs: {}, kids };
+        el.setAttribute = (k: string, v: string) => { (el.attrs as Record<string, string>)[k] = v; };
+        el.appendChild = (kid: { attrs: Record<string, string> }) => kids.push(kid);
+        el.querySelector = (q: string) => kids.find((k) => q === `[data-slot="${k.attrs["data-slot"]}"]`) ?? null;
+        return el;
+      },
       body: { append: (el: Record<string, unknown>) => appended.push(el) },
     };
     const first = Toast({ tone: "success", onClose: () => {}, children: "Saved" }) as unknown as { containerInfo: Record<string, unknown> };
     const second = Toast({ tone: "danger", onClose: () => {}, children: "Failed" }) as unknown as { containerInfo: Record<string, unknown> };
     expect(appended).toHaveLength(1);
     expect(first.containerInfo).toBe(second.containerInfo);
-    expect(first.containerInfo).toMatchObject({ id: TOASTER_ID, attrs: { "aria-live": "polite", "aria-label": "Notifications" } });
-    expect(String(first.containerInfo.className)).toContain("[&>*:nth-last-child(n+4)]:hidden"); // at most 3 show
+    expect(appended[0]).toMatchObject({ id: TOASTER_ID, attrs: { "aria-label": "Notifications" } });
+    expect((appended[0]!.kids as { attrs: object }[]).map((k) => k.attrs)).toMatchObject([{ "data-slot": "messages" }, { "data-slot": "toasts", "aria-live": "polite" }]);
+    expect(first.containerInfo).toMatchObject({ attrs: { "data-slot": "toasts" } });
   });
-  test("wide keeps the AgentNotice width", () => {
-    expect(renderToStaticMarkup(<Toast tone="info" onClose={() => {}} wide>x</Toast>)).toContain("sm:w-[28rem]");
-    expect(renderToStaticMarkup(<Toast tone="info" onClose={() => {}}>x</Toast>)).toContain("sm:w-96");
+  test("wide no longer changes the width", () => {
+    const of = (wide: boolean) => renderToStaticMarkup(<Toast tone="info" onClose={() => {}} wide={wide}>x</Toast>);
+    expect(of(true)).toBe(of(false));
   });
 });
 

@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import { clearComposer, TOASTER_REGION } from "../src/web/components/toaster.tsx";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { NoteCategory, NoteItem, Release, WhatsnewView } from "../src/whatsnew/whatsnew.types.ts";
 import { WhatsnewLink } from "../src/web/components/whatsnew.entry.tsx";
@@ -229,19 +228,7 @@ describe("whatsnew unread dot and toast", () => {
   test("the toast offers Go back, naming the version, only when there is one to go back to", () => {
     const say = (goBack?: { to: string; onClick: () => void }) => renderToStaticMarkup(<UpdateToast view={{ version: "3.22.0", unread: 1 }} onClose={noop} goBack={goBack} />);
     expect(say()).not.toContain("Go back");
-    expect(say({ to: "3.21.0", onClick: noop })).toMatch(/<button type="button"[^>]*>Go back to 3\.21\.0<\/button>/);
-  });
-
-  test("the toast stack is at the bottom, never over a page header, and lifts over a message box it would cover", () => {
-    expect(TOASTER_REGION).toContain("top-auto");
-    expect(TOASTER_REGION).toContain("bottom-[calc(5rem+var(--status-bar))]"); // phones: above the floating button (the bar is 0 there)
-    expect(TOASTER_REGION).toContain("sm:bottom-[calc(4rem+var(--status-bar))]"); // wide: above the page footer and the status bar
-    const at = (left: number, top: number, right: number, bottom: number) => ({ getBoundingClientRect: () => ({ left, top, right, bottom }) }) as unknown as Element;
-    const region = Object.assign(at(1040, 780, 1424, 836), { style: { bottom: "" } }) as unknown as HTMLElement;
-    clearComposer(region, [at(372, 500, 1083, 900)], 900);
-    expect(region.style.bottom).toBe("408px");
-    clearComposer(region, [at(372, 500, 1000, 900), at(372, 100, 1083, 400)], 900); // beside it, and higher up
-    expect(region.style.bottom).toBe("");
+    expect(say({ to: "3.21.0", onClick: noop })).toMatch(/<button data-slot="button"[^>]*>Go back to 3\.21\.0<\/button>/);
   });
 
   describe("closing", () => {

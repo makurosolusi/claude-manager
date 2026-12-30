@@ -107,7 +107,6 @@ describe("delete", () => {
       const html = renderToStaticMarkup(<UndoDeleteToast />);
       expect(html).toContain("Deleted 2 images.");
       expect(html).toContain(">Undo</button>");
-      expect(html).toContain("sm:w-[28rem]");
     } finally {
       setUndoOffer(null);
     }

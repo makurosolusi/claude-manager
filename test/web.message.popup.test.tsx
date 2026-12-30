@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { cardTitle, closesItself, MessagePopupView, type MessagePopupViewProps } from "../src/web/components/message.popup.tsx";
-import { CARDS_MAX, FoldedCount, offerFor,onScreen, REGION } from "../src/web/components/peer.notice.tsx";
+import { CARDS_MAX, FoldedCount, offerFor,onScreen } from "../src/web/components/peer.notice.tsx";
+import { TOASTER_REGION } from "../src/web/components/toaster.tsx";
 import { MessageNotifyView, systemState } from "../src/web/components/settings.notify.messages.tsx";
 import { detailsOf, frameDetails, waitsForDecision } from "../src/web/lib/peer.details.ts";
 import { addCard, addKeys, CLOSED_KEY, dropClosed, readKeys, showsThread, type PeerMessage, type PopupCard } from "../src/web/lib/peer.notice.ts";
@@ -93,7 +94,7 @@ describe("the card", () => {
 
   test("targets are 44px on a phone, the box is top right or a top sheet and leaves the page clickable", () => {
     expect(view()).toContain("min-h-11");
-    for (const s of ["pointer-events-none", "top-0", "sm:right-4", "sm:w-[25rem]", "max-h-[65dvh]"]) expect(REGION).toContain(s);
+    for (const s of ["pointer-events-none", "sm:right-2", "sm:w-[25rem]", "max-h-[65dvh]"]) expect(TOASTER_REGION).toContain(s);
   });
 });
 
