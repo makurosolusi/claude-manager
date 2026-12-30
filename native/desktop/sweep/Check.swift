@@ -12,7 +12,7 @@ private let shownAfter: [String: (text: String, there: Bool)] = [
   "button-renames": ("Finish", true), "button-sheet": ("Sheet is here", true), "button-dialog": ("Dialog is here", true), "alert-button": ("Save it without a site?", false),
   "button-popover": ("Popover is here", true), "button-busy": ("Worked", true), "button-moves": ("Caught", true), "button-arrives": ("Welcome", true), "button-second": ("Chosen 2", true),
   "button-far": ("Chosen 40", true), "toolbar": ("Tool used", true), "link": ("More is here", true), "tab": ("Details are here", true), "menu-bar": ("Count 1", true),
-  "menu-right": ("Marked", true), "more": ("Options are here", true), "enter-key": ("Added", true), "shortcut": ("Count 1", true), "wait-text": ("Ready for you, Rina", true),
+  "menu-right": ("Marked", true), "menu-dead": ("Marked", false), "more": ("Options are here", true), "enter-key": ("Added", true), "shortcut": ("Count 1", true), "wait-text": ("Ready for you, Rina", true),
   "wait-gone": ("Loading", false), "double": ("Opened", true),
   "button-far-plain": ("Chosen 40", true), "crowd-button": ("Closed", true), "menu-deep": ("Exported As PDF", true),
   "click-middle": ("Opened in the background", true), "press-hold": ("Recorded", true), "drag-pause": ("Card is in", true),

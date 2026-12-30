@@ -648,6 +648,8 @@ private final class SeenMac {
   var places: [AXUIElement: CGRect] = [:]
   /// Where a menu is open, which has a window of its own and is in no picture of this one.
   var menu: CGRect?
+  /// What lies under the pointer once no menu does.
+  var under: AXUIElement?
   var focus: (() -> Keys)?, tiles = [Int](repeating: 0, count: 130), shade = 0, clock = false, noScreen = false, lasting = 5.0
   /// How often it was asked: for the window list, for pictures, through Accessibility after it began to hang, and for which attributes of the element.
   private(set) var looks = 0, pictures = 0, late = 0, asked: Set<String> = []
@@ -696,7 +698,7 @@ private final class SeenMac {
         if self.noScreen { throw Refused(.permission, "") }
         return self.lock.withLock { self.pictures += 1; return self.picture(nowNs()) }
       },
-      clipboard: { self.clip }, pointer: { self.pointer }, active: { self.active })
+      clipboard: { self.clip }, pointer: { self.pointer }, active: { self.active }, hit: { _, _ in self.menu == nil ? self.under : el })
   }
 
   /// One step through the engine or our own hands, then through the reader and the judge. `effect`: what the program does with it. `away`: once it went out.
@@ -715,7 +717,7 @@ private final class SeenMac {
         defer { do { try FileManager.default.removeItem(at: folder) } catch { log("trial folder: \(error)") } }
         let hands = Hands(brake: b, held: Held(folder: folder), renew: { false }) { e in
           b.handle(e.type, e)
-          if e.type == .leftMouseUp || e.type == .keyDown { out += 1; effect() }
+          if [.leftMouseUp, .rightMouseUp, .keyDown].contains(e.type) { out += 1; effect() }
           guard e.type == .keyDown, self.mac.takes else { return }
           if e.flags.contains(.maskCommand) { self.mac.selected = CFRange(location: 0, length: self.mac.shown.utf16.count); return } // Select all
           var n = 0, units = [UniChar](repeating: 0, count: 40)
@@ -801,26 +803,57 @@ private func ruleCases() {
   let calm = still.step(click) { far(still) }, moving = hand.step(click, away: { hand.pointer = CGPoint(x: 300, y: 300) }) { far(hand) }, elsewhere = switched.step(click, away: { switched.active = 2 }) { far(switched) }
   check("62 what the owner may have done proves nothing", [("nobody", calm.verdict == .done(.picture)), ("his pointer", moving.verdict == .sent), ("another program in front", elsewhere.verdict == .sent)])
 
-  /// A right click on a card from behind, which opens a menu and draws a ring around the card, and then a click on an item of that menu, which closes it
+  /// A right click on a card, which opens a menu and draws a ring around the card, and then a click on an item of that menu, which closes it
   /// and takes the ring away. `before`: whether somebody saw the window without the menu. `own`: whether the menu has a window of its own.
   let ringTile = 0, underItem = 14
-  func item(before: Bool = true, own: Bool = true, away: ((SeenMac) -> Void)? = nil, _ effect: @escaping (SeenMac) -> Void = { _ in }) -> (opened: Verdict?, verdict: Verdict?) {
+  /// `popUp`: the menu is that of a pop-up button, which shows this and has "Green" for the item. `closes`: seconds after the press, since a menu blinks
+  /// first, and only then does the item do anything. Nil: never.
+  func item(front: Bool = false, before: Bool = true, own: Bool = true, popUp: String? = nil, closes: Double? = 0, away: ((SeenMac) -> Void)? = nil, _ effect: @escaping (SeenMac) -> Void = { _ in }) -> (opened: Verdict?, verdict: Verdict?) {
     let s = fresh(), at = CGRect(x: 64, y: 0, width: 128, height: 128)
+    s.mac.around[save] = [kAXRoleAttribute: kAXPopUpButtonRole as CFString, kAXValueAttribute: (popUp ?? "") as CFString]
+    if popUp != nil { s.mac.around[el, default: [:]].merge([kAXParentAttribute: save, kAXTitleAttribute: "Green" as CFString]) { $1 } }
     func opens() { if own { s.menu = at }; s.tiles[ringTile] = 1 }
     var opened: Verdict?
-    if before { s.stood(); opened = s.step(["verb": "click", "at": ["ref": 0], "button": "right"], opens).verdict } else { opens() }
+    if before { s.stood(); opened = s.step(["verb": "click", "at": ["ref": 0], "button": "right"], front: front, opens).verdict } else { opens() }
     s.role = kAXMenuItemRole; s.place = CGRect(x: 70, y: 70, width: 110, height: 20); s.mac.around[el, default: [:]][kAXSelectedAttribute] = kCFBooleanTrue
-    let told = s.step(click, away: away.map { away in { away(s) } }) { s.menu = nil; s.mac.around[el, default: [:]][kAXSelectedAttribute] = kCFBooleanFalse; s.tiles[ringTile] = 0; effect(s) }
+    func shuts() { s.menu = nil; s.mac.around[el, default: [:]][kAXSelectedAttribute] = kCFBooleanFalse; s.tiles[ringTile] = 0; effect(s) }
+    let told = s.step(click, front: front, away: away.map { away in { away(s) } }) { if closes == 0 { shuts() } else if let closes { TrialClock.after(closes, shuts) } }
     return (opened, told.verdict)
   }
-  let underIt = item { $0.tiles[underItem] = 1 }, besideIt = item(far), deadItem = item(), itemGone = item { $0.gone = true }
-  let fades = item(away: { s in TrialClock.after(0.15) { s.tiles[ringTile] = 0 } }) { $0.tiles[ringTile] = 3 }
-  let keysBack = item { s in s.focus = { .element(other) } }, itemOpens = item { $0.windows.append(8) }
-  let unseenUnder = item(before: false) { $0.tiles[underItem] = 1 }, unseenBeside = item(before: false, far), inWindow = item(own: false)
-  check("79 an item of a menu behind is told by what it did, never by its menu that closes", [("the menu opens, not \(underIt)", underIt.opened == .done(.newWindow)), ("a label under it, not \(underIt)", underIt.verdict == .done(.picture)),
-    ("a label beside it, not \(besideIt)", besideIt.verdict == .done(.picture)), ("one that does nothing, not \(deadItem)", deadItem.verdict == .sent), ("and is gone with its menu, not \(itemGone)", itemGone.verdict == .sent),
-    ("the ring fades, not \(fades)", fades.verdict == .sent), ("the keys go back to a field, not \(keysBack)", keysBack.verdict == .sent), ("a window opens, not \(itemOpens)", itemOpens.verdict == .done(.newWindow)),
-    ("nobody saw it without the menu: under it, not \(unseenUnder)", unseenUnder.verdict == .sent), ("beside it, not \(unseenBeside)", unseenBeside.verdict == .done(.picture)), ("a menu drawn in the window, not \(inWindow)", inWindow.verdict == .done(.state))])
+  for front in [false, true] {
+    let underIt = item(front: front) { $0.tiles[underItem] = 1 }, besideIt = item(front: front, far), deadItem = item(front: front), itemGone = item(front: front) { $0.gone = true }
+    let fades = item(front: front, away: { s in TrialClock.after(0.15) { s.tiles[ringTile] = 0 } }) { $0.tiles[ringTile] = 3 }
+    let keysBack = item(front: front) { s in s.focus = { .element(other) } }, itemOpens = item(front: front) { $0.windows.append(8) }, itemCloses = item(front: front) { $0.windows = [] }
+    let unseenUnder = item(front: front, before: false) { $0.tiles[underItem] = 1 }, unseenBeside = item(front: front, before: false, far), inWindow = item(front: front, own: false)
+    let comesLate = item(front: front, away: { s in TrialClock.after(1) { s.tiles[underItem] = 1 } })
+    check("79 an item of a menu, front \(front), is told by what it did, never by its menu that closes", [("the menu opens, not \(underIt)", underIt.opened == .done(.newWindow)), ("a label under it, not \(underIt)", underIt.verdict == .done(.picture)),
+      ("a label beside it, not \(besideIt)", besideIt.verdict == .done(.picture)), ("one that does nothing, not \(deadItem)", deadItem.verdict == .sent), ("and is gone with its menu, not \(itemGone)", itemGone.verdict == .sent),
+      ("the ring fades, not \(fades)", fades.verdict == .sent), ("the keys go back to a field, not \(keysBack)", keysBack.verdict == .sent), ("a window opens, not \(itemOpens)", itemOpens.verdict == .done(.newWindow)),
+      ("the window closes, not \(itemCloses)", itemCloses.verdict == .done(.windowGone)), ("a second later, not \(comesLate)", [.sent, .done(.picture)].contains(comesLate.verdict)),
+      ("nobody saw it without the menu: under it, not \(unseenUnder)", unseenUnder.verdict == .sent), ("beside it, not \(unseenBeside)", unseenBeside.verdict == .done(.picture)), ("a menu drawn in the window, not \(inWindow)", inWindow.verdict == .done(.state))])
+
+    let picks: (SeenMac) -> Void = { $0.mac.around[save]?[kAXValueAttribute] = "Green" as CFString; $0.gone = true }
+    let picked = item(front: front, popUp: "Red", picks), same = item(front: front, popUp: "Green", picks), refused = item(front: front, popUp: "Red"), another = item(front: front, popUp: "Red") { $0.mac.around[save]?[kAXValueAttribute] = "Blue" as CFString }
+    check("80 the choice of a pop-up button, front \(front), is told by what the button shows", [("chosen, not \(picked)", picked.verdict == .done(.state)), ("chosen already, not \(same)", same.verdict == .sent),
+      ("refused, not \(refused)", refused.verdict == .sent), ("it shows something else, not \(another)", another.verdict == .sent)])
+
+    let soon = 0.1, blinked = item(front: front, closes: 0.45) { s in TrialClock.after(soon) { s.tiles[underItem] = 1 } }, blinkedOnly = item(front: front, closes: 0.45), stays = item(front: front, closes: nil)
+    let shown = item(front: front, popUp: "Red", closes: 0.45) { s in TrialClock.after(soon) { picks(s) } }, shownAlready = item(front: front, popUp: "Green", closes: 0.45) { s in TrialClock.after(soon) { picks(s) } }
+    let drawn = item(front: front, closes: 0.45) { s in TrialClock.after(soon) { far(s) } }, opensAfter = item(front: front, closes: 0.45) { s in TrialClock.after(soon) { s.windows.append(8) } }
+    check("82 the time for what an item does begins when its menu has closed, front \(front)", [("a label under it, not \(blinked)", blinked.verdict == .done(.picture)), ("beside it, not \(drawn)", drawn.verdict == .done(.picture)),
+      ("a pop-up button, not \(shown)", shown.verdict == .done(.state)), ("one that shows it already, not \(shownAlready)", shownAlready.verdict == .sent), ("a window, not \(opensAfter)", opensAfter.verdict == .done(.newWindow)),
+      ("nothing but the menu, not \(blinkedOnly)", blinkedOnly.verdict == .sent), ("a menu that stays, not \(stays)", stays.verdict == .sent)])
+  }
+  /// The real pointer rests where the item was, so what lies there lights up as the menu closes.
+  func lightsUp(_ role: String, inside: Bool = false) -> Verdict? {
+    item(front: true) { s in
+      s.mac.around[page] = [kAXRoleAttribute: role as CFString]; s.places[page] = CGRect(x: 70, y: 70, width: 50, height: 50)
+      s.mac.around[area] = [kAXRoleAttribute: kAXStaticTextRole as CFString, kAXParentAttribute: page]
+      s.under = inside ? area : page; s.tiles[underItem] = 1
+    }.verdict
+  }
+  let lit = lightsUp(kAXButtonRole), litInside = lightsUp("AXLink", inside: true), written = lightsUp(kAXStaticTextRole)
+  check("81 what lights up under the pointer as a menu closes proves nothing", [("a button, not \(lit)", lit == .sent), ("the text of a link, not \(litInside)", litInside == .sent), ("a label is no such thing, not \(written)", written == .done(.picture))])
 
   parts = [false, true].map { front in let x = fresh().step(click, front: front, stopAfter: 0.1);return ("front \(front), not \(x)", x.r?.code == .stopped && x.began && x.took < 50 * ms) }
   let slow = fresh(), held = slow.step(click, stopAfter: 0.05) { slow.readMs = 100 }

@@ -403,7 +403,7 @@ final class Tools: NSObject, NSToolbarDelegate {
   },
   "menu-bar": counting(key: ""), "shortcut": counting(key: "h"),
   "shortcut-dead": { _ in column(label("Nothing listens")) },
-  "menu-right": contextMenu("Card", "Mark", "Marked"),
+  "menu-right": contextMenu("Card", "Mark", "Marked"), "menu-dead": contextMenu("Card", "Mark", nil),
   "more": { s in
     let text = label("Options are here"), more = button(s, "") {}
     more.setButtonType(.pushOnPushOff)

@@ -190,9 +190,11 @@ struct Witness {
   var asksKeys = false
   /// Neither a control nor a field, as the window itself that has the keys: what changes on it after a key is no flash of its own.
   var holds = false
-  /// An item of a menu that is open, in a window behind: a menu closes whatever its item does, so neither that nor what goes back with it tells.
-  /// `noMenu`: the picture from before the menu opened, nil when there was none.
+  /// An item of a menu that is open: a menu closes whatever its item does, so neither that nor what goes back with it tells. `on` is then whether the
+  /// pop-up button that the menu belongs to shows the item. `noMenu`: the picture from before the menu opened, nil when there was none.
   var inMenu = false, noMenu: Tiles?
+  /// After such a step: the control under the real pointer, which rests where the item was and lights up what lies there.
+  var lit: CGRect?
   /// Whether a menu of the program was drawn.
   var menuOpen: Bool?
   var on: Int?, selected: Bool?, open: Bool?
@@ -222,7 +224,7 @@ private extension Want {
   func strong(_ old: Witness) -> Set<Proof> {
     let press: Set<Proof> = [.windowGone, .targetGone, .newWindow, .state, .keys]
     switch self {
-    case .press where old.inMenu: return [.windowGone, .newWindow]
+    case .press where old.inMenu: return [.windowGone, .newWindow, .state]
     case .press: return old.asksKeys ? press.subtracting([.state]) : press.union([.goal])
     case .mark: return press.union([.caret])
     case .key: return press.union([.text, .caret])
@@ -292,7 +294,7 @@ private let ringPt: CGFloat = 4
 /// prove nothing. Nor does the ring of a button or the grey of a list that lost the keys to a click that is to mark text, unless the click was inside of it.
 /// Only a drawing shows on its target itself. The small picture smears each of them by up to one of its pixels.
 /// An item of an open menu is drawn in the menu's own window, so nothing of it is in this picture; but what looks as it did before the menu opened, as
-/// the ring around what was clicked for it, only went back.
+/// the ring around what was clicked for it, only went back. Nor does what then lights up under the real pointer tell anything.
 /// Nil: the two could not be compared, for want of a picture or of who has the keys.
 private func tilesChanged(_ want: Want, _ old: Witness, _ new: Witness) -> (shown: [Int], hidden: Int)? {
   guard let was = old.tiles, let now = new.tiles else { return nil }
@@ -312,7 +314,7 @@ private func tilesChanged(_ want: Want, _ old: Witness, _ new: Witness) -> (show
   for look in [old, new] {
     guard let inField = look.keysInField, !inField || look.keysFrame != nil else { return nil } // so could the caret
     let isBeside = keysMoved && look.keysFrame.map { frame in old.target.map(frame.contains) == false } == true
-    for place in [flashes ? look.target : nil, inField || isBeside ? look.keysFrame : nil] {
+    for place in [flashes ? look.target : nil, inField || isBeside ? look.keysFrame : nil, look.lit] {
       if let place, let window = look.window, let area = now.under(place.insetBy(dx: -reach, dy: -reach), in: window) { hidden.append(area) }
     }
   }
@@ -573,9 +575,12 @@ private extension Want {
 /// that and has shown nothing at all is given until `stillNs` for it. On a slow Mac, where `effectNs` is over before `looksLeast` looks, both go on for longer.
 /// But a change first seen in one of those longer looks came by itself: only a window, or a state or the text of a fill that the step names, still tells there.
 /// `once`: the first look that shows the text of a fill is enough, since somebody else takes the second one.
+/// A menu blinks and closes before its item does anything. So for an item all of these times begin with the first look that finds no menu, or at `stillNs`
+/// while one stays open.
 func watched(_ want: Want, _ before: Witness, left: Bool, once: Bool = false, _ ledger: inout Stillness, _ why: inout Why, now: () -> UInt64, sleep: (UInt64) throws -> Void, look: () throws -> Witness, late: () throws -> Witness) rethrows -> Verdict {
   guard left else { return .failed }
-  let stepped = now(), end = stepped + Stillness.effectNs
+  let stepped = now()
+  var end = stepped + Stillness.effectNs, isOpen = before.inMenu
   /// The time was over before there were enough looks.
   var isSlow = false
   /// The changed tiles of the last picture that could be compared. Nil: there was none yet.
@@ -593,6 +598,11 @@ func watched(_ want: Want, _ before: Witness, left: Bool, once: Bool = false, _ 
     if why.looks == 1, began > end { seenBy = began }
     let after = try look()
     ledger.see(at: began, after)
+    if isOpen, began < stepped + Stillness.stillNs {
+      isOpen = after.menuOpen == true
+      end = began + Stillness.effectNs
+      seenBy = max(seenBy, end)
+    }
     func counts(_ proof: Proof) -> Bool {
       if began <= seenBy || want.namesState { return true }
       switch proof {
@@ -640,7 +650,7 @@ func watched(_ want: Want, _ before: Witness, left: Bool, once: Bool = false, _ 
     guard over < most || began < (isHeld ? due : min(due, most + reachNs)) || tooFew else {
       if !extra, why.before, why.blind == why.looks { extra = true; continue }
       if verdict == .sent, !hasMoved, want.opensWindows {
-        let last = isSlow ? min(over + Stillness.stillNs - Stillness.effectNs, stepped + waitMostNs) : stepped + Stillness.stillNs
+        let last = isSlow ? min(over + Stillness.stillNs - Stillness.effectNs, stepped + waitMostNs) : end + Stillness.stillNs - Stillness.effectNs
         while true {
           let began = now(), after = try late()
           if let proof = [Proof.windowGone, .newWindow].first(where: { want.shows($0, before, after) }) { return .done(proof) }

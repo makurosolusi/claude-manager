@@ -118,10 +118,11 @@ final class Mic: NSButton {
 }
 
 /// A card with a menu of its own; the event says whether the card or the item was pressed.
-@MainActor func contextMenu(_ name: String, _ item: String, _ after: String) -> Maker {
+/// `after`: the label once the item was chosen; nil when it does nothing.
+@MainActor func contextMenu(_ name: String, _ item: String, _ after: String?) -> Maker {
   { s in
     let line = label(""), card = sized(button(s, name) { s.say("pressed", name) }, 160, 60), menu = NSMenu()
-    let entry = NSMenuItem(title: item, action: #selector(Act.fire), keyEquivalent: ""), target = Act { s.say("pressed", item); line.stringValue = after }
+    let entry = NSMenuItem(title: item, action: #selector(Act.fire), keyEquivalent: ""), target = Act { if let after { s.say("pressed", item); line.stringValue = after } }
     s.keep.append(target)
     entry.target = target
     menu.addItem(entry)

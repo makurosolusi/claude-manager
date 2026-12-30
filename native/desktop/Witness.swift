@@ -170,6 +170,8 @@ struct WitnessCalls {
   var clipboard: () -> Int = { NSPasteboard.general.changeCount }
   var pointer: () -> CGPoint? = { CGEvent(source: nil)?.location }
   var active: () -> pid_t? = { world.front() }
+  /// What a program says lies at a point.
+  var hit: (pid_t, CGPoint) -> AXUIElement? = BehindCalls.macOS.hit
 }
 private func drawn() -> [Win] { windows() } // inside of the struct, `windows` is its own
 
@@ -197,6 +199,8 @@ final class Watched {
   var hasSeconds = false
   /// Found once: the scroll bars that would move, what says whether the target is selected, and the field in which a click is to mark text.
   private var barX: AXUIElement?, barY: AXUIElement?, chosen: AXUIElement?, field: AXUIElement?
+  /// The pop-up button whose menu the target is in.
+  private var popUp: AXUIElement?
   /// The row that a click of the real mouse is to choose.
   private var clicked: ListRow?
   /// What the looks after the step came to. Nil: there were none of this kind.
@@ -263,7 +267,7 @@ final class Watched {
     case .press, .mark: return !before.stateful && !before.asksKeys
     case .key, .hover, .drag, .draw: return true
     case .scroll: return of.web && !of.behind
-    case .menu: return of.behind // proves nothing here, but its item is judged by how the window was before the menu
+    case .menu: return true // proves nothing here, but its item is judged by how the window was before the menu
     case .copy, .fill, .type, .goal, .row: return false
     }
   }
@@ -370,6 +374,8 @@ final class Watched {
   }
 
   private func readTarget(_ el: AXUIElement, _ w: inout Witness, first: Bool) {
+    // Both are asked also when the item went with its menu.
+    if before.inMenu { w.on = shows(before.name); w.lit = of.behind ? nil : litNow() }
     guard let (answer, role) = ask({ calls.role(el) }) else { return }
     if answer == .invalidUIElement {
       // From behind the owner can have closed the whole window, which macOS may list for a while: then not only the target went. No answer says neither.
@@ -385,10 +391,11 @@ final class Watched {
     w.holds = !pressable.contains(role) && !fieldRoles.contains(role)
     w.target = ask { calls.frame(el) }
     // A page or a window can draw a menu of its own, which is in the picture. Only one with a window in the menu layer is not.
-    if first, of.behind, role == kAXMenuItemRole, let at = w.target { w.inMenu = menus.contains { $0.contains(CGPoint(x: at.midX, y: at.midY)) } }
+    if first, role == kAXMenuItemRole, let at = w.target { w.inMenu = menus.contains { $0.contains(CGPoint(x: at.midX, y: at.midY)) } }
     // Asked each time: a field can turn into one for passwords.
     let secret = read(el, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole || silent
     switch want {
+    case .press where w.inMenu || before.inMenu: break // the choice of an item goes as its menu closes
     case .press, .mark, .key:
       if w.stateful || role == kAXDisclosureTriangleRole { w.on = (read(el, kAXValueAttribute) as? NSNumber)?.intValue }
       if first { chosen = read(el, kAXSelectedAttribute) != nil ? el : up(el, climbMax) { self.role($0) == kAXRowRole } }
@@ -405,6 +412,10 @@ final class Watched {
     case .press, .mark, .key, .hover, .drag: w.name = [kAXTitleAttribute, kAXDescriptionAttribute].lazy.compactMap { self.read(el, $0) as? String }.first { !$0.isEmpty }
     default: break
     }
+    if w.inMenu {
+      popUp = up(el, climbMax) { self.role($0) == kAXPopUpButtonRole }
+      w.on = shows(w.name)
+    }
     switch want {
     case .fill where first: break // only what it shows afterwards counts
     case .fill: w.text = read(el, kAXValueAttribute) as? String
@@ -418,6 +429,16 @@ final class Watched {
     case let .goal(goal): w.step = step; w.shown = control(el).shown(for: goal)
     default: break
     }
+  }
+  /// Whether the pop-up button shows the item of this name, as 1 or 0. Nil: there is no such button, or it does not say.
+  private func shows(_ item: String?) -> Int? {
+    guard let item, let shown = popUp.flatMap({ read($0, kAXValueAttribute) as? String }) else { return nil }
+    return shown == item ? 1 : 0
+  }
+  /// The control that the real pointer rests on.
+  private func litNow() -> CGRect? {
+    guard let at = calls.pointer(), let hit = ask({ calls.hit(of.pid, at) }) else { return nil }
+    return up(hit, climbMax) { self.role($0).map(pressable.contains) == true }.flatMap { el in ask { calls.frame(el) } }
   }
   private func control(_ el: AXUIElement) -> Control { Control(el: el, read: read, hasSeconds: hasSeconds) }
   /// The row of something that takes no press itself.

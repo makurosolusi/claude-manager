@@ -247,6 +247,10 @@ private struct Watcher: NSViewRepresentable {
       .contextMenu { Button("Mark") { s.say("pressed", "Mark"); s.shown = true } }
     if s.shown { Text("Marked") }
   },
+  "menu-dead": ui { s in
+    Button { s.say("pressed", "Card") } label: { Text("Card").frame(width: 140, height: 40) }
+      .contextMenu { Button("Mark") {} }
+  },
   "more": ui { s in
     DisclosureGroup("Options", isExpanded: s.bind(\.on) { s.say("toggled", $0 ? "on" : "off") }) { Text("Options are here") }.frame(width: 300)
   },
