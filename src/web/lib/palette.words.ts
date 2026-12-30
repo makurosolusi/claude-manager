@@ -58,6 +58,7 @@ export const SETTING_WORDS: Record<string, string> = {
   notifications: "pemberitahuan notifikasi",
   messages: "pesan",
   voice: "suara bicara",
+  shortcuts: "pintasan tombol papan ketik",
   managers: "manajer pengelola",
   protection: "perlindungan izin aman keamanan",
   budget: "biaya anggaran batas pengeluaran uang",
@@ -66,6 +67,11 @@ export const SETTING_WORDS: Record<string, string> = {
   market: "pasar",
   feedback: "masukan saran laporan",
   system: "sistem layanan",
+};
+
+/** By shortcut (its action id), for those whose name is English in both languages. */
+export const SHORTCUT_WORDS: Readonly<Record<string, string>> = {
+  notes: "catatan", reminders: "pengingat", jobs: "jadwal pekerjaan", messages: "pesan", settings: "pengaturan setelan",
 };
 
 /** By setting, for the words its section does not have. */

@@ -2,7 +2,11 @@ import { useEffect, useState } from "react";
 import { Modal } from "@/components/managers.dialog.tsx";
 import { nativeLayerOpen } from "@/lib/escape.ts";
 import { lazyPage } from "@/lib/lazy.page.tsx";
+import { settingsHref } from "@/lib/settings.routes.ts";
 import { isHelpKey } from "@/lib/shortcuts.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ change: "Change shortcuts" }, { change: "Ganti shortcut" });
 
 const ShortcutsList = lazyPage("ShortcutsList", () => import("@/components/shortcuts.list.tsx").then((m) => m.ShortcutsList));
 
@@ -21,5 +25,10 @@ export function ShortcutsSheet({ mac }: { mac: boolean }) {
     window.addEventListener(SHORTCUTS_EVENT, show);
     return () => { document.removeEventListener("keydown", onKey); window.removeEventListener(SHORTCUTS_EVENT, show); };
   }, []);
-  return <Modal open={open} title="Shortcuts" onClose={() => setOpen(false)}><ShortcutsList mac={mac} all={all} onAll={() => setAll(true)} /></Modal>;
+  return (
+    <Modal open={open} title="Shortcuts" onClose={() => setOpen(false)}>
+      <ShortcutsList mac={mac} all={all} onAll={() => setAll(true)} />
+      <a href={settingsHref("shortcuts")} onClick={() => setOpen(false)} className="focus-ring inline-flex min-h-8 items-center self-start rounded-sm text-sm text-muted-foreground underline underline-offset-2 max-sm:min-h-11">{SAY().change}</a>
+    </Modal>
+  );
 }

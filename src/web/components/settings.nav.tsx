@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bell, Bot, Cpu, MessageSquare, MessageSquareWarning, Mic, Server, Shield, SlidersHorizontal, Sparkles, Store, Wallet, type LucideIcon } from "lucide-react";
+import { Bell, Bot, Cpu, Keyboard, MessageSquare, MessageSquareWarning, Mic, Server, Shield, SlidersHorizontal, Sparkles, Store, Wallet, type LucideIcon } from "lucide-react";
 import { SearchField } from "@/components/search.field.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -10,7 +10,7 @@ import { SECTIONS, searchSettings, sectionOf, type SectionId, type SettingEntry 
 import { words } from "../../lang/lang.ts";
 
 const ICON: Record<SectionId, LucideIcon> = {
-  general: SlidersHorizontal, "claude-code": Sparkles, protection: Shield, budget: Wallet, models: Cpu, managers: Bot, notifications: Bell, messages: MessageSquare, voice: Mic, feedback: MessageSquareWarning, market: Store, system: Server,
+  general: SlidersHorizontal, "claude-code": Sparkles, protection: Shield, budget: Wallet, models: Cpu, managers: Bot, notifications: Bell, messages: MessageSquare, voice: Mic, shortcuts: Keyboard, feedback: MessageSquareWarning, market: Store, system: Server,
 };
 const FOCUS = "focus-ring-inset";
 

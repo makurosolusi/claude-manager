@@ -53,7 +53,7 @@ describe("settings registry", () => {
   });
 
   test("section ids are the contract", () => {
-    expect(SECTIONS.map((s) => s.id)).toEqual(["general", "notifications", "messages", "voice", "managers", "protection", "budget", "models", "claude-code", "market", "feedback", "system"]);
+    expect(SECTIONS.map((s) => s.id)).toEqual(["general", "notifications", "messages", "voice", "shortcuts", "managers", "protection", "budget", "models", "claude-code", "market", "feedback", "system"]);
     expect(isSettingsSection("budget")).toBe(true);
     expect(isSettingsSection("nope")).toBe(false);
     expect(isSettingsSection(null)).toBe(false);

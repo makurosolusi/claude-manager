@@ -6,7 +6,7 @@ import { isNotesShortcut } from "./notes.float.ts";
 import { isWorkingShortcut } from "./presence.menu.ts";
 import { isScreenshotKey } from "./screenshot.keys.ts";
 import { shellShortcut } from "./shell.routes.ts";
-import { hears, isChanged, pressFor, pressOf, type ActionId } from "./shortcuts.keys.ts";
+import { DEFAULTS, hears, isChanged, pressFor, pressOf, useKeyLabel, type ActionId } from "./shortcuts.keys.ts";
 import { answerKeyOf, APP_NEW_CHAT, isAnswerFocusKey, isFilesKey, isHelpKey, isNewChatKey, isSearchKey, isSpeechPauseKey, messageKeyOf, type Press } from "./shortcuts.ts";
 import { FLOAT_LABEL, isAltShift } from "./workspace.floats.ts";
 import { isOpenFolderKey } from "./workspace.folders.ts";
@@ -51,6 +51,14 @@ const SAY = words(
     dictate: "Dikte (tekan sebentar, atau tahan sambil bicara)", conversation: "Mulai atau jeda percakapan", replies: "Nyalakan atau matikan balasan suara",
   },
 );
+
+export const ACTION_IDS = Object.keys(DEFAULTS) as ActionId[];
+/** What an action is called in the language of the page. */
+export const nameOfAction = (id: ActionId): string => (id === "jobs" ? FLOAT_LABEL.jobs : SAY()[id]);
+/** What it is called in English and in Indonesian. */
+export const namesOfAction = (id: ActionId): string[] => (id === "jobs" ? [FLOAT_LABEL.jobs] : [SAY("en")[id], SAY("id")[id]]);
+/** Draws the component again when any action gets another key. The table is fixed, so the hooks keep their order. */
+export function useAllKeys(): void { for (const id of ACTION_IDS) useKeyLabel(id); }
 
 /** A row whose label is read when it is drawn, never at load. */
 const item = (label: keyof ReturnType<typeof SAY>, rest: Omit<Shortcut, "what">): Shortcut => ({ get what() { return SAY()[label]; }, ...rest });

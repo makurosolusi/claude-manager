@@ -1,5 +1,9 @@
 import { isAppWindow } from "@/lib/install.app.ts";
-import { keysOf, MORE_SHORTCUTS, topShortcuts, type Shortcut } from "@/lib/shortcuts.list.ts";
+import { keysOf, MORE_SHORTCUTS, topShortcuts, useAllKeys, type Shortcut } from "@/lib/shortcuts.list.ts";
+
+/** Keys as caps, one beside the other. */
+export const KeyCaps = ({ keys }: { keys: readonly string[] }) =>
+  keys.map((k) => <kbd key={k} className="inline-flex min-w-6 items-center justify-center rounded-sm bg-muted px-1.5 py-0.5 font-sans text-xs">{k}</kbd>);
 
 function Rows({ items, mac }: { items: readonly Shortcut[]; mac: boolean }) {
   return (
@@ -7,7 +11,7 @@ function Rows({ items, mac }: { items: readonly Shortcut[]; mac: boolean }) {
       {items.map((s) => (
         <div key={s.what} className="flex min-h-9 items-center justify-between gap-4 border-b py-1 last:border-b-0">
           <dt className="text-sm">{s.what}</dt>
-          <dd className="flex flex-none items-center gap-1">{keysOf(s, mac).map((k) => <kbd key={k} className="inline-flex min-w-6 items-center justify-center rounded-sm bg-muted px-1.5 py-0.5 font-sans text-xs">{k}</kbd>)}</dd>
+          <dd className="flex flex-none items-center gap-1"><KeyCaps keys={keysOf(s, mac)} /></dd>
         </div>
       ))}
     </dl>
@@ -16,6 +20,7 @@ function Rows({ items, mac }: { items: readonly Shortcut[]; mac: boolean }) {
 
 /** The list itself: the ten most useful, and the rest behind one button. */
 export function ShortcutsList({ mac, all, onAll, app = isAppWindow() }: { mac: boolean; all: boolean; onAll: () => void; app?: boolean }) {
+  useAllKeys();
   const top = topShortcuts(app);
   return (
     <>

@@ -10,11 +10,12 @@ import { callNameOf } from "./manager.callname.ts";
 import { listManagers } from "./managers.client.ts";
 import { fuzzyScore, wordHit, wordsOf } from "./palette.match.ts";
 import { bestIn, settingItems } from "./palette.settings.ts";
+import { shortcutItems } from "./palette.shortcuts.ts";
 import { otherWordScore, PAGE_WORDS } from "./palette.words.ts";
 import { bothNames, INBOX_PARTS, INBOX_PATH, inboxPartHref, NAV_GROUPS, OFF_NAV_PAGES, SETTINGS_NAV } from "./shell.routes.ts";
 import { TABLE_SEARCH_MAX_CHARS } from "./table.query.ts";
 
-export const PALETTE_GROUPS = ["Actions", "Pages", "Settings", "Projects", "Chats", "Tasks", "Notes", "Documents", "Memory", "Reminders", "Files", "Managers", "Agents", "Divisions"] as const;
+export const PALETTE_GROUPS = ["Actions", "Pages", "Settings", "Shortcuts", "Projects", "Chats", "Tasks", "Notes", "Documents", "Memory", "Reminders", "Files", "Managers", "Agents", "Divisions"] as const;
 export type PaletteGroup = (typeof PALETTE_GROUPS)[number];
 export interface PaletteItem {
   id: string;
@@ -121,12 +122,13 @@ const rank = (q: string, items: PaletteItem[], typos = false) => q.replace(/\s+/
   .sort((a, b) => b.s - a.s)
   .map((x) => x.it);
 
-/** Merges the sources into one flat list in PALETTE_GROUPS order; typed verbs come first, unranked, in Actions. Settings show only for a query (palette.settings.ts). Pages, managers, agents and divisions are fuzzy-filtered here (name or keywords); `found` (palette.found.ts) arrives already matched. */
+/** Merges the sources into one flat list in PALETTE_GROUPS order; typed verbs come first, unranked, in Actions. Settings and shortcuts show only for a query (palette.settings.ts, palette.shortcuts.ts). Pages, managers, agents and divisions are fuzzy-filtered here (name or keywords); `found` (palette.found.ts) arrives already matched. */
 export function mergeItems(q: string, managers: ManagerRow[], found: readonly PaletteItem[], team?: PaletteTeam, actions: PaletteItem[] = [], verbs: PaletteItem[] = []): PaletteItem[] {
   const ranked = (typos: boolean) => [
     ...rank(q, actions, typos).slice(0, GROUP_MAX.Actions),
     ...rank(q, pageItems(), typos).slice(0, GROUP_MAX.Pages),
     ...settingItems(q, typos).slice(0, GROUP_MAX.Settings),
+    ...shortcutItems(q, typos),
     ...rank(q, managerItems(managers), typos).slice(0, GROUP_MAX.Managers),
     ...rank(q, agentItems(team), typos).slice(0, GROUP_MAX.Agents),
     ...rank(q, divisionItems(team), typos).slice(0, GROUP_MAX.Divisions),

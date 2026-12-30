@@ -860,7 +860,7 @@ async function allPairs(): Promise<Pair[]> {
   return TABLES.flatMap(({ en, id }, i) => pairs(en, id, `table ${i} (${Object.keys(en as object).slice(0, 3).join(", ")})`));
 }
 /** English words the guard stops by accident ("repair" has "pair"; a pressed keyboard key is no secret key; "published" on a date line is no button); their Indonesian names are ordinary. */
-const BY_ACCIDENT = /repair|press(?:ed a| the) key|hold the key|arrow keys|published/gi;
+const BY_ACCIDENT = /repair|press(?:ed a| the) key|hold the key|arrow keys|fixed keys|press the new keys|this is the key for|the browser keeps this key|published/gi;
 const guards = { "the dashboard's guard": RISKY_NAME, "the browser's held clicks": RISKY_RE };
 const looser = ({ en, id }: Pick<Pair, "en" | "id">): string[] => Object.entries(guards).flatMap(([who, re]) => (re.test(en.replace(BY_ACCIDENT, "")) && !re.test(id) ? [who] : []));
 

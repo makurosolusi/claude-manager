@@ -9,7 +9,7 @@ import { isSettingsSection, SECTION_IDS, type SectionId } from "./settings.secti
 const SAY = words(
   {
     sections: {
-      general: "General", notifications: "Notifications", messages: "Messages", voice: "Voice", managers: "Managers", protection: "Protection",
+      general: "General", notifications: "Notifications", messages: "Messages", voice: "Voice", shortcuts: "Shortcuts", managers: "Managers", protection: "Protection",
       budget: "Budget", models: "Models", "claude-code": "Claude Code", market: "Market", feedback: "Feedback", system: "System",
     },
     protectionAbout: "What Claude does by itself and what it asks you first.",
@@ -24,6 +24,7 @@ const SAY = words(
       notifications: "How you hear from managers: Telegram, sounds and alerts.",
       messages: "Your managers may talk with people you connected about projects you share; work, files, commands, secrets and money always need your Do it.",
       voice: "Talk to your managers: the mic, conversation mode, spoken replies and the voice they use, all on this computer.",
+      shortcuts: "Every shortcut of the dashboard, and your own in place of the ones you want to change.",
       managers: "How managers run and recover.",
       budget: "Spend limits and routing.",
       models: "The model behind each tier, kept on the newest unless you pin one.",
@@ -35,7 +36,7 @@ const SAY = words(
   },
   {
     sections: {
-      general: "General", notifications: "Notifications", messages: "Messages", voice: "Voice", managers: "Managers", protection: "Protection",
+      general: "General", notifications: "Notifications", messages: "Messages", voice: "Voice", shortcuts: "Shortcuts", managers: "Managers", protection: "Protection",
       budget: "Budget", models: "Models", "claude-code": "Claude Code", market: "Market", feedback: "Feedback", system: "System",
     },
     protectionAbout: "Apa yang Claude lakukan sendiri dan apa yang ditanyakannya dulu kepada Anda.",
@@ -50,6 +51,7 @@ const SAY = words(
       notifications: "Cara manager memberi kabar: Telegram, suara, dan peringatan.",
       messages: "Manager Anda boleh bicara dengan orang yang Anda hubungkan tentang proyek bersama; kerja, file, command, secret, dan uang selalu butuh persetujuan Anda.",
       voice: "Bicara dengan manager Anda: mic, mode percakapan, balasan suara, dan layanan di baliknya.",
+      shortcuts: "Semua shortcut di dashboard, dan tombol Anda sendiri untuk yang ingin diganti.",
       managers: "Cara manager berjalan dan pulih.",
       budget: "Batas biaya dan routing.",
       models: "Model di balik tiap tier, selalu yang terbaru kecuali Anda menguncinya.",
@@ -187,6 +189,8 @@ const ALL: readonly SettingEntry[] = [
     covers: ["speech.endOnLeave"], group: "Voice" },
   { id: "voice-subtitles", section: "voice", label: "Subtitles", help: "While a reply is read out, show it above the message box with the word being spoken lit, and keep the chat on that message. Saved in this browser only.", keywords: ["subtitle", "subtitles", "caption", "captions", "karaoke", "highlight", "read along", "conversation", "spoken reply"], store: "browser", scope: "browser", gate: "none" },
   { id: "voice-companion", section: "voice", label: "Companion", help: "Show your manager as a floating companion on every page: start or stop a conversation from it, and read what it says in its speech bubble. Saved in this browser only.", keywords: ["companion", "avatar", "floating", "mascot", "assistant", "conversation", "speech bubble", "picture in picture"], store: "browser", scope: "browser", gate: "none" },
+
+  { id: "shortcuts", section: "shortcuts", label: "Keyboard shortcuts", help: "See every shortcut, change one, or put it back.", keywords: ["shortcut", "keyboard", "keys", "hotkey", "pintasan", "tombol"], store: "config", scope: "machine", gate: "local", covers: ["shortcuts"] },
 
   { id: "autopilot", section: "managers", label: "Autopilot", help: "Managers recover by themselves and clean up after agents.", keywords: ["recover", "resume"], store: "config", scope: "machine", gate: "write", covers: ["autopilot"] },
   cfg("managers", "drive", "Keep going", "A manager that stops with open tasks and nothing running is nudged to continue (at most every 20 minutes).", ["drive", "idle", "tasks", "nudge", "wake", "keep managers going"]),

@@ -62,6 +62,18 @@ test("set writes a plain key, reset removes it, and both report from and to", as
   expect((await cli(["set", "logDetail", "everything"])).code).not.toBe(0);
 });
 
+test("shortcuts: a readable key is stored, a broken or unknown one is refused with the reason, one already in the file does no harm", async () => {
+  expect((await cli(["set", "shortcuts", "notes=Alt+Shift+KeyX"])).code).toBe(0);
+  expect(raw().shortcuts).toEqual(["notes=Alt+Shift+KeyX"]);
+  for (const bad of ["notes", "nope=Alt+KeyX", "notes=Alt+", "notes=KeyX"]) {
+    const r = await cli(["set", "shortcuts", bad]);
+    expect([bad, r.code, r.text.startsWith("shortcuts: ")]).toEqual([bad, 2, true]);
+  }
+  expect(raw().shortcuts).toEqual(["notes=Alt+Shift+KeyX"]);
+  writeFileSync(configPath(), JSON.stringify({ shortcuts: ["nope=Alt+KeyX"] }));
+  expect((await cli(["list"])).code).toBe(0);
+});
+
 test("logDetail is owner-only: a host session or any Claude Code session can't lower the audit trail", async () => {
   for (const env of [{ CLAUDE_MANAGER_HOST_SESSION: "m1" }, { CLAUDECODE: "1" }]) {
     for (const args of [["set", "logDetail", "off"], ["set", "logDetail", "off", "--dry-run"], ["reset", "logDetail"]]) {

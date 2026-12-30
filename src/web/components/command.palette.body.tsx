@@ -13,7 +13,8 @@ import { cn } from "@/lib/cn.ts";
 import { colorOf } from "@/lib/divisions.view.ts";
 import { NAV_ICON, UI_ICON } from "@/lib/icon.map.ts";
 import { paletteActions } from "@/lib/palette.actions.ts";
-import { groupItems, mergeItems, usePaletteData, type PaletteItem } from "@/lib/palette.sources.ts";
+import { groupItems, mergeItems, usePaletteData, type PaletteGroup, type PaletteItem } from "@/lib/palette.sources.ts";
+import { shortcutGroupLabel } from "@/lib/palette.shortcuts.ts";
 import type { PaletteAction, PaletteState } from "@/lib/palette.state.ts";
 import { REFOCUS_EVENT } from "@/lib/settings.routes.ts";
 
@@ -66,6 +67,7 @@ export function PaletteBody({ state, dispatch, notify }: { state: PaletteState; 
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); dispatch({ type: "move", dir: e.key === "ArrowDown" ? 1 : -1, count: items.length }); }
     else if (e.key === "Enter") { e.preventDefault(); if (items.length) go(active); else eager.current = found.busy; }
   };
+  const headOf = (group: PaletteGroup): string => (group === "Shortcuts" ? shortcutGroupLabel() : t.groups[group]);
   const nothing = found.busy ? t.searching : found.reading || t.nothing;
   return (
     <div className="flex max-h-[min(32rem,80dvh)] flex-col">
@@ -86,8 +88,8 @@ export function PaletteBody({ state, dispatch, notify }: { state: PaletteState; 
       <div ref={listRef} className="overflow-y-auto p-1">
         <div id={`${id}-list`} role="listbox" aria-label={t.results}>
           {groupItems(items).map(({ group, rows }) => (
-            <div key={group} role="group" aria-label={t.groups[group]}>
-              <div aria-hidden className="px-3 pt-2 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{t.groups[group]}</div>
+            <div key={group} role="group" aria-label={headOf(group)}>
+              <div aria-hidden className="px-3 pt-2 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{headOf(group)}</div>
               {rows.map(({ item, index }) => (
                 <div
                   key={item.id}

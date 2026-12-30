@@ -4,6 +4,7 @@ import { FEEDBACK_SETTINGS } from "../feedback/feedback.config.ts";
 import { VOICE_SETTINGS } from "../voice/voice.config.ts";
 import { SPEECH_SETTINGS } from "../speech/speech.config.ts";
 import { TELEGRAM_SETTINGS } from "../telegram/telegram.config.ts";
+import { SHORTCUT_SETTINGS } from "../shortcuts/shortcuts.config.ts";
 import { checkClaudeBin } from "../claude/claude.bin.ts";
 import { BUDGET_USD_RANGE, smartDefaults, smartSettings } from "../config/config.smart.ts";
 import { agentMayPublish, type Config, DEFAULT_TIER_MODELS, logDetailOf, type Tier, TIERS } from "../config/config.store.ts";
@@ -110,6 +111,7 @@ export const SETTINGS: readonly Setting[] = [
   ...TELEGRAM_SETTINGS,
   ...VOICE_SETTINGS,
   ...SPEECH_SETTINGS,
+  ...SHORTCUT_SETTINGS,
 ];
 
 /** Keys of config.json set by other commands, so `config list` can say where. */

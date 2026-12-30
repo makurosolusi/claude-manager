@@ -40,6 +40,7 @@ export const ENTRY_TEXT_ID: Readonly<Record<string, EntryText>> = {
   "voice-leave": { label: "Akhiri percakapan saat saya pindah tab", help: "Mati: percakapan tetap membacakan balasan dan mendengarkan saat Anda pindah ke tab, jendela, atau halaman dashboard lain. Nyala: pindah tab atau jendela mengakhirinya." },
   "voice-subtitles": { label: "Subtitle", help: "Selagi balasan dibacakan, tampilkan di atas kotak pesan dengan kata yang sedang diucapkan disorot, dan chat tetap di pesan itu. Disimpan di browser ini saja." },
   "voice-companion": { label: "Companion", help: "Tampilkan manager Anda sebagai teman melayang di semua halaman: mulai atau akhiri percakapan dari sana, dan baca ucapannya di balon kata. Disimpan di browser ini saja." },
+  shortcuts: { label: "Shortcut keyboard", help: "Lihat semua shortcut, ganti salah satunya, atau kembalikan." },
   autopilot: { label: "Autopilot", help: "Manager pulih sendiri dan membereskan sisa kerja agent." },
   drive: { label: "Lanjut terus", help: "Manager yang berhenti padahal masih ada tugas dan tidak ada yang berjalan akan diingatkan untuk lanjut (paling sering 20 menit sekali)." },
   hostMaxManagers: { label: "Jumlah manager sekaligus", help: "Berapa manager boleh berjalan bersamaan. Otomatis sesuai mesin ini." },

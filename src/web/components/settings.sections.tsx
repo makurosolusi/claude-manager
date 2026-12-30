@@ -19,6 +19,7 @@ import { ManagerDriveSetting } from "@/components/settings.manager.drive.tsx";
 import { MessagesSettings } from "@/components/settings.messages.tsx";
 import { ModelsSection } from "@/components/settings.models.tsx";
 import { MessageNotifySettings } from "@/components/settings.notify.messages.tsx";
+import { ShortcutsSettings } from "@/components/shortcuts.settings.tsx";
 import { SoundsSettings } from "@/components/settings.sounds.tsx";
 import { TelegramWizard } from "@/components/telegram.wizard.tsx";
 import { VoicePage } from "@/components/voice.page.tsx";
@@ -202,6 +203,7 @@ export function SettingsSection({ id, ...p }: SectionProps & { id: SectionId }) 
     case "messages": return <MessagesSettings write={p.write} dataVersion={p.ctx.dataVersion} />;
     case "notifications": return <Notifications {...p} />;
     case "voice": return <><Header id="voice" /><VoicePage write={p.write} config={p.config} Anchor={Whole} /></>;
+    case "shortcuts": return <Whole id="shortcuts"><ShortcutsSettings write={p.write} config={p.config} /></Whole>;
     case "feedback": return <><Header id="feedback" /><FeedbackSettings write={p.write} urlRow={<FeedbackServer config={p.config} write={p.write} />} /></>;
     case "market": return <Market {...p} />;
     case "system": return <System {...p} />;
