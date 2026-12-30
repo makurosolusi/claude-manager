@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { spawnKeys, startKeys, noRules, type KeysDeps, type KeysProc } from "../src/server/keys.child.ts";
+import { spawnKeys, startKeys, type KeysDeps, type KeysProc } from "../src/server/keys.child.ts";
 import type { KeysEvent, KeysLine, OutsideRules } from "../src/server/keys.types.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -114,7 +114,7 @@ test("a test run is never taken for the service, even with its marker inherited"
   const w = world();
   const { supervised: _, ...deps } = w.deps;
   try {
-    startKeys(noRules, deps).stop();
+    startKeys({ attach() {}, event() {} }, deps).stop();
     await settle();
     expect(w.spawned).toEqual([]);
     expect(existsSync(w.folder)).toBe(false);

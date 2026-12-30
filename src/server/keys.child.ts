@@ -17,8 +17,6 @@ const STABLE_MS = 60_000;
 const KILL_MS = 1_000;
 const MAX_LINE = 4096;
 
-export const noRules: OutsideRules = { attach() {}, event() {} };
-
 export interface KeysProc {
   stdin: { write(data: string): number | Promise<number>; flush(): number | Promise<number>; end(): number | Promise<number> };
   stdout: ReadableStream<Uint8Array>;
