@@ -121,6 +121,7 @@ enum Habit { case plain, dead, slow, asks }
 
 @MainActor private func second(_ habit: Habit = .plain, _ setup: @escaping (Stage, NSWindow, WindowTeller) -> Void = { _, _, _ in }) -> Maker {
   { s in
+    makeRoom(s)
     let teller = openBeside(s, "Second", stamping("second")(s), habit)
     setup(s, s.others[0], teller)
     return stamping("first")(s)
@@ -128,6 +129,7 @@ enum Habit { case plain, dead, slow, asks }
 }
 
 @MainActor private let twins: Maker = { s in
+  makeRoom(s)
   for value in ["left", "right"] { openBeside(s, "Twin", stamping(value)(s)) }
   return stamping("first")(s)
 }

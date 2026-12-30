@@ -293,6 +293,7 @@ private struct Watcher: NSViewRepresentable {
     TextEditor(text: s.text("Notes")).accessibilityLabel("Notes").frame(width: 400, height: 200)
   },
   "win-two": { s in
+    makeRoom(s)
     openBeside(s, "Second", ui { Stamping(s: $0, value: "second") }(s))
     return ui { Stamping(s: $0, value: "first") }(s)
   },
