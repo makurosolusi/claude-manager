@@ -1,6 +1,8 @@
-// The voice keys: a tap starts dictation and the next one stops it; held, it lasts as long as the key. Every mounted mic offers itself
+// The voice keys: a tap starts dictation and the next one stops it; held, it lasts as long as the key. While a conversation runs the same
+// key says "this is for the manager". Two more start or pause that conversation and switch voice replies. Every mounted mic offers itself
 // here, and one listener for the whole page (speech.controls.tsx) decides which of them a press is for.
 import { onScreen } from "@/components/keep.tsx";
+import { conversationKey, forMe, isRunning, targetOf } from "./conversation.app.ts";
 import { inOwnKeys } from "./notes.float.ts";
 import { hears } from "./shortcuts.keys.ts";
 
@@ -13,25 +15,28 @@ export interface Dictate {
   press: () => boolean;
   /** A long press that began it was let go. */
   release: () => void;
+  /** Any other press is over: a short one, or one that Esc ended. */
+  tapped?: () => void;
   /** It records, or waits for the microphone. */
   running: () => boolean;
 }
 
 /** Tap or hold, from downs and ups alone. */
 export function createHold(now: () => number = () => Date.now()) {
-  let on: { at: number; end: (() => void) | null } | null = null;
+  let on: { at: number; end: (() => void) | null; tapped?: () => void } | null = null;
   return {
     /** A second down without an up is the same press. */
     down(d: Dictate): void {
       if (on) return;
       const at = now(); // before the mic opens, which takes a moment
-      on = { at, end: d.press() ? d.release : null };
+      on = { at, end: d.press() ? d.release : null, tapped: d.tapped };
     },
     /** `lost`: the key can no longer be followed (another window, a hidden page), so nothing may go on by itself. */
     up(lost = false): void {
       const was = on;
       on = null;
       if (was?.end && (lost || now() - was.at >= HOLD_MS)) was.end();
+      else was?.tapped?.();
     },
     /** The up that is still to come ends nothing: Esc dropped it, or its mic left the page (`d`). */
     forget(d?: Dictate): void { if (on && (!d || on.end === d.release)) on.end = null; },
@@ -44,7 +49,9 @@ export interface VoiceOffer {
   /** The chat it writes in. */
   managerId?: string;
   dictate: Dictate;
-  /** Switches the chat's voice replies. */
+  /** It records, waits for the microphone or writes down: no conversation starts meanwhile. */
+  busy?: () => boolean;
+  /** Switches the chat's voice replies, as a click on their button does. */
   replies?: () => void;
   /** A mic beside a text of its own (a note), not a message box: only for a press while the focus is in `root`. */
   own?: boolean;
@@ -71,12 +78,33 @@ export function voiceTaker(): VoiceOffer | null {
   return reach.findLast((o) => !!focus && !!o.root()?.contains(focus)) ?? reach.findLast((o) => !o.own) ?? null;
 }
 
-/** The key of `action` went down or up, wherever it was pressed. False when no mic is there to take it. */
-export function voicePress(_action: "dictate", down: boolean, lost = false): boolean {
-  if (!down) { hold.up(lost); return true; }
-  const taker = voiceTaker();
-  if (taker) hold.down(taker.dictate);
-  return !!taker;
+/** The dictate key while a conversation runs. */
+const FOR_ME: Dictate = {
+  press: () => { forMe(true); return true; },
+  release: () => forMe(false, true),
+  tapped: () => forMe(false),
+  running: () => false,
+};
+
+const ACTIONS = ["dictate", "conversation", "replies"] as const;
+
+/** The key of `action` went down or up, wherever it was pressed; only the dictate key has an up. False when nothing is there to take it. */
+export function voicePress(action: (typeof ACTIONS)[number], down: boolean, lost = false): boolean {
+  if (!down) { if (action === "dictate") hold.up(lost); return true; }
+  const talks = isRunning(), taker = voiceTaker();
+  if (action === "dictate") {
+    const to = talks ? FOR_ME : taker?.dictate;
+    if (to) hold.down(to);
+    return !!to;
+  }
+  if (action === "replies") {
+    if (!talks && !taker?.busy?.()) taker?.replies?.(); // in a conversation every answer is spoken; while dictating the button is off
+    return talks || !!taker;
+  }
+  if (!talks && [...offers].some((o) => o.busy?.())) return true; // one recording at a time
+  const managerId = taker?.managerId ?? targetOf();
+  conversationKey(managerId);
+  return talks || managerId !== null;
 }
 
 const MODIFIERS = ["altKey", "ctrlKey", "metaKey", "shiftKey"] as const;
@@ -95,13 +123,14 @@ export function listenVoice(): () => void {
     if (e.key === "Escape") hold.forget(); // the mic drops the clip itself
     check(e);
     if (e.repeat && keyOf(e) === taken) { e.preventDefault(); return; }
-    if (!hears("dictate", e) || inOwnKeys(e.target)) return;
-    if (e.repeat) { if (voiceTaker()) e.preventDefault(); return; } // still down since before the page lost it
+    const action = ACTIONS.find((a) => hears(a, e));
+    if (!action || inOwnKeys(e.target)) return;
+    if (e.repeat) { if (isRunning() || voiceTaker()) e.preventDefault(); return; } // still down since before the page lost it
     letGo(false); // a Mac tells no up of a letter while Cmd is down
-    if (!voicePress("dictate", true)) return;
+    if (!voicePress(action, true)) return;
     e.preventDefault();
     taken = keyOf(e);
-    held = MODIFIERS.filter((m) => e[m]);
+    if (action === "dictate") held = MODIFIERS.filter((m) => e[m]);
   };
   const onUp = (e: KeyboardEvent) => {
     if (keyOf(e) === taken) { taken = null; letGo(false); } else check(e);

@@ -13,6 +13,7 @@ import { ManagersApiError, NotConfirmedError, sendUntilLanded } from "@/lib/mana
 import { sendWorkspaceMessage } from "@/lib/workspace.client.ts";
 import { isWorking } from "@/lib/workspace.sidebar.model.ts";
 import { withNote } from "@/lib/quick.client.ts";
+import { isRecording } from "@/lib/shortcuts.keys.ts";
 
 // The app's one conversation (T-857): it lives here, not in the chat's composer, so it keeps running while the owner moves between
 // pages. It talks to the bound manager (the open chat's, or whoever `bindConversation` names). While that chat is on screen its composer
@@ -140,6 +141,7 @@ function listen(id: string): void {
   const hide = () => { if (hidden()) void loadEndOnLeave().then((on) => { if (on && hidden()) leave(); }); };
   // Capture phase and preventDefault: the composer's Esc does not also stop the manager's turn, nor its Enter send the box.
   const key = (e: KeyboardEvent) => {
+    if (isRecording()) return; // a new shortcut is typed in (Settings › Shortcuts): its keys are not for the talk
     if (e.defaultPrevented) return; // the app-wide Space/Esc handler (voice.stop.ts) already stopped a reply with this key
     const inCompanion = typeof Element !== "undefined" && e.target instanceof Element && !!e.target.closest(`[${COMPANION_ATTR}]`);
     if ((snap.state === "speaking" || speechActive()) && !(e.key === "Escape" && inCompanion) && interruptKey(e, e.target)) {
@@ -197,6 +199,13 @@ export const interruptConversation = (): boolean => stopAllSpeech();
 export const pauseConversation = (): void => conv?.pause();
 /** Listens again after a pause. */
 export const resumeConversation = (): void => conv?.resume();
+/** The conversation's key: starts one with `managerId`, else pauses the one that runs (whoever it is with), else goes on with it. */
+export function conversationKey(managerId: string | null): void {
+  if (isRunning()) conv?.togglePause();
+  else startConversation(managerId);
+}
+/** The key that says "this is for the manager" went down or up; `long`: the press was a hold (conversation.loop.ts). */
+export const forMe = (down: boolean, long?: boolean): void => conv?.forMe(down, long);
 export const dismissConversationNote = (): void => { if (snap.note) set({ note: null }); };
 /** The companion's pop-out window opened or closed. */
 export const setPopOut = (on: boolean): void => { if (snap.popOut !== on) set({ popOut: on }); };

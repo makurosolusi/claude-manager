@@ -5,6 +5,7 @@ import { labelOf, type ConvState } from "@/lib/conversation.vad.ts";
 import { resumeLeft } from "@/lib/conversation.resume.ts";
 import { attachChat, dismissConversationNote, resumeConversation, sendNowConversation, sendsNow, startConversation, stopConversation, useAppConversation } from "@/lib/conversation.app.ts";
 import { PAUSE_SAY } from "@/lib/conversation.pause.ts";
+import { ariaKeys } from "@/lib/shortcuts.keys.ts";
 import { words } from "../../lang/lang.ts";
 
 /** The chats whose voice buttons are drawn, one entry each: they show the state of their talk and its End. */
@@ -92,12 +93,12 @@ export const CHIP = "rounded-full bg-foreground/[0.06] px-2 py-0.5 text-xs white
 /** An offer to resume: neutral, because nothing runs yet and only what runs is lit. */
 export const RESUME_CHIP = `${CHIP} hover:bg-accent hover:text-accent-foreground disabled:opacity-50 max-sm:min-h-11`;
 
-/** Shown while paused ("manager jeda"): listens again, like saying "manager lanjut". */
+/** Shown while paused ("manager jeda"): listens again, like saying "manager lanjut". It stands in a Tooltip that says so. */
 export function ResumeButton({ onResume }: { onResume: () => void }) {
   const t = CONV_BUTTON_SAY();
   // A phone says the word too (the state chip is hidden there); a box under 22rem has no room for it: the icon alone.
   return (
-    <button type="button" title={t.listenTip} aria-label={t.listen} onClick={onResume} className={`${RESUME_CHIP} inline-flex items-center justify-center max-sm:min-w-11 max-sm:rounded-md`}>
+    <button type="button" aria-label={t.listen} aria-keyshortcuts={ariaKeys("conversation")} onClick={onResume} className={`${RESUME_CHIP} inline-flex items-center justify-center max-sm:min-w-11 max-sm:rounded-md`}>
       <Play aria-hidden className="size-4 sm:hidden @[22rem]/box:hidden" /><span className="max-sm:@max-[22rem]/box:hidden">{t.listen}</span>
     </button>
   );

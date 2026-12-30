@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AudioLines, ChevronDown, PhoneOff, Volume2, VolumeX, X } from "lucide-react";
+import { KeyHint } from "@/components/ui/key.hint.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ComposerEntry } from "@/components/workspace.composer.menu.tsx";
@@ -11,6 +12,7 @@ import type { ConvDeps } from "@/lib/conversation.loop.ts";
 import { CONV_SAY, convNote } from "@/lib/conversation.vad.ts";
 import { MIC_SAY, micNote, needsKey, SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
 import { words } from "../../lang/lang.ts";
+import { ariaKeys, useKeyLabel, type ActionId } from "@/lib/shortcuts.keys.ts";
 import { onSpeechChange, speechReady } from "@/lib/speech.client.ts";
 import { REPLIES_SAY, useVoiceReplies, VOICE_KEY_HREF } from "@/lib/voice.replies.ts";
 import { dropHeld } from "@/lib/voice.browser.ts";
@@ -27,12 +29,14 @@ const SAY = words(
     replies: "Voice replies", off: "off", aloud: "on, answers are read aloud", onceSetUp: "on, once voice is set up", repliesOn: "Voice replies are on",
     more: "More ways to use your voice", moreAnd: (state: string) => `More ways to use your voice. ${state}`,
     endTip: "End the conversation (Esc)", talkTip: "Talk: it writes what you say in the box", end: "End", paused: "Paused",
+    pause: "Pause", forManager: "This is for the manager",
   },
   {
     openVoice: "Buka Settings › Voice", dismiss: "Tutup", voice: "Suara", endConv: "Akhiri percakapan", conv: "Percakapan", talk: "bicara dua arah",
     replies: "Balasan suara", off: "mati", aloud: "aktif, jawaban dibacakan", onceSetUp: "aktif, setelah suara disiapkan", repliesOn: "Balasan suara aktif",
     more: "Cara lain memakai suara", moreAnd: (state) => `Cara lain memakai suara. ${state}`,
     endTip: "Akhiri percakapan (Esc)", talkTip: "Bicara: ucapan Anda ditulis di kotak pesan", end: "Akhiri", paused: "Dijeda",
+    pause: "Jeda", forManager: "Ini untuk manager",
   },
 );
 
@@ -86,6 +90,21 @@ export function VoiceMenu({ conversation: c, replies: { view, turnOn, turnOff },
   );
 }
 
+/** A tooltip's sentence with the key that does it. */
+const Tip = ({ text, id }: { text: string; id: ActionId }) => <span className="flex items-center gap-2">{text}<KeyHint id={id} /></span>;
+
+/** A quiet row under a tooltip's sentence: what another key does now. Without a key there is no row. */
+function KeyRow({ text, id }: { text: string; id: ActionId }) {
+  return useKeyLabel(id) ? <span className="flex items-center justify-between gap-4 text-muted-foreground [@media(pointer:coarse)]:hidden">{text}<KeyHint id={id} /></span> : null;
+}
+
+/** What a click on the voice replies button does, and its key: on, off, or open the voice settings. */
+const pressReplies = ({ view, turnOn, turnOff }: MenuProps["replies"]): void => {
+  if (!view?.on) turnOn();
+  else if (view.ready) turnOff();
+  else location.hash = VOICE_KEY_HREF;
+};
+
 /** A button that waits for dictation to end: it keeps its place, so the mic does not move under the pointer. */
 const WAITING = "disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-muted-foreground";
 
@@ -93,23 +112,25 @@ const WAITING = "disabled:opacity-50 disabled:hover:bg-transparent disabled:hove
  * Conversation and voice replies as their own buttons beside the microphone; `phoneVoice` says which of them a phone shows.
  * Replies switched on before voice works look off, and a click opens the voice settings.
  */
-export function VoiceToggles({ conversation: c, replies: { view, turnOn, turnOff }, dictating = false }: Pick<MenuProps, "conversation" | "replies"> & { dictating?: boolean }) {
+export function VoiceToggles({ conversation: c, replies, dictating = false }: Pick<MenuProps, "conversation" | "replies"> & { dictating?: boolean }) {
   const t = SAY();
+  const { view } = replies;
+  useKeyLabel("conversation"); // drawn again when a key changes, for `aria-keyshortcuts`
+  useKeyLabel("replies");
   const phone = phoneVoice(view, !!c, dictating);
   const state = view && `${t.replies}: ${!view.on ? t.off : view.ready ? t.aloud : t.onceSetUp}`;
   const heard = !!view?.on && view.ready;
   const Speaker = heard ? Volume2 : VolumeX;
-  const press = !view?.on ? turnOn : view.ready ? turnOff : () => { location.hash = VOICE_KEY_HREF; };
   return (
     <>
       {c && (
-        <Tooltip side="top" content={CONV_BUTTON_SAY().tip}>
-          <button type="button" data-focus-skip="" aria-label={t.conv} disabled={c.busy || dictating} onClick={c.start} className={cn(VOICE_BTN, WAITING, !phone.wave && "max-sm:hidden")}><AudioLines aria-hidden className="size-4" /></button>
+        <Tooltip side="top" content={<Tip text={CONV_BUTTON_SAY().tip} id="conversation" />}>
+          <button type="button" data-focus-skip="" aria-label={t.conv} aria-keyshortcuts={ariaKeys("conversation")} disabled={c.busy || dictating} onClick={c.start} className={cn(VOICE_BTN, WAITING, !phone.wave && "max-sm:hidden")}><AudioLines aria-hidden className="size-4" /></button>
         </Tooltip>
       )}
       {view && state && (
-        <Tooltip side="top" content={state}>
-          <button type="button" data-focus-skip="" aria-label={state} aria-pressed={heard} disabled={dictating} onClick={press}
+        <Tooltip side="top" content={<Tip text={state} id="replies" />}>
+          <button type="button" data-focus-skip="" aria-label={state} aria-keyshortcuts={ariaKeys("replies")} aria-pressed={heard} disabled={dictating} onClick={() => pressReplies(replies)}
             className={cn(VOICE_BTN, WAITING, !phone.speaker && "max-sm:hidden", heard && !dictating && "bg-tone-info-bg text-tone-info-fg hover:bg-tone-info-bg hover:text-tone-info-fg")}>
             <Speaker aria-hidden className="size-4" />
           </button>
@@ -132,9 +153,11 @@ interface Props extends TalkProps {
 
 /** The message box's voice buttons: the mic dictates, conversation and voice replies sit beside it. While a conversation runs, the button that ends it stands there alone. */
 export function VoiceButton({ managerId, canConverse, canSwitch, working, send, onText, onLive }: Props) {
-  const talk = useTalk({ onText, onLive });
-  const conv = useConversation({ managerId: canConverse ? managerId : undefined, send, working, onLive });
   const replies = useVoiceReplies(canSwitch ? managerId : undefined);
+  const { view } = replies;
+  const switches = { ...replies, turnOff: () => { dropHeld(); replies.turnOff(); } };
+  const talk = useTalk({ onText, onLive }, false, { managerId: canConverse ? managerId : undefined, replies: view ? () => pressReplies(switches) : undefined });
+  const conv = useConversation({ managerId: canConverse ? managerId : undefined, send, working, onLive });
   const micBusy = usePlainMicBusy(); // the plain mic records: one recording at a time
   const [noKey, setNoKey] = useState(false);
   // Known before the menu opens, so the menu does not grow under the pointer.
@@ -145,8 +168,6 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
     return onSpeechChange(check);
   }, [canConverse]);
   const { mic } = talk;
-  const { view } = replies;
-  const switches = { ...replies, turnOff: () => { dropHeld(); replies.turnOff(); } };
   // One note at a time: what he just did comes first.
   const note = mic.message ? { text: mic.code === "no-key" ? MIC_SAY.noKey : mic.message, href: needsKey(mic.message, mic.code) ? SPEECH_SETTINGS_HREF : null, onDismiss: mic.dismiss }
     : conv.note ? { text: conv.note, href: conv.noteHref, onDismiss: conv.dismiss }
@@ -172,6 +193,7 @@ interface ControlsProps {
 /** What `VoiceButton` draws, from plain values: at most one of its controls is lit, the one that names what runs now. */
 export function VoiceControls({ talk, conv, replies, managed, canConverse, micBusy, setUp, onMenu, note }: ControlsProps) {
   const t = SAY();
+  useKeyLabel("conversation"); // drawn again when the key changes, for Resume's `aria-keyshortcuts`
   const on = conv.state !== "off";
   const dictating = talk.mic.state !== "idle";
   const { view } = replies;
@@ -193,10 +215,11 @@ export function VoiceControls({ talk, conv, replies, managed, canConverse, micBu
       )}
       {/* Resume and End wrap as one: a narrow phone never puts Resume above End. */}
       <span className={cn("inline-flex items-center", paused && "gap-1")}>
-        {paused && <ResumeButton onResume={conv.resume} />}
+        {paused && <Tooltip side="top" content={<Tip text={CONV_BUTTON_SAY().listenTip} id="conversation" />}><ResumeButton onResume={conv.resume} /></Tooltip>}
         {on ? (
-          <Tooltip side="top" content={t.endTip}>
-            <button type="button" data-focus-skip="" aria-label={t.endConv} title={t.endConv} aria-pressed="true" onClick={conv.stop} className={cn(VOICE_BTN, "gap-1 px-2 text-xs font-medium", !paused && "bg-tone-info-bg text-tone-info-fg")}>
+          // Paused, the conversation's key goes on, and Resume tells it.
+          <Tooltip side="top" content={<span className="flex flex-col gap-1">{t.endTip}{!paused && <KeyRow text={t.pause} id="conversation" />}<KeyRow text={t.forManager} id="dictate" /></span>}>
+            <button type="button" data-focus-skip="" aria-label={t.endConv} aria-pressed="true" onClick={conv.stop} className={cn(VOICE_BTN, "gap-1 px-2 text-xs font-medium", !paused && "bg-tone-info-bg text-tone-info-fg")}>
               <PhoneOff aria-hidden className="size-4" />{t.end}
             </button>
           </Tooltip>

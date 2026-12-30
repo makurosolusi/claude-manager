@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { VoiceControls } from "../src/web/components/voice.button.tsx";
+import { ariaKeys, keyLabel, setOverrides, type ActionId } from "../src/web/lib/shortcuts.keys.ts";
 import type { RepliesView } from "../src/web/lib/voice.replies.ts";
 
 type Props = ComponentProps<typeof VoiceControls>;
@@ -26,6 +27,12 @@ const buttons = (html: string) => (html.match(/<button[^>]*>/g) ?? []).filter((b
 const lit = (html: string) => buttons(html).filter((b) => /(?<![\w:-])bg-tone-(info|danger)-bg/.test(b));
 const label = (b: string) => /aria-label="([^"]*)"/.exec(b)?.[1];
 const button = (html: string, name: string) => buttons(html).find((b) => label(b)?.startsWith(name));
+/** The words of a button's tooltip, one space between its parts. */
+const tipOf = (html: string, name: string) => {
+  const b = button(html, name)!;
+  const after = html.slice(html.indexOf(b) + b.length).split("</button>")[1]!;
+  return after.slice(0, after.search(/<button|$/)).split('role="tooltip"')[1]!.replace(/^[^>]*>/, "").replace(/<[^>]*>/g, " ").replace(/ +/g, " ").trim();
+};
 /** What a phone shows. */
 const phone = (html: string) => buttons(html).filter((b) => !/(?<![\w-])max-sm:hidden/.test(b));
 
@@ -96,8 +103,8 @@ describe("one lit voice control at a time", () => {
     expect(render({ conv: { state: "listening" }, view: on })).not.toContain("max-sm:sr-only");
     expect(buttons(html).map(label)).toEqual(["Resume", "End conversation"]);
     expect(button(html, "Resume")).toContain("bg-foreground/[0.06]");
-    expect(button(html, "Resume")).toContain("manager lanjut");
-    expect(html).toContain('<span class="inline-flex items-center gap-1"><button type="button" title=');
+    expect(tipOf(html, "Resume")).toContain("manager lanjut");
+    expect(html).toMatch(/<span class="inline-flex items-center gap-1"><span class="group\/tip [^>]*><button type="button" aria-label="Resume"/);
     expect(html).toContain(">End</button>");
     expect(html).not.toContain("aria-haspopup");
     expect(lit(html)).toHaveLength(0);
@@ -153,6 +160,32 @@ describe("one lit voice control at a time", () => {
       expect(wide.slice(0, 2)).toEqual(["Talk", "Conversation"]);
       expect(wide[2]).toStartWith("Voice replies");
     }
+  });
+
+  test("each tooltip tells the key that works now, and no button inside one has a second, native one", () => {
+    const keys = (html: string, name: string) => /aria-keyshortcuts="([^"]*)"/.exec(button(html, name)!)?.[1];
+    const label = (id: ActionId) => keyLabel(id, /Mac/.test(navigator.platform ?? ""));
+    try {
+      for (const own of [[], ["conversation=Alt+Shift+KeyG", "replies=Alt+Shift+KeyX", "dictate=Alt+KeyG"]]) {
+        setOverrides(own);
+        const [talk, dictate] = [label("conversation"), label("dictate")];
+        const html = render();
+        expect(tipOf(html, "Conversation")).toEndWith(`until you press End ${talk}`);
+        expect(tipOf(html, "Voice replies")).toBe(`Voice replies: off ${label("replies")}`);
+        expect([keys(html, "Conversation"), keys(html, "Voice replies")]).toEqual([ariaKeys("conversation"), ariaKeys("replies")]);
+        const running = render({ conv: { state: "listening" } });
+        expect(tipOf(running, "End")).toBe(`End the conversation (Esc) Pause ${talk} This is for the manager ${dictate}`);
+        // Paused, the same key goes on: Resume tells it, not a row that says "Pause".
+        const paused = render({ conv: { state: "paused" } });
+        expect(tipOf(paused, "Resume")).toEndWith(talk);
+        expect(keys(paused, "Resume")).toBe(ariaKeys("conversation"));
+        expect(tipOf(paused, "End")).toBe(`End the conversation (Esc) This is for the manager ${dictate}`);
+        for (const h of [html, running, paused, render({ mic: "recording" })]) expect(buttons(h).filter((b) => b.includes(" title="))).toEqual([]);
+      }
+      setOverrides(["conversation=Alt+KeyV"]); // the dictate key has it: no key is told
+      expect(tipOf(render({ conv: { state: "listening" } }), "End")).toBe(`End the conversation (Esc) This is for the manager ${label("dictate")}`);
+      expect(keys(render(), "Conversation")).toBeUndefined();
+    } finally { setOverrides([]); }
   });
 
   test("10: a host without voice replies has no speaker and no menu", () => {

@@ -4,11 +4,16 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { MicButton, TalkButton, useTalk } from "../src/web/components/mic.button.tsx";
 import { SpeechControls } from "../src/web/components/speech.controls.tsx";
+import { VoiceButton } from "../src/web/components/voice.button.tsx";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import { VOICE_KEY_HREF } from "../src/web/lib/voice.replies.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { isRunning } from "../src/web/lib/conversation.app.ts";
 import { setConversationOn } from "../src/web/lib/conversation.lock.ts";
 import { MIC_SAY, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
 import { setOverrides } from "../src/web/lib/shortcuts.keys.ts";
 import { resetListenCheck } from "../src/web/lib/speech.client.ts";
+import { resetSpeechStop } from "../src/web/lib/voice.stop.ts";
 import { createHold, HOLD_MS, listenVoice, offerVoice, voicePress, voiceTaker, type Dictate } from "../src/web/lib/voice.keys.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -102,6 +107,7 @@ beforeAll(() => {
 beforeEach(() => {
   [live, recordings, uploads, texts, said, modals, question] = [0, 0, 0, [], null, [], Promise.resolve()];
   resetSession(); resetListenCheck(); setOverrides([]);
+  resetSpeechStop(); // a reply another file left playing draws a bar this DOM cannot measure
   focusOn(null);
   stopListening = listenVoice();
 });
@@ -236,6 +242,7 @@ test("held, then Esc, then let go: the clip is dropped, nothing is written and n
   const box = composer();
   down();
   await records(box);
+  await settle(); // the page listens for Esc a moment after it draws the recording
   wait(900);
   expect(esc()).toBe(true);
   up();
@@ -414,6 +421,55 @@ test("an offer lasts until its removal, and a press needs no key event", () => {
   voicePress("dictate", false);
   off();
   expect([did, voicePress("dictate", true)]).toEqual([["press", "release"], false]);
+});
+
+test("the replies key does what a click on the button does: on, off, or open the voice settings; without a button it does nothing", async () => {
+  const S = { key: "Í", code: "KeyS", shiftKey: true };
+  const inner = g.fetch as typeof fetch;
+  const page = window as unknown as { location: { hash: string } };
+  const puts: boolean[] = [];
+  let ready = true;
+  g.fetch = (async (input: string, init?: RequestInit) => {
+    if (!String(input).startsWith("/api/voice/replies")) return inner(input, init);
+    const on = init?.method === "PUT" ? (JSON.parse(String(init.body)) as { on: boolean }).on : puts.at(-1) ?? false;
+    if (init?.method === "PUT") puts.push(on);
+    return Response.json({ state: { web: { "m-1": { on } }, telegram: null, ready, why: null } });
+  }) as typeof fetch;
+  const chat = (canSwitch: boolean) => draw(createElement(VoiceButton, { managerId: "m-1", canConverse: true, canSwitch, working: false, send: () => undefined, onText: (t) => texts.push(t) }));
+  const shows = (box: HTMLElement, state: string) => until(() => markupOf(box).includes(`aria-label="Voice replies: ${state}`), state);
+  try {
+    const box = chat(true);
+    expect(voiceTaker()?.managerId).toBe("m-1");
+    down(S); up(S); // the button is not drawn yet
+    await shows(box, "off");
+    expect(puts).toEqual([]);
+    down(); up(); // dictation: neither this key nor the talk key does anything
+    await records(box);
+    down(S); up(S);
+    down({ key: "◊", shiftKey: true }); up({ key: "◊", shiftKey: true });
+    await settle();
+    expect([puts, live, isRunning()]).toEqual([[], 1, false]);
+    wait(2_000);
+    down(); up();
+    await written();
+    await idle(box);
+    expect(down(S)).toBe(true);
+    up(S);
+    await shows(box, "on, answers are read aloud");
+    down(S); up(S);
+    await shows(box, "off");
+    expect(puts).toEqual([true, false]);
+    ready = false;
+    down(S); up(S);
+    await shows(box, "on, once voice is set up");
+    await settle();
+    down(S); up(S);
+    expect([puts, page.location.hash]).toEqual([[true, false, true], VOICE_KEY_HREF]);
+    chat(false); // a read-only page: no button
+    down(S); up(S);
+    await settle();
+    expect(puts).toHaveLength(3);
+  } finally { page.location.hash = ""; g.fetch = inner; closeManagersSocket(); }
 });
 
 test("the page's speech controls bring the key along and take it away", async () => {

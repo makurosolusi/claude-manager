@@ -80,7 +80,7 @@ function repeatsTail(text: string, tail: string): boolean {
 }
 
 /** One conversation for one manager. `start()` must run inside the click; `stop(note)` ends it from any state; `sendNow()` ends a pause
- *  in speech; `pause()` stops sending like "manager jeda", `resume()` listens again. */
+ *  in speech; `pause()` stops sending like "manager jeda", `resume()` listens again; `togglePause()` and `forMe()` are for the keys. */
 export function createConversation(d: ConvDeps) {
   let state: ConvState = "off";
   let gen = 0; // one per start: a late answer from an ended session is ignored
@@ -105,6 +105,7 @@ export function createConversation(d: ConvDeps) {
   let press: { until: number | null } | null = null; // he pressed to speak and no words used it up yet; `until` is set once the mic is open
   let pressed = false; // the turn being spoken is his by a press: with a clear voice in it, it is sent without a verdict
   let tapped = false; // he sent the turn being spoken himself (sendNow): it needs neither
+  let holding = false; // he holds the key that says "this is for the manager" (forMe): only letting go ends the turn
   let tail: string | null = null; // the last words of a reply that ended just before this turn began
   let spokeAt = 0; // when the turn being spoken began
   let pausedAt = 0; // since when a reply may wait for it
@@ -171,7 +172,7 @@ export function createConversation(d: ConvDeps) {
    *  While paused the mic listens only for a resume phrase, with no "your turn" tone and no live words. */
   async function listen(sound: CueName | null = null): Promise<void> {
     if (!live() || !ctx || r.playing) return;
-    if (queue.pending() && !hushed) return b.playNext();
+    if (queue.pending() && !hushed && !holding) return b.playNext();
     if (sound === "turn") replyDue = false;
     if (mic) void closeMic(false); // he paused while a turn waited for its verdict or its send: that mic would stay on unseen
     go(paused.on ? "paused" : replyDue ? "adding" : "listening");
@@ -225,7 +226,7 @@ export function createConversation(d: ConvDeps) {
     const from = spokeAt = pausedAt = mic?.vad.segments()[0]?.from ?? Date.now();
     opened = underBar;
     pressed = press !== null && press.until !== null && from <= press.until;
-    tapped = false;
+    tapped = holding;
     holdAt = from + BARGE.HOLD_MAX_MS;
     tail = r.ended && from - r.ended.at <= TAIL_MS ? r.ended.words : null;
     whose = voices.begin(tail !== null || r.cutText !== null, underBar);
@@ -281,6 +282,8 @@ export function createConversation(d: ConvDeps) {
 
   async function finishTurn(): Promise<void> {
     const g = gen, last = tail, since = spokeAt, byHand = tapped, voice = whose, waited = waits;
+    const used = press; // one made from here on is for his next words
+    const usePress = () => { if (press === used) press = null; };
     go("transcribing");
     const echo = r.cutText; // this turn began by talking over a reply: its words may be that reply's echo
     r.cutText = null;
@@ -310,7 +313,7 @@ export function createConversation(d: ConvDeps) {
     // The "sent" tone plays only when words go out or an order runs. Nothing waits for it but the mic, so it is not recorded.
     const order = quick.order();
     if (order !== undefined) {
-      press = null;
+      usePress();
       voice.sent();
       const tone = cue("sent");
       b.confirmCut(); // steps run already: listen again at once, the words are written down meanwhile in case they must go out
@@ -344,9 +347,9 @@ export function createConversation(d: ConvDeps) {
     // confirmCut: his own words cut the paused reply, the host is told, and the message is marked. Held words cut nothing.
     // "Stop" over a reply stops the reply, not the conversation.
     const over = echo === null ? "turn" : outcomeOf({ text, clear, said: [echo], brief: false });
-    if (over === "stop") { press = null; quick.heard(text); b.confirmCut(); return listen(); }
+    if (over === "stop") { usePress(); quick.heard(text); b.confirmCut(); return listen(); }
     if (over === "on" && !byHand) return again();
-    press = null; // words of his use the press up
+    usePress(); // words of his use the press up
     if (quick.heard(text) === "stop") { b.confirmCut(); return listen(); } // it stops the movement and the reply, not the conversation
     if (endWords(text)) return end(CONV_SAY.words);
     if (pauseWords(text)) { b.confirmCut(); return paused.pause(); } // never sent
@@ -454,14 +457,14 @@ export function createConversation(d: ConvDeps) {
     do holdAt += BARGE.HOLD_MAX_MS; while (holdAt <= Date.now()); // a reply that came late in the turn asks once
     const his = outcomeOf({ text: words, clear: mic?.vad.clear() ?? null, said: [r.cutText ?? ""], brief: false }) === "turn"
       && (pressed || callsName(words, d.name?.() ?? null) || sendsRow(words) || (opened ? whose.heard() : (await quick.soFar(words)) === "pass"));
-    if (!his && since === spokeAt) endTurn();
+    if (!his && !pressed && since === spokeAt) endTurn(); // he may have pressed meanwhile
   }
 
   /** Another voice than his keeps the turn being spoken open after his last word, or keeps a reply waiting: then the turn ends. Every turn
    *  is looked at, for a TV may begin in this one. */
   function lookWhose(m: Mic): void {
     const v = whose;
-    v.look(m, () => v === whose && state === "hearing",
+    v.look(m, () => v === whose && state === "hearing" && !holding,
       () => !replyWaits() || pressed || callsName(liveNow(), d.name?.() ?? null), endTurn);
   }
 
@@ -471,6 +474,27 @@ export function createConversation(d: ConvDeps) {
     tapped = true;
     tail = null;
     endTurn();
+  }
+
+  /** The key that says "this is for the manager" went down or up. Down: a reply stops, a paused conversation goes on, and the words he is
+   *  saying, else his next ones, are his. Up after a `long` press: the turn ends now; after a short one it ends as usual. */
+  function forMe(down: boolean, long = false): void {
+    if (!live() || down === holding) return;
+    if (!down) {
+      if (long) endTurn(); // still held: all he said goes out
+      holding = false;
+      if (queue.pending() && !hushed && (state === "listening" || state === "adding")) startReply(); // it came while he held the key
+      return;
+    }
+    holding = true;
+    stopAllSpeech();
+    if (paused.on) resumeByHand();
+    r.ended = null; // words like the reply's last ones are said on purpose
+    press = { until: mic ? Date.now() + PRESS_MS : null };
+    if (state !== "hearing") return;
+    pressed = tapped = true;
+    tail = null;
+    quick.beat({ heard: "", heardAt: null, quiet: 0, echo: null }); // he speaks on: an answer on its way must not end the turn
   }
 
   /** The Resume button. "manager lanjut" is only a voice, so it does not come through here. */
@@ -493,6 +517,9 @@ export function createConversation(d: ConvDeps) {
     b.confirmCut();
     paused.pause();
   }
+
+  /** The conversation's key: pauses, or goes on. The state alone does not tell a pause pressed while a reply speaks. */
+  const togglePause = (): void => (paused.on ? resumeByHand() : pause());
 
   /** The owner paused the voice (T-1141): the reply stays where it is, with the mic closed, so silence is not taken for his turn. A turn
    *  he is speaking goes on; a reply it paused then waits here too. */
@@ -558,13 +585,14 @@ export function createConversation(d: ConvDeps) {
     const words = liveNow();
     if (words !== shown) d.onLive?.(shown = words); // the thanks was his after all
     const wordless = b.r.held !== null && liveSeen && !words.trim() && (m.vad.clear() ?? 0) < CONV.CLEAR_MS;
-    const endMs = wordless ? BARGE.NO_WORDS_QUIET_MS : q === null ? CONV.END_SILENCE_MS : endSilenceOf(words, heardAt, now - q);
+    const endMs = holding ? Infinity : wordless ? BARGE.NO_WORDS_QUIET_MS : q === null ? CONV.END_SILENCE_MS : endSilenceOf(words, heardAt, now - q);
     const r = m.vad.feed(hear(m), now, endMs);
     preview?.hear(m.vad);
     // Nothing is asked about words that send the held row, that may be the manager's own voice, or whose beginning is missing: it may be a
     // "jangan". Those are judged once the turn is written down, from its recording.
-    if (state === "hearing" && !paused.on && !opened && !sendsRow(words) && !alreadyOut(words, spokeAt) && !(tail && repeatsTail(words, tail))) quick.beat({ heard: words, heardAt, quiet: m.vad.quiet(now), echo: b.r.cutText });
+    if (state === "hearing" && !holding && !paused.on && !opened && !sendsRow(words) && !alreadyOut(words, spokeAt) && !(tail && repeatsTail(words, tail))) quick.beat({ heard: words, heardAt, quiet: m.vad.quiet(now), echo: b.r.cutText });
     if (r === "speech" && state !== "hearing") { began(); quick.speech(); go("hearing"); d.onNote(null, null); preview?.speech(); }
+    else if (r === "speech" && holding) countdown(null); // no pause sends it
     else if (r === "speech" && replyWaits() && (wordless ? now - pausedAt >= BARGE.NO_WORDS_MS : now >= holdAt)) void stillHis(words);
     else if (r === "speech") countdown(countdownOf(m.vad.quiet(now), endMs)); // a pause counts down; more speech cancels it
     else if (r === "end" || r === "max") void finishTurn();
@@ -591,6 +619,7 @@ export function createConversation(d: ConvDeps) {
     if (ev.end && !r.playing && !r.held && queue.over(d.managerId)) r.reply = newReply(); // all of it was heard before its end came
     if (r.playing) { r.ahead ??= b.load(); return true; } // fetched while the current clip plays
     if (hushed) { speechChanged(); return true; } // the owner paused the voice: it waits for Go on
+    if (holding) return true; // it waits until he lets go
     // Between clips (a held gap, or the pause before listening) the next step is decided again now; an end frame with nothing left
     // to play goes straight to the owner's turn.
     if (waiting || (state === "listening" && !ev.end)) startReply();
@@ -625,6 +654,7 @@ export function createConversation(d: ConvDeps) {
     r.tail = "";
     r.ended = null;
     press = null;
+    holding = false;
     r.cutText = null;
     r.reply = newReply();
     r.interrupted = false;
@@ -691,5 +721,5 @@ export function createConversation(d: ConvDeps) {
     })();
   }
 
-  return { start, stop: end, sendNow, interrupt, pause, resume: resumeByHand };
+  return { start, stop: end, sendNow, interrupt, pause, resume: resumeByHand, togglePause, forMe };
 }

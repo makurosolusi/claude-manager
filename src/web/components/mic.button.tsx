@@ -7,7 +7,7 @@ import { words } from "../../lang/lang.ts";
 import { holdPlainMic, useConversationOn } from "@/lib/conversation.lock.ts";
 import { useRecorder } from "@/lib/rec.browser.ts";
 import { ariaKeys, isRecording, useKeyLabel } from "@/lib/shortcuts.keys.ts";
-import { offerVoice } from "@/lib/voice.keys.ts";
+import { offerVoice, type VoiceOffer } from "@/lib/voice.keys.ts";
 import { VOICE_BTN, VOICE_NOTE } from "@/components/conversation.button.tsx";
 
 export interface TalkProps { onText: (text: string) => void; onLive?: (text: string) => void }
@@ -18,8 +18,8 @@ const panelOf = (el: Element): Element => el.closest("dialog, [role=dialog]") ??
 const isOff = (el: HTMLButtonElement): boolean => el.disabled || !!el.closest("[inert]");
 
 /** Dictation: the mic, whether it can start here now, its key, and Esc to drop the clip. The text goes to `onText`, never sent by itself.
- *  `own`: a mic beside a text of its own, not a message box. */
-export function useTalk({ onText, onLive }: TalkProps, own = false) {
+ *  `own`: a mic beside a text of its own, not a message box. `box`: the chat of the message box, for the other voice keys. */
+export function useTalk({ onText, onLive }: TalkProps, own = false, box: Pick<VoiceOffer, "managerId" | "replies"> = {}) {
   const mic = useMic({ onText, onLive });
   const recording = mic.state === "recording";
   const { phase } = useRecorder();
@@ -42,9 +42,14 @@ export function useTalk({ onText, onLive }: TalkProps, own = false) {
   const at = useCallback((el: HTMLButtonElement | null) => { button.current = el; if (el) panel.current = panelOf(el); }, []);
   const latest = useRef(mic);
   latest.current = mic;
+  const chat = useRef(box);
+  chat.current = box;
   useEffect(() => offerVoice({
     root: () => panel.current,
     own,
+    get managerId() { return chat.current.managerId; },
+    busy: () => latest.current.running() || latest.current.state !== "idle",
+    replies: () => chat.current.replies?.(),
     dictate: {
       press: () => {
         const m = latest.current;
@@ -89,7 +94,7 @@ export function TalkButton({ talk: { mic, noting, talking, at, press }, tip: idl
   const tip = recording ? t.stopTip : asking ? t.cancel : noting ? t.noting : idleTip ?? t.ask;
   return (
     <Tooltip side="top" content={press ? <>{tip} <kbd className="font-sans text-muted-foreground [@media(pointer:coarse)]:hidden">{press}</kbd></> : tip}>
-      <button ref={at} type="button" data-focus-skip="" aria-keyshortcuts={press ? ariaKeys("dictate") : undefined} data-talk={recording ? "on" : sending ? "sending" : "idle"} aria-label={label} title={label} aria-pressed={recording} aria-busy={asking || sending || undefined} disabled={sending || ((talking || noting) && !recording && !asking)} onClick={mic.toggle}
+      <button ref={at} type="button" data-focus-skip="" aria-keyshortcuts={press ? ariaKeys("dictate") : undefined} data-talk={recording ? "on" : sending ? "sending" : "idle"} aria-label={label} aria-pressed={recording} aria-busy={asking || sending || undefined} disabled={sending || ((talking || noting) && !recording && !asking)} onClick={mic.toggle}
         // In a narrow message box the time goes under the stop icon, so recording takes no more width than the mic.
         className={`${VOICE_BTN} gap-1 ${recording ? "bg-tone-danger-bg px-2 text-tone-danger-fg @max-[22rem]/box:flex-col @max-[22rem]/box:gap-0 @max-[22rem]/box:px-0" : ""}`}>
         {sending ? <ActMark act="hear" />

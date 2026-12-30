@@ -1,10 +1,12 @@
 import { afterEach, beforeEach } from "bun:test";
+import { stopConversation } from "../src/web/lib/conversation.app.ts";
 import { createConversation } from "../src/web/lib/conversation.loop.ts";
 import { CONV, type ConvState } from "../src/web/lib/conversation.vad.ts";
 import { onVoiceEvent, resetVoiceBrowser, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { resetCuePrefs } from "../src/web/lib/cue.options.ts";
 import { resetBargeIn } from "../src/web/lib/conversation.bargein.ts";
 import { resetEndOnLeave } from "../src/web/lib/conversation.leave.ts";
+import { listenVoice } from "../src/web/lib/voice.keys.ts";
 import { resetSpeechStop } from "../src/web/lib/voice.stop.ts";
 import { setHeld } from "../src/web/lib/held.client.ts";
 import { resetSubtitles } from "../src/web/lib/subtitle.store.ts";
@@ -231,6 +233,28 @@ export async function speak(): Promise<void> {
   fx.level = QUIET; await advance(500);
   fx.level = LOUD; await advance(1000);
   fx.level = QUIET; await advance(CONV.END_SILENCE_MS + 200);
+}
+/** A page whose key events the test fires, with the app's voice keys listening (voice.keys.ts). Each call returns whether the page kept the
+ *  key from typing. A talk that still runs at the end is ended. */
+export async function withKeys(fn: (page: { down: (e: object) => boolean; up: (e: object) => boolean; blur: () => void }) => Promise<void>): Promise<void> {
+  const on: [string, (e: object) => void][] = [];
+  const target = {
+    addEventListener: (type: string, f: (e: object) => void) => { on.push([type, f]); },
+    removeEventListener: (type: string, f: (e: object) => void) => { const at = on.findIndex(([t, g]) => t === type && g === f); if (at >= 0) on.splice(at, 1); },
+  };
+  const fire = (type: string, e: object = {}): boolean => {
+    const event = { type, key: "", code: "", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, repeat: false, target: null, defaultPrevented: false,
+      preventDefault() { event.defaultPrevented = true; }, stopPropagation() {}, ...e };
+    for (const [t, f] of [...on]) if (t === type) f(event);
+    return event.defaultPrevented;
+  };
+  const had = { document: g.document, Element: g.Element };
+  g.document = { ...target, visibilityState: "visible", activeElement: null, querySelectorAll: () => [] };
+  g.Element = class {};
+  Object.assign(g.window as object, target);
+  const stop = listenVoice();
+  try { await fn({ down: (e) => fire("keydown", e), up: (e) => fire("keyup", e), blur: () => void fire("blur") }); }
+  finally { stopConversation(); await advance(0); stop(); Object.assign(g, had); }
 }
 /** Records every tone the conversation's context plays (start time and pitch); `restore()` takes the oscillator away again. */
 export function recordTones() {
