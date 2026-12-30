@@ -154,7 +154,8 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
         if (session.readOnly || session.token === null) return; // a read-only dashboard is given no replies
         return feeds.voice.onFrame(ws, frame);
       }
-      const feed = frame as Exclude<ClientFrame, ShellFrame | BrowserFrame | { type: "hello" | "ping" | "dactive" | "dresult" | "vpage" | "vclip" | "vask" | "vbye" }>; // those returned above
+      if (frame.type === "vkeyed") return; // nothing presses keys outside the page yet
+      const feed = frame as Exclude<ClientFrame, ShellFrame | BrowserFrame | { type: "hello" | "ping" | "dactive" | "dresult" | "vpage" | "vclip" | "vask" | "vbye" | "vkeyed" }>; // those returned above
       if (!isSafeSessionId(feed.id)) return send(ws, { type: "error", error: `${feed.type}: id must be a manager id` });
       if (feed.type === "sub" || feed.type === "subscribe") return ws.data.subs.has(feed.id) ? undefined : feeds.join(feed.id, ws);
       if (feed.type === "unsub" || feed.type === "unsubscribe") return feeds.leave(feed.id, ws);

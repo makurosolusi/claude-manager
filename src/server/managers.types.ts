@@ -10,6 +10,7 @@ import type { SeenView } from "./browser.seen.hub.ts";
 import type { LedgerRow } from "../browser/browser.ledger.ts";
 import type { BrowserClip } from "../voice/voice.types.ts";
 import type { Versions } from "./topics.ts";
+import type { OutsideAction } from "../shortcuts/shortcuts.defaults.ts";
 
 // REST and WebSocket contract of /api/managers* and /api/approvals* (PLAN/10 §12).
 
@@ -131,12 +132,14 @@ export type ClientFrame =
  * `fresh`, its lease still runs; `have`, the clips it is not done with; `done`, the ids of the last ones it is done with.
  * `vclip`: a clip this page was given started, or is done with (played, skipped or dropped).
  * `vask`: may it speak? Answered by `vmay` with the same `n`. `vbye`: it is silent and gives the voice back.
+ * `vkeyed`: what a `vkey` press did here; `why`: what `blocked` it.
  */
 export type VoiceFrame =
   | { type: "vpage"; audio: boolean; visible: boolean; input: boolean; ago?: number; talk: boolean; on?: boolean; paused?: boolean; reading?: boolean; asks?: true; hand?: true; fresh?: boolean; have?: ({ type: "voice"; base?: number } & BrowserClip)[]; done?: string[] }
   | { type: "vclip"; id: string; state: "start" | "end" }
   | { type: "vask"; n: number }
-  | { type: "vbye" };
+  | { type: "vbye" }
+  | { type: "vkeyed"; press: string; state: "on" | "off" | "blocked" | "none"; why?: "permission" | "focus" };
 
 const MOVES = ["moveToBeginningOfLine", "moveToEndOfLine", "moveWordLeft", "moveWordRight", "moveToBeginningOfDocument", "moveToEndOfDocument"] as const;
 /** Editing commands a key event may carry (Chrome's names). Paste is not one: it goes as input_insert_text. */
@@ -185,6 +188,10 @@ export type ServerFrame =
   | { type: "vplaying"; on: boolean }
   /** Another page took over what this one was reading, or it was stopped while the line was down: it drops it, without telling the host. */
   | { type: "vdrop" }
+  /** A voice key heard while another app is in front (shortcuts.defaults.ts), for the one page that acts on it: pressed or released. `lost`: the release itself never came. */
+  | { type: "vkey"; press: string; action: OutsideAction; down: boolean; lost?: true }
+  /** That press is still held; a page that hears no more beats ends it. */
+  | { type: "vbeat"; press: string }
   | { type: "health"; managerId: string; health: HealthItem[] }
   /** `you`: the server-derived keyboard identity of this connection, `loopback#<tag>` (one per socket) or the device id. */
   /** `own`: the page is on this computer, for sounds only, never access or trust; absent = the connection does not say (or an older server). */

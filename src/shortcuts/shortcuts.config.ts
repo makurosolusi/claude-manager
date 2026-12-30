@@ -2,12 +2,10 @@ import { CliError } from "../cli.error.ts";
 import type { Config } from "../config/config.store.ts";
 import type { Setting } from "../control/config.settings.ts";
 import { parseChord } from "./shortcuts.chord.ts";
+import { ACTION_IDS } from "./shortcuts.defaults.ts";
 
-/** The dashboard's actions a key can be chosen for, by id: the same as its key table (src/web/lib/shortcuts.keys.ts), which a test checks. */
-export const SHORTCUT_ACTIONS = [
-  "dictate", "conversation", "endConversation", "replies", "search", "newChat", "findProject", "nextNeeds", "files", "notes", "reminders", "jobs", "messages",
-  "working", "settings", "screenshot", "openFolder", "chats", "rail", "collapse", "menu", "minimize", "speech", "approval", "box", "question", "attach",
-] as const;
+/** The dashboard's actions a key can be chosen for, by id. */
+export const SHORTCUT_ACTIONS = ACTION_IDS;
 
 /** Why "action=keys" cannot be used; null when it can. */
 function faultOf(entry: string): string | null {
@@ -32,5 +30,9 @@ export const SHORTCUT_SETTINGS: readonly Setting[] = [
       const fault = faultOf(entry);
       if (fault) throw new CliError(`shortcuts: ${fault}`, 2);
     },
+  },
+  {
+    key: "shortcutsOutside", type: "bool", default: true, summary: "The voice shortcuts also work while another app is in front, with Control added (Mac)", applies: "now",
+    get: (c) => c.shortcutsOutside !== false,
   },
 ];

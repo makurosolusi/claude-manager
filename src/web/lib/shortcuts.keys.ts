@@ -1,7 +1,8 @@
-// The one table of the page-wide keys: each action's default, and the user's own choice over it. The rules that listen, the sheet (`?`),
+// The page-wide keys: each action's default (shortcuts.defaults.ts) and the user's own choice over it. The rules that listen, the sheet (`?`),
 // tooltips and search all read it. It imports no rule file, since those import it.
 import { useSyncExternalStore } from "react";
-import { formatChord, parseChord, signOf, type Chord } from "../../shortcuts/shortcuts.chord.ts";
+import { signOf, type Chord } from "../../shortcuts/shortcuts.chord.ts";
+import { ACTION_IDS, chordIn, DEFAULTS, liveIn, ownerIn, readChoices, sameKey, unusable, type ActionId, type Choices } from "../../shortcuts/shortcuts.defaults.ts";
 import { getJson } from "./api.client.ts";
 import { CONFIG_PATH, type ConfigView } from "./settings.client.ts";
 
@@ -9,52 +10,17 @@ export interface Press { key: string; code: string; metaKey: boolean; ctrlKey: b
 /** What a rule needs of a keydown; a part left out counts as not pressed. */
 export type KeyLike = Pick<Press, "metaKey" | "ctrlKey"> & Partial<Pick<Press, "key" | "code" | "altKey" | "shiftKey">>;
 
-/** In table order: of two actions with the same key, the first one hears it. */
-export const DEFAULTS = {
-  dictate: { code: "KeyV", alt: true },
-  conversation: { code: "KeyV", alt: true, shift: true },
-  endConversation: { code: "KeyE", alt: true, shift: true },
-  replies: { code: "KeyS", alt: true, shift: true },
-  search: { code: "KeyK", mod: true },
-  newChat: { code: "KeyO", mod: true, shift: true },
-  findProject: { code: "KeyP", mod: true },
-  nextNeeds: { code: "KeyN", alt: true },
-  files: { code: "KeyB", mod: true },
-  notes: { code: "KeyN", alt: true, shift: true },
-  reminders: { code: "KeyR", alt: true, shift: true },
-  jobs: { code: "KeyJ", alt: true, shift: true },
-  messages: { code: "KeyC", alt: true, shift: true },
-  working: { code: "KeyW", alt: true, shift: true },
-  settings: { code: "Comma", mod: true },
-  screenshot: { code: "KeyS", mod: true, shift: true },
-  openFolder: { code: "KeyO", mod: true },
-  chats: { code: "KeyH", alt: true },
-  rail: { code: "KeyL", alt: true },
-  collapse: { code: "Backslash", mod: true, shift: true },
-  menu: { code: "Backslash", mod: true },
-  minimize: { code: "KeyM", alt: true },
-  speech: { code: "KeyP", alt: true, shift: true },
-  approval: { code: "KeyA", alt: true, shift: true },
-  box: { code: "KeyM", alt: true, shift: true },
-  question: { code: "KeyQ", alt: true, shift: true },
-  attach: { code: "KeyU", alt: true, shift: true },
-} as const satisfies Record<string, Chord>;
-export type ActionId = keyof typeof DEFAULTS;
+export { DEFAULTS, type ActionId };
 
-const IDS = Object.keys(DEFAULTS) as ActionId[];
 /** The `config.json` key of the user's choices: a list of "notes=Alt+Shift+KeyX". */
 const SETTING = "shortcuts";
 
-let chosen: ReadonlyMap<ActionId, Chord> = new Map();
+let chosen: Choices = new Map();
 let recording = false;
 const listeners = new Set<() => void>();
 
-const chordOf = (id: ActionId): Chord => chosen.get(id) ?? DEFAULTS[id];
-const sameKey = (a: Chord, b: Chord): boolean => formatChord(a) === formatChord(b);
-/** The action a key belongs to: the first in table order that has it. */
-const ownerOf = (chord: Chord): ActionId | null => IDS.find((id) => sameKey(chordOf(id), chord)) ?? null;
-/** The key an action is heard by; null when an earlier action has the same one. */
-const liveChord = (id: ActionId): Chord | null => (ownerOf(chordOf(id)) === id ? chordOf(id) : null);
+const chordOf = (id: ActionId): Chord => chordIn(chosen, id);
+const liveChord = (id: ActionId): Chord | null => liveIn(chosen, id);
 
 /** Whether a keydown is this chord; never while a new key is being typed in. For a key that is not in the table (an app window's ⌘N). */
 export function pressed(c: Chord, e: KeyLike): boolean {
@@ -69,7 +35,7 @@ export function pressed(c: Chord, e: KeyLike): boolean {
 }
 
 /** The one action a keydown means, or null. */
-export const actionOf = (e: KeyLike): ActionId | null => IDS.find((id) => pressed(chordOf(id), e)) ?? null;
+export const actionOf = (e: KeyLike): ActionId | null => ACTION_IDS.find((id) => pressed(chordOf(id), e)) ?? null;
 /** Whether a keydown is the key of `id`. Where it may be pressed (typing, a dialog, the sidebar) stays with the rule that asks. */
 export const hears = (id: ActionId, e: KeyLike): boolean => actionOf(e) === id;
 
@@ -109,40 +75,21 @@ export function useKeyLabel(id: ActionId | undefined): string {
 /** True when the user's own key for `id` is another than the default. */
 export const isChanged = (id: ActionId): boolean => !sameKey(chordOf(id), DEFAULTS[id]);
 
-/** Keys the browser or text editing owns with Cmd/Ctrl, with Cmd/Ctrl+Shift (they never reach the page), with Alt (menus, word moves) and with Alt+Shift (Edge). */
-const TAKEN = { mod: "wtqcvxaznrlf", modShift: "ntw", alt: "def", altShift: "bit" };
-/** Why no action can have this key; null when one can. */
-function unusable(c: Chord): "bare" | "browser" | null {
-  if (!c.mod && !c.alt) return "bare";
-  if (c.mod && c.alt) return "browser"; // AltGr on Windows
-  // Cmd/Ctrl with a digit is a browser tab, Alt with one types a character on a Mac; the page's own 1–9 rows use both.
-  if (!c.shift && /^Digit[1-9]$/.test(c.code)) return "browser";
-  const letters = c.alt ? (c.shift ? TAKEN.altShift : TAKEN.alt) : c.shift ? TAKEN.modShift : TAKEN.mod;
-  return c.code.startsWith("Key") && letters.includes(signOf(c.code)!) ? "browser" : null;
-}
-
 export type KeyProblem = { why: "used"; by: ActionId } | { why: "bare" } | { why: "browser" };
 /** Why `id` cannot have this key; null when it can. */
 export function problemOf(id: ActionId, chord: Chord): KeyProblem | null {
   const why = unusable(chord);
   if (why) return { why };
-  const by = ownerOf(chord);
+  const by = ownerIn(chosen, chord);
   return by && by !== id ? { why: "used", by } : null;
-}
-
-/** One "action=chord" of the setting, or null when it names no action or no key an action can have. */
-function readChoice(entry: string): [ActionId, Chord] | null {
-  const at = entry.indexOf("=");
-  const id = entry.slice(0, Math.max(at, 0)).trim(), chord = parseChord(entry.slice(at + 1));
-  return Object.hasOwn(DEFAULTS, id) && chord && !unusable(chord) ? [id as ActionId, chord] : null;
 }
 
 /** Counts the reads and the changes, so an answer that comes late never undoes a newer choice. */
 let turn = 0;
-/** The user's choices, all at once: an entry that cannot be read is skipped, and the last one for an action wins. */
+/** The user's choices, all at once. */
 export function setOverrides(entries: readonly string[]): void {
   turn++;
-  chosen = new Map(entries.flatMap((e) => { const c = readChoice(e); return c ? [c] : []; }));
+  chosen = readChoices(entries);
   for (const f of listeners) f();
 }
 

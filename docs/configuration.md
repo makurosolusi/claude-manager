@@ -63,6 +63,7 @@
 | `voice.voice` | `F1` | The voice: F1 to F5 (Female 1 to 5) or M1 to M5 (Male 1 to 5). |
 | `voice.lang` | none | Language the voice reads your managers' words in, as a code such as `ja` (Settings › Voice › Language is a list to search). None follows `ownerLanguage`; with that Indonesian, English or unset, each text's own language decides. Spoken updates, the test and other fixed sentences exist in Indonesian and English only: with another language here they use `ownerLanguage` when it is one of the two, else English. |
 | `shortcuts` | none | Your own keys for the dashboard's shortcuts, each as `action=keys` with `Mod` (Cmd or Ctrl), `Alt`, `Shift` and the key's code name, such as `notes=Alt+Shift+KeyX`. An action that is not listed keeps its default; an entry that cannot be read is ignored. Settings › Shortcuts writes this list. |
+| `shortcutsOutside` | `true` | The voice shortcuts also work while another app is in front, with Control added (Mac). |
 
 ## Manager voice
 

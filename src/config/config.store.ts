@@ -99,6 +99,8 @@ export interface Config extends Partial<ManagersSettings> {
   speech?: { listen?: unknown; speak?: unknown; auto?: unknown; primary?: unknown; models?: unknown; voices?: unknown; baseUrls?: unknown; customOpen?: unknown; livePreview?: unknown; bargeIn?: unknown; endOnLeave?: unknown; cues?: unknown };
   /** Your own dashboard keys (src/shortcuts/shortcuts.config.ts), kept raw; `shortcutEntries` validates. Absent = defaults. */
   shortcuts?: string[];
+  /** The voice shortcuts also work while another app is in front; absent = on. */
+  shortcutsOutside?: boolean;
   /** The Desktop feature (src/desktop); absent = off. Only `enableDesktop` turns it on. */
   desktop?: { enabled: boolean };
   /** Default migrations already run (`key@version`, src/config/config.migrate.ts); a stored old default is unset only the first time. */
@@ -170,6 +172,7 @@ function withDefaults(stored: Partial<Config>): Config {
     ...(saved.voice !== undefined ? { voice: saved.voice } : {}), // raw; `voiceSettings` validates
     ...(saved.speech !== undefined ? { speech: saved.speech } : {}), // raw; `speechSettings` validates
     ...(saved.shortcuts !== undefined ? { shortcuts: saved.shortcuts } : {}), // raw; `shortcutEntries` validates
+    ...(typeof saved.shortcutsOutside === "boolean" ? { shortcutsOutside: saved.shortcutsOutside } : {}),
     ...(saved.desktop?.enabled === true ? { desktop: { enabled: true } } : {}), // anything else reads as off
     ...pickManagers(saved), // raw; `managersSettings` validates
     ...(saved.migrations?.length ? { migrations: saved.migrations } : {}),
