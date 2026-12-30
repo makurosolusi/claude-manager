@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Approval } from "../src/host/approvals.ts";
 import { ApprovalCard } from "../src/web/components/approval.card.tsx";
 import { settledText } from "../src/web/components/approval.parts.tsx";
 import { QuestionForm } from "../src/web/components/approval.question.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 beforeEach(resetSession);
 
@@ -77,5 +80,34 @@ describe("the question form", () => {
     expect(h.indexOf('type="submit"')).toBeGreaterThan(h.lastIndexOf("<input"));
     expect(h.indexOf('type="submit"')).toBeLessThan(h.lastIndexOf("</fieldset>"));
     expect(h.match(/<button[^>]*type="submit"[^>]*>/)![0]).toContain('disabled=""');
+  });
+
+  test("the form says it is half answered only while an option is picked or Other holds text", async () => {
+    const undo = installTinyDom();
+    const box = tinyBox();
+    const root = createRoot(box);
+    try {
+      flushSync(() => root.render(<QuestionForm questions={[ask("First?", true)]} busy={false} onSubmit={() => {}} />));
+      const all = (n: Node): Node[] => [n, ...Array.from(n.childNodes).flatMap(all)];
+      const find = (name: string) => all(box).find((n) => n.nodeName === name) as unknown as Element;
+      const half = () => find("FORM").getAttribute("data-half-answered");
+      const type = (value: string) => {
+        const [, props] = Object.entries(find("INPUT")).find(([k]) => k.startsWith("__reactProps$"))!;
+        flushSync(() => (props as { onChange: (e: object) => void }).onChange({ target: { value } }));
+      };
+      expect(half()).toBeNull();
+      flushSync(() => press(box, "Yes"));
+      expect(half()).toBe("");
+      flushSync(() => press(box, "Yes"));
+      expect(half()).toBeNull();
+      type("   ");
+      expect(half()).toBeNull();
+      type("maybe");
+      expect(half()).toBe("");
+    } finally {
+      flushSync(() => root.unmount());
+      await Bun.sleep(20); // React's last scheduled work still needs the tiny page
+      undo();
+    }
   });
 });

@@ -197,7 +197,18 @@ export async function pump(d: PumpDeps = PUMP_REAL): Promise<void> {
   }
 }
 
-/** Presses Update (or Go back): starts the run and follows it; a refusal (409 app-managed copy, 403 from a paired device) becomes `error`. A second press while the first is on its way does nothing. */
+/** The run under way, if any, after a 409: another tab or the server itself may have started it first. */
+async function activeRun(d: PumpDeps): Promise<(RunAnswer & { run: UpdateRunState }) | null> {
+  try {
+    const a = await d.get();
+    return a.run && !isFinal(a.run) ? { ...a, run: a.run } : null;
+  } catch (err) {
+    console.warn(`update: run state unavailable after a refused start: ${(err as Error).message}`);
+    return null;
+  }
+}
+
+/** Presses Update (or Go back): starts the run and follows it; a 409 while a run is active follows that run; any other refusal (app-managed copy, 403 from a paired device) becomes `error`. A second press while the first is on its way does nothing. */
 export async function beginUpdate(body: UpdateRunRequest = {}, own = false, d: PumpDeps = PUMP_REAL): Promise<void> {
   if (store.starting) return;
   set({ starting: true, error: null, own });
@@ -205,8 +216,12 @@ export async function beginUpdate(body: UpdateRunRequest = {}, own = false, d: P
     const { run } = await startUpdate(body);
     set({ run, watching: true, starting: false });
   } catch (err) {
-    set({ starting: false, error: err instanceof ApiWriteError ? err.serverMessage : SAY().notStarted((err as Error).message) });
-    return;
+    const a = err instanceof ApiWriteError && err.status === 409 ? await activeRun(d) : null;
+    if (!a) {
+      set({ starting: false, error: err instanceof ApiWriteError ? err.serverMessage : SAY().notStarted((err as Error).message) });
+      return;
+    }
+    set({ run: a.run, openShells: a.openShells, supervised: a.supervised, watching: true, starting: false });
   }
   await pump(d);
 }

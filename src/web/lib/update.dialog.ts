@@ -19,6 +19,10 @@ export const FOCUS_USE_MS = 60_000;
 export const OPEN_GUARD_MS = 700;
 export const justOpened = (openedAt: number, now: number): boolean => now - openedAt < OPEN_GUARD_MS;
 
+/** "Later" still counts for `version`; one dated in the future (a clock set back) does not. */
+export const laterHolds = (later: Later | null, version: string | null | undefined, now: number): boolean =>
+  !!later && later.version === version && now >= later.at && now - later.at < SAME_OPENING_MS;
+
 /** `view` is undefined on a page that cannot act (a paired phone, read-only) and before the check answers. */
 export function updateDialogState(view: PageUpdate | undefined, store: UpdateStore, later: Later | null, busy: boolean, now: number): DialogState {
   if (!view || view.install?.ok === false) return "none";
@@ -32,7 +36,7 @@ export function updateDialogState(view: PageUpdate | undefined, store: UpdateSto
   if (run && wentBackByItself(run) && run.to === view.current) return "failed";
   if (run?.phase === "done-by-hand" && store.own) return "failed";
   if (!offerOf(view) || !view.latest) return "none";
-  if (later && later.version === view.latest && now - later.at < SAME_OPENING_MS) return "none";
+  if (laterHolds(later, view.latest, now)) return "none";
   return "offer";
 }
 
@@ -61,11 +65,13 @@ export const OWN_DIALOG = "data-update-dialog";
 
 const visible = (el: Element): boolean => el.getClientRects().length > 0;
 
-/** Whether the owner is in the middle of something: typing, a field he uses, talking, recording, or another dialog or viewer. `pressedAt`: his last real press, null = none since the page opened. */
+/** Whether the owner is in the middle of something: typing, a field he uses, talking, recording, a question he began to answer, or another dialog or viewer. `pressedAt`: his last real press, null = none since the page opened. */
 export function ownerBusy(doc: Pick<Document, "activeElement" | "querySelectorAll">, recording: boolean, pressedAt: number | null, now: number): boolean {
   if (recording || isConversationOn() || isPlainMicBusy()) return true;
   const using = pressedAt !== null && now - pressedAt < FOCUS_USE_MS;
   if (using && doc.activeElement?.closest(FIELD) && !doc.activeElement.closest(`[${OWN_DIALOG}]`)) return true;
   if ([...doc.querySelectorAll<HTMLTextAreaElement>(MESSAGE_BOX)].some((box) => box.value.trim() !== "" && visible(box))) return true;
+  // No time limit: a half-given answer waits for him however long he thinks.
+  if ([...doc.querySelectorAll("[data-half-answered]")].some(visible)) return true;
   return [...doc.querySelectorAll(LAYER)].some((el) => !el.hasAttribute(OWN_DIALOG) && visible(el));
 }

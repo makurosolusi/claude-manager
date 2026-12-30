@@ -32,6 +32,11 @@ describe("updateDialogState", () => {
     expect(state(view({ latest: "3.37.0" }), store(), later, false, NOW + 60_000)).toBe("offer");
   });
 
+  test("a Later of an older version, or one dated in the future, does not hold the offer", () => {
+    expect(state(view(), store(), { version: "3.35.5", at: NOW })).toBe("offer");
+    expect(state(view(), store(), { version: "3.36.0", at: NOW + 60 * 60_000 })).toBe("offer");
+  });
+
   test("never when it cannot be installed here, is held back, or the page may not act", () => {
     expect(state(view({ install: { ok: false, why: "x" } }))).toBe("none");
     expect(state(view({ offer: false, heldBack: { version: "3.36.0", why: "failed" } }))).toBe("none");
@@ -67,8 +72,8 @@ describe("ownerBusy", () => {
     getClientRects: () => ({ length: o.hidden ? 0 : 1 }),
     closest: (s: string) => (s.startsWith("[data-update") ? (o.own ? {} : null) : o.field ? {} : null),
   });
-  const doc = (active: ReturnType<typeof el> | null, boxes: ReturnType<typeof el>[] = [], layers: ReturnType<typeof el>[] = []) =>
-    ({ activeElement: active, querySelectorAll: (s: string) => (s.startsWith("textarea:") ? boxes : layers) }) as never;
+  const doc = (active: ReturnType<typeof el> | null, boxes: ReturnType<typeof el>[] = [], layers: ReturnType<typeof el>[] = [], begun: ReturnType<typeof el>[] = []) =>
+    ({ activeElement: active, querySelectorAll: (s: string) => (s.startsWith("textarea:") ? boxes : s === "[data-half-answered]" ? begun : layers) }) as never;
 
   const busy = (d: never, recording = false, pressedAt: number | null = null) => ownerBusy(d, recording, pressedAt, NOW);
 
@@ -80,6 +85,12 @@ describe("ownerBusy", () => {
     expect(busy(doc(null, [el({ value: "old draft", hidden: true })]))).toBe(false);
     expect(busy(doc(null, [], [el({})]))).toBe(true);
     expect(busy(doc(null, [], [el({ own: true })]))).toBe(false);
+  });
+
+  test("a visible half-given answer counts however old the last press; a form only waiting does not", () => {
+    expect(busy(doc(null, [], [], [el({})]), false, NOW - 5 * 60_000)).toBe(true);
+    expect(busy(doc(null, [], [], [el({ hidden: true })]), false, NOW)).toBe(false);
+    expect(busy(doc(null), false, NOW - 5 * 60_000)).toBe(false);
   });
 
   test("a focused field counts only within 60 s of his own press", () => {

@@ -110,6 +110,42 @@ describe("pressing Update and Continue", () => {
     }
   });
 
+  /** Presses Update twice against a server that answers 409; returns how many POSTs went out. */
+  async function refused(d: PumpDeps): Promise<number> {
+    const real = globalThis.fetch;
+    let posts = 0;
+    globalThis.fetch = (async (_path: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return Response.json({ token: "t", version: "3.0.0" }); // test-only token
+      posts++;
+      return Response.json({ error: "an update is already running" }, { status: 409 });
+    }) as typeof fetch;
+    try {
+      await Promise.all([beginUpdate({}, true, d), beginUpdate({}, true, d)]);
+      return posts;
+    } finally {
+      globalThis.fetch = real;
+    }
+  }
+
+  test("refused with 409 while a run is active: that run is followed like one started here", async () => {
+    const seq = [run(), run(), run({ phase: "rolled-back" })]; // the read after the 409, then the follow
+    let i = 0;
+    const during: unknown[] = [];
+    const { d } = fakes({ get: async () => answer(seq[Math.min(i++, seq.length - 1)] ?? null), sleep: async () => void during.push(updateStore()) });
+    expect(await refused(d)).toBe(1);
+    expect(during[0]).toMatchObject({ run: { phase: "downloading" }, watching: true, own: true, starting: false, error: null, openShells: 2 });
+    expect(updateStore().run?.phase).toBe("rolled-back");
+  });
+
+  test("refused with 409 and no active run, or an unreadable one: the server's sentence", async () => {
+    const reads: PumpDeps["get"][] = [async () => answer(null), async () => answer(run({ phase: "done" })), async () => { throw new Error("down"); }];
+    for (const get of reads) {
+      resetUpdateStore();
+      await refused(fakes({ get }).d);
+      expect(updateStore()).toMatchObject({ error: "an update is already running", starting: false, watching: false, run: null });
+    }
+  });
+
   test("a going back by itself is remembered after Continue, like a failed run", async () => {
     const { d } = fakes({ get: async () => answer(run({ kind: "back", crashed: true, phase: "done", pid: 7 })) });
     await loadRun(d);

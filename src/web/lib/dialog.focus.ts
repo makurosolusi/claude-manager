@@ -1,5 +1,5 @@
 /** What Tab stops on inside a modal that is not a native `<dialog>`. */
-const TABBABLE = "a[href], button:not(:disabled), input:not([type=hidden]):not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex='-1'])";
+const TABBABLE = "a[href], button:not(:disabled), input:not([type=hidden]):not(:disabled), textarea:not(:disabled), select:not(:disabled), summary, [tabindex]:not([tabindex='-1'])";
 
 /**
  * Keeps Tab inside `box`, a modal that is not a native `<dialog>` (a page section that turns into a sheet): Tab from the

@@ -140,6 +140,21 @@ describe("detail", () => {
     expect(focused).toHaveLength(4);
   });
 
+  test("a summary is a stop of the trap: Tab past the last button wraps through it", () => {
+    // test-only stand-ins; querySelectorAll matches by tag name against the trap's own selector
+    const focused: string[] = [];
+    const stop = (tag: string) => ({ tag, focus: () => void focused.push(tag) });
+    const stops = [stop("summary"), stop("button")];
+    const box = {
+      querySelectorAll: (selector: string) => stops.filter((s) => selector.split(", ").some((part) => part.split(/[:[]/)[0] === s.tag)),
+      contains: () => true,
+    } as unknown as HTMLElement;
+    const press = (active: unknown, shiftKey = false) => trapTab(box, { key: "Tab", shiftKey, preventDefault() {} }, active as Element);
+    press(stops[1]);
+    press(stops[0], true);
+    expect(focused).toEqual(["summary", "button"]);
+  });
+
   test("a completed session has no callout", () => {
     expect(renderToStaticMarkup(<HistoryDetail session={session} managers={managers} onBack={() => {}} />)).not.toContain("Why it failed");
   });

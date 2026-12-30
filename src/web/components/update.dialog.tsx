@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import { dashboardShellsText } from "@/components/shell.system.tsx";
@@ -11,7 +11,7 @@ import { FULL_PICTURE } from "@/lib/layers.ts";
 import { recorder } from "@/lib/rec.browser.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { beginUpdate, dismissUpdate, finalNote, keepWorking, loadRun, wentBackByItself, type PageUpdate, type UpdateStore } from "@/lib/update.client.ts";
-import { AWAY_MS, justOpened, mayUpdateHere, OWN_DIALOG, ownerBusy, QUIET_MS, readLater, updateDialogState, writeLater, type DialogState } from "@/lib/update.dialog.ts";
+import { AWAY_MS, justOpened, laterHolds, mayUpdateHere, OWN_DIALOG, ownerBusy, QUIET_MS, readLater, updateDialogState, writeLater, type DialogState } from "@/lib/update.dialog.ts";
 
 const SAY = words(
   {
@@ -132,7 +132,8 @@ export function UpdateSheet(props: Parameters<typeof UpdateDialogBody>[0] & { on
   const swallow = (e: { preventDefault(): void; stopPropagation(): void }) => { e.preventDefault(); e.stopPropagation(); };
   const swallowKey = (e: React.KeyboardEvent) => { if (ANSWER_KEYS.has(e.key) && early()) swallow(e); };
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // Layout effect: it closes while still in the page, so the browser gives the focus back.
+  useLayoutEffect(() => {
     const d = ref.current;
     if (!d) return;
     if (!d.open) d.showModal();
@@ -199,7 +200,10 @@ export function UpdateDialog() {
       const now = Date.now();
       // What is already on screen is not taken away by the owner being busy.
       if (was === "none" && ownerBusy(document, recorder().snapshot().phase !== "idle", pressedAt.current, now)) quietUntil.current = now + QUIET_MS;
-      const next = updateDialogState(shown, store, readLater(), was === "none" && now < quietUntil.current, now);
+      const later = readLater();
+      // "Later" pressed in another tab counts here too: this one does not open by itself when it runs out.
+      if (laterHolds(later, shown?.latest, now)) armed.current = false;
+      const next = updateDialogState(shown, store, later, was === "none" && now < quietUntil.current, now);
       if (next === "offer" && was === "none" && !armed.current) return "none";
       if (was === "none" && next !== "none") openedAt.current = now;
       return next;

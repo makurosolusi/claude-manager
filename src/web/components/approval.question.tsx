@@ -18,6 +18,8 @@ export function QuestionForm({ questions, busy, onSubmit, titled }: Props) {
   const instant = questions.length === 1 && !questions[0]!.multiSelect;
   const answerOf = (q: AskQuestion) => other[q.question]?.trim() || (picks[q.question] ?? []).join(", ");
   const complete = questions.length > 0 && questions.every((q) => answerOf(q));
+  // Read by the update dialog (update.dialog.ts): it must not open over a half-given answer.
+  const begun = questions.some((q) => answerOf(q));
   const submit = () => onSubmit(Object.fromEntries(questions.map((q) => [q.question, answerOf(q)])));
   const pick = (q: AskQuestion, label: string) => {
     if (instant) return onSubmit({ [q.question]: label });
@@ -31,7 +33,7 @@ export function QuestionForm({ questions, busy, onSubmit, titled }: Props) {
   if (!questions.length) return <p className="text-sm text-muted-foreground">{t.unshown}</p>;
   return (
     // Laid out by its own width: this form also sits in narrow columns of a wide window.
-    <form className="@container flex min-w-0 flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (complete && !busy) submit(); }}>
+    <form data-half-answered={begun ? "" : undefined} className="@container flex min-w-0 flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (complete && !busy) submit(); }}>
       {questions.map((q, i) => (
         <fieldset key={q.question} className="flex min-w-0 flex-col gap-2">
           {/* A legend takes no part in the fieldset's flex gap. */}
