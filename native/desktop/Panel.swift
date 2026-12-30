@@ -158,15 +158,15 @@ final class PanelStep {
     if let was {
       var now: Choice = ([], false), said = Says.nothing, since: UInt64?
       /// Only the asked file says yes at once. Where nothing is said for a while, a button that came on did so for the path; one that was on before can be on
-      /// for what was chosen then.
+      /// for what was chosen then. A look that was cut short may have missed another file, so there only the address of the asked one counts.
       func isForIt() -> Bool {
         now = chosen(); said = says(now.items, since: was, of: path)
-        since = said == .nothing && (!wasOn || isEntered(path, from: was, to: now)) ? since ?? nowNs() : nil
-        return said == .asked || since.map { nowNs() - $0 >= absentNs } == true
+        since = said == .nothing && now.whole && (!wasOn || isEntered(path, from: was, to: now)) ? since ?? nowNs() : nil
+        return said == .asked || said == .named && now.whole || since.map { nowNs() - $0 >= absentNs } == true
       }
       if !isForIt() {
         guard try comes(turnsOnNs + absentNs, isForIt) else {
-          throw said == .another ? cannot : Refused(.helper, "The Open window does not show which file is chosen, so its button was not pressed.")
+          throw said == .another && now.whole ? cannot : Refused(.helper, "The Open window does not show which file is chosen, so its button was not pressed.")
         }
         guard try stands(isOn) else { throw cannot }
       }
@@ -298,7 +298,8 @@ final class PanelStep {
     }
     return (items, isWhole && isRead && Late.count == late)
   }
-  private enum Says { case asked, another, unclear, nothing }
+  /// `asked`: by its address, `named`: only by its name.
+  private enum Says { case asked, named, another, unclear, nothing }
   /// What the panel's own choice says of the asked file. An address speaks first. A name counts only when nothing chosen had it before the step: two files
   /// can be shown alike. What does not fit speaks against it, but not a folder on the way to it, nor what a sidebar had chosen before.
   private func says(_ now: [Chosen], since was: Choice, of path: String) -> Says {
@@ -317,7 +318,7 @@ final class PanelStep {
       return now.contains { c in c.isAmongFiles && c.file.map { lies($0, in: asked) } == true } ? .unclear : .asked
     }
     if now.contains(where: { ($0.file != nil || $0.name != nil) && !isAsked($0) && !isOnWay($0) && ($0.isAmongFiles || isNew($0)) }) { return .another }
-    if was.whole, now.contains(where: { isAsked($0) && isNew($0) }) { return .asked }
+    if was.whole, now.contains(where: { isAsked($0) && isNew($0) }) { return .named }
     // A folder on the way alone is chosen before the file is, unless its name is the one that was asked too.
     return now.contains { $0.isAmongFiles && isOnWay($0) && $0.name.map { isName($0, of: path) } != true } ? .unclear : .nothing
   }
@@ -392,9 +393,11 @@ final class PanelStep {
 
   /// Nil while nobody says.
   private func isThere() -> Bool? {
-    let there = calls.isThere(id, pid)
+    /// A sheet is none of the windows of its program, but a child of one.
+    func isSheet() -> Bool? { children(window)?.contains { CFEqual($0, panel.el) } }
+    let isOwn = CFEqual(window, panel.el), there = calls.isThere(id, pid) { isOwn ? calls.names(window, pid) : isSheet() }
     guard there == true else { return there }
-    return CFEqual(window, panel.el) ? true : children(window)?.contains { CFEqual($0, panel.el) }
+    return isOwn ? true : isSheet()
   }
 
   // MARK: waiting

@@ -143,7 +143,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-panel`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
-    for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
+    for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
     expect(p.stderr.toString()).not.toContain("hidden-name");
   }, 65_000);
 
@@ -151,7 +151,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-page`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
-    for (const i of [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
+    for (const i of [1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
   }, 65_000);
 
   test("a real page of WebKit hears of a date and a time, and its lists go to their ends, in an invisible window", () => {
@@ -224,7 +224,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-engine`], { timeout: 60_000 }), out = p.stdout.toString();
     if (p.exitCode !== 0) console.log(out, p.stderr.toString());
     expect(p.exitCode).toBe(0);
-    expect(out.match(/^ok /gm)).toHaveLength(95);
+    expect(out.match(/^ok /gm)).toHaveLength(96);
   }, 65_000);
 
   test("a caller that is not the dashboard gets nothing, and does not keep the helper alive", async () => {
@@ -1455,6 +1455,26 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       h.p.kill(30);
       await until("the owner event", () => h.events.filter((e) => e.ev === "owner").length > before);
     };
+
+    for (const [what, proof] of [["comes", "new-window"], ["goes", "window-gone"]] as const) {
+      test(`the owner's hand during a step behind, and a window ${what}: that can be his doing, so the step is only sent`, async () => {
+        const h = await open();
+        if (what === "goes") flag("closes");
+        flag("engine-reads"); // the step holds until this goes
+        const pressing = h.run(click);
+        await until("the search", () => engine().some((e) => e.reads));
+        await hand(h);
+        rmSync(join(dir, "engine-reads"));
+        const told: any = await pressing;
+        expect([told.outcome, told.confirmed, deeds()]).toEqual(["sent", false, ["press"]]);
+      }, 15_000);
+
+      test(`without his hand a window that ${what} proves the step behind`, async () => {
+        const h = await open();
+        if (what === "goes") flag("closes");
+        expect(await h.run(click)).toMatchObject({ outcome: "done", proof });
+      });
+    }
 
     test("the owner's hand in another program: the step is done, without a move of ours just after it, and a step in front waits", async () => {
       const h = await open();

@@ -10,7 +10,7 @@ extension Element {
 
 /// One text field, holding "Old", that takes what the hands post. Its text goes nowhere but to `sameText`. The flags are what a page may do.
 final class FakeField {
-  private var text = "Old", all = false, focus = false, secret = false, opened = 0, bar = 0.0
+  private var text = "Old", all = false, focus = false, secret = false, opened = 0, closed = false, bar = 0.0
   private let flag: (String) -> Bool, lock = NSLock()
   init(_ flag: @escaping (String) -> Bool) { self.flag = flag }
 
@@ -44,15 +44,16 @@ final class FakeField {
 
   /// As that engine types into it.
   func add(_ new: String) { lock.lock(); defer { lock.unlock() }; text += new }
-  /// Each press opens a window, and each scroll moves the bar.
-  func pressed() { lock.lock(); defer { lock.unlock() }; opened += 1 }
+  /// Each press opens a window, with `closes` it ends the one that is there, and each scroll moves the bar.
+  func pressed() { lock.lock(); defer { lock.unlock() }; if flag("closes") { closed = true } else { opened += 1 } }
   func scrolled() { lock.lock(); defer { lock.unlock() }; bar += 0.01 }
   /// `read`: the text was asked for.
   func witness(_ act: Act, _ read: @escaping () -> Void) -> WitnessCalls {
     let role = act.verb == .scroll ? kAXScrollAreaRole : act.verb == .fill || act.verb == .type ? kAXTextFieldRole : kAXButtonRole, upright = AXUIElementCreateApplication(4243), flat = AXUIElementCreateApplication(4244)
     return WitnessCalls(windows: { [self] in
       lock.lock(); defer { lock.unlock() }
-      return ([7] + (0..<opened).map { 100 + $0 }).compactMap { Win([kCGWindowNumber as String: $0, kCGWindowOwnerPID as String: 4242, kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 1000, height: 800).dictionaryRepresentation] as Json) }
+      // Number 8 is another program's: a list without any window is no answer.
+      return ([8] + (closed ? [] : [7]) + (0..<opened).map { 100 + $0 }).compactMap { Win([kCGWindowNumber as String: $0, kCGWindowOwnerPID as String: $0 == 8 ? 4245 : 4242,kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 1000, height: 800).dictionaryRepresentation] as Json) }
     }, role: { _ in (.success, role) }, read: { [self] of, name in
       if of == upright || of == flat { return lock.withLock { bar } as CFNumber }
       switch name {

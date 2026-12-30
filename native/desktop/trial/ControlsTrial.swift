@@ -225,6 +225,16 @@ private func dateCases() {
   let deaf = Program(), dead = deaf.add("AXDateField", [kAXValueAttribute: "2026-01-05"], can: [kAXValueAttribute])
   deaf.onSet = { _, _, _ in }
   let behind = dateField([.day, .month, .year])
+  // The program gives the keyboard to its next field after two digits of the year.
+  let hasty = dateField([.year, .month, .day]), next = hasty.mac.add(kAXTextFieldRole), keys = hasty.mac.onKey
+  var stray = "", took = 0
+  hasty.mac.onKey = { s, code in
+    if hasty.mac.focused == next { stray += s; return }
+    keys(s, code); took += 1
+    if took == 2 { hasty.mac.focused = next }
+  }
+  let left = hasty.mac.run(set("2026-12-31"), on: hasty.el)
+  check("C8 the keyboard leaves on the way", [("no digit lands elsewhere: \(stray)", stray.isEmpty && hasty.now() == [20, 1, 5]), ("not told as done", left.r == nil && [.sent, .other].contains(left.verdict))])
   check("C8 a date", [("day first: \(day.now())", a.verdict == reached && day.now() == [31, 12, 2026]), ("month first: \(month.now())", b.verdict == reached && month.now() == [12, 31, 2026]), ("with an afternoon: \(time.now())", c.verdict == reached && time.now() == [12, 31, 2026, 2, 30, 1]),
     ("midnight: \(night.now())", d.verdict == reached && night.now() == [0, 5]), ("of a page", e.verdict == reached && page.has[field]?[kAXValueAttribute] as? String == "2026-12-31"),
     ("a date of macOS keeps its time", f.verdict == reached && kept.map { Calendar(identifier: .gregorian).dateComponents([.hour, .minute], from: $0) } == DateComponents(hour: 7, minute: 15)), ("a page that ignores it", deaf.run(set("2026-12-31"), on: dead, web: true).verdict == .sent),

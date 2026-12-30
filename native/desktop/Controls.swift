@@ -34,6 +34,8 @@ private let stepsMax = 100
 private let dateStepsMax = 3_000, roundsMax = 3
 /// Of more years than this so many go at once before the part is asked where it stands.
 private let yearsAtOnce = 100
+/// How long a typed digit may take to show, or to send the keyboard on to the next part.
+private let digitNs: UInt64 = 120_000_000
 /// The last day that every month has.
 private let everyMonthHas = 28
 /// A day that never was: while a date shows it, the page holds the field for empty.
@@ -489,7 +491,7 @@ extension BehindEngine {
       return true
     }
     guard aim.hand != nil || !aim.web else { throw noDateBehind }
-    for part in parts { try type(want, into: part, aim, still, deadlineNs) }
+    for part in parts { guard try type(want, into: part, aim, still, deadlineNs) else { return true } } // what it shows then is told
     _ = try comes(deadlineNs, stands)
     return true
   }
@@ -579,7 +581,11 @@ extension BehindEngine {
     guard offered.contains(kAXIncrementAction), offered.contains(kAXDecrementAction) else { throw aim.hand == nil ? noDateBehind : Refused(.notFound, "This is no date or time that can be set.") }
     if part.kind == .year, abs(to - (now() ?? 0)) > yearsAtOnce {
       guard try focus() else { return false }
-      if try keyed(to, into: part, aim, still, deadlineNs) { return true }
+      switch try keyed(to, into: part, aim, still, deadlineNs) {
+      case .taken: return true
+      case .left: return false
+      case .none: break
+      }
     }
     for round in 0..<roundsMax {
       let old = round == 0 && part.now == nil ? nil : now(), way = old.map { to - $0 } ?? 1
@@ -598,19 +604,32 @@ extension BehindEngine {
     }
     return true
   }
-  /// A year in digits, each only while the keys of the program surely go to that part. False: they do not, or it did not take them.
-  private func keyed(_ year: Int, into part: Control.Part, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+  /// `none`: the part has not the keys of the program, or did not take the digits. `left`: the keys went elsewhere on the way.
+  private enum Keyed { case taken, none, left }
+  /// A year in digits, each only while the keys of the program surely go to that part.
+  private func keyed(_ year: Int, into part: Control.Part, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Keyed {
     let to = Aim(pid: aim.pid, window: aim.window, role: aim.role, web: aim.web, el: part.el)
-    for digit in String(format: "%04d", year).utf16 {
-      guard hasKeys(to) else { return false }
-      try still()
+    guard hasKeys(to) else { return .none }
+    guard try digits(String(format: "%04d", year), into: part, aim, deadlineNs, before: still, hasKeys: { hasKeys(to) }) else { return .left }
+    return try comes(deadlineNs) { number(calls.read(part.el, kAXValueAttribute)) == Double(year) } ? .taken : .none
+  }
+  /// One digit after the other. A part that is full can give the keyboard on by itself, and a digit more would land in the next one: so each but the first
+  /// waits until the one before shows, and goes out only while the keyboard is there still. False: it went elsewhere.
+  private func digits(_ text: String, into part: Control.Part, _ aim: Aim, _ deadlineNs: UInt64, before: () throws -> Void = {}, hasKeys: () -> Bool) throws -> Bool {
+    let control = Control(el: part.el, read: calls.read)
+    for (i, digit) in text.utf16.enumerated() {
+      if i > 0, !hasKeys() { return false }
+      try before()
+      let old = control.amount()?.now
       try key(0, [], aim.pid, deadlineNs, text: [digit])
       try pause(10, deadlineNs)
+      _ = try comes(deadlineNs, within: digitNs) { control.amount()?.now != old || !hasKeys() }
     }
-    return try comes(deadlineNs) { number(calls.read(part.el, kAXValueAttribute)) == Double(year) }
+    return true
   }
-  private func type(_ want: Moment, into part: Control.Part, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws {
-    guard let to = shows(want, part), part.now != Double(to) else { return }
+  /// False: the keyboard went elsewhere on the way, so nothing more is to be typed.
+  private func type(_ want: Moment, into part: Control.Part, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
+    guard let to = shows(want, part), part.now != Double(to) else { return true }
     let control = Control(el: part.el, read: calls.read)
     try still()
     _ = try out(deadlineNs) { calls.set(part.el, kAXFocusedAttribute, kCFBooleanTrue) }
@@ -620,9 +639,10 @@ extension BehindEngine {
     }
     try still()
     if part.kind == .half { try key(CGKeyCode(kVK_UpArrow), [.maskNumericPad, .maskSecondaryFn], aim.pid, deadlineNs) } else {
-      for digit in String(format: part.kind == .year ? "%04d" : "%02d", to).utf16 { try key(0, [], aim.pid, deadlineNs, text: [digit]); try pause(10, deadlineNs) }
+      guard try digits(String(format: part.kind == .year ? "%04d" : "%02d", to), into: part, aim, deadlineNs, hasKeys: { boolean(calls.read(part.el, kAXFocusedAttribute)) == true }) else { return false }
     }
     _ = try comes(deadlineNs) { control.amount()?.now == Double(to) }
+    return true
   }
 
   // MARK: rows
