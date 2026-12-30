@@ -1,8 +1,8 @@
 import type { VoiceFrame } from "./managers.types.ts";
-import { claimed, join, type Page, type Turn } from "./voice.turns.ts";
+import { claimed, join, type Page, type Turn, type VoiceEvent } from "./voice.turns.ts";
 
-// A page on a new line says which clips it has and which it is done with. The server may have started since it gave them, or given the
-// reply to another page meanwhile.
+// What comes back: a page on a new line says which clips it has and which it is done with (the server may have started since it gave them, or
+// given the reply to another page meanwhile), and the host says again for a minute what it said, also his stop.
 
 const DONE_MAX = 512;
 
@@ -19,6 +19,21 @@ export interface Shelf {
   now: number;
   /** The owner's last stop, on the host's clock. */
   stopAt: number;
+}
+
+/** His stop ends what was first announced before it; a page that reads something newer goes on. False when it ends nothing any more. */
+export function cutBefore(ev: VoiceEvent, pages: Iterable<Page>, say: (p: Page, ev: VoiceEvent) => void, s: Shelf): boolean {
+  const hit = [...s.turns.values()].filter((t) => !t.cut && t.first <= ev.at);
+  if (ev.at <= s.stopAt && hit.length === 0) return false;
+  const had = new Set(hit.map((t) => t.page));
+  for (const t of hit) Object.assign(t, { kept: [], cut: true });
+  for (const p of pages) {
+    if (s.of(p).length > 0) { if (had.has(p)) s.takeFrom(p); continue; } // it gets the newer one again
+    p.reading = p.paused = false;
+    if (!p.ws) p.moved = true;
+    else if (p.told) say(p, ev); // else it says first what it has, and drops what is older than the stop
+  }
+  return true;
 }
 
 /** `free`: nobody else reads now, so what `p` was reading it may read on. */

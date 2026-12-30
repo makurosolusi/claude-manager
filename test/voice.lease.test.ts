@@ -195,6 +195,103 @@ describe("the cases", () => {
     if (!o.hidden) expect(a!.quiet[0]! - at).toBeLessThanOrEqual(LEASE.many);
     expect([heard(w, "t"), w.overlaps]).toEqual([["t0", "t1", "t2"], []]);
   });
+
+  test("12. a stop the host says again to a page that reloads leaves the newer report alone", async () => {
+    const { w, tabs: [a] } = await world({});
+    reply(w, "old", 2);
+    await w.run(1000);
+    await w.act(() => w.stopAll());
+    reply(w, "t", 60);
+    await w.run(5000);
+    await w.act(() => a!.close("closed"));
+    new Tab(w, "B");
+    await w.act(() => w.replay());
+    await w.run(150_000);
+    expect([heard(w, "t").length, heard(w, "old"), w.log.filter((l) => l.includes("B quiet"))]).toEqual([60, [], []]);
+  });
+
+  test("13. the computer sleeps while the page speaks: silent within 250 ms after it wakes, and on only with a new yes", async () => {
+    for (const pages of [1, 2]) {
+      const { w, tabs } = await world(...Array.from({ length: pages }, () => ({})));
+      const a = tabs.at(-1)!;
+      for (let i = 0; i < 3; i++) w.say(`t${i}`, "t", i, 10_000);
+      w.endTurn("t", 3);
+      await w.run(5100); // it asked a moment ago, so its next question is far
+      expect(a.speaking()).toBe("t0");
+      await w.act(() => a.sleep(20_000));
+      await w.run(20_000);
+      const woke = w.t;
+      a.conn!.toPage = () => undefined; // no answer yet
+      await w.run(900);
+      expect([a.quiet.length, a.quiet[0]! - woke <= 250, a.speaking()]).toEqual([1, true, null]);
+      a.conn!.end(0, 0);
+      await w.run(60_000);
+      expect([heard(w, "t"), w.overlaps, said(w, "B").length > 0]).toEqual([["t0", "t1", "t2"], [], pages === 2]);
+    }
+  });
+
+  test("14. a page that closes falls silent and says vbye, nothing else", async () => {
+    const { w, tabs: [, a] } = await world({}, {});
+    reply(w, "t", 3);
+    await w.run(1000);
+    w.frames = true;
+    const from = w.log.length;
+    await w.act(() => a!.close("closed"));
+    await w.run(200);
+    expect([a!.quiet.length, w.log.slice(from).filter((l) => l.includes(" of A: "))]).toEqual([1, [expect.stringContaining('of A: {"type":"vbye"}')]]);
+  });
+
+  /** A conversation in that page with manager `x`, whose clips it takes. */
+  const talk = (p: Tab, took: string[] = []) => {
+    p.v.claimClips((c) => { if (c.managerId !== "x") return false; took.push(c.id); p.v.clipQueued(c, "talk"); return true; });
+    return took;
+  };
+  const byX = (w: World, id: string) => w.announce({ type: "voice", id, text: "x", at: w.t, managerId: "x", turn: "x", seq: Number(id.slice(1)) });
+
+  test("15. voice switched off during a conversation: another manager's reply stops, the conversation goes on", async () => {
+    const { w, tabs: [a] } = await world({});
+    const took = talk(a!);
+    reply(w, "t", 3);
+    await w.run(1000);
+    expect(a!.speaking()).toBe("t0");
+    await w.act(() => a!.voice(false));
+    expect(a!.speaking()).toBeNull();
+    await w.run(10_000);
+    byX(w, "x0");
+    await w.run(1000);
+    expect([heard(w, "t"), took]).toEqual([[], ["x0"]]);
+  });
+
+  test("16. a conversation ends with clips held: the page asks for the voice no more", async () => {
+    const { w, tabs: [a] } = await world({});
+    const took = talk(a!);
+    byX(w, "x0");
+    await w.run(1500);
+    expect(took).toEqual(["x0"]);
+    await w.act(() => a!.v.claimClips(null));
+    await w.run(100);
+    w.frames = true;
+    await w.run(10_000);
+    expect(w.log.filter((l) => l.includes("vask"))).toEqual([]);
+  });
+
+  test.each(["C", "B"])("17. A is reloaded mid-reply and B was never clicked: the reply waits in the page he looks at, also when B's line breaks; a click in %s plays it", async (where) => {
+    const { w, tabs: [b, a] } = await world({ clicked: false }, {});
+    reply(w, "t", 3);
+    await w.run(3000);
+    await w.act(() => a!.close("closed"));
+    await w.run(300);
+    expect(b!.offers()).toBe(true);
+    const c = new Tab(w, "C", { clicked: false });
+    await w.run(1500);
+    expect([b!.offers(), c.offers()]).toEqual([false, true]);
+    await w.act(() => b!.cut(0));
+    await w.run(5000);
+    expect([b!.offers(), c.offers()]).toEqual([false, true]);
+    await w.act(() => (where === "C" ? c : b!).click());
+    await w.run(15_000);
+    expect([heard(w, "t"), said(w, where), w.overlaps]).toEqual([["t0", "t1", "t2"], ["t1", "t2"], []]);
+  });
 });
 
 describe("the host keeps what was said lately for a dashboard server that starts", () => {
@@ -252,6 +349,8 @@ async function day(seed: number) {
   const names = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
   const open = () => new Tab(w, names.shift() ?? "Z", { clicked: r() < 0.7, hidden: r() < 0.2, offset: oneOf([0, 180_000, -180_000]) });
   const tabs = () => w.pages.filter((p): p is Tab => p instanceof Tab && p.alive);
+  /** What he does, he does at a computer that is awake. */
+  const at = (fn: (p: Tab) => void) => { const l = tabs().filter((p) => !p.asleep()); if (l.length) fn(oneOf(l)); };
   for (let i = 0, n = 2 + upTo(2); i < n; i++) open();
   if (r() < 0.25) new OldTab(w, "old");
   const newer = r() < 0.5; // days with one long reply and notices, and days where a newer reply replaces the older one
@@ -290,19 +389,26 @@ async function day(seed: number) {
         w.serve();
       });
     }],
-    [10, () => oneOf(tabs()).click()],
-    [6, () => oneOf(tabs()).pause()],
-    [8, () => oneOf(tabs()).goOn()],
-    [6, () => { const p = oneOf(tabs()); p.show(p.hidden()); }],
-    [3, () => {
-      const p = oneOf(tabs());
+    [10, () => at((p) => p.click())],
+    [6, () => at((p) => p.pause())],
+    [8, () => at((p) => p.goOn())],
+    [6, () => at((p) => p.show(p.hidden()))],
+    [3, () => at((p) => {
       if (p.on && !tabs().some((o) => o !== p && o.on && o.socket.up)) excuse("voice off, no other page");
       p.voice(!p.on);
+    })],
+    [4, () => {
+      if (tabs().length > 1) at((p) => {
+        if (!tabs().some((o) => o !== p && o.on)) excuse("voice off, no other page");
+        if (p.toldTo !== w.relay) excuse("server started, and the page that had it closed before it said so", p.has().filter((id) => w.saidAt.get(id)! < w.t - VOICE_KEEP_MS));
+        p.close(oneOf(["closed", "gone"]), oneOf([1001, 1006]), upTo(30_000));
+      });
     }],
-    [4, () => { if (tabs().length > 1) oneOf(tabs()).close(oneOf(["closed", "gone"]), oneOf([1001, 1006]), upTo(30_000)); }],
     [4, () => { if (tabs().length < 3) open(); }],
-    [3, () => { oneOf(tabs()).offset += oneOf([180_000, -180_000]); }],
+    [3, () => at((p) => { p.offset += oneOf([180_000, -180_000]); })],
     [1, () => { excuse("stopped"); w.stopAll(); turn++; seq = 0; }],
+    [3, () => at((p) => p.sleep(upTo(20_000)))],
+    [3, () => { w.note("replay"); if (r() < 0.5) w.fillHub(); w.replay(); }],
   ];
   const all = acts.reduce((n, [p]) => n + p, 0);
   while (w.t < DAY_MS) {
@@ -311,7 +417,7 @@ async function day(seed: number) {
     await w.act(acts.find(([p]) => (x -= p) < 0)![1]);
   }
   // The day is over: the lines work, and he turns to what waits for him.
-  await w.run(Math.max(0, downUntil - w.t) + 1);
+  await w.run(Math.max(0, downUntil - w.t, ...tabs().map((p) => p.woke - w.t)) + 1);
   if (seq > 0) w.endTurn(`t${turn}`, seq);
   w.note("calm");
   w.delay = () => 20;

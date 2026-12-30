@@ -14,6 +14,9 @@ export interface PageLeaseDeps {
   askMs?: number;
 }
 
+/** A timeout stands still while the computer sleeps, so the lease is also looked at this often. */
+const BEAT_MS = 250;
+
 /** Time that passed, also asleep and when the computer's clock is set back. */
 let wall = Date.now(), mono = performance.now(), passed = 0;
 function clock(): number {
@@ -28,6 +31,7 @@ export class PageLease {
   private n = 0;
   private end = -Infinity;
   private asking: ReturnType<typeof setInterval> | null = null;
+  private beat: ReturnType<typeof setInterval> | null = null;
   private silence: ReturnType<typeof setTimeout> | null = null;
   constructor(private readonly d: PageLeaseDeps) {}
 
@@ -42,6 +46,7 @@ export class PageLease {
     }
     if (!this.asking) {
       this.asking = setInterval(() => this.ask(), this.d.askMs ?? LEASE_ASK_MS);
+      this.beat = setInterval(() => this.gate(), BEAT_MS);
       this.ask();
     }
     this.gate();
@@ -67,8 +72,15 @@ export class PageLease {
     this.asked.clear();
     this.end = -Infinity;
     if (this.asking) clearInterval(this.asking);
+    if (this.beat) clearInterval(this.beat);
     if (this.silence) clearTimeout(this.silence);
-    this.asking = this.silence = null;
+    this.asking = this.beat = this.silence = null;
+  }
+
+  /** The page closes: silent, and no more questions. */
+  leave(): void {
+    this.giveUp();
+    holdForLine(this.d.holds());
   }
 
   private gate(): void {

@@ -1,8 +1,8 @@
 import type { Ws } from "./managers.hub.ts";
 import type { ServerFrame, VoiceFrame } from "./managers.types.ts";
 import { type Hold, heldUntil, LEASE, type LeaseTimes, mayHave, oldUntil, startUntil } from "./voice.lease.ts";
-import { comeBack } from "./voice.back.ts";
-import { hand, named, newPage, newTurn, type Page, pick, RANK, rank, tidy, type Turn, type VoiceEvent } from "./voice.turns.ts";
+import { comeBack, cutBefore } from "./voice.back.ts";
+import { hand, named, newPage, newTurn, opensOver, type Page, pick, RANK, rank, tidy, type Turn, type VoiceEvent } from "./voice.turns.ts";
 
 // One dashboard page reads a spoken reply aloud, however many are open (docs/plans/one-voice-lease-t2345.md). Only the reader's socket gets
 // the clips; the others get them marked `elsewhere` (a toast, no sound). A page speaks only with a lease (voice.lease.ts), so who gets the
@@ -36,7 +36,8 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
   const lines = new Map<Ws, Page>();
   const turns = new Map<string, Turn>();
   const seen = new Set<string>();
-  let voice: Hold<Page> = { by: null, until: startUntil(now(), times) };
+  const known = startUntil(now(), times); // by then the pages that were open are back: one that comes later was just opened
+  let voice: Hold<Page> = { by: null, until: known };
   let reader: Page | null = null;
   let wake: (() => void) | null = null;
   let stopped = false;
@@ -51,6 +52,7 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
   const live = (p: Page) => p.ws !== null && p.told;
   const next = (not?: Page) => pick(lines.values(), not);
   const say = (p: Page, f: ServerFrame) => { if (p.ws) d.send(p.ws, f); };
+  const shelf = () => ({ turns, seen, see, of, takeFrom, goTo, send, now: now(), stopAt });
   const see = (id: string) => { seen.add(id); if (seen.size > SEEN_MAX) seen.delete(seen.values().next().value!); };
 
   function deliver(t: Turn, ev: VoiceEvent, again: boolean) {
@@ -174,10 +176,10 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
 
   function onPage(p: Page, f: Extract<VoiceFrame, { type: "vpage" }>) {
     if ([f.audio, f.visible, f.input, f.talk].some((v) => typeof v !== "boolean")) return;
-    const first = !p.told;
+    const first = !p.told, opened = p.opened;
     const starts = f.hand === true || (f.talk && !p.talk);
     if (f.visible || (f.on !== false) !== p.on) p.away = false;
-    Object.assign(p, { told: true, old: f.asks !== true, audio: f.audio, visible: f.visible, talk: f.talk, on: f.on !== false, paused: f.paused === true, reading: f.reading === true });
+    Object.assign(p, { told: true, opened: false, old: f.asks !== true, audio: f.audio, visible: f.visible, talk: f.talk, on: f.on !== false, paused: f.paused === true, reading: f.reading === true });
     if (f.input) p.inputAt = now() - (typeof f.ago === "number" && f.ago > 0 ? f.ago : 0);
     if (p.old) { p.alive = Infinity; return step(); }
     if (p.paused || !p.reading) free(p);
@@ -185,9 +187,9 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
     if (first) {
       p.away = false;
       if (f.fresh === true && voice.by === null) voice = { by: p, until: voice.until }; // of an earlier server; only one page can have it
-      comeBack(p, f, !reader || reader === p || voice.by !== reader, { turns, seen, see, of, takeFrom, goTo, send, now: now(), stopAt });
+      comeBack(p, f, !reader || reader === p || voice.by !== reader, shelf());
     }
-    if (starts) goTo(p);
+    if (starts || (opened && opensOver(p, reader, of(reader)))) goTo(p);
     step();
   }
 
@@ -232,7 +234,8 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
     /** A socket said hello, with `page` as it sent it. The same page on a new line goes on with what it was reading. */
     join(ws: Ws, page: unknown) {
       const id = typeof page === "string" && PAGE_ID.test(page) ? page : null;
-      const p = [...pages].find((x) => id !== null && x.id === id) ?? newPage(id, 0);
+      const p = [...pages].find((x) => id !== null && x.id === id) ?? newPage(id, now() >= known && !seen.has(`page ${id}`));
+      see(`page ${id}`); // a page is forgotten when its line closes, but it is opened only once
       if (p.ws) lines.delete(p.ws);
       Object.assign(p, { ws, order: ++order, told: id === null, playing: null, ask: null });
       pages.add(p);
@@ -264,14 +267,13 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
     },
     /** A clip, the end of a turn, or the owner's stop, as the host announced it. */
     announce(ev: VoiceEvent) {
-      if (ev.stop) {
-        stopAt = Math.max(stopAt, ev.at);
-        for (const t of turns.values()) Object.assign(t, { kept: [], cut: true });
-        for (const p of pages) { p.reading = p.paused = false; if (p.ws) say(p, ev as ServerFrame); else p.moved = true; }
-        return step();
-      }
       if (seen.has(ev.id)) return;
       see(ev.id);
+      if (ev.stop) {
+        if (!cutBefore(ev, pages, (p, e) => say(p, e as ServerFrame), shelf())) return;
+        stopAt = Math.max(stopAt, ev.at);
+        return step();
+      }
       const key = ev.turn ?? ev.id;
       let t = turns.get(key);
       if (t?.cut) return;
@@ -282,19 +284,16 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
         if (t && t.page !== reader) t.page = null;
       }
       const isNew = !t;
-      if (!t) turns.set(key, (t = { ...newTurn(key, ev.turn === undefined, now()), early: voice.by === null && now() < voice.until }));
+      if (!t) turns.set(key, (t = { ...newTurn(key, ev.turn === undefined, now(), ev.at), early: voice.by === null && now() < voice.until }));
       t.at = now();
       if (ev.end) { t.end = ev; t.over = true; }
       else t.kept.push(ev);
+      if (t.page?.old && t.page !== reader) t.page = null; // it plays without asking, and the voice may be another page's by now
       if (t.page) deliver(t, ev, t.name !== null);
       else if (isNew && !ev.end && reader && !reader.old && canTake(reader, now()) && !of(null).some((o) => o !== t && o.kept.length > 0)) give(t, reader);
       step();
       if (!ev.end) for (const p of lines.values()) if (p !== t.page && !p.old && p.told) say(p, { ...ev, elsewhere: true } as ServerFrame);
     },
-    stop() {
-      stopped = true;
-      wake?.();
-      wake = null;
-    },
+    stop: () => { stopped = true; wake?.(); },
   };
 }

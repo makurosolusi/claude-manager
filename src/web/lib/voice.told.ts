@@ -65,7 +65,7 @@ export function listenVoice(socket: VoiceLine, toast: (t: { id: string; text: st
   const mine = (lease = new PageLease({ ask: (n) => socket.sendVoice({ type: "vask", n }), holds, lose, askMs }));
   onClipState((f) => socket.sendVoice(f));
   const back = () => { report(inputAt !== null, true); mine.ask(); };
-  const bye = () => { mine.giveUp(); mine.check(); socket.sendVoice({ type: "vbye" }); };
+  const bye = () => { mine.leave(); socket.sendVoice({ type: "vbye" }); };
   const win = window;
   win.addEventListener?.("pagehide", bye);
   const offs = [

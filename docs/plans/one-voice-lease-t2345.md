@@ -20,6 +20,8 @@ late answer never makes it longer. The server gives the voice to another page on
 - After a server start nobody gets a yes or a clip for 15500 ms, except a page whose first `vpage` says that its lease is still fresh.
 - That first `vpage` also carries `have` (the clips it still holds) and `done` (those it read), so a new server knows what is left.
 - A hidden page falls silent 1 second sooner, for its timers may be late. Going on after a pause needs a fresh yes.
+- Timers stand still while the computer sleeps, so the page also looks at its lease every 250 ms.
+- His stop ends only what was first announced before it: the host says it again for a minute, and a newer report goes on.
 
 ## Which page
 
@@ -37,7 +39,8 @@ the text, and it gets at most 15.5 seconds ahead. Nobody else speaks before that
   was there; otherwise the page he uses now reads the new one, and the paused rest stays where it is.
 - The page is gone (no `vask` until `until`): the reply goes on in the next page from the start of the sentence that was cut.
 - The next page has had no click yet: it still gets the reply, keeps the clip and shows the bar "Click to hear"
-  (`clipHeld`), also when it is hidden at that moment.
+  (`clipHeld`), also when it is hidden at that moment. A page he opens after it (a reload) takes the reply from it, unless it opens
+  in the background; a page that only comes back on a new line does not.
 - Sentences made while no dashboard is connected: the host keeps the announcements of the running reply (at most 60 s) and sends
   them when a dashboard is back; `takeClip` keeps a page from playing one twice.
 - Voice switched off in a page: what plays there stops at once.
@@ -48,6 +51,8 @@ the text, and it gets at most 15.5 seconds ahead. Nobody else speaks before that
 ## Known and accepted
 
 - After a move up to one sentence is heard again.
+- A page that wakes from sleep may sound for up to 250 ms (hidden: 1 second) before it falls silent.
+- A page opened within 15.5 seconds of a server start does not count as newly opened.
 - With two pages and a dead line the voice pauses after 3 seconds; with a server restart longer than that, until 15.5 seconds after the start.
 - The server restarts, and then the only page that held the sentences dies: those older than 60 seconds are lost (random day 6538),
   as are older ones that no page had at the restart. The host no longer has their clips. No second voice is heard.

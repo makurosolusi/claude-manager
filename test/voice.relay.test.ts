@@ -494,6 +494,56 @@ function relay() {
   return { r, add, pass, timers: () => jobs.length };
 }
 
+describe("his stop ends what was announced before it, and nothing newer", () => {
+  const at = (c: Clip, when: number): Clip => ({ ...c, at: when });
+  const [S, r0, r1] = [at(STOP, 5), at(clip("r0", "R", 0), 6), at(clip("r1", "R", 1), 7)];
+  const stops = (sent: Sent[]) => sent.filter((f) => f.stop || f.type === "vdrop").length;
+
+  test.each(["stop-1", "stop-2"])("said again as %s after the only page was reloaded, or twice in a row: the new report goes on", (id) => {
+    const { r, add } = relay();
+    const a = add("a");
+    r.announce(S);
+    r.announce({ ...S, id });
+    expect(stops(a.sent)).toBe(1);
+    r.announce(r0);
+    a.close();
+    const b = add("b");
+    r.announce({ ...S, id });
+    r.announce(r1);
+    expect([b.mine(), stops(b.sent)]).toEqual([["r0", "r1"], 0]);
+  });
+
+  test("while the report is read: it is cut, and what comes late of it stays silent", () => {
+    const { r, add } = relay();
+    const a = add("a");
+    r.announce(r0);
+    r.announce(at(STOP, 7));
+    r.announce(at(r1, 8));
+    expect([a.mine(), stops(a.sent)]).toEqual([["r0", "stop-1"], 1]);
+  });
+
+  test.each(["before", "after"])("the dashboard restarted and the stop comes %s the page that reads: it reads on", (when) => {
+    const { r, add } = relay();
+    if (when === "before") r.announce(S);
+    const a = add("a", null);
+    if (when === "after") r.announce(S); // it has not said yet what it reads
+    r.onFrame(a.ws, { type: "vpage", asks: true, audio: true, visible: true, input: false, talk: false, reading: true, fresh: true, have: [r0], done: [] } as never);
+    r.announce({ ...S, id: "stop-2" });
+    r.announce(r1);
+    expect([a.mine(), stops(a.sent)]).toEqual([["r0", "r1"], 0]);
+  });
+
+  test("a page that holds an older and a newer reply drops the older one and gets the newer one again", () => {
+    const { r, add } = relay();
+    const a = add("a", null);
+    r.onFrame(a.ws, { type: "vpage", asks: true, audio: true, visible: true, input: false, talk: false, reading: true, fresh: true, have: [at(clip("q0", "Q", 0), 4), r0], done: [] } as never);
+    const had = a.sent.length;
+    r.announce(S);
+    r.onFrame(a.ws, { type: "vbye" });
+    expect(a.sent.slice(had).map((f) => f.id ?? f.type)).toEqual(["vdrop", "r0"]);
+  });
+});
+
 describe("the relay", () => {
   test("rank: talking, can play, silent, old; then visible, last used, newest", () => {
     const { r, add } = relay();
@@ -547,6 +597,17 @@ describe("the relay", () => {
     expect([old.mine(), a.kinds().includes("vmay")]).toEqual([["o"], false]);
     pass(2000);
     expect([a.sent.at(-1), old.sent.at(-1)]).toEqual([{ type: "vmay", n: 1, ms: 3000 }, expect.objectContaining({ stop: true })]);
+  });
+
+  test("a page of an earlier build began a reply and he clicked a new page: the rest goes there, not to the old one", () => {
+    const { r, add, pass } = relay();
+    const old = add();
+    r.announce(clip("o0", "o", 0));
+    const a = add("a");
+    r.onFrame(a.ws, { type: "vpage", asks: true, audio: true, visible: true, input: true, talk: false, hand: true });
+    r.announce(clip("o1", "o", 1));
+    pass(8000);
+    expect([old.mine().filter((id) => id !== "moved"), a.mine()]).toEqual([["o0"], ["o1"]]);
   });
 
   test("11. after a long silence in a turn the page he uses now reads on; nobody drops anything", () => {

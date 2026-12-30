@@ -36,6 +36,8 @@ export interface Page {
   moved: boolean;
   /** Last told whether another page speaks; null: nothing said on this line. */
   playing: boolean | null;
+  /** He just opened it (not known here before), and it has not said yet what it can do. */
+  opened: boolean;
 }
 
 /** A reply turn, or one notice. */
@@ -49,6 +51,8 @@ export interface Turn {
   over: boolean;
   /** Its last clip came, or was finished, at. */
   at: number;
+  /** First announced at, on the host's clock. */
+  first: number;
   /** For a page that gets it from the middle it is a turn of its own, counted from `base`: there is no gap to wait for. */
   name: string | null;
   base: number;
@@ -63,7 +67,7 @@ export const RANK = { talks: 0, plays: 1, silent: 2, off: 3 } as const;
 /** How well a page can read, best first. */
 export const rank = (p: Page): number => (p.old ? RANK.plays : !p.on ? RANK.off : p.talk ? RANK.talks : p.audio ? RANK.plays : RANK.silent);
 
-export const newPage = (id: string | null, order: number): Page => ({ id, ws: null, order, told: id === null, old: id === null, audio: false, visible: false,
+export const newPage = (id: string | null, opened: boolean): Page => ({ id, ws: null, order: 0, opened, told: id === null, old: id === null, audio: false, visible: false,
   talk: false, on: true, paused: false, reading: false, inputAt: 0, ask: null, alive: id === null ? Infinity : 0, away: false, moved: false, playing: null });
 
 /** The page that would read a new reply: of those that ask for the voice, else of the older ones. */
@@ -74,7 +78,12 @@ export function pick(pages: Iterable<Page>, not?: Page): Page | null {
     .sort((a, b) => rank(a) - rank(b) || Number(b.visible) - Number(a.visible) || b.inputAt - a.inputAt || b.order - a.order)[0] ?? null;
 }
 
-export const newTurn = (key: string, over: boolean, at: number): Turn => ({ key, page: null, kept: [], end: null, over, at, name: null, base: 0, sent: false, started: false, cut: false });
+/** `reader` cannot sound and has not begun: a page he opened after it, no worse and not hidden, takes the reply, for that is where he looks. */
+export const opensOver = (p: Page, reader: Page | null, has: Turn[]): boolean =>
+  reader !== null && reader !== p && !reader.old && !reader.paused && rank(reader) === RANK.silent && rank(p) <= RANK.silent && (p.visible || !reader.visible)
+  && has.length > 0 && !has.some((t) => t.started);
+
+export const newTurn = (key: string, over: boolean, at: number, first = at): Turn => ({ key, page: null, kept: [], end: null, over, at, first, name: null, base: 0, sent: false, started: false, cut: false });
 
 /** `t` is now read by `p`, from its first clip that is left. */
 export function hand(t: Turn, p: Page): void {
@@ -97,7 +106,7 @@ export function claimed(have: unknown, known: (id: string) => boolean, at: numbe
     const turn = typeof c.turn === "string" && Number.isInteger(c.seq) ? c.turn : undefined;
     const base = Number.isInteger(c.base) ? c.base! : 0;
     const key = turn?.split("~")[0] ?? c.id;
-    const t = out.get(turn ?? c.id) ?? { ...newTurn(key, turn === undefined, at), sent: true, started: true, name: turn === undefined || turn === key ? null : turn, base };
+    const t = out.get(turn ?? c.id) ?? { ...newTurn(key, turn === undefined, at, Number(c.at) || 0), sent: true, started: true, name: turn === undefined || turn === key ? null : turn, base };
     out.set(turn ?? c.id, t);
     t.kept.push({ type: "voice", id: c.id, text: c.text, at: Number(c.at) || 0, ...(typeof c.managerId === "string" ? { managerId: c.managerId } : {}), ...(turn === undefined ? {} : { turn: key, seq: c.seq! + base }) });
   }
@@ -113,7 +122,7 @@ export function join(turns: Map<string, Turn>, t: Turn): boolean {
   const last = t.kept.at(-1)?.seq ?? 0;
   const fits = !same.kept.some((k) => (k.seq ?? 0) < last);
   t.kept = [...t.kept, ...same.kept].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
-  Object.assign(t, { end: same.end, over: same.over });
+  Object.assign(t, { end: same.end, over: same.over, first: Math.min(t.first, same.first) });
   turns.delete(t.key);
   return fits;
 }

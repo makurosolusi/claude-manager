@@ -40,7 +40,7 @@ export const browserVoiceOn = (): boolean => safe(() => localStorage.getItem(BRO
 export function setBrowserVoice(on: boolean): void {
   safe(() => localStorage.setItem(BROWSER_VOICE_KEY, on ? "on" : "off"), undefined);
   tellPage(); // first: another page may read on what this one drops
-  if (!on) dropHeld();
+  if (!on) { dropHeld(); shared?.stop(); } // also beside a conversation, which goes on
   if (typeof window !== "undefined") window.dispatchEvent(new Event(PREF_EVENT));
 }
 /** A click or key on the page; true the first time. */
@@ -83,7 +83,7 @@ export function resetVoiceBrowser(): void {
 /** Sets (or with null drops) the conversation's claim; tells the host at once, so spoken replies are routed to this tab. */
 export function claimClips(fn: ((ev: VoiceEvent) => boolean) | null): void {
   claim = fn;
-  if (!fn) setTimeout(endTalkClips, 0); // not at once: a page that is closing leaves them for the next page to read
+  if (!fn) setTimeout(() => { endTalkClips(); tellPage(); }, 0); // not at once: a page that is closing leaves them for the next page to read
   showSubtitlesAgain(); // a conversation started or ended: a bar hidden with its ✕ comes back
   if (typeof window !== "undefined") window.dispatchEvent(new Event(PREF_EVENT));
 }

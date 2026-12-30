@@ -12,7 +12,12 @@ const pageCode = new Function(...NAMES, await built.outputs[0]!.text());
 type PageCode = typeof import("./voice.lease.entry.ts");
 
 export type Clip = { type: "voice"; id: string; text: string; at: number; managerId: string; turn?: string; seq?: number; end?: true; stop?: true };
-interface Job { at: number; fn: () => void; dead: boolean }
+/** `of`: the page whose computer runs it; it stands still while that sleeps. */
+interface Job { at: number; fn: () => void; dead: boolean; of?: object }
+/** What the hub remembers (managers.hub.ts VOICE_SEEN_MAX). */
+const HUB_IDS = 50;
+/** A page that wakes may sound this long, visible and hidden: it cannot know at once that it slept. */
+const WAKES_MS = { visible: 250, hidden: 1000 };
 export const SENTENCE = "Twenty letters here.";
 
 export class World {
@@ -21,6 +26,7 @@ export class World {
   readonly pages: (Tab | OldTab)[] = [];
   relay: ReturnType<typeof createVoiceRelay> | null = null;
   private readonly host = new VoiceKeep(() => this.t);
+  private readonly hub = new Set<string>();
   private readonly conns = new Set<Conn>();
   readonly lengths = new Map<string, number>();
   readonly saidAt = new Map<string, number>();
@@ -38,11 +44,13 @@ export class World {
   constructor(random: () => number = () => 0.5) { this.random = random; this.serve(); }
 
   note(s: string) { this.log.push(`${(this.t / 1000).toFixed(2)} ${s}`); }
-  after(ms: number, fn: () => void): Job {
-    const j = { at: this.t + Math.max(0, ms), fn, dead: false };
+  after(ms: number, fn: () => void, of?: object): Job {
+    const j = { at: this.t + Math.max(0, ms), fn, dead: false, of };
     this.jobs.push(j);
     return j;
   }
+  /** What runs on that computer happens `ms` later. */
+  freeze(of: object, ms: number) { for (const j of this.jobs) if (j.of === of) j.at += ms; }
   async run(ms: number): Promise<void> {
     const until = this.t + ms;
     await flush();
@@ -63,7 +71,7 @@ export class World {
   /** Does it now and lets what follows at once happen. */
   async act(fn: () => void): Promise<void> { fn(); this.check(); await flush(); this.check(); }
   check() {
-    const on = this.pages.filter((p) => p.speaking() !== null);
+    const on = this.pages.filter((p) => p.speaking() !== null && !(p instanceof Tab && this.t - p.woke <= WAKES_MS[p.hidden() ? "hidden" : "visible"]));
     if (on.length > 1) this.overlaps.push(`${(this.t / 1000).toFixed(2)}: ${on.map((p) => `${p.name}=${p.speaking()}`).join(" ")}`);
   }
 
@@ -74,7 +82,18 @@ export class World {
     const relay = createVoiceRelay({ send: (ws, f) => (ws as unknown as Conn).toPage(f), now: () => this.t - from,
       later: (fn, ms) => { const j = this.after(ms, fn); return () => { j.dead = true; }; } });
     this.relay = relay;
-    for (const ev of this.host.lately()) relay.announce(ev as Clip);
+    this.hub.clear();
+    this.replay();
+  }
+  /** The hub listens to the host (again), which then says once more what it said lately. */
+  replay() { for (const ev of this.host.lately()) this.toRelay(ev as Clip); }
+  /** So much was said meanwhile that the hub knows none of the earlier ids. */
+  fillHub() { this.hub.clear(); for (let i = 0; i < HUB_IDS; i++) this.hub.add(`other-${i}`); }
+  private toRelay(ev: Clip) {
+    if (!this.relay || this.hub.has(ev.id)) return;
+    this.hub.add(ev.id);
+    if (this.hub.size > HUB_IDS) this.hub.delete(this.hub.values().next().value!);
+    this.relay.announce(ev);
   }
   /** The server dies; every line ends. */
   kill() {
@@ -87,7 +106,7 @@ export class World {
     this.note(`says ${ev.id}`);
     if (!ev.end) this.lengths.set(ev.id, this.lengths.get(ev.id) ?? 1000 + Math.floor(this.random() * 1500));
     this.host.put(ev);
-    this.relay?.announce(ev);
+    this.toRelay(ev);
   }
   say(id: string, turn?: string, seq?: number, ms = 2000) {
     this.lengths.set(id, ms);
@@ -113,11 +132,11 @@ export class Conn {
   private downAt = 0;
   private left = false;
   constructor(private readonly w: World, private readonly page: Tab | OldTab) {
-    w.after(w.delay(), () => {
+    w.after(w.delay(), () => this.awake(() => {
       if (!w.relay || !this.whole) return this.end(0, 0);
       this.readyState = 1;
       this.onopen?.({});
-    });
+    }));
   }
   send(data: string) {
     if (!this.whole) return;
@@ -126,6 +145,7 @@ export class Conn {
       if (this.w.frames) this.w.note(`  ${this.whole ? "" : "LOST "}of ${this.page.name}: ${data}`);
       if (!this.whole || !this.w.relay) return;
       const f = JSON.parse(data);
+      if (f.type === "vpage" && this.page instanceof Tab) this.page.toldTo = this.w.relay;
       if (f.type !== "hello") return this.w.relay.onFrame(this as unknown as Ws, f);
       this.joined = true;
       this.toPage({ type: "ready" });
@@ -136,11 +156,16 @@ export class Conn {
     if (!this.whole) return this.missed(f as Clip);
     const data = JSON.stringify(f);
     this.downAt = Math.max(this.downAt, this.w.t + this.w.delay());
-    this.w.after(this.downAt - this.w.t, () => {
+    this.w.after(this.downAt - this.w.t, () => this.awake(() => {
       if (this.w.frames) this.w.note(`  ${this.whole ? "" : "LOST "}to ${this.page.name}: ${data}`);
       if (this.whole && this.page.alive) this.onmessage?.({ data });
       else this.missed(f as Clip);
-    });
+    }));
+  }
+  /** What comes while the page sleeps, it hears as it wakes. */
+  private awake(fn: () => void) {
+    const left = this.page instanceof Tab ? this.page.woke - this.w.t : 0;
+    if (left > 0) this.w.after(left, () => this.awake(fn)); else fn();
   }
   private missed(f: Clip) { if (f.type === "voice" && !f.end && this.page instanceof OldTab) this.w.missed.add(f.id); }
   /** Nothing gets through any more; each side notices after its own time. */
@@ -152,12 +177,12 @@ export class Conn {
       this.left = true;
       if (relay === this.w.relay) relay?.leave(this as unknown as Ws);
     });
-    this.w.after(pageMs, () => {
+    this.w.after(pageMs, () => this.awake(() => {
       if (this.readyState === 3) return;
       this.readyState = 3;
       this.w.forget(this);
       if (this.page.alive) this.onclose?.({ code });
-    });
+    }));
   }
   close(code = 1000) { this.end(0, this.w.delay(), code); }
 }
@@ -169,6 +194,8 @@ export class Tab {
   /** What its wall clock shows beyond the true time. */
   offset: number;
   conn: Conn | null = null;
+  /** The server start that knows what this page holds. */
+  toldTo: World["relay"] = null;
   readonly v: PageCode;
   readonly socket: InstanceType<PageCode["ManagersSocket"]>;
   /** When it fell silent and began to sound, for what is said to be heard without a pause. */
@@ -176,7 +203,11 @@ export class Tab {
   private readonly win = new EventTarget();
   private readonly doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
   private gesture = false;
-  private readonly sounds = new Set<{ now: string | null }>();
+  private readonly sounds = new Set<{ now: string | null; at: number }>();
+  /** Its computer sleeps until then, or woke then. */
+  woke = -Infinity;
+  /** For how long in all. */
+  private slept = 0;
   private stop: () => void;
   constructor(private readonly w: World, readonly name: string, o: { clicked?: boolean; hidden?: boolean; offset?: number } = {}) {
     this.offset = o.offset ?? 0;
@@ -195,6 +226,7 @@ export class Tab {
   }
   private globals(): Record<string, unknown> {
     const w = this.w;
+    const tab = this;
     const jobs = new Map<number, Job>();
     let n = 0;
     const hidden = () => this.doc.visibilityState === "hidden";
@@ -207,7 +239,7 @@ export class Tab {
           fn();
         };
         // a browser wakes a hidden page once a second
-        jobs.set(id, w.after(ms, () => (hidden() ? void jobs.set(id, w.after(1000 - (w.t % 1000), run)) : run())));
+        jobs.set(id, w.after(ms, () => (hidden() ? void jobs.set(id, w.after(1000 - (w.t % 1000), run, tab)) : run()), tab));
       };
       plan();
       return id;
@@ -215,14 +247,13 @@ export class Tab {
     const clear = (id: number) => { const j = jobs.get(id); if (j) j.dead = true; jobs.delete(id); };
     const stored = new Map<string, string>();
     const ids = new WeakMap<object, string>();
-    const tab = this;
     class Sound {
       onended: (() => void) | null = null;
       onerror = null;
       srcObject = null;
       now: string | null = null;
       private url = "";
-      private at = 0;
+      at = 0;
       private pos = 0;
       private job: Job | null = null;
       private blessed = false;
@@ -245,7 +276,7 @@ export class Tab {
           w.heard.add(id);
           w.note(`${tab.name} heard ${id}`);
           this.onended?.();
-        });
+        }, tab);
         return Promise.resolve();
       }
       pause() {
@@ -257,7 +288,7 @@ export class Tab {
         if (this.job) this.job.dead = true;
       }
     }
-    const answer = (ms: number, o: object) => new Promise((r) => w.after(ms, () => r({ ok: true, status: 200, json: async () => o, blob: async () => o })));
+    const answer = (ms: number, o: object) => new Promise((r) => w.after(ms, () => r({ ok: true, status: 200, json: async () => o, blob: async () => o }), tab));
     const DateHere = class extends Date { constructor() { super(w.t + tab.offset); } static override now() { return 1_000_000_000 + w.t + tab.offset; } };
     return {
       require: (id: string) => { throw new Error(`not bundled: ${id}`); },
@@ -272,10 +303,19 @@ export class Tab {
       URL: { createObjectURL: (b: object) => (ids.has(b) ? `clip:${ids.get(b)}` : "silent"), revokeObjectURL: () => undefined },
       location: { protocol: "http:", host: "x" },
       setTimeout: (fn: () => void, ms = 0) => timer(fn, ms, false), clearTimeout: clear, setInterval: (fn: () => void, ms = 0) => timer(fn, ms, true), clearInterval: clear,
-      Date: DateHere, performance: { now: () => w.t },
+      Date: DateHere, performance: { now: () => w.t - this.slept },
     };
   }
-  speaking(): string | null { return this.alive ? ([...this.sounds].find((s) => s.now !== null)?.now ?? null) : null; }
+  /** Its computer sleeps: timers and sound stand still, only the wall clock goes on. */
+  sleep(ms: number) {
+    this.w.note(`${this.name} sleeps for ${ms}`);
+    this.w.freeze(this, ms);
+    for (const s of this.sounds) s.at += ms;
+    this.slept += ms;
+    this.woke = this.w.t + ms;
+  }
+  asleep(): boolean { return this.woke > this.w.t; }
+  speaking(): string | null { return this.alive && !this.asleep() ? ([...this.sounds].find((s) => s.now !== null)?.now ?? null) : null; }
   /** It has something it cannot play before a click. */
   offers(): boolean { return this.alive && this.v.clipHeld(); }
   has(): string[] { return this.v.givenClips().map((c) => c.id); }
