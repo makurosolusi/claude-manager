@@ -12,8 +12,8 @@ export interface QueuedClip { id: string; managerId?: string; turn?: string; seq
 export const SEQ_WAIT_MS = 3000;
 /** Retired turns remembered, so a late frame of one is dropped. */
 const GONE_MAX = 32;
-/** Taken clips remembered (a player holds one fetched ahead). */
-const TAKEN_MAX = 4;
+/** Taken clips remembered: at least the one a player plays and the three it fetched ahead, with room to spare. */
+const TAKEN_MAX = 8;
 
 interface Lane { turn: string; managerId: string; quick: boolean; next: number; held: Map<number, string>; endSeq: number | null; gapAt: number | null }
 

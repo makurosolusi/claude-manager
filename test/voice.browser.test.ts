@@ -147,3 +147,83 @@ test("a claim without a click does not make sound ready", () => {
   claimClips(() => true);
   expect(audioReady()).toBe(false);
 });
+
+/** A player whose clips end only when the test says so; `failures`: how often the request for a clip throws. */
+function handPlayer(failures: Record<string, number> = {}) {
+  const fetched: string[] = [];
+  const played: string[] = [];
+  const answers: (() => void)[] = [];
+  let hold = false;
+  const audio = { src: "", onended: null as ((e: Event) => unknown) | null, onerror: null, play() { played.push(this.src); return Promise.resolve(); } };
+  const player = new ClipPlayer({ audio, makeUrl: (b) => (b as Blob & { id: string }).id, revoke: () => undefined,
+    fetchClip: async (id) => {
+      fetched.push(id);
+      if (hold) await new Promise<void>((r) => { answers.push(r); });
+      if ((failures[id] ?? 0) > 0) { failures[id]!--; throw new TypeError("network"); }
+      return named(id);
+    } });
+  const finish = async () => { audio.onended?.(new Event("ended")); await tick(); };
+  const say = (turn: string, n: number) => { for (let i = 0; i < n; i++) player.enqueue({ id: `${turn}${i}`, turn, seq: i }); };
+  return { player, fetched, played, finish, say, holdAnswers: () => { hold = true; }, answer: async () => { for (const a of answers.splice(0)) a(); await tick(); } };
+}
+
+test("three clips are fetched ahead; the fifth only when the second has started", async () => {
+  const p = handPlayer();
+  p.say("c", 5);
+  await tick();
+  expect([p.played, p.fetched]).toEqual([["c0"], ["c0", "c1", "c2", "c3"]]);
+  await p.finish();
+  expect([p.played, p.fetched]).toEqual([["c0", "c1"], ["c0", "c1", "c2", "c3", "c4"]]);
+  for (let i = 0; i < 4; i++) await p.finish();
+  expect(p.played).toEqual(["c0", "c1", "c2", "c3", "c4"]);
+});
+
+test("a stop drops what was fetched ahead, also answers that come later", async () => {
+  const p = handPlayer();
+  p.holdAnswers();
+  p.say("c", 4);
+  await tick();
+  expect([p.played, p.fetched]).toEqual([[], ["c0", "c1", "c2", "c3"]]);
+  expect(p.player.stop()).toBe(true);
+  await p.answer();
+  expect(p.played).toEqual([]);
+});
+
+test("a newer turn while three older clips wait fetched: the playing one ends, those are dropped, the new one plays", async () => {
+  const p = handPlayer();
+  p.say("a", 4);
+  await tick();
+  p.say("b", 2);
+  await tick();
+  expect(p.played).toEqual(["a0"]);
+  await p.finish();
+  expect(p.played).toEqual(["a0", "b0"]);
+  await p.finish();
+  await p.finish();
+  expect(p.played).toEqual(["a0", "b0", "b1"]);
+});
+
+test.each<{ times: number; heard: string[] }>([{ times: 1, heard: ["c0", "c1", "c2"] }, { times: 2, heard: ["c0", "c2"] }])(
+  "a request that threw is made once more at the clip's turn to play (%o)", async ({ times, heard }) => {
+    const warned: unknown[] = [];
+    const warn = console.warn;
+    console.warn = (...a: unknown[]) => void warned.push(a[0]);
+    try {
+      const p = handPlayer({ c1: times });
+      p.say("c", 3);
+      await tick();
+      expect(p.fetched.filter((id) => id === "c1")).toHaveLength(1);
+      for (let i = 0; i < 3; i++) await p.finish();
+      expect([p.played, p.fetched.filter((id) => id === "c1").length, warned.length]).toEqual([heard, 2, times - 1]);
+    } finally {
+      console.warn = warn;
+    }
+  });
+
+test("a clip the server does not have is skipped without a second request", async () => {
+  const p = fakePlayer(async (id) => (id === "gone" ? null : named(id)));
+  p.player.enqueue("gone");
+  p.player.enqueue("next");
+  await tick();
+  expect([p.played, p.fetched]).toEqual([["next"], ["gone", "next"]]);
+});

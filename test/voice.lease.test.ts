@@ -7,7 +7,7 @@ import { OldTab, Tab, World } from "./voice.lease.world.ts";
 
 // One page speaks at a time and nothing is lost (docs/plans/one-voice-lease-t2345.md): the cases, then random days with every fault mixed.
 
-const START_MS = LEASE.alone + LEASE.margin;
+const START_MS = LEASE.ms + LEASE.margin;
 /** A world whose server has been up for long, with these pages open; the last one, A, was opened last and so reads the next reply. */
 async function world(...tabs: ConstructorParameters<typeof Tab>[2][]) {
   const w = new World();
@@ -24,13 +24,47 @@ const when = (w: World, text: string) => Number(w.log.find((l) => l.includes(tex
 
 test("the arithmetic: the server always waits longer than the page may speak, also a page whose timers are late", () => {
   const asked = 1000, answered = 1000;
-  for (const ms of [LEASE.many, LEASE.alone]) {
-    expect(leaseEnd(asked, ms)).toBeLessThan(heldUntil(answered, ms));
-    expect(silentAt(leaseEnd(asked, ms), true)).toBe(leaseEnd(asked, ms) - 1000);
-  }
+  expect(leaseEnd(asked, LEASE.ms)).toBeLessThan(heldUntil(answered, LEASE.ms));
+  expect(silentAt(leaseEnd(asked, LEASE.ms), true)).toBe(leaseEnd(asked, LEASE.ms) - 1000);
   expect(startUntil(0)).toBe(15_500);
   const [a, b] = [{}, {}];
   expect([mayHave({ by: a, until: 9 }, a, 1), mayHave({ by: a, until: 9 }, b, 8), mayHave({ by: a, until: 9 }, b, 9)]).toEqual([true, false, true]);
+});
+
+/** Nothing gets over any line for `ms`; then all of it arrives, in order, as TCP does it. */
+function stall(w: World, ms: number) {
+  const until = w.t + ms;
+  w.delay = () => Math.max(60, until - w.t);
+  Object.assign(w, { random: () => Math.max(300, until - w.t) / 300 }); // a clip comes over the same line: up to 300 ms times this
+}
+
+describe("a line that hangs and comes back", () => {
+  test.each([{ pages: 2, ms: 1000 }, { pages: 2, ms: 3000 }, { pages: 2, ms: 6000 }, { pages: 2, ms: 10_000 }, { pages: 1, ms: 10_000 }])(
+    "no sentence is cut and the reply stays where it is (%o)", async ({ pages, ms }) => {
+      const { w, tabs } = await world(...Array.from({ length: pages }, () => ({})));
+      const a = tabs.at(-1)!;
+      for (let i = 0; i < 3; i++) w.say(`t${i}`, "t", i, 8000);
+      w.endTurn("t", 3);
+      await w.run(3000);
+      expect(a.speaking()).toBe("t0");
+      stall(w, ms);
+      await w.run(60_000);
+      expect([a.quiet, said(w, "A"), said(w, "B"), w.overlaps]).toEqual([[], ["t0", "t1", "t2"], [], []]);
+    });
+
+  test("6 s of it in the middle of the second of eight sentences: no silence between sentences", async () => {
+    const { w, tabs: [, a] } = await world({}, {});
+    const all = Array.from({ length: 8 }, (_, i) => `t${i}`);
+    for (const [i, id] of all.entries()) w.say(id, "t", i, 3000);
+    w.endTurn("t", 8);
+    while (a!.speaking() !== "t1") await w.run(100);
+    await w.run(1500);
+    stall(w, 6000);
+    await w.run(60_000);
+    const gaps = all.slice(1).map((id, i) => when(w, `A sounds ${id}`) - when(w, `A heard t${i}`));
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(500);
+    expect([a!.quiet, said(w, "A"), w.overlaps]).toEqual([[], all, []]);
+  });
 });
 
 describe("the cases", () => {
@@ -46,18 +80,18 @@ describe("the cases", () => {
 
   test("2. the line of A dies while it speaks: it holds at the end of its lease, then B goes on from the cut sentence", async () => {
     const { w, tabs: [, a] } = await world({}, {});
-    for (let i = 0; i < 4; i++) w.say(`t${i}`, "t", i, 6000);
+    for (let i = 0; i < 4; i++) w.say(`t${i}`, "t", i, 20_000);
     w.endTurn("t", 4);
-    await w.run(7000);
+    await w.run(22_000);
     expect(a!.speaking()).toBe("t1");
     await w.act(() => a!.cut(30_000));
     const at = w.t;
     await w.run(30_000);
-    expect(a!.quiet[0]! - at).toBeGreaterThan(1500);
-    expect(a!.quiet[0]! - at).toBeLessThanOrEqual(LEASE.many);
+    expect(a!.quiet[0]! - at).toBeGreaterThan(LEASE.ms - 2000);
+    expect(a!.quiet[0]! - at).toBeLessThanOrEqual(LEASE.ms);
     expect(said(w, "B")[0]).toBe("t1");
     expect(when(w, "B sounds t1")).toBeGreaterThan(a!.quiet[0]!);
-    await w.run(30_000);
+    await w.run(60_000);
     expect([heard(w, "t"), said(w, "A"), w.overlaps]).toEqual([["t0", "t1", "t2", "t3"], ["t0", "t1"], []]);
   });
 
@@ -67,8 +101,8 @@ describe("the cases", () => {
     await w.run(3000);
     await w.act(() => a!.close(code === 1001 ? "closed" : "gone", code));
     const at = w.t;
-    await w.run(20_000);
-    expect(when(w, "B sounds t1") - at).toBeLessThan(code === 1001 ? 1000 : LEASE.many + 1000);
+    await w.run(25_000);
+    expect(when(w, "B sounds t1") - at).toBeLessThan(code === 1001 ? 1000 : LEASE.ms + LEASE.margin + 1000);
     expect([heard(w, "t"), w.overlaps]).toEqual([["t0", "t1", "t2"], []]);
   });
 
@@ -192,7 +226,7 @@ describe("the cases", () => {
     if (o.offset) a!.offset = 0;
     await w.act(() => a!.cut(30_000));
     await w.run(60_000);
-    if (!o.hidden) expect(a!.quiet[0]! - at).toBeLessThanOrEqual(LEASE.many);
+    if (!o.hidden) expect(a!.quiet[0]! - at).toBeLessThanOrEqual(LEASE.ms);
     expect([heard(w, "t"), w.overlaps]).toEqual([["t0", "t1", "t2"], []]);
   });
 

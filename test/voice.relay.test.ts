@@ -12,7 +12,7 @@ import { useTempHome } from "./test.home.ts";
 
 useTempHome();
 const TOKEN = "t".repeat(64); // test-only value
-const TIMES = { many: 400, alone: 400, margin: 100 };
+const TIMES = { ms: 400, margin: 100 };
 /** Longer than any lease. */
 const LONG_MS = 700;
 const cleanups: (() => void)[] = [];
@@ -99,7 +99,7 @@ async function oldPage(port: number) {
   return got;
 }
 /** A server that started long enough ago to give the voice to anyone. */
-const fresh = async () => { voices = new Set(); most = 0; const s = start(); await Bun.sleep(TIMES.alone + TIMES.margin); return s; };
+const fresh = async () => { voices = new Set(); most = 0; const s = start(); await Bun.sleep(TIMES.ms + TIMES.margin); return s; };
 
 describe("the hub, the socket and the clip player", () => {
   test("1. one page plays every sentence in order, also after a lost socket and a host restart", async () => {
@@ -346,8 +346,10 @@ describe("the page says what it does", () => {
     await a.cmd("ended");
     await a.hear("s1", "s2");
     // a page never clicked keeps the clips for a click until A is back
-    const lent = who === "another page never clicked" ? ["s0", "s1"] : [];
-    expect([a.ids("heard"), a.ids("fetched"), b?.ids("fetched") ?? [], most]).toEqual([["s0", "s1", "s2"], ["s0", "s1", ...lent, "s2"], lent, 1]);
+    const never = who === "another page never clicked";
+    const lent = never ? ["s0", "s1"] : [];
+    const bFetched = never ? [...lent, "s2"] : []; // the one it keeps and the ones after it, fetched ahead
+    expect([a.ids("heard"), a.ids("fetched"), b?.ids("fetched") ?? [], most]).toEqual([["s0", "s1", "s2"], ["s0", "s1", ...lent, "s2"], bFetched, 1]);
   });
 
   test("a pause of his own is not lifted by the line that is back", async () => {
@@ -596,7 +598,7 @@ describe("the relay", () => {
     pass(6000);
     expect([old.mine(), a.kinds().includes("vmay")]).toEqual([["o"], false]);
     pass(2000);
-    expect([a.sent.at(-1), old.sent.at(-1)]).toEqual([{ type: "vmay", n: 1, ms: 3000 }, expect.objectContaining({ stop: true })]);
+    expect([a.sent.at(-1), old.sent.at(-1)]).toEqual([{ type: "vmay", n: 1, ms: 15_000 }, expect.objectContaining({ stop: true })]);
   });
 
   test("a page of an earlier build began a reply and he clicked a new page: the rest goes there, not to the old one", () => {
@@ -727,7 +729,7 @@ describe("the relay", () => {
     r.announce(clip("0", "t", 0));
     a.say({ audio: true, paused: true, reading: true, input: true });
     a.lost();
-    pass(3000);
+    pass(15_000);
     expect(b.mine()).toEqual([]);
     pass(1000);
     expect(b.mine()).toEqual(["0"]);
@@ -740,9 +742,9 @@ describe("the relay", () => {
     const a = add("a");
     r.announce(clip("0", "t", 0));
     a.ask(1);
-    expect(a.sent.at(-1)).toEqual({ type: "vmay", n: 1, ms: 3000 });
+    expect(a.sent.at(-1)).toEqual({ type: "vmay", n: 1, ms: 15_000 });
     a.lost();
-    pass(3400);
+    pass(15_400);
     b.ask(1);
     expect(b.sent.at(-1)).toEqual({ type: "vmay", n: 1, ms: 0 });
     pass(200);

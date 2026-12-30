@@ -3,13 +3,12 @@
 // the last lease it granted must have run out. No clock and no socket in here: the caller gives the time.
 
 export interface LeaseTimes {
-  /** A lease while another page can speak too, and while none can (a short break in the line is then not heard). */
-  many: number;
-  alone: number;
+  /** Long on purpose, however many pages are open: a line that hangs for some seconds must not stop a sentence. */
+  ms: number;
   /** The server waits this much longer than the lease it granted. */
   margin: number;
 }
-export const LEASE: LeaseTimes = { many: 3000, alone: 15_000, margin: 500 };
+export const LEASE: LeaseTimes = { ms: 15_000, margin: 500 };
 /** A page asks this often while it holds a reply. */
 export const LEASE_ASK_MS = 1000;
 /** A hidden page's timers run up to this late, so it falls silent this much sooner. */
@@ -22,7 +21,7 @@ export const silentAt = (end: number, hidden: boolean): number => end - (hidden 
 /** On the server's clock: until when nobody else may speak. */
 export const heldUntil = (now: number, ms: number, t: LeaseTimes = LEASE): number => now + ms + t.margin;
 /** The server just started and cannot know what an earlier one granted. */
-export const startUntil = (now: number, t: LeaseTimes = LEASE): number => heldUntil(now, t.alone, t);
+export const startUntil = (now: number, t: LeaseTimes = LEASE): number => heldUntil(now, t.ms, t);
 
 export interface Hold<P> { by: P | null; until: number }
 export const mayHave = <P>(h: Hold<P>, p: P, now: number): boolean => h.by === p || now >= h.until;

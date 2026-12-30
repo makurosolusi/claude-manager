@@ -1,6 +1,6 @@
 import type { Ws } from "./managers.hub.ts";
 import type { ServerFrame, VoiceFrame } from "./managers.types.ts";
-import { type Hold, heldUntil, LEASE, type LeaseTimes, mayHave, oldUntil, startUntil } from "./voice.lease.ts";
+import { type Hold, heldUntil, LEASE, LEASE_ASK_MS, type LeaseTimes, mayHave, oldUntil, startUntil } from "./voice.lease.ts";
 import { comeBack, cutBefore } from "./voice.back.ts";
 import { hand, named, newPage, newTurn, opensOver, type Page, pick, RANK, rank, tidy, type Turn, type VoiceEvent } from "./voice.turns.ts";
 
@@ -31,7 +31,7 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
   const later = d.later ?? ((fn, ms) => { const h = setTimeout(fn, ms); return () => clearTimeout(h); });
   const times: LeaseTimes = { ...LEASE, ...d.times };
   const holdMs = d.holdMs ?? HOLD_MS;
-  const patience = times.many + times.margin;
+  const patience = times.ms + times.margin;
   const pages = new Set<Page>();
   const lines = new Map<Ws, Page>();
   const turns = new Map<string, Turn>();
@@ -148,11 +148,10 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
   const canTake = (p: Page, t0: number) => live(p) && !p.paused && !p.away && rank(p) !== RANK.off && (mayHave(voice, p, t0) || (!p.old && voice.by !== null));
 
   function allow(p: Page, t0: number) {
-    const ms = [...lines.values()].some((o) => o !== p && live(o) && rank(o) <= RANK.plays) ? times.many : times.alone;
     if (voice.by?.old && voice.by !== p) say(voice.by, { type: "voice", id: "moved", text: "", at: Date.now(), end: true, stop: true });
-    voice = { by: p, until: Math.max(voice.by === p ? voice.until : 0, heldUntil(t0, ms, times)) }; // an earlier, longer one still counts
+    voice = { by: p, until: heldUntil(t0, times.ms, times) };
     p.alive = Math.max(p.alive, voice.until);
-    say(p, { type: "vmay", n: p.ask!, ms });
+    say(p, { type: "vmay", n: p.ask!, ms: times.ms });
     p.ask = null;
   }
   const free = (p: Page) => { if (voice.by === p) voice = { by: null, until: now() }; };
@@ -169,7 +168,7 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
   }
 
   function arm(t0: number) {
-    const at = [voice.until, ...(voice.by?.old && of(voice.by).some((t) => t.kept.length > 0) ? [t0 + times.many] : []), ...[...pages].filter(busy).map((p) => p.alive), ...[...turns.values()].filter((t) => !t.cut).map((t) => t.at + holdMs)]
+    const at = [voice.until, ...(voice.by?.old && of(voice.by).some((t) => t.kept.length > 0) ? [t0 + LEASE_ASK_MS] : []), ...[...pages].filter(busy).map((p) => p.alive), ...[...turns.values()].filter((t) => !t.cut).map((t) => t.at + holdMs)]
       .filter((x) => x > t0 && x < Infinity);
     if (at.length) wake = later(step, Math.min(...at) - t0);
   }

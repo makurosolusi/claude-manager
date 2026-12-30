@@ -97,13 +97,19 @@ export function claimClips(fn: ((ev: VoiceEvent) => boolean) | null): void {
 export interface AudioLike { src: string; onended: ((e: Event) => unknown) | null; onerror: ((e: Event | string) => unknown) | null; play(): Promise<void>; pause?(): void; currentTime?: number; duration?: number }
 export interface PlayerDeps { audio: AudioLike; fetchClip: (id: string) => Promise<Blob | null>; makeUrl?: (b: Blob) => string; revoke?: (u: string) => void; onBlocked?: () => void }
 
-/** Plays clips one at a time in turn order (`ClipQueue`), fetching the next while one plays; a clip that is gone (404) or unreadable is
+/** Clips fetched before their turn to play, so a line that hangs does not leave a silence between sentences. */
+const AHEAD_MAX = 3;
+
+/** `blob` undefined: the request itself failed, so it is made once more. */
+interface Fetched { id: string; blob: Promise<Blob | null | undefined> }
+
+/** Plays clips one at a time in turn order (`ClipQueue`), fetching the next ones while one plays; a clip that is gone (404) or unreadable is
  *  skipped, one the browser refuses without a click stays first in line until the next gesture.
  *  Every player is one of the tab's speech players (voice.stop.ts): `stopAllSpeech` stops it with the others. */
 export class ClipPlayer {
   private readonly q = new ClipQueue();
   private busy = false;
-  private ahead: { id: string; blob: Promise<Blob | null> } | null = null;
+  private ahead: Fetched[] = []; // in play order
   private retry: ReturnType<typeof setTimeout> | null = null;
   private cuts = 0; // one per stop: a clip fetched or started before it is not played
   private end: (() => void) | null = null; // ends the clip playing now
@@ -126,7 +132,7 @@ export class ClipPlayer {
     this.live = false;
     this.cuts++;
     this.q.cut();
-    this.ahead = null;
+    this.ahead = [];
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
     this.endGap();
@@ -169,13 +175,29 @@ export class ClipPlayer {
     if (!this.q.push(clip, Date.now())) return speechChanged(); // an end frame may still have closed its turn
     if (!clip.end) this.owners.set(clip.id, clip.managerId);
     clipQueued(clip, "tab");
-    if (this.busy) { if (!clip.end) this.live = true; this.ahead ??= this.load(); }
+    if (this.busy) { if (!clip.end) this.live = true; this.fill(); }
     else void this.drain();
     speechChanged();
   }
-  private load(): { id: string; blob: Promise<Blob | null> } | null {
+  private load(): Fetched | null {
     const id = this.q.next(Date.now());
-    return id === null ? null : { id, blob: this.d.fetchClip(id).catch(() => null) };
+    return id === null ? null : { id, blob: this.d.fetchClip(id).catch(() => undefined) };
+  }
+  private fill(): void {
+    while (this.ahead.length < AHEAD_MAX) {
+      const c = this.load();
+      if (!c) return;
+      this.ahead.push(c);
+    }
+  }
+  private fetchAgain(id: string): Promise<Blob | null> {
+    return this.d.fetchClip(id).catch((err: unknown) => {
+      console.warn(`[voice] clip ${id} skipped, it could not be fetched twice:`, err);
+      return null;
+    });
+  }
+  private async unpaused(k: number): Promise<void> {
+    while (this.held && k === this.cuts) await new Promise<void>((r) => { this.go = r; });
   }
   private async drain(): Promise<void> {
     if (this.busy) return;
@@ -183,17 +205,21 @@ export class ClipPlayer {
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
     try {
-      for (let cur = this.ahead ?? this.load(); cur; cur = this.ahead ?? this.load()) {
-        this.ahead = null;
+      for (let cur = this.ahead.shift() ?? this.load(); cur; cur = this.ahead.shift() ?? this.load()) {
         this.live = true;
         const k = this.cuts;
         if (this.owner === undefined) this.owner = this.owners.get(cur.id);
-        const blob = await cur.blob;
-        while (this.held && k === this.cuts) await new Promise<void>((r) => { this.go = r; });
+        let blob = await cur.blob;
+        await this.unpaused(k);
         if (k !== this.cuts || this.q.stale(cur.id)) continue; // stopped meanwhile, or fetched ahead but a newer turn came since
-        this.ahead ??= this.load(); // fetched while this one plays
+        this.fill(); // fetched while this one plays
         this.owner = this.owners.get(cur.id);
         speechChanged();
+        if (blob === undefined) {
+          blob = await this.fetchAgain(cur.id);
+          await this.unpaused(k);
+          if (k !== this.cuts || this.q.stale(cur.id)) continue;
+        }
         if (blob) await this.playThrough(blob, cur.id);
         if (k === this.cuts) clipState(cur.id, "end");
       }
@@ -215,7 +241,7 @@ export class ClipPlayer {
         holding.add(this);
         heldChanged();
         await this.nextGesture();
-        while (this.held && k === this.cuts) await new Promise<void>((r) => { this.go = r; });
+        await this.unpaused(k);
         if (k !== this.cuts || this.q.stale(id)) return;
       }
     } finally {

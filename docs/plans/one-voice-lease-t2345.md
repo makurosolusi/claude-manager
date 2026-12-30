@@ -13,7 +13,8 @@ late answer never makes it longer. The server gives the voice to another page on
   sentences, not while paused). The clip is fetched meanwhile, so the question costs no time.
 - Server to page: `vmay { n, ms }`, or `ms: 0` for no. Lease end on the page = the moment `vask n` was sent + `ms`.
 - The server notes `until = now + ms + 500` for the page it said yes to. No other page gets a yes before the latest `until`.
-- `ms` is 3000 when another page that can speak is connected, else 15000 (one page only: a short break in the line is not heard).
+- `ms` is 15000, however many pages are open, so a short break in the line is not heard. With 3000 beside a second page, a line
+  silent for 3 seconds cut the sentence in 10 of 10 measured runs, and in 4 of them the reply moved to the other page.
 - Lease over with no answer: the page holds where it is. Yes: it goes on. No: it drops that reply without telling the host.
 - `vbye`, sent on `pagehide` and when the owner's voice is switched off here: the lease ends at once, the reply moves at once.
   After `pagehide` the page asks and reports nothing; shown again (`pageshow`, back/forward) it says itself once, as on a new line.
@@ -54,10 +55,11 @@ the text, and it gets at most 15.5 seconds ahead. Nobody else speaks before that
 - After a move up to one sentence is heard again.
 - A page that wakes from sleep may sound for up to 250 ms (hidden: 1 second) before it falls silent.
 - A page opened within 15.5 seconds of a server start does not count as newly opened.
-- With two pages and a dead line the voice pauses after 3 seconds; with a server restart longer than that, until 15.5 seconds after the start.
-- The server restarts, and then the only page that held the sentences dies: those older than 60 seconds are lost (random day 6538),
+- With a dead line the voice pauses after 15 seconds; with a server restart longer than that, until 15.5 seconds after the start.
+- A page that dies without a goodbye (crash, closed lid) hands its reply to another page only after about 15.5 seconds.
+- The server restarts, and then the only page that held the sentences dies: those older than 60 seconds are lost,
   as are older ones that no page had at the restart. The host no longer has their clips. No second voice is heard.
-  The same when voice is switched off in that page before its line is back (random days 621, 2608 and 2748 of 5,500).
+  The same when voice is switched off in that page before its line is back (random day 2946 of 5,500).
 - Voice off in the only page: its reply waits 60 seconds for a page with voice on, then it is dropped.
 - A page that paused and is gone longer than its lease loses the reply to another page.
 - An earlier build: clips sent on its dead line are lost, and one sentence longer than about 15.5 seconds, given just before a
