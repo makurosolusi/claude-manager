@@ -16,7 +16,7 @@ import { AWAY_MS, justOpened, mayUpdateHere, OWN_DIALOG, ownerBusy, QUIET_MS, re
 const SAY = words(
   {
     here: (v: string) => `Version ${v} is here`, have: (v: string) => `You have ${v}`, all: "Everything that is new",
-    safe: (v: string) => `Your chats keep running. If it does not work on this computer, it goes back to ${v} by itself.`,
+    safe: (v: string) => `Your chats keep running. If the new version does not work on this computer, it goes back to ${v} by itself.`,
     now: "Update now", later: "Later", keep: "Keep working", goOn: "Continue", details: "Details",
     new: "New", improved: "Improved", fixed: "Fixed",
     failedTitle: "The update did not work", backFailedTitle: "Going back did not work", byHandTitle: "Almost there",
@@ -28,7 +28,7 @@ const SAY = words(
   },
   {
     here: (v) => `Versi ${v} sudah ada`, have: (v) => `Anda memakai ${v}`, all: "Semua yang baru",
-    safe: (v) => `Chat Anda tetap berjalan. Kalau tidak berjalan di komputer ini, otomatis kembali ke ${v}.`,
+    safe: (v) => `Chat Anda tetap berjalan. Kalau versi baru bermasalah di komputer ini, otomatis kembali ke ${v}.`,
     now: "Perbarui sekarang", later: "Nanti", keep: "Lanjut bekerja", goOn: "Lanjut", details: "Rincian",
     new: "Baru", improved: "Lebih baik", fixed: "Diperbaiki",
     failedTitle: "Pembaruan tidak berhasil", backFailedTitle: "Gagal kembali ke versi sebelumnya", byHandTitle: "Hampir selesai",
