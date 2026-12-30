@@ -105,6 +105,22 @@ describe("a voice over a reply", () => {
     expect(allReleased()).toBe(true);
   });
 
+  test("the words that wait in the row, said again over it and judged hold: it plays on, nothing sent, the row stays", async () => {
+    const h = await speaking();
+    answer = HOLD;
+    for (let i = 0; i < 2; i++) {
+      await speech("besok kita makan di mana", SENTENCE_MS);
+      await wait(() => h.state() === "speaking");
+      await advance(BARGE.AGAIN_QUIET_MS[0]! + 500);
+      expect(getHeld()?.text).toBe("besok kita makan di mana");
+      expect(playing()).toHaveLength(1);
+    }
+    expect(h.states.filter((s) => s === "hearing")).toHaveLength(3); // his first turn, then twice over the reply
+    expect(h.sent).toEqual([]);
+    expect(told).toBe(0);
+    h.c.stop();
+  });
+
   test("case 2: his order over it goes out once, marked; the reply is gone and the host told once", async () => {
     const h = await speaking();
     await speech("tunda rilis sampai besok", SENTENCE_MS);

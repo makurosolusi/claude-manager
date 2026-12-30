@@ -66,10 +66,10 @@ export function sameWords(a: string, b: string): boolean {
   return shared >= SHARED_MIN * Math.max(x.length, y.length);
 }
 
-/** Whether `text` needs no verdict because of the `held` words: he says to send them, or says them again, maybe corrected. A word or
- *  two is said again by chance ("halo"), so that is judged instead. */
-export const asksToSend = (text: string, held: string): boolean =>
-  sendsIt(text) || (wordsOf(text).length >= FUZZY_MIN_WORDS && sameWords(text, held));
+/** Whether `text` takes the place of the `held` words: the same, maybe corrected, or all of them with more around ("jangan" before a
+ *  row of two words). */
+export const replaces = (text: string, held: string): boolean =>
+  sameWords(text, held) || ` ${wordsOf(text).join(" ")} `.includes(` ${wordsOf(held).join(" ")} `);
 
 /** Whether nothing of `text` is lost when only the `held` words are kept or sent. */
 export const addsNothing = (text: string, held: string): boolean => sendsIt(text) || equalWords(text, held);

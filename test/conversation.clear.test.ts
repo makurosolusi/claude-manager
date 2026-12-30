@@ -428,10 +428,9 @@ describe("in a conversation", () => {
       const h = await speaking();
       const silent: number[] = [];
       let since: number | null = null;
-      // Other words each time: the words that wait in the row, said again, mean "send them".
-      const NEWS = ["berita malam ini dari ibu kota", "cuaca besok cerah berawan", "harga beras turun lagi", "jalan tol baru dibuka", "tim nasional menang tipis", "banjir surut di utara"];
+      const NEWS = "berita malam ini dari ibu kota"; // the same line each time: the row said again sends nothing
       for (let t = 0; t < 60_000; t += 250) {
-        await voice(NEWS[silent.length]!, 250);
+        await voice(NEWS, 250);
         frame(0.97);
         if (playing()) { if (since !== null) silent.push(fx.now - since); since = null; } else since ??= fx.now;
       }
@@ -439,11 +438,10 @@ describe("in a conversation", () => {
       expect(Math.max(...silent)).toBeLessThanOrEqual(BARGE.HOLD_MAX_MS);
       frame(0.02);
       fx.level = QUIET;
-      let said = 0;
       const pausedAfter = async (ms: number) => {
         await advance(ms);
         const n = h.states.length;
-        await voice(NEWS[2 + said++]!, 900);
+        await voice(NEWS, 900);
         const was = h.states.slice(n).includes("hearing");
         await quiet();
         expect(h.state()).toBe("speaking");

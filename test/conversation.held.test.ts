@@ -313,9 +313,9 @@ describe("sending held words", () => {
     return h;
   }
 
-  test.each(["Kirim.", "tolong kirim laporan ke Budi"])("%p sends them once, with one tone, and nothing is asked", async (again) => {
+  test("'Kirim.' sends them once, with one tone, and nothing is asked", async () => {
     const h = await held();
-    await h.speak(again);
+    await h.speak("Kirim.");
     await advance(CONV.END_SILENCE_MS + 500);
     expect(h.sent).toEqual(["tolong kirim laporan ke Budi"]);
     expect(getHeld()).toBeNull();
@@ -432,6 +432,76 @@ describe("once, and only when judged (T-2469)", () => {
     h.c.stop(null);
   });
 
+  test.each([true, false])("the row said again and judged hold (live words: %p): nothing sent, one row, its 12 s start again", async (live) => {
+    const h = await row("Makan di mana kita?", { live });
+    const { at } = getHeld()!;
+    await advance(6_000);
+    await h.say("makan di mana kita");
+    expect(asked()).toEqual(["makan di mana kita"]);
+    expect(h.sent).toEqual([]);
+    expect(sentTones()).toBe(0);
+    expect(getHeld()?.text).toBe("makan di mana kita");
+    const again = getHeld()!.at;
+    expect(again).toBeGreaterThan(at + 6_000);
+    await advance(again + HELD_MS - 100 - fx.now);
+    expect(getHeld()).not.toBeNull();
+    await advance(200);
+    expect(getHeld()).toBeNull();
+    h.c.stop(null);
+  });
+
+  test.each([PASS, { ...PASS, late: true }, 500] as Answer[])("the row said again and answered %p: sent once, the row gone", async (verdict) => {
+    const h = await row();
+    rest = verdict;
+    await h.say(LONG);
+    expect(asked()).toEqual([LONG]);
+    expect(h.sent).toEqual([LONG]);
+    expect(getHeld()).toBeNull();
+    sendHeld(M);
+    await advance(HELD_MS);
+    expect(h.sent).toEqual([LONG]);
+    h.c.stop(null);
+  });
+
+  test("the row said again with the manager's name in front: sent, whatever the verdict", async () => {
+    for (const text of [LONG, "buka safari"]) {
+      const h = await row(text, { name: "Amel" });
+      await h.say(`Amel, ${text}`);
+      expect(h.sent).toEqual([`Amel, ${text}`]);
+      expect(getHeld()).toBeNull();
+      h.c.stop(null);
+    }
+  });
+
+  test.each(["Send is tapped", "the talk ends"])("the row said again waits for its first verdict and %s: one message, or the row stays", async (how) => {
+    const h = await row(LONG, { live: false });
+    rest = "hang";
+    await h.speak(LONG);
+    await until(() => h.state() === "sending");
+    await advance(200);
+    expect(asked()).toEqual([LONG]);
+    const tap = how === "Send is tapped";
+    if (tap) sendHeld(M); else h.c.stop(null);
+    await advance(JUDGE_MS + 500);
+    expect(h.sent).toEqual(tap ? [LONG] : []);
+    expect(getHeld()?.text ?? null).toBe(tap ? null : LONG);
+    h.c.stop(null);
+  });
+
+  test.each([true, false])("Send tapped while the row said again waits, and the answer is an order that fails (live words: %p): one message", async (live) => {
+    const h = await row(LONG, { live });
+    let answer!: (o: QuickOut) => void;
+    answers = [new Promise<QuickOut>((r) => { answer = r; })];
+    await h.speak(LONG);
+    await until(() => asked().length > 0);
+    sendHeld(M);
+    answer({ kind: "steps", mac: "Studio", did: [], more: false, note: "It did not work." });
+    await advance(3_000);
+    expect(h.sent).toEqual([LONG]);
+    expect(calls.map((c) => c.do)).toContain("untold"); // the dashboard tells the manager how it ended
+    h.c.stop(null);
+  });
+
   test("2: Send tapped while the repeat waits for its answer: one message", async () => {
     const h = await row();
     answers = ["hang"];
@@ -520,6 +590,7 @@ describe("once, and only when judged (T-2469)", () => {
 
   test("7: the repeat's open question is answered pass: the row is sent once", async () => {
     const h = await row();
+    rest = PASS;
     let answer!: (o: QuickOut) => void;
     answers = [new Promise<QuickOut>((r) => { answer = r; })];
     await h.speak("tolong cek laporan");
@@ -568,12 +639,14 @@ describe("once, and only when judged (T-2469)", () => {
     [BUDI, `Jangan ${BUDI}.`],
     ["kirim laporan bulanan ke Budi", "kirim laporan bulanan ke Andi"],
     [BUDI, "Kirim laporan ke Budi."],
-  ])("corrected: %p held, he says %p: only the words he says now, once, unasked", async (text, now) => {
+    ["jalankan testnya", "jangan jalankan testnya"],
+  ])("corrected: %p held, he says %p, judged pass: only the words he says now, once", async (text, now) => {
     const h = await row(text);
+    rest = PASS;
     await h.say(now);
     expect(h.sent).toEqual([now]);
     expect(getHeld()).toBeNull();
-    expect(asked()).toEqual([]);
+    expect(asked()).toEqual([now]);
     expect(sentTones()).toBe(1);
     expect(h.state()).toBe("adding");
     sendHeld(M);
@@ -582,8 +655,9 @@ describe("once, and only when judged (T-2469)", () => {
     h.c.stop(null);
   });
 
-  test.each([PASS, HOLD, { ...PASS, busy: true, note: "An earlier order still runs." }] as QuickOut[])("corrected while a question is open, answered %p: only the new words", async (out) => {
+  test.each([PASS, HOLD, { ...PASS, busy: true, note: "An earlier order still runs." }] as QuickOut[])("corrected while a question is open, answered %p: only the new words, sent or in the row", async (out) => {
     const h = await row(BUDI);
+    rest = out;
     let answer!: (o: QuickOut) => void;
     answers = [new Promise<QuickOut>((r) => { answer = r; })];
     await h.speak("jangan kirim");
@@ -592,8 +666,9 @@ describe("once, and only when judged (T-2469)", () => {
     await until(() => h.state() === "sending");
     answer(out);
     await advance(1_000);
-    expect(h.sent).toEqual([out.note ? `jangan ${BUDI}\n\n[By voice: ${out.note}]` : `jangan ${BUDI}`]);
-    expect(getHeld()).toBeNull();
+    const goes = out === PASS;
+    expect(h.sent).toEqual(goes ? [`jangan ${BUDI}`] : []);
+    expect(getHeld()?.text ?? null).toBe(goes ? null : `jangan ${BUDI}`);
     h.c.stop(null);
   });
 

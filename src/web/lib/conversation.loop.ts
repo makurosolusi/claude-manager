@@ -20,7 +20,7 @@ import { startConvLive } from "@/lib/conversation.live.ts";
 import { setAudioSession, watchPage } from "@/lib/conversation.page.ts";
 import { endSilenceOf } from "@/lib/conversation.endpoint.ts";
 import { createQuickTurns } from "@/lib/conversation.quick.turn.ts";
-import { addsNothing, asksToSend, callsName, gateOf, sameWords, sendsIt } from "@/lib/conversation.gate.ts";
+import { addsNothing, callsName, gateOf, replaces, sendsIt } from "@/lib/conversation.gate.ts";
 import { getHeld, keepHeld, sendHeld, sentSince, setHeld } from "@/lib/held.client.ts";
 import { playCueSound } from "@/lib/conversation.cue.ts";
 import { addSpeechPlayer, speechChanged, stopAllSpeech, whileHeTalks } from "@/lib/voice.stop.ts";
@@ -130,7 +130,7 @@ export function createConversation(d: ConvDeps) {
   const b = createBarge({
     managerId: d.managerId, queue, ctx: () => ctx, mic: () => mic, setMic: (m) => { mic = m; }, state: () => state, go, live, stale, gen: () => gen,
     nextTurn: () => ++turn, turn: () => turn, barge: () => barge, paused: () => paused.on, working: d.working, note: (n) => d.onNote(n, null),
-    record, closeMic, restart, listen, startPreview, think, row: holdBack, rowed: () => getHeld()?.managerId === d.managerId,
+    record, closeMic, restart, listen, startPreview, think, row: holdBack, rowed: () => rowText() !== null,
     sendRow: () => sendHeld(d.managerId), pause: () => paused.pause(),
     hearing: (now) => { began(); quick.speech(); replyDue = false; quietSince = now; heard = shown = ""; heardAt = null; d.onNote(null, null); go("hearing"); },
   });
@@ -212,11 +212,14 @@ export function createConversation(d: ConvDeps) {
     tail = r.ended && from - r.ended.at <= TAIL_MS ? r.ended.words : null;
   }
 
-  /** The words need no verdict because of the row: he says to send it, or says its words again, maybe corrected. */
-  function repeatsHeld(text: string): boolean {
+  /** The words that wait in this chat's row. */
+  function rowText(): string | null {
     const held = getHeld();
-    return held?.managerId === d.managerId && asksToSend(text, held.text);
+    return held?.managerId === d.managerId ? held.text : null;
   }
+
+  /** He says to send the row. Its words said again do not: a friend who did not hear repeats himself too, so those are judged. */
+  const sendsRow = (text: string): boolean => rowText() !== null && sendsIt(text);
 
   /** The row went out (by its Send) after the turn that began at `since`: these words of it only say so again. */
   function alreadyOut(text: string, since: number): boolean {
@@ -226,8 +229,15 @@ export function createConversation(d: ConvDeps) {
 
   /** The turn said the row's words again, maybe corrected, and they became its message or its order: the old ones must not go out too. */
   function clearRepeated(text: string): void {
-    const held = getHeld();
-    if (held?.managerId === d.managerId && sameWords(text, held.text)) setHeld(null);
+    const row = rowText();
+    if (row !== null && replaces(text, row)) setHeld(null);
+  }
+
+  /** The words an order carries, to be sent if it is not done whole; null when the row's Send took them out already. */
+  function forOrder(text: string, since: number): string | null {
+    if (alreadyOut(text, since)) return null;
+    clearRepeated(text);
+    return marked(text);
   }
 
   /** Keeps `text`, said in session `g`, on the screen instead of sending it. Its Send works on after that session ended, but then only
@@ -273,7 +283,7 @@ export function createConversation(d: ConvDeps) {
       const tone = cue("sent");
       b.confirmCut(); // steps run already: listen again at once, the words are written down meanwhile in case they must go out
       const final = liveFinal;
-      quick.hold(order, (async () => { const s = await final; const text = finalWords(s ? { text: s } : await written(), words); if (text) clearRepeated(text); return text && marked(text); })()
+      quick.hold(order, (async () => { const s = await final; const text = finalWords(s ? { text: s } : await written(), words); return text && forOrder(text, since); })()
         .catch((err: unknown) => { warn(`writing down an order to ${d.managerId} failed`)(err); return words || null; }));
       d.onLive?.("");
       await tone;
@@ -312,15 +322,15 @@ export function createConversation(d: ConvDeps) {
     const byPress = byHand || (pressed && (clear === null || clear >= CONV.CLEAR_MS)); // a sound without a clear voice may not be him
     const own = last !== null && repeatsTail(text, last); // the manager's own voice, or he repeats it on purpose: only he can tell
     const calls = callsName(text, d.name?.() ?? null);
-    const repeat = repeatsHeld(text);
-    // A repeat needs no verdict, but a question already let out is waited for: it may have become an order.
-    const got = await quick.take(byPress || own || calls || repeat || alreadyOut(text, since) ? null : text);
+    const sends = sendsRow(text);
+    // "Kirim" needs no verdict, but a question already let out is waited for: it may have become an order.
+    const got = await quick.take(byPress || own || calls || sends || alreadyOut(text, since) ? null : text);
     const gone = alreadyOut(text, since); // asked again: Send may have been tapped meanwhile
     // He ended the talk before the verdict: neither sent nor lost. The row stays when it says it all.
-    if (stale(g)) return gone || (repeat && addsNothing(text, getHeld()?.text ?? "")) ? undefined : holdBack(text, g);
+    const row = rowText();
+    if (stale(g)) return gone || (row !== null && addsNothing(text, row)) ? undefined : holdBack(text, g);
     if (got.order === undefined && gone) { b.confirmCut(); return listen(); }
-    // Only "kirim" sends the row's own words. The row said again goes out below as he says it now: it may be a correction.
-    if (repeat && got.order === undefined && sendsIt(text)) {
+    if (sends && got.order === undefined) {
       b.confirmCut();
       const tone = cue("sent");
       sendHeld(d.managerId);
@@ -329,14 +339,14 @@ export function createConversation(d: ConvDeps) {
     }
     // Words that belong to steps already running (`turn`) go with their note, whoever they sound like.
     const verdict = own && got.turn === undefined ? "hold" : gateOf({ pressed: byPress, voice: "unsure", judged: got.judged, named: calls, other: false });
-    if (got.order === undefined && verdict !== "send" && !repeat) { holdBack(text, g); return again(); }
+    if (got.order === undefined && verdict !== "send") { holdBack(text, g); return again(); }
     clearRepeated(text);
     // A quick sentence already took the reply's place on the host: telling it to stop now would stop that sentence.
     if (!got.said) b.confirmCut();
     else if (r.held) b.stopReply();
     const tone = cue("sent");
     if (got.order !== undefined) {
-      quick.hold(got.order, Promise.resolve(marked(text)));
+      quick.hold(got.order, Promise.resolve(forOrder(text, since)));
       await tone;
       return stale(g) ? undefined : listen();
     }
@@ -400,7 +410,7 @@ export function createConversation(d: ConvDeps) {
     const since = spokeAt;
     holdAt += BARGE.HOLD_MAX_MS;
     const his = outcomeOf({ text: words, clear: mic?.vad.clear() ?? null, said: [r.cutText ?? ""], brief: false }) === "turn"
-      && (pressed || callsName(words, d.name?.() ?? null) || repeatsHeld(words) || (await quick.soFar(words)) === "pass");
+      && (pressed || callsName(words, d.name?.() ?? null) || sendsRow(words) || (await quick.soFar(words)) === "pass");
     if (!his && since === spokeAt) endTurn();
   }
 
@@ -501,7 +511,7 @@ export function createConversation(d: ConvDeps) {
     const r = m.vad.feed(hear(m), now, endMs);
     preview?.hear(m.vad);
     // Nothing is asked about words that send the held row, or that may be the manager's own voice.
-    if (state === "hearing" && !paused.on && !repeatsHeld(words) && !alreadyOut(words, spokeAt) && !(tail && repeatsTail(words, tail))) quick.beat({ heard: words, heardAt, quiet: m.vad.quiet(now), echo: b.r.cutText });
+    if (state === "hearing" && !paused.on && !sendsRow(words) && !alreadyOut(words, spokeAt) && !(tail && repeatsTail(words, tail))) quick.beat({ heard: words, heardAt, quiet: m.vad.quiet(now), echo: b.r.cutText });
     if (r === "speech" && state !== "hearing") { began(); quick.speech(); go("hearing"); d.onNote(null, null); preview?.speech(); }
     else if (r === "speech" && b.r.held && (wordless ? now - spokeAt >= BARGE.NO_WORDS_MS : now >= holdAt)) void stillHis(words);
     else if (r === "speech") countdown(countdownOf(m.vad.quiet(now), endMs)); // a pause counts down; more speech cancels it
