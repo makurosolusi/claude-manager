@@ -1,7 +1,7 @@
 import { afterEach, beforeEach } from "bun:test";
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, sep } from "node:path";
+import { delimiter, join, sep } from "node:path";
 import { appDir, assertNotRealHome, claudeDir, TEST_REAL_HOME_ENV } from "../src/app.paths.ts";
 import { resetStore } from "../src/web/lib/api.store.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
@@ -32,6 +32,8 @@ export const WATCHDOG_EXIT_CODE = 124;
 /** No full suite takes this long; past it the process is assumed hung. */
 export const WATCHDOG_MAX_RUN_MS = 20 * 60_000;
 export const WATCHDOG_CHECK_MS = 2_000;
+/** Every program src/sounds/sounds.play.ts starts by name outside Windows. */
+export const SILENT_PLAYERS = ["afplay", "paplay", "pw-play", "aplay", "ffplay"];
 
 /** Why the watchdog should exit now, or null to keep running. Reparenting (ppid changed, e.g. to 1) means the parent died. */
 export function watchdogVerdict(s: { startPpid: number; ppid: number; elapsedMs: number }): string | null {
@@ -40,8 +42,44 @@ export function watchdogVerdict(s: { startPpid: number; ppid: number; elapsedMs:
   return null;
 }
 
+// What the process started with, taken before anything below changes process.env (see guardBunLookups).
+const startEnv = { ...process.env };
+
 // One run folder per test process: every os.tmpdir() mkdtemp below lands inside it, and it is removed on exit.
 useRunDir();
+
+// No test makes a sound: silent stand-ins for the players come first on PATH, here and in every process a test starts.
+// With CM_SILENT_LOG set, each call is written there, which names the test that would have been heard.
+if (process.platform !== "win32") {
+  const silent = mkdtempSync(join(tmpdir(), "cm-silent-")); // inside the run folder, removed with it
+  for (const player of SILENT_PLAYERS) {
+    writeFileSync(join(silent, player), `#!/bin/sh\n[ -z "$CM_SILENT_LOG" ] || echo "${player} $*" >> "$CM_SILENT_LOG"\nexit 0\n`, { mode: 0o755 });
+  }
+  process.env.PATH = [silent, process.env.PATH].filter(Boolean).join(delimiter);
+  guardBunLookups(silent, startEnv);
+}
+
+/**
+ * Bun.which and a Bun.spawn without `env` use the environment the process started with, not process.env. So the players
+ * resolve to their stand-ins, and such a spawn gets that same start environment with the stand-ins first on PATH.
+ */
+function guardBunLookups(silent: string, startEnv: NodeJS.ProcessEnv): void {
+  const which = Bun.which;
+  Bun.which = (program, options) => (!options?.PATH && SILENT_PLAYERS.includes(program) ? join(silent, program) : which(program, options));
+  const defaultEnv = () => ({
+    ...startEnv,
+    PATH: [silent, startEnv.PATH].filter(Boolean).join(delimiter),
+    ...(process.env.CM_SILENT_LOG ? { CM_SILENT_LOG: process.env.CM_SILENT_LOG } : {}),
+  });
+  const guard = <F>(spawn: F): F =>
+    ((first: string[] | { env?: object }, options?: { env?: object }) => {
+      const real = spawn as (...args: unknown[]) => unknown;
+      if (Array.isArray(first)) return real(first, options?.env ? options : { ...options, env: defaultEnv() });
+      return real(first.env ? first : { ...first, env: defaultEnv() });
+    }) as F;
+  Bun.spawn = guard(Bun.spawn);
+  Bun.spawnSync = guard(Bun.spawnSync);
+}
 
 // Windows: %TEMP% is often an 8.3 short path (C:\Users\RUNNER~1\...), and the policy treats any 8.3 segment as a
 // possible secret (policy.eval.paths.ts). The long form keeps every temp path the tests make an ordinary one.

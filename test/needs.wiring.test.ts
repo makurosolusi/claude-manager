@@ -79,6 +79,7 @@ async function boot(p: Phone = phone()) {
   const log = join(home.home, "child.log");
   daemon = await startManagerHost({
     settings: { ...MANAGERS_DEFAULTS, approvalTimeoutMin: 0 }, claudeVersion: async () => MIN_CLAUDE, telegram: telegram(p),
+    voice: { token: async () => null }, // or its notices are spoken in this Mac's real voice
     registry: { claudeBin: ["bun", "-e", CHILD, "--"], env: { PATH: process.env.PATH ?? "", FAKE_LOG: log, HOME: home.home }, timeouts: { sigintAfterMs: 2000, sigtermAfterMs: 1000, interruptAckMs: 500 } },
   });
   const events: HostEvent[] = [];
