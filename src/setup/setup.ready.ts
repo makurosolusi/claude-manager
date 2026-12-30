@@ -9,7 +9,10 @@ import { DEFAULT_DASHBOARD_PORT } from "../server/dashboard.api.ts";
 import { tunnelHint } from "../server/dashboard.reach.ts";
 import { refreshStaleService, serviceOp, serviceStatus, type ServiceStatus } from "../service/service.manager.ts";
 import { withFileLock } from "../storage/file.lock.ts";
+import { versionDrift } from "../update/version.compare.ts";
 import type { ReadyDeps } from "./setup.ready.deps.ts";
+import { ourDashboards } from "./setup.ready.registry.ts";
+import { waitForDashboard, waitForUpdate } from "./setup.ready.wait.ts";
 import { CLAUDE_INSTALL_COMMAND } from "./setup.state.ts";
 
 // `setup ready`: everything after the program is in place. Every step looks first and leaves alone what is fine,
@@ -43,18 +46,27 @@ interface Run { deps: ReadyDeps; notes: string[]; errors: Record<string, string>
 const sha256 = (path: string): Promise<string | undefined> =>
   Bun.file(path).arrayBuffer().then((b) => new Bun.CryptoHasher("sha256").update(b).digest("hex"), () => undefined);
 
-/** Returns the version this run updated from, when it did. */
-async function claudeSetup(run: Run): Promise<{ ran: boolean; deferred: boolean; from: string | null }> {
+interface Setup { ran: boolean; deferred: boolean; from: string | null; kept: string | null }
+
+/** `from`: the version this run updated from; `kept`: a newer version found in place and left there. */
+async function claudeSetup(run: Run): Promise<Setup> {
   const { deps } = run;
-  const none = { ran: false, deferred: false, from: null };
+  const none: Setup = { ran: false, deferred: false, from: null, kept: null };
   if (!deps.binary) return none;
   try {
-    const before = (await liveInfo())?.version;
+    const live = await liveInfo();
+    const before = live?.version;
+    const asked = deps.env.CLAUDE_MANAGER_VERSION; // a version the person named is installed, also an older one
+    // Only an intact newer program stays: a damaged or missing one is repaired with this one.
+    if (live && (!asked || asked === "latest") && versionDrift(live.version, pkg.version) === "ahead" && (await sha256(liveBinPath())) === live.sha256) {
+      run.notes.push(`A newer claude-manager (${live.version}) is already in place and stays`);
+      return { ...none, kept: live.version };
+    }
     // The live file itself, not what live.json recorded about it: a damaged file is installed again.
     if (before === pkg.version && (await deps.claudeSetupOk()) && (await sha256(liveBinPath())) === (await sha256(deps.binary))) return none;
     const { dashboardLine } = await deps.installSetup(deps.binary);
     if (dashboardLine) run.notes.push(dashboardLine);
-    return { ran: true, deferred: !!dashboardLine, from: before && before !== pkg.version ? before : null };
+    return { ran: true, deferred: !!dashboardLine, from: before && before !== pkg.version ? before : null, kept: null };
   } catch (err) {
     run.errors.setup = `Claude Code setup failed: ${firstLine(err)}`;
     return none;
@@ -82,7 +94,7 @@ async function claudeCode(run: Run, opts: ReadyOptions): Promise<ReadyResult["cl
 const configuredPort = async () => (await loadConfig()).dashboardPort ?? DEFAULT_DASHBOARD_PORT;
 
 /** Our registered dashboards on `port`, the service's own left out. */
-const onPort = (deps: ReadyDeps, port: number) => deps.dashboards().filter((d) => d.port === port && deps.alive(d.pid));
+const onPort = (deps: ReadyDeps, port: number) => ourDashboards(deps).filter((d) => d.port === port);
 
 /** Another program holds the port: the next free one is saved. Returns the port to use. */
 async function freeUpPort(run: Run, status: ServiceStatus | null): Promise<{ port: number; moved: boolean }> {
@@ -102,15 +114,15 @@ async function freeUpPort(run: Run, status: ServiceStatus | null): Promise<{ por
 
 /**
  * A dashboard started by hand makes way when it has no terminals open. When no service takes over (`toService` false) it
- * only has to when it serves another version.
+ * only has to when it serves another version than `version`.
  */
-async function takeOver(run: Run, port: number, status: ServiceStatus | null, toService: boolean): Promise<"none" | "stopped" | "left"> {
+async function takeOver(run: Run, port: number, status: ServiceStatus | null, toService: boolean, version: string): Promise<"none" | "stopped" | "left"> {
   const { deps } = run;
   // Windows reports no pid for a running task, so its dashboard cannot be told from one started by hand.
   if (status?.running && status.pid === undefined) return "none";
   const hand = onPort(deps, port).filter((d) => d.pid !== status?.pid);
   if (!hand.length) return "none";
-  if (!toService && (!deps.binary || hand.every((d) => d.version === pkg.version))) return "none";
+  if (!toService && (!deps.binary || hand.every((d) => d.version === version))) return "none";
   const shells = await deps.openShells();
   if (shells !== 0) {
     const why = shells === null ? "it cannot say whether terminals are open in it" : `${shells} terminal${shells === 1 ? " is" : "s are"} open in it`;
@@ -145,21 +157,14 @@ async function useService(run: Run, port: number, status: ServiceStatus, restart
   }
 }
 
-/** Waits for the dashboard to answer, with this version when this run started or replaced it. */
-async function waitForDashboard(deps: ReadyDeps, port: number, version: string | null): Promise<boolean> {
-  for (const until = Date.now() + deps.waitMs; ; await Bun.sleep(deps.pollMs)) {
-    const answered = await deps.probe(port);
-    if (answered !== null && (version === null || answered === version)) return true;
-    if (Date.now() >= until) return false;
-  }
-}
-
 async function ready(opts: ReadyOptions, deps: ReadyDeps): Promise<{ result: ReadyResult; lines: string[] }> {
   const run: Run = { deps, notes: [], errors: {} };
-  const before = deps.dashboards().find((d) => deps.alive(d.pid));
+  await waitForUpdate(deps);
+  const before = ourDashboards(deps)[0];
   const wasAnswering = (await deps.probe(before?.port ?? (await configuredPort()))) !== null;
 
   const setup = await claudeSetup(run);
+  const version = setup.kept ?? pkg.version; // the one in place after this run
   const claude = await claudeCode(run, opts);
 
   const noService = opts.noService || flag(deps.env.CLAUDE_MANAGER_NO_SERVICE);
@@ -177,10 +182,11 @@ async function ready(opts: ReadyOptions, deps: ReadyDeps): Promise<{ result: Rea
   let left = false;
   let served = false;
   let failed = false;
+  let startedAlone = false;
   try {
     const moved = await freeUpPort(run, status);
     port = moved.port;
-    const taken = sudo ? "none" : await takeOver(run, port, status, !!wanted);
+    const taken = sudo ? "none" : await takeOver(run, port, status, !!wanted, version);
     left = taken === "left";
     changed = taken === "stopped" || moved.moved;
     if (left) reason ??= "the dashboard was started by hand and was left running";
@@ -191,8 +197,10 @@ async function ready(opts: ReadyOptions, deps: ReadyDeps): Promise<{ result: Rea
       changed ||= s.changed;
       reason ??= s.reason;
     }
-    if (!left && !served && (await deps.probe(port)) === null) {
+    // Never under sudo: the dashboard would run as root and own the person's files.
+    if (!sudo && !left && !served && (await deps.probe(port)) === null) {
       changed = true;
+      startedAlone = true; // also when the start gives up: its process may still be on the way
       await deps.startAlone();
     }
   } catch (err) {
@@ -200,9 +208,11 @@ async function ready(opts: ReadyOptions, deps: ReadyDeps): Promise<{ result: Rea
   }
 
   const url = `http://127.0.0.1:${port}`;
-  const expect = deps.binary && !run.errors.setup && !left && !setup.deferred && (setup.ran || changed) ? pkg.version : null;
-  const answers = await waitForDashboard(deps, port, expect);
-  if (!answers) {
+  const expect = deps.binary && !run.errors.setup && !left && !setup.deferred && (setup.ran || changed) ? version : null;
+  const silenceExpected = sudo && !wasAnswering; // under sudo nothing was started
+  const coming = async () => (startedAlone && onPort(deps, port).length > 0) || (!!status && (await serviceStatus(deps.service)).running);
+  const answers = !silenceExpected && (await waitForDashboard(deps, port, expect, coming));
+  if (!answers && !silenceExpected) {
     const log = deps.lastLogLine();
     run.errors.dashboard = `the dashboard does not answer at ${url}${expect ? ` with version ${expect}` : ""}${log ? `; last log line: ${log}` : "; its log is empty"}`;
   }
@@ -216,13 +226,13 @@ async function ready(opts: ReadyOptions, deps: ReadyDeps): Promise<{ result: Rea
 
   const ok = !Object.keys(run.errors).length;
   const result: ReadyResult = {
-    ok, version: pkg.version, updatedFrom: setup.from, url, claude, notes: run.notes, errors: run.errors,
+    ok, version, updatedFrom: setup.from, url, claude, notes: run.notes, errors: run.errors,
     service: after?.installed ? (after.running ? "running" : "installed") : "none",
   };
   const lines = [
     ...run.notes,
     ...Object.values(run.errors),
-    ok ? `claude-manager ${pkg.version} is ready${setup.from ? ` (updated from ${setup.from})` : ""}.` : `claude-manager ${pkg.version} is not ready.`,
+    ok ? `claude-manager ${version} is ready${setup.from ? ` (updated from ${setup.from})` : ""}.` : `claude-manager ${version} is not ready.`,
     `Dashboard: ${url}${remote ? ` (from your laptop: ${tunnelHint(port, deps.env)[1]!.trim()})` : ""}`,
     starts ? "It starts by itself when you log in." : `It does not start by itself after a restart: ${reason ?? "no service is installed"}.`,
   ];

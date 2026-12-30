@@ -3,8 +3,10 @@ import { CliError } from "../cli.error.ts";
 import { browse, startDashboard } from "../commands/open.command.ts";
 import { installClaudeSetup } from "../commands/install.command.ts";
 import { loadConfig } from "../config/config.store.ts";
-import { runningDashboard } from "../control/control.call.ts";
 import { windowsPowerShellEnv } from "../machine/powershell.env.ts";
+import { winProcess } from "../machine/process.list.win.ts";
+import { processCommandOf } from "../system/proc.info.ts";
+import { updateLockHeld } from "../update/update.lock.ts";
 import { isCompiledBinary } from "../update/compiled.binary.ts";
 import { portFree } from "../nodes/remotes.forwards.ts";
 import { assertAwake } from "../policy/policy.service.ts";
@@ -14,6 +16,7 @@ import { serviceLogPath } from "../service/service.units.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { realPath } from "../storage/path.real.ts";
 import { setupStatus } from "./setup.service.ts";
+import { ourDashboards } from "./setup.ready.registry.ts";
 import { findClaude } from "./setup.state.ts";
 
 /** Everything `setup ready` asks of the computer; tests pass fakes only. */
@@ -36,6 +39,10 @@ export interface ReadyDeps {
   service: ServiceDeps;
   dashboards: () => DashboardEntry[];
   alive: (pid: number) => boolean;
+  /** The command line of `pid`; null when it is gone or Windows does not tell it. */
+  command: (pid: number) => string | null;
+  /** True while an update holds its lock. */
+  updateHeld: () => Promise<boolean>;
   stop: (pid: number) => void;
   /** Terminals open in the running dashboard; null when it cannot say. */
   openShells: () => Promise<number | null>;
@@ -48,6 +55,10 @@ export interface ReadyDeps {
   lastLogLine: () => string | undefined;
   /** How long the dashboard gets to answer. */
   waitMs: number;
+  /** The longest it gets while it is still on its way. */
+  maxWaitMs: number;
+  /** How long a running update is waited for. */
+  updateWaitMs: number;
   pollMs: number;
   /** How long a dashboard gets to end after SIGTERM. */
   stopWaitMs: number;
@@ -57,6 +68,8 @@ const PROBE_MS = 2_000;
 /** Windows starts the dashboard through PowerShell, which takes far longer on a cold machine. */
 const ANSWER_WAIT_MS = { win32: 60_000, other: 20_000 };
 const LOG_LINE_MAX = 200;
+const MAX_ANSWER_WAIT_MS = 3 * 60_000;
+const UPDATE_WAIT_MS = 5 * 60_000;
 
 async function probe(port: number): Promise<string | null> {
   // Refused, timed out or not our JSON all mean the same here: no dashboard of ours answers.
@@ -92,8 +105,11 @@ function lastLogLine(): string | undefined {
   return readFileSync(path, "utf8").split(/\r?\n/).filter((l) => l.trim()).at(-1)?.slice(0, LOG_LINE_MAX);
 }
 
+/** Read the way the dashboard's own clean-up of left-over dashboards reads it. */
+const command = (pid: number) => (process.platform === "win32" ? winProcess(pid)?.command || null : processCommandOf(pid));
+
 export function defaultReadyDeps(json: boolean): ReadyDeps {
-  return {
+  const deps: ReadyDeps = {
     binary: isCompiledBinary() ? realPath(process.execPath) : undefined,
     platform: process.platform,
     env: process.env,
@@ -107,15 +123,20 @@ export function defaultReadyDeps(json: boolean): ReadyDeps {
     service: defaultDeps(),
     dashboards: listDashboards,
     alive: pidAlive,
+    command,
+    updateHeld: () => updateLockHeld(),
     stop,
     openShells,
     portFree,
     probe,
-    startAlone: () => startDashboard(runningDashboard, { alone: true }),
+    startAlone: () => startDashboard(() => ourDashboards(deps)[0] ?? null, { alone: true }),
     browse: (url) => void browse(url),
     lastLogLine,
     waitMs: process.platform === "win32" ? ANSWER_WAIT_MS.win32 : ANSWER_WAIT_MS.other,
+    maxWaitMs: MAX_ANSWER_WAIT_MS,
+    updateWaitMs: UPDATE_WAIT_MS,
     pollMs: 200,
     stopWaitMs: 5_000,
   };
+  return deps;
 }

@@ -15,13 +15,16 @@ dashboard`, so run `claude-manager install` from the compiled binary first.
 
 It installs or repairs the Claude Code setup, Claude Code itself
 (`--no-claude` or `CLAUDE_MANAGER_NO_CLAUDE=1` skips that), the service and the
-dashboard, and is safe to run again: what is fine is left alone. A dashboard you
+dashboard, and is safe to run again: what is fine is left alone. A newer version
+already in place stays, unless `CLAUDE_MANAGER_VERSION` names the one you want.
+While an update is running it waits for it (at most 5 minutes). A dashboard you
 started by hand makes way for the service unless terminals are open in it. When
 another program holds the port, the next free one (up to 20 higher) becomes the
-dashboard port. Where no service is possible (no systemd, `sudo`,
-`--no-service` or `CLAUDE_MANAGER_NO_SERVICE=1`) the dashboard is started on its
-own. It exits 1 when the setup failed or the dashboard does not answer, and is
-refused while sleep mode is on.
+dashboard port. Where no service is possible (no systemd, `--no-service` or
+`CLAUDE_MANAGER_NO_SERVICE=1`) the dashboard is started on its own. Under `sudo`
+nothing is started: run it again without `sudo`. A dashboard that is still
+starting gets up to 3 minutes. It exits 1 when the setup failed or the dashboard
+does not answer, and is refused while sleep mode is on.
 
 ## Install
 

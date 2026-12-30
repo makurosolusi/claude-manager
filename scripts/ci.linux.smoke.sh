@@ -23,9 +23,14 @@ as_user() {
   case "$HOME" in /home/*|/root) ;; *) die "unexpected HOME $HOME" ;; esac
 
   # A fake Claude Code: claude-manager only needs a binary that answers --version. First, or install.sh installs the real one.
+  # Run outside a throwaway container, this must not overwrite a real one (also not through a link to it).
+  claude="$HOME/.local/bin/claude"
+  if [ -e "$claude" ] || [ -L "$claude" ]; then
+    grep -qF '2.1.0 (Claude Code)' "$claude" || die "$claude exists and is not this test's fake; nothing was changed"
+  fi
   mkdir -p "$HOME/.local/bin"
-  printf '#!/bin/sh\necho "2.1.0 (Claude Code)"\n' > "$HOME/.local/bin/claude"
-  chmod 755 "$HOME/.local/bin/claude"
+  printf '#!/bin/sh\necho "2.1.0 (Claude Code)"\n' > "$claude"
+  chmod 755 "$claude"
 
   say "install.sh"
   curl -fsSL "$BASE/$REPO/releases/latest/download/install.sh" | CLAUDE_MANAGER_RELEASE_DOWNLOAD="$BASE" sh
