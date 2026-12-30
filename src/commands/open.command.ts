@@ -68,10 +68,13 @@ export function browse(url: string, io: BrowseIo = {}): boolean {
   return true;
 }
 
-/** The installed service when there is one, else a dashboard in its own session (Windows: launchHidden); returns once it has registered. */
-async function startDashboard(running: typeof runningDashboard): Promise<void> {
+/**
+ * The installed service when there is one (`alone` skips it), else a dashboard in its own session (Windows: launchHidden);
+ * returns once it has registered.
+ */
+export async function startDashboard(running: typeof runningDashboard, opts: { alone?: boolean } = {}): Promise<void> {
   const port = (await loadConfig()).dashboardPort ?? DEFAULT_DASHBOARD_PORT;
-  if ((await serviceStatus()).installed) await serviceOp("start", port);
+  if (!opts.alone && (await serviceStatus()).installed) await serviceOp("start", port);
   else {
     const { command, args } = hookCommand(process.execPath, false, ["dashboard"]);
     if (process.platform === "win32") await launchHidden([command, ...args], { cwd: process.cwd(), env: process.env, log: null });

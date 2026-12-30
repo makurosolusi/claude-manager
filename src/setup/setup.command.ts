@@ -3,20 +3,27 @@ import { CliError } from "../cli.error.ts";
 import type { Command } from "../commands/command.types.ts";
 import { jsonErrors } from "../control/control.cli.ts";
 import { checkAppUpdate, runningApp, stageAppUpdate } from "../update/update.app.ts";
+import { defaultReadyDeps } from "./setup.ready.deps.ts";
+import { setupReady } from "./setup.ready.ts";
 import { removeCli, setupApply, setupRepair, setupStatus } from "./setup.service.ts";
 
-const SUBCOMMANDS = ["status", "apply", "repair", "remove-cli", "update-check", "update-stage"];
+const SUBCOMMANDS = ["ready", "status", "apply", "repair", "remove-cli", "update-check", "update-stage"];
 
 const print = (json: boolean, data: unknown, text: string) => console.log(json ? JSON.stringify(data) : text);
 
 export const setupCommand: Command = {
   name: "setup",
-  summary: "Set up claude-manager from the macOS app (command, Claude Code, check, app updates)",
-  usage: `Usage: claude-manager setup <status|apply|repair|remove-cli|update-check|update-stage> [--json]
+  summary: "Make this computer ready (ready), or set up from the macOS app",
+  usage: `Usage: claude-manager setup <ready|status|apply|repair|remove-cli|update-check|update-stage> [--json]
 
-What the macOS app runs for its first-run setup; also usable by hand.
+"ready" is what the install scripts end with; the rest is what the macOS app runs. All usable by hand.
 
-  status                 What is set up: the claude-manager command in Terminal,
+  ready [options]        Install or repair everything: the Claude Code setup, Claude Code itself,
+                         the background service and the dashboard. Safe to run again
+      --no-service       Leave the service alone; the dashboard is started on its own
+      --no-claude        Do not install Claude Code (also CLAUDE_MANAGER_NO_CLAUDE=1)
+      --no-open          Do not open the browser
+  status                What is set up: the claude-manager command in Terminal,
                          the Claude Code setup (manager, agents, hooks, status line),
                          and whether Claude Code itself is found
   apply [options]        Do the setup (both parts unless one is chosen)
@@ -33,8 +40,15 @@ What the macOS app runs for its first-run setup; also usable by hand.
   async run(args) {
     const [sub, ...rest] = args;
     if (!sub || !SUBCOMMANDS.includes(sub)) throw new CliError(`usage: claude-manager setup <${SUBCOMMANDS.join("|")}> [--json]`);
-    const { values } = parseArgs({ args: rest, options: { json: { type: "boolean", default: false }, cli: { type: "boolean", default: false }, "claude-setup": { type: "boolean", default: false }, replace: { type: "boolean", default: false }, app: { type: "string" } } });
+    const { values } = parseArgs({ args: rest, options: { json: { type: "boolean", default: false }, cli: { type: "boolean", default: false }, "claude-setup": { type: "boolean", default: false }, replace: { type: "boolean", default: false }, app: { type: "string" }, "no-service": { type: "boolean", default: false }, "no-claude": { type: "boolean", default: false }, "no-open": { type: "boolean", default: false } } });
     const json = values.json!;
+    if (sub === "ready") {
+      return jsonErrors(json, console.log, async () => {
+        const { result, lines } = await setupReady({ json, noService: values["no-service"], noClaude: values["no-claude"], noOpen: values["no-open"] }, defaultReadyDeps(json));
+        print(json, result, lines.join("\n"));
+        return result.ok ? 0 : 1;
+      });
+    }
     if (sub === "update-check" || sub === "update-stage") {
       return jsonErrors(json, console.log, async () => {
         if (sub === "update-check") {

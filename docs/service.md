@@ -9,6 +9,20 @@ running.
 The supervisor runs the live binary, `~/.claude-manager/bin/claude-manager
 dashboard`, so run `claude-manager install` from the compiled binary first.
 
+## Everything in one command
+
+    claude-manager setup ready [--no-service] [--no-claude] [--no-open] [--json]
+
+It installs or repairs the Claude Code setup, Claude Code itself
+(`--no-claude` or `CLAUDE_MANAGER_NO_CLAUDE=1` skips that), the service and the
+dashboard, and is safe to run again: what is fine is left alone. A dashboard you
+started by hand makes way for the service unless terminals are open in it. When
+another program holds the port, the next free one (up to 20 higher) becomes the
+dashboard port. Where no service is possible (no systemd, `sudo`,
+`--no-service` or `CLAUDE_MANAGER_NO_SERVICE=1`) the dashboard is started on its
+own. It exits 1 when the setup failed or the dashboard does not answer, and is
+refused while sleep mode is on.
+
 ## Install
 
     claude-manager service install
