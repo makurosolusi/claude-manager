@@ -106,6 +106,7 @@ export function createConversation(d: ConvDeps) {
   let pressed = false; // the turn being spoken is his by a press: with a clear voice in it, it is sent without a verdict
   let tapped = false; // he sent the turn being spoken himself (sendNow): it needs neither
   let holding = false; // he holds the key that says "this is for the manager" (forMe): only letting go ends the turn
+  let pressing = false; // that key goes down just now: it cuts what is spoken, not a reply that waits for his turn
   let tail: string | null = null; // the last words of a reply that ended just before this turn began
   let spokeAt = 0; // when the turn being spoken began
   let pausedAt = 0; // since when a reply may wait for it
@@ -168,7 +169,8 @@ export function createConversation(d: ConvDeps) {
   }
 
   /** Opens the mic for the owner's turn; `sound` plays a cue first: "turn" when the turn really changed (start, or the reply is over; not
-   *  a retry, nor while a reply is due: then the owner adds to what was sent), "pause" or "resume" when the owner paused or resumed.
+   *  a retry, nor while a reply is due: then the owner adds to what was sent), "pause" or "resume" when the owner paused or resumed; none
+   *  while he holds the key that says "this is for the manager".
    *  While paused the mic listens only for a resume phrase, with no "your turn" tone and no live words. */
   async function listen(sound: CueName | null = null): Promise<void> {
     if (!live() || !ctx || r.playing) return;
@@ -183,7 +185,7 @@ export function createConversation(d: ConvDeps) {
     heard = shown = "";
     heardAt = null;
     r.cutText = null; // this turn does not begin over a reply
-    if (sound && !(paused.on && sound === "turn")) {
+    if (sound && !holding && !(paused.on && sound === "turn")) { // with the key down he speaks already
       await cue(sound); // ended before the mic opens so it is neither recorded nor heard as speech
       if (!wanted()) return;
     }
@@ -486,8 +488,9 @@ export function createConversation(d: ConvDeps) {
       if (queue.pending() && !hushed && (state === "listening" || state === "adding")) startReply(); // it came while he held the key
       return;
     }
-    holding = true;
+    holding = pressing = true;
     stopAllSpeech();
+    pressing = false;
     if (paused.on) resumeByHand();
     r.ended = null; // words like the reply's last ones are said on purpose
     press = { until: mic ? Date.now() + PRESS_MS : null };
@@ -548,10 +551,11 @@ export function createConversation(d: ConvDeps) {
   }
 
   /** This conversation's part of "stop all speech", also of a paused reply and of one that waits for the end of a pause or of his turn (his
-   *  message makes it stale, T-2345). */
+   *  message makes it stale, T-2345); forMe's press leaves that one waiting. */
   function cutReply(byHim: boolean): boolean {
     if (byHim && state === "speaking" && !paused.on) press = { until: null }; // he stopped it to speak himself
     const waited = state !== "speaking" && !r.held && queue.pending();
+    if (waited && pressing) return false;
     hushed = false;
     parked = null;
     if (!waited) return b.cutHere();

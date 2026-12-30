@@ -246,6 +246,30 @@ test("the search finds an action by name, by a word for all, and by its key; Ent
   expect(shortcutItems("")).toEqual([]);
 });
 
+test("the key that ends a conversation: under the one that starts it, found by name and key, changed, swapped and given back", async () => {
+  const E = key("´", "KeyE", ALT_SHIFT), V = key("◊", "KeyV", ALT_SHIFT);
+  const [name, start_] = ["End the conversation", "Start or pause a conversation"];
+  start([]);
+  expect(text()).toContain(`${start_}⌥⇧VChange${name}⌥⇧EChange`);
+  for (const q of ["end the conversation", "akhiri percakapan", "⌥⇧E", "alt shift e"]) expect(shortcutItems(q, true, true)[0]?.id).toBe("key:endConversation");
+  await SHORTCUT_SETTINGS[0]!.check!("endConversation=Alt+Shift+KeyX");
+  expect(actionOf(E)).toBe("endConversation");
+  listen(name);
+  expect(actionOf(E)).toBeNull(); // typed in now, so it ends nothing
+  fire("keydown", X);
+  await saved();
+  expect([stored, actionOf(X), actionOf(E)]).toEqual([["endConversation=Alt+Shift+KeyX"], "endConversation", null]);
+  click("Reset");
+  await saved();
+  expect([stored, actionOf(E)]).toEqual([[], "endConversation"]);
+  listen(name);
+  fire("keydown", V);
+  expect(text()).toContain(`This is the key for ${start_}.`);
+  click("Swap");
+  await saved();
+  expect([actionOf(V), actionOf(E)]).toEqual(["endConversation", "conversation"]);
+});
+
 test("the box keys: the setting takes a key for them, and the search shows it", async () => {
   const setting = SHORTCUT_SETTINGS[0]!;
   for (const id of ["box", "question", "attach"]) await setting.check!(`${id}=Alt+Shift+KeyX`);

@@ -40,7 +40,7 @@ const SAY = words(
 
 /** The rows by group, in page order; the ones without an id stand under Fixed keys. */
 export const SHORTCUT_GROUPS = {
-  voice: ["dictate", "conversation", "replies", "speech"],
+  voice: ["dictate", "conversation", "endConversation", "replies", "speech"],
   everywhere: ["search", "notes", "reminders", "jobs", "messages", "working", "screenshot", "approval", "settings", "menu"],
   workspace: ["newChat", "findProject", "nextNeeds", "files", "openFolder", "chats", "rail", "collapse", "minimize", "box", "question", "attach"],
 } as const satisfies Record<string, readonly ActionId[]>;

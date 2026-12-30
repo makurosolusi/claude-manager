@@ -115,7 +115,7 @@ Each recent request has one live card under your message that started it, and th
 
 ## Shortcuts
 
-- **Voice.** Alt+V dictates into the message box: tap to start and tap again to stop, or hold it for 400 ms or longer and talk until you let go. Esc drops the clip. Alt+Shift+V starts a conversation, pauses it and goes on; during a conversation, Alt+V says the words that follow are for the manager. Alt+Shift+S turns voice replies on and off.
+- **Voice.** Alt+V dictates into the message box: tap to start and tap again to stop, or hold it for 400 ms or longer and talk until you let go. Esc drops the clip. Alt+Shift+V starts a conversation, pauses it and goes on, and Alt+Shift+E ends it. Esc ends it too; while a reply is spoken, the first Esc only stops the reply. During a conversation, Alt+V says the words that follow are for the manager. Alt+Shift+S turns voice replies on and off.
 - **Message box.** Alt+Shift+M goes to it, Alt+Shift+Q switches between **Ask** and **Do it**, and Alt+Shift+U attaches a file.
 - Change any of them under **Settings › Shortcuts** (`#/shortcuts`). The quick search finds them by name or by key, and `?` shows the whole list. On a Mac, Alt is ⌥.
 

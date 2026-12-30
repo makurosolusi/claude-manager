@@ -13,6 +13,7 @@ export type KeyLike = Pick<Press, "metaKey" | "ctrlKey"> & Partial<Pick<Press, "
 export const DEFAULTS = {
   dictate: { code: "KeyV", alt: true },
   conversation: { code: "KeyV", alt: true, shift: true },
+  endConversation: { code: "KeyE", alt: true, shift: true },
   replies: { code: "KeyS", alt: true, shift: true },
   search: { code: "KeyK", mod: true },
   newChat: { code: "KeyO", mod: true, shift: true },

@@ -1,8 +1,8 @@
 // The voice keys: a tap starts dictation and the next one stops it; held, it lasts as long as the key. While a conversation runs the same
-// key says "this is for the manager". Two more start or pause that conversation and switch voice replies. Every mounted mic offers itself
-// here, and one listener for the whole page (speech.controls.tsx) decides which of them a press is for.
+// key says "this is for the manager". Three more start or pause that conversation, end it, and switch voice replies. Every mounted mic
+// offers itself here, and one listener for the whole page (speech.controls.tsx) decides which of them a press is for.
 import { onScreen } from "@/components/keep.tsx";
-import { conversationKey, forMe, isRunning, targetOf } from "./conversation.app.ts";
+import { conversationKey, forMe, isRunning, stopConversation, targetOf } from "./conversation.app.ts";
 import { inOwnKeys } from "./notes.float.ts";
 import { hears } from "./shortcuts.keys.ts";
 
@@ -66,13 +66,15 @@ export function offerVoice(offer: VoiceOffer): () => void {
   return () => { offers.delete(offer); hold.forget(offer.dictate); };
 }
 
+const openModal = (): Element | undefined => [...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].findLast(onScreen);
+
 /** The mic a press is for: one that runs (a press ends it, wherever the focus is), else the one with the focus, else the newest message
  *  box. An open dialog leaves only what is inside it. */
 export function voiceTaker(): VoiceOffer | null {
   const all = [...offers];
   const running = all.findLast((o) => o.dictate.running());
   if (running) return running;
-  const modal = [...document.querySelectorAll('dialog:modal, [aria-modal="true"]')].findLast(onScreen);
+  const modal = openModal();
   const reach = modal ? all.filter((o) => modal.contains(o.root())) : all;
   const focus = document.activeElement;
   return reach.findLast((o) => !!focus && !!o.root()?.contains(focus)) ?? reach.findLast((o) => !o.own) ?? null;
@@ -86,12 +88,26 @@ const FOR_ME: Dictate = {
   running: () => false,
 };
 
-const ACTIONS = ["dictate", "conversation", "replies"] as const;
+const ACTIONS = ["dictate", "conversation", "endConversation", "replies"] as const;
+
+/** Whether what is on screen can't have a talk: an open dialog, or a chat that takes no messages. A talk would start unseen, or with
+ *  another chat's manager. */
+function noTalkHere(taker: VoiceOffer | null): boolean {
+  if (taker?.managerId) return false;
+  if (openModal()) return true;
+  const box = taker && !taker.own ? taker : [...offers].findLast((o) => !o.own);
+  return !!box && !box.managerId;
+}
 
 /** The key of `action` went down or up, wherever it was pressed; only the dictate key has an up. False when nothing is there to take it. */
 export function voicePress(action: (typeof ACTIONS)[number], down: boolean, lost = false): boolean {
   if (!down) { if (action === "dictate") hold.up(lost); return true; }
-  const talks = isRunning(), taker = voiceTaker();
+  const talks = isRunning();
+  if (action === "endConversation") {
+    if (talks) stopConversation();
+    return true; // never typed, also with no talk to end
+  }
+  const taker = voiceTaker();
   if (action === "dictate") {
     const to = talks ? FOR_ME : taker?.dictate;
     if (to) hold.down(to);
@@ -101,7 +117,7 @@ export function voicePress(action: (typeof ACTIONS)[number], down: boolean, lost
     if (!talks && !taker?.busy?.()) taker?.replies?.(); // in a conversation every answer is spoken; while dictating the button is off
     return talks || !!taker;
   }
-  if (!talks && [...offers].some((o) => o.busy?.())) return true; // one recording at a time
+  if (!talks && ([...offers].some((o) => o.busy?.()) || noTalkHere(taker))) return true; // one recording at a time
   const managerId = taker?.managerId ?? targetOf();
   conversationKey(managerId);
   return talks || managerId !== null;
@@ -125,10 +141,12 @@ export function listenVoice(): () => void {
     if (e.repeat && keyOf(e) === taken) { e.preventDefault(); return; }
     const action = ACTIONS.find((a) => hears(a, e));
     if (!action || inOwnKeys(e.target)) return;
-    if (e.repeat) { if (isRunning() || voiceTaker()) e.preventDefault(); return; } // still down since before the page lost it
-    letGo(false); // a Mac tells no up of a letter while Cmd is down
+    if (e.repeat) { if (action === "endConversation" || isRunning() || voiceTaker()) e.preventDefault(); return; } // still down since before the page lost it
+    // A Mac tells no up of a letter while Cmd is down. The end key lets go of nothing: a turn he holds is not sent, as with a click on End.
+    if (action !== "endConversation") letGo(false);
     if (!voicePress(action, true)) return;
     e.preventDefault();
+    if (held) return; // the end key beside a dictate key that is still down: its up is the one to come
     taken = keyOf(e);
     if (action === "dictate") held = MODIFIERS.filter((m) => e[m]);
   };

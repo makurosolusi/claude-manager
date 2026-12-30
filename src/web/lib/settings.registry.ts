@@ -51,7 +51,7 @@ const SAY = words(
       notifications: "Cara manager memberi kabar: Telegram, suara, dan peringatan.",
       messages: "Manager Anda boleh bicara dengan orang yang Anda hubungkan tentang proyek bersama; kerja, file, command, secret, dan uang selalu butuh persetujuan Anda.",
       voice: "Bicara dengan manager Anda: mic, mode percakapan, balasan suara, dan layanan di baliknya.",
-      shortcuts: "Semua shortcut di dashboard, dan tombol Anda sendiri untuk yang ingin diganti.",
+      shortcuts: "Lihat semua shortcut dan ganti tombolnya sesuai keinginan Anda.",
       managers: "Cara manager berjalan dan pulih.",
       budget: "Batas biaya dan routing.",
       models: "Model di balik tiap tier, selalu yang terbaru kecuali Anda menguncinya.",

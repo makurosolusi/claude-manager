@@ -206,5 +206,5 @@ describe("Alt+Shift+P", () => {
     expect(press()).toBe(true);
     expect(getSpeech().state).toBe("speaking");
   });
-  test("is on the shortcuts sheet", () => expect(MORE_SHORTCUTS.map((s) => s.what)).toContain("Pause the voice, or go on"));
+  test("is on the shortcuts sheet", () => expect(MORE_SHORTCUTS.map((s) => s.what)).toContain("Pause or go on with the reply being read aloud"));
 });

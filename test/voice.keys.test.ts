@@ -8,7 +8,7 @@ import { VoiceButton } from "../src/web/components/voice.button.tsx";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { VOICE_KEY_HREF } from "../src/web/lib/voice.replies.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { isRunning } from "../src/web/lib/conversation.app.ts";
+import { bindConversation, isRunning, resetAppConversation } from "../src/web/lib/conversation.app.ts";
 import { setConversationOn } from "../src/web/lib/conversation.lock.ts";
 import { MIC_SAY, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
 import { setOverrides } from "../src/web/lib/shortcuts.keys.ts";
@@ -421,6 +421,40 @@ test("an offer lasts until its removal, and a press needs no key event", () => {
   voicePress("dictate", false);
   off();
   expect([did, voicePress("dictate", true)]).toEqual([["press", "release"], false]);
+});
+
+test("the key that ends a conversation changes nothing while he dictates, tapped or held, and types nothing", async () => {
+  const E = { key: "Dead", code: "KeyE", shiftKey: true };
+  const box = composer();
+  for (const held of [false, true]) {
+    texts = [];
+    down();
+    if (!held) up();
+    await records(box);
+    wait(900);
+    expect([down(E), down({ ...E, repeat: true })]).toEqual([true, true]);
+    up(E);
+    await settle();
+    expect([reads(box), texts, live, isRunning()]).toEqual(["Stop and write it down", [], 1, false]);
+    if (!held) down();
+    up();
+    await written();
+    await idle(box);
+    expect(texts).toEqual(["halo"]);
+  }
+});
+
+test("a chat that takes no messages: the talk key starts nothing with the chat before it", async () => {
+  resetAppConversation();
+  bindConversation("m-before");
+  try {
+    draw(createElement(VoiceButton, { managerId: "m-1", canConverse: false, canSwitch: false, working: false, send: () => undefined, onText: () => undefined }));
+    expect(voiceTaker()).not.toBeNull();
+    expect(down({ key: "◊", shiftKey: true })).toBe(true);
+    up({ key: "◊", shiftKey: true });
+    await settle();
+    expect([isRunning(), live]).toEqual([false, 0]);
+  } finally { resetAppConversation(); closeManagersSocket(); }
 });
 
 test("the replies key does what a click on the button does: on, off, or open the voice settings; without a button it does nothing", async () => {

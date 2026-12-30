@@ -176,5 +176,5 @@ test("the voice button starts off, dictates on a click, and says what a conversa
   expect(html.match(/focus-visible:ring-\[3px\]/g)).toHaveLength(2); // a visible focus ring on mic and conversation
   expect(html).not.toContain('role="status"'); // no state label while off
   expect(html).not.toMatch(/aria-label="Talk"[^>]*disabled/);
-  expect(CONV_BUTTON_SAY("en").tip).toContain("until you press End");
+  expect(CONV_BUTTON_SAY("en").tip).toContain("Esc ends it");
 });

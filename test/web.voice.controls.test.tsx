@@ -166,24 +166,28 @@ describe("one lit voice control at a time", () => {
     const keys = (html: string, name: string) => /aria-keyshortcuts="([^"]*)"/.exec(button(html, name)!)?.[1];
     const label = (id: ActionId) => keyLabel(id, /Mac/.test(navigator.platform ?? ""));
     try {
-      for (const own of [[], ["conversation=Alt+Shift+KeyG", "replies=Alt+Shift+KeyX", "dictate=Alt+KeyG"]]) {
+      for (const own of [[], ["conversation=Alt+Shift+KeyG", "replies=Alt+Shift+KeyX", "dictate=Alt+KeyG", "endConversation=Alt+Shift+KeyO"]]) {
         setOverrides(own);
-        const [talk, dictate] = [label("conversation"), label("dictate")];
+        const [talk, dictate, end] = [label("conversation"), label("dictate"), label("endConversation")];
         const html = render();
-        expect(tipOf(html, "Conversation")).toEndWith(`until you press End ${talk}`);
+        expect(tipOf(html, "Conversation")).toBe(`Start a conversation ${talk} I listen, send what you say and read the reply aloud. Esc ends it.`);
         expect(tipOf(html, "Voice replies")).toBe(`Voice replies: off ${label("replies")}`);
         expect([keys(html, "Conversation"), keys(html, "Voice replies")]).toEqual([ariaKeys("conversation"), ariaKeys("replies")]);
         const running = render({ conv: { state: "listening" } });
-        expect(tipOf(running, "End")).toBe(`End the conversation (Esc) Pause ${talk} This is for the manager ${dictate}`);
+        expect(tipOf(running, "End")).toBe(`End the conversation ${end} Pause ${talk} Send what I say to the manager ${dictate}`);
+        expect(keys(running, "End")).toBe(ariaKeys("endConversation")!);
         // Paused, the same key goes on: Resume tells it, not a row that says "Pause".
         const paused = render({ conv: { state: "paused" } });
         expect(tipOf(paused, "Resume")).toEndWith(talk);
         expect(keys(paused, "Resume")).toBe(ariaKeys("conversation"));
-        expect(tipOf(paused, "End")).toBe(`End the conversation (Esc) This is for the manager ${dictate}`);
+        expect(tipOf(paused, "End")).toBe(`End the conversation ${end} Send what I say to the manager ${dictate}`);
         for (const h of [html, running, paused, render({ mic: "recording" })]) expect(buttons(h).filter((b) => b.includes(" title="))).toEqual([]);
       }
-      setOverrides(["conversation=Alt+KeyV"]); // the dictate key has it: no key is told
-      expect(tipOf(render({ conv: { state: "listening" } }), "End")).toBe(`End the conversation (Esc) This is for the manager ${label("dictate")}`);
+      // The dictate key has both: no key is told, but Esc still ends it.
+      setOverrides(["conversation=Alt+KeyV", "endConversation=Alt+KeyV"]);
+      const none = render({ conv: { state: "listening" } });
+      expect(tipOf(none, "End")).toBe(`End the conversation Esc Send what I say to the manager ${label("dictate")}`);
+      expect(keys(none, "End")).toBeUndefined();
       expect(keys(render(), "Conversation")).toBeUndefined();
     } finally { setOverrides([]); }
   });

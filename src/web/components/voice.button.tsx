@@ -28,15 +28,15 @@ const SAY = words(
     openVoice: "Open Settings › Voice", dismiss: "Dismiss", voice: "Voice", endConv: "End conversation", conv: "Conversation", talk: "talk back and forth",
     replies: "Voice replies", off: "off", aloud: "on, answers are read aloud", onceSetUp: "on, once voice is set up", repliesOn: "Voice replies are on",
     more: "More ways to use your voice", moreAnd: (state: string) => `More ways to use your voice. ${state}`,
-    endTip: "End the conversation (Esc)", talkTip: "Talk: it writes what you say in the box", end: "End", paused: "Paused",
-    pause: "Pause", forManager: "This is for the manager",
+    endTip: "End the conversation", talkTip: "Talk: it writes what you say in the box", end: "End", paused: "Paused",
+    pause: "Pause", forManager: "Send what I say to the manager",
   },
   {
     openVoice: "Buka Settings › Voice", dismiss: "Tutup", voice: "Suara", endConv: "Akhiri percakapan", conv: "Percakapan", talk: "bicara dua arah",
     replies: "Balasan suara", off: "mati", aloud: "aktif, jawaban dibacakan", onceSetUp: "aktif, setelah suara disiapkan", repliesOn: "Balasan suara aktif",
     more: "Cara lain memakai suara", moreAnd: (state) => `Cara lain memakai suara. ${state}`,
-    endTip: "Akhiri percakapan (Esc)", talkTip: "Bicara: ucapan Anda ditulis di kotak pesan", end: "Akhiri", paused: "Dijeda",
-    pause: "Jeda", forManager: "Ini untuk manager",
+    endTip: "Akhiri percakapan", talkTip: "Bicara: ucapan Anda ditulis di kotak pesan", end: "Akhiri", paused: "Dijeda",
+    pause: "Jeda", forManager: "Kirim ucapan ini ke manager",
   },
 );
 
@@ -70,20 +70,13 @@ export function phoneVoice(view: MenuProps["replies"]["view"], canConverse: bool
   return { speaker: !!view && !dictating && !arrow, wave: canConverse && !dictating && !arrow, arrow };
 }
 
-/** The sentence about conversation without its "Conversation:" lead: the menu row is already titled so. */
-function convDoes(): string {
-  const tip = CONV_BUTTON_SAY().tip;
-  const does = tip.slice(tip.indexOf(": ") + 2);
-  return does.charAt(0).toUpperCase() + does.slice(1);
-}
-
 /** The arrow's entries, on a phone. A host that does not know voice replies has no entry for them. */
 export function VoiceMenu({ conversation: c, replies: { view, turnOn, turnOff }, setUp }: MenuProps) {
   const t = SAY();
   return (
     <div role="menu" aria-label={t.voice} className="w-80 max-w-full py-1">
       {c && <ComposerEntry icon={AudioLines} name={t.conv} state={t.talk} disabled={c.busy} onSelect={c.start} />}
-      {c && <p className="px-3 pb-2 text-xs text-muted-foreground">{convDoes()}</p>}
+      {c && <p className="px-3 pb-2 text-xs text-muted-foreground">{CONV_BUTTON_SAY().does}</p>}
       {view && <ComposerEntry icon={Volume2} name={t.replies} state={!view.on ? t.off : view.ready ? t.aloud : t.onceSetUp} mark={view.on && view.ready ? "info" : undefined} onSelect={view.on ? turnOff : turnOn} />}
       {setUp && <p className="border-t px-3 py-2 text-xs text-muted-foreground"><SetUp href={setUp} /></p>}
     </div>
@@ -124,7 +117,7 @@ export function VoiceToggles({ conversation: c, replies, dictating = false }: Pi
   return (
     <>
       {c && (
-        <Tooltip side="top" content={<Tip text={CONV_BUTTON_SAY().tip} id="conversation" />}>
+        <Tooltip side="top" content={<span className="flex flex-col gap-1"><Tip text={CONV_BUTTON_SAY().start} id="conversation" /><span className="text-muted-foreground">{CONV_BUTTON_SAY().tip}</span></span>}>
           <button type="button" data-focus-skip="" aria-label={t.conv} aria-keyshortcuts={ariaKeys("conversation")} disabled={c.busy || dictating} onClick={c.start} className={cn(VOICE_BTN, WAITING, !phone.wave && "max-sm:hidden")}><AudioLines aria-hidden className="size-4" /></button>
         </Tooltip>
       )}
@@ -193,7 +186,8 @@ interface ControlsProps {
 /** What `VoiceButton` draws, from plain values: at most one of its controls is lit, the one that names what runs now. */
 export function VoiceControls({ talk, conv, replies, managed, canConverse, micBusy, setUp, onMenu, note }: ControlsProps) {
   const t = SAY();
-  useKeyLabel("conversation"); // drawn again when the key changes, for Resume's `aria-keyshortcuts`
+  useKeyLabel("conversation"); // drawn again when a key changes, for the `aria-keyshortcuts` of Resume and End
+  useKeyLabel("endConversation");
   const on = conv.state !== "off";
   const dictating = talk.mic.state !== "idle";
   const { view } = replies;
@@ -218,8 +212,8 @@ export function VoiceControls({ talk, conv, replies, managed, canConverse, micBu
         {paused && <Tooltip side="top" content={<Tip text={CONV_BUTTON_SAY().listenTip} id="conversation" />}><ResumeButton onResume={conv.resume} /></Tooltip>}
         {on ? (
           // Paused, the conversation's key goes on, and Resume tells it.
-          <Tooltip side="top" content={<span className="flex flex-col gap-1">{t.endTip}{!paused && <KeyRow text={t.pause} id="conversation" />}<KeyRow text={t.forManager} id="dictate" /></span>}>
-            <button type="button" data-focus-skip="" aria-label={t.endConv} aria-pressed="true" onClick={conv.stop} className={cn(VOICE_BTN, "gap-1 px-2 text-xs font-medium", !paused && "bg-tone-info-bg text-tone-info-fg")}>
+          <Tooltip side="top" content={<span className="flex flex-col gap-1"><span className="flex items-center justify-between gap-4">{t.endTip}<KeyHint id="endConversation" or="Esc" /></span>{!paused && <KeyRow text={t.pause} id="conversation" />}<KeyRow text={t.forManager} id="dictate" /></span>}>
+            <button type="button" data-focus-skip="" aria-label={t.endConv} aria-keyshortcuts={ariaKeys("endConversation")} aria-pressed="true" onClick={conv.stop} className={cn(VOICE_BTN, "gap-1 px-2 text-xs font-medium", !paused && "bg-tone-info-bg text-tone-info-fg")}>
               <PhoneOff aria-hidden className="size-4" />{t.end}
             </button>
           </Tooltip>

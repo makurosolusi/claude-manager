@@ -68,13 +68,15 @@ export const liveLabel = (s: ConvState, hearing: boolean): string => labelOf(hea
 export const CONV_BUTTON_SAY = words(
   {
     sending: (left: number) => `Sending in ${left}…`, sendNow: "Send now (Enter)",
-    tip: "Conversation: I listen, send what you say and read the reply aloud, until you press End",
+    start: "Start a conversation", tip: "I listen, send what you say and read the reply aloud. Esc ends it.",
+    does: "I listen, send what you say and read the reply aloud, until you press End", // a phone has no Esc
     resume: "Resume conversation", resumeTip: "The conversation was on before the page reloaded: one click picks it up again",
     listen: PAUSE_SAY.resume, listenTip: PAUSE_SAY.resumeTip,
   },
   {
     sending: (left) => `Dikirim dalam ${left}…`, sendNow: "Kirim sekarang (Enter)",
-    tip: "Percakapan: saya mendengar, mengirim ucapan Anda, dan membacakan balasan, sampai Anda menekan Akhiri",
+    start: "Mulai percakapan", tip: "Saya mendengar, mengirim ucapan Anda, dan membacakan balasan. Esc untuk mengakhiri.",
+    does: "Saya mendengar, mengirim ucapan Anda, dan membacakan balasan, sampai Anda menekan Akhiri",
     resume: "Lanjutkan percakapan", resumeTip: "Percakapan menyala sebelum halaman dimuat ulang: sekali klik untuk melanjutkan",
     listen: "Lanjutkan", listenTip: "Dengarkan lagi (atau ucapkan “manager lanjut”)",
   },

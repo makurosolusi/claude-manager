@@ -13,7 +13,8 @@ import { resetManagerRows,subscribeManagerRows } from "../src/web/lib/managers.l
 import { setOverrides, setRecording } from "../src/web/lib/shortcuts.keys.ts";
 import { loadVad, resetVad } from "../src/web/lib/vad.silero.ts";
 import { offerVoice } from "../src/web/lib/voice.keys.ts";
-import { advance, clip, Ctx, deliver, fx, LOUD, M, openMic, QUIET, setup, speak, useConversationFakes, withKeys } from "./conversation.harness.ts";
+import { resetSpeechStop } from "../src/web/lib/voice.stop.ts";
+import { advance, clip, Ctx, deliver, fx, LOUD, M, openMic, QUIET, recordTones, setup, speak, useConversationFakes, withKeys } from "./conversation.harness.ts";
 
 // T-857: one conversation for the whole app. It talks to the bound manager, borrows the open chat's send and `working` while that chat
 // is mounted, and keeps running when the chat unmounts (a route change); sends then go straight to the host.
@@ -689,6 +690,168 @@ describe("from the keyboard (T-2504)", () => {
     await advance(100);
     expect([fx.sources.length, app().state]).toEqual([before + 1, "speaking"]);
   }));
+
+  describe("the key that ends it", () => {
+    const END = { key: "Dead", code: "KeyE", altKey: true, shiftKey: true };
+    const over = () => [app().state, app().note?.text, openMic()];
+    const OVER = ["off", CONV_SAY.stopped, null];
+
+    test.each([
+      ["listening", async () => {}],
+      ["hearing", async () => { await voice("buka laporan"); }],
+      ["sending", async () => { fx.transcribeGate = new Promise(() => {}); await say("buka laporan"); }],
+      ["speaking", async () => { await reply("c1"); }],
+      ["paused", async () => { pauseConversation(); await advance(500); }],
+    ] as const)("%s: one press ends it, as a click on End", (what, begin) => talking(async (k, sent) => {
+      await begin();
+      expect(app().state).toBe(what === "sending" ? "transcribing" : what);
+      const sound = fx.sources.at(-1);
+      expect(k.down(END)).toBe(true);
+      expect(over()).toEqual(OVER);
+      if (what === "speaking") expect(sound!.stopped).toBe(true);
+      expect(k.down({ ...END, repeat: true })).toBe(true); // types nothing either
+      k.up(END);
+      await advance(CONV.END_SILENCE_MS + 1_000);
+      expect([over(), sent]).toEqual([OVER, []]);
+      fx.transcribeGate = null;
+    }));
+
+    test("beside the held key for the manager: his open turn is not sent", () => talking(async (k, sent) => {
+      k.down(V);
+      await voice("buka laporan", 900);
+      expect(k.down(END)).toBe(true);
+      expect(over()).toEqual(OVER);
+      k.up(END);
+      expect(k.down({ ...V, repeat: true })).toBe(true);
+      k.up(V);
+      await advance(1_000);
+      expect([over(), sent, k.down({ ...V, repeat: true })]).toEqual([OVER, [], false]);
+    }));
+
+    test("with no conversation it types nothing and starts nothing; the user's own key ends one, not while keys are typed in", async () => {
+      await withKeys(async (k) => {
+        expect([k.down(END), k.down({ ...END, repeat: true })]).toEqual([true, true]);
+        k.up(END);
+        bindConversation(M);
+        expect(tap(k, END)).toBe(true);
+        await advance(0);
+        expect([app().state, fx.streams.length]).toEqual(["off", 0]);
+        startConversation();
+        await advance(0);
+        setRecording(true);
+        try { expect(tap(k, END)).toBe(false); } finally { setRecording(false); }
+        expect(app().state).toBe("listening");
+        setOverrides(["endConversation=Alt+Shift+KeyX"]);
+        try {
+          expect(tap(k, END)).toBe(false);
+          expect(app().state).toBe("listening");
+          expect(tap(k, { key: "˛", code: "KeyX", altKey: true, shiftKey: true })).toBe(true);
+          expect(over()).toEqual(OVER);
+        } finally { setOverrides([]); }
+      });
+    });
+  });
+
+  test.each([["without the key", null], ["tapped", 150], ["held", 900]] as const)("a reply waits for the turn he speaks, %s: it is spoken after his words are sent", async (_how, ms) => {
+    let told = 0;
+    resetSpeechStop(async () => { told++; });
+    await talking(async (k, sent) => {
+      await voice("kirim laporan");
+      const before = fx.sources.length;
+      expect(deliver(clip("c1", M))).toBe(true);
+      if (ms !== null) {
+        k.down(V);
+        await voice("kirim laporan", ms);
+        k.up(V);
+      }
+      expect(fx.sources).toHaveLength(before);
+      await advance(ms === 900 ? 500 : CONV.END_SILENCE_MS + 1_000); // held, his turn ended as he let go: the reply (1 s) is on already
+      expect([sent, fx.sources.length, app().state, told]).toEqual([ms === null ? [] : ["kirim laporan"], before + 1, "speaking", 0]);
+      const sound = fx.sources.at(-1)!;
+      k.down(V); // spoken now: the key cuts it, and the host is told
+      expect([sound.stopped, told]).toEqual([true, 1]);
+      k.up(V);
+    });
+    resetSpeechStop();
+  });
+
+  test.each([["off", false], ["on", true]] as const)("over a reply with talk-over %s: the microphone listens at once, without a tone; Esc keeps the tone", async (_talkOver, value) => {
+    fx.settings = [{ key: "speech.cues.set", value: "soft" }, { key: "speech.bargeIn", value }];
+    const tones = recordTones();
+    try {
+      await talking(async (k) => {
+        const sound = await reply("c1");
+        let before = tones.at.length;
+        k.down(V);
+        await advance(0);
+        expect([sound.stopped, tones.at.length - before, openMic() !== null, app().state]).toEqual([true, 0, true, "listening"]);
+        k.up(V);
+        await advance(500);
+        await reply("c2");
+        before = tones.at.length;
+        tap(k, { key: "Escape", code: "Escape" });
+        await advance(500);
+        expect([tones.at.length - before, app().state]).toEqual([1, "listening"]);
+      });
+    } finally { tones.restore(); }
+  });
+
+  test("pressed while paused: no tone between the key and the microphone", async () => {
+    const tones = recordTones();
+    try {
+      await talking(async (k) => {
+        tap(k, TALK);
+        await advance(500);
+        const before = tones.at.length;
+        k.down(V);
+        await advance(0);
+        expect([tones.at.length - before, openMic() !== null, app().state]).toEqual([0, true, "listening"]);
+        k.up(V);
+      });
+    } finally { tones.restore(); }
+  });
+
+  test("a dialog without a chat of its own: the talk key starts nothing behind it, but pauses a talk that runs", async () => {
+    const off = offerVoice({ root: () => null, managerId: M, dictate: noMic });
+    const note = offerVoice({ root: () => document.activeElement, own: true, dictate: noMic });
+    bindConversation(M);
+    await withKeys(async (k) => {
+      const page = document as unknown as { querySelectorAll: () => object[]; activeElement: object | null };
+      const field = { contains: (x: unknown) => x === field };
+      const dialog = { closest: () => null, contains: (x: unknown) => x === field };
+      page.querySelectorAll = () => [dialog];
+      for (const focus of [null, field]) { // also with the focus in a note's field inside it
+        page.activeElement = focus;
+        expect(tap(k, TALK)).toBe(true); // and types nothing
+        await advance(0);
+        expect([app().state, fx.streams.length]).toEqual(["off", 0]);
+      }
+      startConversation();
+      await advance(200);
+      tap(k, TALK);
+      await advance(200);
+      expect(app().state).toBe("paused");
+      tap(k, TALK);
+      await advance(200);
+      expect(app().state).toBe("listening");
+    });
+    off();
+    note();
+  });
+
+  test("a chat that takes no messages: the talk key starts nothing, also not with the chat before it", async () => {
+    bindConversation("before");
+    const off = offerVoice({ root: () => null, dictate: noMic });
+    await withKeys(async (k) => {
+      expect(tap(k, TALK)).toBe(true);
+      await advance(0);
+      expect([app().state, fx.streams.length]).toEqual(["off", 0]);
+      off(); // a page with no message box
+      tap(k, TALK);
+      await advance(0);
+      expect(app()).toMatchObject({ activeId: "before", state: "listening" });
+    });
+  });
 
   test("a talk that ended while the key was down holds nothing in the next one", async () => {
     const { c, sent } = setup();
