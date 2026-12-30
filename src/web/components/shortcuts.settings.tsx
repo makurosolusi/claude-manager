@@ -35,7 +35,7 @@ const SAY = words(
     failed: "Not saved. Try again.", unread: "Your own shortcuts couldn't be read.", retry: "Retry",
     outside: "Also in other apps",
     outsideHelp: (key: string) => `Hold Control as well${key ? `, such as ${key} to dictate` : ""}. Pausing a reply works only on this page.`,
-    elsewhere: "They are heard on the Mac this dashboard runs on.", deaf: "The keys can't be heard right now. Trying again by itself.",
+    elsewhere: "This switch is for the Mac this dashboard runs on; another Mac uses its own.", deaf: "The keys can't be heard right now. Trying again by itself.",
     takenApp: (key: string) => `${key} is used by another app. Choose another key.`, takenSystem: (key: string) => `macOS uses ${key}. Choose another key.`,
   },
   {
@@ -46,7 +46,7 @@ const SAY = words(
     failed: "Belum tersimpan. Coba lagi.", unread: "Shortcut pilihan Anda gagal dibaca.", retry: "Coba lagi",
     outside: "Juga di aplikasi lain",
     outsideHelp: (key) => `Tekan juga Control${key ? `, misalnya ${key} untuk dikte` : ""}. Jeda balasan hanya bisa di halaman ini.`,
-    elsewhere: "Tombolnya didengar di Mac tempat dashboard ini berjalan.", deaf: "Tombolnya belum bisa didengar. Dicoba lagi otomatis.",
+    elsewhere: "Saklar ini untuk Mac tempat dashboard ini berjalan; Mac lain memakai saklarnya sendiri.", deaf: "Tombolnya belum bisa didengar. Dicoba lagi otomatis.",
     takenApp: (key) => `${key} dipakai aplikasi lain. Pilih tombol lain.`, takenSystem: (key) => `${key} dipakai macOS. Pilih tombol lain.`,
   },
 );

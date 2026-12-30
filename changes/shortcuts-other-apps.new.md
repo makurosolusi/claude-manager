@@ -1,0 +1,1 @@
+**Voice keys work in every app on your Mac.** Add Control to a voice key, such as ⌃⌥V, to dictate or talk while another app is in front. A small sign shows when the microphone is on. [Open Shortcuts](#/shortcuts)

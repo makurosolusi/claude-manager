@@ -330,7 +330,7 @@ describe("keys in other apps", () => {
     await open(hears());
     expect(text()).toContain(`Pause or go on with the reply being read aloud⌥⇧PChangeAlso in other apps${HELP}OnEverywhere`);
     expect(checked()).toBe("true");
-    expect(text()).not.toContain("heard on the Mac");
+    expect(text()).not.toContain("another Mac");
     expect(text()).not.toContain("another app.");
   });
 
@@ -339,7 +339,7 @@ describe("keys in other apps", () => {
     stored = ["dictate=Alt+Shift+KeyD"];
     setOverrides(stored);
     await open(hears());
-    expect(text()).toContain("such as ⌃⌥⇧D to dictate. Pausing a reply works only on this page. They are heard on the Mac this dashboard runs on.");
+    expect(text()).toContain("such as ⌃⌥⇧D to dictate. Pausing a reply works only on this page. This switch is for the Mac this dashboard runs on; another Mac uses its own.");
   });
 
   test("a taken key is said under its action until the next reading no longer has it", async () => {
