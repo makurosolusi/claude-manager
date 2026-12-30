@@ -1,6 +1,6 @@
 # Voice shortcuts while another app is in front (T-2496, stage 2 of T-2494)
 
-Status: designed 31 December 2026; P1, P3 and P4 are built, P2 is being built. Way A is chosen; the trial (section 6) decides whether it stands.
+Status: designed 31 December 2026; P1 to P5 are built and reviewed, P6 is being built. Way A is chosen; the key half of the trial (section 6) still decides whether it stands.
 
 **Decided by the manager**
 
@@ -46,7 +46,7 @@ On by default, with one switch in Settings › Shortcuts.
 1. **Tab in background.** The page records. Words land in the message box of the chat open there and are not sent. Proof: the pill with the running time (click stops it), and the orange dot.
 2. **Dashboard closed.** The key opens the dashboard. Nothing records; he presses again.
 3. **Several tabs or devices.** Only pages on the computer where the key was pressed count. First the one already recording or talking, else the one used last. A press is never retried on a second page.
-4. **Laptop keyboard, chat on the office Mac.** The laptop's claude-manager hears the key and passes it through its existing forward. The office host picks the page opened through that forward's port. Without claude-manager on the laptop, or with the page opened by direct address, the key does not work, and Settings says so.
+4. **Laptop keyboard, chat on the office Mac.** The laptop's claude-manager hears the key and passes it through its tunnel. The office host picks the page opened through that tunnel's port (P6). Without claude-manager on the laptop, or with the page opened by its network address, the key does not work.
 5. **Mic not allowed.** The pill says "Microphone not allowed"; a click opens the dashboard, where the browser asks. macOS has nothing to deny the listener. Firefox and Safari show "Bring the dashboard to the front". A mic request answered after its press ended is closed at once.
 6. **Key already held.** Settings shows "Used by another app" or "Used by macOS" beside it, with Change. An app holding it non-exclusively cannot be detected; both may react.
 7. **Release lost.** The recording ends on the release message, on socket close, or after 6 s without a beat from the host. That check runs on recorded data arriving, not on a timer. The 5-minute cap stays as a backstop.
@@ -109,11 +109,42 @@ New config key: `shortcutsOutside: boolean`, default true. No migration.
 - `docs/dashboard.md`, `docs/configuration.md`, `CHANGELOG.md`.
 - Test: `test/shortcuts.settings.test.tsx`.
 
-**P6. Laptop link**
-- `src/server/voice.outside.link.ts` (new): the laptop signs in over `forwardSocket(localPort)` as a tunnelled page does, then passes on presses, beats and sign state.
-- `src/server/voice.outside.ts`: accept them.
-- The coder first confirms that sign-in works over the socket; I have not verified it.
-- Test: `test/voice.outside.link.test.ts` (new).
+**P6. The laptop's keys reach a dashboard opened through its tunnel**
+
+*Why it matters:* on 30 December the office dashboard was open through the laptop's tunnel (nine connections held by Tailscale's ssh, none by a program on this Mac), while this Mac's screen was locked. Without P6 the keys fail exactly where the owner works in the evening.
+
+*Shape.* Every host already has the rules for one listener (`createOutside`). The remote dashboard makes one more set of those rules for each laptop that is linked, and that set sees only the pages opened through that laptop's port. The laptop decides which dashboard a press goes to; the remote decides which page.
+
+```ts
+// laptop → remote, on /api/managers/ws?link=keys after hello
+{ type: "vlink", n, ev: KeysEvent }        // key | locked | sign | stop; n counts these up from 1
+{ type: "vlink", browser: boolean }        // a browser on the laptop is connected to this port
+// remote → laptop
+{ type: "vlink", sign: KeySign }           // show this
+{ type: "vlink", open: true }              // open the dashboard at the laptop's port
+{ type: "vlink", n, busy, pages: { mic, talk, ago }[] } // after every event and every change; n = the last event seen
+```
+
+*Signing in.* `GET http://127.0.0.1:<localPort>/api/session` gives the token and a new field `links: true`; without that field (an older version, read-only) there is no link. Then the socket with `Host` and `Origin` of `127.0.0.1:<localPort>`, and `hello`. Both pass today's tunnel checks; nothing in the guards changes. A link socket is not a window, gets no `changed` frames and is never given a reply to read.
+
+*The laptop.* It learns of its tunnels from `remotes.subscribe` and links to each connected one, only while its own listener runs.
+- A press goes to the dashboard that is busy with an earlier press; else to the best page of all, by the same order as today (recording or talking first, then used last); no page anywhere: its own dashboard opens, as today.
+- The release goes where its press went.
+- Only the dashboard that got the last press may show a sign. A click on the sign goes there too.
+- Locked goes to all.
+- No `vlink` answer to an event within 2 s: the link is closed and made again, so a dead line never swallows the keys.
+
+*Which laptop.* Two laptops may use the same port to one remote, and all their connections look alike there (they come from the same Tailscale process, checked). So a link counts only while a browser on that laptop is connected to that port (`lsof`, asked when the number of pages changes and at most every 30 s otherwise). Two links that both count on one port: neither gets a press, because a key on one laptop must never open the microphone of the other.
+
+*When the line drops.* The remote ends what ran (`attach(null)`), the page ends by itself after 6 s without a beat, the laptop takes its sign away.
+
+- `src/server/voice.outside.links.ts` (new): the laptop's side.
+- `src/server/voice.outside.linked.ts` (new): the remote's side.
+- `src/server/voice.outside.ts`: `here` as an option; `pages()`, `busy()` and the page order for others.
+- `src/server/managers.ws.ts`, `managers.types.ts`, `managers.term.ts`, `dashboard.api.ts`, `dashboard.command.ts`: the link socket, the frames, the field, the start.
+- Test: `test/voice.outside.links.test.ts` (new): rules with fakes, and two real hubs with a plain TCP forward between them.
+
+Not covered: a page opened by the computer's network address instead of the tunnel, and Linux or Windows laptops (no listener there).
 
 **Parallel split:** P0, then P1, then P2, P3 and P4 together, then P5 and P6 together. No file is in two parallel groups.
 
@@ -137,7 +168,7 @@ The owner allows the mic once for the test page and presses the key 10 times, re
 
 ## 7. Risks and rollback
 
-- Two laptops using the same forward port look alike to the office host; the page used last wins.
+- Two laptops using the same port look alike to the office host: P6 lets neither win while both have a page open there. A second computer without the link (an older version, Windows, Linux) is not noticed.
 - ⌃⌥ is also VoiceOver's modifier (from memory).
 - Secure password entry may block the keys.
 - Rollback: the switch ends the listener at once. Reverting P2 to P6 leaves the in-page keys untouched.
