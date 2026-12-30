@@ -121,6 +121,7 @@ them as today, since a remote machine may lag. `failed` is a refusal without `be
   own hand moves beside a step from behind, no window that comes or closes is a proof, so such a step is `sent`.
 - On a slow Mac a part that changes by itself between the step and the end of the second look (up to about 1 s) can pass for its effect.
 - A second or third click that marks what was marked already, or marks text that lies in no field, is `sent`: nothing else is marked after it, and the squares over the target tell nothing.
+- A scroll of a web page to an edge is told by the last thing at that edge, in front as from behind: in view is done, in view before the step is "already there". The bar of the page tells it only when there is no such thing.
 - A press that itself hides or minimises the window is `sent`: the owner could have done the same in that moment.
 
 ## The work
