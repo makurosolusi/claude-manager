@@ -41,3 +41,4 @@ f495ca57b2aceb789ab0838e986e8aae3bc1a0ff:test/speech.live.test.ts:generic-api-ke
 dcaa69fa2219946fa29f11bc23b0dc884012597b:test/mcp.said.test.ts:generic-api-key:119
 978168ae5883b4ff84c1e2eb7002af8323d697af:test/connection.quota.test.ts:generic-api-key:7
 554d33629b08ea56925b90464d583d3f38cc556b:test/ideas.search.test.ts:generic-api-key:43
+20a38381611df310b09bc52ebdbcbf8851c89c6b:test/shortcuts.keys.test.ts:generic-api-key:49
