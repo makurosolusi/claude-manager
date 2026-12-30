@@ -177,7 +177,7 @@ export function UpdateChip() {
   if (!text) return null;
   return (
     <Popover label={SAY().update} align="end" trigger={(p) => (
-      <Tooltip side="top" className="h-full min-w-0" content={text}>
+      <Tooltip side="top" className="h-full min-w-0" content={text} suppressed={p["aria-expanded"]}>
         <button ref={chip} type="button" {...p} className="status-item max-w-64 aria-expanded:bg-surface-hover">
           <Download aria-hidden className="size-3.5 flex-none" />
           <span className="truncate">{text}</span>
