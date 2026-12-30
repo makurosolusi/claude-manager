@@ -20,11 +20,12 @@ const health = (version: string, broken: HealthCheckId[] = []): Health => ({
 });
 
 describe("healthyAgain", () => {
-  test("what worked before must work; what was broken does not count; no route means the present rule", () => {
+  test("what worked before must work; what was broken does not count; no route is accepted, no answer never", () => {
     expect(healthyAgain(health(FROM), health(TO), TO)).toBe(true);
     expect(healthyAgain(health(FROM), health(TO, ["page"]), TO)).toBe(false);
     expect(healthyAgain(health(FROM, ["data"]), health(TO, ["data"]), TO)).toBe(true);
-    expect(healthyAgain(health(FROM), null, TO)).toBe(true);
+    expect(healthyAgain(health(FROM), "no-route", TO)).toBe(true);
+    for (const before of [health(FROM), null]) expect(healthyAgain(before, null, TO)).toBe(false);
     expect(healthyAgain(health(FROM), health(FROM), TO)).toBe(false);
     expect(healthyAgain(null, health(TO, ["engine", "data"]), TO)).toBe(true);
     expect(healthyAgain(null, health(TO, ["page"]), TO)).toBe(false);
@@ -40,12 +41,16 @@ describe("readHealth", () => {
       server.stop(true);
     }
   };
-  test("an answer is read; no route, not JSON, a wrong shape, a hang and a refusal are null", async () => {
+  test("an answer is read; an older version has no such route; everything else is no usable answer", async () => {
     expect(await read(() => Response.json(health(TO)))).toEqual(health(TO));
-    expect(await read(() => new Response("no", { status: 404 }))).toBeNull();
-    expect(await read(() => new Response("<html>"))).toBeNull();
-    expect(await read(() => Response.json({ run: null }))).toBeNull();
+    expect(await read(() => new Response("no", { status: 404 }))).toBe("no-route");
+    expect(await read(() => new Response("<html>"))).toBe("no-route");
+    expect(await read(() => new Response("pair this device first", { status: 401 }))).toBe("no-route"); // bound to a network address
+    for (const status of [403, 500, 503]) expect(await read(() => new Response("no", { status }))).toBeNull();
+    for (const wrong of [{ run: null }, null, "no-such"]) expect(await read(() => Response.json(wrong))).toBeNull();
     expect(await read(() => new Promise<Response>(() => {}))).toBeNull();
+    // The head comes, the rest never does.
+    expect(await read(() => new Response(new ReadableStream({ start: (c) => c.enqueue("{") })))).toBeNull();
     expect(await readHealth("http://127.0.0.1:1", 200)).toBeNull();
   });
 });
@@ -109,6 +114,7 @@ function fakes(healths: (swapped: boolean, seconds: number) => Health | null, ov
     dropPrevious: () => void calls.push("drop"),
     answers: async () => true,
     health: async () => healths(swapped, t / 1000),
+    startService: async () => void calls.push("start"),
     sleep: async (ms) => void (t += ms),
     now: () => t,
     ...over,
@@ -201,7 +207,7 @@ describe("in the terminal", () => {
       answers: async () => false,
     };
     expect(await goBackFromTerminal(TO, { yes: true, noLink: true, ask: null }, back, async () => "http://127.0.0.1:1")).toBe(1);
-    expect(f.calls).toEqual([`leave ${TO}`, "restore", `stay ${TO}`]);
+    expect(f.calls).toEqual([`leave ${TO}`, "restore", `stay ${TO}`, "start"]);
     expect(lines).toContain(`${FROM} did not work on this computer; you are back on ${TO}`);
   });
 });

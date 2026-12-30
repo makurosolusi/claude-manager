@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { replaceExecutable } from "../src/install/exec.replace.ts";
@@ -19,6 +19,34 @@ test("POSIX: one rename, nothing left beside it", () => {
   replaceExecutable(join(dir, "new.tmp"), target(), "darwin");
   expect(readFileSync(target(), "utf8")).toBe("new");
   expect(readdirSync(dir)).toEqual(["claude-manager.exe"]);
+});
+
+test("the new file is synced before the rename, its folder after it; Windows syncs no folder", () => {
+  for (const platform of ["darwin", "win32"]) {
+    put("new.tmp", "new");
+    const steps: string[] = [];
+    const sync = (path: string) => void steps.push(`sync ${path === dir ? "folder" : path === join(dir, "new.tmp") ? "new" : path}`);
+    const rename = (from: string, to: string) => (steps.push("rename"), renameSync(from, to));
+    replaceExecutable(join(dir, "new.tmp"), join(dir, `cm-${platform}`), platform, { sync, rename });
+    expect(steps).toEqual(platform === "win32" ? ["sync new", "rename"] : ["sync new", "rename", "sync folder"]);
+  }
+});
+
+test("a disk that can't sync only gets a warning", () => {
+  put("new.tmp", "new");
+  const warnings: string[] = [];
+  const sync = () => { throw Object.assign(new Error("EINVAL: simulated"), { code: "EINVAL" }); };
+  replaceExecutable(join(dir, "new.tmp"), target(), "linux", { sync, warn: (m) => warnings.push(m) });
+  expect(readFileSync(target(), "utf8")).toBe("new");
+  expect(warnings).toHaveLength(2);
+});
+
+test("POSIX: the real sync works on a file without write permission and warns about nothing", () => {
+  put("new.tmp", "new");
+  chmodSync(join(dir, "new.tmp"), 0o555);
+  const warnings: string[] = [];
+  replaceExecutable(join(dir, "new.tmp"), target(), process.platform, { warn: (m) => warnings.push(m) });
+  expect(warnings).toEqual([]);
 });
 
 test("Windows (injected): the old file moves aside, the new one goes in, old copies are swept", () => {

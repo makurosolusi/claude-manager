@@ -48,7 +48,8 @@ function fakes(over: Partial<HelperDeps> = {}) {
     holdBack: (v) => void calls.push(`hold ${v}`),
     dropPrevious: () => void calls.push("drop"),
     answers: async () => (calls.push("answers"), true),
-    health: async () => null,
+    health: async () => "no-route",
+    startService: async () => void calls.push("start"),
     sleep: async (ms) => void (t += ms),
     now: () => t,
     ...over,
@@ -82,7 +83,7 @@ describe("runUpdateHelper", () => {
     const { p, states, phases } = recorder();
     const { deps, calls } = fakes({ answers: async () => false });
     expect(await runUpdateHelper(p, { awaitDashboard: true }, deps)).toBe(1);
-    expect(calls).toEqual(["ready", "install", "finish", "restore", "hold 2.0.0"]); // not offered here again
+    expect(calls).toEqual(["ready", "install", "finish", "restore", "hold 2.0.0", "start"]); // not offered here again; nothing answered after it, so the service is started
     expect(phases()).toEqual(["starting", "checking", "downloading", "restarting", "ready", "rolling-back", "rolled-back"]);
     expect(states.at(-1)?.error).toBe(`2.0.0 did not answer within ${ANSWER_WAIT_MS / 1000} s`);
     expect(states.at(-1)?.step).toBe(`Back on ${FROM}`);
@@ -92,14 +93,15 @@ describe("runUpdateHelper", () => {
     const { p, states } = recorder();
     const { deps, calls } = fakes({ finish: async () => { throw new Error("exit 3"); } });
     expect(await runUpdateHelper(p, { awaitDashboard: true }, deps)).toBe(1);
-    expect(calls).toEqual(["ready", "install", "restore", "hold 2.0.0"]);
+    expect(calls).toEqual(["ready", "install", "restore", "hold 2.0.0", "answers"]); // the old one answers: nothing to start
     expect(states.at(-1)).toMatchObject({ phase: "rolled-back", error: "exit 3" });
   });
 
   test("a rollback that fails too ends failed and names both causes", async () => {
     const { p, states } = recorder();
-    const { deps } = fakes({ answers: async () => false, restore: async () => { throw new Error("prev missing"); } });
+    const { deps, calls } = fakes({ answers: async () => false, restore: async () => { throw new Error("prev missing"); } });
     expect(await runUpdateHelper(p, { awaitDashboard: true }, deps)).toBe(1);
+    expect(calls.at(-1)).toBe("start"); // something must run, whichever version is in place
     expect(states.at(-1)?.phase).toBe("failed");
     expect(states.at(-1)?.error).toContain("did not answer");
     expect(states.at(-1)?.error).toContain("prev missing");

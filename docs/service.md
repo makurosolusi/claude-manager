@@ -23,6 +23,12 @@ in its terminal). Install writes:
 - Windows: a Task Scheduler task named `claude-manager`, defined by `~/.claude-manager/claude-manager.task.xml` and registered with `schtasks /Create /XML`
   (see [Windows](#windows))
 
+A dashboard told to stop gets 10 s, then it is killed (`ExitTimeOut`,
+`TimeoutStopSec`), so one that hangs cannot hold up an update. A service
+installed before this limit existed gets it from `claude-manager service install`,
+or from `claude-manager setup repair`, which the app runs each time it opens: it
+adds the missing line, leaves your own lines alone and reloads the service once.
+
 Only `PATH` (not on Windows, where the task inherits yours), `HOME`, `USER`, `LANG`, `TMPDIR` and `CLAUDE_MANAGER_*` are copied
 into the unit, never the rest of your environment. `claude-manager install` and
 `claude-manager update` restart an installed service so it runs the new binary.
@@ -41,6 +47,13 @@ to a new address or port; if the new one is not confirmed within 30 seconds of
 serving, or cannot start, the old values come back and the service restarts on
 them (on Linux after `systemctl --user reset-failed`, because systemd stops
 restarting a service after 5 starts in 300 s). A new change is refused for 5 minutes after one went back.
+On Linux every `service start`, `restart` and `install` runs `reset-failed` first,
+so a service that gave up after a crash loop starts again.
+
+A new version that keeps stopping goes back to the earlier one by itself. The
+start that decides this does not serve: it waits for the update helper (10
+minutes at most) and then leaves with 75. A stop or restart you ask for never
+counts as a crash.
 
 ## Logs
 
@@ -86,7 +99,8 @@ dashboard's exit with 75. On Windows this is not verified: the helper may be
 ended with the task, in which case a failed update is not rolled back by itself;
 run `claude-manager update` again from a terminal. On Linux, a rollback runs
 `systemctl --user reset-failed` first, so systemd's start limit does not
-refuse the restart.
+refuse the restart. On every system: when the old version is back and no
+dashboard answers within 60 s, the helper starts the service once.
 
 `service status` reads the state from Task Scheduler; it reports no pid, so
 `status` shows "running" without one. You can also use

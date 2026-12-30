@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, openSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 /** Prefix of the name a replaced Windows executable is moved aside to: `<target>.old-<ms>`. */
@@ -32,19 +32,44 @@ function sweepOld(target: string, warn: (msg: string) => void, rm: ReplaceIo["rm
   }
 }
 
-/** Test seams: where warnings go (stderr), the rename used (renameSync) and the delete used (rmSync). */
-export interface ReplaceIo { warn?: (msg: string) => void; rename?: (from: string, to: string) => void; rm?: (path: string, opts: { force: boolean }) => void }
+/** Test seams: where warnings go (stderr), the rename used (renameSync), the delete used (rmSync) and the sync to disk. */
+export interface ReplaceIo { warn?: (msg: string) => void; rename?: (from: string, to: string) => void; rm?: (path: string, opts: { force: boolean }) => void; sync?: (path: string) => void }
+
+/** Writes `path` (a file, or a folder's list of names) through to the disk. */
+function syncToDisk(path: string, platform: string): void {
+  // Windows only syncs a handle open for writing; elsewhere reading is enough and leaves the signed file as it is.
+  const fd = openSync(path, platform === "win32" ? "r+" : "r");
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
 
 /**
  * Atomically puts `tmp` in place of `target` (same folder). POSIX: one rename, a running copy keeps its inode.
  * Windows can't rename over a running .exe, but can rename the running file aside (spike S3), so the old file moves to
  * `<target>.old-<ms>` and the new one goes in right after (nothing else runs between the two renames); on failure the
  * old file is moved back, and an error names both causes if that fails too.
+ * The new file is synced to disk first, and the folder after (Windows can't sync one): a power cut right after leaves
+ * the old program or the new one, never an empty file. Best effort: a disk that can't sync only gets a warning.
  */
 export function replaceExecutable(tmp: string, target: string, platform: string = process.platform, io: ReplaceIo = {}): void {
   const warn = io.warn ?? ((msg: string) => console.error(`warning: ${msg}`));
   const rename = io.rename ?? renameSync;
-  if (platform !== "win32") return rename(tmp, target);
+  const sync = (path: string) => {
+    try {
+      (io.sync ?? ((p) => syncToDisk(p, platform)))(path);
+    } catch (err) {
+      // A missing file is the rename's error to report.
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") warn(`could not sync ${path} to disk: ${(err as Error).message}`);
+    }
+  };
+  sync(tmp);
+  if (platform !== "win32") {
+    rename(tmp, target);
+    return sync(dirname(target));
+  }
   sweepOld(target, warn, io.rm);
   const old = existsSync(target) ? `${target}${OLD_TAG}${Date.now()}` : undefined;
   if (old) rename(target, old);

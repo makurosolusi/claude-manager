@@ -92,15 +92,17 @@ export function darwinPlatform(uid: number): ServicePlatform {
 
 export function linuxPlatform(): ServicePlatform {
   const ctl = (...a: string[]): Step => ({ argv: ["systemctl", "--user", ...a], hint: BUS_HINT });
+  /** `verb` with the start limit counted from zero: after a crash loop systemd refuses every start otherwise. */
+  const afresh = (verb: "start" | "restart"): Step[] => [{ ...ctl("reset-failed", SYSTEMD_UNIT), mayFail: true }, ctl(verb, SYSTEMD_UNIT)];
   return {
     name: "linux",
     unitPath: systemdUnitPath,
-    install: () => ({ write: { path: systemdUnitPath(), content: renderUnit() }, pre: [ctl("daemon-reload"), ctl("enable", SYSTEMD_UNIT)], post: [ctl("restart", SYSTEMD_UNIT)] }),
+    install: () => ({ write: { path: systemdUnitPath(), content: renderUnit() }, pre: [ctl("daemon-reload"), ctl("enable", SYSTEMD_UNIT)], post: afresh("restart") }),
     // disable while the file still exists; stop last, since it may stop this process (KillMode=process spares the shell).
     uninstall: () => ({ remove: systemdUnitPath(), pre: [{ ...ctl("disable", SYSTEMD_UNIT), mayFail: true }], post: [{ ...ctl("stop", SYSTEMD_UNIT), mayFail: true }, ctl("daemon-reload")] }),
-    start: () => ({ pre: [], post: [ctl("start", SYSTEMD_UNIT)] }),
+    start: () => ({ pre: [], post: afresh("start") }),
     stop: () => ({ pre: [], post: [ctl("stop", SYSTEMD_UNIT)] }),
-    restart: () => ({ pre: [], post: [ctl("restart", SYSTEMD_UNIT)] }),
+    restart: () => ({ pre: [], post: afresh("restart") }),
     statusStep: () => ({ ...ctl("show", SYSTEMD_UNIT, "-p", "ActiveState", "-p", "MainPID"), mayFail: true }),
     parseStatus: parseSystemctlShow,
   };

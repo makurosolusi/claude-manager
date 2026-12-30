@@ -5,9 +5,9 @@ import { exeSuffix } from "../install/live.binary.ts";
 import { keptValid, previousBinPath, type PreviousInfo, readDataVersions, readPrevious } from "../install/previous.binary.ts";
 import { holdBack } from "./update.held.ts";
 import type { FileProgress, UpdateProgress } from "./update.progress.ts";
-import { finishIn, keepPrevious, previousPath, restorePrevious } from "./update.rollback.ts";
+import { finishIn, keepPrevious, previousPath, restorePrevious, startDashboardService } from "./update.rollback.ts";
 import { assetName, compareVersions, installRelease } from "./update.service.ts";
-import { hostLineOf, messageOf, type WaitDeps, waitHealthy } from "./update.wait.ts";
+import { ensureRunning, hostLineOf, messageOf, type WaitDeps, waitHealthy } from "./update.wait.ts";
 
 // Going back to the version that ran before the last upgrade (docs/plans/update-dialog-rollback-t2416.md, rule 3): run
 // by the same detached helper as the update, or in the terminal by `update --back`.
@@ -57,6 +57,7 @@ export async function runGoBack(p: FileProgress, opts: { awaitDashboard: boolean
       await d.restore();
     } catch (err) {
       p.set({ phase: "failed", step: `Putting ${d.current} back failed`, error: `${why}; putting ${d.current} back also failed: ${messageOf(err)}` });
+      if (opts.awaitDashboard) await ensureRunning(d, d.current);
       return 1;
     }
     try {
@@ -65,6 +66,7 @@ export async function runGoBack(p: FileProgress, opts: { awaitDashboard: boolean
       console.error(`update: ${d.current} is back but could not be taken out of the held-back versions: ${messageOf(err)}`);
     }
     p.set({ phase: "rolled-back", step: `Back on ${d.current}`, error: why });
+    if (opts.awaitDashboard) await ensureRunning(d, d.current);
     return 1;
   };
   const dropPrevious = () => {
@@ -141,6 +143,7 @@ export function backDeps(target: string, current: string, over: Pick<BackDeps, "
     finish: (version) => finishIn(target, compareVersions(version, NO_DASHBOARD_SINCE) < 0 ? {} : { dashboard: false }),
     restore: () => restorePrevious(target),
     dropPrevious: () => rmSync(previousPath(target), { force: true }),
+    startService: startDashboardService,
     sleep: (ms) => Bun.sleep(ms),
     now: Date.now,
     ...over,

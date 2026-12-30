@@ -62,6 +62,12 @@ export function markEnd(at: number, end: "steady" | "purpose"): void {
   writeStarts(state);
 }
 
+/** A stop or restart asked for from outside may kill the dashboard before it can say so itself (Windows sends no signal). */
+export function markLastOnPurpose(): void {
+  const last = readStarts().starts.at(-1);
+  if (last) markEnd(last.at, "purpose");
+}
+
 export const triedKey = (version: string, liveAt: string) => `${version}@${liveAt}`;
 
 export interface CrashFacts {

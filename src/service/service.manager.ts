@@ -7,7 +7,8 @@ import { darwinPlatform, linuxPlatform, type Plan, type Runner, type ServicePlat
 import { isHeadless, systemdBooted, inContainer } from "../machine/machine.headless.ts";
 import { lingerText, noSystemdMessage, tryEnableLinger } from "./service.linux.ts";
 import { win32Platform, windowsUserId } from "./service.win32.ts";
-import { isSupervised, SERVICE_LOG_MAX_BYTES, serviceLogPath, unitWithClaudeDirs } from "./service.units.ts";
+import { isSupervised, refreshedUnit, SERVICE_LOG_MAX_BYTES, serviceLogPath } from "./service.units.ts";
+import { markLastOnPurpose } from "../update/update.crash.ts";
 
 export { SERVICE_LOG_MAX_BYTES };
 
@@ -150,8 +151,11 @@ async function runStep(d: ServiceDeps, s: Step) {
   }
 }
 
-/** Files and `pre` steps now; `post` now, or detached when this process is the supervised dashboard. */
-async function runPlan(d: ServiceDeps, plan: Plan): Promise<"now" | "detached"> {
+/**
+ * Files and `pre` steps now; `post` now, or detached when this process is the supervised dashboard. `endsRun`: `post`
+ * ends the running dashboard, so its start is marked as ended on purpose (update.crash.ts), not as a crash.
+ */
+async function runPlan(d: ServiceDeps, plan: Plan, endsRun = true): Promise<"now" | "detached"> {
   if (plan.write) {
     mkdirSync(dirname(plan.write.path), { recursive: true });
     mkdirSync(dirname(serviceLogPath()), { recursive: true, mode: 0o700 });
@@ -159,6 +163,7 @@ async function runPlan(d: ServiceDeps, plan: Plan): Promise<"now" | "detached"> 
   }
   for (const s of plan.pre) await runStep(d, s);
   if (plan.remove) rmSync(plan.remove, { force: true });
+  if (endsRun) markLastOnPurpose();
   if (d.supervised && plan.exit === undefined) {
     d.detach(plan.post);
     return "detached";
@@ -188,7 +193,7 @@ export async function serviceOp(op: ServiceOp, port: number, d = defaultDeps()):
     throw new CliError(`the service is not installed: run "claude-manager service install"`, 1, "not_found");
   }
   if (op === "install" && p.name === "linux") await tryEnableLinger(d);
-  const when = await runPlan(d, p[op]());
+  const when = await runPlan(d, p[op](), op !== "start");
   if (when === "now") return serviceStatus(d);
   // The detached steps have not run yet: report the state they lead to (the old pid is going away).
   const after = await serviceStatus(d);
@@ -206,13 +211,14 @@ export async function restartServiceIfInstalled(d = defaultDeps()): Promise<bool
 
 /**
  * `setup repair` (the app runs it at each launch): an installed unit written without Claude Code's install folders on
- * PATH is written again and reloaded, so the service finds a Claude installed after it. False when nothing was stale.
+ * PATH (a Claude installed after it stays unseen) or without the stop limit is written again and reloaded. False when
+ * nothing was stale.
  */
 export async function refreshStaleService(d = defaultDeps()): Promise<boolean> {
   const p = platformOf(d);
   // The Windows task carries no PATH of its own (it inherits the user's), so it is never stale.
   if (!p || p.name === "win32" || !existsSync(p.unitPath())) return false;
-  const content = unitWithClaudeDirs(readFileSync(p.unitPath(), "utf8"));
+  const content = refreshedUnit(readFileSync(p.unitPath(), "utf8"));
   if (content === null) return false;
   await runPlan(d, { ...p.install(), write: { path: p.unitPath(), content } }); // the install plan's reload, with the patched file
   return true;

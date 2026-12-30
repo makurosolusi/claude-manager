@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { replaceExecutable } from "../install/exec.replace.ts";
 import { exeSuffix } from "../install/live.binary.ts";
+import { serviceOp } from "../service/service.manager.ts";
 import { SYSTEMD_UNIT } from "../service/service.units.ts";
 
 // Going live in the new binary, and going back to the old one: the update helper keeps `<target>.prev` until it knows the
@@ -64,6 +65,11 @@ async function resetSystemdFailed(): Promise<void> {
   } catch (err) {
     console.error(`update: systemctl reset-failed ${SYSTEMD_UNIT} could not run: ${(err as Error).message}`);
   }
+}
+
+/** Starts the installed dashboard service; systemd's start limit is cleared first (service.platform.ts). */
+export async function startDashboardService(): Promise<void> {
+  await serviceOp("start", 0); // the port is only read by "install"
 }
 
 const REAL_ROLLBACK: RollbackDeps = { run: spawnFinish, resetFailed: resetSystemdFailed };

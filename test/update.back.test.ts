@@ -49,7 +49,8 @@ function fakes(over: Partial<BackDeps> = {}) {
     restore: async () => void calls.push("restore"),
     dropPrevious: () => void calls.push("drop"),
     answers: async () => true,
-    health: async () => null,
+    health: async () => "no-route",
+    startService: async () => void calls.push("start"),
     sleep: async (ms) => void (t += ms),
     now: () => t,
     ...over,
@@ -106,7 +107,7 @@ describe("runGoBack", () => {
     holdBack("3.30.0", "failed"); // an older entry, which must survive
     const { deps, calls } = fakes({ answers: async () => false, leave: (v) => holdBack(v, "left") });
     expect(await runGoBack(p, { awaitDashboard: true }, deps)).toBe(1);
-    expect(calls).toEqual(["kept", "finish", "restore"]);
+    expect(calls).toEqual(["kept", "finish", "restore", "start"]);
     expect(states.at(-1)).toMatchObject({ phase: "rolled-back", step: `Back on ${NEW}`, error: `${OLD} did not answer within 60 s` });
     expect(readMarker()).toMatchObject({ failed: ["3.30.0"], left: [] });
   });
@@ -142,7 +143,8 @@ async function upgraded() {
   const deps = backDeps(liveBinPath(), NEW, {
     assertReady: async () => {},
     answers: async () => true,
-    health: async () => null,
+    health: async () => "no-route",
+    startService: async () => {},
     finish: async () => ((await promoteBinary(liveBinPath())).version),
     download: async (v, ui) => {
       downloads.push(v);

@@ -186,9 +186,9 @@ describe("operations (fake runner)", () => {
       return fake.calls.filter((c) => !c.includes(" show "));
     };
     const ctl = "systemctl --user";
-    expect(await run("install")).toEqual([`${ctl} daemon-reload`, `${ctl} enable claude-manager.service`, `${ctl} restart claude-manager.service`]);
+    expect(await run("install")).toEqual([`${ctl} daemon-reload`, `${ctl} enable claude-manager.service`, `${ctl} reset-failed claude-manager.service`, `${ctl} restart claude-manager.service`]);
     expect(readFileSync(systemdUnitPath(), "utf8")).toContain("KillMode=process");
-    expect(await run("restart")).toEqual([`${ctl} restart claude-manager.service`]);
+    expect(await run("restart")).toEqual([`${ctl} reset-failed claude-manager.service`, `${ctl} restart claude-manager.service`]);
     expect(await run("uninstall")).toEqual([`${ctl} disable claude-manager.service`, `${ctl} stop claude-manager.service`, `${ctl} daemon-reload`]);
     expect(existsSync(systemdUnitPath())).toBe(false);
   });

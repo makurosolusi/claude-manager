@@ -7,7 +7,7 @@ import { HOST_SESSION_ENV } from "../host/host.owned.ts";
 import { SUPERVISED_ENV } from "../service/service.units.ts";
 import { markDashboardUpdate } from "../server/dashboard.update.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
-import { assertUpdatableNow } from "./update.helper.ts";
+import { assertUpdatableNow, type UpdatableOpts } from "./update.helper.ts";
 import { updateLockHeld, updateLockPath } from "./update.lock.ts";
 import { FINAL_PHASES, type UpdateRunState, writeStateFile } from "./update.progress.ts";
 
@@ -25,7 +25,7 @@ export const updateLogPath = () => join(appDir(), "logs", "update.log");
 
 /** What `startUpdateRun` needs of the system; tests pass fakes. */
 export interface RunDeps {
-  installable: () => Promise<{ ok: boolean; why?: string }>;
+  installable: (opts?: UpdatableOpts) => Promise<{ ok: boolean; why?: string }>;
   /** Starts the detached helper with its output in `logPath`; returns its pid. */
   spawn: (argv: string[], logPath: string) => number;
   /** An update from the terminal or another helper holds the update lock (a lock left by a dead process does not count). */
@@ -43,9 +43,9 @@ export interface RunDeps {
 }
 
 /** Whether Update may run here now, and why not in words for the owner. */
-export async function updateInstallable(): Promise<{ ok: boolean; why?: string }> {
+export async function updateInstallable(opts?: UpdatableOpts): Promise<{ ok: boolean; why?: string }> {
   try {
-    await assertUpdatableNow();
+    await assertUpdatableNow(opts);
     return { ok: true };
   } catch (err) {
     if (err instanceof CliError) return { ok: false, why: err.message };
@@ -140,7 +140,7 @@ const alreadyRunning = () =>
 export interface RunOpts { back?: boolean; crashed?: true }
 
 async function start(probeUrl: string, d: RunDeps, { back, crashed }: RunOpts): Promise<UpdateRunState> {
-  const can = await d.installable();
+  const can = await d.installable({ evenAsleep: crashed === true }); // broken as it is: sleep mode does not stop a crash run
   if (!can.ok) throw new CliError(can.why ?? "this copy cannot be updated here", 1, "conflict");
   const running = currentRun(d);
   if ((running && !FINAL_PHASES.includes(running.phase)) || (await d.lockHeld())) throw new CliError(alreadyRunning(), 1, "conflict");

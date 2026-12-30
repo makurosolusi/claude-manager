@@ -58,6 +58,12 @@ function parsePort(raw: string): number {
   return n;
 }
 
+/** What the start reads from the config; throws for one that can't be used. */
+async function startSettings(rawPort: string | undefined) {
+  const config = await loadConfig();
+  return { config, port: rawPort ? parsePort(rawPort) : (config.dashboardPort ?? DEFAULT_DASHBOARD_PORT), settings: managersSettings(config).settings };
+}
+
 function serve(db: Database, port: number, meta: MetaProvider, session: WriteSession & { access: Access }, hub: ManagersHub) {
   const live = createLiveSocket(session, port);
   const inner = (req: Request, server: Parameters<ManagersHub["upgrade"]>[1]) => {
@@ -97,18 +103,20 @@ Options:
                  screenshots and screen sharing; or set config "dashboardPrivacy": true. Toggle it in the top bar`,
   async run(args) {
     const { values } = parseArgs({ args, options: { port: { type: "string" }, host: { type: "string" }, "read-only": { type: "boolean" }, privacy: { type: "boolean" } } });
-    const config = await loadConfig();
-    const port = values.port ? parsePort(values.port) : (config.dashboardPort ?? DEFAULT_DASHBOARD_PORT);
+    const readOnly = values["read-only"] ?? false;
+    const crashGuard = startCrashGuard(readOnly);
+    const { config, port, settings } = await startSettings(values.port).catch(async (err: Error) => {
+      await crashGuard.goBackIfCrashing({ bind: undefined, port: DEFAULT_DASHBOARD_PORT }); // no address can be read
+      throw err;
+    });
     setPrivacy(values.privacy === true || config.dashboardPrivacy === true);
-    const { settings } = managersSettings(config);
     const bind = values.host?.trim() || settings.dashboardHost;
     const state: SyncMeta = { synced_at: null, changed_at: null, error: null, warnings: [], interval_ms: SYNC_INTERVAL_MS };
     const meta = liveMeta(state);
-    const readOnly = values["read-only"] ?? false;
     const session = { readOnly, token: readOnly ? null : createSessionToken(), access: allowlists(settings, bind, port) };
 
     if (isSupervised()) rotateServiceLog();
-    const crashGuard = await startCrashGuard({ bind, port, readOnly }); // before the database: opening it can be what stops a new version
+    await crashGuard.goBackIfCrashing({ bind, port });
     const db = openDb();
     installProblemLog("dashboard");
     const hub = createManagersHub(session, port, { resolveRoot: (id) => rootById(db, id) });

@@ -16,16 +16,37 @@ const isHealth = (v: unknown): v is Health => {
   return typeof h?.version === "string" && Array.isArray(h.checks) && h.checks.every((c) => typeof c?.id === "string" && typeof c.ok === "boolean");
 };
 
-/** The dashboard's answer, or null: no such route (an older version), refused, not JSON, timed out. */
-export async function readHealth(probeUrl: string, timeoutMs = READ_TIMEOUT_MS): Promise<Health | null> {
+/**
+ * What asking gave: a health; "no-route", an answer from a dashboard that can't tell; null, no usable answer (refused,
+ * timed out, 5xx, 403), which never counts as healthy.
+ */
+export type HealthAnswer = Health | "no-route" | null;
+
+/** 404: a version without the route. 401: bound to a network address, every request without a paired device ends here. */
+const CANNOT_TELL = new Set([401, 404]);
+
+function parsed(text: string): unknown {
   try {
-    const res = await fetch(`${probeUrl}${HEALTH_PATH}`, { signal: AbortSignal.timeout(timeoutMs) });
-    const body: unknown = res.ok ? await res.json() : null;
-    return isHealth(body) ? body : null;
+    return JSON.parse(text);
   } catch {
-    return null; // not up, or it answers something else: the caller then has only "the dashboard answers" to go by
+    return "no-route"; // an older version answers every unknown path with its page
   }
 }
+
+export async function readHealth(probeUrl: string, timeoutMs = READ_TIMEOUT_MS): Promise<HealthAnswer> {
+  try {
+    const res = await fetch(`${probeUrl}${HEALTH_PATH}`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (CANNOT_TELL.has(res.status)) return "no-route";
+    if (!res.ok) return null;
+    const body = parsed(await res.text());
+    return body === "no-route" || isHealth(body) ? body : null;
+  } catch {
+    return null; // refused, cut off or timed out: the caller asks again
+  }
+}
+
+/** The health in an answer, when it holds one. */
+export const healthIn = (answer: HealthAnswer): Health | null => (answer === "no-route" ? null : answer);
 
 /** The first thing that worked before and does not now, in words for the owner; null when there is none. */
 export function brokenSince(before: Health | null, after: Health): string | null {
@@ -35,6 +56,8 @@ export function brokenSince(before: Health | null, after: Health): string | null
   return id ? BROKEN[id] : null;
 }
 
-/** True when `after` is `version` and as healthy as `before`; without an answer nothing more than the present rule can be asked. */
-export const healthyAgain = (before: Health | null, after: Health | null, version: string): boolean =>
-  after === null || (after.version === version && brokenSince(before, after) === null);
+/** True when `after` is `version` and as healthy as `before`, or comes from a version that can't tell. */
+export function healthyAgain(before: Health | null, after: HealthAnswer, version: string): boolean {
+  if (after === null) return false;
+  return after === "no-route" || (after.version === version && brokenSince(before, after) === null);
+}

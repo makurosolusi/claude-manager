@@ -15,6 +15,8 @@ export const RESTART_EXIT_CODE = 75;
 export const SERVICE_LOG_MAX_BYTES = 5 * 1024 * 1024;
 /** launchd and systemd wait at least this long between restarts. */
 const THROTTLE_S = 10;
+/** A dashboard told to stop gets this long, then it is killed: one that hangs must not hold up an update. */
+const STOP_TIMEOUT_S = 10;
 /** systemd gives up after this many starts within START_LIMIT_S (a crash loop), until `service start`. */
 const START_LIMIT_BURST = 5;
 const START_LIMIT_S = 300;
@@ -86,6 +88,21 @@ export function unitWithClaudeDirs(text: string, env: NodeJS.ProcessEnv = proces
   return text.replace(/^ExecStart=.*$/m, (exec) => `${exec}\n${line}`);
 }
 
+const PLIST_STOP = `  <key>ExitTimeOut</key><integer>${STOP_TIMEOUT_S}</integer>`;
+const UNIT_STOP = `TimeoutStopSec=${STOP_TIMEOUT_S}`;
+
+/** `text` with the stop limit where it has none; a limit the owner wrote stays. */
+function withStopLimit(text: string): string {
+  if (!text.includes("<plist")) return /^TimeoutStopSec=/m.test(text) ? text : text.replace(/^\[Service\][ \t]*$/m, (head) => `${head}\n${UNIT_STOP}`);
+  return text.includes("<key>ExitTimeOut</key>") ? text : text.replace(/<\/dict>\s*<\/plist>\s*$/, (end) => `${PLIST_STOP}\n${end}`);
+}
+
+/** An installed unit brought up to date without touching the owner's own lines: Claude Code's folders and the stop limit. Null when it is. */
+export function refreshedUnit(text: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  const next = withStopLimit(unitWithClaudeDirs(text, env) ?? text);
+  return next === text ? null : next;
+}
+
 /** LaunchAgent: start at login, restart on a non-zero exit, keep the host child alive when the dashboard goes. */
 export function renderPlist(env = serviceEnv(), args = serviceArgs(), log = serviceLogPath()): string {
   const vars = Object.entries(env).map(([k, v]) => `    <key>${xml(k)}</key>${str(v)}`).join("\n");
@@ -104,6 +121,7 @@ ${vars}
   <key>KeepAlive</key>
   <dict><key>SuccessfulExit</key><false/></dict>
   <key>ThrottleInterval</key><integer>${THROTTLE_S}</integer>
+${PLIST_STOP}
   <key>AbandonProcessGroup</key><true/>
   <key>StandardOutPath</key>${str(log)}
   <key>StandardErrorPath</key>${str(log)}
@@ -137,6 +155,7 @@ ${Object.entries(env).map(([k, v]) => `Environment=${sq(`${k}=${v}`)}`).join("\n
 Restart=on-failure
 KillMode=process
 RestartSec=${THROTTLE_S}
+${UNIT_STOP}
 StandardOutput=append:${logPath}
 StandardError=append:${logPath}
 

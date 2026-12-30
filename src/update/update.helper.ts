@@ -12,12 +12,12 @@ import { CliError } from "../cli.error.ts";
 import { fileProgress, type FileProgress, type UpdateRunState } from "./update.progress.ts";
 import { readLive, liveAheadMessage } from "./update.local.ts";
 import { withUpdateLock } from "./update.lock.ts";
-import { finishIn, previousPath, restorePrevious } from "./update.rollback.ts";
+import { finishIn, previousPath, restorePrevious, startDashboardService } from "./update.rollback.ts";
 import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary, releaseVersion } from "./update.service.ts";
 import { backDeps, runGoBack } from "./update.back.ts";
 import { holdBack } from "./update.held.ts";
 import { readHealth } from "./update.health.ts";
-import { ANSWER_WAIT_MS, hostLineOf, messageOf, type WaitDeps, waitHealthy } from "./update.wait.ts";
+import { ANSWER_WAIT_MS, ensureRunning, hostLineOf, messageOf, type WaitDeps, waitHealthy } from "./update.wait.ts";
 
 // The detached helper the dashboard's Update button starts (`claude-manager update --progress-file …`): it outlives the
 // dashboard it restarts, so it is the one that knows whether the new version came up, and puts the old binary back if not.
@@ -62,15 +62,16 @@ export async function runUpdateHelper(p: FileProgress, opts: { awaitDashboard: b
   };
   const rollBack = async (why: string): Promise<number> => {
     p.set({ phase: "rolling-back", step: "Going back to the previous version…", error: why });
+    let failed: string | undefined;
     try {
       await d.restore();
     } catch (err) {
-      hold();
-      p.set({ phase: "failed", step: "Rolling back failed", error: `${why}; rolling back also failed: ${messageOf(err)}` });
-      return 1;
+      failed = messageOf(err);
     }
     hold();
-    p.set({ phase: "rolled-back", step: `Back on ${d.current}`, error: why });
+    if (failed === undefined) p.set({ phase: "rolled-back", step: `Back on ${d.current}`, error: why });
+    else p.set({ phase: "failed", step: "Rolling back failed", error: `${why}; rolling back also failed: ${failed}` });
+    if (opts.awaitDashboard) await ensureRunning(d, d.current);
     return 1;
   };
   // The new version is confirmed (or there is no dashboard to confirm it on): the old binary is not needed any more.
@@ -131,10 +132,13 @@ export async function dashboardAnswers(probeUrl: string, version: string): Promi
   }
 }
 
+/** `evenAsleep`: sleep mode does not stop this run; `execPath`: the program asked about (this one). */
+export interface UpdatableOpts { evenAsleep?: boolean; execPath?: string }
+
 /** Throws a CliError (with the reason in the owner's words) when this copy must not be updated now: app-managed, run from source, sleep mode. */
-export async function assertUpdatableNow(opts: { evenAsleep?: boolean } = {}): Promise<void> {
-  await assertUpdatableHere(false);
-  if (!isCompiledBinary()) throw new CliError('running from source; update with "git pull" instead');
+export async function assertUpdatableNow(opts: UpdatableOpts = {}): Promise<void> {
+  await assertUpdatableHere(false, opts.execPath);
+  if (!isCompiledBinary(opts.execPath)) throw new CliError('running from source; update with "git pull" instead');
   if (!opts.evenAsleep) assertAwake(await loadConfig()); // a host restart mid-night would suspend the managers the owner left working
 }
 
@@ -155,6 +159,7 @@ export function helperDeps(target: string, probeUrl: string): HelperDeps {
     dropPrevious: () => rmSync(previousPath(target), { force: true }),
     answers: (version) => dashboardAnswers(probeUrl, version),
     health: () => readHealth(probeUrl),
+    startService: startDashboardService,
     sleep: (ms) => Bun.sleep(ms),
     now: Date.now,
   };

@@ -87,7 +87,7 @@ describe("desktop and mac plans are unchanged", () => {
     seedLiveBinary();
     const { deps, fake } = fakeDeps({ platform: "linux", headless: false, systemd: true, status: { code: 0, stdout: SYSTEMCTL_RUNNING, stderr: "" } });
     const s = await serviceOp("install", PORT, deps);
-    expect(fake.calls.filter((c) => !c.includes(" show "))).toEqual(["systemctl --user daemon-reload", "systemctl --user enable claude-manager.service", "systemctl --user restart claude-manager.service"]);
+    expect(fake.calls.filter((c) => !c.includes(" show "))).toEqual(["systemctl --user daemon-reload", "systemctl --user enable claude-manager.service", "systemctl --user reset-failed claude-manager.service", "systemctl --user restart claude-manager.service"]);
     expect(s.message).toBe("The service runs while you are logged in. To keep it running after logout: loginctl enable-linger tester");
   });
 
