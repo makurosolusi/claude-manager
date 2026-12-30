@@ -46,10 +46,21 @@ describe("updateNoticeTick", () => {
     expect(t.notices[0]![1]).toBe("Pembaruan ke v3.29.0 gagal, kembali ke v3.28.1. Dicoba lagi di versi berikutnya.");
     expect(t.marker().failed).toEqual(["3.29.0"]);
   });
-  test("failed: nothing changed, version recorded as failed", () => {
+  test("failed before the swap (no network): not held back, told once; a later try says nothing again", () => {
     const t = setup(ours, run({ phase: "failed", to: null }));
     updateNoticeTick(t.deps);
-    expect(t.notices[0]![1]).toBe("Pembaruan ke v3.29.0 gagal; tidak ada yang berubah.");
+    expect(t.notices).toEqual([["update:3.29.0", "Pembaruan ke v3.29.0 belum berhasil: tidak ada yang berubah. Akan dicoba lagi."]]);
+    expect(t.marker()).toMatchObject({ announced: true, failTold: "3.29.0" });
+    expect(t.marker().failed ?? []).toEqual([]);
+    t.deps.writeMarker({ ...t.marker(), announced: false }); // the next tick started the same version again, and it failed again
+    updateNoticeTick(t.deps);
+    expect(t.alerts).toHaveLength(1);
+    expect(t.marker().announced).toBe(true);
+  });
+  test("failed after the swap (the run held it back): says the old one is not back", () => {
+    const t = setup({ ...ours, failed: ["3.29.0"] }, run({ phase: "failed" }));
+    updateNoticeTick(t.deps);
+    expect(t.notices[0]![1]).toBe("Pembaruan ke v3.29.0 gagal dan v3.28.1 belum bisa dipasang kembali.");
     expect(t.marker().failed).toEqual(["3.29.0"]);
   });
   test("a run still going, or one that is not ours, says nothing", () => {

@@ -48,6 +48,7 @@ function fakes(over: Partial<HelperDeps> = {}) {
     holdBack: (v) => void calls.push(`hold ${v}`),
     dropPrevious: () => void calls.push("drop"),
     answers: async () => (calls.push("answers"), true),
+    health: async () => null,
     sleep: async (ms) => void (t += ms),
     now: () => t,
     ...over,

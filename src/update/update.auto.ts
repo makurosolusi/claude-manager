@@ -71,6 +71,8 @@ export interface AutoMarker {
   failed?: string[];
   /** Versions the owner went back from; each is in `failed` too. */
   left?: string[];
+  /** The version whose failure before the swap (no network, a bad download) was told; it is tried again. */
+  failTold?: string;
 }
 
 export const autoMarkerPath = () => join(appDir(), "run", "auto-update.json");

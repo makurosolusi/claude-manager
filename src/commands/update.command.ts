@@ -1,4 +1,3 @@
-import { rmSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { realPath } from "../storage/path.real.ts";
 import pkg from "../../package.json" with { type: "json" };
@@ -10,14 +9,13 @@ import { liveBinPath, probeVersion } from "../install/live.binary.ts";
 import { terminalAsk } from "../control/control.caller.ts";
 import { assertUpdatableHere } from "../setup/setup.state.ts";
 import { liveAheadMessage, localBuildVerdict, readLive, sameFile } from "../update/update.local.ts";
-import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary, releaseVersion } from "../update/update.service.ts";
+import { compareVersions, fetchLatestTag, isCompiledBinary, releaseVersion } from "../update/update.service.ts";
 import { tccUpdateNote } from "../service/service.manager.ts";
-import { allowAgain, heldBackOf } from "../update/update.held.ts";
+import { heldBackMessage, heldBackOf } from "../update/update.held.ts";
 import { updateHelperMain } from "../update/update.helper.ts";
-import { goBackFromTerminal } from "../update/update.back.terminal.ts";
-import { withUpdateLock } from "../update/update.lock.ts";
+import { goBackFromTerminal, updateFromTerminal } from "../update/update.back.terminal.ts";
 import { stderrProgress } from "../update/update.progress.ts";
-import { FINISH_FLAG, finishIn, previousPath } from "../update/update.rollback.ts";
+import { FINISH_FLAG } from "../update/update.rollback.ts";
 import type { Command } from "./command.types.ts";
 import { goLive } from "./install.command.ts";
 
@@ -47,10 +45,10 @@ Options:
       options: {
         check: { type: "boolean", default: false }, back: { type: "boolean", default: false }, again: { type: "boolean", default: false }, "no-link": { type: "boolean", default: false }, yes: { type: "boolean", default: false }, [FINISH_FLAG]: { type: "boolean", default: false },
         // Internal: --no-dashboard leaves the dashboard to the helper; the rest hand the run to the dashboard's Update button helper (update.helper.ts).
-        "no-dashboard": { type: "boolean", default: false }, "go-back": { type: "boolean", default: false }, "progress-file": { type: "string" }, "await-dashboard": { type: "boolean", default: false }, "probe-url": { type: "string" },
+        "no-dashboard": { type: "boolean", default: false }, "go-back": { type: "boolean", default: false }, crashed: { type: "boolean", default: false }, "progress-file": { type: "string" }, "await-dashboard": { type: "boolean", default: false }, "probe-url": { type: "string" },
       },
     });
-    if (values["progress-file"]) return await updateHelperMain(values["progress-file"], { awaitDashboard: values["await-dashboard"], probeUrl: values["probe-url"], goBack: values["go-back"] });
+    if (values["progress-file"]) return await updateHelperMain(values["progress-file"], { awaitDashboard: values["await-dashboard"], probeUrl: values["probe-url"], goBack: values["go-back"], crashed: values.crashed });
     if (values[FINISH_FLAG]) {
       const live = await goLive(realPath(process.execPath), { link: !values["no-link"], dashboard: !values["no-dashboard"] });
       console.log(`live binary ${live.version}${live.hostPid === null ? "" : `; host restarted (pid ${live.hostPid})`}`);
@@ -101,8 +99,7 @@ Options:
     }
     const held = heldBackOf(latest);
     if (held && !values.again) {
-      const why = held === "left" ? `you went back from ${latest}` : `${latest} did not work on this computer`;
-      console.log(`${why}, so it is not installed; to install it anyway run "claude-manager update --again"`);
+      console.log(`${heldBackMessage(latest, held)}, so it is not installed; to install it anyway run "claude-manager update --again"`);
       return 0;
     }
     if (values.check) {
@@ -112,18 +109,8 @@ Options:
     // A host restart mid-night would suspend the managers the owner left working.
     assertAwake(await loadConfig());
     wrapHook(liveBinPath(), []); // throws, before any write, for a path the hooks can't run from
-    // realpath so a symlinked install (e.g. ~/.local/bin -> elsewhere) replaces the real file, not the link.
-    const target = realPath(process.execPath);
-    // One update at a time with the dashboard's Update button (update.lock.ts).
-    await withUpdateLock(async () => {
-      if (held) allowAgain(latest);
-      // `.prev` is where the lasting copy for going back is taken from once the new binary goes live.
-      await installRelease(tag, target, assetName(), undefined, ui, { keepPrevious: true });
-      // This process still runs the old code: the new binary promotes itself, recompiles the snapshot and restarts the host.
-      ui.step("Restarting host…");
-      await finishIn(target, { noLink: values["no-link"] });
-      rmSync(previousPath(target), { force: true });
-    });
+    const code = await updateFromTerminal(current, tag, { noLink: values["no-link"]!, again: held !== null });
+    if (code !== 0) return code;
     console.log(`updated ${current} -> ${latest}`);
     const note = tccUpdateNote();
     if (note) console.log(note);

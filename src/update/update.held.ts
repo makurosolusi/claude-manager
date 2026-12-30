@@ -12,7 +12,7 @@ export function heldBackOf(version: string, path: string = autoMarkerPath()): He
 }
 
 /** The sentence for someone who asks to update to a held-back version. */
-export const heldBackMessage = (version: string): string => `${version} did not work on this computer`;
+export const heldBackMessage = (version: string, why: HeldBackWhy): string => (why === "left" ? `You went back from ${version}` : `${version} did not work on this computer`);
 
 /** Holds `version` back; the returned function takes out again exactly what this call added. */
 export function holdBack(version: string, why: HeldBackWhy, path: string = autoMarkerPath()): () => void {

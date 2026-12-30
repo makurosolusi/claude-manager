@@ -7,7 +7,7 @@ import { holdBack } from "./update.held.ts";
 import type { FileProgress, UpdateProgress } from "./update.progress.ts";
 import { finishIn, keepPrevious, previousPath, restorePrevious } from "./update.rollback.ts";
 import { assetName, compareVersions, installRelease } from "./update.service.ts";
-import { ANSWER_WAIT_MS, hostLineOf, messageOf, waitAnswer } from "./update.wait.ts";
+import { hostLineOf, messageOf, type WaitDeps, waitHealthy } from "./update.wait.ts";
 
 // Going back to the version that ran before the last upgrade (docs/plans/update-dialog-rollback-t2416.md, rule 3): run
 // by the same detached helper as the update, or in the terminal by `update --back`.
@@ -27,7 +27,7 @@ export function goBackBlocker(current: string, previous: PreviousInfo | undefine
 }
 
 /** What going back needs of the system; tests pass fakes. */
-export interface BackDeps {
+export interface BackDeps extends WaitDeps {
   current: string;
   /** Throws (with the reason) when this copy must not be changed now: sleep mode, app-managed, run from source. */
   assertReady: () => Promise<void>;
@@ -45,9 +45,6 @@ export interface BackDeps {
   finish: (version: string) => Promise<string>;
   restore: () => Promise<void>;
   dropPrevious: () => void;
-  answers: (version: string) => Promise<boolean>;
-  sleep: (ms: number) => Promise<void>;
-  now: () => number;
 }
 
 /** check → (download) → swap → go live → (wait for the dashboard) → done, or the newer one is put back. Returns the exit code. */
@@ -88,6 +85,7 @@ export async function runGoBack(p: FileProgress, opts: { awaitDashboard: boolean
     }
     const to = previous.version;
     p.set({ to });
+    const before = opts.awaitDashboard ? await d.health() : null;
     if (await d.kept(previous)) await d.useKept();
     else {
       p.set({ phase: "downloading", step: `Downloading ${to}` });
@@ -104,12 +102,11 @@ export async function runGoBack(p: FileProgress, opts: { awaitDashboard: boolean
       return 0;
     }
     p.set({ phase: "ready", step: "Restarting the dashboard…", ...extra });
-    if (await waitAnswer(d, to)) {
-      p.set({ phase: "done", step: `Went back to ${to}` });
-      dropPrevious();
-      return 0;
-    }
-    return await putBack(`${to} did not answer within ${ANSWER_WAIT_MS / 1000} s`);
+    const why = await waitHealthy(d, to, before);
+    if (why) return await putBack(why);
+    p.set({ phase: "done", step: `Went back to ${to}` });
+    dropPrevious();
+    return 0;
   } catch (err) {
     if (swapped) return await putBack(messageOf(err));
     p.set({ phase: "failed", step: "Going back stopped; nothing was changed", error: messageOf(err) });
@@ -132,7 +129,7 @@ export async function swapInKept(target: string): Promise<void> {
 }
 
 /** The real system for the binary at `target`. */
-export function backDeps(target: string, current: string, over: Pick<BackDeps, "assertReady" | "answers"> & Partial<BackDeps>): BackDeps {
+export function backDeps(target: string, current: string, over: Pick<BackDeps, "assertReady" | "answers" | "health"> & Partial<BackDeps>): BackDeps {
   return {
     current,
     previous: readPrevious,

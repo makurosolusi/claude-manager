@@ -77,7 +77,8 @@ export function makeUpdateRunModule(env: () => UpdateRunEnv = realEnv): ApiModul
         const back = "to" in request;
         const latest = back ? null : await e.latest();
         const again = "again" in request;
-        if (latest && !again && heldBackOf(latest)) return Response.json({ error: heldBackMessage(latest) }, { status: REASON_STATUS.conflict });
+        const held = latest && !again ? heldBackOf(latest) : null;
+        if (latest && held) return Response.json({ error: heldBackMessage(latest, held) }, { status: REASON_STATUS.conflict });
         const run = await startUpdateRun(probeUrlFor(session.access?.bind, port), e.run(), { back });
         // Only once a run really started: a refused one leaves the version held back.
         if (again && latest) allowAgain(latest);

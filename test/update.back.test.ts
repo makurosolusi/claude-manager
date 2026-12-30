@@ -49,6 +49,7 @@ function fakes(over: Partial<BackDeps> = {}) {
     restore: async () => void calls.push("restore"),
     dropPrevious: () => void calls.push("drop"),
     answers: async () => true,
+    health: async () => null,
     sleep: async (ms) => void (t += ms),
     now: () => t,
     ...over,
@@ -141,6 +142,7 @@ async function upgraded() {
   const deps = backDeps(liveBinPath(), NEW, {
     assertReady: async () => {},
     answers: async () => true,
+    health: async () => null,
     finish: async () => ((await promoteBinary(liveBinPath())).version),
     download: async (v, ui) => {
       downloads.push(v);
@@ -293,7 +295,7 @@ describe("POST /api/update/run bodies", () => {
   test("held back: {} is refused, {again: true} allows it and updates", async () => {
     holdBack(NEW, "left");
     const { post, spawned } = setup();
-    expect(await post({})).toEqual({ status: 409, body: { error: `${NEW} did not work on this computer` } });
+    expect(await post({})).toEqual({ status: 409, body: { error: `You went back from ${NEW}` } });
     expect(spawned).toEqual([]);
     expect((await post({ again: true })).status).toBe(202);
     expect(heldBackOf(NEW)).toBeNull();
