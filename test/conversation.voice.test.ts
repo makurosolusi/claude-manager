@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { INTERRUPT_MARK } from "../src/web/lib/conversation.bargein.ts";
 import { createConversation, PRESS_MS } from "../src/web/lib/conversation.loop.ts";
 import { CONV, type ConvState, wavOf } from "../src/web/lib/conversation.vad.ts";
-import { createVoices, nearness, voiceOf, type Print } from "../src/web/lib/conversation.voice.ts";
-import { getHeld, sendHeld } from "../src/web/lib/held.client.ts";
+import * as voices from "../src/web/lib/conversation.voice.ts";
+import { createVoices, lastOf, nearness, voiceOf, type Print } from "../src/web/lib/conversation.voice.ts";
+import { getHeld, sendHeld, setHeld } from "../src/web/lib/held.client.ts";
 import { resetLiveOptions } from "../src/web/lib/live.options.ts";
+import { withNote } from "../src/web/lib/quick.client.ts";
 import { loadVad, resetVad } from "../src/web/lib/vad.silero.ts";
 import type { QuickCall, QuickOut } from "../src/voice/quick.types.ts";
 import { advance, clip, Ctx, deliver, fx, LOUD, M, QUIET, useConversationFakes } from "./conversation.harness.ts";
@@ -417,6 +419,345 @@ describe("in a conversation", () => {
     expect(total).toBeLessThan(12_000);
     expect(h.sent).toEqual([]);
     h.c.stop(null);
+  });
+
+  /** Every sound can be cut to its speech; what a request said of the length of its sound, by path. */
+  function cuttable(): { path: string; seconds: number }[] {
+    const inner = g.fetch as typeof fetch, out: { path: string; seconds: number }[] = [];
+    g.OfflineAudioContext = class { decodeAudioData = async () => ({ getChannelData: () => new Float32Array(16_000 * 60) }); };
+    fx.voice = () => { looked++; return speaks(); };
+    g.fetch = (async (input: unknown, init?: RequestInit) => {
+      const s = new Headers(init?.headers).get("x-audio-seconds");
+      if (s) out.push({ path: String(input), seconds: Number(s) });
+      return inner(input as string, init);
+    }) as typeof fetch;
+    return out;
+  }
+
+  test("the last speech of a turn, without its pauses", () => {
+    const speech = [{ from: 0, to: 2_000 }, { from: 5_000, to: 7_000 }, { from: 9_000, to: 10_500 }];
+    expect(lastOf(speech, 3_000)).toEqual([{ from: 5_500, to: 7_000 }, { from: 9_000, to: 10_500 }]);
+    expect(lastOf(speech, 1_000)).toEqual([{ from: 9_500, to: 10_500 }]);
+    expect(lastOf(speech, 60_000)).toEqual(speech);
+    expect(lastOf([], 3_000)).toEqual([]);
+  });
+
+  test.each([[6_000, null], [12_000, HIS]])("a look prints the last 3 s only, and the looks go on: after %p ms of another print the turn ends", async (ms, first) => {
+    try {
+      const h = await speaking();
+      const asked = cuttable(), began = fx.now;
+      speaks = () => ({ print: fx.now - began < ms ? first : TV, seconds: 3 });
+      let ended = 0;
+      await voice("berita malam ini dari ibu kota", 16_000, () => { if (h.states.includes("hearing") && h.state() !== "hearing") { ended = fx.now - began; return false; } });
+      expect(ended).toBeGreaterThan(ms);
+      expect(ended).toBeLessThanOrEqual(ms + 2_300);
+      const lengths = asked.filter((a) => a.path === "/api/speech/voice").map((a) => a.seconds);
+      expect(lengths.length).toBeGreaterThan(5);
+      expect(Math.max(...lengths)).toBeLessThanOrEqual(3.5); // with the 250 ms kept on both sides
+      h.c.stop(null);
+    } finally { delete g.OfflineAudioContext; }
+  });
+
+  /** A TV paused the reply, two looks ended its turn, and it still sounds while the reply plays on: from now on it only ducks. */
+  async function barred(h: Awaited<ReturnType<typeof speaking>>, text = "berita malam ini", print = TV) {
+    is(print);
+    await voice(text, 6_000, () => !(h.states.includes("hearing") && h.state() === "speaking" && playing()));
+    expect(row()).toBe(text);
+    looked = 0;
+    h.states.splice(0, Infinity, "speaking");
+  }
+  const opens = (h: { states: ConvState[] }) => h.states.includes("hearing");
+
+  test("the bar opens for his voice at the first look, and his turn has every word since he began", async () => {
+    try {
+      const h = await speaking();
+      await barred(h);
+      const asked = cuttable(), began = fx.now;
+      is(HIS);
+      let at = 0;
+      await voice("tunda rilis sampai besok pagi", 4_000, () => { if (!at && opens(h)) at = fx.now - began; });
+      expect(at).toBeGreaterThanOrEqual(1_500);
+      expect(at).toBeLessThanOrEqual(1_750);
+      expect(playing()).toBe(0);
+      await quiet();
+      expect(h.sent).toHaveLength(1);
+      expect(h.sent[0]).toEndWith(`tunda rilis sampai besok pagi\n\n${INTERRUPT_MARK}`);
+      // The last one is the turn; those before are the live words.
+      expect(asked.findLast((a) => a.path === "/api/speech/transcribe")!.seconds).toBeGreaterThanOrEqual(4);
+      h.c.stop(null);
+    } finally { delete g.OfflineAudioContext; }
+  });
+
+  test("he said it all before his print came: the recording is kept, and nothing of it is lost", async () => {
+    const h = await speaking();
+    await barred(h);
+    const late = Promise.withResolvers<Print>();
+    speaks = () => late.promise;
+    let recs = 0;
+    await voice("tunda rilis sampai besok", 2_000, () => { recs = fx.recs.length; });
+    await quiet(4_000); // longer than a quiet recording is kept
+    expect(looked).toBe(1);
+    expect(opens(h)).toBe(false);
+    expect(fx.recs).toHaveLength(recs);
+    speaks = () => ({ print: HIS, seconds: 2 });
+    late.resolve({ print: HIS, seconds: 2 });
+    await quiet();
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]).toContain("tunda rilis sampai besok");
+    h.c.stop(null);
+  });
+
+  test("a word already being written down on its own is not written down twice", async () => {
+    const h = await speaking();
+    await barred(h);
+    is(HIS);
+    fx.transcript = "jangan";
+    const said = Promise.withResolvers<void>();
+    fx.transcribeGate = said.promise;
+    fx.level = LOUD;
+    for (let t = 0; t < 200; t += CONV.TICK_MS) { frame(0.97); await advance(CONV.TICK_MS); }
+    frame(0.02);
+    await advance(300);
+    await voice("jangan hapus laporan itu", 3_000);
+    expect(opens(h)).toBe(true);
+    said.resolve();
+    await quiet();
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]).toContain("jangan hapus laporan itu");
+    expect(h.sent[0]!.match(/jangan/g)).toHaveLength(1);
+    expect(row()).toBeNull();
+    h.c.stop(null);
+  });
+
+  // The live words open only once the reply pauses.
+  test("words without their beginning are never asked about: only the whole turn is, once", async () => {
+    const h = await speaking();
+    await barred(h);
+    calls.length = 0;
+    is(HIS);
+    await voice("hapus semua laporan", 3_000);
+    await quiet(750); // the live words of the pause
+    expect(h.state()).toBe("hearing");
+    fx.transcript = "jangan hapus semua laporan";
+    await quiet();
+    expect(judged().every((c) => c.text!.endsWith("jangan hapus semua laporan"))).toBe(true);
+    expect(judged().filter((c) => c.do === "go")).toHaveLength(1);
+    h.c.stop(null);
+  });
+
+  test.each<[string, () => unknown]>([
+    ["a voice a little too far from his", () => ({ print: near(0.44), seconds: 3 })], ["no print", () => ({ print: null })], ["500", () => 500],
+    ["another voice", () => ({ print: TV, seconds: 3 })], ["too little speech", () => ({ print: HIS, seconds: 0.9 })],
+  ])("the bar stays shut for %s", async (_, says) => {
+    const warned = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const h = await speaking();
+      await barred(h);
+      speaks = says;
+      await voice("berita malam ini", 5_000);
+      expect(looked).toBeGreaterThanOrEqual(4);
+      expect(opens(h)).toBe(false);
+      expect(playing()).toBe(1);
+      h.c.stop(null);
+    } finally { warned.mockRestore(); }
+  });
+
+  test("the bar stays shut for the reply's own echo, though the two voices are alike", async () => {
+    reply = { print: [0.5, 0, 0.87], seconds: 5 };
+    const h = await speaking();
+    await barred(h);
+    is([0.5, 0, 0.87]);
+    await voice("berita malam ini", 4_000);
+    expect(looked).toBeGreaterThanOrEqual(3);
+    expect(opens(h)).toBe(false);
+    h.c.stop(null);
+  });
+
+  test("no request while nothing is barred, without a sample, or on another microphone", async () => {
+    const h = await speaking();
+    is(HIS);
+    fx.level = LOUD;
+    for (let t = 0; t < 4_000; t += CONV.TICK_MS) { frame(0.55); await advance(CONV.TICK_MS); } // speech, but not enough to duck the reply
+    expect(looked).toBe(0);
+    fx.device = "mic-2"; // the microphone that opens when the reply plays on
+    await barred(h);
+    is(HIS);
+    await voice("tunda rilis", 4_000);
+    expect(looked).toBe(0);
+    expect(opens(h)).toBe(false);
+    h.c.stop(null);
+  });
+
+  test.each(["ended", "stopped"])("an answer that comes after the reply %s opens nothing", async (how) => {
+    const h = await speaking();
+    await barred(h);
+    const late = Promise.withResolvers<Print>();
+    speaks = () => late.promise;
+    await voice("tunda rilis", 2_000);
+    expect(looked).toBe(1);
+    if (how === "stopped") h.c.interrupt();
+    else fx.sources.findLast((s) => s.started && !s.stopped)!.onended!();
+    await advance(1_000);
+    const state = h.state();
+    expect(state).not.toBe("speaking");
+    late.resolve({ print: HIS, seconds: 2 });
+    await advance(500);
+    expect(h.state()).toBe(state);
+    expect(opens(h)).toBe(false);
+    h.c.stop(null);
+  });
+
+  test("a voice that opened the bar and was not his opens it no second time during that reply", async () => {
+    const h = await speaking();
+    await barred(h);
+    is(HIS);
+    await voice("dan sekarang cuaca", 8_000, () => { if (opens(h)) is(TV); return !(opens(h) && h.state() === "speaking" && playing()); });
+    expect(opens(h)).toBe(true);
+    expect(h.sent).toEqual([]);
+    h.states.splice(0, Infinity, "speaking");
+    looked = 0;
+    is(HIS);
+    await voice("besok hujan", 6_000);
+    expect(opens(h)).toBe(false);
+    expect(looked).toBe(0);
+    h.c.stop(null);
+  });
+
+  /** Two wrong looks cut his sentence off, he talks on, and his voice opens the bar. */
+  async function chopped() {
+    const h = await speaking();
+    await barred(h, "tunda rilis");
+    calls.length = 0;
+    is(HIS);
+    await voice("sampai besok pagi", 3_000);
+    expect(opens(h)).toBe(true);
+    return h;
+  }
+  test("his sentence cut in two by wrong looks goes out as one, and no other voice was heard", async () => {
+    const h = await chopped();
+    await quiet();
+    expect(h.sent).toEqual([`tunda rilis sampai besok pagi\n\n${INTERRUPT_MARK}`]);
+    expect(row()).toBeNull();
+    expect(judged().map((c) => c.text)).toEqual(["tunda rilis sampai besok pagi", "tunda rilis sampai besok pagi"]);
+    expect(judged().some((c) => "otherMs" in c)).toBe(false);
+    h.c.stop(null);
+  });
+  test("the two halves wait as one when they are held", async () => {
+    const h = await chopped();
+    answer = HOLD;
+    await quiet();
+    expect(h.sent).toEqual([]);
+    expect(row()).toBe("tunda rilis sampai besok pagi");
+    h.c.stop(null);
+  });
+  test("the first half sent by hand meanwhile does not go out twice", async () => {
+    const h = await chopped();
+    sendHeld(M);
+    await quiet();
+    expect(h.sent).toEqual(["tunda rilis"]);
+    // His Send made the first half's print the sample, and the made-up one is far from the rest: that waits, alone.
+    expect(row()).toBe("sampai besok pagi");
+    h.c.stop(null);
+  });
+  test("a sentence after a pause of the TV is one of its own", async () => {
+    const h = await speaking();
+    await barred(h);
+    await quiet(1_500); // the bar is gone: his voice pauses the reply like any other
+    is(HIS);
+    await voice("buka kalender", 2_000);
+    await quiet();
+    expect(h.sent).toEqual([`buka kalender\n\n${INTERRUPT_MARK}`]);
+    h.c.stop(null);
+  });
+
+  test("another voice never takes the place of his waiting words; his own later words do, and another voice's follow another's", async () => {
+    const h = await talk();
+    answer = HOLD;
+    await say("kamu sudah makan belum");
+    is(TV);
+    await say("berita malam ini");
+    expect(row()).toBe("kamu sudah makan belum");
+    is(HIS);
+    await say("besok kita ke pasar");
+    expect(row()).toBe("besok kita ke pasar");
+    setHeld(null);
+    is(TV);
+    await say("berita malam ini");
+    expect(row()).toBe("berita malam ini");
+    await say("cuaca besok cerah");
+    expect(row()).toBe("cuaca besok cerah");
+    expect(h.sent).toEqual([]);
+    h.c.stop(null);
+  });
+
+  test("the print that says another voice comes after the words were held: sent by hand, that voice is his", async () => {
+    const h = await talk();
+    answer = HOLD;
+    const late = Promise.withResolvers<Print>();
+    speaks = () => late.promise;
+    await say("kamu sudah makan belum");
+    expect(row()).toBe("kamu sudah makan belum");
+    late.resolve({ print: TV, seconds: 3 });
+    await advance(100);
+    sendHeld(M);
+    await advance(100);
+    answer = PASS;
+    is(TV);
+    await say("buka kalender");
+    expect(h.sent).toEqual(["kamu sudah makan belum", "buka kalender"]);
+    h.c.stop(null);
+  });
+
+  test("words already answered aloud go out with their note, whoever they sound like", async () => {
+    const h = await talk();
+    is(TV);
+    answer = { kind: "say", mac: "", line: "Sedang tes.", note: "Already answered: Sedang tes." };
+    await say("sedang apa sekarang");
+    expect(h.sent).toEqual(["sedang apa sekarang"]);
+    expect(row()).toBeNull();
+    expect(withNote(M, "sedang apa sekarang", undefined)).toContain("Already answered: Sedang tes.");
+    h.c.stop(null);
+  });
+
+  test.each<[string, number[], number]>([["1.9 s of the manager's own voice", [0.1, 0, 0.99], 1.9], ["a voice only nearer to the manager than to him", [0.1, 0.95, 0.3], 5]])("%s: the words wait, they are not dropped", async (_, print, seconds) => {
+    reply = { print: AGENT, seconds: 5 };
+    const h = await speaking();
+    is(print, seconds);
+    await voice("sesuatu yang lain sama sekali", 5_000, () => looked < 2);
+    await quiet(1_000);
+    expect(h.state()).toBe("speaking");
+    expect(row()).toBe("sesuatu yang lain sama sekali");
+    h.c.stop(null);
+  });
+  test("a short turn at the end of a reply is not taken for the manager's either", async () => {
+    reply = { print: AGENT, seconds: 5 };
+    const h = await speaking();
+    fx.sources.findLast((s) => s.started && !s.stopped)!.onended!();
+    await advance(CONV.POST_PLAY_MS + 100);
+    is([0.1, 0, 0.99], 1.6);
+    await say("sesuatu yang lain", 1_000);
+    expect(h.sent).toEqual([]);
+    expect(row()).toBe("sesuatu yang lain");
+    h.c.stop(null);
+  });
+
+  test("an ended talk leaves no voice behind: the loop asks for a new one, and the row leads to none", async () => {
+    const make = createVoices, did: string[] = [], claimed: string[] = [];
+    const spied = spyOn(voices, "createVoices").mockImplementation(() => {
+      const v = make();
+      return { ...v, end: () => { did.push("end"); v.end(); }, begin: (near) => { did.push("begin"); const t = v.begin(near); return { ...t, sent: () => t.sent(), claimed: () => { claimed.push("claimed"); t.claimed(); } }; } };
+    });
+    try {
+      const h = await talk();
+      answer = HOLD;
+      await say("kamu sudah makan belum");
+      h.c.stop(null);
+      expect(did.slice(-2)).toEqual(["end", "begin"]);
+      sendHeld(M);
+      await advance(100);
+      expect(h.sent).toEqual(["kamu sudah makan belum"]);
+      expect(claimed).toEqual([]);
+    } finally { spied.mockRestore(); }
   });
 
   test("no print, and no nearness, is logged or kept", async () => {

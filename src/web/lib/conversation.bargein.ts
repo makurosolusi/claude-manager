@@ -49,6 +49,8 @@ export const BARGE = {
   AGAIN_QUIET_MS: [1000, 3000, 5000],
   /** The longest that sound is kept from pausing again, so his own voice over a TV gets through. */
   AGAIN_MAX_MS: [10_000, 20_000, 30_000],
+  /** While that sound is kept from pausing, speech after less quiet than this belongs to the speech before it. */
+  STRETCH_GAP_MS: 1000,
   /** Speech this long that ended before it ducked the reply may be a short "Stop." (measured: 130 ms). Needs the neural model. */
   SHORT_MS: 90,
   /** The reply stays ducked at most this long while a brief sound is written down, to see whether it was "stop". */
@@ -165,6 +167,8 @@ export function createBargeIn(bar = 0, tone = false) {
     ducked: () => duckAt !== null,
     /** No speech is being followed: the recording may roll over. */
     idle: () => run === null && duckAt === null,
+    /** The sound that paused this reply for nothing still only ducks it. */
+    barred: () => barred,
     /** What the last speech came to (after a "cut", "restore" or "short"). */
     decision: (): BargeDecision | null => decided,
   };

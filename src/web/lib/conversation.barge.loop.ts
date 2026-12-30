@@ -1,5 +1,6 @@
 import { keepStream } from "@/lib/mic.record.ts";
-import { type ConvState, createVad, CONV, type Hear } from "@/lib/conversation.vad.ts";
+import { type ConvState, createVad, CONV, type Hear, type Vad } from "@/lib/conversation.vad.ts";
+import type { BarVoice } from "@/lib/conversation.voice.ts";
 import { bargeStream, type Clip, hear, levelOf, loadClip, micReport, type Mic, openClip, transcribe } from "@/lib/conversation.mic.ts";
 import { createReplyOut, type ReplyOut } from "@/lib/conversation.out.ts";
 import { traceInfo, traceTick } from "@/lib/voice.trace.ts";
@@ -32,8 +33,12 @@ type ReplyStep = (typeof STEPS)[number];
 const LAST_WORDS = 20;
 
 const fresh = () => ({ ticks: 0, maxProb: 0, voiced: 0, step: "none" as ReplyStep });
-/** One reply: how often it was paused for nothing, and the bar for the sound that did it last, a tone or not (createBargeIn). */
-export const newReply = () => ({ paused: 0, bar: 0, tone: false });
+/** One reply: how often it was paused for nothing, and the bar for the sound that did it last, a tone or not (createBargeIn); `opened`:
+ *  a voice like his opened that bar once. If it was not him after all, the next one like it must not pause the reply again. */
+export const newReply = () => ({ paused: 0, bar: 0, tone: false, opened: false });
+
+/** The speech going on under the bar of detector `det`, and who listens for his voice in it. */
+interface Stretch { det: unknown; vad: Vad; voice: BarVoice }
 
 /** A brief sound over the reply of detector `det`, said in session `g` while the clips `said` were heard, as recorded in `clip`. */
 interface Brief { det: unknown; d: BargeDecision; clip: Promise<Clip>; reply: ReturnType<typeof newReply>; said: string[]; g: number }
@@ -69,8 +74,11 @@ export interface BargeEnv {
   startPreview: (my: number) => Promise<void>;
   /** The manager's turn runs, with the mic open for more of his words. */
   think: (working: boolean) => void;
-  /** The owner starts talking over the reply: his turn is already hearing, nothing is due, the live words start over. */
-  hearing: (now: number) => void;
+  /** The owner starts talking over the reply: his turn is already hearing, nothing is due, the live words start over. `opened`: his voice
+   *  opened the bar, so he may have been speaking for a while. */
+  hearing: (now: number, opened: boolean) => void;
+  /** Listens for his voice under a bar. */
+  atBar: () => BarVoice;
   /** A clip begins to play. */
   plays: (audio: AudioBuffer) => void;
   /** Keeps his words, said in session `g`, on the screen: heard, not sent. */
@@ -95,6 +103,7 @@ export function createBarge(e: BargeEnv) {
     quiet: 0, // how long it had been quiet when his turn over the reply ended
     clear: null as number | null, // the clear voice in that turn
     check: null as Check | null,
+    stretch: null as Stretch | null,
     vol: 1, // the reply's volume (BARGE.DUCK while the owner may be talking over it)
     cuts: 0, // one per reply cut short (or paused): a clip decoded for it meanwhile is not played
     saying: [] as string[], // the words of the reply played so far
@@ -193,7 +202,7 @@ export function createBarge(e: BargeEnv) {
 
   /** No talking over the reply from now on: its volume is back and the mic for it closed (or not opened any more). */
   function shut(): void {
-    r.det = null;
+    r.det = r.stretch = null;
     r.vol = 1;
     r.play?.volume(1);
     void e.closeMic(false);
@@ -223,7 +232,7 @@ export function createBarge(e: BargeEnv) {
     r.held = null;
     r.playing = false;
     r.ahead = null;
-    r.det = null;
+    r.det = r.stretch = null;
     r.reply = newReply();
     r.vol = 1;
     r.saying = [];
@@ -322,21 +331,62 @@ export function createBarge(e: BargeEnv) {
     const d = step === "none" || step === "duck" ? null : r.det.decision();
     if (d) traceInfo("decision", { speechMs: d.speechMs, meanProb: d.meanProb, drop: d.drop, decision: d.step, reason: d.reason });
     if (step === "cut" && d) return cutIn(m, h, now, d.from, d.clear);
+    listenAtBar(m, h, now);
     if (step === "duck") reach("duck");
     const c = r.check?.det === r.det ? r.check : null; // one at a time, and the recording it reads from goes on
     if (d?.brief && m.rec.state !== "inactive") { // else the mic just ended
       if (c) c.next.push(brief(m, d));
       else void check(brief(m, d), step === "restore");
-    } else if (!c && r.det.idle() && now - m.recAt >= BARGE.ROLL_MS) e.restart(m); // keeps the pre-roll before his first word short
+    } else if (!c && r.det.idle() && !r.stretch?.vad.segments().length && now - m.recAt >= BARGE.ROLL_MS) e.restart(m); // keeps the pre-roll before his first word short
     if (step !== "none") volume();
     settle();
   }
 
-  /** A voice over the reply: the reply pauses now, with no wait for the words; what is queued behind it stays, and the host is not told.
-   *  The open mic (with what it recorded since `from`, when the voice began, `clear` ms of it clear) is his turn, already hearing. When
-   *  that turn is over, confirmCut or resumeReply decides. */
+  /** Under the bar the sound only ducks, and he may be the one speaking now: once the voice is surely his, the reply pauses, and his turn
+   *  begins where this stretch of speech began. */
+  function listenAtBar(m: Mic, h: Hear, now: number): void {
+    const det = r.det!, barred = det.barred();
+    let s = r.stretch;
+    // A look on its way keeps its stretch: he may have said it all already.
+    if (s && !s.voice.busy() && (!barred || (s.vad.quiet(now) ?? 0) >= BARGE.STRETCH_GAP_MS)) s = null;
+    if (barred && !r.reply.opened) s ??= { det, vad: createVad(now, m.vad.floor()), voice: e.atBar() };
+    r.stretch = s;
+    if (!s) return;
+    const { vad, voice } = s;
+    vad.feed(h, now);
+    if (barred) voice.look(m, vad, () => {
+      if (r.det !== det || r.stretch?.vad !== vad || e.mic() !== m || e.state() !== "speaking") return;
+      r.reply.opened = true;
+      const from = vad.segments()[0]!.from;
+      dropChecks((b) => b.d.to > from); // his turn has those words
+      pauseFor(m, vad, Date.now(), true);
+    });
+  }
+
+  /** Forgets the brief sounds of this detector that `mine` picks: their words are part of his turn. */
+  function dropChecks(mine: (b: Brief) => boolean): void {
+    const c = r.check;
+    if (!c || c.det !== r.det) return;
+    c.next = c.next.filter((b) => !mine(b));
+    if (!mine(c)) return;
+    c.joined = true;
+    r.check = null;
+    checks.delete(c);
+    keepRow();
+  }
+
+  /** A voice over the reply pauses it. The open mic (with what it recorded since `from`, when the voice began, `clear` ms of it clear) is
+   *  his turn. */
   function cutIn(m: Mic, h: Hear, now: number, from: number, clear: number | null): void {
     ({ from, clear } = joined(from, clear));
+    const vad = createVad(m.recAt, m.vad.floor(), Math.max(m.recAt, from), clear);
+    vad.feed(h, now); // this frame was his voice: the speech so far counts toward the turn
+    pauseFor(m, vad, now, false);
+  }
+
+  /** The reply pauses now, with no wait for the words; what is queued behind it stays, and the host is not told. The open mic, with the
+   *  speech `vad` found in it, is his turn, already hearing. When that turn is over, confirmCut or resumeReply decides. */
+  function pauseFor(m: Mic, vad: Vad, now: number, opened: boolean): void {
     r.cutText = r.saying.join(" ");
     reach("pause");
     r.cuts++;
@@ -346,11 +396,10 @@ export function createBarge(e: BargeEnv) {
     r.play = null;
     r.cur = null;
     r.playing = false;
-    r.det = null;
+    r.det = r.stretch = null;
     r.vol = 1;
-    m.vad = createVad(m.recAt, m.vad.floor(), Math.max(m.recAt, from), clear);
-    m.vad.feed(h, now); // this frame was his voice: the speech so far counts toward the turn
-    e.hearing(now);
+    m.vad = vad;
+    e.hearing(now, opened);
     void e.startPreview(e.turn());
     whileHeTalks("wait");
     settle();
