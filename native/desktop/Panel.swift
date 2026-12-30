@@ -129,6 +129,25 @@ private let arrivesNs: UInt64 = 1_000_000_000
 /// Of more chosen things in one list no more are read.
 private let chosenMax = 100
 
+/// Each list in the window with what it says is chosen in it. False when a part of the window was not read.
+/// Where that is some of its own kids, they are its files and none is a list, so nothing below them is read: the columns on the way to a file held
+/// 160 files, and reading them all took a busy Mac more than a second, so no look was ever whole.
+func lists(in window: AXUIElement, _ calls: PlaceCalls, _ visit: (Element, _ chosen: [AXUIElement]) -> Void) -> Bool {
+  var tree = calls.tree, chosen: [AXUIElement] = []
+  func isList(_ el: AXUIElement) -> Bool { (calls.value(el, kAXRoleAttribute) as? String).map(listRoles.contains) ?? true } // no answer: it may be one
+  tree.read = { el in
+    guard var e = calls.tree.read(el) else { return nil }
+    guard listRoles.contains(e.role) else { return e }
+    chosen = [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute].lazy.map { axElements(calls.value(el, $0)) }.first { !$0.isEmpty } ?? []
+    if !chosen.isEmpty, Set(e.kids).isSuperset(of: chosen), !chosen.prefix(chosenMax).contains(where: isList) { e.kids = [] }
+    return e
+  }
+  return walk([window], limit: 1_000, ms: 800, listing: Listing(.inView, tree)) { e in
+    if listRoles.contains(e.role) { visit(e, chosen) }
+    return true
+  }
+}
+
 /// What macOS calls a file on the screen; a trial has names of its own.
 var shownName: (_ path: String) -> String = { FileManager.default.displayName(atPath: $0) }
 
@@ -287,9 +306,7 @@ final class PanelStep {
   private func chosen() -> Choice {
     var items: [Chosen] = [], isWhole = true
     let late = Late.count
-    let isRead = walk([panel.el], limit: 1_000, ms: 800, listing: Listing(.inView, calls.tree)) { e in
-      guard [kAXListRole, kAXOutlineRole, kAXTableRole].contains(e.role) else { return true }
-      let all = [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute].lazy.map { [calls] in axElements(calls.value(e.el, $0)) }.first { !$0.isEmpty } ?? []
+    let isRead = lists(in: panel.el, calls) { e, all in
       if all.count > chosenMax { isWhole = false }
       let isFiles = e.role == kAXListRole || !all.isEmpty && axElements(calls.value(e.el, kAXColumnsAttribute)).count > 1
       for item in all.prefix(chosenMax) {
@@ -297,7 +314,6 @@ final class PanelStep {
         if !named.whole { isWhole = false }
         items.append(Chosen(item: item, list: e.el, isAmongFiles: isFiles, address: address, name: named.name))
       }
-      return true
     }
     return (items, isWhole && isRead && Late.count == late)
   }
