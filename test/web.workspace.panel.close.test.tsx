@@ -1,0 +1,182 @@
+import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { useState } from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import { WorkspacePanel } from "../src/web/components/workspace.panel.tsx";
+import * as loader from "../src/web/lib/workspace.monaco.load.ts";
+import type { PanelController } from "../src/web/lib/workspace.panel.ts";
+import { installTinyDom, press, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
+
+const realLoader = { ...loader };
+const realFetch = globalThis.fetch;
+const realSocket = globalThis.WebSocket;
+const roots: Root[] = [];
+let restore: () => void;
+let unstub: () => void;
+/** The editors mounted so far, by file. */
+let editors: Record<string, { edit(v: string): void }> = {};
+/** Every write asked of the server; each waits for the test to answer it. */
+let puts: { path: string; text: string; answer(status: number): void }[] = [];
+let setPanelOpen: (open: boolean) => void;
+
+const fakeMonaco = {
+  mountEditor: (_el: unknown, o: { value: string; path: string }) => {
+    let value = o.value;
+    let changed = (_v: string) => {};
+    editors[o.path] = { edit: (v) => { value = v; changed(v); } };
+    return { getValue: () => value, setValue() {}, onChange: (f: (v: string) => void) => { changed = f; }, onSave() {}, replaceKeepingUndo() {}, focus() {}, revealLine() {}, relayout() {}, scrollTo() {}, dispose() {} };
+  },
+};
+
+beforeAll(() => {
+  restore = installTinyDom();
+  unstub = stubDialog();
+  // The conflict notice is a toast, which puts its region on the body.
+  (document.body as unknown as { append: () => void }).append = () => {};
+  void mock.module("../src/web/lib/workspace.monaco.load.ts", () => ({ ...realLoader, loadMonaco: () => Promise.resolve(fakeMonaco), loadedMonaco: () => fakeMonaco, warmMonaco() {} }));
+  globalThis.WebSocket = class { send() {} close() {} addEventListener() {} removeEventListener() {} } as unknown as typeof WebSocket;
+});
+afterEach(() => {
+  for (const r of roots.splice(0)) flushSync(() => r.unmount());
+  editors = {};
+  puts = [];
+  globalThis.fetch = realFetch;
+});
+afterAll(async () => {
+  await new Promise((r) => setTimeout(r, 50)); // React's last scheduled work still wants the page
+  Reflect.deleteProperty(document.body, "append");
+  void mock.module("../src/web/lib/workspace.monaco.load.ts", () => realLoader);
+  globalThis.WebSocket = realSocket;
+  unstub();
+  restore();
+});
+
+const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
+
+interface Node { childNodes: Node[]; nodeName: string; textContent: string; open?: boolean; getAttribute?(k: string): string | null }
+const all = (n: Node): Node[] => [n, ...n.childNodes.flatMap(all)];
+const find = (box: HTMLElement, f: (n: Node) => boolean) => all(box as unknown as Node).filter(f);
+const tabs = (box: HTMLElement) => find(box, (n) => n.getAttribute?.("role") === "tab" && !!n.getAttribute("title")?.endsWith(".ts")).map((n) => n.getAttribute!("title"));
+const questions = (box: HTMLElement) => find(box, (n) => n.nodeName === "DIALOG" && n.open === true).map((n) => n.textContent);
+
+function Harness() {
+  const [open, setOpen] = useState(true);
+  const [file, setFile] = useState<string | null>("a.ts");
+  setPanelOpen = setOpen;
+  const ctl = { open, setOpen, tab: "editor", setTab() {}, file, setFile, entry: null } as unknown as PanelController;
+  return (
+    <>
+      <button type="button" onClick={() => setFile("b.ts")}>show b</button>
+      <WorkspacePanel ctl={ctl} rootId="p" changes={{ entries: [], reload() {} } as never} onMention={() => {}} onMentionItems={() => {}} onAsk={() => {}} />
+    </>
+  );
+}
+
+async function openPanel() {
+  globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+    const u = new URL(String(url), "http://localhost");
+    if (u.pathname === "/api/session") return Response.json({});
+    if (init?.method === "PUT") {
+      const body = JSON.parse(String(init.body)) as { text: string; path?: string };
+      return new Promise<Response>((done) => {
+        puts.push({ path: body.path ?? u.searchParams.get("path") ?? "", text: body.text, answer: (status) => done(Response.json(status === 200 ? { etag: "e2", tracked: true } : { error: "nope", code: status === 409 ? "changed-since" : "failed" }, { status })) });
+      });
+    }
+    const path = u.searchParams.get("path") ?? "";
+    return path.endsWith(".ts") ? Response.json({ text: "old", etag: "e1", path }) : Response.json({ error: "none" }, { status: 404 });
+  }) as unknown as typeof fetch;
+  const box = tinyBox();
+  const root = createRoot(box);
+  roots.push(root);
+  flushSync(() => root.render(<Harness />));
+  await tick();
+  return box;
+}
+const type = (path: string, text: string) => flushSync(() => editors[path]!.edit(text));
+const close = (box: HTMLElement, path: string) => flushSync(() => press(box, `Close ${path}`));
+
+test("x right after typing saves once and closes without a question, even when pressed twice", async () => {
+  const box = await openPanel();
+  type("a.ts", "new");
+  close(box, "a.ts");
+  await tick();
+  close(box, "a.ts");
+  await tick();
+  expect(puts.map((p) => p.text)).toEqual(["new"]);
+  expect(tabs(box)).toEqual(["a.ts"]);
+  expect(questions(box)).toEqual([]);
+  puts[0]!.answer(200);
+  await tick();
+  expect(tabs(box)).toEqual([]);
+  expect(questions(box)).toEqual([]);
+  expect(puts).toHaveLength(1);
+});
+
+test("a tab with nothing unsaved closes at once, with no save", async () => {
+  const box = await openPanel();
+  close(box, "a.ts");
+  expect(tabs(box)).toEqual([]);
+  expect(puts).toEqual([]);
+});
+
+test("a failed save asks; Keep editing keeps the tab, Close without saving closes it without another write", async () => {
+  const box = await openPanel();
+  type("a.ts", "new");
+  close(box, "a.ts");
+  await tick();
+  puts[0]!.answer(500);
+  await tick();
+  expect(questions(box)[0]).toContain('Close "a.ts" without saving?');
+  flushSync(() => press(box, "Keep editing"));
+  expect(questions(box)).toEqual([]);
+  expect(tabs(box)).toEqual(["a.ts"]);
+  close(box, "a.ts");
+  await tick();
+  flushSync(() => press(box, "Close without saving"));
+  await tick();
+  expect(tabs(box)).toEqual([]);
+  expect(puts).toHaveLength(1);
+});
+
+test("a file changed on disk is not overwritten: the question appears", async () => {
+  const box = await openPanel();
+  type("a.ts", "mine");
+  close(box, "a.ts");
+  await tick();
+  puts[0]!.answer(409);
+  await tick();
+  expect(questions(box)).toHaveLength(1);
+  expect(tabs(box)).toEqual(["a.ts"]);
+  expect(puts).toHaveLength(1);
+});
+
+test("the question waits while the panel is hidden", async () => {
+  const box = await openPanel();
+  type("a.ts", "new");
+  close(box, "a.ts");
+  await tick();
+  flushSync(() => setPanelOpen(false));
+  puts[0]!.answer(500);
+  await tick();
+  expect(questions(box)).toEqual([]);
+  flushSync(() => setPanelOpen(true));
+  await tick();
+  expect(questions(box)).toHaveLength(1);
+});
+
+test("closing the hidden one of two unsaved tabs saves and closes that one only", async () => {
+  const box = await openPanel();
+  type("a.ts", "first");
+  flushSync(() => press(box, "show b"));
+  await tick();
+  // Leaving the tab already started a.ts's save; b.ts is typed in and on screen.
+  type("b.ts", "second");
+  close(box, "a.ts");
+  await tick();
+  expect(puts.map((p) => p.text)).toEqual(["first"]);
+  puts[0]!.answer(200);
+  await tick();
+  expect(tabs(box)).toEqual(["b.ts"]);
+  expect(questions(box)).toEqual([]);
+  expect(puts).toHaveLength(1);
+});

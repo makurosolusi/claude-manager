@@ -85,7 +85,9 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
   const [built, setBuilt] = useState(ctl.open);
   const [files, setFiles] = useState<string[]>([]);
   const [dirtyMap, setDirtyMap] = useState<Record<string, boolean>>({});
-  const [closing, setClosing] = useState<string | null>(null);
+  /** Tabs waiting for their save before they close, and those whose save did not work: asked about one at a time. */
+  const [leaving, setLeaving] = useState<string[]>([]);
+  const [asking, setAsking] = useState<string[]>([]);
   const [toast, setToast] = useState<ToastSpec | null>(null);
   const [reveal, setReveal] = useState<{ path: string; line: number; n: number } | null>(null);
   const [previewError, setPreviewError] = useState(false);
@@ -179,12 +181,25 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
   /** Drops the tabs at or under `path` without asking (closed with ×, or the file was deleted). */
   const dropTabs = (path: string) => {
     const next = withoutTabs(files, file, path);
-    setFiles(next.files);
+    setFiles((f) => withoutTabs(f, file, path).files);
+    setLeaving((l) => l.filter((p) => !isUnder(p, path)));
+    setAsking((a) => a.filter((p) => !isUnder(p, path)));
     setDirtyMap((m) => Object.fromEntries(Object.entries(m).filter(([p]) => !isUnder(p, path))));
     if (next.active !== file) setFile(next.active);
   };
-  const askClose = (path: string) => (dirtyMap[path] ? setClosing(path) : dropTabs(path));
+  /** ×: a tab with unsaved text saves first (its editor does it) and closes when that worked. */
+  const askClose = (path: string) => {
+    if (!dirtyMap[path]) dropTabs(path);
+    else setLeaving((l) => (l.includes(path) ? l : [...l, path]));
+  };
+  const onClosing = (path: string, saved: boolean) => {
+    setLeaving((l) => l.filter((p) => p !== path));
+    if (saved) dropTabs(path);
+    else setAsking((a) => [...a, path]);
+  };
   const onRenamed = (from: string, to: string) => {
+    setLeaving((l) => l.filter((p) => !isUnder(p, from)));
+    setAsking((a) => a.map((p) => renamedPath(p, from, to)));
     setFiles((f) => f.map((p) => renamedPath(p, from, to)));
     setDirtyMap((m) => Object.fromEntries(Object.entries(m).map(([p, d]) => [renamedPath(p, from, to), d])));
     if (file && isUnder(file, from)) setFile(renamedPath(file, from, to));
@@ -195,6 +210,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
   const slim = wide && ctl.min && tab === "terminal";
   const shell = wide ? "relative min-w-0 flex-1" : `fixed inset-0 ${Z.overlay} bg-background`;
   const t = SAY();
+  const closing = asking[0];
   return (
     <aside id={PANEL_ID} aria-label={t.aside}hidden={!open} className={`flex min-h-0 flex-col bg-background pt-[env(safe-area-inset-top)] ${shell}`}>
       {slim && <IconButton label={t.restoreTerminal}side="right" onClick={() => ctl.setMin(false)} className="mx-auto mt-2"><ChevronsLeft aria-hidden className="size-4" /></IconButton>}
@@ -212,7 +228,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
               {files.length === 0 && <NoFileOpen onFiles={() => setTab("files")} />}
               {files.map((p, i) => (
                 <div key={p} id={`${fileTabId(PANEL_ID, i)}-pane`} role="tabpanel" aria-labelledby={fileTabId(PANEL_ID, i)} hidden={p !== file} className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden">
-                  <EditorPane root={rootId} path={p} active={open && tab === "editor" && p === file} reveal={reveal?.path === p ? reveal : undefined} onDirty={(d) => setDirtyFor(p, d)} onMention={mention} onToast={onToast} />
+                  <EditorPane root={rootId} path={p} active={open && tab === "editor" && p === file} reveal={reveal?.path === p ? reveal : undefined} onDirty={(d) => setDirtyFor(p, d)} closing={leaving.includes(p)} onClosing={(saved) => onClosing(p, saved)} onMention={mention} onToast={onToast} />
                 </div>
               ))}
             </>
@@ -227,14 +243,14 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
       </div>
       <PanelToast {...toast} onClose={hideToast} />
       <ConfirmDialog
-        open={closing !== null}
+        open={open && closing !== undefined} // not while the panel is hidden: an unseen modal would hold the focus
         destructive
         title={t.closeTitle(closing ? baseName(closing) : "")}
         body={t.closeBody}
         confirmLabel={t.closeConfirm}
         cancelLabel={t.keepEditing}
-        onConfirm={() => { const p = closing; setClosing(null); if (p) dropTabs(p); }}
-        onCancel={() => setClosing(null)}
+        onConfirm={() => { if (closing) dropTabs(closing); }}
+        onCancel={() => setAsking((a) => a.slice(1))}
       />
       <ConfirmDialog open={guard.pending !== null} destructive title={t.leaveTitle} body={t.leaveBody} confirmLabel={t.discard} cancelLabel={t.keepEditing} onConfirm={guard.confirmDiscard} onCancel={guard.keepEditing} />
     </aside>
