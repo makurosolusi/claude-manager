@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { heldLabel } from "@/components/held.row.tsx";
 import { onScreen } from "@/components/keep.tsx";
 import { useAppConversation } from "@/lib/conversation.app.ts";
 import { BALLOON, balloonOf, createHold, errorLabel, wakingOf, type BalloonStatus } from "@/lib/companion.status.ts";
+import { useHeld } from "@/lib/held.client.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import { useVoiceOrders } from "@/lib/quick.past.ts";
@@ -94,8 +96,10 @@ export function CompanionBalloon({ size, toward, open, greet = false }: { size: 
   const order = useVoiceOrders(conv.activeId ?? "").row;
   // A step that runs on the Mac is what it is doing now (T-2373).
   const step = on && order && !order.end ? order.step : null;
-  const live = step ? { ...BALLOON.thinking, label: step } : balloonOf({ state: conv.state, pause: conv.pause, note: conv.note, workers: row?.workers ?? 0, waking: row ? wakingOf(row.status, callNameOf(row)) : null })
-    ?? (greet && !on ? BALLOON.ready : null);
+  const now = balloonOf({ state: conv.state, pause: conv.pause, note: conv.note, workers: row?.workers ?? 0, waking: row ? wakingOf(row.status, callNameOf(row)) : null });
+  // Words held back are said where it would only say it listens.
+  const unsent = useHeld(conv.activeId ?? "") && now?.kind === "listening" ? { ...now, label: heldLabel() } : now;
+  const live = step ? { ...BALLOON.thinking, label: step } : unsent ?? (greet && !on ? BALLOON.ready : null);
   const [held, setHeld] = useState<BalloonStatus | null>(null);
   const [view, setView] = useState<{ s: BalloonStatus; leaving: boolean } | null>(null);
   const [place, setPlace] = useState<Place>("side");
