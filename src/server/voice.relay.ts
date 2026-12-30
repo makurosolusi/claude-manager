@@ -255,6 +255,11 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
       } else if (p.paused) p.alive = now() + patience;
       step();
     },
+    /** What an outside voice key needs to know of the page on this line. */
+    page(ws: Ws): { talk: boolean; inputAt: number } | null {
+      const p = lines.get(ws);
+      return p ? { talk: p.talk, inputAt: p.inputAt } : null;
+    },
     /** What a page said. */
     onFrame(ws: Ws, f: VoiceFrame) {
       const p = lines.get(ws);

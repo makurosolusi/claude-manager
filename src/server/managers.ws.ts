@@ -11,6 +11,7 @@ import { ownComputer } from "./own.computer.ts";
 import { createTerms, keyboardIdOf, type TermOptions, type TermWs as Ws, type WsData } from "./managers.term.ts";
 import { onBump, versions } from "./topics.ts";
 import { SHELL_FRAMES, TERM_FRAMES, WS_CLOSE, type BrowserFrame, type ClientFrame, type ShellFrame, type TermFrame } from "./managers.types.ts";
+import { createOutside } from "./voice.outside.ts";
 import { createShellFrames } from "./workspace.shells.api.ts";
 import { isTunnelOrigin, isTunnelRequest, LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
 import { PING_MS, windowKind } from "../windows/windows.rules.ts";
@@ -38,6 +39,7 @@ export interface HubOptions extends FeedOptions, Omit<TermOptions, "resubscribeM
   resolveRoot?: (id: string) => string;
   browser?: BrokerOptions; // broker timings and wiring (tests inject the fake agent-browser)
   windows?: RecorderDeps & { pingMs?: number }; // the record of connected windows (tests inject a clock)
+  openDashboard?: () => void; // for an outside voice key with no page open (tests inject it)
 }
 
 const fail = (status: number, error: string) => Response.json({ error }, { status });
@@ -70,6 +72,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
 
   const broker = createBroker(send, session.readOnly || session.token === null, sockets, { terminalInput: opts.terminalInput, ...opts.browser });
   const shellFrames = createShellFrames({ send, readOnly: session.readOnly || session.token === null, sockets, resolveRoot: opts.resolveRoot });
+  const outside = createOutside({ off: session.readOnly || session.token === null, sockets, port, send, page: feeds.voice.page, openDashboard: opts.openDashboard });
 
   const offRevoke = onRevoke((deviceId) => {
     for (const ws of sockets) {
@@ -119,7 +122,8 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     if (!loopback && !device) return fail(HTTP.unauthorized, "pair this device first");
     const by = loopback ? "loopback" : device!.id;
     const window = windowKind(req.headers.get("user-agent"), hostOf(req), device?.name);
-    const data: WsData = { own: ownComputer(req, ip), elsewhere: ownerElsewhere(req), window, deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
+    const hostPort = Number(/:(\d+)$/.exec(hostOf(req))?.[1]) || undefined;
+    const data: WsData = { own: ownComputer(req, ip), hostPort, elsewhere: ownerElsewhere(req), window, deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
     return server.upgrade(req, { data }) ? undefined : fail(HTTP.badRequest, "expected a WebSocket upgrade");
   }
 
@@ -154,7 +158,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
         if (session.readOnly || session.token === null) return; // a read-only dashboard is given no replies
         return feeds.voice.onFrame(ws, frame);
       }
-      if (frame.type === "vkeyed") return; // nothing presses keys outside the page yet
+      if (frame.type === "vkeyed") return outside.onFrame(ws, frame);
       const feed = frame as Exclude<ClientFrame, ShellFrame | BrowserFrame | { type: "hello" | "ping" | "dactive" | "dresult" | "vpage" | "vclip" | "vask" | "vbye" | "vkeyed" }>; // those returned above
       if (!isSafeSessionId(feed.id)) return send(ws, { type: "error", error: `${feed.type}: id must be a manager id` });
       if (feed.type === "sub" || feed.type === "subscribe") return ws.data.subs.has(feed.id) ? undefined : feeds.join(feed.id, ws);
@@ -167,6 +171,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     close(ws) {
       sockets.delete(ws);
       if (ws.data.helloTimer) clearTimeout(ws.data.helloTimer);
+      outside.leave(ws);
       feeds.unwatchVoice(ws);
       feeds.drive.leave(ws);
       for (const id of [...ws.data.subs]) feeds.leave(id, ws);
@@ -181,7 +186,9 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     websocket,
     clients: () => sockets.size,
     broker,
+    outside,
     stop() {
+      outside.stop();
       offRevoke();
       offBump();
       if (burst) clearTimeout(burst);

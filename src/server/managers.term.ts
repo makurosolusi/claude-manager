@@ -33,6 +33,8 @@ export interface WsData extends HubWsData {
   own?: boolean;
   /** A paired device that is not this Mac (desktop.remote.ts): only such a socket may watch the Mac. Never sent to the page. */
   elsewhere?: boolean;
+  /** The port in the Host header it connected with: a tunnelled page has another one than the dashboard. */
+  hostPort?: number;
   tsubs: Set<string>;
   holders: Map<string, string | null>;
 }
