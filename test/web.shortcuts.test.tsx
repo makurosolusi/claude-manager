@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ShortcutsList } from "../src/web/components/shortcuts.list.tsx";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { mergeItems } from "../src/web/lib/palette.sources.ts";
 import { PAGE_WORDS, SETTING_WORDS } from "../src/web/lib/palette.words.ts";
 import { SECTIONS } from "../src/web/lib/settings.registry.ts";
@@ -44,6 +45,12 @@ describe("F21: one sheet with the shortcuts", () => {
     expect(TOP_SHORTCUTS.slice(0, 3).map((s) => [s.what, keysOf(s, true).join("")])).toEqual([["Dictate (tap, or hold while you talk)", "⌥V"], ["Start or pause a conversation", "⌥⇧V"], ["Voice replies on or off", "⌥⇧S"]]);
     expect(html).toContain("Show all shortcuts");
     expect(renderToStaticMarkup(<ShortcutsList mac all onAll={noop} />).match(/<dt/g)).toHaveLength(ALL.length);
+  });
+  test("the button behind the first ones speaks the page's language", () => {
+    setCurrentLang("id");
+    try {
+      expect(renderToStaticMarkup(<ShortcutsList mac all={false} onAll={noop} />)).toContain(">Tampilkan semua shortcut</button>");
+    } finally { setCurrentLang("en"); }
   });
   test("a key of his own shows on the sheet in place of the default", () => {
     setOverrides(["notes=Alt+Shift+KeyX"]);

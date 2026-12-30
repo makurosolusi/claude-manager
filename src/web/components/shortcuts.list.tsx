@@ -1,5 +1,8 @@
 import { isAppWindow } from "@/lib/install.app.ts";
 import { keysOf, MORE_SHORTCUTS, topShortcuts, useAllKeys, type Shortcut } from "@/lib/shortcuts.list.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ all: "Show all shortcuts" }, { all: "Tampilkan semua shortcut" });
 
 /** Keys as caps, one beside the other. */
 export const KeyCaps = ({ keys }: { keys: readonly string[] }) =>
@@ -25,7 +28,7 @@ export function ShortcutsList({ mac, all, onAll, app = isAppWindow() }: { mac: b
   return (
     <>
       <Rows items={all ? [...top, ...MORE_SHORTCUTS] : top} mac={mac} />
-      {!all && <button type="button" onClick={onAll} className="focus-ring min-h-8 self-start rounded-sm text-sm underline underline-offset-2 max-sm:min-h-11">Show all shortcuts</button>}
+      {!all && <button type="button" onClick={onAll} className="focus-ring min-h-8 self-start rounded-sm text-sm underline underline-offset-2 max-sm:min-h-11">{SAY().all}</button>}
     </>
   );
 }
