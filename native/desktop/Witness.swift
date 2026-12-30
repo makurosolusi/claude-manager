@@ -332,8 +332,8 @@ final class Watched {
       // In a web page the bar may be that of the page and not of the list inside it: there it proves something only when it moved to the end.
       w.shown = (barX ?? barY).flatMap(place).map { .number($0, min: 0, max: 1) }
       if of.web, !first, w.shown == before.shown || goal.stands(in: w.shown, before: nil, step: nil) != true { w.shown = nil }
-      // From behind the engine names the last thing at that end, and it lies in view or not. Before the step nobody has looked for it.
-      if of.web, of.behind { w.shown = first ? nil : found.flatMap { el in of.el.flatMap { outer in ask { endShows(el, of: outer, at: edge, value: calls.read, frame: calls.frame) } } } == true ? .number(edge.place, min: 0, max: 1) : nil }
+      // The engine names the last thing at that end, and it lies in view or not. Before the step nobody has looked for it. In front there may be none to name.
+      if of.web, of.behind || found != nil { w.shown = first ? nil : found.flatMap { el in of.el.flatMap { outer in ask { endShows(el, of: outer, at: edge, value: calls.read, frame: calls.frame) } } } == true ? .number(edge.place, min: 0, max: 1) : nil }
     } else if case .goal(.inView) = want {
       w.shown = found.flatMap { el in ask { liesInView(el, value: calls.read, frame: calls.frame) } }.map(Shown.inView)
     } else if case .row = want {

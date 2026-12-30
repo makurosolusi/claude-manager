@@ -33,24 +33,37 @@ extension BehindEngine {
       if began { return true } // the judge reads where it stands
       throw cannotScroll
     }
+    // In a page the last thing at that end tells where it stands, as from behind. The wheel brings nothing that lies beside the view.
+    func isThere() throws -> Bool {
+      guard aim.web, aim.role != kAXWindowRole, let view = try pageView(aim), !view.isEmpty else { return false }
+      let across: ClosedRange<Double> = edge.isVertical ? view.minX...view.maxX : view.minY...view.maxY
+      found = try answered { outermost(in: aim.el, at: edge, view: view, across: across, value: calls.read, frame: calls.frame) }
+      return found.map { endShows($0, of: aim.el, at: edge, value: calls.read, frame: calls.frame) == true } == true
+    }
+    if try isThere() { throw isAtEnd(edge) }
     let far = edge.place == 1 ? scrollMax : -scrollMax
     var quiet = 0, wheels = 0
     while quiet < 2, wheels < wheelsMax, nowNs() + spareNs < deadlineNs {
       wheels += 1
       quiet = try wheel(edge.isVertical ? .wheel(dx: 0, dy: far) : .wheel(dx: far, dy: 0), aim, still, deadlineNs) ? 0 : quiet + 1
+      if try isThere() { return true }
     }
-    return true
+    return true // the judge reads where it stands
+  }
+
+  /// The part of a page's element that can be seen.
+  private func pageView(_ aim: Aim) throws -> CGRect? {
+    try answered { climb(aim.el).reduce(calls.frame(aim.el)) { seen, at in
+      guard [kAXScrollAreaRole, kAXWindowRole].contains(at.role), let f = calls.frame(at.el) else { return seen }
+      return seen?.intersection(f)
+    } }
   }
 
   /// In a page from behind the last thing at that end is brought into view, and looked for again: a list may load more then. The judge looks at `found`.
   /// Until it moves, a slow page is waited for as long as the judge would; only one that stands still then takes no scroll.
   private func scrollPage(to edge: Edge, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
     guard aim.role != kAXWindowRole else { throw cannotScrollPage } // the browser's own parts lie around the page
-    let view = try answered { climb(aim.el).reduce(calls.frame(aim.el)) { seen, at in
-      guard [kAXScrollAreaRole, kAXWindowRole].contains(at.role), let f = calls.frame(at.el) else { return seen }
-      return seen?.intersection(f)
-    } }
-    guard let view, !view.isEmpty else { throw cannotScrollPage }
+    guard let view = try pageView(aim), !view.isEmpty else { throw cannotScrollPage }
     func side(_ f: CGRect) -> (from: Double, to: Double) { edge.isVertical ? (f.minX, f.maxX) : (f.minY, f.maxY) }
     var across: ClosedRange<Double> = -.infinity ... .infinity
     func last() throws -> AXUIElement? { try answered { outermost(in: aim.el, at: edge, view: view, across: across, value: calls.read, frame: calls.frame) } }

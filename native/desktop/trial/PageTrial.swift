@@ -260,8 +260,9 @@ private func seenCases(_ out: inout [String: Bool]) {
   world.whole = WholeTree(calls: WholeTreeCalls(started: { _ in nil }, chromeLike: { _ in false }, isOn: { _, _ in false }, set: { _, _, _ in .success }))
   world.secureInput = { false }
   /// A list of 50 rows in a page, scrolled down from behind. `bar`: where the bar of the page stands before and after, nil when there is none.
-  /// `endless`: ten more rows come with each last one.
-  func down(bar: (from: Double, to: Double)?, endless: Bool = false) -> (verdict: Verdict?, r: Refused?, atEnd: Bool) {
+  /// `endless`: ten more rows come with each last one. `front`: in the window in front, where the wheel does it. `at`: where it stands before.
+  /// `holds`: the page keeps it there. `link`: one far beside it, above all. `wheels`: how often the wheel turned.
+  func down(bar: (from: Double, to: Double)?, endless: Bool = false, front: Bool = false, edge: String = "bottom", at: Double = 0, rows: Int = 50, holds: Bool = false, link: Bool = false) -> (verdict: Verdict?, r: Refused?, atEnd: Bool, wheels: Int) {
     let mac = M(), eyes = Eyes(Camera()), whole = CGRect(x: 100, y: 100, width: 700, height: 500), view = CGRect(x: 120, y: 200, width: 300, height: 100)
     madeUp = mac.screen; world.places = mac.calls
     let window = mac.add(kAXWindowRole, "Letter", whole, in: mac.app(M.letter)), area = mac.add(kAXScrollAreaRole, "", whole, in: window)
@@ -273,10 +274,17 @@ private func seenCases(_ out: inout [String: Bool]) {
       scroller = mac.add(kAXScrollBarRole, "", CGRect(x: 790, y: 100, width: 10, height: 500), in: area, [kAXValueAttribute: bar.from as CFNumber])
       area.more[kAXVerticalScrollBarAttribute] = scroller!.el
     }
-    var top = 0.0
-    func lay() { for (i, row) in el.kids.enumerated() { row.frame = CGRect(x: 120, y: view.minY - top + Double(i) * 20, width: 300, height: 20) } }
+    let sideways = edge == "left" || edge == "right", beside = link ? mac.add("AXLink", "Skip", in: el) : nil, first = el.kids.count, long = sideways ? 90.0 : 20.0, seen = sideways ? view.width : view.height
+    var top = at, wheels = 0
+    func lay() {
+      for (i, row) in el.kids.dropFirst(first).enumerated() {
+        let from = Double(i) * long - top
+        row.frame = sideways ? CGRect(x: view.minX + from, y: view.minY, width: long, height: 100) : CGRect(x: 120, y: view.minY + from, width: 300, height: 20)
+      }
+      beside?.frame = CGRect(x: -9999, y: view.minY - top - 20, width: 100, height: 20)
+    }
     func grow(_ n: Int) { for _ in 0..<n { _ = mac.add(kAXGroupRole, "", in: el) }; lay() }
-    grow(50)
+    grow(rows)
     var calls = BehindCalls.macOS
     calls.actions = { _ in [] }; calls.settable = { _, _ in false }; calls.set = { _, _, _ in .failure }
     calls.act = { at, name in
@@ -286,16 +294,31 @@ private func seenCases(_ out: inout [String: Bool]) {
       if endless, i == el.kids.count - 1 { TrialClock.after(0.03) { grow(10) } }
       return .success
     }
-    func atEnd() -> Bool { el.kids.last!.frame!.maxY <= view.maxY }
+    func atEnd() -> Bool {
+      let last = el.kids.last!.frame!, start = el.kids[first].frame!
+      return ["bottom": last.maxY <= view.maxY, "top": start.minY >= view.minY, "right": last.maxX <= view.maxX, "left": start.minX >= view.minX][edge]!
+    }
+    /// The wheel as a page takes it.
+    func turn(_ move: Hand) {
+      guard case let .wheel(dx, dy) = move else { return }
+      wheels += 1
+      let to = min(max(0, top + (sideways ? dx : dy)), max(0, Double(el.kids.count - first) * long - seen))
+      guard !holds, to != top else { return }
+      top = to; lay()
+      if let bar { scroller?.more[kAXValueAttribute] = bar.to as CFNumber }
+      if endless, edge == "bottom" { TrialClock.after(0.03) { grow(10) } }
+    }
     do {
-      eyes.pin = Pin(pid: M.letter, windowId: 10)
+      eyes.pin = front ? nil : Pin(pid: M.letter, windowId: 10)
       let v = try eyes.find(Wish(["named": ["name": "Rows"] as Json, "for": "scroll", "wait": 0, "scroll": false])) {}
-      let act = try Act(["snap": (v["snap"] as? Json ?? v)["id"] as? String ?? "", "at": ["ref": 0]].merging(to("bottom")) { $1 })
+      let act = try Act(["snap": (v["snap"] as? Json ?? v)["id"] as? String ?? "", "at": ["ref": 0]].merging(to(edge)) { $1 })
       _ = try eyes.look(act)
-      let aim = try eyes.aim(nil), watch = try eyes.watch(act) {}, engine = BehindEngine(calls: calls)
-      let left = try engine.send(Deed(act, front: false), to: aim, still: {}, may: {}, deadlineNs: nowNs() + 8_000_000_000)
-      return (try watch.verdict(of: engine, left: left), nil, atEnd())
-    } catch { return (nil, error as? Refused, atEnd()) }
+      var aim = try eyes.aim(nil)
+      if front { aim.hand = turn }
+      let watch = try eyes.watch(act) {}, engine = BehindEngine(calls: calls)
+      let left = try engine.send(Deed(act, front: front), to: aim, still: {}, may: {}, deadlineNs: nowNs() + 8_000_000_000)
+      return (try watch.verdict(of: engine, left: left), nil, atEnd(), wheels)
+    } catch { return (nil, error as? Refused, atEnd(), wheels) }
   }
   let short = down(bar: (0, 0.97)), inner = down(bar: (1, 1), endless: true), none = down(bar: nil), never = down(bar: nil, endless: true)
   out["14 the bar of the page stays short of its end, the last thing is in view: \(short)"] = short.verdict == reached && short.atEnd
@@ -304,6 +327,25 @@ private func seenCases(_ out: inout [String: Bool]) {
   out["15 the page goes to its end with it, the list in it does not: \(along)"] = along.verdict == .sent && !along.atEnd
   out["16 no bar to read, the last thing is in view: \(none)"] = none.verdict == reached && none.atEnd
   out["16 no bar to read and no end: \(never)"] = never.verdict == .sent && !never.atEnd
+
+  // In front the wheel does it, and the same last thing tells it. Of the 50 rows five are in view, and of twelve columns three and a third.
+  for (edge, at, rows, end) in [("bottom", 0, 50, 900), ("top", 900, 50, 0), ("right", 0, 12, 780), ("left", 780, 12, 0)] as [(String, Double, Int, Double)] {
+    let there = down(bar: nil, front: true, edge: edge, at: at, rows: rows), again = down(bar: nil, front: true, edge: edge, at: end, rows: rows)
+    out["26 in front to the \(edge): \(there)"] = there.verdict == reached && there.atEnd
+    let way = ["bottom": "down", "top": "up"][edge] ?? edge
+    out["26 in front, at the \(edge) already: as in AppKit: \(again)"] = again.r?.message == "This is already scrolled all the way \(way)." && again.r?.began == false && again.wheels == 0
+    let held = down(bar: nil, front: true, edge: edge, at: at, rows: rows, holds: true)
+    out["27 a page that holds it, to the \(edge): never done: \(held)"] = held.verdict == .sent && !held.atEnd
+  }
+  let few = down(bar: nil, front: true, rows: 3), beside = down(bar: nil, front: true, edge: "top", at: 900, link: true)
+  out["27 one with nothing to scroll: \(few)"] = few.r?.message == "This is already scrolled all the way down."
+  out["26 a link beside the page is no end of it: \(beside)"] = beside.verdict == reached && beside.atEnd
+  // The bar is the page's. It proves nothing of the list in it, and nothing against it.
+  let whole = down(bar: (1, 1), front: true), shorter = down(bar: (0, 0.97), front: true), more = down(bar: (0.9, 1), endless: true, front: true), on = down(bar: nil, endless: true, front: true)
+  out["28 in front, the page is at its end all along, the list goes to its own: \(whole)"] = whole.verdict == reached && whole.atEnd
+  out["28 in front, the bar of the page stays short of its end: \(shorter)"] = shorter.verdict == reached && shorter.atEnd
+  out["28 in front, the page goes to its end, the list in it does not: \(more)"] = more.verdict == .sent && !more.atEnd
+  out["28 in front, a list without an end: \(on)"] = on.verdict == .sent && !on.atEnd
 }
 
 // MARK: a page of WebKit
