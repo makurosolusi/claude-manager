@@ -453,7 +453,7 @@ export function createConversation(d: ConvDeps) {
     const since = spokeAt;
     do holdAt += BARGE.HOLD_MAX_MS; while (holdAt <= Date.now()); // a reply that came late in the turn asks once
     const his = outcomeOf({ text: words, clear: mic?.vad.clear() ?? null, said: [r.cutText ?? ""], brief: false }) === "turn"
-      && (pressed || callsName(words, d.name?.() ?? null) || sendsRow(words) || (opened && whose.heard()) || (await quick.soFar(words)) === "pass");
+      && (pressed || callsName(words, d.name?.() ?? null) || sendsRow(words) || (opened ? whose.heard() : (await quick.soFar(words)) === "pass"));
     if (!his && since === spokeAt) endTurn();
   }
 
@@ -562,7 +562,7 @@ export function createConversation(d: ConvDeps) {
     const r = m.vad.feed(hear(m), now, endMs);
     preview?.hear(m.vad);
     // Nothing is asked about words that send the held row, that may be the manager's own voice, or whose beginning is missing: it may be a
-    // "jangan". Those are judged once the turn is written down, or when a reply waits long for them (stillHis).
+    // "jangan". Those are judged once the turn is written down, from its recording.
     if (state === "hearing" && !paused.on && !opened && !sendsRow(words) && !alreadyOut(words, spokeAt) && !(tail && repeatsTail(words, tail))) quick.beat({ heard: words, heardAt, quiet: m.vad.quiet(now), echo: b.r.cutText });
     if (r === "speech" && state !== "hearing") { began(); quick.speech(); go("hearing"); d.onNote(null, null); preview?.speech(); }
     else if (r === "speech" && replyWaits() && (wordless ? now - pausedAt >= BARGE.NO_WORDS_MS : now >= holdAt)) void stillHis(words);

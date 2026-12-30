@@ -945,15 +945,23 @@ describe("in a conversation", () => {
     h.c.stop(null);
   });
 
-  test.each<[QuickOut, boolean]>([[HOLD, false], [PASS, true]])("the bar ran out and there is no voice check: after 20 s his words are judged: %j, it goes on %p", async (says, on) => {
+  test("the bar ran out and there is no voice check: after 20 s his turn is written down, and nothing is asked about live words without their beginning", async () => {
     const h = await speaking();
     await barred(h);
     speaks = () => ({ print: null });
-    answer = says;
-    let at = 0;
-    await voice("cerita yang panjang sekali", 40_000, () => { if (!at && opens(h)) at = fx.now; return !at || (h.state() === "hearing" && fx.now - at < 22_000); });
+    answer = PASS;
+    calls.length = 0;
+    let at = 0, early = 0;
+    await voice("hapus semua laporan yang lama", 40_000, () => {
+      if (!at && opens(h)) at = fx.now;
+      if (h.state() === "hearing") early = judged().length;
+      return !at || (h.state() === "hearing" && fx.now - at < 22_000);
+    });
     expect(fx.now - at).toBeGreaterThanOrEqual(20_000);
-    expect(h.state() === "hearing").toBe(on);
+    expect(fx.now - at).toBeLessThan(21_000);
+    expect(h.state()).not.toBe("hearing");
+    expect(early).toBe(0);
+    expect(judged()).not.toEqual([]); // asked once the turn was over, about what its recording said
     h.c.stop(null);
   });
 
