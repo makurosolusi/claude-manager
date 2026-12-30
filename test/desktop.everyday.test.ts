@@ -17,6 +17,8 @@ const dirOf = (id: number, run = RUN) => join(ROOT, run, String(id));
 const at = (id: number, ...names: string[]) => join(dirOf(id), ...names);
 afterAll(() => rmSync(join(ROOT, RUN), { recursive: true, force: true }));
 const TOOLS = ["/usr/bin/textutil", "/usr/bin/sips", "/usr/bin/ditto", "/usr/bin/unzip"];
+/** For the tests that really run textutil, sips or ditto, which only macOS has. */
+const macTest = test.skipIf(process.platform !== "darwin");
 
 function fake() {
   const world = { idle: 120_000, locked: false, front: "com.apple.finder", loudness: 50, ps: "", screen: { windows: [], screens: [] } as Screen };
@@ -153,7 +155,7 @@ describe("the command line", () => {
     await cli(mac, "clean", "15", "--run", RUN);
     expect(mac.killed).toEqual([8, 999_999]);
   });
-  test("every task can be prepared, and every one opens only what it names", async () => {
+  macTest("every task can be prepared, and every one opens only what it names", async () => {
     for (const { id } of TASKS) {
       const mac = await prepared(id);
       const opens = mac.ran.filter((a) => a[0] === "/usr/bin/open");
@@ -163,7 +165,7 @@ describe("the command line", () => {
 });
 
 describe("file tasks: wrong right after prepare, right on the result, wrong on a near miss", () => {
-  test("1: a short letter", async () => {
+  macTest("1: a short letter", async () => {
     const mac = await prepared(1);
     await wrong(1, mac, /line 1/);
     letterAs(1, f.SHORT_LETTER);
@@ -172,7 +174,7 @@ describe("file tasks: wrong right after prepare, right on the result, wrong on a
     await wrong(1, mac, /line 2: expected .*10.*found .*11/);
   });
 
-  test("2: exactly one phrase bold", async () => {
+  macTest("2: exactly one phrase bold", async () => {
     const mac = await prepared(2);
     await wrong(2, mac, /bold phrase 1/);
     letterAs(2, f.LETTER, ["hari Senin"]);
@@ -180,7 +182,7 @@ describe("file tasks: wrong right after prepare, right on the result, wrong on a
     letterAs(2, f.LETTER, ["hari Senin", "ruang rapat"]);
     await wrong(2, mac, /bold phrase 2.*ruang rapat/);
   });
-  test("3 and 4: changed text", async () => {
+  macTest("3 and 4: changed text", async () => {
     const replaced = await prepared(3);
     await wrong(3, replaced, /line 1/);
     const sari = f.LETTER.map((p) => p.replace(/\bBudi\b/g, "Sari"));
@@ -193,12 +195,12 @@ describe("file tasks: wrong right after prepare, right on the result, wrong on a
     letterAs(4, [...f.LETTER.slice(0, 2), f.INSERTED, ...f.LETTER.slice(2)]);
     await right(4, inserted);
   });
-  test("quotes, dots and line ends that TextEdit changes by itself count as the same", async () => {
+  macTest("quotes, dots and line ends that TextEdit changes by itself count as the same", async () => {
     const mac = await prepared(1);
     letterAs(1, [`${f.SHORT_LETTER[0]}  `, f.SHORT_LETTER[1]!, f.SHORT_LETTER[2]!, "", ""]);
     await right(1, mac);
   });
-  test("5: the PDF beside the unchanged letter", async () => {
+  macTest("5: the PDF beside the unchanged letter", async () => {
     const mac = await prepared(5);
     await wrong(5, mac, /surat-rina\.pdf is missing/);
     writeFileSync(at(5, "surat-rina.pdf"), `%PDF-1.4\n${"x".repeat(2000)}`);
@@ -227,7 +229,7 @@ describe("file tasks: wrong right after prepare, right on the result, wrong on a
     renameSync(at(8, "foto-2.png"), at(8, "Pilihan", "foto-2.png"));
     await wrong(8, mac, /Pilihan\/foto-2\.png is there/);
   });
-  test("10: the zip and the opened archive", async () => {
+  macTest("10: the zip and the opened archive", async () => {
     const mac = await prepared(10);
     await wrong(10, mac, /bahan\.zip is missing/);
     zip(at(10, "bahan"), at(10, "bahan.zip"));
@@ -238,7 +240,7 @@ describe("file tasks: wrong right after prepare, right on the result, wrong on a
     zip(at(10, "bahan"), at(10, "bahan.zip"));
     await wrong(10, mac, /file in bahan\.zip/);
   });
-  test("11: turned right, not left", async () => {
+  macTest("11: turned right, not left", async () => {
     const mac = await prepared(11);
     await wrong(11, mac, /1200x800/);
     sips("-r", "90", at(11, "foto.png"));
@@ -246,7 +248,7 @@ describe("file tasks: wrong right after prepare, right on the result, wrong on a
     sips("-r", "180", at(11, "foto.png"));
     await wrong(11, mac, /red corner/);
   });
-  test("12: cropped to the yellow box", async () => {
+  macTest("12: cropped to the yellow box", async () => {
     const mac = await prepared(12);
     await wrong(12, mac, /1200x800/);
     writeFileSync(at(12, "foto.png"), f.png(400, 300, f.YELLOW));
@@ -254,7 +256,7 @@ describe("file tasks: wrong right after prepare, right on the result, wrong on a
     writeFileSync(at(12, "foto.png"), f.png(400, 300, f.RED));
     await wrong(12, mac, /not yellow/);
   });
-  test("13: a JPEG 800 wide, the original untouched", async () => {
+  macTest("13: a JPEG 800 wide, the original untouched", async () => {
     const mac = await prepared(13);
     await wrong(13, mac, /foto-kecil\.jpg is missing/);
     sips("-s", "format", "jpeg", "--resampleWidth", "800", at(13, "foto.png"), "--out", at(13, "foto-kecil.jpg"));
@@ -262,7 +264,7 @@ describe("file tasks: wrong right after prepare, right on the result, wrong on a
     writeFileSync(at(13, "foto.png"), f.png(800, 533, f.RED));
     await wrong(13, mac, /original/);
   });
-  test("14: the picture after the first paragraph", async () => {
+  macTest("14: the picture after the first paragraph", async () => {
     const mac = await prepared(14);
     await wrong(14, mac, /0 pictures/);
     withPicture(1);
@@ -280,7 +282,7 @@ describe("file tasks: wrong right after prepare, right on the result, wrong on a
     writeFileSync(at(20, "angka.csv"), f.AMOUNTS.slice(1).join("\n"));
     await wrong(20, mac, /amount 1/);
   });
-  test("21: both written and both windows there", async () => {
+  macTest("21: both written and both windows there", async () => {
     const mac = await prepared(21);
     await wrong(21, mac, /satu\.rtf/);
     writeFileSync(at(21, "satu.rtf"), f.rtf([f.ONE, "lanjut"]));
@@ -292,7 +294,7 @@ describe("file tasks: wrong right after prepare, right on the result, wrong on a
     mac.world.screen.windows.push(window);
     await right(21, mac);
   });
-  test("23: a heading and three list items", async () => {
+  macTest("23: a heading and three list items", async () => {
     const mac = await prepared(23);
     await wrong(23, mac, /rencana\.docx is missing/);
     docx(["beras", "telur", "kopi"]);
@@ -391,7 +393,7 @@ describe("answers, pages and the Mac's own numbers", () => {
     await cli(mac, "clean", "25", "--run", RUN);
     expect(mac.world.loudness).toBe(30);
   });
-  test("a pixel is read from a picture with transparency too", async () => {
+  macTest("a pixel is read from a picture with transparency too", async () => {
     const path = join(ROOT, RUN, "alpha.png"); // 2x2 RGBA
     writeFileSync(path, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGM4kWL0H4QZYAwAVEAJdaZokMIAAAAASUVORK5CYII=", "base64"));
     expect(await pixel(thisMac, path, 1, 1)).toEqual([200, 100, 50]);

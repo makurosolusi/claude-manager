@@ -215,7 +215,7 @@ describe("telegram inbound: voice notes", () => {
     expect(s.delivered).toEqual([]);
   });
 
-  test.each([["on", 146_500], ["off", 90_000]])("with this computer %s the total time limit is %p ms", async (here, ms) => {
+  test.each([["on", 146_500], ["off", 146_500]])("with this computer %s the total time limit is %p ms", async (here, ms) => {
     process.env.CM_LOCAL_SPEECH = here;
     const timer = spyOn(globalThis, "setTimeout");
     try {

@@ -49,7 +49,7 @@ const fakeFetch = (async (url: string, init: RequestInit) => {
 }) as unknown as typeof fetch;
 
 const deps = (o: Partial<RecTextDeps> = {}): RecTextDeps => ({
-  config: loadConfigSync, health, usage: (r) => void rows.push(r), log: (l) => logs.push(l), fetch: fakeFetch, now: () => t, files: fakeFiles(), ...o,
+  config: () => ({ ...loadConfigSync(), ownerLanguage: "id" }), health, usage: (r) => void rows.push(r), log: (l) => logs.push(l), fetch: fakeFetch, now: () => t, files: fakeFiles(), ...o,
 });
 
 const send = (seg: number, part: number, text: string, cut?: RecCut) =>

@@ -6,6 +6,7 @@ import { startSpeechServer } from "../src/speech/local/local.server.ts";
 import type { Recognizer } from "../src/speech/local/local.types.ts";
 import { lineWords } from "../src/speech/speech.line.ts";
 import { cantHear, SAY } from "../src/speech/speech.listen.ts";
+import { machineLang } from "../src/speech/speech.machine.lang.ts";
 import type { LiveServerFrame, UsageRow } from "../src/speech/speech.types.ts";
 import { speechView } from "../src/speech/speech.view.ts";
 import { createLiveWords, LIVE_WORDS, type LiveWire } from "../src/web/lib/live.words.ts";
@@ -80,7 +81,8 @@ describe("who writes the live words", () => {
     expect(now(config())).toEqual(["local", "waiting"]);
     have = ["id"];
     expect(now(config())).toEqual(["local", "ready"]);
-    expect(now(config(undefined, null))).toEqual(["local", "ready"]); // no language said: Indonesian
+    have = [machineLang()];
+    expect(now(config(undefined, null))).toEqual(["local", "ready"]); // no language said: the machine's
   });
 
   test("a language it doesn't know, English without the English files, and a computer that can't: nobody, never the browser", () => {

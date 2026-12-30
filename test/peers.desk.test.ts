@@ -428,7 +428,7 @@ describe("bypasses", () => {
     expect(argv).toEqual([
       "/x/claude", "-p", "--model", "haiku", "--output-format", "json", "--json-schema",
       '{"type":"object","properties":{"reply":{"type":["string","null"]},"ask":{"type":["string","null"]}},"required":["reply","ask"],"additionalProperties":false}',
-      "--no-session-persistence", "--permission-prompts", "none", "--max-budget-usd", "0.02", "--system-prompt", deskSystemPrompt("Baru", "home"),
+      "--max-budget-usd", "0.02", "--no-session-persistence", "--permission-prompts", "none", "--system-prompt", deskSystemPrompt("Baru", "home"),
       "--tools", "", "--strict-mcp-config", "--setting-sources", "",
     ]);
     expect(opts.timeoutMs).toBe(60_000);

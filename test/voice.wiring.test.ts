@@ -10,6 +10,7 @@ import { HOST_VERBS, SHUTDOWN_SAFE_VERBS } from "../src/host/host.types.ts";
 import { startVoiceFor, VOICE_NOTICE_CODE, type StartVoiceFor } from "../src/host/host.voice.ts";
 import type { LocalFiles } from "../src/speech/local/local.ready.ts";
 import type { MacVoice } from "../src/speech/speech.mac.ts";
+import { machineLang } from "../src/speech/speech.machine.lang.ts";
 import type { UsageRow } from "../src/speech/speech.types.ts";
 import type { VoiceDeps, VoiceHost } from "../src/voice/voice.host.ts";
 import { fakeFiles } from "./fixtures/speech/engine.fixture.ts";
@@ -54,8 +55,9 @@ describe("startVoiceFor", () => {
     };
     const used = (role: "listen" | "speak", more: Partial<UsageRow> = {}): UsageRow => ({ at: new Date().toISOString(), id: "openrouter", role, ok: true, usd: 0, ...more });
     const all = await run(async () => [used("listen"), used("speak")]);
-    expect([[...new Set(all.started)].sort(), all.days]).toEqual([["listen en", "listen id", "speak id"], 30]);
-    expect((await run(async () => [used("listen", { try: true })])).started).toEqual(["speak id"]);
+    const own = machineLang(); // the temp config says no owner language; English is always listened for too
+    expect([[...new Set(all.started)].sort(), all.days]).toEqual([[...new Set(["listen en", `listen ${own}`, `speak ${own}`])].sort(), 30]);
+    expect((await run(async () => [used("listen", { try: true })])).started).toEqual([`speak ${own}`]);
     expect((await run(async () => [used("listen")], "off")).started).toEqual([]);
     expect((await run(async () => { throw new Error("ledger broken"); })).logs).toContain("ledger broken");
   });

@@ -52,6 +52,11 @@ const PAGES: Record<string, string> = {
 /** Hard to read on white, so a check that saw it names it. */
 const FAINT = "color:#bbb";
 const FRAME = `<iframe src="/never" width="300" height="100" title="Advert"></iframe>`;
+/**
+ * Tells the server that a view has looked: the page starts a little way down, and a view scrolls it to the top. A picture
+ * answered then was still loading for that view and is through before the end of the check, however fast the machine is.
+ */
+const TELLS_LOOKED = `<script>scrollTo(0,10);const seen=setInterval(()=>{if(!scrollY){clearInterval(seen);fetch("/looked")}},10)</script>`;
 Object.assign(PAGES, {
   "/advert": `<p style="${FAINT}">Faint words</p>${FRAME}`,
   "/picture": `<p>Words</p><img src="/late.svg" width="200" height="100" alt="The shop">`,
@@ -60,14 +65,15 @@ Object.assign(PAGES, {
   "/style": `<link rel="stylesheet" href="/late.css"><p class="faint">Styled late</p>${FRAME}`,
   "/ticker": `<p id="t">0</p><script>setInterval(()=>{t.textContent=String(Date.now())},50)</script>${FRAME}`,
   "/below": `<p>Words</p><div style="height:4000px"></div><p id="t">0</p><script>setInterval(()=>{t.textContent=String(Date.now())},50)</script>${FRAME}`,
-  "/further": `<p>Words</p><div style="height:4000px"></div><img src="/later.none" width="200" height="100" alt="The gone one"><img src="/never" width="200" height="100" alt="The slow one"><img src="/never?lazy" loading="lazy" width="200" height="100" alt="The lazy one" style="margin-top:9000px">`,
-  "/arrives": `<p>Words</p><div style="height:4000px"></div><img src="/later.svg" width="200" height="100" alt="The shop">`,
+  "/further": `<p>Words</p><div style="height:4000px"></div><img src="/later.none" width="200" height="100" alt="The gone one"><img src="/never" width="200" height="100" alt="The slow one"><img src="/never?lazy" loading="lazy" width="200" height="100" alt="The lazy one" style="margin-top:9000px">${TELLS_LOOKED}`,
+  "/arrives": `<p>Words</p><div style="height:4000px"></div><img src="/later.svg" width="200" height="100" alt="The shop">${TELLS_LOOKED}`,
 });
-const LATE:Record<string, [number, string, string, number]> = {
+/** How long each takes to answer, in ms; null: once a view has looked. */
+const LATE: Record<string, [number | null, string, string, number]> = {
   "/late.svg": [2000, `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100"/></svg>`, "image/svg+xml", 200],
   "/late.none": [2000, "none", "text/plain", 404],
-  "/later.svg": [700, `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100"/></svg>`, "image/svg+xml", 200],
-  "/later.none": [700, "none", "text/plain", 404],
+  "/later.svg": [null, `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100"/></svg>`, "image/svg+xml", 200],
+  "/later.none": [null, "none", "text/plain", 404],
   "/late.css": [1500, `.faint{${FAINT}}`, "text/css", 200],
 };
 
@@ -112,6 +118,7 @@ describe.skipIf(!chrome)("browser qc on pages that are not ready to be judged (r
       copyFileSync(from, agentBrowserPath(AGENT_BROWSER_PIN.version));
     }
     await ensureAgentBrowser();
+    let looked = Promise.withResolvers<void>();
     site = Bun.serve({
       port: 0, hostname: "127.0.0.1", idleTimeout: 0,
       async fetch(req) {
@@ -119,8 +126,13 @@ describe.skipIf(!chrome)("browser qc on pages that are not ready to be judged (r
         const late = LATE[pathname];
         if (late) {
           const [ms, body, type, status] = late;
-          await Bun.sleep(ms);
+          await (ms === null ? looked.promise : Bun.sleep(ms));
           return new Response(body, { status, headers: { "content-type": type, "cache-control": "no-store" } });
+        }
+        if (pathname === "/looked") {
+          looked.resolve();
+          looked = Promise.withResolvers<void>();
+          return new Response();
         }
         if (pathname === "/never" || pathname === "/hang") return new Promise<Response>(() => {});
         return html(PAGES[pathname] ?? "none");
