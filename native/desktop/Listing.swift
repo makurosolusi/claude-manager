@@ -49,7 +49,12 @@ final class Listing {
   func isLongFar(_ e: Element) -> Bool { if case .named = wanted { return isLong(e) } else { return false } }
   private func isLong(_ e: Element) -> Bool { longRoles.contains(e.role) && e.kids.count > longMin }
 
+  /// What lies in a row of a list. That row tells the name of its file already.
+  private var inRow: Set<AXUIElement> = []
+  func isTold(_ e: Element) -> Bool { e.isFile && inRow.contains(e.el) }
+
   func kids(_ e: Element, within clip: CGRect) -> [AXUIElement] {
+    if e.role == kAXScrollBarRole { return [] } // its parts have no names, and nobody looks for them
     var out: [AXUIElement]?
     if let hits = below[e.el], !hits.isEmpty { out = ordered(e, hits) }
     else if e.role == webArea { sawPage = true; out = page(e) }
@@ -57,6 +62,7 @@ final class Listing {
     else if case .named = wanted {} else { out = shown(e, clip) }
     let all = out ?? e.kids
     if e.role == webArea || paged.contains(e.el) { paged.formUnion(all) }
+    if e.role == kAXRowRole || inRow.contains(e.el) { inRow.formUnion(all) }
     labels.lead(e, to: all)
     return all
   }
@@ -168,7 +174,7 @@ struct Nodes {
     func node(_ e: Element) -> Node { Node(e: e, called: e.called(listing.calls)) }
     let all = walk(roots, limit: findLimit, ms: findMs, within: within, listing: listing, inScrolls: true) { e in
       listing.labels.saw(e)
-      guard let f = e.frame, f.width > 1, f.height > 1 else { return true }
+      guard let f = e.frame, f.width > 1, f.height > 1, !listing.isTold(e) else { return true }
       if isControl(e.role) || e.secure {
         if controls.count < max { controls.append(node(e)); lacks = lacks || listing.lacksState(e) }
       } else if listRoles.contains(e.role) {

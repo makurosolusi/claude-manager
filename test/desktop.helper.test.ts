@@ -2013,6 +2013,13 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     console.log(p.stderr.toString().match(/^look, ms.*$/m)?.[0]);
   }, 65_000);
 
+  test("a file in a column is a row with its name, and the box of a rename is a text field, on a made-up screen", () => {
+    const p = Bun.spawnSync([trial, `${MARKER}-files`], { timeout: 60_000 });
+    const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
+    expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
+    for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
+  }, 65_000);
+
   test("the helper and the rules know the same programs and endings", () => {
     const source = (path: string) => readFileSync(join(import.meta.dir, "..", path), "utf8");
     /** The texts between a list's name and its closing bracket. */

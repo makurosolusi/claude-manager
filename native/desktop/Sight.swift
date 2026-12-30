@@ -183,7 +183,7 @@ func gather(_ roots: [Root], _ names: [Named], limit: Int = findLimit, ms: UInt6
     let away = drawn && !f.intersects(next.clip)
     if away && !listing.holds(e.el) { continue }
     if !away { listing.labels.saw(e) }
-    if !away, f.width > 1, f.height > 1, names.contains(where: { $0.fits(e.role, e.subrole) }) {
+    if !away, f.width > 1, f.height > 1, !listing.isTold(e), names.contains(where: { $0.fits(e.role, e.subrole) }) {
       let called = e.called(listing.calls)
       if !called.isOwn && borrows(e.role, e.subrole) { needy.append((seen.count, e)) }
       seen.append(Seen(el: e.el, role: e.role, subrole: e.subrole, name: called.name, frame: f, secure: e.secure, enabled: e.enabled, on: e.on, inside: next.inside, first: next.first, lacks: listing.lacksState(e), also: called.also, rank: next.rank))
@@ -229,7 +229,7 @@ struct ScreenSight: Sight {
     let pulled = bar.map { axElements(axValue($0, kAXSelectedChildrenAttribute)).flatMap { axElements(axValue($0, kAXChildrenAttribute)) } } ?? []
     let top = named.contains { $0.kind == .menu } ? bar.map { axElements(axValue($0, kAXChildrenAttribute)) } ?? [] : []
     let roots = menus.enumerated().map { Root(el: $1, clip: .infinite, first: true, rank: $0) } + pulled.map { Root(el: $0, clip: .infinite, first: true, rank: menus.count) }
-      + [Root(el: front.window, clip: area, first: false, rank: menus.count)] + top.map { Root(el: $0, clip: .infinite, first: false, rank: menus.count) }
+      + ([front.window] + [front.looseField()].compactMap { $0 }).map { Root(el: $0, clip: area, first: false, rank: menus.count) } + top.map { Root(el: $0, clip: .infinite, first: false, rank: menus.count) }
     let got = try gathered(roots, named, whole: whole, check: check)
     return Round(place: Whereabouts(pid: front.pid, windowId: front.id, frame: front.frame, bundleId: front.bundleId), seen: got.seen, complete: got.complete, page: got.page)
   }

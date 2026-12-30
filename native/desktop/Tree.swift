@@ -81,15 +81,27 @@ struct Element {
   let trash: Bool, enabled: Bool
   /// What this text says it is the title of.
   var serves: [AXUIElement] = []
+  /// The name of a file, drawn as a text field that nobody types in: a row, titled after the file. Finder's columns and the Open and Save windows have them.
+  var isFile = false
+  var hasKeys = false
 
   init?(_ el: AXUIElement) {
     let names = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute, kAXPlaceholderValueAttribute,
-                 kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXURLAttribute, kAXEnabledAttribute, kAXServesAsTitleForUIElementsAttribute]
+                 kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXURLAttribute, kAXEnabledAttribute, kAXServesAsTitleForUIElementsAttribute,
+                 kAXFocusedAttribute, "AXFilename"]
     guard let v = axValues(el, names) else { return nil }
     v.prefix(9).forEach(Late.note) // up to the children: what tells which element it is and what lies in it
-    guard let role = v[0] as? String else { return nil }
+    guard var role = v[0] as? String else { return nil }
     func text(_ i: Int) -> String { clean(v[i] as? String ?? "") }
-    self.el = el; self.role = role; subrole = text(1); title = text(2); about = text(3); help = text(4); hint = text(5)
+    subrole = text(1); title = text(2); about = text(3); help = text(4); hint = text(5)
+    hasKeys = boolean(v[12]) == true
+    let file = text(13)
+    if role == kAXTextFieldRole, subrole != kAXSecureTextFieldSubrole, !hasKeys, !file.isEmpty || (v[9] as? URL)?.isFileURL == true {
+      isFile = true; role = kAXRowRole
+      let shown = file.isEmpty ? clean(axValue(el, kAXValueAttribute) as? String ?? "") : file
+      if !shown.isEmpty { title = shown }
+    }
+    self.el = el; self.role = role
     frame = axBox(v[6], v[7]); kids = axElements(v[8]); serves = axElements(v[11])
     let path = (v[9] as? URL)?.path ?? ""
     trash = subrole == "AXTrashDockItem" || path.hasSuffix("/.Trash") || path.hasSuffix("/.Trashes") || trashNames.contains((title.isEmpty ? about : title).lowercased())
@@ -97,7 +109,11 @@ struct Element {
     enabled = boolean(v[10]) != false || !isControl(role)
   }
   var secure: Bool { subrole == (kAXSecureTextFieldSubrole as String) }
-  var isText: Bool { role == kAXStaticTextRole }
+  var isText: Bool { role == kAXStaticTextRole || isFile }
+  /// A field with the keyboard that hangs on its program instead of a window, as the box in which Finder renames a file.
+  func isLoose(_ calls: ListingCalls = .macOS) -> Bool {
+    hasKeys && !secure && fieldRoles.contains(role) && axElement(calls.value(el, kAXParentAttribute)).map { CFEqual($0, AXUIElementCreateApplication(axPid(el))) } == true
+  }
   /// A checkbox, switch or radio button: true, false, or NSNull when mixed. Nil for anything else.
   var on: Any? {
     guard [kAXCheckBoxRole, "AXSwitch", kAXRadioButtonRole].contains(role), let v = axValue(el, kAXValueAttribute) as? NSNumber else { return nil }
@@ -116,6 +132,7 @@ struct Element {
     for s in [says(calls), windowButtons[subrole] ?? ""] where !s.isEmpty { return Called(name: s) }
     if let t = axElement(calls.value(el, kAXTitleUIElementAttribute)).flatMap(calls.read) { let s = t.isText ? t.label(by: calls) : t.title; if !s.isEmpty { return Called(name: s) } }
     if !hint.isEmpty { return Called(name: hint, isHint: true) }
+    if isLoose(calls) { return Called(name: "Name") }
     if role == "AXCell" || role == kAXRowRole {
       let names = rowNames(rowTexts(calls)).map { clean($0) }
       return Called(name: names.first ?? "", also: Array(names.dropFirst()))
@@ -354,6 +371,15 @@ func only<T>(_ all: [T], where fits: (T) -> Bool) -> T? { let hits = all.filter(
 
 /// The element that gets the keyboard, whichever program it belongs to; with `pid` the one of that program, also behind others.
 func focused(_ pid: pid_t? = nil) -> AXUIElement? { axElement(axValue(pid.map(AXUIElementCreateApplication) ?? AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute)) }
+
+extension Front {
+  /// The field with the keyboard that is drawn in this window but in no window's tree. Only the window that has the keyboard can have one.
+  func looseField() -> AXUIElement? {
+    guard let el = focused(host), let e = Element(el), let f = e.frame, f.width > 1, f.height > 1, frame.contains(CGPoint(x: f.midX, y: f.midY)), e.isLoose(),
+          axElement(axValue(AXUIElementCreateApplication(host), kAXFocusedWindowAttribute)).map({ CFEqual($0, window) }) == true else { return nil }
+    return el
+  }
+}
 
 /// Who gets the keys of a program, for one window. `page`: something in its web page; WebKit does not name it. `nobody`: the program says that there
 /// is none, or it is in another window. `unknown`: it did not say.

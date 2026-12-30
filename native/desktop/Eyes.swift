@@ -213,7 +213,7 @@ class Eyes {
       try was?.picture.map { try z.frame(picture: CGSize(width: $0.image.width, height: $0.image.height), of: $0.scene.area, scale: CGFloat(display.pxW) / display.frame.width) }
     }
     let nodes = try untilWhole(asked: { _ in world.whole.asked(front.host) }, pause: { try pause(100, may); try prepare(front) }, {
-      Nodes(openMenus(of: front.host, in: drawn, focus: front.keysOf) + [front.window], Listing(.inView), max: nodesMax, within: try part ?? scene().area)
+      Nodes(openMenus(of: front.host, in: drawn, focus: front.keysOf) + [front.window, front.looseField()].compactMap { $0 }, Listing(.inView), max: nodesMax, within: try part ?? scene().area)
     }, lacks: \.lacks)
     var met: Set<AXUIElement> = [] // a menu that also hangs in the window is read twice
     let picked = Array((nodes.controls + nodes.labels).filter { met.insert($0.e.el).inserted }.prefix(nodesMax))
@@ -767,7 +767,7 @@ class Eyes {
   func aim(_ before: Aim?) throws -> Aim {
     guard let front = judgedIn, let el = target else { throw changed }
     if var before, before.window == front.id, CFEqual(before.el, el) { before.command = judged.command; return before }
-    let role = roleOf(el)
+    let drawn = roleOf(el), role = drawn == kAXTextFieldRole ? Element(el)?.role ?? drawn : drawn // the name of a file is pressed as the row it is told as
     guard axFrame(el) != nil || role == kAXMenuItemRole else { throw changed } // an item of a closed menu has no place
     return Aim(pid: front.host, window: front.id, role: role, web: CFEqual(el, front.window) ? hasPage(el) : rolesUp(el).contains { $0.role == "AXWebArea" }, el: el, command: judged.command,
                menus: { openMenus(of: front.host, in: windows(), focus: front.keysOf) })

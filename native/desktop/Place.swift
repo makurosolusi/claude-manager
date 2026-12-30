@@ -339,7 +339,7 @@ func finderOpens(_ act: Act, item: String?, on e: Element?, focus: AXUIElement?,
   } else if isTwice, let e {
     let url = itemURL(e.el, calls)
     // Nothing is opened by its title or an empty place.
-    guard url != nil || ancestors(e.el, max: 5).contains(where: { [kAXRowRole, "AXCell", kAXImageRole].contains(role($0)) }) else { return nil }
+    guard url != nil || e.isFile || ancestors(e.el, max: 5).contains(where: { [kAXRowRole, "AXCell", kAXImageRole].contains(role($0)) }) else { return nil }
     urls = [url]
   } else if act.verb == .click, let e {
     if !up.contains(where: { role($0) == kAXMenuBarRole }) {
@@ -398,7 +398,7 @@ func foldersInto(_ act: Act, item: String?, on e: Element?, drop: Element?, thin
     guard let drop else { return [] }
     if let url = itemURL(drop.el, calls) { return folders(url) }
     // A thing without an address is not the window it lies in.
-    return ancestors(drop.el, max: 5).contains { [kAXRowRole, "AXCell", kAXImageRole].contains(role($0)) } ? [] : document
+    return drop.isFile || ancestors(drop.el, max: 5).contains { [kAXRowRole, "AXCell", kAXImageRole].contains(role($0)) } ? [] : document
   }
   let isKey = act.chord.map { $0.flags.contains(.maskCommand) && $0.key == "v" } == true
   guard isKey || item.map({ says($0, "paste|tempel|move|pindahkan") }) == true else { return [] }

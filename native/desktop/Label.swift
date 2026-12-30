@@ -168,7 +168,7 @@ final class Labels {
   }
   func saw(_ e: Element) {
     let list = listRoles.contains(e.role)
-    guard e.isText || list || isControl(e.role), let f = e.frame, f.width > 1, f.height > 1, at[e.el] == nil else { return }
+    guard !e.isFile, e.isText || list || isControl(e.role), let f = e.frame, f.width > 1, f.height > 1, at[e.el] == nil else { return }
     // A tick with a title has its label in itself. A field with one still stands beside the label a person reads.
     let tick = tickRoles.contains(e.role), full = tick && !(e.title.isEmpty && e.about.isEmpty)
     var thing = Thing(frame: f, isText: e.isText, borrows: borrows(e.role, e.subrole) && !full, tick: tick, list: list, scope: scope[e.el], run: e.role == kAXIncrementorRole ? run[e.el] : nil)
