@@ -31,12 +31,14 @@ export function createHold(now: () => number = () => Date.now()) {
       const at = now(); // before the mic opens, which takes a moment
       on = { at, end: d.press() ? d.release : null, tapped: d.tapped };
     },
-    /** `lost`: the key can no longer be followed (another window, a hidden page), so nothing may go on by itself. */
-    up(lost = false): void {
+    /** `lost`: the key can no longer be followed (another window, a hidden page), so nothing may go on by itself. True when letting go
+     *  ended what the press began. */
+    up(lost = false): boolean {
       const was = on;
       on = null;
-      if (was?.end && (lost || now() - was.at >= HOLD_MS)) was.end();
-      else was?.tapped?.();
+      if (was?.end && (lost || now() - was.at >= HOLD_MS)) { was.end(); return true; }
+      was?.tapped?.();
+      return false;
     },
     /** The up that is still to come ends nothing: Esc dropped it, or its mic left the page (`d`). */
     forget(d?: Dictate): void { if (on && (!d || on.end === d.release)) on.end = null; },
@@ -51,8 +53,9 @@ export interface VoiceOffer {
   dictate: Dictate;
   /** It records, waits for the microphone or writes down: no conversation starts meanwhile. */
   busy?: () => boolean;
-  /** Switches the chat's voice replies, as a click on their button does. */
-  replies?: () => void;
+  /** Switches the chat's voice replies, as a click on their button does: now on, now off, or null when voice is not set up and the
+   *  settings were opened. Nothing where there is no such button. */
+  replies?: () => boolean | null | void;
   /** A mic beside a text of its own (a note), not a message box: only for a press while the focus is in `root`. */
   own?: boolean;
 }
@@ -99,9 +102,19 @@ function noTalkHere(taker: VoiceOffer | null): boolean {
   return !!box && !box.managerId;
 }
 
-/** The key of `action` went down or up, wherever it was pressed; only the dictate key has an up. False when nothing is there to take it. */
+/** The replies key. `taken`: something here takes it; `now`: what the switch answered, undefined when nothing was switched. */
+export function pressVoiceReplies(): { taken: boolean; now: boolean | null | void } {
+  const talks = isRunning();
+  const taker = voiceTaker();
+  const now = !talks && !taker?.busy?.() ? taker?.replies?.() : undefined; // in a conversation every answer is spoken; while dictating the button is off
+  return { taken: talks || !!taker, now };
+}
+
+/** The key of `action` went down or up, wherever it was pressed; only the dictate key has an up. Down: false when nothing is there to
+ *  take it. Up: true when letting go ended what the press began. */
 export function voicePress(action: (typeof ACTIONS)[number], down: boolean, lost = false): boolean {
-  if (!down) { if (action === "dictate") hold.up(lost); return true; }
+  if (!down) return action === "dictate" && hold.up(lost);
+  if (action === "replies") return pressVoiceReplies().taken;
   const talks = isRunning();
   if (action === "endConversation") {
     if (talks) stopConversation();
@@ -112,10 +125,6 @@ export function voicePress(action: (typeof ACTIONS)[number], down: boolean, lost
     const to = talks ? FOR_ME : taker?.dictate;
     if (to) hold.down(to);
     return !!to;
-  }
-  if (action === "replies") {
-    if (!talks && !taker?.busy?.()) taker?.replies?.(); // in a conversation every answer is spoken; while dictating the button is off
-    return talks || !!taker;
   }
   if (!talks && ([...offers].some((o) => o.busy?.()) || noTalkHere(taker))) return true; // one recording at a time
   const managerId = taker?.managerId ?? targetOf();

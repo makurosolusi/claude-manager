@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CONV_BUTTON_SAY } from "../src/web/components/conversation.button.tsx";
 import { VoiceButton } from "../src/web/components/voice.button.tsx";
-import { appendTranscript, fmtClock, keepStream, MIC_MAX_MS, MIC_SAY, micError, micNote, micUnavailable, needsKey, pickMime, sendAudio, stopDue, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
+import { appendTranscript, fmtClock, keepStream, MIC_MAX_MS, MIC_SAY, micError, micNote, micUnavailable, needsKey, pickMime, sendAudio, stopDue, TRANSCRIBE_PATH, watchLevel } from "../src/web/lib/mic.record.ts";
 import { currentLang, setCurrentLang } from "../src/lang/lang.ts";
 import { secureHint } from "../src/web/lib/secure.context.ts";
 
@@ -164,6 +164,32 @@ test("listenReady: asks once, caches briefly, asks again after the TTL, and says
   expect(MIC_SAY.noKey).toContain("Settings › Voice");
   expect(MIC_SAY.noKey).not.toContain("Speech providers");
   resetListenCheck();
+});
+
+/** The part to send of a clip that was read at `at` (ms after its start) and heard nothing at those moments. */
+function readsAt(at: number[], clipMs: number) {
+  const realNow = Date.now, realInterval = globalThis.setInterval;
+  let now = 1000, read: () => void = () => {};
+  Date.now = () => now;
+  globalThis.setInterval = ((fn: () => void) => { read = fn; return 0; }) as unknown as typeof setInterval;
+  try {
+    const ctx = { state: "running", createAnalyser: () => ({ fftSize: 0, getFloatTimeDomainData() {} }), createMediaStreamSource: () => ({ connect() {} }), close: async () => {} };
+    const level = watchLevel(ctx as unknown as AudioContext, {} as MediaStream, now, () => {});
+    for (const ms of at) { now = 1000 + ms; read(); }
+    const speech = level.speech(clipMs);
+    level.close();
+    return speech;
+  } finally { Date.now = realNow; globalThis.setInterval = realInterval; }
+}
+
+test("a clip read only now and then is sent whole; one read all along is cut to its speech", () => {
+  const every = (step: number, until: number) => Array.from({ length: until / step }, (_, i) => (i + 1) * step);
+  expect(readsAt(every(50, 3000), 3000)).toEqual([]); // no speech in it: never sent, as before
+  expect(readsAt(every(300, 3000), 3000)).toEqual([]);
+  expect(readsAt(every(1000, 3000), 3000)).toBeUndefined();
+  expect(readsAt([50, 100, 1100, 1150], 1180)).toBeUndefined(); // one gap is enough
+  expect(readsAt([900], 950)).toBeUndefined(); // a short clip with one late reading
+  expect(readsAt([50, 100], 1500)).toBeUndefined(); // the readings stopped before the clip did
 });
 
 test("the voice button starts off, dictates on a click, and says what a conversation does", () => {

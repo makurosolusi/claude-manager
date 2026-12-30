@@ -91,11 +91,12 @@ function KeyRow({ text, id }: { text: string; id: ActionId }) {
   return useKeyLabel(id) ? <span className="flex items-center justify-between gap-4 text-muted-foreground [@media(pointer:coarse)]:hidden">{text}<KeyHint id={id} /></span> : null;
 }
 
-/** What a click on the voice replies button does, and its key: on, off, or open the voice settings. */
-const pressReplies = ({ view, turnOn, turnOff }: MenuProps["replies"]): void => {
-  if (!view?.on) turnOn();
-  else if (view.ready) turnOff();
-  else location.hash = VOICE_KEY_HREF;
+/** What a click on the voice replies button does, and its key: on (true), off (false), or open the voice settings (null). */
+const pressReplies = ({ view, turnOn, turnOff }: MenuProps["replies"]): boolean | null => {
+  if (!view?.on) { turnOn(); return true; }
+  if (view.ready) { turnOff(); return false; }
+  location.hash = VOICE_KEY_HREF;
+  return null;
 };
 
 /** A button that waits for dictation to end: it keeps its place, so the mic does not move under the pointer. */

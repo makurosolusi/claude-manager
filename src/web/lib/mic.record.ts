@@ -189,14 +189,19 @@ function openAudio(): AudioContext | null {
 }
 const closeAudio = (ctx: AudioContext | null): void => { ctx?.close().catch((err: unknown) => console.warn("[mic] the level reader did not close", err)); };
 
+/** Readings further apart than this may have missed a word. */
+const SPARSE_MS = 300;
+
 /** Feeds `stream` (its level and the neural speech probability, vad.probe.ts) to a voice detector from `t0`. `speech(clipMs)` is the
  *  part to send (speechWindows; empty = no speech), or undefined when the mic was never read (no AudioContext, or one the browser held
- *  suspended): then the clip goes whole. `onRead` gets the detector after each reading; `source` is the mic's node (null: not read). */
-function watchLevel(ctx: AudioContext | null, stream: MediaStream, t0: number, onRead: (vad: Vad) => void): { speech: (clipMs: number) => Span[] | undefined; close: () => void; source: AudioNode | null } {
+ *  suspended) or only now and then (a hidden tab's timers): then the clip goes whole. `onRead` gets the detector after each reading;
+ *  `source` is the mic's node (null: not read). */
+export function watchLevel(ctx: AudioContext | null, stream: MediaStream, t0: number, onRead: (vad: Vad) => void): { speech: (clipMs: number) => Span[] | undefined; close: () => void; source: AudioNode | null } {
   const unread = { speech: () => undefined, close: () => closeAudio(ctx), source: null };
   if (!ctx) return unread;
   const vad = createVad(t0);
   let read = false;
+  let readAt = t0, sparse = false;
   try {
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 1024;
@@ -208,7 +213,10 @@ function watchLevel(ctx: AudioContext | null, stream: MediaStream, t0: number, o
       if (ctx.state !== "running") return;
       analyser.getFloatTimeDomainData(buf);
       read = true;
-      vad.feed({ rms: rmsOf(buf), prob: probe.read() }, Date.now());
+      const at = Date.now();
+      sparse ||= at - readAt > SPARSE_MS;
+      readAt = at;
+      vad.feed({ rms: rmsOf(buf), prob: probe.read() }, at);
       onRead(vad);
     }, CONV.TICK_MS);
     const close = () => {
@@ -216,7 +224,8 @@ function watchLevel(ctx: AudioContext | null, stream: MediaStream, t0: number, o
       probe.close();
       closeAudio(ctx);
     };
-    return { speech: (clipMs) => (read ? speechWindows(vad.segments(), t0, clipMs) : undefined), close, source };
+    // The end counts too: a short clip may hold only one late reading.
+    return { speech: (clipMs) => (read && !sparse && t0 + clipMs - readAt <= SPARSE_MS ? speechWindows(vad.segments(), t0, clipMs) : undefined), close, source };
   } catch (err) {
     console.warn("[mic] the mic level can't be read; the clip is sent whole", err);
     return unread;
