@@ -1,12 +1,15 @@
 # Voice shortcuts while another app is in front (T-2496, stage 2 of T-2494)
 
-Status: designed 31 December 2026, nothing built. Way A is chosen; the trial (section 6) decides whether it stands.
+Status: designed 31 December 2026; P1 is built, P3 and P4 are being built. Way A is chosen; the trial (section 6) decides whether it stands.
 
 **Decided by the manager**
 
 - On by default, with one switch in Settings › Shortcuts: no character is taken from another app, and one click undoes it.
 - The trial uses a recorded sentence as the microphone, so nobody's voice is recorded. Its page half runs first, because it can kill way A by itself; the key half needs an unlocked screen.
-- P2 rebuilds the helper of Mouse & keyboard, so it waits until that engine's freeze ends. Until then only the trial and P1 may be done.
+- P2 rebuilds the helper of Mouse & keyboard, so it waits until that engine's freeze ends. Until then the trial, P1, P3 and P4 may be done, on their own branch: they do not touch that engine, and they hold whichever way the key half of the trial ends. Nothing of stage 2 is installed before all of it is there.
+- The page says in the user's language what the sign shows (`say`), because the page knows it. The host has only two texts of its own: opening the dashboard, and a page that does not answer.
+- `lost` (screen locked, a click on the sign) ends whatever runs. Missed beats end only what an outside key began, and never on the page in front.
+- The listener runs only beside the installed service, so a test copy never takes the keys from it.
 
 **Trial, page half: passed (31 December 2026, Chrome on macOS 15.6.1, a made-up tone as the microphone, screen locked)**
 
@@ -57,14 +60,14 @@ Key → listener → host → one page → `voicePress()` → state back to host
 ```ts
 // host → listener, JSON lines on stdin; it exits when stdin closes
 { set: [{ id, code, mods: ("ctrl"|"alt"|"shift"|"cmd")[] }] }
-{ sign: { kind: "on"|"blocked"|"off", text? } }
+{ sign: { kind: "on"|"note"|"off", text? } }
 // listener → host, stdout
 { ev: "key", id, down } | { ev: "taken", id, why: "app"|"system" }
-{ ev: "locked", locked } | { ev: "sign", on } | { ev: "stop" }
+{ ev: "locked", locked } | { ev: "sign", on } | { ev: "stop" } | { ev: "open" }
 // host → page
 { type: "vkey", press, action, down, lost? } | { type: "vbeat", press }
 // page → host
-{ type: "vkeyed", press, state: "on"|"off"|"blocked"|"none", why?: "permission"|"focus" }
+{ type: "vkeyed", press, state: "on"|"paused"|"off"|"blocked"|"none", say? }
 ```
 
 New config key: `shortcutsOutside: boolean`, default true. No migration.
@@ -87,6 +90,7 @@ New config key: `shortcutsOutside: boolean`, default true. No migration.
 - Test: `test/desktop.keys.test.ts` (new, Mac only). It exits when stdin closes and reports a taken key.
 
 **P3. Host**
+- `src/server/keys.types.ts` (done): what the listener and the host say to each other.
 - `src/server/voice.outside.ts` (new): page choice, press ids, beats, opening the dashboard.
 - `src/server/keys.child.ts` (new): copies the helper via `readBundle` into a folder per version, starts it, restarts it once.
 - `src/server/managers.term.ts`, `src/server/managers.ws.ts`: keep the Host port at upgrade; route `vkeyed`.
