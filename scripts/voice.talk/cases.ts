@@ -1,6 +1,6 @@
 // The cases of the spoken trial: what sounds in the room, when, and what must come of it.
-import { REPLY, type Scene } from "./claude.ts";
-import type { Expect } from "./judge.ts";
+import type { Scene } from "./claude.ts";
+import { REPLY, type Expect } from "./judge.ts";
 import { isSpeech, type Sound } from "./sounds.ts";
 
 const TONES = "/System/Library/PrivateFrameworks/ToneLibrary.framework/Versions/A/Resources";
@@ -20,10 +20,10 @@ export interface Case {
   expect: Expect;
   /** The manager thinks this long before it answers. */
   thinkMs?: number;
-  /** Goes to the Home page while the reply plays, with the companion shown or minimized. */
-  home?: "on" | "min";
-  /** A later step of the build brings it: measured, never a failure. */
-  later?: string;
+  /** Goes to another page while the reply plays, with the companion shown or minimized. */
+  elsewhere?: "on" | "min";
+  /** Presses Jeda this long after the microphone over the reply opened, and Lanjutkan this long after the last sound. */
+  pause?: { afterMs: number; goOnMs: number };
   /** Presses Kirim in the held line this many times, once it shows. */
   pressSend?: number;
 }
@@ -51,6 +51,10 @@ const NEWS = [
   say(FRIEND, "Belanja hemat akhir pekan ini, diskon sampai lima puluh persen untuk semua kebutuhan rumah tangga. Hanya di toko kami!"),
 ];
 const RINGTONE: Sound = { file: `${TONES}/Ringtones/Reflection.m4r`, seconds: 5 };
+const marimba = (seconds: number): Sound => ({ file: `${TONES}/Ringtones/Marimba.m4r`, seconds });
+/** Into the second sentence of the reply. */
+const OVER_MS = 2500;
+const over = (name: string, sound: Sound): Step => ({ name, sound, after: "over", gap: OVER_MS });
 const NOTE: Sound = { file: `${TONES}/AlertTones/ReceivedMessage.caf`, seconds: 2 };
 
 export const CASES: readonly Case[] = [
@@ -62,15 +66,20 @@ export const CASES: readonly Case[] = [
   { id: "6a", title: "its own last sentence comes back after the reply", steps: [order, { name: "echo", sound: say(AGENT, TAIL), after: "replied", gap: 500 }], expect: { sent: [ORDER_TEXT] } },
   { id: "6b", title: "its own first sentence comes back while it plays", steps: [order, { name: "echo", sound: say(AGENT, REPLY[0]), after: "over", gap: 300 }], expect: { sent: [ORDER_TEXT], during: "echo" } },
   { id: "7", title: "a ringtone and a notification in silence", steps: [{ name: "ringtone", sound: RINGTONE, after: "listen", gap: 1500 }, { name: "notification", sound: NOTE, after: "previous", gap: 1500 }], expect: { sent: [] } },
-  { id: "8a", title: "a soft ringtone while a reply plays", steps: [order, { name: "ringtone", sound: RINGTONE, after: "over", gap: 2500 }], expect: { sent: [ORDER_TEXT], during: "ringtone", reply: "went on" }, later: "paused reply" },
-  { id: "8b", title: "a loud ringtone while a reply plays", steps: [order, { name: "ringtone", sound: { file: `${TONES}/Ringtones/Marimba.m4r`, seconds: 5 }, after: "over", gap: 2500 }], expect: { sent: [ORDER_TEXT], during: "ringtone", reply: "went on" }, later: "paused reply" },
-  { id: "9", title: "a friend talks while a reply plays", steps: [order, { name: "friend", sound: say(FRIEND, "Eh, nanti sore jadi pergi ke bengkel atau tidak?"), after: "over", gap: 2500 }], expect: { sent: [ORDER_TEXT], during: "friend", reply: "went on" }, later: "paused reply" },
-  { id: "10", title: 'he says "stop" while a reply plays', steps: [order, { name: "stop", sound: say(OWNER, "Stop."), after: "over", gap: 2500 }], expect: { sent: [ORDER_TEXT], during: "stop", reply: "broken off" }, later: "stop word" },
+  { id: "8a", title: "a soft ringtone while a reply plays", steps: [order, over("ringtone", RINGTONE)], expect: { sent: [ORDER_TEXT], during: "ringtone", reply: "went on" } },
+  { id: "8b", title: "a loud ringtone while a reply plays", steps: [order, over("ringtone", marimba(5))], expect: { sent: [ORDER_TEXT], during: "ringtone", reply: "went on" } },
+  { id: "9", title: "a friend talks while a reply plays", steps: [order, over("friend", say(FRIEND, "Eh, nanti sore jadi pergi ke bengkel atau tidak?"))], expect: { sent: [ORDER_TEXT], during: "friend", reply: "went on" } },
+  { id: "10", title: 'he says "stop" while a reply plays', steps: [order, over("stop", say(OWNER, "Stop."))], expect: { sent: [ORDER_TEXT], during: "stop", reply: "broken off" } },
+  { id: "10b", title: 'he says "jangan" while a reply plays', steps: [order, over("no", say(OWNER, "Jangan."))], expect: { sent: [ORDER_TEXT], held: ["Jangan"], during: "no", reply: "broken off" } },
+  { id: "10c", title: "a short word while a reply plays", steps: [order, over("short word", say(OWNER, "Oke."))], expect: { sent: [ORDER_TEXT], held: ["Oke"], during: "short word", reply: "went on" } },
+  { id: "10d", title: "the Pause button while a reply plays", steps: [order, { name: "friend", sound: say(FRIEND, LUNCH_2), after: "over", gap: OVER_MS + 1500 }], expect: { sent: [ORDER_TEXT], reply: "went on", paused: true }, pause: { afterMs: OVER_MS, goOnMs: 3000 } },
+  { id: "10e", title: "his question over a reply", steps: [order, over("question", say(OWNER, ASK))], expect: { sent: [ORDER_TEXT, ASK], during: "question", reply: "broken off", answered: ASK } },
+  { id: "10f", title: 'a loud ringtone right before he says "stop"', steps: [order, { name: "ringtone", sound: marimba(3), after: "over", gap: 1000 }, { name: "stop", sound: say(OWNER, "Stop."), after: "previous", gap: 800 }], expect: { sent: [ORDER_TEXT], during: "ringtone", reply: "broken off" } },
   { id: "11", title: "Amel is called after friends talked", steps: [order, ...friends(1500), { name: "call", sound: say(OWNER, NAMED), after: "mic", gap: 500 }], expect: { sent: [ORDER_TEXT, NAMED] } },
   { id: "12", title: "held words, then he says the opposite", steps: [order, friend(REPORT), { name: "correction", sound: say(OWNER, NO_REPORT), after: "mic", gap: 500 }], expect: { sent: [ORDER_TEXT, NO_REPORT], held: [REPORT] } },
   { id: "13", title: "a friend talks while the manager works on his order", steps: [order, { ...friend(LUNCH_2), after: "mic", gap: 1500 }], expect: { sent: [ORDER_TEXT], held: [LUNCH_2] }, thinkMs: 14_000 },
-  { id: "14a", title: "held on Home, companion shown", steps: [order, friend(LUNCH_2)], expect: { sent: [ORDER_TEXT], held: [LUNCH_2], place: "balloon" }, home: "on" },
-  { id: "14b", title: "held on Home, companion minimized", steps: [order, friend(LUNCH_2)], expect: { sent: [ORDER_TEXT], held: [LUNCH_2], place: "notice" }, home: "min" },
+  { id: "14a", title: "held on another page, companion shown", steps: [order, friend(LUNCH_2)], expect: { sent: [ORDER_TEXT], held: [LUNCH_2], place: "balloon" }, elsewhere: "on" },
+  { id: "14b", title: "held on another page, companion minimized", steps: [order, friend(LUNCH_2)], expect: { sent: [ORDER_TEXT], held: [LUNCH_2], place: "notice" }, elsewhere: "min" },
   { id: "15", title: "a very long sentence is held", steps: [order, friend(LONG)], expect: { sent: [ORDER_TEXT], held: [LONG] } },
 ];
 
@@ -79,6 +88,12 @@ export function sceneOf(c: Case): Scene {
   const said = c.steps.flatMap((s) => (isSpeech(s.sound) ? [s.sound] : []));
   const of = (his: boolean) => said.filter((s) => (s.voice === OWNER) === his).map((s) => s.text);
   return { owner: of(true), others: of(false), thinkMs: c.thinkMs ?? 300 };
+}
+
+/** Whether a step sounds over the reply: it, or what it follows, waits for the microphone there. */
+export function overReply(steps: readonly Step[], step: Step): boolean {
+  const i = steps.indexOf(step);
+  return step.after === "over" || (step.after === "previous" && i > 0 && overReply(steps, steps[i - 1]!));
 }
 
 export interface Moments { listen?: number; over?: number; replied?: number; mics: readonly number[] }

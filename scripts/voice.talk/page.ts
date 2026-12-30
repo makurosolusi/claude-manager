@@ -72,15 +72,23 @@ function hook(heldLabel: string, endSelector: string, companion: string): void {
   MediaRecorder.prototype.stop = function () { tell({ ev: "clipMade", ms: Date.now() - (since2.get(this) ?? Date.now()) }); return done.call(this); };
   // The reply: only clips that were fetched, not the tones.
   const clips = new WeakMap<object, number>();
+  const says = new Map<string, string>(); // the id of a clip and its words, as the server gives them
+  const wordsOf = new WeakMap<object, string>(); // the same for its bytes, and then for its sound
   let made = 0;
   const decode = BaseAudioContext.prototype.decodeAudioData;
-  BaseAudioContext.prototype.decodeAudioData = async function (b: ArrayBuffer) { const a = await decode.call(this, b); clips.set(a, ++made); return a; };
+  BaseAudioContext.prototype.decodeAudioData = async function (b: ArrayBuffer) {
+    const text = wordsOf.get(b) ?? "";
+    const a = await decode.call(this, b);
+    clips.set(a, ++made);
+    wordsOf.set(a, text);
+    return a;
+  };
   const start = AudioBufferSourceNode.prototype.start;
   AudioBufferSourceNode.prototype.start = function (when, from) {
     const clip = this.buffer ? clips.get(this.buffer) : undefined;
     if (clip) {
       clips.set(this, clip);
-      tell({ ev: "clip", clip, from: from ?? 0, seconds: this.buffer!.duration });
+      tell({ ev: "clip", clip, from: from ?? 0, seconds: this.buffer!.duration, text: wordsOf.get(this.buffer!) ?? "" });
       this.addEventListener("ended", () => tell({ ev: "clipOver", clip }));
     }
     return start.call(this, when, from);
@@ -106,6 +114,15 @@ function hook(heldLabel: string, endSelector: string, companion: string): void {
     if (post && /^\/api\/managers\/[^/]+\/messages$/.test(path)) tell({ ev: "post", text: String((JSON.parse(body) as { text?: string }).text ?? "") });
     const asked = Date.now();
     const res = await ask(input, init);
+    const clip = /^\/api\/voice\/clip\/([^/]+)$/.exec(path)?.[1];
+    if (clip) {
+      const blob = res.blob.bind(res);
+      res.blob = async () => {
+        const b = await blob(), bytes = b.arrayBuffer.bind(b);
+        b.arrayBuffer = async () => { const x = await bytes(); wordsOf.set(x, says.get(decodeURIComponent(clip)) ?? ""); return x; };
+        return b;
+      };
+    }
     if (post && (path === "/api/quick" || path.startsWith("/api/speech/"))) {
       const call = path === "/api/quick" ? (JSON.parse(body) as { do?: string; text?: string }) : null;
       void res.clone().json().then((j: Record<string, unknown>) => (call
@@ -118,10 +135,11 @@ function hook(heldLabel: string, endSelector: string, companion: string): void {
   window.WebSocket = class extends Wire {
     constructor(url: string | URL, protocols?: string | string[]) {
       super(url, protocols);
-      if (!String(url).includes("/api/speech/live")) return;
+      const live = String(url).includes("/api/speech/live");
       this.addEventListener("message", (e: MessageEvent) => {
-        if (typeof e.data !== "string") return;
-        const f = JSON.parse(e.data) as { type: string; text?: string };
+        if (typeof e.data !== "string" || (!live && !e.data.includes('"voice"'))) return;
+        const f = JSON.parse(e.data) as { type: string; id?: string; text?: string };
+        if (!live) { if (f.type === "voice" && f.id) says.set(f.id, f.text ?? ""); return; }
         if (f.type === "words" || f.type === "delta" || f.type === "final") tell({ ev: "words", by: f.type === "final" ? "final" : "live", text: f.text ?? "", error: null });
       });
     }
@@ -144,17 +162,23 @@ function hook(heldLabel: string, endSelector: string, companion: string): void {
 interface Answer { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { message: string } }
 
 export interface TalkPage {
-  /** Presses what `selector` finds, `times` times, as a mouse does. */
-  press(selector: string, times?: number): Promise<void>;
+  /** Presses what `selector` finds, `times` times, as a mouse does; `name` is what must be written on it. Fails when something else lies over it. */
+  press(selector: string, times?: number, name?: string): Promise<void>;
   waitFor(selector: string, ms: number): Promise<void>;
   /** The microphone `id` may open now. */
   letOpen(id: number): Promise<void>;
-  /** To the Home page, where no chat is on screen. */
-  goHome(): Promise<void>;
+  /** To another page, where no chat is on screen. */
+  goElsewhere(): Promise<void>;
   picture(path: string, width: number, height: number): Promise<void>;
   close(): Promise<void>;
 }
-export const SELECTORS = { start: START, end: END, send: `section[aria-label="${HELD_LABEL}"]:not([inert]) button` } as const;
+export const SELECTORS = {
+  start: START, end: END, send: `section[aria-label="${HELD_LABEL}"]:not([inert]) button`,
+  /** Jeda, then Lanjutkan, in the bar over the message box; the companion has a Jeda too, which pauses the listening. */
+  pause: '[role="region"][aria-label="Subtitel"] button[aria-keyshortcuts="Alt+Shift+P"]',
+} as const;
+/** What lies over a button may move away in this time. */
+const FREE_MS = 2_000;
 const WIDE = { width: 1440, height: 900 };
 const PHONE_MAX = 640;
 
@@ -202,16 +226,22 @@ export async function openPage(o: PageOptions): Promise<TalkPage> {
         await Bun.sleep(100);
       }
     },
-    async press(selector, times = 1) {
-      const at = await evaluate<{ x: number; y: number } | null>(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-      if (!at) throw new Error(`there is no ${selector} to press`);
+    async press(selector, times = 1, name) {
+      const find = () => evaluate<{ x: number; y: number; name: string; free: boolean } | null>(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return { x, y, name: e.textContent.trim(), free: e.contains(document.elementFromPoint(x, y)) }; })()`);
+      const until = Date.now() + FREE_MS;
+      let it = await find();
+      while (it && !it.free && Date.now() < until) { await Bun.sleep(50); it = await find(); }
+      if (!it) throw new Error(`there is no ${selector} to press`);
+      if (!it.free) throw new Error(`something lies over ${selector}`);
+      if (name && it.name !== name) throw new Error(`${selector} says "${it.name}", not "${name}"`);
+      const at = { x: it.x, y: it.y };
       for (let i = 0; i < times; i++) for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: i + 1 });
     },
     letOpen: (id) => evaluate(`window.talkOpen(${id})`),
-    goHome: () => evaluate(`void (location.hash = "#/")`),
+    goElsewhere: () => evaluate(`void (location.hash = "#/tasks")`),
     async picture(path, width, height) {
       await size(width, height);
-      await Bun.sleep(400); // the layout for this width
+      await Bun.sleep(1_500); // the companion looks for a free place only once a second; before that it lies over buttons
       const { data } = (await call("Page.captureScreenshot", { format: "png" })) as { data: string };
       await Bun.write(path, Buffer.from(data, "base64"));
       await size(WIDE.width, WIDE.height);

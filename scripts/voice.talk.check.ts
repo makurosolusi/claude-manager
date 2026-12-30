@@ -9,13 +9,14 @@
 // It needs nothing else: it starts its own copy (port 5897) and its own Chrome (port 9584) under /tmp/claude/talk584 and ends both.
 // The manager and the quick judge are a stand-in (voice.talk/claude.ts): no login is used, and the real model judges nothing here.
 import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { loadavg } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { launchQaChrome, stopQaChrome, type QaChrome } from "./qa.chrome.ts";
-import { CASES, lay, sceneOf, type Case, type Moments, type Slot } from "./voice.talk/cases.ts";
-import { PROBE } from "./voice.talk/claude.ts";
+import { CASES, lay, overReply, sceneOf, type Case, type Moments, type Slot } from "./voice.talk/cases.ts";
+import { promptsOf } from "./voice.talk/claude.ts";
 import { logLines, makeCopy, publicEnv, setScene, startApp, type App, type Copy } from "./voice.talk/home.ts";
-import { heardSounds, judge, ownWords, turnsOf, type Outcome, type PageEvent, type Played, type Turn } from "./voice.talk/judge.ts";
+import { heardSounds, judge, lastIsWhole, turnsOf, type Outcome, type PageEvent, type Played, type Turn } from "./voice.talk/judge.ts";
 import { openPage, SELECTORS, type TalkPage } from "./voice.talk/page.ts";
 import { isSpeech, loadSounds, render, RATE, wavOf, type Sound } from "./voice.talk/sounds.ts";
 import { TONE_CASES, toneResult, toneTable } from "./voice.talk/tones.ts";
@@ -31,16 +32,18 @@ const QUIET_MS = 12_000;
 const TONE_QUIET_MS = 3_000;
 /** After an answer was spoken to its end. */
 const AFTER_REPLY_MS = 1_500;
+/** A reply that is silent this long with sentences left will not go on; a busy computer takes up to 12 s for one. */
+const GIVE_UP_MS = 20_000;
 const CASE_MS = 100_000;
 const WIDE = [1440, 900] as const, PHONE = [390, 844] as const;
 /** How long Chrome takes to open the microphone; measured at every opening. */
 let openMs = 300;
 
-interface Result { round: number; id: string; title: string; status: "PASS" | "FAIL" | "LATER"; outcome: Outcome | null; played: Played[]; note: string; turns: Turn[]; events: PageEvent[] }
+interface Result { round: number; id: string; title: string; status: Outcome["result"]; outcome: Outcome | null; played: Played[]; note: string; turns: Turn[]; events: PageEvent[] }
 
 const { values: opt } = parseArgs({ options: { rounds: { type: "string", default: "1" }, only: { type: "string" }, json: { type: "string" }, shots: { type: "string" }, tones: { type: "boolean", default: false }, help: { type: "boolean", short: "h" } } });
 if (opt.help) {
-  console.log("Usage: bun scripts/voice.talk.check.ts [--tones] [--rounds <n>] [--only <case,case>] [--json <file>] [--shots <dir>]\n--tones: single tones and short sentences into a silent room, instead of the talks.\nExit code 1: a case that is not marked \"later\" failed or could not run.");
+  console.log("Usage: bun scripts/voice.talk.check.ts [--tones] [--rounds <n>] [--only <case,case>] [--json <file>] [--shots <dir>]\n--tones: single tones and short sentences into a silent room, instead of the talks.\nSLOW: all was right, but a reply was silent for more than 2.5 s between two sentences.\nExit code 1: a case failed, was slow or could not run.");
   process.exit(0);
 }
 const rounds = Number(opt.rounds);
@@ -70,14 +73,31 @@ async function startChrome(mic: string): Promise<QaChrome> {
   throw new Error("Chrome did not start");
 }
 
-async function talk(c: Case, copy: Copy, app: App, mic: string, sound: (s: Sound) => Float32Array, shots: string | null, round: number): Promise<{ outcome: Outcome; played: Played[]; events: PageEvent[]; turns: Turn[] }> {
+async function talk(c: Case, copy: Copy, app: App, mic: string, sound: (s: Sound) => Float32Array, shots: string | null, round: number): Promise<{ outcome: Outcome; load: number | undefined; played: Played[]; events: PageEvent[]; turns: Turn[] }> {
   const began = Date.now();
   const events: PageEvent[] = [];
   const mics: number[] = [], moments: Moments & { mics: number[] } = { mics };
   const sounding = new Set<number>();
   let slots: Slot[] = [], lastPost = 0, lastClipOver = 0, asked = 0, shot = false, pressed = false;
-  const jobs: Promise<unknown>[] = [];
+  /** The load average when a clip began. */
+  const loads = new Map<number, number>();
+  const jobs: Promise<unknown>[] = [], broken: string[] = [];
+  const job = (work: Promise<unknown>) => jobs.push(work.catch((err: unknown) => broken.push(`the check could not do its part: ${(err as Error).message}`)));
+  /** One at a time: a picture changes the size of the page, so a press must wait for it. */
+  let screen: Promise<void> = Promise.resolve();
+  const onScreen = (work: () => Promise<void>) => { const done = screen.then(work); screen = done.catch(() => undefined); return done; };
   const lengthMs = (s: Sound) => (sound(s).length / RATE) * 1000;
+  const until = (t: number) => Bun.sleep(Math.max(0, t - Date.now()));
+  const pauseReply = async (over: number, { afterMs, goOnMs }: NonNullable<Case["pause"]>) => {
+    await until(over + afterMs);
+    await onScreen(() => page.press(SELECTORS.pause, 1, "Jeda"));
+    events.push({ t: Date.now(), ev: "press", what: "pause" });
+    await until(slots.at(-1)!.to + goOnMs);
+    await onScreen(async () => {
+      events.push({ t: Date.now(), ev: "press", what: "go on" });
+      await page.press(SELECTORS.pause, 1, "Lanjutkan");
+    });
+  };
   const heldNow = async (text: string) => {
     if (shots && !shot) {
       shot = true;
@@ -89,39 +109,45 @@ async function talk(c: Case, copy: Copy, app: App, mic: string, sound: (s: Sound
   };
   const on = (e: PageEvent) => {
     events.push(e);
-    if (e.ev === "clip") sounding.add(e.clip);
+    if (e.ev === "clip") { sounding.add(e.clip); loads.set(e.t, loadavg()[0]!); }
     else if (e.ev === "clipOver") { if (sounding.delete(e.clip)) lastClipOver = e.t; } // a clip that ended is also stopped afterwards
     else if (e.ev === "open") openMs = e.t - asked;
     else if (e.ev === "post") lastPost = e.t;
-    else if (e.ev === "held" && e.text) jobs.push(heldNow(e.text));
+    else if (e.ev === "held" && e.text) { const { text } = e; job(onScreen(() => heldNow(text))); }
     else if (e.ev === "mic") {
       // The file begins when the microphone is open, not now; it takes as long as the last time.
       const now = Date.now() + openMs;
       asked = Date.now();
       if (e.over) {
-        if (c.home && moments.over === undefined) jobs.push(page.goHome());
-        moments.over ??= now;
+        if (moments.over === undefined) {
+          moments.over = now;
+          if (c.elsewhere) job(page.goElsewhere());
+          if (c.pause) job(pauseReply(now, c.pause));
+        }
       } else {
         mics.push(now);
         moments.listen ??= now;
-        if (moments.over !== undefined && lastClipOver && !sounding.size) moments.replied ??= lastClipOver;
+        // Between two sentences of a slow reply the page listens too; the reply is not over then.
+        if (moments.over !== undefined && !sounding.size && lastIsWhole(events)) moments.replied ??= lastClipOver;
       }
       slots = lay(c.steps, moments, lengthMs);
       // Chrome reads the file from its beginning each time a microphone opens, so it holds what sounds from now on.
       writeFileSync(`${mic}.new`, wavOf(render(slots.map((s) => ({ at: s.from, samples: sound(s.step.sound) })), now, MIC_S)));
       renameSync(`${mic}.new`, mic);
-      jobs.push(page.letOpen(e.id));
+      job(page.letOpen(e.id));
     }
   };
   setScene(copy, sceneOf(c));
-  const page: TalkPage = await openPage({ port: CDP_PORT, url: app.url, companion: c.home ?? "on", on, say });
+  const page: TalkPage = await openPage({ port: CDP_PORT, url: app.url, companion: c.elsewhere ?? "on", on, say });
   try {
     await page.waitFor(SELECTORS.start, 30_000);
     await page.press(SELECTORS.start);
     const over = () => {
       const now = Date.now(), end = slots.at(-1)?.to ?? Infinity;
       if (opt.tones) return lastPost ? now > lastPost + 300 : now > end + (events.some((e) => (e.ev === "words" && e.text) || (e.ev === "voice" && e.p >= 0.5)) ? QUIET_MS : TONE_QUIET_MS);
-      const answered = !lastPost || (lastClipOver > lastPost && !sounding.size && now - lastClipOver > AFTER_REPLY_MS);
+      const silentMs = lastClipOver > lastPost && !sounding.size ? now - lastClipOver : 0;
+      if (silentMs > GIVE_UP_MS && now > end + QUIET_MS && !lastIsWhole(events)) return true; // what waits for the end of the reply never comes
+      const answered = !lastPost || (silentMs > AFTER_REPLY_MS && lastIsWhole(events));
       // The last word of a case without friends is its order; nothing comes after the answer.
       return slots.length === c.steps.length && answered && now > (c.steps.length === 1 && lastPost ? end : end + QUIET_MS);
     };
@@ -136,11 +162,12 @@ async function talk(c: Case, copy: Copy, app: App, mic: string, sound: (s: Sound
   const runs = await app.probe();
   const played = heardSounds(events, c.steps.map((step) => {
     const s = slots.find((x) => x.step === step);
-    return { name: step.name, from: s?.from ?? ended, to: s?.to ?? ended, over: step.after === "over", text: isSpeech(step.sound) ? step.sound.text : null };
+    return { name: step.name, from: s?.from ?? ended, to: s?.to ?? ended, over: overReply(c.steps, step), text: isSpeech(step.sound) ? step.sound.text : null };
   }));
   const log = logLines(copy).filter((l) => l.at >= began);
-  const prompts = log.flatMap((l) => (l.kind === "prompt" && !l.text.includes(PROBE) ? [{ at: l.at, text: ownWords(l.text) }] : []));
-  return { outcome: judge(c.expect, events, played, prompts, runs), played, events, turns: turnsOf(events, log.flatMap((l) => (l.kind === "quick" ? [l] : []))) };
+  const outcome = judge(c.expect, events, played, promptsOf(log, began), runs);
+  if (broken.length) { outcome.result = "FAIL"; outcome.why.push(...broken); }
+  return { outcome, load: outcome.slow ? loads.get(outcome.slow.until) : undefined, played, events, turns: turnsOf(events, log.flatMap((l) => (l.kind === "quick" ? [l] : []))) };
 }
 
 const seconds = (ms: number | null) => (ms === null ? "-" : `${(ms / 1000).toFixed(1)} s`);
@@ -184,9 +211,9 @@ try {
     const base = { round, id: c.id, title: c.title };
     say(`case ${c.id}, round ${round}: ${c.title}`);
     try {
-      const { outcome, played, events, turns } = await talk(c, copy, app, mic, sound, shots, round);
-      const status = outcome.pass ? "PASS" : c.later ? "LATER" : "FAIL";
-      results.push({ ...base, status, outcome, played, note: [c.later && `later: ${c.later}`, ...outcome.why].filter(Boolean).join("; "), turns, events });
+      const { outcome, load, played, events, turns } = await talk(c, copy, app, mic, sound, shots, round);
+      const slow = outcome.slow ? [`a reply was silent for ${seconds(outcome.slow.ms)} between two sentences, load average ${load?.toFixed(1) ?? "not known"}`] : [];
+      results.push({ ...base, status: outcome.result, outcome, played, note: [...outcome.why, ...slow].join("; "), turns, events });
     } catch (err) {
       results.push({ ...base, status: "FAIL", outcome: null, played: [], note: `the case broke off: ${(err as Error).message}`, turns: [], events: [] });
     }
@@ -207,5 +234,5 @@ if (opt.tones) {
   });
   console.log(`\n${toneTable(rows)}`);
 } else if (results.length) console.log(`\n${table(results)}`);
-if (results.some((r) => r.status === "FAIL")) process.exitCode = 1;
+if (results.some((r) => r.status !== "PASS")) process.exitCode = 1;
 process.exit();

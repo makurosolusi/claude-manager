@@ -1,17 +1,10 @@
 // The `claude` of the trial (scripts/voice.talk.check.ts). For the manager's session it writes each prompt it gets, with the time,
-// into the log and answers one fixed text of about 12 s when spoken. For the quick answer it judges what is meant for the manager
-// by who says it in the case: the real small model needs a login, and the app takes none over from outside. So the trial shows what
-// the app does with a right verdict, not whether the verdict is right; every question stands in the log for the real model.
+// into the log and answers one fixed text of about 15 s when spoken; the app's own notes get an empty answer. For the quick answer
+// it judges what is meant for the manager by who says it in the case: the real small model needs a login, and the app takes none
+// over from outside. So the trial shows what the app does with a right verdict, not whether the verdict is right; every question
+// stands in the log for the real model.
 import { appendFileSync, readFileSync } from "node:fs";
-import { alike, SAME, within } from "./judge.ts";
-
-/** What the manager answers, in sentences as the voice cuts them. */
-export const REPLY = [
-  "Baik, saya sudah memeriksa hasil pengujian tadi.",
-  "Ada dua pengujian yang gagal karena waktu tunggunya terlalu pendek.",
-  "Saya sudah memperpanjang waktunya dan menjalankan semuanya sekali lagi.",
-  "Sekarang semua pengujian sudah hijau dan laporannya tersimpan.",
-] as const;
+import { alike, NOTE_MARK, ownWords, REPLY, SAME, within, type Prompt } from "./judge.ts";
 
 /** Part of a message that only proves that the log is written; it is no message of a case. */
 export const PROBE = "talk-log-probe";
@@ -23,8 +16,16 @@ const QUICK_MS = 1_200;
 /** How the system prompt of the quick answer begins (src/voice/quick.words.ts). */
 export const QUICK_BEGIN = "You answer a person who speaks to a manager";
 
-export type LogLine = { at: number; kind: "start" } | { at: number; kind: "prompt"; text: string }
+export type LogLine = { at: number; kind: "start" } | { at: number; kind: "prompt" | "note"; text: string }
   | { at: number; kind: "quick"; asked: string; answer: "PASS" | "HOLD" | "cut" };
+
+/** "note": the app wrote it by itself, for example that an order is not filed yet. A note may also ride ahead of his words; then the
+ *  app's mark for a message of his stands at the end, and it is a prompt. */
+export const kindOf = (text: string): "prompt" | "note" => (text.startsWith(NOTE_MARK) && !/\n\[msg \w+\]\s*$/.test(text) ? "note" : "prompt");
+
+/** What was sent to the manager since `since`: no note of the app and no probe. */
+export const promptsOf = (lines: readonly LogLine[], since: number): Prompt[] =>
+  lines.flatMap((l) => (l.kind === "prompt" && l.at >= since && !l.text.includes(PROBE) ? [{ at: l.at, text: ownWords(l.text) }] : []));
 
 /** The lines of a log; one that is cut in the middle of its writing is left out. */
 export function readLog(text: string): LogLine[] {
@@ -127,11 +128,12 @@ async function main(argv: string[]): Promise<void> {
       const timer = setTimeout(() => answer(quickAnswer(asked, scene())), QUICK_MS);
       cut = () => answer("cut");
     } else if (line.type === "user") {
-      const said = textOf(line);
-      note({ at: Date.now(), kind: "prompt", text: said });
+      const said = textOf(line), kind = kindOf(said);
+      note({ at: Date.now(), kind, text: said });
       if (argv.includes("--replay-user-messages")) write({ ...line, isReplay: true, session_id: session, parent_tool_use_id: null });
-      await Bun.sleep(said.includes(PROBE) ? 0 : scene().thinkMs);
-      for (const out of turnLines(line, session, ++turn, said.includes(PROBE) ? PROBE_ANSWER : REPLY.join(" "))) write(out);
+      const quickly = kind === "note" ? "" : said.includes(PROBE) ? PROBE_ANSWER : null; // nothing of a note's answer is read aloud
+      if (quickly === null) await Bun.sleep(scene().thinkMs);
+      for (const out of turnLines(line, session, ++turn, quickly ?? REPLY.join(" "))) write(out);
     }
   }
 }
