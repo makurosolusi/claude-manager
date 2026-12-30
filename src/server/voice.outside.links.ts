@@ -20,6 +20,7 @@ const EVENT_MS = 2000;
 /** A browser keeps its connection for a while after the page is closed. */
 const BROWSER_MS = 30_000;
 const LSOF_MS = 5000;
+const IOREG_MS = 5000;
 
 export type LinkSocket = Pick<WebSocket, "onopen" | "onmessage" | "onclose" | "send" | "close">;
 
@@ -31,6 +32,8 @@ export interface LinksDeps {
   socket: (url: string, headers: Record<string, string>) => LinkSocket;
   /** Whether a browser on this computer is connected to that port. */
   browser: (port: number) => Promise<boolean>;
+  /** An id of this computer that no other one has and that stays the same after a restart. */
+  computer: () => Promise<string>;
   openDashboard: (port: number) => void;
   now: () => number;
   /** Runs `fn` after `ms`; returns what cancels it. */
@@ -58,11 +61,27 @@ async function browserOn(port: number): Promise<boolean> {
   return browserIn(out, port); // it also exits with 1 when nothing is connected
 }
 
+/** This Mac's lasting id from ioreg's answer; null when it names none. Only a hash: the hardware's own id is told to nobody. */
+export function computerIn(out: string): string | null {
+  const uuid = /"IOPlatformUUID" = "([\dA-F-]{36})"/i.exec(out)?.[1];
+  return uuid ? new Bun.CryptoHasher("sha256").update(`claude-manager voice link ${uuid}`).digest("hex").slice(0, 32) : null;
+}
+
+/** From the hardware, not from a file: a copied or restored Mac has another one. */
+async function computerId(): Promise<string> {
+  const proc = Bun.spawn(["/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: IOREG_MS });
+  const id = computerIn(await new Response(proc.stdout).text());
+  const code = await proc.exited;
+  if (!id) throw new Error(`ioreg named no id (${proc.signalCode ?? `exit ${code}`})`); // never its output, which holds the hardware's ids
+  return id;
+}
+
 const defaults = {
   stream: hostStream,
   fetch: (url, init) => fetch(url, init),
   socket: (url, headers) => new WebSocket(url, { headers } as unknown as string[]),
   browser: browserOn,
+  computer: computerId,
   openDashboard: openInBrowser,
   now: () => performance.now(),
   later: (fn, ms) => { const h = setTimeout(fn, ms); return () => clearTimeout(h); },
@@ -103,7 +122,7 @@ function pagesOf(v: unknown, now: number): PageFacts[] | null {
 }
 
 /** The line to the dashboard behind one tunnel, made again when it breaks. `log`: says each kind of failure once. */
-function createLink(d: LinksDeps, id: string, port: number, told: Told, log: (kind: string, why: string) => void) {
+function createLink(d: LinksDeps, id: () => Promise<string>, port: number, told: Told, log: (kind: string, why: string) => void) {
   const base = `http://127.0.0.1:${port}`;
   let closed = false;
   let sock: LinkSocket | null = null;
@@ -164,7 +183,9 @@ function createLink(d: LinksDeps, id: string, port: number, told: Told, log: (ki
       retry = d.later(() => void connect(), RETRY_MAX_MS);
       return;
     }
-    const hello = JSON.stringify({ type: "hello", token, page: id });
+    const page = await id();
+    if (mine !== turn) return;
+    const hello = JSON.stringify({ type: "hello", token, page });
     const s = d.socket(`ws://127.0.0.1:${port}${MANAGERS_WS_PATH}?link=keys`, { host: `127.0.0.1:${port}`, origin: base });
     sock = s;
     limit = d.later(() => end("ready", "no answer to the sign-in"), READY_MS);
@@ -215,7 +236,7 @@ function createLink(d: LinksDeps, id: string, port: number, told: Told, log: (ki
       asked = point();
       const browser = await d.browser(port).catch((err: unknown) => {
         log("browser", `look for a browser on port ${port}: ${text(err)}`);
-        return false;
+        return null; // not known: no key may go to a page there, of this computer or of another one
       });
       if (asked === point()) say({ type: "vlink", browser, tabs });
     }
@@ -250,7 +271,6 @@ function createLink(d: LinksDeps, id: string, port: number, told: Told, log: (ki
 /** The rules for this computer's key listener. With no tunnel, everything goes to `own` as if this were not here. */
 export function createLinks(deps: Partial<LinksDeps> & Pick<LinksDeps, "own">): OutsideRules {
   const d: LinksDeps = { ...defaults, ...deps };
-  const id = crypto.randomUUID(); // of this computer's lines, for a dashboard that has not noticed that the last one died
   const links = new Map<string, ReturnType<typeof createLink>>();
   const logged = new Set<string>();
   let line: KeysLine | null = null;
@@ -268,6 +288,13 @@ export function createLinks(deps: Partial<LinksDeps> & Pick<LinksDeps, "own">): 
     logged.add(key);
     d.log(`voice keys: ${why}`);
   };
+
+  let asked: Promise<string> | null = null;
+  /** Of this computer's lines: a dashboard knows by it whose open pages they are, also after a restart here or a line that died unnoticed. */
+  const id = () => (asked ??= d.computer().catch((err: unknown) => {
+    logOnce("computer", `read this computer's id: ${text(err)}`);
+    return crypto.randomUUID(); // for this run
+  }));
 
   function show(sign: KeySign) {
     if (sign.kind === "off") shown = false; // ahead of the listener, so its late "gone" is not taken for the next sign's

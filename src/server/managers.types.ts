@@ -128,9 +128,10 @@ export type ClientFrame =
 
 /**
  * The voice keys of a laptop, for the pages it has open here through its tunnel (voice.outside.linked.ts); only on a `?link=keys` socket.
- * `n` counts the events up from 1. `browser`: a browser on the laptop is connected to its end of the tunnel, asked after `tabs` was that.
+ * `n` counts the events up from 1. `browser`: a browser on the laptop is connected to its end of the tunnel, asked after `tabs` was that;
+ * null: it could not find out.
  */
-export type LinkFrame = { type: "vlink"; n: number; ev: KeysEvent } | { type: "vlink"; browser: boolean; tabs: number };
+export type LinkFrame = { type: "vlink"; n: number; ev: KeysEvent } | { type: "vlink"; browser: boolean | null; tabs: number };
 
 /** What the laptop is told: show this sign, open the dashboard at its end of the tunnel, or how it stands here. `n`: the last event seen;
  *  `busy`: an earlier press still runs; `tabs` goes up whenever a page comes or goes at that port; `ago`: ms since a page was used, null = never. */

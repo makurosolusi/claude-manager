@@ -73,8 +73,9 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
 
   const broker = createBroker(send, session.readOnly || session.token === null, sockets, { terminalInput: opts.terminalInput, ...opts.browser });
   const shellFrames = createShellFrames({ send, readOnly: session.readOnly || session.token === null, sockets, resolveRoot: opts.resolveRoot });
-  const outside = createOutside({ off: session.readOnly || session.token === null, sockets, port, send, page: feeds.voice.page, openDashboard: opts.openDashboard });
-  const linked = createLinked({ sockets, port, send, page: feeds.voice.page });
+  const silent = new WeakSet<Ws>(); // pages that did not answer a voice key
+  const outside = createOutside({ off: session.readOnly || session.token === null, sockets, port, send, page: feeds.voice.page, silent, openDashboard: opts.openDashboard });
+  const linked = createLinked({ sockets, port, send, page: feeds.voice.page, silent });
 
   const offRevoke = onRevoke((deviceId) => {
     for (const ws of sockets) {
@@ -126,7 +127,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     const own = ownComputer(req, ip);
     const hostPort = Number(/:(\d+)$/.exec(hostOf(req))?.[1]) || undefined;
     const link = new URL(req.url).searchParams.get("link") === "keys";
-    if (link && (session.readOnly || session.token === null || own !== undefined || hostPort === undefined)) return fail(HTTP.forbidden, "voice keys come only through a tunnel, to a dashboard that can write");
+    if (link && (session.readOnly || session.token === null || own !== undefined || hostPort === undefined || hostPort === port)) return fail(HTTP.forbidden, "voice keys come only through a tunnel, to a dashboard that can write");
     const window = link ? null : windowKind(req.headers.get("user-agent"), hostOf(req), device?.name);
     const data: WsData = { own, hostPort, link, elsewhere: ownerElsewhere(req), window, deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
     return server.upgrade(req, { data }) ? undefined : fail(HTTP.badRequest, "expected a WebSocket upgrade");
@@ -144,6 +145,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
       ws.data.helloTimer = setTimeout(() => ws.close(WS_CLOSE.badHello, "no hello"), helloTimeoutMs);
     },
     message(ws, raw) {
+      if (silent.delete(ws)) linked.changed(); // it is there after all; a pong would not say so, the browser sends that without the page
       const frame = parse(raw);
       if (!ws.data.hello) {
         if (frame?.type !== "hello" || !tokenOk(frame.token, session.token)) return ws.close(WS_CLOSE.badHello, "invalid hello");

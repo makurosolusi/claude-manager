@@ -44,6 +44,8 @@ export interface OutsideDeps {
   port: number;
   send: (ws: Ws, frame: ServerFrame) => void;
   page: (ws: Ws) => PageFacts | null;
+  /** Pages that did not answer a press: no press goes to them. Whoever takes their messages removes them at the next one. */
+  silent: WeakSet<Ws>;
   /** The pages on the computer with this listener; by default those on this one. */
   here?: (ws: Ws) => boolean;
   openDashboard?: () => void;
@@ -86,7 +88,7 @@ export function createOutside(d: OutsideDeps) {
   let beat: { press: string; cancel: () => void } | null = null;
 
   const here = d.here ?? ((ws: Ws) => ws.data.own === true || (ws.data.own === undefined && ws.data.hostPort === d.port));
-  const pages = () => [...d.sockets].filter((ws) => ws.data.hello && ws.readyState === OPEN && here(ws)).flatMap((ws) => { const p = d.page(ws); return p ? [{ ws, ...p }] : []; });
+  const pages = () => [...d.sockets].filter((ws) => ws.data.hello && ws.readyState === OPEN && !d.silent.has(ws) && here(ws)).flatMap((ws) => { const p = d.page(ws); return p ? [{ ws, ...p }] : []; });
   const pick = (action: OutsideAction): Ws | null => (active ? active.ws : pages().sort(bestFirst(action))[0]?.ws ?? null);
 
   function sign(s: KeySign) {
@@ -144,7 +146,10 @@ export function createOutside(d: OutsideDeps) {
     active = { ws, press: crypto.randomUUID(), action, mic };
     if (action === "dictate") held = active;
     d.send(ws, { type: "vkey", press: active.press, action, down: true });
-    answer = later(() => lose(TEXT.silent[lang()]), ANSWER_MS);
+    answer = later(() => {
+      d.silent.add(ws);
+      lose(TEXT.silent[lang()]);
+    }, ANSWER_MS);
     pulse();
   }
   function up(action: OutsideAction) {

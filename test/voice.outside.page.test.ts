@@ -12,7 +12,7 @@ import { MIC_MAX_MS, MIC_SAY, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.
 import { resetListenCheck } from "../src/web/lib/speech.client.ts";
 import { resetSpeechStop } from "../src/web/lib/voice.stop.ts";
 import { listenOutside } from "../src/web/lib/voice.outside.ts";
-import { HOLD_MS, listenVoice, voiceTaker } from "../src/web/lib/voice.keys.ts";
+import { HOLD_MS, listenVoice, offerVoice, voiceTaker } from "../src/web/lib/voice.keys.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -505,6 +505,93 @@ test.each([
     upload.resolve(heard());
     if (answer !== quiet) await until(() => texts.length === 1, "the text");
   } finally { g.fetch = inner; }
+});
+
+const STILL = "Still writing your last words. Press again";
+const OPEN_CHAT = "Open a chat in the dashboard first";
+
+/** `during` runs while the words of a dictation are being written; then they arrive. */
+async function whileWriting(during: (s: ReturnType<typeof server>) => Promise<void>): Promise<{ s: ReturnType<typeof server>; box: HTMLElement }> {
+  const upload = Promise.withResolvers<Response>();
+  const inner = g.fetch as typeof fetch;
+  g.fetch = (async (input: string, init?: RequestInit) => (String(input) === TRANSCRIBE_PATH ? upload.promise : inner(input, init))) as typeof fetch;
+  try {
+    const box = composer();
+    const s = server();
+    s.tap();
+    await records(box);
+    wait(900);
+    s.tap();
+    await until(() => reads(box) === "Writing it down…", "the writing");
+    await during(s);
+    setCurrentLang("en"); // the labels read below
+    upload.resolve(heard());
+    await written(box);
+    return { s, box };
+  } finally { upload.resolve(heard()); g.fetch = inner; }
+}
+
+test.each([
+  ["dictate", "en", STILL],
+  ["conversation", "id", "Masih menulis ucapan tadi. Tekan sekali lagi"],
+  ["replies", "en", STILL],
+] as const)("%s while the last words are written: told so (%s), and its up says nothing", async (action, lang, say) => {
+  bindConversation("m-1");
+  await whileWriting(async (s) => {
+    setCurrentLang(lang);
+    s.down(action);
+    await s.got(3);
+    wait(HOLD_MS + 600);
+    s.up(action);
+    await look();
+    expect([(await s.got(3)).slice(2), recordings, live, isRunning()]).toEqual([[["blocked", say]], 1, 0, false]);
+  });
+});
+
+test.each([["dictate", "Dictating"], ["conversation", "Conversation"]])("%s once the last words are written: it starts, though the press that came too early had no up", async (action, say) => {
+  bindConversation("m-1");
+  const { s, box } = await whileWriting(async (early) => { early.down(); await early.got(3); });
+  s.tap(action);
+  expect((await s.got(4)).slice(2)).toEqual([["blocked", STILL], ["on", say]]);
+  if (action === "conversation") return void expect(isRunning()).toBe(true);
+  await records(box);
+  expect(recordings).toBe(2);
+  wait(900);
+  s.tap();
+  await until(() => texts.length === 2 && reads(box) === "Talk", "the second text");
+});
+
+test("a conversation that a dialog or a chat without messages keeps from starting: open a chat", async () => {
+  bindConversation("m-1");
+  const s = server();
+  const remove = offerVoice({ root: () => null, dictate: { press: () => false, release() {}, running: () => false } }); // a chat that takes no messages
+  try {
+    s.down("conversation");
+    expect(await s.got(1)).toEqual([["none", OPEN_CHAT]]);
+  } finally { remove(); }
+  composer();
+  const { querySelectorAll } = document;
+  const dialog = draw(createElement("dialog")).firstChild;
+  Object.assign(document, { querySelectorAll: () => [dialog] });
+  try {
+    s.down("conversation");
+    expect((await s.got(2))[1]).toEqual(["none", OPEN_CHAT]);
+  } finally { Object.assign(document, { querySelectorAll }); }
+  expect([isRunning(), asked]).toEqual([false, 0]);
+});
+
+test("a dictation that does not start: what the mic said, else open a chat; the next press is not swallowed", async () => {
+  let [said, presses]: [string | null, number] = [MIC_SAY.quiet, 0];
+  const remove = offerVoice({ root: () => null, said: () => said, dictate: { press: () => { presses++; return false; }, release() {}, running: () => false } });
+  try {
+    const s = server();
+    s.tap();
+    expect(await s.got(1)).toEqual([["blocked", "No speech was heard"]]);
+    said = null;
+    s.tap();
+    expect(await s.got(2)).toEqual([["blocked", "No speech was heard"], ["none", OPEN_CHAT]]);
+    expect(presses).toBe(2);
+  } finally { remove(); }
 });
 
 test("voice replies: on, off, not set up; while dictating nothing changes", async () => {

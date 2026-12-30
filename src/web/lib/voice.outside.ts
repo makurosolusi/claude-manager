@@ -7,20 +7,20 @@ import { words } from "../../lang/lang.ts";
 import { getAppConversation, isRunning, stopConversation } from "./conversation.app.ts";
 import type { ManagersSocket } from "./managers.socket.ts";
 import { micNote } from "./mic.record.ts";
-import { dropVoicePress, HOLD_MS, pressVoiceReplies, voicePress, voiceTaker, type VoiceOffer } from "./voice.keys.ts";
+import { anyMicBusy, dropVoicePress, HOLD_MS, pressVoiceReplies, voicePress, voiceTaker, type VoiceOffer } from "./voice.keys.ts";
 
 const SAY = words(
   {
     dictating: "Dictating", writing: "Writing it in the dashboard's message box", conv: "Conversation", paused: "Conversation paused",
     ended: "Conversation ended", repliesOn: "Voice replies on", repliesOff: "Voice replies off", notSetUp: "Voice is not set up yet. Click to see why",
     notAllowed: "Microphone not allowed. Click to open the dashboard", clickOnce: "Click the dashboard once, then press again",
-    openChat: "Open a chat in the dashboard first", stopped: "Dictation stopped",
+    openChat: "Open a chat in the dashboard first", stopped: "Dictation stopped", still: "Still writing your last words. Press again",
   },
   {
     dictating: "Mendikte", writing: "Menulis di kotak pesan dashboard", conv: "Percakapan", paused: "Percakapan dijeda",
     ended: "Percakapan selesai", repliesOn: "Balasan suara menyala", repliesOff: "Balasan suara mati", notSetUp: "Suara belum siap. Klik untuk melihat sebabnya",
     notAllowed: "Mikrofon belum diizinkan. Klik untuk membuka dashboard", clickOnce: "Klik dashboard sekali, lalu tekan lagi",
-    openChat: "Buka satu chat di dashboard dulu", stopped: "Dikte berhenti",
+    openChat: "Buka satu chat di dashboard dulu", stopped: "Dikte berhenti", still: "Masih menulis ucapan tadi. Tekan sekali lagi",
   },
 );
 
@@ -36,6 +36,11 @@ type Running = "dictate" | "conversation" | null;
 
 const dictating = (): boolean => voiceTaker()?.dictate.running() === true;
 const running = (): Running => (isRunning() ? "conversation" : dictating() ? "dictate" : null);
+/** What a mic last told the user, short enough for the sign. */
+const saidBy = (mic: VoiceOffer | null): string | null => {
+  const said = mic?.said?.();
+  return said ? micNote(said).split(/[.;] /)[0]!.replace(/\.$/, "") : null;
+};
 const inFront = (): boolean => document.visibilityState === "visible" && document.hasFocus();
 
 /** Why the microphone can't be opened from here, in the user's words; null when it can. */
@@ -99,9 +104,16 @@ export function listenOutside(socket: Line): () => void {
 
   /** Why a dictation that no key ended is over, for a user who can't see the page. */
   function whyOver(): string {
-    if (by?.busy?.()) return SAY().writing;
-    const said = by?.said?.();
-    return said ? micNote(said).split(/[.;] /)[0]!.replace(/\.$/, "") : SAY().stopped;
+    return by?.busy?.() ? SAY().writing : saidBy(by) ?? SAY().stopped;
+  }
+
+  /** A press that found nothing running and started nothing: never without a reason, for a user who would talk to nobody. */
+  function nothing(action: OutsideAction): void {
+    dropVoicePress(); // its up ends nothing, and the next press is a new one
+    const mic = voiceTaker();
+    if (action === "conversation" ? anyMicBusy() : mic?.busy?.()) return tell("blocked", SAY().still);
+    const said = action === "dictate" ? saidBy(mic) : null;
+    return said ? tell("blocked", said) : tell("none", SAY().openChat);
   }
 
   /** Ends whatever runs, a dictation the way its key would: written down, never dropped. */
@@ -140,9 +152,10 @@ export function listenOutside(socket: Line): () => void {
       if (!taken) return tell("none", SAY().openChat);
       if (now === null) return tell("blocked", SAY().notSetUp);
       if (now !== undefined) return tell("off", now ? SAY().repliesOn : SAY().repliesOff); // it switches only while nothing runs
-      return report(before);
+      return running() ? report(before) : nothing(action);
     }
     if (!voicePress(action, true)) return tell("none", SAY().openChat);
+    if (action !== "endConversation" && !before && !running()) return nothing(action);
     if (action === "dictate") held = { press, at };
     if (!before && running()) begun = true;
     // A second tap stops the dictation; a microphone still being asked for is given up at once, with nothing to write.

@@ -88,6 +88,9 @@ export function voiceTaker(): VoiceOffer | null {
   return reach.findLast((o) => !!focus && !!o.root()?.contains(focus)) ?? reach.findLast((o) => !o.own) ?? null;
 }
 
+/** A mic on the page records, waits for the microphone or writes down. */
+export const anyMicBusy = (): boolean => [...offers].some((o) => o.busy?.());
+
 /** The dictate key while a conversation runs. */
 const FOR_ME: Dictate = {
   press: () => { forMe(true); return true; },
@@ -131,7 +134,7 @@ export function voicePress(action: (typeof ACTIONS)[number], down: boolean, lost
     if (to) hold.down(to);
     return !!to;
   }
-  if (!talks && ([...offers].some((o) => o.busy?.()) || noTalkHere(taker))) return true; // one recording at a time
+  if (!talks && (anyMicBusy() || noTalkHere(taker))) return true; // one recording at a time
   const managerId = taker?.managerId ?? targetOf();
   conversationKey(managerId);
   return talks || managerId !== null;

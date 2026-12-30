@@ -20,8 +20,9 @@ function rig(o: { off?: boolean; lang?: "en" | "id" } = {}) {
   const got = new Map<Ws, Frame[]>();
   const signs: KeySign[] = [];
   let opens = 0;
+  const silent = new WeakSet<Ws>();
   const outside = createOutside({
-    off: o.off ?? false, sockets: { [Symbol.iterator]: () => got.keys() }, port: PORT,
+    silent, off: o.off ?? false, sockets: { [Symbol.iterator]: () => got.keys() }, port: PORT,
     send: (ws, f) => got.get(ws)!.push(f as Frame), page: (ws) => facts.get(ws) ?? null,
     openDashboard: () => void opens++, lang: () => o.lang ?? "en", now: () => t,
     later: (fn, ms) => { const x = { at: t + ms, fn }; timers.push(x); return () => { timers = timers.filter((y) => y !== x); }; },
@@ -50,7 +51,7 @@ function rig(o: { off?: boolean; lang?: "en" | "id" } = {}) {
   const shows = (on = true) => outside.event({ ev: "sign", on });
   const answer = (p: FakePage, state: "on" | "paused" | "off" | "blocked" | "none", say?: string, press = lastPress(p)) =>
     outside.onFrame(p.ws, { type: "vkeyed", press, state, say });
-  return { outside, page, wait, key, tap, shows, answer, signs, line, opens: () => opens, timers: () => timers.length };
+  return { outside, silent, page, wait, key, tap, shows, answer, signs, line, opens: () => opens, timers: () => timers.length };
 }
 const downs = (p: FakePage) => p.got.filter((f) => f.type === "vkey" && f.down === true);
 const losts = (p: FakePage) => p.got.filter((f) => f.lost === true);
@@ -118,6 +119,34 @@ describe("which page", () => {
     expect(p.got.map((f) => f.down)).toEqual([true, false]);
     expect(p.got[1]!.press).toBe(p.got[0]!.press);
     expect(r.opens()).toBe(0);
+  });
+});
+
+describe("a page that does not answer", () => {
+  test("it is skipped from the next press on, until anything is heard from it", () => {
+    const r = rig();
+    const [dead, live] = [r.page({ own: true }, { mic: true, inputAt: 9 }), r.page({ own: true }, { inputAt: 1 })];
+    r.tap();
+    r.wait(1500);
+    expect(r.signs.at(-1)).toEqual({ kind: "note", text: "The dashboard did not answer. Reload it." });
+    r.tap();
+    expect([downs(dead).length, downs(live).length]).toEqual([1, 1]);
+    r.answer(live, "off");
+    r.silent.delete(dead.ws); // as managers.ws.ts does on a message
+    r.tap();
+    expect([downs(dead).length, downs(live).length, r.opens()]).toEqual([2, 1, 0]);
+  });
+
+  test("the only page is silent: the dashboard opens and the note says so, at most once in 5 s", () => {
+    const r = rig();
+    const p = r.page();
+    r.tap();
+    r.wait(1500);
+    for (const [ms, opens] of [[0, 1], [4000, 1], [1000, 2]] as const) {
+      r.wait(ms);
+      r.tap();
+      expect([downs(p).length, r.opens(), r.signs.at(-1)]).toEqual([1, opens, { kind: "note", text: "Opening the dashboard. Press again." }]);
+    }
   });
 });
 
@@ -275,7 +304,8 @@ describe("ending", () => {
   });
 });
 
-test("the hub: a key reaches one page on a real socket, its answer makes the sign, closing clears it", async () => {
+/** A dashboard's hub behind a real server, with this computer's key listener. */
+function realHub() {
   const token = "t".repeat(64);
   let hub!: ManagersHub;
   const server = Bun.serve<WsData>({
@@ -294,11 +324,53 @@ test("the hub: a key reaches one page on a real socket, its answer makes the sig
     while (!ok()) await new Promise<void>((r) => (heard = r));
   };
   hub.outside.attach({ sign: (s) => (signs.push(s), heard()) });
-  const frames: Frame[] = [];
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/api/managers/ws`, { headers: { origin: `http://127.0.0.1:${port}` } } as never);
-  ws.onmessage = (e) => (frames.push(JSON.parse(String(e.data))), heard());
+  const connect = (page: string) => {
+    const frames: Frame[] = [];
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/api/managers/ws`, { headers: { origin: `http://127.0.0.1:${port}` } } as never);
+    ws.onmessage = (e) => (frames.push(JSON.parse(String(e.data))), heard());
+    ws.onopen = () => ws.send(JSON.stringify({ type: "hello", token, page }));
+    return { ws, frames, say: (f: Frame) => ws.send(JSON.stringify(f)), downs: () => frames.filter((f) => f.type === "vkey" && f.down === true) };
+  };
+  return { hub, signs, until, connect, opens: () => opens, stop: () => { hub.stop(); server.stop(true); } };
+}
+
+test("the hub: a page that did not answer is chosen again after its late answer", async () => {
+  const { hub, signs, until, connect, stop } = realHub();
+  const [slow, other] = [connect("p1"), connect("p2")];
+  const key = () => hub.outside.event({ ev: "key", id: "dictate", down: true });
+  /** Everything it said before was taken; `ping` only for a page that may speak. */
+  const taken = async (p: typeof slow) => {
+    const n = p.frames.length;
+    p.say({ type: "ping" });
+    await until(() => p.frames.slice(n).some((f) => f.type === "pong"));
+  };
   try {
-    ws.onopen = () => ws.send(JSON.stringify({ type: "hello", token, page: "p1" }));
+    await until(() => [slow, other].every((p) => p.frames.some((f) => f.type === "changed")));
+    slow.say({ type: "vpage", audio: true, visible: true, input: true, talk: false, mic: true });
+    other.say({ type: "vpage", audio: true, visible: true, input: true, talk: false });
+    for (const p of [slow, other]) await taken(p); // `until` wakes one waiter
+    key();
+    await until(() => signs.at(-1)?.kind === "note");
+    expect([slow.downs().length, other.downs().length]).toEqual([1, 0]);
+    key();
+    await until(() => other.downs().length === 1);
+    slow.say({ type: "vkeyed", press: slow.downs()[0]!.press, state: "on" }); // of a press that is over
+    await Bun.sleep(50);
+    other.say({ type: "vkeyed", press: other.downs()[0]!.press, state: "off" });
+    await until(() => signs.at(-1)?.kind === "off");
+    key();
+    await until(() => slow.downs().length === 2);
+    expect([other.downs().length, signs.map((s) => s.kind)]).toEqual([1, ["note", "off"]]);
+  } finally {
+    for (const p of [slow, other]) p.ws.close();
+    stop();
+  }
+});
+
+test("the hub: a key reaches one page on a real socket, its answer makes the sign, closing clears it", async () => {
+  const { hub, signs, until, connect, opens, stop } = realHub();
+  const { ws, frames } = connect("p1");
+  try {
     await until(() => frames.some((f) => f.type === "changed"));
     hub.outside.event({ ev: "key", id: "dictate", down: true });
     await until(() => frames.some((f) => f.type === "vkey"));
@@ -309,10 +381,9 @@ test("the hub: a key reaches one page on a real socket, its answer makes the sig
     ws.close();
     await until(() => signs.length === 2);
     expect(signs).toEqual([{ kind: "on", text: "Rec" }, { kind: "off" }]);
-    expect(opens).toBe(0);
+    expect(opens()).toBe(0);
   } finally {
     ws.close();
-    hub.stop();
-    server.stop(true);
+    stop();
   }
 });

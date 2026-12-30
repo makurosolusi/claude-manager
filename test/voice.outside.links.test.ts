@@ -10,7 +10,7 @@ import type { KeysEvent, KeySign } from "../src/server/keys.types.ts";
 import type { TermWs as Ws } from "../src/server/managers.term.ts";
 import { createManagersHub, type HubOptions, type ManagersHub, type WsData } from "../src/server/managers.ws.ts";
 import { createLinked } from "../src/server/voice.outside.linked.ts";
-import { browserIn, createLinks, type LinksDeps, type LinkSocket } from "../src/server/voice.outside.links.ts";
+import { browserIn, computerIn, createLinks, type LinksDeps, type LinkSocket } from "../src/server/voice.outside.links.ts";
 import { createOutside, type PageFacts } from "../src/server/voice.outside.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -66,18 +66,22 @@ function world() {
   const wires = new Map<Ws, (f: Frame) => void>();
   const send = (ws: Ws, f: unknown) => (wires.has(ws) ? wires.get(ws)!(f as Frame) : void office.pages.get(ws)?.got.push(f as Frame)); // a closed one takes nothing
   const page = (ws: Ws) => office.pages.get(ws)?.facts ?? null;
-  const linked = createLinked({ sockets: office.sockets, port: PORT, send, page, lang: () => "en", now, later });
-  const officeOwn = createOutside({ off: false, sockets: office.sockets, port: PORT, send, page, lang: () => "en", now, later, openDashboard: () => {} });
+  const silent = new WeakSet<Ws>();
+  const linked = createLinked({ sockets: office.sockets, port: PORT, send, page, silent, lang: () => "en", now, later });
+  const officeOwn = createOutside({ silent, off: false, sockets: office.sockets, port: PORT, send, page, lang: () => "en", now, later, openDashboard: () => {} });
 
-  function laptop(o: { port?: number; browser?: boolean; session?: () => Response } = {}) {
+  let macs = 0;
+  /** `mac`: its hardware's id, by default another one each time; null when it can't be read. */
+  function laptop(o: { port?: number; browser?: boolean; session?: () => Response; mac?: string | null } = {}) {
     const port = o.port ?? TUNNEL;
+    const mac = o.mac === undefined ? `mac-${++macs}` : o.mac;
     const home = dashboard();
     const signs: KeySign[] = [], sent: Frame[] = [], log: string[] = [], opened: number[] = [], asked: number[] = [];
-    const at = { browser: o.browser ?? true, dead: false, lsofFails: false, sessions: 0, sockets: 0, homeOpened: 0, hostUp: true, streams: 0 };
+    const at = { browser: o.browser ?? true, asks: null as Promise<void> | null, dead: false, lsofFails: false, macAsked: 0, sessions: 0, sockets: 0, homeOpened: 0, hostUp: true, streams: 0 };
     let stream: StreamOptions | null = null;
     let wire: { s: LinkSocket; ws: Ws } | null = null;
     const own = createOutside({
-      off: false, sockets: home.sockets, port: PORT, send: (ws, f) => void home.pages.get(ws)!.got.push(f as Frame), page: (ws) => home.pages.get(ws)?.facts ?? null,
+      silent: new WeakSet(), off: false, sockets: home.sockets, port: PORT, send: (ws, f) => void home.pages.get(ws)!.got.push(f as Frame), page: (ws) => home.pages.get(ws)?.facts ?? null,
       openDashboard: () => void at.homeOpened++, lang: () => "en", now, later,
     });
     /** The connection ends at both ends. */
@@ -126,7 +130,8 @@ function world() {
         expect(url).toBe(`http://127.0.0.1:${port}/api/session`);
         return o.session?.() ?? Response.json({ write: true, token: TOKEN, links: true });
       },
-      browser: async (p) => { asked.push(p); if (at.lsofFails) throw new Error("no lsof"); return at.browser; },
+      browser: async (p) => { asked.push(p); await at.asks; if (at.lsofFails) throw new Error("no lsof"); return at.browser; },
+      computer: async () => { at.macAsked++; if (mac === null) throw new Error("no ioreg"); return mac; },
       openDashboard: (p) => void opened.push(p),
     });
     const event = (ev: KeysEvent) => rules.event(ev);
@@ -160,6 +165,21 @@ function world() {
       await settle();
       return p;
     },
+    /** A page's socket that did not say hello yet, and its hello. */
+    connects: () => office.add({ hostPort: TUNNEL, hello: false }, { inputAt: 5 }),
+    async helloes(p: FakePage) {
+      p.ws.data.hello = true;
+      linked.page(p.ws, true);
+      await settle();
+    },
+    /** Its socket closed. */
+    async closes(p: FakePage) {
+      office.pages.delete(p.ws);
+      linked.page(p.ws, false);
+      await settle();
+    },
+    /** Any message of it, as managers.ws.ts takes it. */
+    hears(p: FakePage) { if (silent.delete(p.ws)) linked.changed(); },
     set(p: FakePage, f: Partial<PageFacts>) { Object.assign(p.facts, f); linked.changed(); },
     answer: (p: FakePage, state: State, say?: string) => linked.keyed(p.ws, { type: "vkeyed", press: lastPress(p), state, say }),
   };
@@ -350,7 +370,7 @@ describe("signs", () => {
     const ws = { data: { hostPort: TUNNEL }, readyState: 1, close() {} } as unknown as Ws;
     w.linked.onFrame(ws, { type: "vlink", n: 1, ev: { ev: "stop" } }); // not a link
     const line = l.sent.length;
-    for (const f of [{ n: 99, ev: { ev: "key", id: "format", down: true } }, { n: 99, ev: { ev: "locked", locked: 1 } }, { n: "99", ev: { ev: "stop" } }, { n: 1, ev: { ev: "stop" } }, { n: -1, ev: { ev: "stop" } }, { n: 99, ev: null }, { browser: "yes", tabs: 1 }]) l.inject(f);
+    for (const f of [{ n: 99, ev: { ev: "key", id: "format", down: true } }, { n: 99, ev: { ev: "locked", locked: 1 } }, { n: "99", ev: { ev: "stop" } }, { n: 1, ev: { ev: "stop" } }, { n: -1, ev: { ev: "stop" } }, { n: 99, ev: null }, { browser: "yes", tabs: 1 }, { browser: false }, { browser: null }]) l.inject(f);
     expect([l.signs.length, p.got.length, l.sent.length]).toEqual([signs, got, line]);
     for (const f of [{ sign: { kind: "big" } }, { sign: { kind: "on", text: 4 } }, { sign: null }, { n: 1, busy: 1, tabs: 1, pages: [] }, { n: 1, busy: false, tabs: 1, pages: [{ mic: 1 }] }, { n: 999, busy: false, tabs: 1, pages: [] }]) l.receive(f);
     l.tap();
@@ -452,7 +472,193 @@ describe("whose page", () => {
     expect(p.got).toEqual([]);
   });
 
-  test("case 9: a browser check that fails counts as no browser, with one log line", async () => {
+  for (const second of [true, false]) {
+    test(`a laptop that did not say yet blocks the port, then it says ${second}`, async () => {
+      const w = world();
+      const a = await w.laptop().start();
+      const p = await w.page({ mic: true, inputAt: 9 });
+      const b = w.laptop({ browser: second });
+      const said = Promise.withResolvers<void>();
+      b.at.asks = said.promise;
+      await b.start(); // joined, nothing said
+      a.tap();
+      const p2 = await w.page({ inputAt: 99 }); // A says true again, B still nothing
+      a.tap();
+      expect([p.got.length, p2.got.length, a.at.homeOpened, a.opened.length]).toEqual([0, 0, 1, 0]);
+      said.resolve();
+      await settle();
+      a.tap();
+      b.tap();
+      expect([downs(p).length, p2.got.length, b.at.homeOpened]).toEqual([second ? 0 : 1, 0, 1]);
+    });
+  }
+
+  test("a laptop whose browser check fails blocks the port for the other one too", async () => {
+    const w = world();
+    const [a, b] = [await w.laptop().start(), await w.laptop({ browser: false }).start()];
+    b.at.lsofFails = true;
+    const p = await w.page({ inputAt: 9 });
+    a.tap();
+    b.tap();
+    expect([p.got.length, a.at.homeOpened, b.at.homeOpened]).toEqual([0, 1, 1]);
+    b.at.lsofFails = false;
+    await w.wait(30_000);
+    a.tap();
+    expect(downs(p).length).toBe(1);
+  });
+
+  test("a page that outlives its laptop's link is nobody's until that laptop is back or the page closes", async () => {
+    const w = world();
+    const [a, b] = [await w.laptop().start(), await w.laptop().start()];
+    const b1 = await w.page({ mic: true, inputAt: 9 });
+    b.cut();
+    a.tap();
+    expect([b1.got.length, a.at.homeOpened]).toEqual([0, 1]);
+    await w.wait(5000); // B's link is back, and says true
+    a.tap();
+    b.tap();
+    expect([b1.got.length, b.at.sockets, b.at.homeOpened]).toEqual([0, 2, 1]);
+    b.at.browser = false;
+    await w.closes(b1);
+    const a1 = await w.page({ inputAt: 1 });
+    a.tap();
+    expect([b1.got.length, downs(a1).length]).toEqual([0, 1]);
+  });
+
+  test("a laptop that is gone for good: a page that comes after that is the other one's", async () => {
+    const w = world();
+    const [a, b] = [await w.laptop().start(), await w.laptop().start()];
+    const b1 = await w.page({ mic: true, inputAt: 9 });
+    b.rules.attach(null);
+    const a1 = await w.page({ inputAt: 1 });
+    a.tap();
+    expect([b1.got.length, downs(a1).length]).toEqual([0, 1]);
+  });
+
+  test("both links drop: the first one back does not get a page that may be the other one's", async () => {
+    const w = world();
+    const [a, b] = [await w.laptop().start(), await w.laptop().start()];
+    const p = await w.page({ mic: true, inputAt: 9 });
+    a.cut();
+    b.cut();
+    b.at.hostUp = false;
+    b.hostStops(); // so B stays away
+    await w.wait(5000);
+    a.tap();
+    expect([a.at.sockets, p.got.length]).toEqual([2, 0]);
+    b.at.hostUp = true;
+    b.at.browser = false;
+    await w.wait(30_000);
+    await b.tunnels([tunnel()]);
+    a.tap();
+    expect(downs(p).length).toBe(1);
+  });
+
+  test("a link that drops after it said false leaves the other laptop's page alone", async () => {
+    const w = world();
+    const [a, b] = [await w.laptop().start(), await w.laptop({ browser: false }).start()];
+    const p = await w.page({ inputAt: 9 });
+    b.cut();
+    a.tap();
+    expect(downs(p).length).toBe(1);
+  });
+
+  test("a link without an id that drops: the pages connected then are nobody's, also one that says hello later", async () => {
+    const w = world();
+    const a = await w.laptop().start();
+    const [p, early] = [await w.page({ mic: true, inputAt: 9 }), w.connects()];
+    const ws = { readyState: 1, data: { hello: true, link: true, hostPort: TUNNEL }, close() {} } as unknown as Ws;
+    w.linked.join(ws, undefined);
+    w.linked.leave(ws);
+    await w.helloes(early);
+    a.tap();
+    expect([p.got.length, early.got.length, a.at.homeOpened]).toEqual([0, 0, 1]);
+    const next = await w.page({ inputAt: 1 });
+    a.tap();
+    expect(downs(next).length).toBe(1);
+  });
+
+  test("one laptop alone: its app starts again, its pages come back and get the keys", async () => {
+    const w = world();
+    const old = await w.laptop().start();
+    const before = await w.page({ inputAt: 9 });
+    old.rules.attach(null);
+    await w.closes(before);
+    const l = await w.laptop().start();
+    const p = await w.page({ inputAt: 9 });
+    l.tap();
+    expect([before.got.length, downs(p).length]).toEqual([0, 1]);
+  });
+
+  for (const noticed of [true, false]) {
+    test(`one laptop alone: only its dashboard starts again, the old line ${noticed ? "closes" : "seems open"}: the open page gets the keys`, async () => {
+      const w = world();
+      const old = await w.laptop({ mac: "m1" }).start();
+      const p = await w.page({ inputAt: 9 });
+      old.at.dead = !noticed;
+      old.rules.attach(null);
+      const l = await w.laptop({ mac: "m1" }).start();
+      l.tap();
+      expect([downs(p).length, l.at.homeOpened]).toEqual([1, 0]);
+    });
+  }
+
+  test("the computer's id is asked for once, for every line and every reconnect", async () => {
+    const w = world();
+    const l = w.laptop({ mac: "m1" });
+    l.attach();
+    expect(l.at.macAsked).toBe(0);
+    await l.tunnels([tunnel()]);
+    l.cut();
+    await w.wait(5000);
+    await l.tunnels([tunnel("reconnecting")]);
+    await l.tunnels([tunnel()]);
+    expect([l.at.macAsked, l.sent.filter((f) => f.type === "hello").map((f) => f.page)]).toEqual([1, ["m1", "m1", "m1"]]);
+  });
+
+  test("a computer whose id can't be read: one id for this run, one log line, and its page gets the keys", async () => {
+    const w = world();
+    const l = await w.laptop({ mac: null }).start();
+    const p = await w.page({ inputAt: 9 });
+    l.cut();
+    await w.wait(5000);
+    l.tap();
+    const ids = l.sent.filter((f) => f.type === "hello").map((f) => f.page);
+    expect([ids.length, new Set(ids).size, l.at.macAsked, downs(p).length]).toEqual([2, 1, 1, 1]);
+    expect(ids[0]).toMatch(/^[\w-]{1,64}$/);
+    expect(l.log.filter((x) => x.includes("ioreg"))).toEqual(["voice keys: read this computer's id: no ioreg"]);
+  });
+
+  test("the id in ioreg's answer: a hash, the same each time, another one for another Mac", () => {
+    const out = (uuid: string) => `+-o J314sAP  <class IOPlatformExpertDevice, id 0x100000227>\n    {\n      "IOPlatformSerialNumber" = "TESTSERIAL"\n      "IOPlatformUUID" = "${uuid}"\n    }\n`;
+    const uuid = "00000000-1111-2222-3333-444444444444"; // test-only
+    const id = computerIn(out(uuid));
+    expect(id).toBe(new Bun.CryptoHasher("sha256").update(`claude-manager voice link ${uuid}`).digest("hex").slice(0, 32));
+    expect(id).toMatch(/^[\da-f]{32}$/);
+    expect(computerIn(out(uuid))).toBe(id);
+    expect(computerIn(out(uuid.replace("4444", "5555")))).not.toBe(id);
+    for (const bad of ["", '"IOPlatformSerialNumber" = "TESTSERIAL"', out("")]) expect(computerIn(bad)).toBeNull();
+  });
+
+  test("a page that stopped answering is skipped until it says anything", async () => {
+    const w = world();
+    const l = await w.laptop().start();
+    const [dead, live] = [await w.page({ mic: true, inputAt: 9 }), await w.page({ inputAt: 1 })];
+    l.tap();
+    await w.wait(1500);
+    expect(l.signs.at(-1)!.text).toBe("The dashboard did not answer. Reload it.");
+    l.tap();
+    w.answer(live, "off");
+    expect([downs(dead).length, downs(live).length]).toEqual([1, 1]);
+    await w.closes(live);
+    l.tap(); // only the silent one is left
+    expect([downs(dead).length, l.at.homeOpened]).toEqual([1, 1]);
+    w.hears(dead);
+    l.tap();
+    expect(downs(dead).length).toBe(2);
+  });
+
+  test("a browser check that fails is told as unknown, with one log line", async () => {
     const w = world();
     const l = w.laptop();
     l.at.lsofFails = true;
@@ -460,6 +666,7 @@ describe("whose page", () => {
     const p = await w.page({ inputAt: 9 });
     await w.wait(90_000);
     l.tap();
+    expect(l.sent.at(-1)).toEqual({ type: "vlink", browser: null, tabs: 1 });
     expect([p.got.length, l.at.homeOpened, l.asked.length > 3, l.log]).toEqual([0, 1, true, [`voice keys: office: look for a browser on port ${TUNNEL}: no lsof`]]);
   });
 
@@ -610,7 +817,7 @@ test("cases 1 and 7 with two real hubs and a TCP forward between them", async ()
   const signs: KeySign[] = [];
   const links: WebSocket[] = [];
   const rules = createLinks({
-    own: home.hub.outside, browser: async () => true, openDashboard: () => {}, log: () => {},
+    own: home.hub.outside, browser: async () => true, computer: async () => "mac", openDashboard: () => {}, log: () => {},
     stream: (_req, o) => (o.onEvent({ type: "remotes", remotes: [tunnel("connected", wire.port)] }), () => {}),
     socket: (url, headers) => { const s = new WebSocket(url, { headers } as never); links.push(s); s.addEventListener("message", heard); return s; },
   });
@@ -682,7 +889,8 @@ test("case 10: the session names `links` only where a dashboard can write, and a
   const { heard, until } = listen();
   for (const readOnly of [false, true]) {
     const office = serveHub({}, readOnly);
-    const link = client(office.port, heard, "?link=keys");
+    const wire = forward(office.port);
+    const link = client(wire.port, heard, "?link=keys");
     try {
       const session = (await (await fetch(`http://127.0.0.1:${office.port}/api/session`)).json()) as Frame;
       expect(session.links).toBe(readOnly ? undefined : true);
@@ -690,7 +898,21 @@ test("case 10: the session names `links` only where a dashboard can write, and a
       expect(link.of("ready").length).toBe(readOnly ? 0 : 1);
     } finally {
       link.ws.close();
+      wire.stop();
       office.stop();
     }
+  }
+});
+
+test("a link on the dashboard's own port is refused: its pages would look like this computer's", async () => {
+  const office = serveHub();
+  try {
+    const host = `127.0.0.1:${office.port}`;
+    const ask = (query: string) => fetch(`http://${host}/api/managers/ws${query}`, { headers: { origin: `http://${host}` } });
+    const res = await ask("?link=keys");
+    expect([res.status, await res.json()]).toEqual([403, { error: "voice keys come only through a tunnel, to a dashboard that can write" }]);
+    expect((await ask("")).status).toBe(400); // a page gets as far as the upgrade
+  } finally {
+    office.stop();
   }
 });
