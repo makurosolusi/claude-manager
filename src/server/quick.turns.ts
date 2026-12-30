@@ -19,7 +19,7 @@ export interface QuickTurnsDeps {
   say(managerId: string, text: string, ownerAt: number): Promise<boolean>;
   /** A line the manager reads with its next turn. */
   alert(managerId: string, text: string): void;
-  past: Pick<QuickPastStore, "keep" | "drop">;
+  past: Pick<QuickPastStore, "keep" | "drop" | "reword">;
   mac(): string;
   now(): number;
   after(ms: number, fn: () => void): () => void;
@@ -41,7 +41,7 @@ interface Ending { kind: QuickPart["kind"] | "end" | "failed"; text?: string }
 const wordsOf = (text: string) => text.toLowerCase().replace(/[.,!?…;:]+(?=\s|$)/gu, "").replace(/\s+/g, " ").trim();
 
 /** `gone`: the page's request; when it is aborted nobody reads the answer. */
-export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, gone?: AbortSignal): Promise<QuickOut>; stop(): Promise<void> } {
+export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, gone?: AbortSignal): Promise<QuickOut>; open(managerId: string): boolean; stop(): Promise<void> } {
   const ahead = createQuickAhead(d);
   let newest: Turn | null = null;
   /** The one order that may hold the Mac. */
@@ -170,7 +170,12 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     const o = createOrderRun({
       q: d.steps.order(), words: t.text, mac: d.mac, after: d.after,
       alert: (text) => alert(t.managerId, text),
-      past: { keep: (how) => d.past.keep(t.managerId, { ...said, mac: d.mac(), ...how }), drop: () => d.past.drop(t.managerId, t.page, t.turn) },
+      past: {
+        keep: (how) => d.past.keep(t.managerId, { ...said, mac: d.mac(), ...how }),
+        drop: () => d.past.drop(t.managerId, t.page, t.turn),
+        // Kept already or kept later: both get his final words.
+        reword: (words) => d.past.reword(t.managerId, t.page, t.turn, (said.words = words)),
+      },
       onOver(screen) {
         ahead.moved(screen);
         running = null;
@@ -257,6 +262,12 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
         lost.add(key);
         return { ...pass(), note: LOST_NOTE };
       }
+      if (call.do === "words") {
+        const o = orders.get(key);
+        if (o) o.reword(call.text!);
+        else d.past.reword(call.managerId, call.page, call.turn, call.text!); // forgotten at rest
+        return pass();
+      }
       if (call.do === "start") {
         if (call.turn === 0) highest.delete(talk); // a new conversation on the same page counts from the start
         d.session.start();
@@ -278,6 +289,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
       if (call.do === "drop" && newest?.key === key) kill(newest);
       return pass();
     },
+    open: (managerId) => [...orders].some(([key, o]) => key.split(" ")[1] === managerId && o.open()),
     async stop() {
       offIdle();
       await running?.cancel(false, { code: "closing" });

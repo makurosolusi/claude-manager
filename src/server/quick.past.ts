@@ -5,7 +5,8 @@ import type { QuickPast } from "../voice/quick.types.ts";
 import { errorText } from "./desktop.deps.ts";
 import { atomicWrite } from "./workspace.atomic.ts";
 
-// Ended voice orders his chat shows later, those no message with his words told of (QuickPast). Typed text never reaches the file.
+// Ended voice orders his chat shows later, those no message with his words told of (QuickPast). His words are kept as he said
+// them, like any message of his; only the text the steps type is left out, and never reaches the file.
 
 export const quickPastFile = (): string => join(appDir(), "voice-orders.json");
 const PER_CHAT = 50, CHATS = 50;
@@ -100,6 +101,14 @@ export function createQuickPast(d: { file: string; log(line: string): void }) {
       const newest = (items: QuickPast[]) => items.at(-1)?.at ?? "";
       const oldestFirst = [...chats].sort((a, b) => byAge(newest(a[1]), newest(b[1])));
       for (const [id] of oldestFirst.slice(0, Math.max(0, chats.size - CHATS))) chats.delete(id);
+      save(chats);
+    },
+    /** His final words for a kept order; nothing kept under this page and turn, nothing done. */
+    reword(managerId: string, page: string, turn: number, words: string): void {
+      const chats = load();
+      const item = chats.get(managerId)?.find((x) => x.page === page && x.turn === turn);
+      if (!item || item.words === words) return;
+      item.words = words;
       save(chats);
     },
     drop(managerId: string, page: string, turn: number): void {

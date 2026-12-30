@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { SentText } from "../src/web/components/pointing.chip.tsx";
 import * as client from "../src/web/lib/quick.client.ts";
 import { setQuickRow, stashNote, withNote } from "../src/web/lib/quick.client.ts";
-import { splitPointing, stripPointing } from "../src/tasks/pointing.line.ts";
+import { splitPointing, stripPointing, voiceOrdersIn } from "../src/tasks/pointing.line.ts";
 import { refLine, stripRef } from "../src/tasks/reply.line.ts";
 
 // T-2373: a quick answer's note travels with his words in one form, and nothing shows or keeps it as something he said.
@@ -42,6 +42,18 @@ test("words and note: his words and the chip, no bracket; the note is the chip's
   expect(html).toContain(CHIP);
   expect(html).toContain('title="Safari is open"');
   expect(html).not.toContain("[By voice");
+});
+
+test("a note that names its order: taken out the same, the key read back, also from joined messages and after a cut", () => {
+  stashNote("chip", "buka Safari", "Safari is open", "ab-12:3");
+  const text = `buka Safari\n\n[${withNote("chip", "buka Safari", POINTING)}]`;
+  expect(text).toStartWith("buka Safari\n\n[By voice (order ab-12:3): Safari is open]\n\n[Owner");
+  expect(splitPointing(text)).toMatchObject({ text: "buka Safari", voice: "Safari is open", pointing: { label: "Save" } });
+  expect(stripPointing(text)).toBe("buka Safari");
+  expect(voiceOrdersIn(`${text}\n\ndua\n\n[By voice (order cd:4): done]`)).toEqual(["ab-12:3", "cd:4"]);
+  expect(voiceOrdersIn("dua\n\n[By voice: done]")).toEqual([]);
+  const alone = "buka Safari\n\n[By voice (order ab-12:3): Safari is open]";
+  for (let cut = alone.indexOf("[") + 4; cut < alone.length; cut++) expect(stripPointing(alone.slice(0, cut))).toBe("buka Safari");
 });
 
 test("words, note and pointing line: his words and both chips", () => {

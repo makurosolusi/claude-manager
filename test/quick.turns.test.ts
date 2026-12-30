@@ -111,7 +111,7 @@ function rig() {
       return r.heard;
     },
     alert: (id, text) => { expect(id).toBe("m1"); r.alerts.push(text); },
-    past: { keep: () => {}, drop: () => {} }, // what is kept: quick.past.test.ts
+    past: { keep: () => {}, drop: () => {}, reword: () => {} }, // what is kept: quick.past.test.ts
     mac: () => "Studio", now: () => now, after, log: (line) => void r.logs.push(line),
   });
   return r;

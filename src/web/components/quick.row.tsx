@@ -27,7 +27,7 @@ export const endLine = (end: NonNullable<QuickRowState["end"]>, moved: boolean, 
 const LISTED_STEPS = 5, FOLDED_STEPS = 4;
 
 /** The done steps, the older ones folded away, and below them the unsure ones, which are always in sight. `all`: every done step
- *  from the first, for a list the caller folds. */
+ *  from the first, for a list the caller folds; it has no height limit, so no step is cut off unseen. */
 export function Steps({ did, unsure, all = false }: { did: string[]; unsure: string[]; all?: boolean }) {
   const t = SAY();
   const [unfolded, setOpen] = useState(false);
@@ -45,7 +45,7 @@ export function Steps({ did, unsure, all = false }: { did: string[]; unsure: str
         </button>
       )}
       {did.length > 0 && (
-        <ul ref={list} className={long && open ? "max-h-40 overflow-y-auto" : undefined}>
+        <ul ref={list} className={long && unfolded && !all ? "max-h-40 overflow-y-auto" : undefined}>
           {did.slice(from).map((step, i) => (
             <li key={from + i} className="flex min-w-0 items-start gap-1.5"><Check aria-hidden className="mt-0.5 size-3 flex-none" /><span className="min-w-0 break-words">{step}</span></li>
           ))}

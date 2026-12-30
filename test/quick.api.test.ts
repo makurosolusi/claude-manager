@@ -32,6 +32,7 @@ const module = makeQuickModule(() => {
       if (fails) throw fails;
       return { kind: "pass", mac: "Studio" };
     },
+    open: () => false,
     stop: async () => {},
   };
 });
@@ -79,7 +80,7 @@ test("7: what is missing or wrong in a call is a 400 that names it", async () =>
 test("stop before any call makes nothing; after a call it stops what was made", async () => {
   await stopQuick();
   let [built, stopped] = [0, 0];
-  const own = makeQuickModule(() => (built++, { handle: async () => ({ kind: "pass", mac: "Studio" }), stop: async () => void stopped++ }));
+  const own = makeQuickModule(() => (built++, { handle: async () => ({ kind: "pass", mac: "Studio" }), open: () => false, stop: async () => void stopped++ }));
   await own.stop();
   expect([built, stopped]).toEqual([0, 0]);
   const req = new Request(`http://127.0.0.1:${PORT}${PATH}`, {
@@ -98,14 +99,14 @@ async function get(m: ReturnType<typeof makeQuickModule>, query: string, o: { ag
   const req = new Request(url, { headers: { "x-cm-token": o.token ?? SESSION, ...(o.from ? { "x-forwarded-for": o.from } : {}) } });
   if (o.agent) markActor(req, "manager:abc");
   const res = (await m.read(db, url, req, { readOnly: false, token: SESSION }, PORT))!;
-  return { status: res.status, body: (await res.json()) as { orders?: unknown[] } };
+  return { status: res.status, body: (await res.json()) as { orders?: unknown[]; open?: boolean } };
 }
 
 test("11: GET lists a chat's orders for the owner without making the turns, and shares the store with them", async () => {
   let built = 0;
   let shared: unknown;
-  const own = makeQuickModule((past) => (built++, (shared = past), { handle: async () => ({ kind: "pass", mac: "Studio" }), stop: async () => {} }));
-  expect(await get(own, "?manager=m-1")).toEqual({ status: 200, body: { orders: [] } });
+  const own = makeQuickModule((past) => (built++, (shared = past), { handle: async () => ({ kind: "pass", mac: "Studio" }), open: (id) => id === "m-1", stop: async () => {} }));
+  expect(await get(own, "?manager=m-1")).toEqual({ status: 200, body: { orders: [], open: false } });
   expect(built).toBe(0);
   const req = new Request(`http://127.0.0.1:${PORT}${PATH}`, {
     method: "POST", body: JSON.stringify(HINT),
@@ -113,8 +114,8 @@ test("11: GET lists a chat's orders for the owner without making the turns, and 
   });
   await own.write(req, db, PATH, { readOnly: false, token: SESSION }, PORT);
   (shared as { keep(id: string, item: typeof ORDER): void }).keep("m-1", ORDER);
-  expect(await get(own, "?manager=m-1")).toEqual({ status: 200, body: { orders: [ORDER] } });
-  expect((await get(own, "?manager=other")).body).toEqual({ orders: [] });
+  expect(await get(own, "?manager=m-1")).toEqual({ status: 200, body: { orders: [ORDER], open: true } });
+  expect((await get(own, "?manager=other")).body).toEqual({ orders: [], open: false });
 });
 
 test("11: GET without a good manager id is a 400; an agent, another machine and a wrong token are refused", async () => {

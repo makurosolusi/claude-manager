@@ -94,7 +94,7 @@ describe("an order", () => {
     answers = [steps(), over({ note: "Stopped at the second step", why: "not-found" })];
     await h.say("buka Safari");
     await advance(5_000);
-    expect(h.sent).toEqual(["buka Safari\n\n[By voice: Stopped at the second step]"]);
+    expect(h.sent).toEqual([`buka Safari\n\n[By voice (order ${calls[0]!.page}:1): Stopped at the second step]`]);
     expect(getQuickRow()!.end).toEqual({ how: "not-done", why: "what was asked for is not in that window" });
     h.c.stop(null);
   });
@@ -154,9 +154,28 @@ describe("an order", () => {
     await advance(100);
     second.answer(over({ note: "second note" }));
     await advance(100);
-    expect(h.sent).toEqual(["buka Safari\n\n[By voice: first note]", "buka Notes\n\n[By voice: second note]"]);
+    const page = calls[0]!.page;
+    const [one, two] = calls.filter((c) => c.do === "go").map((c) => c.turn);
+    expect(h.sent).toEqual([`buka Safari\n\n[By voice (order ${page}:${one}): first note]`, `buka Notes\n\n[By voice (order ${page}:${two}): second note]`]);
     expect(getQuickRow()!.heard).toBe("buka Notes");
     h.c.stop(null);
+  });
+
+  test("final words that differ from the order's are sent once for it; the same words are not", async () => {
+    for (const [final, sent] of [["buka Safari sekarang juga", ["buka Safari sekarang juga"]], ["buka Safari", []]] as const) {
+      calls.length = 0;
+      const h = await talk();
+      const go = later();
+      answers = [go.promise, over()];
+      await h.say("buka Safari");
+      await advance(1_000);
+      fx.transcript = final;
+      go.answer(steps());
+      await advance(5_000);
+      expect(calls.filter((c) => c.do === "words").map((c) => c.text)).toEqual([...sent]);
+      h.c.stop(null);
+      await advance(100);
+    }
   });
 
   test("steps that arrive while he speaks on: one message, saying what is being done", async () => {

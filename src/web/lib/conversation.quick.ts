@@ -130,6 +130,10 @@ export function createQuick(d: {
   // Silent: an unheard leave means an older or unreachable dashboard, where go failed the same way.
   const leave = (n: number): void => void call("leave", n).catch(() => {});
 
+  /** His final words for the order of `n`, for what the dashboard keeps of it. */
+  const words = (n: number, text: string): void =>
+    void call("words", n, text).catch((err: unknown) => console.warn(`quick: the final words of turn ${n} did not arrive`, err));
+
   /** The conversation is over: what still moves is stopped and no longer followed. */
   function end(): void {
     if (open && open.goAt !== null) {
@@ -205,5 +209,5 @@ export function createQuick(d: {
     lastQuiet = 0;
   }
 
-  return { page, begin, beat, heard, moving, reset, settle, stop, end, report };
+  return { page, begin, beat, heard, moving, reset, settle, stop, end, report, words };
 }

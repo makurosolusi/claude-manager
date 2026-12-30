@@ -1,21 +1,26 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { call } from "@/lib/managers.client.ts";
 import { getQuickRow, onQuickRow, useQuickRow, type QuickRowState } from "@/lib/quick.client.ts";
+import { voiceOrdersIn } from "../../tasks/pointing.line.ts";
 import type { QuickPast } from "../../voice/quick.types.ts";
 
 // The ended voice orders each chat keeps (T-2373), and the one decision where an order shows: the row above the box, or the chat.
+// The chat hides an order exactly when a message it shows names it: read from the chat itself, so it holds after a failed send,
+// a reload and on a second page.
 
 /** How long an ended order stays in the row before it moves to the chat. */
 export const ROW_STAYS_MS = 4_000;
 /** The waits before the list is read again for an ended order it does not hold yet (1 s and 3 s after the end). */
 const AGAIN_MS = [0, 1_000, 2_000];
+/** How often the list is read while the dashboard says an order of the chat is not over. */
+export const OPEN_READ_MS = 3_000;
 const NONE: readonly QuickPast[] = [];
 
 const lists = new Map<string, readonly QuickPast[]>();
 /** The newest read asked for and applied, per chat: an older answer never replaces a newer one. */
 const asked = new Map<string, number>(), applied = new Map<string, number>();
-/** Orders whose words are in a message of his, or on their way into one: the chat never shows them again. */
-const sent = new Set<string>();
+/** Chats with an order that may still add to their list. */
+const openChats = new Set<string>();
 /** Ended orders that have had their time in the row. */
 const stayed = new Set<string>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -45,28 +50,31 @@ function orderOf(v: unknown): QuickPast | null {
   };
 }
 
+function setOpen(managerId: string, open: boolean): void {
+  if (openChats.has(managerId) === open) return;
+  if (open) openChats.add(managerId);
+  else openChats.delete(managerId);
+  emit();
+}
+
 export async function loadPast(managerId: string): Promise<void> {
   const n = (asked.get(managerId) ?? 0) + 1;
   asked.set(managerId, n);
-  let out: { orders?: unknown } | null;
+  let out: { orders?: unknown; open?: unknown } | null = null;
   try {
-    out = await call<{ orders?: unknown }>("GET", `/api/quick?manager=${encodeURIComponent(managerId)}`);
+    out = await call<{ orders?: unknown; open?: unknown }>("GET", `/api/quick?manager=${encodeURIComponent(managerId)}`);
   } catch {
-    return; // Silent on purpose: an older dashboard answers 404, and what is held stays.
+    // Silent on purpose: an older dashboard answers 404, and what is held stays.
   }
-  if (!Array.isArray(out?.orders) || n < (applied.get(managerId) ?? 0)) return;
+  if (n < (applied.get(managerId) ?? 0)) return;
+  // A read that failed ends the repeated reads.
+  if (!Array.isArray(out?.orders)) return setOpen(managerId, false);
   applied.set(managerId, n);
+  setOpen(managerId, out.open === true);
   const next = out.orders.map(orderOf).filter((o): o is QuickPast => o !== null);
   // The same list again draws nothing, so the chat does not move.
   if (JSON.stringify(next) === JSON.stringify(lists.get(managerId) ?? NONE)) return;
   lists.set(managerId, next);
-  emit();
-}
-
-/** His message with the order's words is being sent (`on`), or was not accepted after all. */
-export function markSent(page: string, turn: number, on: boolean): void {
-  if (on) sent.add(keyOf({ page, turn }));
-  else sent.delete(keyOf({ page, turn }));
   emit();
 }
 
@@ -105,7 +113,7 @@ onQuickRow(() => follow(getQuickRow()));
 /** The one decision, for the row above the box, the balloon and the chat of `managerId`: an order is in the row or in the chat,
  *  never in both. An ended one moves once the list holds it and it has had its time in the row. */
 export function voiceOrders(managerId: string, row: QuickRowState | null): { row: QuickRowState | null; orders: readonly QuickPast[] } {
-  const held = (lists.get(managerId) ?? NONE).filter((o) => !sent.has(keyOf(o)));
+  const held = lists.get(managerId) ?? NONE;
   if (row?.managerId !== managerId) return { row: null, orders: held };
   const key = keyOf(row);
   const moved = !!row.end && !row.inTurn && stayed.has(key) && held.some((o) => keyOf(o) === key);
@@ -117,18 +125,38 @@ export function useVoiceOrders(managerId: string): ReturnType<typeof voiceOrders
   return voiceOrders(managerId, useQuickRow());
 }
 
-/** The orders the chat of `managerId` shows; read when it opens and when the tab is looked at again. `earlier`: older messages
- *  can still be loaded, so orders from before the first of the loaded `messages` wait for them. */
-export function useChatOrders(managerId: string, earlier: boolean, messages: readonly { at?: number; ts?: string | null }[]): readonly QuickPast[] {
+const seen = (): boolean => typeof document !== "undefined" && document.visibilityState === "visible";
+
+/** The orders the chat of `managerId` shows: all but those a loaded message of his or a `pending` one names. Read when it opens,
+ *  when he has a new message, when the tab is looked at again, and repeatedly while an order is not over. `earlier`: older
+ *  messages can still be loaded, so orders from before the first of the loaded `messages` wait for them. */
+export function useChatOrders(
+  managerId: string, earlier: boolean, messages: readonly { id?: string; role?: string; text?: string; at?: number; ts?: string | null }[],
+  pending: readonly { text: string; context?: string }[],
+): readonly QuickPast[] {
+  const newest = messages.findLast((m) => m.role === "user")?.id;
+  useEffect(() => { void loadPast(managerId); }, [managerId, newest]);
+  const open = openChats.has(managerId);
   useEffect(() => {
-    void loadPast(managerId);
+    if (!open) return;
+    const reads = setInterval(() => { if (seen()) void loadPast(managerId); }, OPEN_READ_MS);
+    return () => clearInterval(reads);
+  }, [managerId, open]);
+  useEffect(() => {
     if (typeof document === "undefined") return;
     const onSeen = () => { if (document.visibilityState === "visible") void loadPast(managerId); };
     document.addEventListener("visibilitychange", onSeen);
     return () => document.removeEventListener("visibilitychange", onSeen);
   }, [managerId]);
   const { orders } = useVoiceOrders(managerId);
-  if (!earlier) return orders;
+  if (!orders.length) return orders; // the chat draws often while an answer streams
+  const said = [
+    ...messages.flatMap((m) => (m.role === "user" ? [m.text ?? ""] : [])),
+    ...pending.map((p) => (p.context ? `${p.text}\n\n[${p.context}]` : p.text)),
+  ];
+  const named = new Set(said.flatMap(voiceOrdersIn));
+  const unsaid = orders.filter((o) => !named.has(keyOf(o)));
+  if (!earlier) return unsaid;
   const first = messages.map((m) => m.at ?? Date.parse(m.ts ?? "")).find((t) => Number.isFinite(t));
-  return first === undefined ? orders : orders.filter((o) => !(Date.parse(o.at) < first));
+  return first === undefined ? unsaid : unsaid.filter((o) => !(Date.parse(o.at) < first));
 }

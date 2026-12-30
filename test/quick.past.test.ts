@@ -63,6 +63,7 @@ function rig(file = tempFile()) {
       return out;
     },
     stop: () => turns.stop(),
+    open: (managerId = "m1") => turns.open(managerId),
   };
   const broker = {
     view: () => ({ state: "ready", grants: { ax: true, screen: true }, user: null }) as never,
@@ -209,6 +210,45 @@ test("7: leave while running or after the end keeps nothing", async () => {
   await owed.call("leave");
   await owed.advance(600_000);
   expect(owed.list()).toEqual([]);
+});
+
+test("words: before the end and after it the order is kept with the final words; an unknown one does nothing", async () => {
+  const before = rig();
+  const slow = Promise.withResolvers<"done">();
+  before.how = () => slow.promise;
+  await before.order(ONE);
+  await before.call("words", 1, "do it, all of it");
+  slow.resolve("done");
+  await before.over();
+  expect(before.list().map((o) => o.words)).toEqual(["do it, all of it"]);
+
+  for (const rested of [false, true]) {
+    const after = rig();
+    await after.order(ONE);
+    await after.over();
+    if (rested) await after.advance(300_000);
+    await after.call("words", 1, "do it, all of it");
+    expect(createQuickPast({ file: after.file, log: () => {} }).list("m1").map((o) => o.words)).toEqual(["do it, all of it"]);
+    await after.call("words", 7, "nobody");
+    expect(after.list().map((o) => [o.turn, o.words])).toEqual([[1, "do it, all of it"]]);
+  }
+});
+
+test("open: while an order of that chat runs or its note is owed", async () => {
+  const running = rig();
+  const slow = Promise.withResolvers<"done">();
+  running.how = () => slow.promise;
+  expect(running.open()).toBe(false);
+  await running.order(ONE);
+  expect([running.open(), running.open("m2")]).toEqual([true, false]);
+  slow.resolve("done");
+  await running.over();
+  expect(running.open()).toBe(false);
+
+  const owed = await noted();
+  expect(owed.open()).toBe(true);
+  await owed.call("untold");
+  expect(owed.open()).toBe(false);
 });
 
 test("an order that moved nothing and went back as a pass is never kept", async () => {

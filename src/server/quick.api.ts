@@ -27,7 +27,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 
 // POST /api/quick QuickCall -> QuickOut : early spoken words as a sentence, steps on this Mac, or "the manager does it".
 // Owner only, from this computer or his own tunnel: it moves his Mac and speaks to him.
-// GET /api/quick?manager=<id> -> { orders: QuickPast[] } : ended orders for his chat; the same owner only, it holds what he said.
+// GET /api/quick?manager=<id> -> { orders: QuickPast[], open } : ended orders for his chat; the same owner only, it holds what he said.
 
 export const QUICK_PATH = "/api/quick";
 const TEXT_MAX = 2_000;
@@ -37,7 +37,7 @@ const ID = /^[A-Za-z0-9_-]{1,100}$/;
 const SAY_TIMEOUT_MS = 10_000;
 /** Claude Code then attaches no file that the words or the screen happen to name (claude.oneshot.ts does the same). */
 const NO_ATTACHMENTS_ENV = "CLAUDE_CODE_DISABLE_ATTACHMENTS";
-const DOES: readonly string[] = ["start", "hint", "go", "more", "drop", "leave", "stop", "told", "untold"] satisfies QuickCall["do"][];
+const DOES: readonly string[] = ["start", "hint", "go", "more", "drop", "leave", "stop", "told", "untold", "words"] satisfies QuickCall["do"][];
 
 export type QuickTurns = ReturnType<typeof createQuickTurns>;
 
@@ -93,7 +93,7 @@ function callOf(body: unknown): QuickCall | string {
   if (b.text !== undefined && typeof b.text !== "string") return "text: send his words as text";
   if (b.text !== undefined && b.text.length > TEXT_MAX) return `text: at most ${TEXT_MAX} characters`;
   const text = b.text?.trim();
-  if (b.do === "hint" && !text) return "text: send his words";
+  if ((b.do === "hint" || b.do === "words") && !text) return "text: send his words";
   return { do: b.do as QuickCall["do"], managerId: b.managerId, page: b.page, turn: b.turn, ...(text ? { text } : {}) };
 }
 
@@ -114,7 +114,7 @@ export function makeQuickModule(make: (past: QuickPastStore) => QuickTurns = rea
         if (port === undefined || !ownerPlace(req!, port)) return localOnly();
         const managerId = url.searchParams.get("manager");
         if (!isId(managerId)) return fail(STATUS.badRequest, "manager: send the manager whose chat is shown");
-        return Response.json({ orders: store().list(managerId) });
+        return Response.json({ orders: store().list(managerId), open: turns?.open(managerId) ?? false });
       } catch (err) {
         return hostFailure(err, `GET ${QUICK_PATH}`);
       }

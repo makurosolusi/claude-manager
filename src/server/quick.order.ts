@@ -26,7 +26,7 @@ export interface OrderRunDeps {
   after(ms: number, fn: () => void): () => void;
   alert(text: string): void;
   /** The order in his chat later: kept only while no message with his words told of it. */
-  past: { keep(how: Pick<QuickPast, "end" | "did" | "unsure" | "why" | "who" | "about">): void; drop(): void };
+  past: { keep(how: Pick<QuickPast, "end" | "did" | "unsure" | "why" | "who" | "about">): void; drop(): void; reword(words: string): void };
   /** Once, when nothing of it moves any more. */
   onOver(screen: QuickScreen | null): void;
 }
@@ -175,6 +175,9 @@ export function createOrderRun(d: OrderRunDeps) {
     moved,
     done: () => doneList({ did, unsure }),
     words: d.words,
+    reword: d.past.reword,
+    /** It still runs, or its note is owed: what his chat lists may still change. */
+    open: () => !over || note !== null,
     steps,
     finish,
     /** The note went out with his words. */

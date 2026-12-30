@@ -14,20 +14,21 @@ export async function postQuick(c: QuickCall): Promise<QuickOut> {
 }
 
 /** Notes waiting for the send of the words they belong to (the chat's send takes only text). */
-let notes: { chat: string; said: string; note: string }[] = [];
+let notes: { chat: string; said: string; note: string; order?: string }[] = [];
 const NOTES_MAX = 5;
 
-export function stashNote(chat: string, said: string, note: string): void {
-  notes = [...notes, { chat, said, note }].slice(-NOTES_MAX);
+/** `order` (`<page>:<turn>`): the voice order these words belong to; the chat then shows the message instead of the order. */
+export function stashNote(chat: string, said: string, note: string, order?: string): void {
+  notes = [...notes, { chat, said, note, order }].slice(-NOTES_MAX);
 }
 
 /** The bracketed lines of a message with words `text`: the note first, so what he points at stays the last line. The note is
- *  one line `By voice: …`, the form pointing.line.ts takes out again. */
+ *  one line `By voice (order …): …`, the form pointing.line.ts takes out again. */
 export function withNote(chat: string, text: string, context: string | undefined): string | undefined {
   const i = notes.findIndex((n) => n.chat === chat && text.includes(n.said));
   if (i < 0) return context;
-  const [{ note }] = notes.splice(i, 1) as [(typeof notes)[number]];
-  const line = `By voice: ${note.replace(/\s*[\r\n]+\s*/g, " ")}`;
+  const [{ note, order }] = notes.splice(i, 1) as [(typeof notes)[number]];
+  const line = `By voice${order ? ` (order ${order})` : ""}: ${note.replace(/\s*[\r\n]+\s*/g, " ")}`;
   return context ? `${line}]\n\n[${context}` : line;
 }
 

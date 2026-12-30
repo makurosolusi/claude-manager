@@ -5,8 +5,13 @@ import { stripReply } from "./reply.line.ts";
 /** focusLine() as sendWorkspaceMessage puts it: bracketed, last in the message. */
 const TRAILING_LINE = /(?:^|\n\n)\[(Owner (is|may be) pointing at: ([^"\n]+) "([^"\n]*)" on \/\S* \(ref [^\n]*\))\]$/;
 
-/** A quick voice answer's note (quick.client.ts `withNote`): one line, before the pointing line. */
-const TRAILING_VOICE = /(?:^|\n\n)\[By voice: ([^\n]*)\]$/;
+/** A quick voice answer's note (quick.client.ts `withNote`): one line, before the pointing line. It may name the voice order its
+ *  words belong to: `(order <page>:<turn>)`. */
+const TRAILING_VOICE = /(?:^|\n\n)\[By voice(?: \(order [^\s()]+\))?: ([^\n]*)\]$/;
+const ORDER_NAMED = /^\[By voice \(order ([^\s()]+:\d+)\)/gm;
+
+/** The keys (`<page>:<turn>`) of all voice orders named in a text; several messages may be joined in it. */
+export const voiceOrdersIn = (text: string): string[] => Array.from(text.matchAll(ORDER_NAMED), (m) => m[1]!);
 
 /** A sent message as the owner's own words and, apart, the lines that were added to it (null when there is none). */
 export function splitPointing(text: string): { text: string; pointing: { line: string; role: string; label: string; sure: boolean } | null; voice: string | null } {
@@ -20,9 +25,9 @@ export function splitPointing(text: string): { text: string; pointing: { line: s
   };
 }
 
-const OPENING = ["[Owner is pointing at: ", "[Owner may be pointing at: ", "[By voice: "];
+const OPENING = ["[Owner is pointing at: ", "[Owner may be pointing at: ", "[By voice"];
 /** A whole added line anywhere in stored text (several messages joined). */
-const WHOLE_LINE = /^\[(?:Owner (?:is|may be) pointing at: [^\n]*\(ref [^\n]*\)|By voice: [^\n]*)\]$/gm;
+const WHOLE_LINE = /^\[(?:Owner (?:is|may be) pointing at: [^\n]*\(ref [^\n]*\)|By voice(?: \(order [^\s()]+\))?: [^\n]*)\]$/gm;
 
 /** The last line of a text that a length cap cut inside an added line, also inside its first words. */
 const cutStart = (text: string): number => {

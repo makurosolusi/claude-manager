@@ -79,7 +79,7 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
     </>
   );
   const restarts = f.startup ? [] : systemRows(m, crashMaxOf(m), chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => ({ ...r, text: restartWords(r.text) }));
-  const orders = useChatOrders(m.id, m.transcriptPath !== null && act.earlier.before !== null, [...act.earlier.items, ...chat.messages]);
+  const orders = useChatOrders(m.id, m.transcriptPath !== null && act.earlier.before !== null, [...act.earlier.items, ...chat.messages], out.pending);
   // Restart rows and voice orders share their places between the messages, so they go in one order of time.
   const between = [...restarts, ...orders.map((o) => ({ key: `voice:${o.page}:${o.turn}`, at: o.at, node: <QuickPastRow order={o} name={speakerName(f.crew.speaker)} /> }))]
     .sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));

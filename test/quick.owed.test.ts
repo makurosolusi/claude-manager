@@ -86,7 +86,7 @@ function rig() {
     facts: async () => ({ busy: "running tests", sinceMs: 1_000, unanswered: [], lastReply: null, tasks: [] }),
     say: async (_id, text) => (r.said.push(text), r.say()),
     alert: (_id, text) => void r.alerts.push(text),
-    past: { keep: () => {}, drop: () => {} }, // what is kept: quick.past.test.ts
+    past: { keep: () => {}, drop: () => {}, reword: () => {} }, // what is kept: quick.past.test.ts
     mac: () => "Studio", now: () => now, after, log: () => {},
   });
   return r;

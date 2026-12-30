@@ -9,8 +9,9 @@ export interface QuickCall {
   /** start: he begins to speak, get ready. hint: the words so far. go: the pause is long enough. more: how far the steps are.
    *  drop: the answer is not wanted, steps that have begun go on. leave: the page waits no longer and his words go to the manager, so
    *  what began under this turn is cancelled. stop: he stops what moves, whatever the turn.
-   *  told: the turn's note went out with his words. untold: it can't any more. */
-  do: "start" | "hint" | "go" | "more" | "drop" | "leave" | "stop" | "told" | "untold";
+   *  told: the turn's note went out with his words. untold: it can't any more.
+   *  words: `text` is all he said for this order, to be kept with it. */
+  do: "start" | "hint" | "go" | "more" | "drop" | "leave" | "stop" | "told" | "untold" | "words";
   managerId: string;
   /** One conversation on one open page; turns are counted per page. */
   page: string;
@@ -49,7 +50,8 @@ export interface QuickOut {
 }
 
 /** An ended order as his chat shows it later. It is kept exactly when no message with his words went to the manager, so the chat
- *  never shows the same words twice. GET /api/quick?manager=<id> answers { orders: QuickPast[] }, oldest first. */
+ *  never shows the same words twice. GET /api/quick?manager=<id> answers { orders: QuickPast[], open }, oldest first; open: an
+ *  order of that chat still runs or its note is still owed, so the list may grow. */
 export interface QuickPast {
   /** With `turn`: the page's own row of it, while that still stands. */
   page: string;

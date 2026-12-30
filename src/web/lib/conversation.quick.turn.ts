@@ -3,7 +3,7 @@ import { pauseWords } from "@/lib/conversation.pause.ts";
 import { createQuick, type Answered } from "@/lib/conversation.quick.ts";
 import { CONV, endWords } from "@/lib/conversation.vad.ts";
 import { postQuick, setQuickRow, stashNote, withNote, type QuickRowState } from "@/lib/quick.client.ts";
-import { loadPast, markSent } from "@/lib/quick.past.ts";
+import { loadPast } from "@/lib/quick.past.ts";
 import { stepSay, whySay } from "@/lib/quick.say.ts";
 import type { QuickOut } from "../../voice/quick.types.ts";
 import { isStopWord } from "../../voice/quick.words.ts";
@@ -21,6 +21,8 @@ interface Run {
   note?: string | null;
   /** He spoke on: the words go with his turn, which may be gone before the order is over. */
   inTurn?: boolean;
+  /** The words the order was given with; the final ones may be longer. */
+  had: string;
 }
 
 export function createQuickTurns(d: {
@@ -44,17 +46,16 @@ export function createQuickTurns(d: {
   /** Sends words with the note of what was already said or done (`turn`: of that ended order); null when accepted, else the
    *  reason ("" = none known). */
   async function send(message: string, note?: string, turn?: number): Promise<string | null> {
-    if (note) stashNote(d.managerId, message, note);
+    // The note names the order, so the chat shows this message instead of it.
+    if (note) stashNote(d.managerId, message, note, turn === undefined ? undefined : `${quick.page}:${turn}`);
     // Out of `owed` before the await: an end meanwhile must not say untold about words on their way.
     const owes = turn !== undefined && owed.delete(turn);
-    // The message carries an order's words or its note: the chat must not show the order beside it.
+    // The message carries an order's words or its note: the dashboard is told once it is accepted.
     const carries = turn !== undefined && (owes || !!runs.get(turn)?.inTurn);
-    if (carries) markSent(quick.page, turn, true);
     const ok = await (async () => d.send(message))().catch((err: unknown) => { console.warn(`quick: sending to ${d.managerId} failed`, err); return false; });
     const failed = ok === false ? "" : typeof ok === "object" && ok !== null ? ok.failed : null;
     // A note the send never picked up must not join later words.
     if (failed !== null && note) withNote(d.managerId, message, undefined);
-    if (carries && failed !== null) markSent(quick.page, turn, false);
     if (failed === null ? carries : owes) report(failed === null ? "told" : "untold", turn!);
     return failed;
   }
@@ -128,7 +129,7 @@ export function createQuickTurns(d: {
       return;
     }
     const first = !run;
-    if (!run) runs.set(of.turn, (run = of.spokeOn ? { inTurn: true } : {}));
+    if (!run) runs.set(of.turn, (run = { had: of.text, ...(of.spokeOn && { inTurn: true }) }));
     // A note still to go out takes his words with it.
     progress(out, of.turn, of.text, !!run.inTurn || (!out.more && !!out.note));
     if (!out.more) {
@@ -203,12 +204,14 @@ export function createQuickTurns(d: {
     hold(turn: number, words: Promise<string | null>): void {
       mine = {};
       const g = session;
-      // The row then says what his message says.
+      const run = runs.get(turn);
+      // The row then says what his message says, and so does the order the dashboard keeps.
       void words.then((text) => {
         const heard = text?.replace(INTERRUPT_MARK, "").trim();
-        if (heard && g === session && row?.turn === turn) show({ ...row, heard });
+        if (!heard) return;
+        if (g === session && row?.turn === turn) show({ ...row, heard });
+        if (run && !run.inTurn && heard !== run.had) quick.words(turn, heard);
       });
-      const run = runs.get(turn);
       if (!run) return;
       run.words = words;
       void flush(turn);

@@ -9,7 +9,7 @@ import { QuickPastRow } from "../src/web/components/quick.past.row.tsx";
 import { ActiveBody } from "../src/web/components/workspace.active.body.tsx";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { setQuickRow, type QuickRowState } from "../src/web/lib/quick.client.ts";
-import { loadPast, markSent, ROW_STAYS_MS, useChatOrders, voiceOrders } from "../src/web/lib/quick.past.ts";
+import { loadPast, OPEN_READ_MS, ROW_STAYS_MS, useChatOrders, voiceOrders } from "../src/web/lib/quick.past.ts";
 import { CLAUDE_SPEAKER } from "../src/web/lib/workspace.persona.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -94,14 +94,6 @@ describe("row or chat", () => {
     expect(where("m1", next)).toEqual({ row: true, chat: ["s:1"] });
   }));
 
-  test("words sent in a message are not shown again; refused ones are", async () => {
-    await load("m3", order({ page: "w" }));
-    markSent("w", 1, true);
-    expect(where("m3", null).chat).toEqual([]);
-    markSent("w", 1, false);
-    expect(where("m3", null).chat).toEqual(["w:1"]);
-  });
-
   test("two chats show only their own", async () => {
     await load("a", order({ page: "a" }));
     await load("b", order({ page: "b" }));
@@ -125,9 +117,127 @@ describe("row or chat", () => {
 
   test("older than the first loaded message waits while earlier ones can be loaded", async () => {
     await load("e", order({ page: "e", at: "2026-12-30T08:00:00.000Z" }), order({ page: "e", turn: 2 }));
-    const Probe = ({ more }: { more: boolean }) => <>{useChatOrders("e", more, [{ ts: "2026-12-30T09:00:00.000Z" }]).map((o) => o.turn).join()}</>;
+    const Probe = ({ more }: { more: boolean }) => <>{useChatOrders("e", more, [{ ts: "2026-12-30T09:00:00.000Z" }], []).map((o) => o.turn).join()}</>;
     expect(renderToStaticMarkup(<Probe more />)).toBe("2");
     expect(renderToStaticMarkup(<Probe more={false} />)).toBe("1,2");
+  });
+});
+
+type Said = Parameters<typeof useChatOrders>[2];
+type Pending = Parameters<typeof useChatOrders>[3];
+
+/** `useChatOrders` mounted as the chat uses it, with held timers for the repeated reads. */
+async function chatOf(chat: string, run: (c: {
+  shown(): string;
+  render(messages?: Said, pending?: Pending): Promise<void>;
+  /** The 3 s pass once. */
+  pass(): Promise<void>;
+  reading(): boolean;
+}) => Promise<void>): Promise<void> {
+  const restore = installTinyDom();
+  const box = tinyBox();
+  const root = createRoot(box);
+  const every = new Map<number, () => void>();
+  const realEvery = { setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval };
+  Object.assign(globalThis, {
+    setInterval: (fn: () => void, ms: number) => { if (ms !== OPEN_READ_MS) return realEvery.setInterval(fn, ms); every.set(++ids, fn); return ids; },
+    clearInterval: (id: number) => { if (!every.delete(id)) realEvery.clearInterval(id); },
+  });
+  let out: readonly QuickPast[] = [];
+  const Probe = ({ messages, pending }: { messages: Said; pending: Pending }) => { out = useChatOrders(chat, false, messages, pending); return null; };
+  const settle = () => Bun.sleep(20);
+  try {
+    await run({
+      shown: () => out.map((o) => `${o.page}:${o.turn}`).join(),
+      async render(messages = [], pending = []) { flushSync(() => root.render(<Probe messages={messages} pending={pending} />)); await settle(); },
+      async pass() { for (const fn of [...every.values()]) fn(); await settle(); },
+      reading: () => every.size > 0,
+    });
+  } finally {
+    flushSync(() => root.unmount());
+    expect(every.size).toBe(0);
+    await settle(); // React's scheduler still reads window
+    Object.assign(globalThis, realEvery);
+    restore();
+  }
+}
+
+const NAMED = "buka Safari\n\n[By voice (order p:1): Stopped]";
+const user = (text: string, id = "u1") => ({ id, role: "user", text });
+
+describe("an order his chat already says in a message", () => {
+  test("1-3: a failed send shows only its bubble; dismissed, the order; landed, only the message", async () => {
+    lists.fail = { orders: [order()] };
+    await chatOf("fail", async (c) => {
+      // A row from here keeps the note apart; one listed by the host has it in its words.
+      for (const bubble of [{ text: "buka Safari", context: "By voice (order p:1): Stopped" }, { text: NAMED }]) {
+        await c.render([], [bubble]);
+        expect(c.shown()).toBe("");
+        await c.render([], []);
+        expect(c.shown()).toBe("p:1");
+      }
+      await c.render([user(NAMED)], []);
+      expect(c.shown()).toBe("");
+    });
+  });
+
+  test("4, 7, 10: named by key only, also on a page that only holds the list; two joined messages hide both", async () => {
+    lists.named = { orders: [order(), order({ turn: 2 })] };
+    await chatOf("named", async (c) => {
+      for (const other of [user("buka Safari\n\n[By voice: Stopped]"), user("buka Safari"), { id: "a1", role: "assistant", text: NAMED }]) {
+        await c.render([other]);
+        expect(c.shown()).toBe("p:1,p:2");
+      }
+      await c.render([user(NAMED)]);
+      expect(c.shown()).toBe("p:2");
+      await c.render([user(`${NAMED}\n\ndua\n\n[By voice (order p:2): done]`)]);
+      expect(c.shown()).toBe("");
+    });
+  });
+
+  test("5: opened while an order runs, the list is read again until it is over", async () => {
+    lists.run = { orders: [], open: true };
+    await chatOf("run", async (c) => {
+      await c.render();
+      expect([c.shown(), c.reading()]).toEqual(["", true]);
+      lists.run = { orders: [order()], open: false };
+      await c.pass();
+      expect([c.shown(), c.reading()]).toEqual(["p:1", false]);
+    });
+  });
+
+  test("6: nothing open: one read per new message of his, none repeated; a failed read ends the repeats", async () => {
+    lists.still = { orders: [], open: false };
+    await chatOf("still", async (c) => {
+      const before = reads;
+      await c.render([user("a")]);
+      await c.pass();
+      await c.render([user("a"), { id: "a1", role: "assistant", text: "b" }]);
+      expect([reads - before, c.reading()]).toEqual([1, false]);
+      lists.still = { orders: [], open: true };
+      await c.render([user("a"), user("c", "u2")]);
+      expect([reads - before, c.reading()]).toEqual([2, true]);
+      lists.still = 500;
+      await c.pass();
+      await c.pass();
+      expect([reads - before, c.reading()]).toEqual([3, false]);
+    });
+  });
+
+  test("unmounting ends the repeats; a hidden tab is not read", async () => {
+    lists.gone = { orders: [], open: true };
+    await chatOf("gone", async (c) => {
+      await c.render();
+      const before = reads;
+      Object.assign(document, { visibilityState: "hidden" });
+      try {
+        await c.pass();
+        expect(reads).toBe(before);
+      } finally {
+        Object.assign(document, { visibilityState: "visible" });
+      }
+      expect(c.reading()).toBe(true);
+    });
   });
 });
 
@@ -147,7 +257,7 @@ describe("in the chat", () => {
     expect(out).not.toContain("<button");
   });
 
-  test("12 steps are folded; opening shows all in a scrolling list", async () => {
+  test("9: 12 steps are folded; opening shows all, in a list with no height limit", async () => {
     const restore = installTinyDom();
     const box = tinyBox();
     const root = createRoot(box);
@@ -159,7 +269,7 @@ describe("in the chat", () => {
       const out = markupOf(box);
       expect(out).toContain('aria-expanded="true"');
       for (const step of ["Open App0", "Open App11"]) expect(out).toContain(step);
-      expect(out).toContain("max-h-40 overflow-y-auto");
+      expect(out).not.toContain("max-h-40");
       expect(out).not.toContain("earlier step");
     } finally {
       flushSync(() => root.unmount());

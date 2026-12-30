@@ -90,6 +90,8 @@ and a half after you stop talking, without waiting for the manager's turn. There
 
 - Below your words you see each step, the name of the Mac it runs on and a **Stop** button. Say "stop", "berhenti" or "batal"
   to end the steps; the conversation goes on.
+- When it is over, your words and how it ended stay in the chat at the time you said them; click the line to see every step.
+  Text it typed for you is not kept with the steps.
 - The same rules hold as for every agent: it asks before anything risky, waits while another agent uses the Mac, and pauses
   when you use the mouse yourself.
 - What needs thinking, or could not be finished, goes to the manager together with what was already done.
