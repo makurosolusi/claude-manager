@@ -71,9 +71,11 @@ If the rule does not get there, the engine under it is the next thing to change,
 became none), but "cured" kept growing with every new scene and review. So points 1 to 3 are closed and this counts instead:
 
 - Done means: the 25 everyday tasks in docs/plans/desktop-everyday-tasks-t2081.md end right with no needless question (those behind a licence only
-  he may accept are left out), and the whole test suite is green on GitHub. One sweep runs as a check against going backwards, not as a hunt.
+  he may accept are left out), and the whole test suite is green on the Mac office (not on GitHub: his decision, the same afternoon). One sweep runs as a check against going backwards, not as a hunt.
 - The engine is frozen. Only a fault that makes one of these tasks fail is repaired, once, at its root. Any other rare case goes to "Known limits" in docs/desktop.md.
 - More than three tasks failing because of the engine, or a second repair for the same task: no more repairs. Then the engine stops judging and only tells what it sees.
+- Later the same afternoon he ordered the release at once ("lakukan release secepat mungkin"). 3.36.0 goes out with 10 of the 25 tasks shown right; the other tasks
+  and the sweep follow after it, by the same rules.
 
 ## The sweep
 
