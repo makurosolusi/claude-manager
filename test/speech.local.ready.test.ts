@@ -27,6 +27,7 @@ const row = (over: Partial<UsageRow>): UsageRow => ({ at: "2026-12-29T10:00:00Z"
 test("the set a role and a language need", () => {
   expect(["id", "ms", "en", "es", "it", "pt", "fr"].map((l) => setOf("listen", l))).toEqual(["listen", "listen", "listen-en", "listen-en", "listen-en", "listen-en", null]);
   expect(setOf("speak", "fr")).toBe("speak");
+  expect(["id", "fr", ""].map((l) => setOf("voice", l))).toEqual(["voice", "voice", "voice"]);
 });
 
 test("twenty calls at once are one download per set", async () => {

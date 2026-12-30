@@ -455,3 +455,12 @@ https://datatracker.ietf.org/ipr/1914/
 
 Broadcom Corporation:
 https://datatracker.ietf.org/ipr/1526/
+
+========================================================================
+WeSpeaker (model wespeaker_en_voxceleb_resnet34_LM) - CC BY 4.0, code Apache-2.0
+Source: https://github.com/wenet-e2e/wespeaker
+========================================================================
+
+Tells voices apart on this computer. The model is downloaded unchanged when first needed.
+Model licence: https://creativecommons.org/licenses/by/4.0/
+Code licence: https://www.apache.org/licenses/LICENSE-2.0

@@ -232,6 +232,14 @@ test("after a set is complete, old pins go and files of other current sets stay"
   expect(stored().filter((n) => n.includes("old"))).toEqual([]);
 });
 
+test("a clean-up keeps the voice-print model and the speaking voice beside each other", async () => {
+  mkdirSync(localFilesDir(), { recursive: true });
+  const names = [filesOf("voice")[0]!, filesOf("speak")[0]!].map((f) => `${f.sum.slice(7, 23)}-${f.name}`);
+  for (const name of names) writeFileSync(join(localFilesDir(), name), "kept");
+  await ensureFiles("listen", { files: [give("a.bin", noise(10))] });
+  for (const name of names) expect(stored()).toContain(name);
+});
+
 const packedSet = (extra: Partial<Serve> = {}) => {
   const plain = noise(5_000);
   return { plain, files: [givePacked("b.tzf.gz", plain, extra)] };
@@ -324,6 +332,10 @@ test("the pinned sets and the machines they run on", () => {
     if (f.unpack === "gz") expect(f.unpacked.sum).toMatch(/^sha256:[0-9a-f]{64}$/);
   }
   expect(filesOf("speak", "freebsd", "x64")).toEqual([]);
+  const voice = filesOf("voice", "win32", "x64");
+  expect(voice.map((f) => [f.name, f.bytes])).toEqual([["wespeaker_en_voxceleb_resnet34_LM.onnx", 26_530_589], ["sherpa-onnx.tgz", 9_321_134]]);
+  expect(voice[1]).toEqual(speak.at(-1)!);
+  expect(filesOf("voice", "freebsd", "x64")).toEqual([]);
   expect(localSupported("darwin", "arm64", false)).toBe(true);
   expect(localSupported("linux", "x64", true)).toBe(false);
   expect(localSupported("linux", "ia32", false)).toBe(false);

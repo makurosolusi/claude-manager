@@ -1,6 +1,6 @@
 // The files "This computer" needs, each pinned by address, size and checksum (docs/plans/speech-local-t2258.md).
 
-export type LocalSet = "listen" | "listen-en" | "speak";
+export type LocalSet = "listen" | "listen-en" | "speak" | "voice";
 
 /** The languages this computer listens in and the files each needs. */
 export const LISTEN_SETS: Readonly<Record<string, "listen" | "listen-en">> = { id: "listen", ms: "listen", en: "listen-en", es: "listen-en", it: "listen-en", pt: "listen-en" };
@@ -52,6 +52,14 @@ const VOICE_MODEL: LocalFile[] = [
   speakFile("tts.json", 8_253, "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09"),
 ];
 
+/** Tells voices apart (WeSpeaker); the release tag is spelled that way. */
+const PRINT_MODEL: LocalFile = {
+  name: "wespeaker_en_voxceleb_resnet34_LM.onnx",
+  url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx",
+  bytes: 26_530_589,
+  sum: "sha256:ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b",
+};
+
 /** The voice engine's npm archive per `<platform>-<arch>`; its sum is npm's own. */
 const ADDONS: Record<string, { pkg: string; bytes: number; sha512: string }> = {
   "darwin-arm64": { pkg: "darwin-arm64", bytes: 10_822_267, sha512: "s4NckU2HXB+cdWVELMnSGcTEzPUXB4lHGipESIuCWnUdsLWE68YmGuxczykgaWqci5uHFp2Szd19YRcjsSAv4Q==" },
@@ -62,14 +70,15 @@ const ADDONS: Record<string, { pkg: string; bytes: number; sha512: string }> = {
   "win32-arm64": { pkg: "win-arm64", bytes: 8_901_508, sha512: "kYLuNMj2Gl+smZhqwrxeVa1t+TyM4Q/flcQ05aAWgt9xZp82augzRZCOozrROZ+Ez/z4teI1d92KmNp5tB/lww==" },
 };
 
-/** The files of a set for this machine; "speak" is empty where there is no voice engine for it. */
+/** The files of a set for this machine; "speak" and "voice" are empty where there is no voice engine for it. */
 export function filesOf(set: LocalSet, platform: string = process.platform, arch: string = process.arch): LocalFile[] {
   if (set === "listen") return [WASM, ID_MS, SILERO];
   if (set === "listen-en") return [WASM, EN_ES_IT_PT, SILERO];
   const addon = ADDONS[`${platform}-${arch}`];
   if (!addon) return [];
   const url = `https://registry.npmjs.org/sherpa-onnx-${addon.pkg}/-/sherpa-onnx-${addon.pkg}-${ADDON_VERSION}.tgz`;
-  return [...VOICE_MODEL, { name: "sherpa-onnx.tgz", url, bytes: addon.bytes, sum: `sha512:${addon.sha512}`, unpack: "tgz" }];
+  const model = set === "voice" ? [PRINT_MODEL] : VOICE_MODEL;
+  return [...model, { name: "sherpa-onnx.tgz", url, bytes: addon.bytes, sum: `sha512:${addon.sha512}`, unpack: "tgz" }];
 }
 
 /** Whether "This computer" is offered: 64 bit macOS, Windows and Linux with glibc. */

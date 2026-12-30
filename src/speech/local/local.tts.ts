@@ -47,7 +47,7 @@ export interface TtsDeps {
 // A native library is loaded once in a process, so what it gave is kept for the next voice.
 const addons = new Map<string, any>();
 
-function addonAt(path: string): any {
+export function addonAt(path: string): any {
   let addon = addons.get(path);
   if (!addon) {
     const mod: { exports: any } = { exports: {} };

@@ -1,7 +1,7 @@
 // The speech engine's door: a small server of the OpenAI kind on 127.0.0.1, for callers who know its token.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { type RealtimeData, realtimeSocket } from "./local.realtime.ts";
-import { EngineError, type Recognizer, type Speaker } from "./local.types.ts";
+import { EngineError, type Recognizer, type Speaker, type VoicePrinter } from "./local.types.ts";
 
 const MAX_BYTES = 100 * 1024 * 1024;
 /** What a form may add around the recording. */
@@ -9,11 +9,12 @@ const FORM_BYTES = 1024 * 1024;
 const HUNG_UP = 499;
 const MODELS = ["tinyasr-id-ms", "tinyasr-en-es-it-pt"];
 const TOO_BIG = "A recording may be 100 MB at most.";
-const FAILED: Record<string, string> = { "/v1/audio/speech": "This could not be said", "/v1/warm": "The listening model could not be loaded" };
+const FAILED: Record<string, string> = { "/v1/audio/speech": "This could not be said", "/v1/warm": "The listening model could not be loaded", "/v1/voice": "The voice could not be compared" };
 
 export interface SpeechServerOptions {
   recognizer: Recognizer;
   speaker?: Speaker;
+  printer?: VoicePrinter;
   token: string;
   version: string;
   now?: () => number;
@@ -55,6 +56,14 @@ async function transcription(req: Request, recognizer: Recognizer): Promise<Resp
 
 const NO_VOICE = "This computer can't speak yet.";
 
+/** The body is the recording itself. */
+async function voicePrint(req: Request, printer?: VoicePrinter): Promise<Response> {
+  if (!printer) return fail(501, "This computer can't compare voices yet.");
+  const bytes = await req.bytes();
+  if (!bytes.length) return fail(400, "The recording is empty.");
+  return Response.json(await printer.print(bytes, req.headers.get("content-type") ?? undefined, req.signal));
+}
+
 /** Answers when the voice (`speak`) or the model of the language is loaded. */
 async function warm(req: Request, recognizer: Recognizer, speaker?: Speaker): Promise<Response> {
   const body = (await req.json().catch(() => null)) as { language?: unknown; speak?: unknown } | null;
@@ -85,6 +94,8 @@ export function startSpeechServer(o: SpeechServerOptions): SpeechServer {
         return warm(req, o.recognizer, o.speaker);
       case "POST /v1/audio/speech":
         return o.speaker?.speak(req) ?? fail(501, NO_VOICE);
+      case "POST /v1/voice":
+        return voicePrint(req, o.printer);
       default:
         return fail(404, "There is nothing here.");
     }

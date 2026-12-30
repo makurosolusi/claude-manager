@@ -38,8 +38,8 @@ class WrongBytes extends Error {}
 
 export const localFilesDir = () => join(appDir(), "speech", "local", "files");
 const beside = (name: string) => join(dirname(localFilesDir()), name);
-// The two listening sets share files, so they share the lock: "listen-en" locks as "listen".
-const lockPath = (set: LocalSet) => beside(`${set.split("-")[0]}.lock`);
+// Sets that share files share the lock: "listen-en" locks as "listen", "voice" as "speak" (the engine's archive).
+const lockPath = (set: LocalSet) => beside(`${set === "voice" ? "speak" : set.split("-")[0]}.lock`);
 const statePath = (set: LocalSet) => beside(`${set}.state.json`);
 
 function storedName(file: LocalFile): string {
@@ -292,7 +292,7 @@ async function fetchFile(file: LocalFile, o: EnsureOptions, tick: (have: number)
 
 /** Removes stored files (and their leftovers) that no current pin names, and the `.sum` notes earlier versions wrote. */
 function removeOldFiles(files: LocalFile[]): void {
-  const current = [...files, ...filesOf("listen"), ...filesOf("listen-en"), ...filesOf("speak")].map(storedName);
+  const current = [...files, ...filesOf("listen"), ...filesOf("listen-en"), ...filesOf("speak"), ...filesOf("voice")].map(storedName);
   for (const name of readdirSync(localFilesDir())) {
     if (!STORED_RE.test(name) || current.includes(name.replace(/\.(part|tmp)$/, ""))) continue;
     rmSync(join(localFilesDir(), name), { recursive: true, force: true });

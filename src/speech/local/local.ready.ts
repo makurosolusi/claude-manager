@@ -10,13 +10,15 @@ export const IN_USE_MS = 30 * 24 * 60 * 60_000;
 const MB = 1_000_000;
 
 type Log = (line: string) => void;
+/** "voice": telling voices apart, the same files for every language. */
+export type LocalRole = SpeechRole | "voice";
 export interface LocalFiles {
   /** True when everything `role` needs in `lang` is on the disk. */
-  here(role: SpeechRole, lang: string): boolean;
+  here(role: LocalRole, lang: string): boolean;
   /** Starts fetching what is missing, once per set, and returns at once. Never throws. `now`: the owner asked, so a failure a moment ago doesn't hold it back. */
-  fetch(role: SpeechRole, lang: string, log?: Log, now?: boolean): void;
+  fetch(role: LocalRole, lang: string, log?: Log, now?: boolean): void;
   /** Read from the disk, and fetching from the moment `fetch` starts; a language this computer can't do reads as the default listening files. */
-  state(role: SpeechRole, lang: string): FetchState;
+  state(role: LocalRole, lang: string): FetchState;
 }
 
 export interface LocalFilesDeps {
@@ -27,7 +29,7 @@ export interface LocalFilesDeps {
 }
 
 /** The files `role` needs in `lang`; null when this computer can't listen in it. */
-export const setOf = (role: SpeechRole, lang: string): LocalSet | null => (role === "speak" ? "speak" : Object.hasOwn(LISTEN_SETS, lang) ? LISTEN_SETS[lang]! : null);
+export const setOf = (role: LocalRole, lang: string): LocalSet | null => (role !== "listen" ? role : Object.hasOwn(LISTEN_SETS, lang) ? LISTEN_SETS[lang]! : null);
 
 const REAL: LocalFilesDeps = {
   readyFiles, fetchState, now: Date.now,

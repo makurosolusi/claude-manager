@@ -29,7 +29,7 @@ const PREFIXES: readonly (readonly [string, Topic])[] = [
 const QUIET_WRITES: ReadonlySet<string> = new Set([
   "/api/voice/seen", "/api/voice/stop", "/api/voice/test", "/api/voice/preview",
   "/api/speech/transcribe", "/api/speech/check", "/api/speech/preview", "/api/speech/try/listen", "/api/speech/try/speak",
-  "/api/speech/try/realtime", "/api/speech/try/realtime/check", "/api/quick",
+  "/api/speech/try/realtime", "/api/speech/try/realtime/check", "/api/speech/voice", "/api/quick",
   "/api/browser/video/act", "/api/browser/video/stream", "/api/browser/video/stream/answer", "/api/browser/video/stats",
   "/api/people-chat/files", "/api/peers/post", "/api/peers/open", "/api/peers/refresh",
   "/api/since/seen", "/api/files/reveal", "/api/update/hold",

@@ -75,7 +75,7 @@ The voice runs on every computer, a node included: you hear it on whichever one 
 
 ## Voice on this computer
 
-On 64-bit macOS, Windows and Linux (glibc), claude-manager listens (TinyASR) and speaks (Supertonic 3, ten voices: F1 to F5 women, M1 to M5 men) by itself. It is free and needs no key. No service is asked, and the browser's own speech recognition is never used, so what you say and hear stays on the computer. The one exception is a Telegram voice note, which travels through Telegram.
+On 64-bit macOS, Windows and Linux (glibc), claude-manager listens (TinyASR) and speaks (Supertonic 3, ten voices: F1 to F5 women, M1 to M5 men) by itself, and checks whether a recording is another person's voice (WeSpeaker). It is free and needs no key. No service is asked, and the browser's own speech recognition is never used, so what you say and hear stays on the computer. The one exception is a Telegram voice note, which travels through Telegram.
 
 - Its files come by themselves the first time they are needed, or at once with **Get it now**: about 34 MB to listen and 154 to 160 MB to speak. With Indonesian or Malay, the English listening model (32 MB) follows.
 - It listens in Indonesian, Malay, English, Spanish, Italian and Portuguese. In another language it still reads aloud, and Settings › Voice says that it can't listen.

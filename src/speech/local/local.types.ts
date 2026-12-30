@@ -37,6 +37,13 @@ export interface Speaker {
   close(): void;
 }
 
+/** Answers `POST /v1/voice`. */
+export interface VoicePrinter {
+  /** The voice of the recording as numbers ([] for too little speech) and the seconds of speech in it. */
+  print(bytes: Uint8Array, mime: string | undefined, signal: AbortSignal): Promise<{ print: number[]; seconds: number }>;
+  close(): void;
+}
+
 /** A failure the caller may read: its HTTP status and one plain sentence. */
 export class EngineError extends Error {
   override name = "EngineError";

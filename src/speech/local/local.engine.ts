@@ -2,7 +2,7 @@
 import { sweepSound } from "./local.decode.ts";
 import { startSpeechServer } from "./local.server.ts";
 import { readRecord, removeRecord, writeRecord } from "./local.state.ts";
-import type { Recognizer, Speaker } from "./local.types.ts";
+import type { Recognizer, Speaker, VoicePrinter } from "./local.types.ts";
 
 export const IDLE_MS = 3 * 60_000;
 const CHECK_MS = 1_000;
@@ -13,6 +13,7 @@ export interface EngineOptions {
   version: string;
   recognizer: Recognizer;
   speaker?: Speaker;
+  printer?: VoicePrinter;
   idleMs?: number;
   checkMs?: number;
   now?: () => number;
@@ -23,7 +24,7 @@ export async function runEngine(o: EngineOptions): Promise<void> {
   const now = o.now ?? Date.now;
   const idleMs = o.idleMs ?? IDLE_MS;
   const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
-  const server = startSpeechServer({ recognizer: o.recognizer, speaker: o.speaker, token, version: o.version, now });
+  const server = startSpeechServer({ recognizer: o.recognizer, speaker: o.speaker, printer: o.printer, token, version: o.version, now });
   const over = Promise.withResolvers<void>();
   const end = () => over.resolve();
   let timer: Timer | undefined;
@@ -45,6 +46,7 @@ export async function runEngine(o: EngineOptions): Promise<void> {
     await server.stop();
     o.recognizer.close();
     o.speaker?.close();
+    o.printer?.close();
     for (const s of SIGNALS) process.off(s, end);
   }
 }
