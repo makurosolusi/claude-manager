@@ -339,6 +339,12 @@ describe("every road to the same result", () => {
     const p = saveIn("Save", inAgents), yes = new Set([askKey(A, click(), p)]);
     expect([judge(click(), p, yes, A), judge(click(), saveIn("Save", at(".ssh")), yes, A)]).toEqual([GO, { ask: "protected-app", name: "TextEdit" }]);
     for (const folders of ["LaunchAgents", [1], null]) expect([folders, verdict(click(), saveIn("Save", { panel: { kind: "save", button: "Save", folders } } as never))]).toEqual([folders, { refuse: "helper" }]);
+    // A window that was not read whole may hide its folder.
+    const cut = (folders?: string[]): Partial<Probe> => ({ panel: { kind: "save", button: "Save", ...(folders ? { folders } : {}), foldersCut: true }, effect: "Save" });
+    for (const over of [cut(), cut(["Documents"])]) expect([over, ends(over)]).toEqual([over, Array(4).fill("protected-app")]);
+    expect([said(click(), saveIn("Cancel", cut())), said(type("Report"), saveIn("Save As:", cut(), FIELD))]).toEqual(["go", "go"]);
+    const unread = saveIn("Save", cut(["Documents"])), good = new Set([askKey(A, click(), saveIn("Save", at("Documents")))]);
+    expect([judge(click(), unread, good, A), judge(click(), unread, new Set([askKey(A, click(), unread)]), A)]).toEqual([{ ask: "protected-app", name: "TextEdit" }, GO]);
   });
 
   test("in an Open window whose button nobody could name, each button counts as its own", () => {
