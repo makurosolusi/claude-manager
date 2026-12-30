@@ -4,6 +4,7 @@ Owner, 30 Dec 2026: speech to text is fast, moving the mouse and typing is fast,
 He wants the method that keeps the agent smart and still answers fast, as Skydive does.
 
 Sources: `docs/research/voice-desktop-control-2026-12.md`, the trial below, `docs/plans/quick-voice-t2358.md`.
+How it is built, with corrections to this page: `docs/plans/voice-commands-build-t2373.md`.
 
 ## What the trial showed (30 Dec 2026, this Mac, M1 with 8 GB)
 A Claude process that already waits, no tools, a screen of 40 lines in the message, 12 spoken commands in Indonesian. The
@@ -37,7 +38,7 @@ Goal: from the end of his sentence to the first movement, 1.3 s in the middle an
 ## One waiting session, three answers
 The same session also gives the quick answers of T-2358, so there is one process and one place that decides:
 - `SAY <sentence>`: an answer from the facts it was given;
-- step lines: only when Mouse & keyboard is on and he turned voice commands on;
+- step lines: only when Mouse & keyboard is on (no switch of its own);
 - `PASS`: everything else goes to the manager, in his own words, unchanged. Also when a task needs files, code or the web,
   or when the same step failed twice. The manager thinks as long as it needs; the quick voice says so.
 

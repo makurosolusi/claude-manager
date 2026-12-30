@@ -4,6 +4,8 @@ Owner, 30 Dec 2026: spoken input is fast and accurate, but the manager's answer 
 sent another prompt before it came; and once the text is there, the voice still starts late. He suggested a smarter method.
 
 Sources: the architect's plan (30 Dec 2026), `docs/research/voice-fast-answers-2026-12.md`.
+Part B is built as `docs/plans/voice-commands-build-t2373.md` says: one waiting session for answers and commands. The table
+under "Build" below is kept for its cases only.
 
 ## What he gets
 1. **He is heard at once.** He speaks while the manager is working. Within about a second he hears what is going on:
