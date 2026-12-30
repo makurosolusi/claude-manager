@@ -316,11 +316,12 @@ func weakChanges(_ want: Want, _ old: Witness, _ new: Witness) -> [Weak] {
 }
 
 /// `left`: false only when the step provably never went out. `proven`: whether that part stands still when nothing is done. `changed`: whether it is
-/// different since the step also from what it stood at; the look right before may have been a shade off from that.
-func judge(_ want: Want, _ before: Witness, _ after: Witness, left: Bool, changed: (Weak) -> Bool = { _ in true }, proven: (Weak) -> Bool) -> Verdict {
+/// different since the step also from what it stood at; the look right before may have been a shade off from that. `counts`: whether a proof that this look
+/// shows still speaks for the step.
+func judge(_ want: Want, _ before: Witness, _ after: Witness, left: Bool, counts: (Proof) -> Bool = { _ in true }, changed: (Weak) -> Bool = { _ in true }, proven: (Weak) -> Bool) -> Verdict {
   guard left else { return .failed }
   let strong = want.strong(before)
-  if let proof = Proof.allCases.first(where: { strong.contains($0) && want.shows($0, before, after) }) { return .done(proof) }
+  if let proof = Proof.allCases.first(where: { strong.contains($0) && counts($0) && want.shows($0, before, after) }) { return .done(proof) }
   /// A name has no looks of its own before the step, so the tiles under it speak for it.
   func nameStood() -> Bool {
     guard let window = before.window, let target = before.target, let under = before.tiles?.under(target, in: window) else { return false }
@@ -544,6 +545,7 @@ private extension Want {
 /// what has to be reached is not. A look without a picture ends no such wait. When none of them had one, there is one more look. The ledger must have seen
 /// `before` and been told of the step. `late`: only the windows. A program can open one after the time in which anything else counts, so a step that can do
 /// that and has shown nothing at all is given until `stillNs` for it. On a slow Mac, where `effectNs` is over before `looksLeast` looks, both go on for longer.
+/// But a change first seen in one of those longer looks came by itself: only a window, or a state that the step names, still tells there.
 func watched(_ want: Want, _ before: Witness, left: Bool, _ ledger: inout Stillness, _ why: inout Why, now: () -> UInt64, sleep: (UInt64) throws -> Void, look: () throws -> Witness, late: () throws -> Witness) rethrows -> Verdict {
   guard left else { return .failed }
   let stepped = now(), end = stepped + Stillness.effectNs
@@ -554,16 +556,33 @@ func watched(_ want: Want, _ before: Witness, left: Bool, _ ledger: inout Stilln
   /// Something changed in one of the looks, though it may have gone back since.
   var hasMoved = false
   var rule = Reach(from: want.namesState ? want.held(before) : nil, already: want.namesState && want.reached(before, before) == true)
+  /// The last time at which a change has to be seen to count: that of the second look where only one began in time.
+  var seenBy = end
+  /// The state that proves the step was seen in time and in every look since, so a later one may confirm it.
+  var isHeld = false
   why.before = before.tiles != nil
   while true {
-    let began = now(), after = try look()
+    let began = now()
+    if why.looks == 1, began > end { seenBy = began }
+    let after = try look()
     ledger.see(at: began, after)
-    var verdict = judge(want, before, after, left: left, changed: ledger.changed) { ledger.proven($0, at: ledger.steppedNs) || ledger.standing($0, last: end) == .stood }
+    func counts(_ proof: Proof) -> Bool {
+      if began <= seenBy || want.namesState { return true }
+      switch proof {
+      case .windowGone, .newWindow: return true
+      case .state, .goal: return isHeld
+      default: return false
+      }
+    }
+    var verdict = judge(want, before, after, left: left, counts: counts, changed: { ledger.standing($0, last: seenBy) != .no }) {
+      ledger.proven($0, at: ledger.steppedNs) || ledger.standing($0, last: seenBy) == .stood
+    }
     let over = now()
     why.looked(from: began, to: over, picture: after.tiles != nil)
     let held = want.held(after)
     if let held {
       let there = verdict == .done(.state) || verdict == .done(.goal)
+      isHeld = there
       let told = rule.saw(held, wanted: want.namesState ? want.reached(before, after) : there, from: began, to: over)
       if there || verdict == .other { verdict = told == nil ? .sent : told == .other ? .other : verdict }
       if verdict == .other, over >= end { return .other }
@@ -578,13 +597,14 @@ func watched(_ want: Want, _ before: Witness, left: Bool, _ ledger: inout Stilln
     }
     let isQuiet = weak.isEmpty && seen?.isEmpty != false
     if !isQuiet, began < end { hasMoved = true }
-    func notYet(_ part: Weak) -> Bool { ledger.standing(part, last: end) == .notYet }
+    func notYet(_ part: Weak) -> Bool { ledger.standing(part, last: seenBy) == .notYet }
     why.standing = seen?.filter(notYet).count ?? 0
     let waits = why.standing > 0 || weak.contains(where: notYet)
     let most = want.namesState && held != nil && want.reached(before, after) != nil ? stepped + reachMostNs : waits ? end + waitMostNs : end
     let tooFew = verdict == .sent && !hasMoved && why.looks < looksLeast && over < stepped + waitMostNs
     if tooFew, over >= end { isSlow = true }
-    guard over < most || began < min(due, most + reachNs) || tooFew else {
+    // A state that was seen in time is given the look that confirms it, however long the looks take.
+    guard over < most || began < (isHeld ? due : min(due, most + reachNs)) || tooFew else {
       if !extra, why.before, why.blind == why.looks { extra = true; continue }
       if verdict == .sent, !hasMoved, want.opensWindows {
         let last = isSlow ? min(over + Stillness.stillNs - Stillness.effectNs, stepped + waitMostNs) : stepped + Stillness.stillNs
