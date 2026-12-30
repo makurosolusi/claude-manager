@@ -437,16 +437,24 @@ private func moreCases() {
 }
 
 /// `opens`: the menu comes up; `takes`: an item becomes its value; `apart`: the menu hangs nowhere in the tree, as in a page.
-private func popUp(opens: Bool = true, takes: Bool = true, apart: Bool = false) -> (mac: Program, el: AXUIElement, isOpen: () -> Bool) {
+/// `shadow`: as Chrome has it, a second menu under the button whose items have no title, and which nothing closes. `lateNs`: the real one comes that much after it.
+private func popUp(opens: Bool = true, takes: Bool = true, apart: Bool = false, shadow: Bool = false, lateNs: UInt64 = 0) -> (mac: Program, el: AXUIElement, isOpen: () -> Bool) {
   let mac = Program(), items = [("Red", true), ("Green", true), ("Blue", false)].map { mac.add(kAXMenuItemRole, [kAXTitleAttribute: $0.0, kAXEnabledAttribute: $0.1]) }
   let menu = mac.add(kAXMenuRole, kids: items), el = mac.add(kAXPopUpButtonRole, [kAXValueAttribute: "Red"], offers: [kAXPressAction])
-  var open: [AXUIElement] = [] { didSet { if !apart { mac.show(el, kAXChildrenAttribute, open) } } }
+  let shade = mac.add(kAXMenuRole, kids: ["Red", "Green", "Blue"].map { mac.add(kAXMenuItemRole, [kAXTitleAttribute: "", kAXValueAttribute: $0]) })
+  var up: UInt64 = 0
+  var open: [AXUIElement] = [] { didSet { if !apart || (shadow && open.isEmpty) { mac.show(el, kAXChildrenAttribute, open) } } }
   if apart {
     let older = mac.add(kAXMenuRole, kids: [mac.add(kAXMenuItemRole, [kAXTitleAttribute: "Green"])]) // another menu, open all the time
-    mac.menus = { open + [older] }
+    mac.menus = { (nowNs() >= up ? open : []) + [older] }
   }
   mac.onAct = { of, name in
-    if of == el, name == kAXPressAction { if opens { open = [menu] }; return }
+    if of == el, name == kAXPressAction {
+      if shadow { mac.show(el, kAXChildrenAttribute, [shade]) }
+      if opens { up = nowNs() + lateNs; open = [menu] }
+      return
+    }
+    guard of == menu || items.contains(of) else { return }
     if name == kAXPressAction, takes, items.contains(of) { mac.show(el, kAXValueAttribute, mac.has[of]![kAXTitleAttribute]!) }
     open = []
   }
@@ -463,6 +471,13 @@ private func popUpCases() {
   let e = page.mac.run(pick("Green"), on: page.el, web: true), f = lacks.mac.run(pick("Gree"), on: lacks.el, web: true), g = dead.mac.run(pick("Green"), on: dead.el, web: true)
   check("C17 a pop-up whose menu hangs nowhere under it", [("picked in its own menu", e.verdict == reached && page.mac.has[page.el]?[kAXValueAttribute] as? String == "Green" && !page.isOpen()), ("missing: closed again", f.r?.code == .notFound && !lacks.isOpen() && lacks.mac.sent.last == kAXCancelAction),
     ("a menu that was open before is not taken for it", g.r?.code == .helper && dead.mac.sent == [kAXPressAction, kAXCancelAction])])
+
+  let two = popUp(apart: true, shadow: true), gone = popUp(apart: true, shadow: true), slow = popUp(apart: true, shadow: true, lateNs: 200_000_000), only = popUp(opens: false, apart: true, shadow: true)
+  let h = two.mac.run(pick("Green"), on: two.el, web: true), i = gone.mac.run(pick("Gree"), on: gone.el, web: true), j = slow.mac.run(pick("Green"), on: slow.el, web: true), k = only.mac.run(pick("Green"), on: only.el, web: true)
+  func green(_ p: (mac: Program, el: AXUIElement, isOpen: () -> Bool)) -> Bool { p.mac.has[p.el]?[kAXValueAttribute] as? String == "Green" && !p.isOpen() }
+  check("C26 a pop-up of a page with a second menu under it, without titles", [("picked in the real menu", h.verdict == reached && green(two)),
+    ("missing: the names of the real menu, which is closed", i.r?.message == "Nothing there has this name." && names(i.r).first == "Green" && !gone.isOpen() && gone.mac.sent.last == kAXCancelAction),
+    ("the real menu comes late", j.verdict == reached && green(slow)), ("the second one alone: nothing pressed", k.r?.message == "The menu of the pop-up did not come up." && only.mac.sent == [kAXPressAction, kAXCancelAction])])
 }
 
 /// File > Export > PDF…, Print…, and two items named Twin; Recent is filled only once File is open. What gets pressed is noted by title.

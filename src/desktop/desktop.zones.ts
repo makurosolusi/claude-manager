@@ -61,8 +61,14 @@ function spotlightRule(act: Act, p: Probe): Verdict | null {
 }
 
 /** The parts of Control Centre that change nothing but what the owner hears and sees at once. */
-const HARMLESS_IDS = new Set(["sound", "volume", "brightness", "playing", "nowplaying"]);
-const isHarmlessId = (id: string | undefined): boolean => HARMLESS_IDS.has(lower(id).split(/[^\p{L}]+/u).filter(Boolean).at(-1) ?? "");
+const HARMLESS_IDS = new Set(["sound", "volume", "brightness", "playing", "nowplaying", "play", "pause", "forward", "backward"]);
+/** Words that only say how it is drawn: `…-volume-slider`, `play.fill`. */
+const DRAWN_AS = new Set(["slider", "fill"]);
+const isHarmlessId = (id: string | undefined): boolean => {
+  const words = lower(id).split(/[^\p{L}]+/u).filter(Boolean);
+  if (DRAWN_AS.has(words.at(-1) ?? "")) words.pop();
+  return HARMLESS_IDS.has(words.at(-1) ?? "");
+};
 
 /** By id, as the names are in the language of the Mac. */
 function controlCentreRule(act: Act, p: Probe): Verdict | null {

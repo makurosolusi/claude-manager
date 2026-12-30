@@ -313,6 +313,20 @@ describe("the Dock and the menu bar", () => {
     expect(m.acted).toEqual(["menubar: Suara", "menubar: Display"]);
   });
 
+  test("8: inside Control Centre the slider and fill that end an id are not its name", async () => {
+    const harmless = ["controlcenter-volume-slider", "controlcenter-display-brightness-slider", "play.fill", "pause.fill", "forward.fill", "backward.fill"];
+    const asked = ["controlcenter-wifi", "controlcenter-airplay", "controlcenter-focus-modes", "controlcenter-wifi-slider", "slider", "fill", undefined];
+    const all = [...harmless, ...asked];
+    const m = mac([MAIL], Object.fromEntries(all.map((id, i) => [`C${i}`, { ...CENTRE, target: target(`C${i}`, { role: "AXSlider", ...(id ? { id } : {}) }) }])));
+    const came: [string | undefined, string][] = [];
+    for (const [i, id] of all.entries()) {
+      came.push([id, reason(await work(m, id?.endsWith("-slider") ? `set "C${i}" 30% in menubar` : `click "C${i}" in menubar`))]);
+      const { ask } = m.r.broker.view();
+      if (ask) m.r.broker.answer(ask.id, false);
+    }
+    expect(came).toEqual([...harmless.map((id): [string, string] => [id, "ok"]), ...asked.map((id): [string | undefined, string] => [id, "held"])]);
+  });
+
   test("a place counts for its step only, and what a menu-bar icon brings to the front is judged anew", async () => {
     const m = mac([MAIL, GUARD], { Sync: { target: target("Sync", { role: "AXMenuBarItem" }) } });
     m.does.Sync = () => void (m.front = GUARD);

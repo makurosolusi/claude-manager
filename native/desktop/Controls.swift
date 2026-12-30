@@ -761,8 +761,9 @@ extension BehindEngine {
     let before = Set(aim.menus())
     try still()
     guard try left(deadlineNs, { calls.act(aim.el, kAXPressAction) }) else { return false }
-    /// Under the button, or nowhere in the tree; never one that was open already.
-    func menu() -> AXUIElement? { popUp.kids(aim.el).first { popUp.role($0) == kAXMenuRole } ?? aim.menus().first { !before.contains($0) } }
+    /// Under the button, or nowhere in the tree; never one that was open already. A page has a second one under the button, whose items have no title.
+    func titled(_ menu: AXUIElement) -> Bool { popUp.kids(menu).contains { !tidy(popUp.string($0, kAXTitleAttribute)).isEmpty } }
+    func menu() -> AXUIElement? { popUp.kids(aim.el).first { popUp.role($0) == kAXMenuRole && titled($0) } ?? aim.menus().first { !before.contains($0) && titled($0) } }
     try orClosed({ menu() ?? aim.el }) {
       var items: [AXUIElement] = []
       guard try comes(deadlineNs, within: opensNs, { try goesOn(deadlineNs); items = menu().map(popUp.kids) ?? []; return !items.isEmpty }) else { throw Refused(.helper, "The menu of the pop-up did not come up.") }

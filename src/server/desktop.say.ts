@@ -1,6 +1,6 @@
 import { cut, NAME_CUT } from "../desktop/desktop.look.ts";
 import type { Act, ActResult, Ask, AskDetail, Count, Reason } from "../desktop/desktop.types.ts";
-import { refusalText, type RefusalValues, tidy } from "../desktop/desktop.words.ts";
+import { nearText, refusalText, type RefusalValues, tidy } from "../desktop/desktop.words.ts";
 import { type Lang, words } from "../lang/lang.ts";
 
 // What the Desktop broker says: the card's sentence to the owner, and to the agent why it was refused and what to do next.
@@ -61,7 +61,8 @@ export const counted = ({ typed, presses }: Count): Count => ({ ...(typed === un
 /** `near` is told in the message. `own`: the helper's sentence, which says more than the shared one. After a helper's failure with something begun nobody is told to try again. */
 export function refusal(reason: Reason, values: RefusalValues & { began?: true; own?: string } = {}): Refusal {
   const next = reason === "helper" && (values.began || values.typed || values.presses) ? undefined : NEXT[reason];
-  const message = [values.own ?? refusalText(reason, values), next].filter(Boolean).join(" ");
+  const why = values.own === undefined ? refusalText(reason, values) : values.own + nearText(values.near);
+  const message = [why, next].filter(Boolean).join(" ");
   return { ok: false, refused: reason, message, ...counted(values), ...(values.began ? { began: true } : {}) };
 }
 

@@ -136,10 +136,13 @@ const countText = ({ typed, presses }: Count): string => {
   return presses === 0 ? "The key was not pressed. " : `The key was pressed ${timesText(presses)}. `;
 };
 
+/** With the space before it; empty when there is no name to tell. */
+export const nearText = (near: RefusalValues["near"]): string => (near?.length ? ` There is: ${near.map((n) => `${n.kind} "${tidy(n.name)}"`).join(", ")}.` : "");
+
 export function refusalText(reason: Reason, values: RefusalValues = {}): string {
   const fill = { name: values.name ?? "Another agent", n: values.n ?? 1, typed: countText(values), what: values.what ?? "The input is not valid." };
   const text = reason === "ambiguous" && values.partly ? PARTLY : REFUSAL_TEXT[reason].replace(/<(name|n|typed|what)>/g, (_, key: keyof typeof fill) => String(fill[key]));
-  return values.near?.length ? `${text} There is: ${values.near.map((n) => `${n.kind} "${tidy(n.name)}"`).join(", ")}.` : text;
+  return text + nearText(values.near);
 }
 
 /** The question as the agent reads it. A name that is empty or only repeats the app's is left out, as in the owner's (`askTitle`). */

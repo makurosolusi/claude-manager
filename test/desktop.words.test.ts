@@ -67,6 +67,10 @@ describe("texts", () => {
     expect(askTitle({ verb: "draw", name: "Kanvas", app: "Safari" }, "id")).toBe('Gambar di "Kanvas" di Safari?');
     expect(refusal("not-found", { near: [{ kind: "button", name: "Save" }], began: true })).toEqual({ ok: false, refused: "not-found", message: `${refusalText("not-found")} There is: button "Save".`, began: true });
     expect(refusal("covered")).not.toHaveProperty("began");
+    const own = "Nothing there has this name.", near = [{ kind: "menu", name: "Denpasar" }, { kind: "menu", name: "Solo\n" }];
+    expect(refusal("not-found", { own, near }).message).toBe(`${own} There is: menu "Denpasar", menu "Solo".`);
+    expect(refusal("helper", { own, near: [near[0]!] }).message).toStartWith(`${own} There is: menu "Denpasar". Run`);
+    expect([refusal("not-found", { own }).message, refusal("not-found", { own, near: [] }).message]).toEqual([own, own]);
   });
 
   test("the held text names the question and the way on", () => {
