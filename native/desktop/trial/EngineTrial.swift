@@ -646,6 +646,8 @@ private final class SeenMac {
   var place = CGRect(x: 10, y: 10, width: 80, height: 20), windows: [Int] = [7], gone = false, hangs = false, role = kAXButtonRole, secret = false, shows: (String) -> String? = { $0 }, clip = 1, pointer = CGPoint(x: 1, y: 1), active: pid_t = 1
   /// Where any other element lies; where none is given, all lie at `place`.
   var places: [AXUIElement: CGRect] = [:]
+  /// Where a menu is open, which has a window of its own and is in no picture of this one.
+  var menu: CGRect?
   var focus: (() -> Keys)?, tiles = [Int](repeating: 0, count: 130), shade = 0, clock = false, noScreen = false, lasting = 5.0
   /// How often it was asked: for the window list, for pictures, through Accessibility after it began to hang, and for which attributes of the element.
   private(set) var looks = 0, pictures = 0, late = 0, asked: Set<String> = []
@@ -657,7 +659,10 @@ private final class SeenMac {
     late += 1; usleep(500_000); Late.note(.cannotComplete)
     return true
   }
-  func list(_ id: Int) -> Win? { Win([kCGWindowNumber as String: id, kCGWindowOwnerPID as String: 4242, kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 832, height: 640).dictionaryRepresentation] as Json) }
+  func list(_ id: Int) -> Win? { win(id, CGRect(x: 0, y: 0, width: 832, height: 640), 0) }
+  private func win(_ id: Int, _ frame: CGRect, _ layer: Int) -> Win? {
+    Win([kCGWindowNumber as String: id, kCGWindowOwnerPID as String: 4242, kCGWindowBounds as String: frame.dictionaryRepresentation, kCGWindowLayer as String: layer] as Json)
+  }
   func picture(_ ns: UInt64) -> Tiles {
     var now = tiles
     if clock { now[SeenMac.clockTile] = Int(ns / 100_000_000) }
@@ -670,7 +675,7 @@ private final class SeenMac {
   func stood() { for ago in stride(from: UInt64(3_000), to: 0, by: -200) { let ns = nowNs() - ago * 1_000_000; ledgers.saw([list(7)!], 7, 4242, picture(ns), at: ns) } }
 
   var calls: WitnessCalls {
-    WitnessCalls(windows: { self.looks += 1; return self.windows.compactMap(self.list) + [self.list(900)!] },
+    WitnessCalls(windows: { self.looks += 1; return [self.menu.flatMap { self.win(20, $0, Int(CGWindowLevelForKey(.popUpMenuWindow))) }].compactMap { $0 } + self.windows.compactMap(self.list) + [self.list(900)!] },
       role: { of in
         if self.slow() { return (.cannotComplete, nil) }
         if of == el { return self.gone ? (.invalidUIElement, nil) : (.success, self.role) }
@@ -796,7 +801,28 @@ private func ruleCases() {
   let calm = still.step(click) { far(still) }, moving = hand.step(click, away: { hand.pointer = CGPoint(x: 300, y: 300) }) { far(hand) }, elsewhere = switched.step(click, away: { switched.active = 2 }) { far(switched) }
   check("62 what the owner may have done proves nothing", [("nobody", calm.verdict == .done(.picture)), ("his pointer", moving.verdict == .sent), ("another program in front", elsewhere.verdict == .sent)])
 
-  parts = [false, true].map { front in let x = fresh().step(click, front: front, stopAfter: 0.1); return ("front \(front), not \(x)", x.r?.code == .stopped && x.began && x.took < 50 * ms) }
+  /// A right click on a card from behind, which opens a menu and draws a ring around the card, and then a click on an item of that menu, which closes it
+  /// and takes the ring away. `before`: whether somebody saw the window without the menu. `own`: whether the menu has a window of its own.
+  let ringTile = 0, underItem = 14
+  func item(before: Bool = true, own: Bool = true, away: ((SeenMac) -> Void)? = nil, _ effect: @escaping (SeenMac) -> Void = { _ in }) -> (opened: Verdict?, verdict: Verdict?) {
+    let s = fresh(), at = CGRect(x: 64, y: 0, width: 128, height: 128)
+    func opens() { if own { s.menu = at }; s.tiles[ringTile] = 1 }
+    var opened: Verdict?
+    if before { s.stood(); opened = s.step(["verb": "click", "at": ["ref": 0], "button": "right"], opens).verdict } else { opens() }
+    s.role = kAXMenuItemRole; s.place = CGRect(x: 70, y: 70, width: 110, height: 20); s.mac.around[el, default: [:]][kAXSelectedAttribute] = kCFBooleanTrue
+    let told = s.step(click, away: away.map { away in { away(s) } }) { s.menu = nil; s.mac.around[el, default: [:]][kAXSelectedAttribute] = kCFBooleanFalse; s.tiles[ringTile] = 0; effect(s) }
+    return (opened, told.verdict)
+  }
+  let underIt = item { $0.tiles[underItem] = 1 }, besideIt = item(far), deadItem = item(), itemGone = item { $0.gone = true }
+  let fades = item(away: { s in TrialClock.after(0.15) { s.tiles[ringTile] = 0 } }) { $0.tiles[ringTile] = 3 }
+  let keysBack = item { s in s.focus = { .element(other) } }, itemOpens = item { $0.windows.append(8) }
+  let unseenUnder = item(before: false) { $0.tiles[underItem] = 1 }, unseenBeside = item(before: false, far), inWindow = item(own: false)
+  check("79 an item of a menu behind is told by what it did, never by its menu that closes", [("the menu opens, not \(underIt)", underIt.opened == .done(.newWindow)), ("a label under it, not \(underIt)", underIt.verdict == .done(.picture)),
+    ("a label beside it, not \(besideIt)", besideIt.verdict == .done(.picture)), ("one that does nothing, not \(deadItem)", deadItem.verdict == .sent), ("and is gone with its menu, not \(itemGone)", itemGone.verdict == .sent),
+    ("the ring fades, not \(fades)", fades.verdict == .sent), ("the keys go back to a field, not \(keysBack)", keysBack.verdict == .sent), ("a window opens, not \(itemOpens)", itemOpens.verdict == .done(.newWindow)),
+    ("nobody saw it without the menu: under it, not \(unseenUnder)", unseenUnder.verdict == .sent), ("beside it, not \(unseenBeside)", unseenBeside.verdict == .done(.picture)), ("a menu drawn in the window, not \(inWindow)", inWindow.verdict == .done(.state))])
+
+  parts = [false, true].map { front in let x = fresh().step(click, front: front, stopAfter: 0.1);return ("front \(front), not \(x)", x.r?.code == .stopped && x.began && x.took < 50 * ms) }
   let slow = fresh(), held = slow.step(click, stopAfter: 0.05) { slow.readMs = 100 }
   check("63 Stop ends the look after a step", parts + [("between two answers of a slow program, not \(held)", held.r?.code == .stopped && held.began && held.took < 150 * ms)])
 

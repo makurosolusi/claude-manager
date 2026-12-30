@@ -830,11 +830,25 @@ class Eyes {
   }
   private func reach(_ el: AXUIElement, _ frame: CGRect, parts: Bool = false, top: (CGPoint) throws -> AXUIElement?) throws -> CGPoint? {
     // macOS may name a part of the element we want, or the group it is in. Anything else covers it there.
-    let around = ancestors(el)
-    return try pressPoint(frame, role: roleOf(el)) { p in
-      guard let hit = try top(p) else { return .other }
-      return reached(el, by: hit, around: around, parts: parts)
+    let around = ancestors(el), role = roleOf(el)
+    func under(_ hit: AXUIElement) -> Under { reached(el, by: hit, around: around, parts: parts) }
+    guard let point = try pressPoint(frame, role: role, { try top($0).map(under) ?? .other }) else { return nil }
+    guard pressable.contains(role), let window = around.first(where: { roleOf($0) == kAXWindowRole }), let hit = try top(point), CFEqual(hit, window) else { return point }
+    // Only the window shows there. In a page that says nothing, and one point where the control itself lies is enough.
+    guard around.count > 1, !around.contains(where: { roleOf($0) == "AXWebArea" }), try !(pressPoints(frame) + corners(frame)).contains(where: { try top($0).map(under) == .itself }) else { return point }
+    let late = Late.count, isUnder = isCovered(el, in: around[1], of: window, read: axValue) { other in
+      guard let f = axFrame(other), !f.isEmpty, let hit = (try? top(CGPoint(x: f.midX, y: f.midY))) ?? nil else { return false }
+      return ancestors(hit).contains { CFEqual($0, other) }
     }
+    return isUnder && Late.count == late ? nil : point
+  }
+  /// Whether a plain click in front has to go through Accessibility, as the place of the triangle is not known: some programs call the whole line of a part
+  /// that opens the triangle, with room before it, and only the triangle itself takes a click. In a page all of the line takes it.
+  func hidesTriangle(_ act: Act) -> Bool {
+    guard act.isPlainClick, case let .ref(i)? = act.at, let snap = known(act.snap), snap.nodes.indices.contains(i), snap.nodes[i].role == kAXDisclosureTriangleRole else { return false }
+    let el = snap.nodes[i].el
+    guard let f = axFrame(el), f.width >= 2 * f.height, BehindCalls.macOS.actions(el)?.contains(kAXPressAction) == true else { return false }
+    return !rolesUp(el).contains { $0.role == "AXWebArea" }
   }
   private func roleOf(_ el: AXUIElement) -> String { axValue(el, kAXRoleAttribute) as? String ?? "" }
   private func reached(_ el: AXUIElement, by hit: AXUIElement, around: [AXUIElement], parts: Bool) -> Under {

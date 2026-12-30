@@ -365,7 +365,7 @@ final class Helper {
     if act.op == .full, !front { throw frontOnly } // a full screen is a desktop of its own, which comes to the front
     try ready(run)
     // Of a hidden Dock or menu bar an icon is pressed without the pointer. What only the pointer can do, as a double click, brings the place out.
-    if front, act.verb == .click, eyes.isHidden(act) { deed = try? Deed(act) }
+    if front, act.verb == .click, eyes.isHidden(act) || eyes.hidesTriangle(act) { deed = try? Deed(act) }
     func same() throws -> Look {
       try noQuestion()
       let look = try eyes.look(act)

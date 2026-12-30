@@ -114,11 +114,47 @@ func reachTest() -> Never {
   let words = pressPoint(CGRect(x: 0, y: 0, width: 100, height: 40), role: "AXLink") { p in p == CGPoint(x: 92, y: 10) ? .itself : .other }
   out["7 a group that shows through does not uncover it, the element itself does"] = holes == nil && words == CGPoint(x: 92, y: 10)
 
+  // A plain view over a button has no name of its own, so the program names the window there; beside it, it can tell a text.
+  let card = mac.add(kAXGroupRole, "", CGRect(x: 450, y: 400, width: 300, height: 150), in: page), under = mac.add(kAXButtonRole, "Send", CGRect(x: 470, y: 420, width: 100, height: 40), in: card)
+  let words2 = mac.add(kAXStaticTextRole, "Panel on top", CGRect(x: 470, y: 500, width: 100, height: 20), in: card)
+  func plate(_ frame: CGRect) { mac.above = Node(kAXWindowRole, "", frame, pid: M.letter, el: page.el) }
+  /// Nil: refused. As a list does it, and as a click on what an earlier look showed.
+  func send() -> [CGPoint?] {
+    let seen = try? eyes.see(image: false), press = try? Act(["verb": "click", "snap": seen?["id"] as? String ?? "", "at": ["ref": nodes(seen).firstIndex { $0["name"] as? String == "Send" } ?? 0]] as Json)
+    return [(try? aim("click", "Send", use: "press"))?.at, press.flatMap { try? eyes.look($0) }?.at]
+  }
+  let its = CGPoint(x: 520, y: 440)
+  plate(CGRect(x: 460, y: 410, width: 120, height: 60))
+  let hiddenBy = refusal { _ = try find("Send", use: "press") }?.code
+  out["7 a button wholly under a plain view, which answers as the window, is covered, not \(send())"] = hiddenBy == .covered && send() == [nil, nil]
+  plate(CGRect(x: 460, y: 410, width: 40, height: 60))
+  out["7 half under it with its middle free, it is pressed there, not \(send())"] = send() == [its, its]
+  plate(CGRect(x: 510, y: 410, width: 20, height: 60))
+  out["7 with only its middle under it, it is pressed beside that"] = send().allSatisfy { p in p.map { under.frame!.contains($0) && !mac.above!.frame!.contains($0) } == true }
+  plate(page.frame!)
+  out["7 a program that names the window for everything says nothing, not \(send())"] = send() == [its, its]
+  mac.above = nil // what lets clicks through is not named at all
+  out["7 under what lets clicks through it is pressed as ever, not \(send())"] = send() == [its, its]
+  let icon = mac.add(kAXImageRole, "", CGRect(x: 500, y: 425, width: 40, height: 30), in: under)
+  out["7 its own picture does not cover it, not \(send())"] = send() == [its, its]
+  for n in [icon, under, words2, card] { n.frame = nil }
+
   // Only the triangle of a disclosure takes a press.
   let details = mac.add(kAXDisclosureTriangleRole, "Details", CGRect(x: 120, y: 320, width: 300, height: 20), in: page), wide = try? aim("click", "Details", use: "press")
   out["9 a wide triangle is pressed at its left end, half its height in"] = wide?.el == details.el && wide?.at == CGPoint(x: 130, y: 330)
   let small = pressPoint(CGRect(x: 0, y: 0, width: 8, height: 20), role: kAXDisclosureTriangleRole) { _ in .itself }
   out["9 a narrow one in its middle"] = small == CGPoint(x: 4, y: 10)
+  // Where in a wide one the triangle is drawn, nobody says: so its press goes through Accessibility, if it takes one.
+  let square = mac.add(kAXDisclosureTriangleRole, "Square", CGRect(x: 120, y: 400, width: 15, height: 15), in: page), web = mac.add("AXWebArea", "", CGRect(x: 120, y: 430, width: 300, height: 100), in: page)
+  let summary = mac.add(kAXDisclosureTriangleRole, "Summary", CGRect(x: 120, y: 440, width: 300, height: 20), in: web)
+  func hides(_ name: String, _ more: Json = [:], takes: Bool = true) -> Bool? {
+    madeUp!.actions = { el in takes && [details, square, summary, copy].contains { CFEqual($0.el, el) } ? [kAXPressAction] : [] }
+    return (try? act("click", find(name, use: "press"), more)).map(eyes.hidesTriangle)
+  }
+  out["9 a wide triangle that takes a press gets it without the pointer"] = hides("Details") == true
+  out["9 one that takes none is left to the pointer"] = hides("Details", takes: false) == false
+  out["9 so are a square one, a line of a page, a button and any other click"] = [hides("Square"), hides("Summary"), hides("Copy"), hides("Details", ["button": "right"]), hides("Details", ["count": 2])].allSatisfy { $0 == false }
+  for n in [square, web, summary] { n.frame = nil }
 
   // A stepper under its own two arrows.
   let count = mac.add(kAXIncrementorRole, "Count", CGRect(x: 120, y: 360, width: 20, height: 24), in: page)

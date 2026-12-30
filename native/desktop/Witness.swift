@@ -41,6 +41,7 @@ extension Witness {
     windowThere = own != nil; window = own?.frame
     title = own.flatMap { $0.title.isEmpty ? nil : $0.title } // empty also without the permission
     windows = Set(all.filter { $0.pid == pid }.map(\.id))
+    menuOpen = all.contains { $0.pid == pid && $0.layer == menuLayer }
   }
   /// The same after a step, when the owner can have gone to another desktop or put the program away: neither its window that went with that nor the windows
   /// that are there instead say anything then.
@@ -180,6 +181,8 @@ final class Watched {
   private var before = Witness(), beforeNs: UInt64 = 0, pointer: CGPoint?, active: pid_t?
   /// Every window that was there before the step, whoever drew it, and those of the program that were out of view then.
   private var drawn: Set<CGWindowID> = [], asleep: Set<CGWindowID> = []
+  /// Where menus of the program were open then.
+  private var menus: [CGRect] = []
   /// The program was late once: from then on only macOS itself is asked.
   private var silent = false
   /// What the check threw between two reads: from then on nothing is asked.
@@ -233,6 +236,7 @@ final class Watched {
     defer { self.why = why }
     let verdict = try ledgers.use(of.window, of.pid) { ledger in
       ledger.see(at: beforeNs, before)
+      if before.inMenu { before.noMenu = ledger.noMenu }
       ledger.step(at: nowNs())
       return try watched(want, before, left: left, once: once, &ledger, &why, now: nowNs, sleep: sleep, look: { try look(first: false) }, late: late)
     }
@@ -259,14 +263,18 @@ final class Watched {
     case .press, .mark: return !before.stateful && !before.asksKeys
     case .key, .hover, .drag, .draw: return true
     case .scroll: return of.web && !of.behind
-    case .menu, .copy, .fill, .type, .goal, .row: return false
+    case .menu: return of.behind // proves nothing here, but its item is judged by how the window was before the menu
+    case .copy, .fill, .type, .goal, .row: return false
     }
   }
 
   private func look(first: Bool) throws -> Witness {
     try check()
     let all = calls.windows()
-    if first { drawn = Set(all.map(\.id)); asleep = calls.kept(of.pid).subtracting(drawn) }
+    if first {
+      drawn = Set(all.map(\.id)); asleep = calls.kept(of.pid).subtracting(drawn)
+      menus = all.filter { $0.pid == of.pid && $0.layer == menuLayer }.map(\.frame)
+    }
     var w = first ? Witness(all, of.window, of.pid) : seen(all)
     if !all.isEmpty, w.windowThere != true { return w }
     if case .copy = want { w.clipboard = calls.clipboard() }
@@ -376,6 +384,8 @@ final class Watched {
     w.asksKeys = of.behind && fieldRoles.contains(role)
     w.holds = !pressable.contains(role) && !fieldRoles.contains(role)
     w.target = ask { calls.frame(el) }
+    // A page or a window can draw a menu of its own, which is in the picture. Only one with a window in the menu layer is not.
+    if first, of.behind, role == kAXMenuItemRole, let at = w.target { w.inMenu = menus.contains { $0.contains(CGPoint(x: at.midX, y: at.midY)) } }
     // Asked each time: a field can turn into one for passwords.
     let secret = read(el, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole || silent
     switch want {

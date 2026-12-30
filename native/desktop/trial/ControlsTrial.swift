@@ -423,6 +423,17 @@ private func moreCases() {
   _ = plain.mac.run(click, on: plain.el, web: true)
   check("C24 the line that opens more of a page", ways + [("it takes it and does nothing: \(ignored)", ignored.verdict == .sent && deaf.isOpen() == false), ("neither offered: refused", fixed.mac.run(click, on: fixed.el, web: true).r?.code == .notFound && fixed.mac.quiet),
     ("one that takes a press is pressed", plain.mac.sent == [kAXPressAction]), ("something else is left alone", text.mac.run(click, on: text.el, web: true).r?.code == .notFound && text.mac.quiet)])
+  /// The triangle of a program's own window in front, whose place nobody says.
+  func fold(open: Bool, works: Bool = true) -> (verdict: Verdict?, sent: [String], hands: [String], isOpen: Bool) {
+    let mac = Program(), el = mac.add(kAXDisclosureTriangleRole, [kAXValueAttribute: open ? 1.0 : 0.0,kAXTitleAttribute: "Options"], offers: [kAXPressAction])
+    mac.onHand = { _ in }
+    mac.onAct = { of, _ in if works { mac.show(of, kAXValueAttribute, mac.number(of) == 0 ? 1.0 : 0.0) } }
+    let got = mac.run(click, on: el)
+    return (got.verdict, mac.sent, mac.hands, (mac.has[el]?[kAXValueAttribute] as? NSNumber)?.boolValue == true)
+  }
+  let opens = fold(open: false), closes = fold(open: true), dead = fold(open: false, works: false)
+  check("C25 a part that opens in front is pressed without the pointer", [("it opens: \(opens)", opens.verdict == .done(.state) && opens.isOpen), ("it closes: \(closes)", closes.verdict == .done(.state) && !closes.isOpen),
+    ("a dead one: \(dead)", dead.verdict == .sent), ("no hand", [opens, closes, dead].allSatisfy { $0.sent == [kAXPressAction] && $0.hands.isEmpty })])
 }
 
 /// `opens`: the menu comes up; `takes`: an item becomes its value; `apart`: the menu hangs nowhere in the tree, as in a page.

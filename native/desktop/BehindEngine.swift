@@ -5,9 +5,6 @@ import Carbon.HIToolbox
 
 /// How long a program may take to show that a field has the keys or a text is selected.
 private let showsNs: UInt64 = 300_000_000
-/// Of how many things beside a control the program is asked whether it can tell them apart.
-private let besideMax = 12
-private let titleButtons: Set<String> = [kAXCloseButtonSubrole, kAXMinimizeButtonSubrole, kAXZoomButtonSubrole, "AXFullScreenButton"]
 let cannotScroll = Refused(.notFound, "This can't be scrolled from behind. Leave out --behind.")
 let cannotScrollPage = Refused(.notFound, "A web page can't be scrolled from behind. Use `claude-manager browser` for the page, or leave out --behind in this window.")
 
@@ -169,22 +166,23 @@ final class BehindEngine: Background {
     return try left(deadlineNs) { calls.act(aim.el, action) }
   }
 
-  /// Whether something of its own window covers the middle of a control: a press through Accessibility goes in all the same, one of the owner would not.
+  /// Whether something of its own window covers a control everywhere we ask: a press through Accessibility goes in all the same, one of the owner would not.
   /// Only what the program says for sure counts.
   private func liesUnder(_ aim: Aim) throws -> Bool {
     guard pressable.contains(aim.role), ![kAXMenuItemRole, kAXMenuBarItemRole].contains(aim.role) else { return false }
     return try answered {
-      func middle(_ el: AXUIElement) -> AXUIElement? { calls.frame(el).flatMap { $0.isEmpty ? nil : calls.hit(aim.pid, CGPoint(x: $0.midX, y: $0.midY)) } }
-      guard let hit = middle(aim.el),!lies(hit, in: aim.el), liesInView(aim.el, value: calls.read, frame: calls.frame) == true else { return false }
-      let up = climb(aim.el)
-      // Another window of the program, such as an open menu, is not what it lies under.
-      guard let window = up.last, window.role == kAXWindowRole, let top = climb(hit).last, CFEqual(top.el, window.el) else { return false }
-      guard CFEqual(hit, window.el) else { return !up.contains { CFEqual($0.el, hit) } }
-      // A view without a name of its own answers as the window. So does everything in a program that knows no better: then it says nothing.
-      let title = axElement(calls.read(window.el, kAXTitleUIElementAttribute)), beside = axElements(calls.read(up[1].el, kAXChildrenAttribute))
-      return beside.prefix(besideMax).contains { el in
-        guard !CFEqual(el, aim.el), title.map({ CFEqual($0, el) }) != true, !titleButtons.contains(calls.read(el, kAXSubroleAttribute) as? String ?? "") else { return false }
-        return middle(el).map { lies($0, in: el) } == true
+      guard let place = calls.frame(aim.el), !place.isEmpty else { return false }
+      var up: [(el: AXUIElement, role: String)] = [], asWindow = false
+      for p in pressPoints(place) + corners(place) {
+        guard let hit = calls.hit(aim.pid, p), !lies(hit, in: aim.el) else { return false }
+        if up.isEmpty { up = climb(aim.el) }
+        // Another window of the program, such as an open menu, is not what it lies under.
+        guard up.count > 1, let window = up.last, window.role == kAXWindowRole, let top = climb(hit).last, CFEqual(top.el, window.el) else { return false }
+        if CFEqual(hit, window.el) { asWindow = true } else if up.contains(where: { CFEqual($0.el, hit) }) { return false }
+      }
+      guard liesInView(aim.el, value: calls.read, frame: calls.frame) == true else { return false }
+      return !asWindow || isCovered(aim.el, in: up[1].el, of: up.last!.el, read: calls.read) { el in
+        calls.frame(el).flatMap { $0.isEmpty ? nil : calls.hit(aim.pid, CGPoint(x: $0.midX, y: $0.midY)) }.map { lies($0, in: el) } == true
       }
     }
   }
@@ -464,6 +462,9 @@ final class BehindEngine: Background {
 extension BehindCalls {
   static let macOS = BehindCalls(
     actions: { el in
+      #if CM_TRIAL
+      if let madeUp { return madeUp.actions(el) }
+      #endif
       var names: CFArray?
       let answer = AXUIElementCopyActionNames(el, &names)
       return answer == .cannotComplete ? nil : answer == .success ? names as? [String] ?? [] : []

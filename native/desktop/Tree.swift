@@ -20,7 +20,7 @@ enum Late {
 struct MadeUpScreen {
   var value: (AXUIElement, _ attribute: String) -> AnyObject?, pid: (AXUIElement) -> pid_t, hit: (CGPoint) -> AXUIElement?
   var windows: () -> [Win], displays: [Display]
-  var bundleId: (pid_t) -> String? = { _ in nil }
+  var bundleId: (pid_t) -> String? = { _ in nil }, actions: (AXUIElement) -> [String] = { _ in [] }
 }
 var madeUp: MadeUpScreen?
 #endif

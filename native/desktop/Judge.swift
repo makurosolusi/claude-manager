@@ -190,6 +190,11 @@ struct Witness {
   var asksKeys = false
   /// Neither a control nor a field, as the window itself that has the keys: what changes on it after a key is no flash of its own.
   var holds = false
+  /// An item of a menu that is open, in a window behind: a menu closes whatever its item does, so neither that nor what goes back with it tells.
+  /// `noMenu`: the picture from before the menu opened, nil when there was none.
+  var inMenu = false, noMenu: Tiles?
+  /// Whether a menu of the program was drawn.
+  var menuOpen: Bool?
   var on: Int?, selected: Bool?, open: Bool?
   /// Of the target, whoever has the keys by now; for `mark` the caret is that of the field the target is or lies in. `count` is in UTF-16 units, as macOS counts.
   var text: String?, count: Int?, caret: NSRange?
@@ -217,6 +222,7 @@ private extension Want {
   func strong(_ old: Witness) -> Set<Proof> {
     let press: Set<Proof> = [.windowGone, .targetGone, .newWindow, .state, .keys]
     switch self {
+    case .press where old.inMenu: return [.windowGone, .newWindow]
     case .press: return old.asksKeys ? press.subtracting([.state]) : press.union([.goal])
     case .mark: return press.union([.caret])
     case .key: return press.union([.text, .caret])
@@ -285,13 +291,17 @@ private let ringPt: CGFloat = 4
 /// The tiles that changed, without those over the target and over the field with the keys, which are `hidden`: a press flash, a focus ring and a caret
 /// prove nothing. Nor does the ring of a button or the grey of a list that lost the keys to a click that is to mark text, unless the click was inside of it.
 /// Only a drawing shows on its target itself. The small picture smears each of them by up to one of its pixels.
+/// An item of an open menu is drawn in the menu's own window, so nothing of it is in this picture; but what looks as it did before the menu opened, as
+/// the ring around what was clicked for it, only went back.
 /// Nil: the two could not be compared, for want of a picture or of who has the keys.
 private func tilesChanged(_ want: Want, _ old: Witness, _ new: Witness) -> (shown: [Int], hidden: Int)? {
   guard let was = old.tiles, let now = new.tiles else { return nil }
   guard was.fits(now), let window = old.window, new.window?.size == window.size else { return ([], 0) }
   let reach = ringPt + window.width / CGFloat(now.width)
   var hidden: [Tiles.Area] = [], flashes = true
+  let noMenu = old.noMenu.flatMap { $0.fits(now) ? $0 : nil }
   switch want {
+  case .press where noMenu != nil: flashes = false
   case .draw: flashes = false
   case .key: flashes = !old.holds
   case .scroll: break
@@ -306,7 +316,9 @@ private func tilesChanged(_ want: Want, _ old: Witness, _ new: Witness) -> (show
       if let place, let window = look.window, let area = now.under(place.insetBy(dx: -reach, dy: -reach), in: window) { hidden.append(area) }
     }
   }
-  let changed = now.parts.indices.filter { !Tiles.same(was.parts[$0], now.parts[$0]) }, shown = changed.filter { i in !hidden.contains { $0.has(i) } }
+  let changed = now.parts.indices.filter { !Tiles.same(was.parts[$0], now.parts[$0]) }, shown = changed.filter { i in
+    !hidden.contains { $0.has(i) } && noMenu.map { Tiles.same($0.parts[i], now.parts[i]) } != true
+  }
   return (shown, changed.count - shown.count)
 }
 
@@ -375,10 +387,13 @@ struct Stillness {
   /// Each square as it was first seen since it stands, not as in the last look: so a slow fade adds up to a change too.
   private var grid: Tiles?, squares: [Stand] = []
   private(set) var steppedNs: UInt64 = 0
+  /// The last picture while no menu of the program was open.
+  private(set) var noMenu: Tiles?
 
   mutating func see(at ns: UInt64, _ look: Witness) {
     guard ns >= steppedNs else { return } // begun before the step, arrived after it
-    if let size = look.window?.size, let was = words[.size], was.value != AnyHashable(Size(size)) { grid = nil }
+    if let size = look.window?.size, let was = words[.size], was.value != AnyHashable(Size(size)) { grid = nil; noMenu = nil }
+    if look.menuOpen == false, let tiles = look.tiles { noMenu = tiles }
     if let tiles = look.tiles {
       if grid?.fits(tiles) == true {
         for i in squares.indices {
@@ -588,7 +603,10 @@ func watched(_ want: Want, _ before: Witness, left: Bool, once: Bool = false, _ 
       }
     }
     var verdict = judge(want, before, after, left: left, counts: counts, changed: { ledger.standing($0, last: seenBy) != .no }) {
-      ledger.proven($0, at: ledger.steppedNs) || ledger.standing($0, last: seenBy) == .stood
+      if ledger.standing($0, last: seenBy) == .stood { return true }
+      // What goes back as a menu closes may fade, and looks new on its way.
+      if case .tile = $0, before.noMenu != nil, ledger.changed($0) { return false }
+      return ledger.proven($0, at: ledger.steppedNs)
     }
     let over = now()
     why.looked(from: began, to: over, picture: after.tiles != nil)

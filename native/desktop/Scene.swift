@@ -103,6 +103,25 @@ func pressPoints(_ f: CGRect, role: String = "") -> [CGPoint] {
   return all.enumerated().filter { i, p in !all[..<i].contains(p) }.map(\.element)
 }
 
+/// Its four corners, a little inside of them.
+func corners(_ f: CGRect) -> [CGPoint] {
+  let c = f.insetBy(dx: min(4, f.width / 4), dy: min(4, f.height / 4))
+  return [CGPoint(x: c.minX, y: c.minY), CGPoint(x: c.maxX, y: c.minY), CGPoint(x: c.minX, y: c.maxY), CGPoint(x: c.maxX, y: c.maxY)]
+}
+
+/// Of how many things beside a control the program is asked whether it can tell them apart.
+private let besideMax = 12
+private let titleButtons: Set<String> = [kAXCloseButtonSubrole, kAXMinimizeButtonSubrole, kAXZoomButtonSubrole, "AXFullScreenButton"]
+/// For a control at whose place the program names only the `window`: whether that means that something covers it. A view without a name of its own answers
+/// as the window. So does everything in a program that knows no better, and then it says nothing. `shows`: whether an element answers in its own middle.
+func isCovered(_ el: AXUIElement, in parent: AXUIElement, of window: AXUIElement, read: (AXUIElement, String) -> AnyObject?, shows: (AXUIElement) -> Bool) -> Bool {
+  let title = axElement(read(window, kAXTitleUIElementAttribute))
+  return axElements(read(parent, kAXChildrenAttribute)).prefix(besideMax).contains { other in
+    guard !CFEqual(other, el), title.map({ CFEqual($0, other) }) != true, !titleButtons.contains(read(other, kAXSubroleAttribute) as? String ?? "") else { return false }
+    return shows(other)
+  }
+}
+
 extension Act {
   /// What lies over a control and is a part of it, as the arrows of a stepper, is that control. A press goes to one thing only.
   var countsParts: Bool { verb == .set || verb == .pick }
@@ -135,9 +154,7 @@ func pressPoint(_ f: CGRect, role: String, _ under: (CGPoint) throws -> Under) r
   let points = pressPoints(f, role: role)
   guard let hit = try firstPoint(points, under) else { return nil }
   if try hit == points[0] || under(hit) == .itself { return hit } // else the middle is something else already
-  let c = f.insetBy(dx: min(4, f.width / 4), dy: min(4, f.height / 4))
-  let corners = [CGPoint(x: c.minX, y: c.minY), CGPoint(x: c.maxX, y: c.minY), CGPoint(x: c.minX, y: c.maxY), CGPoint(x: c.maxX, y: c.maxY)]
-  return try corners.allSatisfy { try under($0) == .other } ? nil : hit
+  return try corners(f).allSatisfy { try under($0) == .other } ? nil : hit
 }
 
 /// `Probe.enterIn`: the text field that gets an Enter; nil when none has the focus. `up` are the roles around it, innermost first. When
