@@ -1,5 +1,7 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { embeddedFiles, sourceFiles } from "./app.assets.ts";
+import { libraryHandler } from "./library.assets.ts";
 
 /** URL prefix of the notes editor bundle; the Notes page loads `notes.editor.entry.js` and its stylesheet from here. */
 export const NOTES_EDITOR_PREFIX = "/assets/notes/";
@@ -7,15 +9,10 @@ export const NOTES_EDITOR_PREFIX = "/assets/notes/";
 export const NOTES_EMBED_DIR = "notes-editor";
 /** The web track's editor entry; resolved at build time so the compiled binary never needs the source tree. */
 export const NOTES_EDITOR_ENTRY = "../web/components/notes.editor.entry.ts";
-// Flat file names only (an entry, `[name]-[hash]` chunks, its CSS); anything else is a 404, never a path lookup.
-const SAFE_NAME = /^[\w-]+(\.[\w-]+)*$/;
-const HASHED = /-[a-z0-9]{8}\./;
-const ONE_YEAR_SECONDS = 31_536_000;
 
 // A bundle of its own, like Monaco's (monaco.assets.ts): through the dashboard's HTML import, Bun would hoist the editor's CSS into
 // the entry stylesheet of every page. From source it is built once per process, on first request; the compiled binary serves the
 // copy scripts/build.ts built and embedded (it has no node_modules).
-let built: Promise<Map<string, Blob>> | null = null;
 
 /** Builds the editor (TipTap, its markdown and table extensions, the CSS) from node_modules: file name to content. */
 export async function buildNotesEditor(entry = fileURLToPath(import.meta.resolve(NOTES_EDITOR_ENTRY))): Promise<Map<string, Blob>> {
@@ -27,24 +24,11 @@ export async function buildNotesEditor(entry = fileURLToPath(import.meta.resolve
   return new Map(r.outputs.map((o) => [o.path.replace(/^\.\//, ""), o] as const));
 }
 
-async function bundleFile(name: string, dir: string | null): Promise<Blob | undefined> {
-  if (dir) {
-    const f = Bun.file(join(dir, name));
-    return (await f.exists()) ? f : undefined;
-  }
-  built ??= buildNotesEditor().catch((e) => { built = null; throw e; });
-  return (await built).get(name);
-}
+const fromSource = sourceFiles(() => buildNotesEditor());
 
-/** A handler serving the editor bundle under NOTES_EDITOR_PREFIX from `dir`, or (null) from an in-process build. */
+/** A handler serving the editor bundle under NOTES_EDITOR_PREFIX from `dir` (the packed copy), or (null) from an in-process build. */
 export function notesEditorHandler(dir: string | null) {
-  return async (req: Request): Promise<Response> => {
-    const name = new URL(req.url).pathname.slice(NOTES_EDITOR_PREFIX.length);
-    const file = SAFE_NAME.test(name) ? await bundleFile(name, dir) : undefined;
-    if (!file) return new Response("Not found", { status: 404 });
-    // Entry names are fixed, so revalidate; hashed chunks never change for a given build.
-    return new Response(file, { headers: { "Content-Type": file.type, "Cache-Control": HASHED.test(name) ? `public, max-age=${ONE_YEAR_SECONDS}, immutable` : "no-cache" } });
-  };
+  return libraryHandler(NOTES_EDITOR_PREFIX, (dir ? embeddedFiles(dir) : fromSource).read);
 }
 
 /** Serves the editor bundle: the embedded copy in the compiled binary, else built from node_modules. */

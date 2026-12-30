@@ -51,7 +51,7 @@ export async function buildApp(): Promise<Map<string, Blob>> {
   return files;
 }
 
-/** The files scripts/build.ts wrote to `dir`: the page as it is, everything else only compressed. */
+/** The files scripts/build.ts wrote to `dir`: the dashboard's page as it is, everything else only compressed. */
 export function embeddedFiles(dir: string): AppFiles {
   const bytes = async (name: string) => {
     const file = Bun.file(join(dir, name));
@@ -91,7 +91,7 @@ export function sourceFiles(build: () => Promise<Map<string, Blob>> = buildApp):
 }
 
 /** br if the client offers it, else gzip, else plain; q=0 is a refusal. */
-function pickEncoding(header: string | null): Encoding | undefined {
+export function pickEncoding(header: string | null): Encoding | undefined {
   const offered = (header ?? "").split(",").flatMap((part) => {
     const [name, ...params] = part.split(";").map((s) => s.trim().toLowerCase());
     return params.some((p) => /^q=0(\.0*)?$/.test(p)) ? [] : [name];

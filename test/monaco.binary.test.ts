@@ -46,6 +46,9 @@ describe.skipIf(!process.env.BUILD_BINARY_TEST)("compiled binary serves Monaco o
     console.log(`GET /assets/monaco/workspace.monaco.js -> ${entry.status} ${entry.headers.get("content-type")}`);
     expect(entry.status).toBe(200);
     expect(entry.headers.get("content-type")).toContain("javascript");
+    expect(entry.headers.get("content-encoding")).toBe("br"); // fetch asks for it and unpacks it
+    const again = await fetch(`${url}/assets/monaco/workspace.monaco.js`, { headers: { "if-none-match": entry.headers.get("etag")! } });
+    expect(again.status).toBe(304);
     for (const name of ["editor.worker.js", "LICENSE.txt", "ThirdPartyNotices.txt"]) expect([name, (await fetch(`${url}/assets/monaco/${name}`)).status]).toEqual([name, 200]);
     expect((await fetch(`${url}/assets/monaco/..%2Fx`)).status).toBe(404);
   });

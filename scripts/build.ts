@@ -59,19 +59,12 @@ export async function writeKeysProgram(dir: string, src: string = KEYS_SRC): Pro
   for (const name of KEYS_FILES) await Bun.write(join(dir, name), Bun.file(join(src, name)));
 }
 
-/** Writes the Monaco bundle to `dir` so the binary can embed it (the binary has no node_modules to build it from). */
-export async function writeMonaco(dir: string): Promise<void> {
-  await rm(dir, { recursive: true, force: true });
-  await mkdir(dir, { recursive: true });
-  for (const [name, blob] of await buildMonaco()) await Bun.write(join(dir, name), blob);
-}
-
-/** Writes the dashboard bundle to `dir`: the page as it is, every other file as .br and .gz only. */
-export async function writeApp(dir: string, build: () => Promise<Map<string, Blob>> = buildApp): Promise<void> {
+/** Writes a bundle to `dir`, each file as .br and .gz only; the one named `plain` is written as it is. */
+async function writePacked(dir: string, build: () => Promise<Map<string, Blob>>, plain?: string): Promise<void> {
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
   for (const [name, blob] of await build()) {
-    if (name === APP_PAGE) await Bun.write(join(dir, name), blob);
+    if (name === plain) await Bun.write(join(dir, name), blob);
     else {
       const bytes = new Uint8Array(await blob.arrayBuffer());
       for (const encoding of Object.keys(SUFFIX) as Encoding[]) await Bun.write(join(dir, name + SUFFIX[encoding]), compress(bytes, encoding));
@@ -79,11 +72,19 @@ export async function writeApp(dir: string, build: () => Promise<Map<string, Blo
   }
 }
 
+/** Writes the Monaco bundle to `dir` so the binary can embed it (the binary has no node_modules to build it from). */
+export async function writeMonaco(dir: string, build: () => Promise<Map<string, Blob>> = buildMonaco): Promise<void> {
+  await writePacked(dir, build);
+}
+
+/** Writes the dashboard bundle to `dir`: the page as it is, every other file as .br and .gz only. */
+export async function writeApp(dir: string, build: () => Promise<Map<string, Blob>> = buildApp): Promise<void> {
+  await writePacked(dir, build, APP_PAGE);
+}
+
 /** Writes the notes editor bundle to `dir` so the binary can embed it (same reason as Monaco). */
-export async function writeNotesEditor(dir: string): Promise<void> {
-  await rm(dir, { recursive: true, force: true });
-  await mkdir(dir, { recursive: true });
-  for (const [name, blob] of await buildNotesEditor()) await Bun.write(join(dir, name), blob);
+export async function writeNotesEditor(dir: string, build: () => Promise<Map<string, Blob>> = buildNotesEditor): Promise<void> {
+  await writePacked(dir, build);
 }
 
 /** Copies the voice detector's runtime and model to `dir` so the binary can embed them (src/server/vad.assets.ts). */
