@@ -2,7 +2,7 @@
 // Every complete run writes dist/suite/result.json; `--record` posts a pass as the `full-suite` commit status release.yml
 // asks for. A result of an ancestor commit is reused where only tests or release files changed since.
 import { mkdirSync, openSync, closeSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { classifyFailures, failedTestNames } from "./release.lib";
 import type { Gh } from "./release.ci";
 
@@ -106,9 +106,41 @@ async function testFiles(root: string): Promise<string[]> {
   return files.sort();
 }
 
+type Source = { reads: boolean; imports: string[] };
+
+/** The file an import path names; null when there is none. */
+async function sourceAt(base: string): Promise<string | null> {
+  for (const path of [base, `${base}.ts`, `${base}.tsx`]) if (await Bun.file(path).exists()) return path;
+  return null;
+}
+
+async function readSource(root: string, path: string): Promise<Source> {
+  const text = await Bun.file(path).text();
+  const reads = READS_RELEASE_FILES.some((n) => text.includes(n));
+  if (!/\.[cm]?[jt]sx?$/.test(path)) return { reads, imports: [] };
+  // src/ is not followed: almost every test reaches its one read of package.json, so a version bump would run them all.
+  const followed = [join(root, "test", sep), join(root, "scripts", sep)];
+  const found = new Bun.Transpiler({ loader: path.endsWith("x") ? "tsx" : "ts" }).scanImports(text);
+  const relative = found.filter((i) => i.path.startsWith("."));
+  const paths = await Promise.all(relative.map((i) => sourceAt(resolve(dirname(path), i.path))));
+  return { reads, imports: paths.filter((p): p is string => !!p && followed.some((dir) => p.startsWith(dir))) };
+}
+
+/** The test files that mention a release file, themselves or in a file of test/ or scripts/ they import. */
 async function releaseReaders(root: string, files: string[]): Promise<string[]> {
-  const texts = await Promise.all(files.map((f) => Bun.file(join(root, f)).text()));
-  return files.filter((_, i) => READS_RELEASE_FILES.some((n) => texts[i]!.includes(n)));
+  const cache = new Map<string, Promise<Source>>();
+  const source = (path: string) => cache.get(path) ?? cache.set(path, readSource(root, path)).get(path)!;
+  const reaches = async (file: string) => {
+    const seen = new Set([resolve(root, file)]);
+    for (const path of seen) { // a Set also visits what is added while it is walked, and each path once
+      const { reads, imports } = await source(path);
+      if (reads) return true;
+      for (const next of imports) seen.add(next);
+    }
+    return false;
+  };
+  const hits = await Promise.all(files.map(reaches));
+  return files.filter((_, i) => hits[i]);
 }
 
 /** Paths that differ between `from` and `head`; null when `from` is not an ancestor of `head`. */

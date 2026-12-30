@@ -33,6 +33,12 @@ export async function readCiFailures(runId: string, gh: Gh): Promise<CiFailures>
   return { names: [...names], unnamed };
 }
 
+/** The id of the run of `sha` that is not in `known` (runs that existed before this one was started); null while there is none. */
+export function pickRun(runs: { databaseId: number; headSha: string }[], sha: string, known: string[]): string | null {
+  const run = runs.find((r) => r.headSha === sha && !known.includes(String(r.databaseId)));
+  return run ? String(run.databaseId) : null;
+}
+
 /** One line per failure, for the release's error message; never empty. */
 export function ciReport({ names, unnamed }: CiFailures): string {
   const lines = [

@@ -54,7 +54,8 @@ jobs:
       # Root deps, feedback-server deps and its console bundle (typecheck and build need them): scripts/ci.setup.ts.
       - run: bun scripts/ci.setup.ts
       # The suite does not run here: nothing is published without proof that it passed for this exact commit, either the
-      # `full-suite` status from the release Mac (scripts/release.suite.ts) or, for old tags, check (1..4) all green.
+      # `full-suite` status from the release Mac (scripts/release.suite.ts) or, for old tags, check (1..4) all green in one
+      # check suite: green shards of two runs don't add up.
       - name: Test proof for this commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -73,7 +74,7 @@ jobs:
             exit 0
           fi
           passed="$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?per_page=100" \
-            --jq '[.check_runs[] | select(.conclusion == "success" and (.name | test("^check \\([1-4]\\)$"))) | .name] | unique | length')" || fail "the check lookup failed"
+            --jq '[.check_runs[] | select(.check_suite.id != null and .conclusion == "success" and (.name | test("^check \\([1-4]\\)$")))] | group_by(.check_suite.id) | map([.[].name] | unique | length) | max // 0')" || fail "the check lookup failed"
           [ "$passed" = 4 ] || fail "full-suite status: $state; green check shards: $passed of 4"
           echo "check (1..4) passed for $sha"
       - run: bun run typecheck

@@ -7,7 +7,7 @@ import {
   bumpChangelog, bumpPackageJson, classifyFailures, foldFragments, foldProblem, parseSemver, semverGreater, unreleasedBody,
   verifyAssets, type ReleaseAsset,
 } from "./release.lib";
-import { ciReport, readCiFailures } from "./release.ci";
+import { ciReport, pickRun, readCiFailures } from "./release.ci";
 import { buildFeedbackBinaries } from "./release.feedback.build";
 import { runPreflight } from "./release.preflight";
 import { dirtyFiles, recordSuite, runSuite, sh, suiteDeps } from "./release.suite";
@@ -30,13 +30,16 @@ const gh = (args: string[], ms = API_MS) => sh(["gh", ...args], ms).then((s) => 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ciLog = (args: string[]) => gh(args, API_MS * 2); // a whole job log is several MB
 
-/** Waits for a workflow run of this exact sha to appear, then returns its id. */
-async function findRun(workflow: string, branch: string, event: string, sha: string): Promise<string> {
+async function listRuns(workflow: string, branch: string, event: string) {
+  return JSON.parse(await gh(["run", "list", "--workflow", workflow, "--branch", branch, "--event", event, "--limit", "10", "--json", "databaseId,headSha"])) as { databaseId: number; headSha: string }[];
+}
+
+/** Waits for a workflow run of this exact sha, not one of `known`, to appear, then returns its id. */
+async function findRun(workflow: string, branch: string, event: string, sha: string, known: string[]): Promise<string> {
   const end = Date.now() + RUN_LOOKUP_MS;
   while (Date.now() < end) {
-    const runs = JSON.parse(await gh(["run", "list", "--workflow", workflow, "--branch", branch, "--event", event, "--limit", "10", "--json", "databaseId,headSha"])) as { databaseId: number; headSha: string }[];
-    const run = runs.find((r) => r.headSha === sha);
-    if (run) return String(run.databaseId);
+    const id = pickRun(await listRuns(workflow, branch, event), sha, known);
+    if (id) return id;
     await sleep(5000);
   }
   throw new Error(`no ${workflow} run for ${sha.slice(0, 8)} on ${branch} within ${RUN_LOOKUP_MS / MIN} min`);
@@ -98,8 +101,10 @@ async function ciGate({ branch }: Ctx) {
   await git(["push", "-u", "origin", branch]);
   const sha = await git(["rev-parse", "HEAD"]);
   await recordSuite(sha, suiteDeps()); // the status needs the commit on GitHub, so only after the push
+  // A resumed release finds the earlier, failed run of this commit still listed.
+  const known = (await listRuns("ci.yml", branch, "workflow_dispatch")).map((r) => String(r.databaseId));
   await gh(["workflow", "run", "ci.yml", "--ref", branch]);
-  let id = await findRun("ci.yml", branch, "workflow_dispatch", sha);
+  let id = await findRun("ci.yml", branch, "workflow_dispatch", sha, known);
   for (let attempt = 0; ; attempt++) {
     if ((await watchRun(id)) && (await checkJobsPassed(id))) return;
     const found = await readCiFailures(id, ciLog);
@@ -121,7 +126,7 @@ async function mergePushTag({ branch, tag }: Ctx) {
 
 async function releaseWorkflow({ tag }: Ctx) {
   const sha = await git(["rev-list", "-n", "1", tag]);
-  const id = await findRun("release.yml", tag, "push", sha);
+  const id = await findRun("release.yml", tag, "push", sha, []);
   if (!(await watchRun(id))) throw new Error(`release.yml run ${id} failed:\n${ciReport(await readCiFailures(id, ciLog))}`);
 }
 

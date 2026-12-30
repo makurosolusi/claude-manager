@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { recordSuite, runSuite, shardStarter, summaryOf, type SuiteDeps } from "../scripts/release.suite";
 
 const ROOT = join(import.meta.dir, "..");
@@ -111,6 +111,30 @@ describe("runSuite", () => {
     await runSuite(s.deps);
     expect(s.started).toEqual(["./test/notes.test.ts"]);
     expect(await s.written()).toMatchObject({ sha: HEAD, files: 2 });
+  });
+
+  test.each<[string, Record<string, string>, boolean]>([
+    ["a helper reads it", { "test/x.helper.ts": 'export const x = "CHANGELOG.md";' }, true],
+    ["two helpers down, past a circle and a missing path", {
+      "test/x.helper.ts": 'import { y } from "./y.helper.ts";\nimport "./gone";\nexport const x = y;',
+      "test/y.helper.ts": 'import { x } from "./x.helper";\nimport { z } from "../scripts/z";\nexport const y = [x, z];',
+      "scripts/z.ts": 'export const z = "CHANGELOG.md";',
+    }, true],
+    ["a circle that never reads it", {
+      "test/x.helper.ts": 'import { y } from "./y.helper";\nexport const x = y;',
+      "test/y.helper.ts": 'import { x } from "./x.helper";\nexport const y = x;',
+    }, false],
+    ["only src/ reads it", { "test/x.helper.ts": 'export { x } from "../src/x";', "src/x.ts": 'export const x = "CHANGELOG.md";' }, false],
+  ])("a release file changed, a test imports a helper and %s", async (_, sources, again) => {
+    const s = setup([pass(again ? 2 : 1)], proofFor(OLD, 3));
+    for (const [path, text] of Object.entries(sources)) {
+      mkdirSync(dirname(join(s.deps.root, path)), { recursive: true });
+      writeFileSync(join(s.deps.root, path), text);
+    }
+    writeFileSync(join(s.deps.root, "test", "a.test.ts"), 'import { x } from "./x.helper";\nx;');
+    s.repo.diff = "CHANGELOG.md";
+    await runSuite(s.deps);
+    expect(s.started).toEqual([(again ? FILES : FILES.slice(1)).join(" ")]);
   });
 
   const after = (diff: string, run: Run) => {
@@ -258,7 +282,22 @@ describe("workflows", () => {
     return { code: await p.exited, out: await new Response(p.stdout).text() };
   }
   const status = (state: string, context = "full-suite") => ({ state, context });
-  const checks = (...green: number[]) => ({ check_runs: green.map((n) => ({ name: `check (${n})`, conclusion: "success" })) });
+  const suite = (id: number, ...green: number[]) => green.map((n) => ({ name: `check (${n})`, conclusion: "success", check_suite: { id } }));
+  const checks = (...green: number[]) => ({ check_runs: suite(1, ...green) });
+
+  test("green shards of two check suites don't add up", async () => {
+    const { code, out } = await proofStep([], { check_runs: [...suite(1, 1, 2), ...suite(2, 3, 4)] });
+    expect(code).toBe(1);
+    expect(out).toContain("green check shards: 2 of 4");
+  });
+
+  test("one whole check suite passes beside a half-green one", async () => {
+    expect((await proofStep([], { check_runs: [...suite(1, 1, 2), ...suite(2, 1, 2, 3, 4)] })).code).toBe(0);
+  });
+
+  test("no check runs and no status is 0 of 4", async () => {
+    expect((await proofStep([], checks())).out).toContain("green check shards: 0 of 4");
+  });
 
   test("passes on a newest full-suite success, or on four green shards", async () => {
     expect((await proofStep([status("failure", "other"), status("success"), status("failure")], "error")).code).toBe(0);
@@ -272,6 +311,8 @@ describe("workflows", () => {
     ["another context", [status("success", "lint")], checks()],
     ["the status call failing", "error", checks(1, 2, 3, 4)],
     ["the check call failing", [], "error"],
+    ["an answer without check runs", [], {}],
+    ["green checks that name no check suite", [], { check_runs: [1, 2, 3, 4].map((n) => ({ name: `check (${n})`, conclusion: "success" })) }],
   ])("fails with the commit and the command: %s", async (_, statuses, runs) => {
     const { code, out } = await proofStep(statuses, runs);
     expect(code).toBe(1);

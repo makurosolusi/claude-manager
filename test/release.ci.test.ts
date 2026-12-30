@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readCiFailures, ciReport } from "../scripts/release.ci";
+import { readCiFailures, ciReport, pickRun } from "../scripts/release.ci";
 import { failedTestNames } from "../scripts/release.lib";
 
 // Saved shape of `gh api repos/{owner}/{repo}/actions/jobs/<id>/logs`: `<timestamp> <line>`, a BOM first, no job or step columns.
@@ -30,6 +30,24 @@ function fakeGh(logs: Record<number, string>, list = jobs) {
   };
   return { gh, calls };
 }
+
+describe("the run a dispatch started", () => {
+  const sha = "a".repeat(40);
+  const old = { databaseId: 1, headSha: sha };
+
+  test("is the one of this commit that was not listed before", () => {
+    expect(pickRun([old, { databaseId: 3, headSha: "b".repeat(40) }, { databaseId: 2, headSha: sha }], sha, ["1"])).toBe("2");
+  });
+
+  test("is null while only an older run or none is listed", () => {
+    expect(pickRun([old], sha, ["1"])).toBeNull();
+    expect(pickRun([], sha, [])).toBeNull();
+  });
+
+  test("with nothing known is the first of this commit", () => {
+    expect(pickRun([old], sha, [])).toBe("1");
+  });
+});
 
 describe("CI failures from whole job logs", () => {
   test("a line of the job log API counts, with its timestamp and BOM", () => {
