@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { DESKTOP_SRC, swiftFiles } from "./build.desktop.ts";
+import { compileHelper, DESKTOP_SRC, DESKTOP_TRIAL, swiftFiles } from "./build.desktop.ts";
 
 // Compiles the test window of the sweep (native/desktop/sweep/*.swift) into a folder of the caller; it is never shipped.
 // What it is for: docs/plans/desktop-root-cause-t2081.md, section "The sweep".
@@ -29,6 +29,15 @@ async function run(argv: string[]): Promise<void> {
   const p = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   if (code !== 0) throw new Error(`${argv.slice(0, 2).join(" ")} failed (exit ${code}): ${`${out}\n${err}`.trim()}`);
+}
+
+/** Builds the program that says what an Open or Save window tells (native/desktop/trial/PanelLook.swift), from the helper's own sources. It works on GitHub's Macs only. */
+export async function buildLook(dir: string): Promise<string> {
+  const work = resolve(dir, "look"), exe = join(work, "panel-look");
+  mkdirSync(work, { recursive: true });
+  const own = ["Clock.swift", "PanelLook.swift"].map((name) => join(DESKTOP_TRIAL, name));
+  await compileHelper(exe, process.arch === "arm64" ? "arm64" : "x86_64", work, "look", [...swiftFiles(), ...own], ["-Onone", "-D", "CM_TRIAL", "-D", "CM_LOOK"]);
+  return exe;
 }
 
 /** Builds "Sweep Test.app" anew in `dir` and returns the absolute path of its executable. */

@@ -40,6 +40,8 @@ export interface Outside {
   save(path: string, text: string): Promise<void>;
   /** The folder of this run that `{files}` in a step stands for. The window fills it anew for each scene that needs it. */
   files(): string;
+  /** Keeps what an open Open or Save window tells of itself now, and a picture, under this name. Only on GitHub's own Macs: it holds paths. */
+  look?(name: string, engine?: unknown): Promise<void>;
   signal: AbortSignal;
 }
 
@@ -153,19 +155,33 @@ async function oneScene({ scene, kit, round }: Job, front: boolean, win: Window,
   if (front && !(await live(win.front()))) return none("the window did not come to the front");
   if (!(await live(win.load(scene.id, kit)))) return none("the window did not answer");
 
-  const from = outside.now();
-  const { code, out, err, late } = await live(outside.engine(["desktop", "do", "--json", ...(front ? [] : ["--behind", list.app]), ...scene.steps.map((s) => s.replaceAll("{files}", outside.files()))], ENGINE_MS));
+  const from = outside.now(), args = ["desktop", "do", "--json", ...(front ? [] : ["--behind", list.app])], steps = scene.steps.map((s) => s.replaceAll("{files}", outside.files()));
+  const { code, out, err, late } = await live(outside.engine([...args, ...steps], ENGINE_MS));
   result.ms = outside.now() - from;
   result.answer = read(code, out, err);
   const was = late ? null : told(result.answer);
   // The dashboard may still be at that list, or the owner be left with a question of a test: the next scene must not run into it.
   if (late || was === "asked") await live(release(outside));
+  // Such a window is still open now, as the engine left it.
+  const look = was === "failed" && scene.id.startsWith("panel-") && !scene.right.includes("failed") ? outside.look : undefined;
+  const name = `${scene.id}-${kit}-${round}`;
+  if (look) await live(look(`${name}-end`, result.answer));
   await live(outside.sleep(VERY_LATE.has(scene.id) ? VERY_LATE_MS : LATE_MS));
   const state = await live(win.ask({ cmd: "state" }, (l) => l.holds !== undefined));
   result.events = win.events();
   if (!front && result.events.some((e) => e.event === "active")) result.stole = true;
   if (!state) return none("the window did not say what it holds");
   result.holds = state.holds ?? null;
+  // Once more, one step at a time, to see the window before its step too. Nothing of it counts.
+  if (look && (!front || (await live(win.front()))) && (await live(win.load(scene.id, kit)))) {
+    let last: unknown;
+    for (const [i, step] of steps.entries()) {
+      if (i > 0) await live(look(`${name}-before`, last));
+      const { code, out, err } = await live(outside.engine([...args, step], ENGINE_MS));
+      last = read(code, out, err);
+    }
+    await live(look(`${name}-after`, last));
+  }
 
   if (!was) return none(late ? `the engine did not answer in ${ENGINE_MS / 1000} s` : "the engine gave no answer that can be read");
   const really = truth(scene, result.events, result.holds);
@@ -296,9 +312,33 @@ async function hear(from: ReadableStream<Uint8Array>, heard: (line: Line) => voi
   }
 }
 
+/** Where the looks at a panel go, beside the other evidence of the job; undefined on any Mac but GitHub's own. */
+export function looksFolder(env: Record<string, string | undefined>): string | undefined {
+  return env.GITHUB_ACTIONS === "true" && env.RUNNER_ENVIRONMENT === "github-hosted" && env.RUNNER_TEMP ? join(env.RUNNER_TEMP, "desktop-ci") : undefined;
+}
+
+/** One look never ends the run: what went wrong with it is said, and stands in its file. */
+export async function keepLook(folder: string, name: string, engine: unknown, exe: string | null, picture = ["/usr/sbin/screencapture", "-x"]): Promise<void> {
+  const ran = async (cmd: string[]) => {
+    const p = Bun.spawn(cmd, { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: ENGINE_MS });
+    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    if (code !== 0) throw new Error(`${cmd[0]} ended with ${code}: ${err.trim()}`);
+    return out;
+  };
+  try {
+    const told = exe === null ? { failed: "the look could not be built" } : await ran([exe]).then((out) => JSON.parse(out) as object, (e: unknown) => ({ failed: errorText(e) }));
+    await Bun.write(join(folder, `look-${name}.json`), `${JSON.stringify({ engine, ...told }, null, 1)}\n`);
+    await ran([...picture, join(folder, `look-${name}.png`)]);
+  } catch (e) {
+    console.error(`the look ${name} could not be kept: ${errorText(e)}`);
+  }
+}
+
 /** The real window, engine and Mac. */
 function thisMac(signal: AbortSignal, dir: () => string): Outside {
-  let exe: Promise<string> | undefined;
+  let exe: Promise<string> | undefined, lookExe: Promise<string | null> | undefined;
+  // The Open and Save windows are scenes in front only.
+  const looks = process.argv.includes("--front") ? looksFolder(process.env) : undefined;
   const files = () => {
     const path = join(realpathSync(dir()), "files");
     mkdirSync(path, { recursive: true });
@@ -307,8 +347,14 @@ function thisMac(signal: AbortSignal, dir: () => string): Outside {
   return {
     signal,
     files,
+    ...(looks !== undefined && { look: async (name: string, engine?: unknown) => keepLook(looks, name, engine, (await lookExe) ?? null) }),
     async open(heard) {
       exe ??= import("./desktop.sweep.build.ts").then((b) => b.buildSweep(dir()));
+      // Now, since it takes most of a minute and a panel would wait for it.
+      if (looks !== undefined) await (lookExe ??= import("./desktop.sweep.build.ts").then((b) => b.buildLook(dir())).catch((e: unknown) => {
+        console.error(`the look at a panel could not be built: ${errorText(e)}`);
+        return null;
+      }));
       const p = Bun.spawn([await exe, "--page", PAGE, "--files", files()], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
       const kill = () => p.kill("SIGKILL");
       const heardAll = hear(p.stdout, heard).catch((e: Error) => {
