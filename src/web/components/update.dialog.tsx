@@ -16,7 +16,8 @@ import { AWAY_MS, justOpened, mayUpdateHere, OWN_DIALOG, ownerBusy, QUIET_MS, re
 const SAY = words(
   {
     here: (v: string) => `Version ${v} is here`, have: (v: string) => `You have ${v}`, all: "Everything that is new",
-    safe: (v: string) => `Your chats keep running. If the new version does not work on this computer, it goes back to ${v} by itself.`,
+    safe: (v: string) => `Your chats keep running. If the new version does not work on this computer, it goes back to ${v} by itself. You can also go back any time in Settings › General.`,
+    goesOn: "Keep working: this goes on by itself. At the end the page reloads once; your chats keep running and what you typed stays.",
     now: "Update now", later: "Later", keep: "Keep working", goOn: "Continue", details: "Details",
     new: "New", improved: "Improved", fixed: "Fixed",
     failedTitle: "The update did not work", backFailedTitle: "Going back did not work", byHandTitle: "Almost there",
@@ -28,7 +29,8 @@ const SAY = words(
   },
   {
     here: (v) => `Versi ${v} sudah ada`, have: (v) => `Anda memakai ${v}`, all: "Semua yang baru",
-    safe: (v) => `Chat Anda tetap berjalan. Kalau versi baru bermasalah di komputer ini, otomatis kembali ke ${v}.`,
+    safe: (v) => `Chat Anda tetap berjalan. Kalau versi baru bermasalah di komputer ini, otomatis kembali ke ${v}. Anda juga bisa kembali kapan saja di Settings › General.`,
+    goesOn: "Silakan lanjut bekerja: ini berjalan sendiri. Di akhir, halaman dimuat ulang sekali; chat Anda tetap berjalan dan tulisan Anda tidak hilang.",
     now: "Perbarui sekarang", later: "Nanti", keep: "Lanjut bekerja", goOn: "Lanjut", details: "Rincian",
     new: "Baru", improved: "Lebih baik", fixed: "Diperbaiki",
     failedTitle: "Pembaruan tidak berhasil", backFailedTitle: "Gagal kembali ke versi sebelumnya", byHandTitle: "Hampir selesai",
@@ -40,6 +42,7 @@ const SAY = words(
   },
 );
 
+const TAG = { new: "default", improved: "outline", fixed: "outline" } as const;
 const TICK_MS = 1000;
 /** Lets a page that just loaded put back its drafts and focus before the dialog looks. */
 const SETTLE_MS = 1000;
@@ -60,14 +63,12 @@ export function UpdateDialogBody({ state, view, store, titleId, onUpdate, onLate
       <>
         <p className="text-muted-foreground">{t.have(view.current)}</p>
         {!!view.notes?.length && (
-          <ul className="flex flex-col gap-2">
+          <ul className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2 gap-y-4">
             {view.notes.slice(0, 6).map((n, i) => (
-              <li key={i} className="min-w-0">
-                <p className="flex items-start gap-2">
-                  <Badge variant="secondary">{t[n.kind]}</Badge>
-                  <span className="min-w-0 break-words font-medium">{n.title}</span>
-                </p>
-                <p className="line-clamp-2 break-words text-muted-foreground">{n.text}</p>
+              <li key={i} className="col-span-2 grid grid-cols-subgrid gap-y-0.5">
+                <Badge variant={TAG[n.kind]} className="self-start">{t[n.kind]}</Badge>
+                <span className="break-words font-medium">{n.title}</span>
+                <p className="col-start-2 line-clamp-2 break-words text-muted-foreground">{n.text}</p>
               </li>
             ))}
           </ul>
@@ -75,7 +76,7 @@ export function UpdateDialogBody({ state, view, store, titleId, onUpdate, onLate
         {view.url && <a href={view.url} target="_blank" rel="noreferrer" className="focus-ring inline-flex min-h-11 items-center gap-1 self-start rounded-sm font-medium underline underline-offset-4 sm:min-h-0">{t.all}<ExternalLink aria-hidden className="size-3.5" /></a>}
         <p>{t.safe(view.current)}</p>
         {store.openShells > 0 && <p>{dashboardShellsText(store.openShells)}</p>}
-        {store.error && <p role="alert" className="break-words rounded-md border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-tone-danger-fg">{store.error}</p>}
+        {store.error && <p role="alert" className="break-words rounded-md bg-tone-danger-bg px-3 py-2 text-tone-danger-fg">{store.error}</p>}
       </>
     );
     buttons = (
@@ -86,7 +87,12 @@ export function UpdateDialogBody({ state, view, store, titleId, onUpdate, onLate
     );
   } else if (state === "running" && run) {
     title = runTitle(run);
-    body = <UpdateProgress run={run} untitled />;
+    body = (
+      <>
+        <UpdateProgress run={run} untitled />
+        <p>{t.goesOn}</p>
+      </>
+    );
     buttons = <Button type="button" autoFocus data-primary="" onClick={onKeep} className={BTN}>{t.keep}</Button>;
   } else if (run) {
     const to = run.to ?? t.newVersion;

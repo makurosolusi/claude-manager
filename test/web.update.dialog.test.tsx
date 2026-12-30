@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { UpdateRunState } from "../src/update/update.progress.ts";
+import { UpdateLine } from "../src/web/components/settings.about.tsx";
 import { heldBackText, UpdateBackView } from "../src/web/components/update.back.tsx";
 import { chipText, UpdatePanel, UpdateProgress } from "../src/web/components/update.card.tsx";
 import { UpdateDialogBody, UpdateSheet } from "../src/web/components/update.dialog.tsx";
@@ -159,7 +160,7 @@ describe("the dialog", () => {
   test("a note: its kind before the title, and a long text on at most two lines", () => {
     const text = "long words ".repeat(20).slice(0, 200);
     const out = body("offer", view({ notes: [{ kind: "new", title: "Tasks board", text }] }));
-    expect(out).toMatch(/<span data-slot="badge" data-variant="secondary"[^>]*>New<\/span><span[^>]*>Tasks board<\/span>/);
+    expect(out).toMatch(/<span data-slot="badge" data-variant="default"[^>]*>New<\/span><span[^>]*>Tasks board<\/span>/);
     const line = out.match(new RegExp(`<p class="([^"]*)">${text}</p>`))![1]!;
     expect(line).toContain("line-clamp-2");
     expect(line).toContain("break-words");
@@ -179,6 +180,24 @@ describe("the dialog", () => {
     const unknown = running({ to: null });
     expect(unknown).toMatch(/<h2[^>]*>Updating<\/h2>/);
     expect(unknown.split(">Updating<")).toHaveLength(2);
+  });
+
+  test("going back any time is offered, and while running the work goes on: said once, never after a failure", () => {
+    const running = store({ run: run(), watching: true });
+    const failed = store({ run: run({ phase: "rolled-back" }) });
+    for (const [lang, any, goesOn] of [
+      ["en", "You can also go back any time in Settings › General.", "Keep working: this goes on by itself."],
+      ["id", "Anda juga bisa kembali kapan saja di Settings › General.", "Silakan lanjut bekerja: ini berjalan sendiri."],
+    ] as const) {
+      setCurrentLang(lang);
+      try {
+        expect(body("offer")).toContain(any);
+        expect(body("running", view(), running).split(goesOn)).toHaveLength(2);
+        expect(body("failed", view(), failed)).not.toContain(goesOn);
+      } finally {
+        setCurrentLang("en");
+      }
+    }
   });
 
   test("in every state the dialog keeps the floating robot away", () => {
@@ -204,15 +223,39 @@ describe("chip, Settings and notice", () => {
     expect(renderToStaticMarkup(<UpdatePanel view={held} store={store()} onStart={noop} onDismiss={noop} />)).toBe("");
   });
 
-  test("Settings: the held-back sentence, Update anyway and Go back", () => {
+  test("Settings: a held-back latest is not advertised, and installing it anyway comes last", () => {
+    for (const [why, said] of [["left", "3.36.0 is skipped because you went back from it."], ["failed", "3.36.0 is skipped because it did not work on this computer."]] as const) {
+      const v = view({ offer: false, heldBack: { version: "3.36.0", why }, previous: { version: "3.34.0", ready: true } });
+      const out = renderToStaticMarkup(<><UpdateLine view={v} /><UpdateBackView view={v} store={store()} mayAct /></>);
+      expect(renderToStaticMarkup(<UpdateLine view={v} />)).toBe("");
+      expect(out).not.toContain("is available");
+      expect(out.split(said)).toHaveLength(2);
+      expect(out.split('href="https://example.test/r"')).toHaveLength(2);
+      expect(out.indexOf(said)).toBeLessThan(out.indexOf('href="https://example.test/r"'));
+      expect(out).toMatch(/>Go back to 3\.34\.0<\/button>.*<button[^>]*data-variant="ghost"[^>]*>Install 3\.36\.0 anyway<\/button><\/div>$/);
+    }
+  });
+
+  test("Settings: a release newer than the held-back one is offered, with no button for the old one", () => {
+    const v = view({ latest: "3.37.0", offer: true, heldBack: { version: "3.36.0", why: "left" } });
+    const out = renderToStaticMarkup(<><UpdateLine view={v} /><UpdatePanel view={v} store={store()} onStart={noop} onDismiss={noop} /><UpdateBackView view={v} store={store()} mayAct /></>);
+    expect(out).toContain("3.37.0 is available");
+    expect(out.split('href="https://example.test/r"')).toHaveLength(2);
+    expect(out.indexOf('href="https://example.test/r"')).toBeLessThan(out.indexOf("3.36.0 is skipped"));
+    expect(out).toContain("Update to 3.37.0");
+    expect(out).toContain("3.36.0 is skipped");
+    expect(out).not.toContain("anyway");
+  });
+
+  test("Settings: the held-back sentence, Install anyway and Go back", () => {
     const v = view({ offer: false, heldBack: { version: "3.36.0", why: "failed" }, previous: { version: "3.34.0", ready: true } });
     const out = renderToStaticMarkup(<UpdateBackView view={v} store={store()} mayAct />);
-    expect(out).toContain("3.36.0 did not work on this computer");
-    expect(out).toContain("Update anyway");
+    expect(out).toContain("it did not work on this computer");
+    expect(out).toContain("Install 3.36.0 anyway");
     expect(out).toContain("Previous version: 3.34.0");
     expect(out).toContain(">Go back to 3.34.0</button>");
     expect(renderToStaticMarkup(<UpdateBackView view={v} store={store()} mayAct={false} />)).not.toContain("<button");
-    expect(heldBackText({ version: "3.36.0", why: "left" })).toContain("You went back from 3.36.0");
+    expect(heldBackText({ version: "3.36.0", why: "left" })).toContain("3.36.0 is skipped because you went back from it");
     for (const word of [/downgrade/i, /rollback/i]) expect(out).not.toMatch(word);
   });
 
