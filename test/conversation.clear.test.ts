@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { BARGE, createBargeIn, INTERRUPT_MARK } from "../src/web/lib/conversation.bargein.ts";
 import { createConversation, PRESS_MS } from "../src/web/lib/conversation.loop.ts";
+import { WRITE_MIN_MS } from "../src/web/lib/conversation.mic.ts";
 import { CONV, createVad, phantomThanks, type ConvState, type Hear } from "../src/web/lib/conversation.vad.ts";
 import { getHeld, setHeld } from "../src/web/lib/held.client.ts";
 import { LIVE_FALLBACK } from "../src/web/lib/live.fallback.ts";
@@ -218,13 +219,13 @@ describe("in a conversation", () => {
   });
 
   /** Past a first turn, its reply playing. */
-  async function speaking() {
+  async function speaking(says = "reply") {
     const h = await talk();
     await sound("Buka laporan", [SERIES.word3![0]!]);
     await quiet();
     expect(h.sent).toEqual(["Buka laporan"]);
     await advance(PRESS_MS);
-    deliver(clip("c0", M));
+    deliver({ ...clip("c0", M), text: says });
     await advance(500);
     frame(0.02);
     expect(h.state()).toBe("speaking");
@@ -255,11 +256,204 @@ describe("in a conversation", () => {
     expect(h.state()).toBe("speaking");
     expect(playing()).toBe(1);
     nothing(h);
-    await advance(BARGE.AGAIN_MAX_MS);
+    await advance(BARGE.AGAIN_MAX_MS[0]);
     await sound("Terima kasih, terima kasih.", SERIES.word1!, 0);
     await quiet();
     expect(h.sent).toEqual([`Terima kasih, terima kasih.\n\n${INTERRUPT_MARK}`]);
     h.c.stop(null);
+  });
+
+  describe("every sound over a reply has one outcome", () => {
+    // "Stop." over a reply as measured on the real page: about 130 ms at BARGE.PROB or more.
+    const SHORT: Series = [0.28, 0.91, 0.98, 0.98, 0.91, 0.5].map((p, i) => [i * 33, p]);
+    const pause = () => advance(1_000);
+    /** A steady clear voice for `ms`, recorded in slices so the live words come. */
+    async function voice(text: string, ms: number, p = 0.97): Promise<void> {
+      fx.transcript = text;
+      fx.level = LOUD;
+      for (let t = 0; t < ms; t += CONV.TICK_MS) {
+        if (t % 250 === 0) fx.recs.at(-1)?.ondataavailable?.({ data: new Blob(["v"]) });
+        frame(p);
+        await advance(CONV.TICK_MS);
+      }
+      frame(0.02);
+      fx.level = QUIET;
+    }
+    const playsOn = (h: Awaited<ReturnType<typeof talk>>) => {
+      expect(h.states).toEqual(["speaking"]);
+      expect(playing()).toBe(1);
+      expect(h.sent).toEqual([]);
+    };
+
+    test("1: a 130 ms stop stops it, nothing is sent, and the next turn listens", async () => {
+      const h = await speaking();
+      await sound("Stop.", [SHORT]);
+      await pause();
+      expect(playing()).toBe(0);
+      expect(h.state()).toBe("listening");
+      expect(h.sent).toEqual([]);
+      expect(getHeld()).toBeNull();
+      expect(openMic()).not.toBeNull();
+      h.c.stop(null);
+    });
+
+    test("2: a stop that the clip now sounding says plays on", async () => {
+      const h = await speaking("then the servers stop");
+      await sound("Stop.", [SHORT]);
+      await pause();
+      playsOn(h);
+      expect(getHeld()).toBeNull();
+      h.c.stop(null);
+    });
+
+    test("3: jangan stops it and waits in the row; tidak only waits in the row; a cough does nothing", async () => {
+      for (const [text, stops] of [["Jangan.", true], ["Tidak.", false], ["", false]] as const) {
+        setHeld(null);
+        const h = await speaking();
+        await sound(text, [SHORT]);
+        await pause();
+        if (stops) { expect(playing()).toBe(0); expect(h.state()).toBe("listening"); }
+        else playsOn(h);
+        expect(getHeld()?.text ?? null).toBe(text || null);
+        expect(h.sent).toEqual([]);
+        h.c.stop(null);
+      }
+    });
+
+    test("4: a word and 200 ms later a sentence: one recording, one message, and no row for the word", async () => {
+      const h = await speaking();
+      let answered = () => {};
+      fx.transcribeGate = new Promise((r) => { answered = r; }); // the word is still being written down
+      await sound("Stop.", [SHORT], 200);
+      const recs = fx.recs.length;
+      expect(fx.recs.at(-1)!.state).toBe("recording");
+      await voice("stop servernya sebelum rilis", 1_500);
+      answered();
+      fx.transcribeGate = null;
+      expect(h.state()).toBe("hearing");
+      expect(fx.recs).toHaveLength(recs);
+      await quiet();
+      expect(h.sent).toEqual([`stop servernya sebelum rilis\n\n${INTERRUPT_MARK}`]);
+      expect(getHeld()).toBeNull();
+      h.c.stop(null);
+    });
+
+    test("5: a tone whose writing down fails, or never ends, plays on from 0.3 s back", async () => {
+      for (const never of [false, true]) {
+        const h = await speaking();
+        const at = fx.now - 500; // the reply began then
+        if (never) fx.transcribeGate = new Promise(() => {});
+        else fx.transcribeFail = { error: "down", code: "failed" };
+        const n = fx.sources.length;
+        fx.level = LOUD;
+        for (let t = 0; h.state() !== "hearing" && t < 2_000; t += 50) { frame(0.8); await advance(50); }
+        const from = (fx.now - at) / 1000 - BARGE.RESUME_BACK_S;
+        frame(0.02);
+        fx.level = QUIET;
+        await quiet();
+        if (never) {
+          expect(h.state()).toBe("transcribing");
+          await advance(WRITE_MIN_MS);
+        }
+        expect(h.state()).toBe("speaking");
+        expect(fx.sources).toHaveLength(n + 1);
+        expect(Math.abs(fx.sources.at(-1)!.from - from)).toBeLessThanOrEqual(0.1); // two ticks
+        expect(h.notes.filter(Boolean)).toEqual([]); // no clear voice, so no note
+        fx.transcribeGate = fx.transcribeFail = null;
+        h.c.stop(null);
+      }
+    });
+
+    test("5: with a clear voice the note says it could not be written down; twice does not end the talk", async () => {
+      const h = await speaking();
+      fx.transcribeFail = { error: "down", code: "failed" };
+      for (let i = 0; i < 2; i++) {
+        h.notes.length = 0;
+        await voice("", 1_500);
+        await quiet();
+        expect(h.state()).toBe("speaking");
+        expect(h.notes).toContain("down"); // the live words, which fail too, have their own note
+        await advance(2_000);
+        frame(0.02); // the model reads the reopened mic before he speaks
+        await advance(CONV.TICK_MS);
+      }
+      h.c.stop(null);
+    });
+
+    test("6: his order whose live words come only after 5 s is not ended early", async () => {
+      const h = await speaking();
+      await voice("", 5_000);
+      expect(h.state()).toBe("hearing");
+      await voice("tunda rilis sampai besok pagi", 1_500);
+      await quiet();
+      expect(h.states.filter((s) => s === "transcribing")).toHaveLength(1);
+      expect(h.sent).toEqual([`tunda rilis sampai besok pagi\n\n${INTERRUPT_MARK}`]);
+      h.c.stop(null);
+    });
+
+    test.each(["echo", "silence", "error"])("7: Send now sends the words on screen once (%s)", async (why) => {
+      const h = await speaking("the build passed and the release is ready");
+      const text = why === "echo" ? "the build passed" : "tunda rilis sampai besok";
+      await voice(text, 2_500, 0.8);
+      expect(h.live.at(-1)).toBe(text);
+      if (why !== "echo") fx.transcribeFail = { error: "none", code: why === "silence" ? "silence" : "failed" };
+      h.c.sendNow();
+      await advance(1_000);
+      expect(h.sent).toEqual([`${text}\n\n${INTERRUPT_MARK}`]);
+      h.c.stop(null);
+    });
+
+    test("8: the Pause button closes the mic over a reply; Resume while it plays opens it again", async () => {
+      const h = await speaking();
+      await voice("Stop.", 300);
+      h.c.pause();
+      await advance(0);
+      expect(openMic()).toBeNull();
+      await voice("tunda rilis", 3_000);
+      await quiet();
+      playsOn(h);
+      h.c.resume();
+      await advance(500);
+      expect(openMic()).not.toBeNull();
+      await voice("tunda rilis", 1_500);
+      await quiet();
+      expect(h.sent).toEqual([`tunda rilis\n\n${INTERRUPT_MARK}`]);
+      h.c.stop(null);
+    });
+
+    test("9: a TV keeps the reply silent for at most 20 s at a time, and needs ever more quiet to pause it again", async () => {
+      answer = HOLD;
+      const h = await speaking();
+      const silent: number[] = [];
+      let since: number | null = null;
+      // Other words each time: the words that wait in the row, said again, mean "send them".
+      const NEWS = ["berita malam ini dari ibu kota", "cuaca besok cerah berawan", "harga beras turun lagi", "jalan tol baru dibuka", "tim nasional menang tipis", "banjir surut di utara"];
+      for (let t = 0; t < 60_000; t += 250) {
+        await voice(NEWS[silent.length]!, 250);
+        frame(0.97);
+        if (playing()) { if (since !== null) silent.push(fx.now - since); since = null; } else since ??= fx.now;
+      }
+      expect(silent).toHaveLength(2);
+      expect(Math.max(...silent)).toBeLessThanOrEqual(BARGE.HOLD_MAX_MS);
+      frame(0.02);
+      fx.level = QUIET;
+      let said = 0;
+      const pausedAfter = async (ms: number) => {
+        await advance(ms);
+        const n = h.states.length;
+        await voice(NEWS[2 + said++]!, 900);
+        const was = h.states.slice(n).includes("hearing");
+        await quiet();
+        expect(h.state()).toBe("speaking");
+        return was;
+      };
+      expect(await pausedAfter(2_000)).toBe(false); // quiet() after it is more than 3 s
+      expect(await pausedAfter(0)).toBe(true); // the third for nothing
+      expect(await pausedAfter(2_000)).toBe(false);
+      expect(await pausedAfter(5_000)).toBe(true);
+      expect(h.sent).toEqual([]);
+      h.c.stop(null);
+    });
   });
 
   test("case 5: without the model a thanks goes out as before, and less than 400 ms is dropped", async () => {

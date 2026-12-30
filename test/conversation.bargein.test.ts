@@ -34,7 +34,11 @@ describe("voice check", () => {
 /** Feeds `ticks` (one per CONV.TICK_MS from 0) and returns the steps that were not "none". */
 function play(d: ReturnType<typeof createBargeIn>, ticks: Hear[]): { t: number; step: BargeStep }[] {
   const out: { t: number; step: BargeStep }[] = [];
-  ticks.forEach((h, i) => { const step = d.feed(h, 0, null, i * CONV.TICK_MS); if (step !== "none") out.push({ t: i * CONV.TICK_MS, step }); });
+  for (const [i, h] of ticks.entries()) {
+    const step = d.feed(h, 0, null, i * CONV.TICK_MS);
+    if (step !== "none") out.push({ t: i * CONV.TICK_MS, step });
+    if (step === "cut") break; // the loop drops the detector then
+  }
   return out;
 }
 const ticks = (s: string): Hear[] => s.trim().split(/\s+/).map((x) => { const [prob, rms] = x.split("/").map(Number); return { prob: prob!, rms: rms! }; });
@@ -141,22 +145,38 @@ describe("duck-and-see detector", () => {
   });
 
   test("the same unbroken sound only ducks, until AGAIN_MAX_MS", () => {
-    const d = createBargeIn(true);
-    const steps = run(d, 0, BARGE.AGAIN_MAX_MS, LOUD);
+    const max = BARGE.AGAIN_MAX_MS[0];
+    const d = createBargeIn(1);
+    const steps = run(d, 0, max, LOUD);
     expect(steps.map((s) => s.step)).not.toContain("cut");
     expect(d.decision()).toMatchObject({ step: "restore", reason: "same sound: it paused the reply before", brief: false });
-    expect(run(d, BARGE.AGAIN_MAX_MS, 1500, LOUD).map((s) => s.step)).toContain("cut");
+    expect(run(d, max, 1500, LOUD).map((s) => s.step)).toContain("cut");
   });
 
   test("after AGAIN_QUIET_MS of quiet a sound is a new one and cuts; a shorter gap is still the same sound", () => {
-    const after = (gap: number) => {
-      const d = createBargeIn(true);
+    const after = (gap: number, bar: number) => {
+      const d = createBargeIn(bar);
       run(d, 0, 500, LOUD);
       run(d, 500, gap, QUIET);
       return run(d, 500 + gap, 700, LOUD).map((s) => s.step);
     };
-    expect(after(BARGE.AGAIN_QUIET_MS)).toContain("cut");
-    expect(after(BARGE.AGAIN_QUIET_MS / 2)).not.toContain("cut");
+    BARGE.AGAIN_QUIET_MS.forEach((ms, i) => {
+      expect(after(ms, i + 1)).toContain("cut");
+      expect(after(ms / 2, i + 1)).not.toContain("cut");
+    });
+  });
+
+  test("speech that ended before the duck is a short word, also while the same sound is barred; a click or a level alone is not", () => {
+    const word = [0.28, 0.91, 0.98, 0.98, 0.5].map((prob) => ({ rms: 0.1, prob }));
+    const after = Array(6).fill({ rms: QUIET, prob: 0.02 });
+    for (const bar of [0, 1]) {
+      const d = createBargeIn(bar);
+      expect(play(d, [...word, ...after]).map((s) => s.step)).toEqual(["short"]);
+      expect(d.decision()).toMatchObject({ step: "short", brief: true, clear: 100 });
+      expect(d.idle()).toBe(true);
+    }
+    expect(play(createBargeIn(), [{ rms: 0.1, prob: 0.02 }, { rms: 0.1, prob: 0.9 }, ...after])).toEqual([]);
+    expect(play(createBargeIn(), [LOUD, LOUD, LOUD, ...Array(6).fill(QUIET)])).toEqual([]);
   });
 });
 

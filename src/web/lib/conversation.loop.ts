@@ -3,7 +3,8 @@ import { claimClips, isClipId, noteInput, type VoiceEvent } from "@/lib/voice.br
 import { putReplies } from "@/lib/voice.replies.ts";
 import { CONV, CONV_SAY, countdownOf, endWords, phantomThanks, type ConvState } from "@/lib/conversation.vad.ts";
 import { hear, levelOf, record as recordOn, releaseMic, transcribe, type Clip, type Mic } from "@/lib/conversation.mic.ts";
-import { BARGE, echoOf, INTERRUPT_MARK } from "@/lib/conversation.bargein.ts";
+import { BARGE, INTERRUPT_MARK } from "@/lib/conversation.bargein.ts";
+import { outcomeOf } from "@/lib/conversation.outcome.ts";
 import { pauseWords } from "@/lib/conversation.pause.ts";
 import { createPauseControl } from "@/lib/conversation.control.ts";
 import { prepare, warn } from "@/lib/conversation.start.ts";
@@ -22,7 +23,7 @@ import { createQuickTurns } from "@/lib/conversation.quick.turn.ts";
 import { addsNothing, asksToSend, callsName, gateOf, sameWords, sendsIt } from "@/lib/conversation.gate.ts";
 import { getHeld, keepHeld, sendHeld, sentSince, setHeld } from "@/lib/held.client.ts";
 import { playCueSound } from "@/lib/conversation.cue.ts";
-import { addSpeechPlayer, speechChanged, stopAllSpeech } from "@/lib/voice.stop.ts";
+import { addSpeechPlayer, speechChanged, stopAllSpeech, whileHeTalks } from "@/lib/voice.stop.ts";
 
 // The conversation mic (docs/plans/conversation-mic-t756.md): listen until the owner stops talking, write it down and send it, wait for the
 // manager, play its spoken reply in this tab, listen again, until the owner turns it off. The mic is closed while the reply plays (iOS sends
@@ -116,7 +117,8 @@ export function createConversation(d: ConvDeps) {
   /** After an await: this session (`g`) was stopped, or stopped and started again. */
   const stale = (g: number) => g !== gen || !live() || !ctx;
   // "manager jeda" or Pause: only a short resume phrase is listened for (conversation.control.ts).
-  const paused = createPauseControl({ gen: () => gen, stale, live, state: () => state, closeMic, listen, restart });
+  const paused = createPauseControl({ gen: () => gen, stale, live, state: () => state, closeMic, listen, restart,
+    talkOver: (on) => { if (!on) b.shut(); else if (barge && !hushed && !mic) void b.openBarge(); } });
 
   // Timeslices: a server preview can send what was recorded so far.
   const record = (m: Pick<Mic, "stream"> & Partial<Mic>): Mic => recordOn(m, d.onLive ? LIVE_FALLBACK.sliceMs : undefined, (b) => preview?.add(b), floor);
@@ -127,7 +129,7 @@ export function createConversation(d: ConvDeps) {
   const b = createBarge({
     managerId: d.managerId, queue, ctx: () => ctx, mic: () => mic, setMic: (m) => { mic = m; }, state: () => state, go, live, stale, gen: () => gen,
     nextTurn: () => ++turn, turn: () => turn, barge: () => barge, paused: () => paused.on, working: d.working, note: (n) => d.onNote(n, null),
-    record, closeMic, restart, listen, startPreview, think,
+    record, closeMic, restart, listen, startPreview, think, row: (text, g) => { if (!repeatsHeld(text)) holdBack(text, g); },
     hearing: (now) => { began(); quick.speech(); replyDue = false; quietSince = now; heard = shown = ""; heardAt = null; d.onNote(null, null); go("hearing"); },
   });
   const r = b.r;
@@ -239,11 +241,11 @@ export function createConversation(d: ConvDeps) {
   }
 
   async function finishTurn(): Promise<void> {
-    const g = gen, last = tail, since = spokeAt;
+    const g = gen, last = tail, since = spokeAt, byHand = tapped;
     go("transcribing");
     const echo = r.cutText; // this turn began by talking over a reply: its words may be that reply's echo
     r.cutText = null;
-    r.same = r.held !== null && (mic?.vad.quiet(Date.now()) ?? Infinity) < BARGE.AGAIN_QUIET_MS; // what paused the reply still sounds
+    r.quiet = mic?.vad.quiet(Date.now()) ?? Infinity;
     const clip = await closeMic(true);
     const words = liveWords; // what the browser heard while the clip was recorded (a preview; the server's text wins)
     if (stale(g)) return;
@@ -256,8 +258,11 @@ export function createConversation(d: ConvDeps) {
       go("speaking");
     };
     // Too short to be speech, unless a clear voice or live words say it is ("Ya."). Without the model the length alone decides.
-    const said = clip !== null && clip.clear !== null && (clip.clear >= CONV.CLEAR_MS || words.trim() !== "");
-    if (!clip || (clip.heard < CONV.MIN_SPEECH_MS && !said)) { d.onLive?.(""); return again(); }
+    const clear = clip?.clear ?? null;
+    const said = clear !== null && (clear >= CONV.CLEAR_MS || words.trim() !== "");
+    const sure = byHand && !phantomThanks(words, clear) ? words.trim() : ""; // he sent what he saw: it goes out whatever the clip says
+    if (!sure && (!clip || (clip.heard < CONV.MIN_SPEECH_MS && !said))) { d.onLive?.(""); return again(); }
+    const written = async () => (clip ? transcribe(clip) : { text: "" });
     // The "sent" tone plays only when words go out or an order runs. Nothing waits for it but the mic, so it is not recorded.
     const order = quick.order();
     if (order !== undefined) {
@@ -265,21 +270,21 @@ export function createConversation(d: ConvDeps) {
       const tone = cue("sent");
       b.confirmCut(); // steps run already: listen again at once, the words are written down meanwhile in case they must go out
       const final = liveFinal;
-      quick.hold(order, (async () => { const s = await final; const text = finalWords(s ? { text: s } : await transcribe(clip), words); if (text) clearRepeated(text); return text && marked(text); })()
+      quick.hold(order, (async () => { const s = await final; const text = finalWords(s ? { text: s } : await written(), words); if (text) clearRepeated(text); return text && marked(text); })()
         .catch((err: unknown) => { warn(`writing down an order to ${d.managerId} failed`)(err); return words || null; }));
       d.onLive?.("");
       await tone;
       return stale(g) ? undefined : listen();
     }
     const spoken = await liveFinal; // all of it from OpenAI's live words, or null: then the clip is written down (live.words.ts)
-    const out = spoken ? { text: spoken } : await transcribe(clip);
+    const out = spoken ? { text: spoken } : await written();
     if (stale(g)) return;
     go("sending"); // written down (or failed): from here the words go out, or the turn listens again
     if ("error" in out) {
-      if (out.code === "no-key") return end(MIC_SAY.noKey, SPEECH_SETTINGS_HREF);
-      if (out.code === "silence") { d.onLive?.(""); return again(); }
+      if (out.code === "no-key" && !sure) return end(MIC_SAY.noKey, SPEECH_SETTINGS_HREF);
+      if (out.code === "silence" && !sure) { d.onLive?.(""); return again(); }
       if (!words.trim()) {
-        b.confirmCut(); // he said something that could not be written down: the reply stays cut
+        if (r.held) { if ((clear ?? 0) >= CONV.CLEAR_MS) d.onNote(out.error, null); return again(); } // a tone must not cost him the reply
         if (out.error === CONV_SAY.slow) { d.onNote(CONV_SAY.slow, null); return listen(); } // a slow service is no reason to end the talk
         if (++errors >= 2) return end(CONV_SAY.errors);
         d.onNote(out.error, null);
@@ -288,18 +293,20 @@ export function createConversation(d: ConvDeps) {
     } else errors = 0;
     let text = finalWords(out, words) ?? "";
     // A thanks nobody said is no words at all, and leaves the press for his own. Other live words that it replaced still count.
-    if (phantomThanks(text, clip.clear)) text = phantomThanks(words, clip.clear) || text.toLowerCase().startsWith(words.trim().toLowerCase()) ? "" : words.trim();
+    if (phantomThanks(text, clear)) text = phantomThanks(words, clear) || text.toLowerCase().startsWith(words.trim().toLowerCase()) ? "" : words.trim();
+    text ||= sure;
     if (!text) { d.onLive?.(""); return again(); }
     d.onLive?.("");
     // confirmCut: his own words cut the paused reply, the host is told, and the message is marked. Held words cut nothing.
-    // "Stop" over a reply stops the reply, not the conversation. Before the echo check: the reply may have held that word too.
-    if (echo !== null && endWords(text)) { press = null; quick.heard(text); b.confirmCut(); return listen(); }
-    if (echo && echoOf(text, echo)) return again(); // the reply heard back through the speakers, not the owner: dropped
+    // "Stop" over a reply stops the reply, not the conversation.
+    const over = echo === null ? "turn" : outcomeOf({ text, clear, said: [echo], brief: false });
+    if (over === "stop") { press = null; quick.heard(text); b.confirmCut(); return listen(); }
+    if (over === "on" && !byHand) return again();
     press = null; // words of his use the press up
     if (quick.heard(text) === "stop") { b.confirmCut(); return listen(); } // it stops the movement and the reply, not the conversation
     if (endWords(text)) return end(CONV_SAY.words);
     if (pauseWords(text)) { b.confirmCut(); return paused.pause(); } // never sent
-    const byPress = tapped || (pressed && (clip.clear === null || clip.clear >= CONV.CLEAR_MS)); // a sound without a clear voice may not be him
+    const byPress = byHand || (pressed && (clear === null || clear >= CONV.CLEAR_MS)); // a sound without a clear voice may not be him
     const own = last !== null && repeatsTail(text, last); // the manager's own voice, or he repeats it on purpose: only he can tell
     const calls = callsName(text, d.name?.() ?? null);
     const repeat = repeatsHeld(text);
@@ -422,10 +429,7 @@ export function createConversation(d: ConvDeps) {
     r.playing = true; // nothing else plays and no turn starts
     if (r.wait) clearTimeout(r.wait);
     r.wait = null;
-    r.det = null;
-    r.vol = 1;
-    r.play?.volume(1);
-    void closeMic(false);
+    b.shut();
   }
 
   /** Go on: the reply from the same place, with the mic open again for talking over it; or the reply that came meanwhile. */
@@ -477,14 +481,14 @@ export function createConversation(d: ConvDeps) {
     // What paused the reply brings no live words, though they work: a ringtone or music, so the reply does not wait long for it.
     const words = liveNow();
     if (words !== shown) d.onLive?.(shown = words); // the thanks was his after all
-    const wordless = b.r.held !== null && liveSeen && !words.trim();
+    const wordless = b.r.held !== null && liveSeen && !words.trim() && (m.vad.clear() ?? 0) < CONV.CLEAR_MS;
     const endMs = wordless ? BARGE.NO_WORDS_QUIET_MS : q === null ? CONV.END_SILENCE_MS : endSilenceOf(words, heardAt, now - q);
     const r = m.vad.feed(hear(m), now, endMs);
     preview?.hear(m.vad);
     // Nothing is asked about words that send the held row, or that may be the manager's own voice.
     if (state === "hearing" && !paused.on && !repeatsHeld(words) && !alreadyOut(words, spokeAt) && !(tail && repeatsTail(words, tail))) quick.beat({ heard: words, heardAt, quiet: m.vad.quiet(now), echo: b.r.cutText });
     if (r === "speech" && state !== "hearing") { began(); quick.speech(); go("hearing"); d.onNote(null, null); preview?.speech(); }
-    else if (r === "speech" && wordless && now - spokeAt >= BARGE.NO_WORDS_MS) void finishTurn();
+    else if (r === "speech" && b.r.held && now - spokeAt >= (wordless ? BARGE.NO_WORDS_MS : BARGE.HOLD_MAX_MS)) void finishTurn();
     else if (r === "speech") countdown(countdownOf(m.vad.quiet(now), endMs)); // a pause counts down; more speech cancels it
     else if (r === "end" || r === "max") void finishTurn();
     else if (r === "idle") {
@@ -530,21 +534,20 @@ export function createConversation(d: ConvDeps) {
     if (timer) clearInterval(timer);
     if (r.wait) clearTimeout(r.wait);
     timer = r.wait = null;
-    void closeMic(false);
     r.play?.stop();
     r.play = null;
     r.playing = false;
     b.report();
     r.cur = null;
     r.held = null;
-    r.det = null;
-    r.vol = 1;
+    b.shut();
+    whileHeTalks("go on");
     r.saying = [];
     r.tail = "";
     r.ended = null;
     press = null;
     r.cutText = null;
-    r.same = false;
+    r.reply = { paused: 0, bar: 0 };
     r.interrupted = false;
     replyDue = false;
     hushed = false;
@@ -600,7 +603,7 @@ export function createConversation(d: ConvDeps) {
       if (barge) void resumed.then(() => b.openOut(g)).catch(warn("the reply loopback could not open"));
       claimClips(onClip);
       offStop ??= addSpeechPlayer({ active: () => state === "speaking" || r.held !== null || (hushed && queue.pending()), stop: cutReply,
-        pause: hush, resume: unhush, paused: () => hushed, who: () => d.managerId });
+        pause: hush, resume: unhush, paused: () => hushed, who: () => d.managerId, hears: true });
       timer = setInterval(tick, CONV.TICK_MS);
       void listen("turn");
     })();

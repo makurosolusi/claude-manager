@@ -181,7 +181,7 @@ const ALL: readonly SettingEntry[] = [
     spots: [
       { id: "voice-cues-set", label: "Sound cue set (robot, soft, off)", keywords: ["robot", "soft", "off", "beep", "tone", "set"] },
     ] },
-  { id: "voice-bargein", section: "voice", label: "Interrupt by talking", help: "In conversation mode the mic stays open while a reply is read out: start talking and the reply stops and listens to you. Space, Esc or a tap on the companion or subtitles also stops it. Works best with earphones or a browser with good echo cancellation.", keywords: ["interrupt", "barge in", "talk over", "cut", "stop reply", "selah", "conversation", "echo"], store: "config", scope: "machine", gate: "local",
+  { id: "voice-bargein", section: "voice", label: "Interrupt by talking", help: "In conversation mode the mic stays open while a reply is read out: talking over it pauses the reply, your own words then stop it, and other sounds let it go on. Space, Esc or a tap on the companion or subtitles also stops it. Works best with earphones or a browser with good echo cancellation.", keywords: ["interrupt", "barge in", "talk over", "cut", "stop reply", "selah", "conversation", "echo"], store: "config", scope: "machine", gate: "local",
     covers: ["speech.bargeIn"], group: "Voice" },
   { id: "voice-leave", section: "voice", label: "End conversation when I leave the tab", help: "Off: a conversation keeps reading the reply aloud and listening while you switch to another tab, window or dashboard page. On: switching to another tab or window ends it.", keywords: ["tab", "leave", "background", "hidden", "switch", "conversation", "end", "keep talking"], store: "config", scope: "machine", gate: "local",
     covers: ["speech.endOnLeave"], group: "Voice" },

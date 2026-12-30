@@ -130,7 +130,7 @@ describe("a voice over a reply", () => {
     expect(told).toBe(0);
     // Once it was quiet, a new voice pauses it as before.
     fx.level = QUIET;
-    await advance(BARGE.AGAIN_QUIET_MS + BARGE.GIVE_UP_MS);
+    await advance(BARGE.AGAIN_QUIET_MS[0] +BARGE.GIVE_UP_MS);
     fx.level = LOUD;
     await wait(() => h.state() === "hearing", 1000);
   });

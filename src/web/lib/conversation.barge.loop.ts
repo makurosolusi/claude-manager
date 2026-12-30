@@ -1,22 +1,23 @@
 import { keepStream } from "@/lib/mic.record.ts";
-import { type ConvState, createVad, CONV, endWords, type Hear, speechWindows } from "@/lib/conversation.vad.ts";
+import { type ConvState, createVad, CONV, type Hear, speechWindows } from "@/lib/conversation.vad.ts";
 import { bargeStream, type Clip, hear, levelOf, loadClip, micReport, type Mic, transcribe } from "@/lib/conversation.mic.ts";
 import { createReplyOut, type ReplyOut } from "@/lib/conversation.out.ts";
 import { traceInfo, traceTick } from "@/lib/voice.trace.ts";
 import { BARGE, type BargeDecision, createBargeIn } from "@/lib/conversation.bargein.ts";
+import { outcomeOf } from "@/lib/conversation.outcome.ts";
 import { warn } from "@/lib/conversation.start.ts";
 import { playClip, playLevel, type Playing } from "@/lib/conversation.play.ts";
-import { stopAllSpeech } from "@/lib/voice.stop.ts";
+import { stopAllSpeech, whileHeTalks } from "@/lib/voice.stop.ts";
 import { clipState, endTalkClips } from "@/lib/voice.given.ts";
 import type { ClipQueue } from "@/lib/voice.queue.ts";
 import { tabAudio } from "@/lib/voice.unlock.ts";
-import { isStopWord } from "../../voice/quick.words.ts";
 
 // The reply side of the conversation loop (conversation.loop.ts): playing the manager's clips in turn, and the talk-over wiring (T-877,
 // conversation.bargein.ts) that keeps a mic open while a reply plays: a voice ducks the reply, sustained speech through the duck pauses
 // it at once (`held`) and his turn listens. Once the turn is over the loop knows what was said: his own words cut the reply for good and
-// tell the host (confirmCut), anything else plays it on (resumeReply). A brief sound is written down while the reply stays ducked: "stop"
-// stops it, anything else, or echo, restores the volume. The loop owns the mic, the turn and the state; this owns the reply's own state (`r`).
+// tell the host (confirmCut), anything else plays it on (resumeReply). A sound too brief to pause it is written down while the reply plays
+// (`check`). What the words of either do is decided in conversation.outcome.ts. The loop owns the mic, the turn and the state; this owns the
+// reply's own state (`r`).
 
 /** A reply clip: the one playing (or loading), or one paused by talking over it, `at` seconds in (absent: it never sounded). */
 export interface ReplyClip { id: string; audio: Promise<AudioBuffer | null>; at?: number }
@@ -29,6 +30,12 @@ type ReplyStep = (typeof STEPS)[number];
 const LAST_WORDS = 20;
 
 const fresh = () => ({ ticks: 0, maxProb: 0, voiced: 0, step: "none" as ReplyStep });
+/** One reply: how often it was paused for nothing, and the bar for the sound that did it last (createBargeIn). */
+const newReply = () => ({ paused: 0, bar: 0 });
+
+/** A brief sound over the reply of detector `det`, being written down. `ducks`: the reply stays low meanwhile; `done`: what its words do,
+ *  once known; `joined`: a sentence followed at once, so its words are part of his turn. */
+interface Check { det: unknown; d: BargeDecision; ducks: boolean; done: (() => void) | null; joined: boolean }
 
 /** What the reply side needs from the loop. */
 export interface BargeEnv {
@@ -60,6 +67,8 @@ export interface BargeEnv {
   think: (working: boolean) => void;
   /** The owner starts talking over the reply: his turn is already hearing, nothing is due, the live words start over. */
   hearing: (now: number) => void;
+  /** Keeps his words, said in session `g`, on the screen: heard, not sent. */
+  row: (text: string, g: number) => void;
 }
 
 export function createBarge(e: BargeEnv) {
@@ -71,8 +80,9 @@ export function createBarge(e: BargeEnv) {
     held: null as ReplyClip | null, // the clip paused by talking over it, until his words show whether to resume or cut
     ahead: null as ReplyClip | null, // the next clip, fetched and decoded while one plays
     det: null as ReturnType<typeof createBargeIn> | null, // the talk-over detector while a reply plays with the mic open
-    same: false, // the sound that paused the reply still went on when his turn ended: it does not pause it again (createBargeIn)
-    check: null as { det: unknown; ducks: boolean } | null, // a brief sound over the reply of detector `det` is being written down
+    reply: newReply(), // a new one for each reply
+    quiet: 0, // how long it had been quiet when his turn over the reply ended
+    check: null as Check | null,
     vol: 1, // the reply's volume (BARGE.DUCK while the owner may be talking over it)
     cuts: 0, // one per reply cut short (or paused): a clip decoded for it meanwhile is not played
     saying: [] as string[], // the words of the reply played so far
@@ -150,22 +160,26 @@ export function createBarge(e: BargeEnv) {
     const c = e.ctx();
     if (!keepStream(stream, () => my !== e.turn() || e.state() !== "speaking" || !e.ctx()) || !c) return;
     e.setMic(e.record(levelOf(c, stream)));
-    r.det = createBargeIn(r.same);
-    r.same = false;
+    r.det = createBargeIn(r.reply.bar);
     traceInfo("open", { ...micReport(stream), out: r.out?.mode ?? "direct" });
     // A dead or silent mic (a system-audio tap that ended, R1 of the plan) is logged; an ended one stops talk-over for this reply.
     stream.getAudioTracks().forEach((t) => {
       t.onended = () => {
         if (e.mic()?.stream !== stream) return;
         traceInfo("mic ended", { ...micReport(stream) });
-        if (e.state() !== "speaking") return; // the reply is paused: the quiet that follows ends his turn, which plays it on
-        r.det = null;
-        r.vol = 1;
-        r.play?.volume(1);
-        void e.closeMic(false);
+        if (e.state() === "speaking") shut(); // else the reply is paused: the quiet that follows ends his turn, which plays it on
       };
       t.onmute = () => { if (e.mic()?.stream === stream) traceInfo("mic muted", { ...micReport(stream) }); };
     });
+  }
+
+  /** No talking over the reply from now on: its volume is back and the mic for it closed (or not opened any more). */
+  function shut(): void {
+    r.det = null;
+    r.vol = 1;
+    r.play?.volume(1);
+    void e.closeMic(false);
+    settle();
   }
 
   const reach = (s: ReplyStep) => { if (STEPS.indexOf(s) > STEPS.indexOf(r.sum.step)) r.sum.step = s; };
@@ -191,7 +205,7 @@ export function createBarge(e: BargeEnv) {
     r.playing = false;
     r.ahead = null;
     r.det = null;
-    r.same = false;
+    r.reply = newReply();
     r.vol = 1;
     r.saying = [];
     r.tail = "";
@@ -200,6 +214,8 @@ export function createBarge(e: BargeEnv) {
     endTalkClips();
     if (r.wait) clearTimeout(r.wait);
     r.wait = null;
+    whileHeTalks("stop");
+    settle();
   }
 
   /** Sets the reply's volume: low while a voice is being judged, or a brief sound over it is written down. */
@@ -208,35 +224,45 @@ export function createBarge(e: BargeEnv) {
     r.play?.volume(r.vol);
   }
 
-  /** A brief sound over the reply (`d`) may have been "stop", too short to pause it: it is written down while the reply stays ducked, for
-   *  at most STOP_CHECK_MS. A stop word stops the reply, also when it is known later than that; anything else changes nothing. */
-  async function stopCheck(m: Mic, d: BargeDecision): Promise<void> {
-    if (m.rec.state === "inactive") return; // the mic just ended
-    const det = r.det;
-    const check = { det, ducks: true };
-    r.check = check;
-    const loud = () => { check.ducks = false; volume(); };
-    const wait = setTimeout(loud, BARGE.STOP_CHECK_MS);
+  /** Writes down a sound over the reply that was too brief to pause it (`d`), from what the open recording holds so far. After a duck
+   *  (`ducks`) the reply stays low for at most STOP_CHECK_MS; its words count also when they come later. */
+  async function check(m: Mic, d: BargeDecision, ducks: boolean): Promise<void> {
     const { rec, chunks, recAt } = m;
+    if (rec.state === "inactive") return; // the mic just ended
+    const g = e.gen(), reply = r.reply, said = r.saying;
+    const c: Check = r.check = { det: r.det, d, ducks, done: null, joined: false };
+    const wait = setTimeout(() => { c.ducks = false; volume(); }, BARGE.STOP_CHECK_MS);
     const clip = new Promise<Clip>((resolve) => {
-      rec.onstop = () => {
+      rec.addEventListener("dataavailable", () => {
         const ms = Date.now() - recAt;
         resolve({ blob: new Blob(chunks, { type: rec.mimeType }), ms, heard: d.to - d.from, clear: d.clear, speech: speechWindows([d], recAt, ms) });
-      };
+      }, { once: true });
+      rec.requestData();
     });
-    rec.stop();
-    e.record(m); // the mic goes on in a new recording
     const out = await clip.then(transcribe).catch((err: unknown) => { warn(`a brief sound over ${e.managerId}'s reply could not be written down`)(err); return null; });
     clearTimeout(wait);
-    if (r.check === check) r.check = null;
-    if (det !== r.det) return; // the reply ended, was paused or cut meanwhile
+    c.ducks = false;
+    if (c.joined) return;
+    c.done = () => {
+      if (!out || "error" in out) return;
+      const o = outcomeOf({ text: out.text, clear: d.clear, said, brief: true });
+      if (o.startsWith("stop") && reply === r.reply) {
+        reach("cut");
+        if (cutHere()) stopAllSpeech({ cut: true });
+      }
+      if (o.endsWith("row")) e.row(out.text, g);
+    };
+    if (r.check === c) settle();
+    else c.done();
+  }
+
+  /** Does what the brief sound's words say, but not while a voice goes on: "stop" may be the first word of a sentence. */
+  function settle(): void {
+    const c = r.check;
+    if (!c?.done || (r.det && r.det === c.det && !r.det.idle())) return;
+    r.check = null;
     volume();
-    if (!out || "error" in out || !(isStopWord(out.text) || endWords(out.text))) return;
-    reach("cut");
-    stopReply();
-    void e.closeMic(false);
-    void e.listen("turn");
-    stopAllSpeech({ cut: true });
+    c.done();
   }
 
   /** One level reading while a reply plays with the mic open: the owner talking over it ducks, then pauses it. */
@@ -249,21 +275,28 @@ export function createBarge(e: BargeEnv) {
     traceTick({ t: now, rms: h.rms, play: level, prob: h.prob, step });
     r.sum.ticks++;
     if (h.prob !== null) { r.sum.maxProb = Math.max(r.sum.maxProb, h.prob); if (h.prob >= BARGE.PROB) r.sum.voiced++; }
-    const d = step === "cut" || step === "restore" ? r.det.decision() : null;
+    const d = step === "none" || step === "duck" ? null : r.det.decision();
     if (d) traceInfo("decision", { speechMs: d.speechMs, meanProb: d.meanProb, drop: d.drop, decision: d.step, reason: d.reason });
-    if (step === "duck" || step === "restore") {
-      if (step === "duck") reach("duck");
-      else if (d?.brief && r.check?.det !== r.det) void stopCheck(m, d); // one at a time
-      volume();
-    }
-    else if (step === "cut") cutIn(m, h, now, d?.from ?? now, d?.clear ?? null);
-    else if (r.det.idle() && now - m.recAt >= BARGE.ROLL_MS) e.restart(m); // keeps the pre-roll before his first word short
+    if (step === "cut" && d) return cutIn(m, h, now, d.from, d.clear);
+    if (step === "duck") reach("duck");
+    const checking = r.check?.det === r.det; // one at a time, and the recording it reads from goes on
+    if (d?.brief && !checking) void check(m, d, step === "restore");
+    else if (!checking && r.det.idle() && now - m.recAt >= BARGE.ROLL_MS) e.restart(m); // keeps the pre-roll before his first word short
+    if (step !== "none") volume();
+    settle();
   }
 
   /** A voice over the reply: the reply pauses now, with no wait for the words; what is queued behind it stays, and the host is not told.
    *  The open mic (with what it recorded since `from`, when the voice began, `clear` ms of it clear) is his turn, already hearing. When
    *  that turn is over, confirmCut or resumeReply decides. */
   function cutIn(m: Mic, h: Hear, now: number, from: number, clear: number | null): void {
+    const c = r.check;
+    if (c && c.det === r.det && from - c.d.to <= CONV.QUICK_SILENCE_MS) { // the brief sound was the first word of this sentence
+      c.joined = true;
+      r.check = null;
+      from = c.d.from;
+      clear = clear === null || c.d.clear === null ? null : clear + c.d.clear;
+    }
     r.cutText = r.saying.join(" ");
     reach("pause");
     r.cuts++;
@@ -279,12 +312,17 @@ export function createBarge(e: BargeEnv) {
     m.vad.feed(h, now); // this frame was his voice: the speech so far counts toward the turn
     e.hearing(now);
     void e.startPreview(e.turn());
+    whileHeTalks("wait");
+    settle();
   }
 
-  /** The paused reply, to play on from a little before where it stopped; it is no longer held. */
+  /** The reply paused for nothing, to play on from a little before where it stopped; it is no longer held. */
   function takeHeld(): ReplyClip | null {
+    whileHeTalks("go on"); // while it is still held: with no reply at all, a pause he pressed himself would be dropped
     const h = r.held;
     r.held = null;
+    const times = Math.min(++r.reply.paused, BARGE.AGAIN_QUIET_MS.length);
+    r.reply.bar = r.quiet < BARGE.AGAIN_QUIET_MS[times - 1]! ? times : 0; // what paused it may still sound
     return h?.at === undefined ? h : { ...h, at: Math.max(0, h.at - BARGE.RESUME_BACK_S) };
   }
 
@@ -325,10 +363,9 @@ export function createBarge(e: BargeEnv) {
     // The reply's end frame came and its last clip played: the owner's turn starts now, even while the manager still works.
     // Only a message in the middle of the work was read (T-2345): he may add to it, on an open mic without a tone.
     // Paused, the mic goes back to waiting for "manager lanjut" with no tone. The mic kept open for talking over it closes.
-    if (e.mic()) void e.closeMic(false);
+    r.reply = newReply();
+    shut();
     report();
-    r.det = null;
-    r.vol = 1;
     r.saying = [];
     if (r.tail) r.ended = { at: Date.now(), words: r.tail };
     r.tail = "";
@@ -336,5 +373,5 @@ export function createBarge(e: BargeEnv) {
     later(() => void e.listen("turn"), CONV.POST_PLAY_MS);
   }
 
-  return { r, load, later, playNext, openOut, openBarge, bargeTick, takeHeld, resumeReply, confirmCut, cutHere, stopReply, report };
+  return { r, load, later, playNext, openOut, openBarge, shut, bargeTick, takeHeld, resumeReply, confirmCut, cutHere, stopReply, report };
 }

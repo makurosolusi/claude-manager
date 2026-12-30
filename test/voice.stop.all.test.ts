@@ -3,7 +3,7 @@ import { BARGE } from "../src/web/lib/conversation.bargein.ts";
 import { CONV } from "../src/web/lib/conversation.vad.ts";
 import { ClipPlayer, onVoiceEvent, type AudioLike, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { interruptConversation, resetAppConversation } from "../src/web/lib/conversation.app.ts";
-import { onSpeechKey, resetSpeechStop, speechActive, stopAllSpeech } from "../src/web/lib/voice.stop.ts";
+import { onSpeechKey, pauseSpeech, resetSpeechStop, resumeSpeech, speechActive, stopAllSpeech } from "../src/web/lib/voice.stop.ts";
 import { advance, deliver, fx, LOUD, M, QUIET, setup, speak, useConversationFakes } from "./conversation.harness.ts";
 
 // One "stop all speech now" for the tab (T-877). The owner talked over Central's reply and the conversation cut its own reply, but the
@@ -82,11 +82,42 @@ describe("every interrupt stops every player", () => {
     expect(h.state()).toBe("hearing");
     expect(fx.sources[0]!.stopped).toBe(true); // sustained speech through the duck cuts at once, with no wait for his words
     expect(audio.paused).toBe(true);
-    expect(told).toBe(1);
+    expect(told).toBe(0); // it may be nothing of his
     fx.level = QUIET;
     await advance(CONV.END_SILENCE_MS + 200);
     expect(told).toBe(1);
+    expect(audio.plays).toBe(1); // his words: it does not come back
     h.c.stop();
+  });
+
+  test("a sound without words over the reply: the app-wide player goes on with it, unless he paused it himself", async () => {
+    for (const byHim of [false, true]) {
+      const { audio, player } = appPlayer();
+      const h = setup();
+      fx.transcript = "hello there";
+      h.c.start();
+      await advance(0);
+      await speak();
+      deliver(part(`c0${byHim}`, 0, `t${byHim}`));
+      player.enqueue("x0");
+      await advance(0);
+      fx.transcript = "";
+      fx.level = LOUD;
+      await advance(BARGE.TRIGGER_MS + BARGE.CONFIRM_MS + 3 * CONV.TICK_MS);
+      expect(h.state()).toBe("hearing");
+      expect(audio.paused).toBe(true);
+      if (byHim) pauseSpeech();
+      fx.level = QUIET;
+      await advance(CONV.END_SILENCE_MS + 200);
+      expect(h.state()).toBe("speaking");
+      expect(audio.paused).toBe(byHim);
+      if (byHim) resumeSpeech();
+      await advance(0);
+      expect(audio.paused).toBe(false);
+      expect(told).toBe(0);
+      h.c.stop();
+      player.dispose();
+    }
   });
 
   test("the host's stop frame (the owner cut the reply in another tab) stops this tab's players without telling the host back", async () => {

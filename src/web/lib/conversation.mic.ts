@@ -1,7 +1,7 @@
 import { getSession, loadSession } from "@/lib/api.write.ts";
 import { MIC_SAY, pickMime, sendAudio, trimClip, type MicResult } from "@/lib/mic.record.ts";
 import { fetchClip } from "@/lib/voice.browser.ts";
-import { createVad, rmsOf, speechWindows, type Hear, type Span, type Vad } from "@/lib/conversation.vad.ts";
+import { CONV_SAY, createVad, rmsOf, speechWindows, type Hear, type Span, type Vad } from "@/lib/conversation.vad.ts";
 import { speechProbe, type Probe } from "@/lib/vad.probe.ts";
 import { warn } from "@/lib/conversation.start.ts";
 import { micTap } from "@/lib/companion.mouth.ts";
@@ -77,13 +77,25 @@ export function record(m: Pick<Mic, "stream"> & Partial<Mic>, sliceMs: number | 
   return Object.assign(m, { rec, chunks, recAt, vad: createVad(recAt, m.vad?.floor() ?? floor) }) as Mic;
 }
 
+/** Writing a clip down may take this long, or this many times its length when that is more. */
+export const WRITE_MIN_MS = 15_000;
+const WRITE_TIMES = 1.5;
+
 /** Writes `clip` down through the listening provider, with this tab's session: only its speech, so edge silence can't turn into
- *  invented words (T-882); a clip with no speech segment is never sent (T-886). */
+ *  invented words (T-882); a clip with no speech segment is never sent (T-886). It always ends: a reply may be waiting for it. */
 export async function transcribe(clip: Clip): Promise<MicResult> {
   if (!clip.speech.length) return { error: MIC_SAY.quiet, notice: null, code: "silence" };
-  const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
-  const a = await trimClip(clip.blob, clip.speech, clip.ms);
-  return sendAudio(a.blob, a.seconds, token);
+  const stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<MicResult>((resolve) => {
+    timer = setTimeout(() => { resolve({ error: CONV_SAY.slow, notice: null }); stop.abort(); }, Math.max(WRITE_MIN_MS, clip.ms * WRITE_TIMES));
+  });
+  const write = async (): Promise<MicResult> => {
+    const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
+    const a = await trimClip(clip.blob, clip.speech, clip.ms);
+    return sendAudio(a.blob, a.seconds, token, ((url, init) => fetch(url, { ...init, signal: stop.signal })) as typeof fetch);
+  };
+  return Promise.race([write(), late]).finally(() => clearTimeout(timer));
 }
 
 /** Releases `m`; with `keep`, resolves to what was recorded. */

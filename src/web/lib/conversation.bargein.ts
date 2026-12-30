@@ -42,10 +42,15 @@ export const BARGE = {
   NO_WORDS_QUIET_MS: 1200,
   /** The same while the sound goes on (a ringtone, music): live words come about 1.5 s after speech begins, so this is late enough. */
   NO_WORDS_MS: 4000,
-  /** The sound that paused a reply and still went on when it resumed pauses it again only after this much quiet: then it is a new one. */
-  AGAIN_QUIET_MS: 1000,
+  /** A turn that paused a reply ends after this long, whatever is still heard: a TV must not keep the reply silent. */
+  HOLD_MAX_MS: 20_000,
+  /** The sound that paused a reply and still went on when it resumed pauses it again only after this much quiet: then it is a new one.
+   *  One step for each time this reply was paused for nothing; the last one stays. */
+  AGAIN_QUIET_MS: [1000, 3000, 8000],
   /** The longest that sound is kept from pausing again, so his own voice over a TV gets through. */
-  AGAIN_MAX_MS: 10_000,
+  AGAIN_MAX_MS: [10_000, 30_000, 60_000],
+  /** Speech this long that ended before it ducked the reply may be a short "Stop." (measured: 130 ms). Needs the neural model. */
+  SHORT_MS: 90,
   /** The reply stays ducked at most this long while a brief sound is written down, to see whether it was "stop". */
   STOP_CHECK_MS: 1500,
 } as const;
@@ -81,8 +86,9 @@ export function ownerSpeech(mic: number | Hear, floor: number | null): boolean {
   return h.prob !== null ? h.prob >= BARGE.PROB : h.rms >= thresholdOf(floor) * BARGE.LEVEL_TIMES;
 }
 
-/** "duck": lower the reply now; "restore": back to full volume; "cut": pause the reply and listen; "none": nothing changes. */
-export type BargeStep = "none" | "duck" | "restore" | "cut";
+/** "duck": lower the reply now; "restore": back to full volume; "cut": pause the reply and listen; "short": speech ended before it could
+ *  duck; "none": nothing changes. */
+export type BargeStep = "none" | "duck" | "restore" | "cut" | "short";
 
 /** Speech during the duck counts at the reply's ducked level: his voice, not echo that sounds like speech (no neural model: the level). */
 const sustained = (h: Hear, floor: number | null): boolean =>
@@ -90,18 +96,20 @@ const sustained = (h: Hear, floor: number | null): boolean =>
 
 /** What one duck came to, for the `[barge] decision` line: his speech after the duck (ms), its mean probability (null without the
  *  model), the mean level of that speech over the level before the duck, the step and why. `from` and `to`: when his speech began, and its last loud reading; `clear`: its clear voice
- *  since `from` (addClear). `brief`: a restore of too little speech. */
-export interface BargeDecision { speechMs: number; meanProb: number | null; drop: number | null; step: "cut" | "restore"; reason: string; from: number; to: number; clear: number | null; brief: boolean }
+ *  since `from` (addClear). `brief`: too little speech to pause the reply. */
+export interface BargeDecision { speechMs: number; meanProb: number | null; drop: number | null; step: "cut" | "restore" | "short"; reason: string; from: number; to: number; clear: number | null; brief: boolean }
 
 /** The duck-and-see detector for one playing reply. `feed` gets each tick's mic reading, the reply's level (kept for the callers'
- *  traces; the duck is the echo check), the room's noise floor and the time (ms). After a "cut" or "restore", `decision()` says why.
- *  `sameSound`: the sound that paused this reply before still goes on, so it only ducks until AGAIN_QUIET_MS of quiet (AGAIN_MAX_MS). */
-export function createBargeIn(sameSound = false) {
-  let barred = sameSound;
+ *  traces; the duck is the echo check), the room's noise floor and the time (ms). After any other step than "duck", `decision()` says why.
+ *  `bar`: the sound that paused this reply `bar` times for nothing still goes on, so it only ducks until AGAIN_QUIET_MS of quiet
+ *  (AGAIN_MAX_MS); 0: no such sound. */
+export function createBargeIn(bar = 0) {
+  let barred = bar > 0;
   let barredAt: number | null = null; // the first reading
   let voiceAt = 0; // the last reading with that sound in it
   let run: number | null = null; // start of the current stretch of speech
   let lastLoud = 0;
+  let voiced = 0; // the speech in that stretch the neural model was sure of
   let clear: number | null = 0; // the clear voice over that stretch and the duck after it
   let sum = 0, n = 0; // the mic level over that stretch: the "before" of duck-and-see
   let duckAt: number | null = null;
@@ -109,10 +117,10 @@ export function createBargeIn(sameSound = false) {
   let last = 0; // the previous tick, for the time each one stands for
   let speechMs = 0, probSum = 0, probN = 0, rmsSum = 0, rmsN = 0; // his speech after the duck, summed over the gaps between words
   let decided: BargeDecision | null = null;
-  const reset = () => { duckAt = run = null; sum = n = 0; };
-  const decide = (step: "cut" | "restore", reason: string): BargeStep => {
+  const reset = () => { duckAt = run = null; sum = n = voiced = 0; };
+  const decide = (step: BargeDecision["step"], reason: string): BargeStep => {
     decided = { speechMs, meanProb: probN ? Number((probSum / probN).toFixed(2)) : null, drop: rmsN && before ? Number((rmsSum / rmsN / before).toFixed(2)) : null,
-      step, reason, from: run ?? duckAt ?? last, to: lastLoud, clear, brief: step === "restore" && speechMs < BARGE.CONFIRM_MS };
+      step, reason, from: run ?? duckAt ?? last, to: lastLoud, clear, brief: step !== "cut" && speechMs < BARGE.CONFIRM_MS };
     reset();
     return step;
   };
@@ -126,12 +134,17 @@ export function createBargeIn(sameSound = false) {
       if (barred) {
         if (barredAt === null) barredAt = voiceAt = t;
         if (sustained(h, floor)) voiceAt = t;
-        barred = t - voiceAt < BARGE.AGAIN_QUIET_MS && t - barredAt < BARGE.AGAIN_MAX_MS;
+        barred = t - voiceAt < BARGE.AGAIN_QUIET_MS[bar - 1]! && t - barredAt < BARGE.AGAIN_MAX_MS[bar - 1]!;
       }
       if (duckAt === null) {
         const loud = ownerSpeech(h, floor);
-        if (loud) { lastLoud = t; run ??= t; sum += h.rms; n++; }
-        else if (t - lastLoud > BARGE.GAP_MS) { run = null; sum = n = 0; }
+        if (loud) { lastLoud = t; run ??= t; sum += h.rms; n++; if (h.prob !== null) voiced += dt; }
+        else if (run !== null && t - lastLoud > BARGE.GAP_MS) {
+          speechMs = voiced;
+          probSum = probN = rmsSum = rmsN = 0;
+          if (voiced >= BARGE.SHORT_MS) return decide("short", "speech ended before the duck");
+          reset();
+        }
         if (run === null || !loud || t - run < BARGE.TRIGGER_MS) return "none"; // only a frame of his voice ducks
         duckAt = t;
         before = sum / n;
@@ -151,12 +164,12 @@ export function createBargeIn(sameSound = false) {
     ducked: () => duckAt !== null,
     /** No speech is being followed: the recording may roll over. */
     idle: () => run === null && duckAt === null,
-    /** The last duck's outcome (after a "cut" or "restore"). */
+    /** What the last speech came to (after a "cut", "restore" or "short"). */
     decision: (): BargeDecision | null => decided,
   };
 }
 
-const wordsOf = (text: string): string[] => text.toLowerCase().replace(/[’']/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+export const wordsOf = (text: string): string[] => text.toLowerCase().replace(/[’']/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** True when the transcript is mostly the words of the reply being spoken (our own echo, not the owner). */
 export function echoOf(transcript: string, spoken: string): boolean {

@@ -5,6 +5,7 @@ import { endedOnPurpose, forgetOn, rememberOn, RESUME_MS, resumeKey, resumeLeft 
 import { CONV_SAY } from "../src/web/lib/conversation.vad.ts";
 import { CONV_BUTTON_SAY, RESUME_CHIP } from "../src/web/components/conversation.button.tsx";
 import { VoiceButton } from "../src/web/components/voice.button.tsx";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 
 // T-823: a reload within RESUME_MS of the conversation being on offers one click to resume it; a deliberate end forgets it.
 
@@ -49,7 +50,10 @@ describe("remembering a conversation across a reload", () => {
 describe("the resume prompt", () => {
   const g = globalThis as Record<string, unknown>;
   const had = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
-  afterEach(() => { if (had) Object.defineProperty(globalThis, "sessionStorage", had); else delete g.sessionStorage; });
+  afterEach(() => {
+    closeManagersSocket(); // the render opened it; its reconnect would fail in a later file
+    if (had) Object.defineProperty(globalThis, "sessionStorage", had); else delete g.sessionStorage;
+  });
   const render = () => renderToStaticMarkup(createElement(VoiceButton, { managerId: "m-1", canConverse: true, canSwitch: true, working: false, send: () => undefined, onText: () => undefined }));
 
   test("shows as a quiet chip beside the button after a reload within the window, not otherwise", () => {

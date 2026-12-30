@@ -57,7 +57,7 @@ export function speakLang(c: Config): string {
 /** Settings table rows for `config list|get|set`. */
 export const SPEECH_SETTINGS: readonly Setting[] = [
   { key: "speech.livePreview", type: "bool", default: true, summary: "Show the words you say in the chat box while you speak, written by this computer; the final text comes when you stop", applies: "now", get: livePreview },
-  { key: "speech.bargeIn", type: "bool", default: true, summary: "Interrupt by talking: in conversation mode the mic stays open while a reply is spoken, and talking over it stops the reply and listens to you", applies: "now", get: bargeIn },
+  { key: "speech.bargeIn", type: "bool", default: true, summary: "Interrupt by talking: in conversation mode the mic stays open while a reply is spoken, talking over it pauses it, your own words then stop it, and other sounds let it go on", applies: "now", get: bargeIn },
   { key: "speech.endOnLeave", type: "bool", default: false, summary: "End conversation when I leave the tab: switching to another tab or window ends a conversation instead of letting it keep talking and listening", applies: "now", get: endOnLeave },
   { key: "speech.cues.set", type: "text", values: CUE_SET_VALUES, default: "robot", summary: "Sound cues of conversation mode: robot bleeps, soft tones, or off", applies: "now", get: cueSet },
   ...CUE_NAMES.map((name): Setting => ({

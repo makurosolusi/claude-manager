@@ -22,6 +22,8 @@ export interface SpeechPlayer {
   paused(): boolean;
   /** The manager whose voice it is, when known. */
   who(): string | undefined;
+  /** It listens for him talking over it, and pauses itself then. */
+  hears?: true;
 }
 
 export interface Speech { state: "idle" | "speaking" | "paused"; managerId?: string }
@@ -32,6 +34,7 @@ const subs = new Set<() => void>();
 let snap: Speech = IDLE;
 let held = false; // the owner paused: every player holds back, also one with nothing to say yet
 let lineHeld = false; // this page has no lease on the voice: another one may speak (voice.lease.page.ts)
+let talkedOver = false; // he may be talking over the conversation's reply: the other players wait to see
 let wentOn: () => void = () => undefined;
 let tell: () => Promise<unknown> = stopVoiceReply;
 
@@ -42,10 +45,14 @@ function each(what: string, fn: (p: SpeechPlayer) => void): void {
   }
 }
 
+/** Something still holds `p` back. */
+const waits = (p: SpeechPlayer): boolean => held || lineHeld || (talkedOver && !p.hears);
+const release = (): void => each("go on", (p) => { if (!waits(p)) p.resume(); });
+
 /** Adds a player; the returned function takes it out. */
 export function addSpeechPlayer(p: SpeechPlayer): () => void {
   players.add(p);
-  if (held || lineHeld) p.pause();
+  if (waits(p)) p.pause();
   return () => { players.delete(p); speechChanged(); };
 }
 
@@ -54,7 +61,7 @@ export const speechActive = (): boolean => [...players].some((p) => p.active());
 
 /** A player started, ended or paused: works out the tab's state again. With nothing left to go on with, a pause is over. */
 export function speechChanged(): void {
-  if (held && !speechActive()) { held = false; if (!lineHeld) each("go on", (p) => p.resume()); }
+  if (held && !speechActive()) { held = false; release(); }
   const on = [...players].filter((p) => p.active());
   const now = on.find((p) => !p.paused()) ?? on[0];
   const next: Speech = now ? { state: now.paused() ? "paused" : "speaking", managerId: now.who() } : IDLE;
@@ -92,8 +99,17 @@ export function resumeSpeech(): boolean {
 }
 
 function goOn(): void {
-  each("go on", (p) => p.resume());
+  release();
   speechChanged();
+}
+
+/** A voice over the conversation's reply: "wait" pauses every other player where it is, until it was nothing of his ("go on") or his words
+ *  ("stop"). The host is not told here. */
+export function whileHeTalks(step: "wait" | "go on" | "stop"): void {
+  if (step !== "wait" && !talkedOver) return;
+  talkedOver = step === "wait";
+  if (step !== "go on") each(step, (p) => { if (!p.hears) (step === "wait" ? p.pause() : p.stop(true)); });
+  goOn();
 }
 
 /** No lease: what speaks falls silent where it is and nothing starts. With one it goes on, unless he paused it himself. */
@@ -138,7 +154,7 @@ export function onSpeechKey(e: KeyboardEvent): void {
 /** Test hook: the host call, and a clean slate. */
 export function resetSpeechStop(t: () => Promise<unknown> = async () => undefined): void {
   players.clear();
-  held = lineHeld = false;
+  held = lineHeld = talkedOver = false;
   elsewhere = false;
   wentOn = () => undefined;
   snap = IDLE;

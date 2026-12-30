@@ -243,7 +243,9 @@ describe("in a conversation", () => {
     fx.level = LOUD; await advance(BARGE.TRIGGER_MS + BARGE.CONFIRM_MS + 3 * CONV.TICK_MS);
     expect(fx.sources).toHaveLength(2); // still the resumed sentence
     expect(h.state()).toBe("hearing");
-    expect(told).toBe(1);
+    expect(told).toBe(0);
+    fx.level = QUIET; await advance(CONV.END_SILENCE_MS + 200);
+    expect(told).toBe(1); // his words
     h.c.stop();
   });
 

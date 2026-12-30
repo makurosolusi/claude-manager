@@ -91,10 +91,14 @@ export class Rec {
   mimeType = "audio/webm";
   ondataavailable: ((e: { data: Blob }) => void) | null = null;
   onstop: (() => void) | null = null;
+  private waiting: (() => void)[] = [];
+  addEventListener(_type: "dataavailable", fn: () => void) { this.waiting.push(fn); }
+  private data() { this.ondataavailable?.({ data: new Blob(["voice"]) }); this.waiting.splice(0).forEach((f) => f()); }
   start() { this.state = "recording"; }
+  requestData() { queueMicrotask(() => this.data()); }
   stop() {
     this.state = "inactive";
-    queueMicrotask(() => { this.ondataavailable?.({ data: new Blob(["voice"]) }); this.onstop?.(); });
+    queueMicrotask(() => { this.data(); this.onstop?.(); });
   }
 }
 

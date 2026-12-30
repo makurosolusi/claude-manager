@@ -17,16 +17,20 @@ export interface PauseHost {
   listen: (sound?: CueName | null) => Promise<void>;
   /** A fresh recording on the open mic. */
   restart: (m: Mic) => void;
+  /** Opens or closes the mic for talking over the reply that plays now. */
+  talkOver: (on: boolean) => void;
 }
 
 export function createPauseControl(h: PauseHost) {
   let on = false;
 
-  /** Stops sending: an open mic is closed and listens again only for a resume phrase; a reply being worked on or played finishes first. */
+  /** Stops sending: an open mic is closed and listens again only for a resume phrase; a reply being worked on or played finishes first,
+   *  and nothing said over it counts. */
   function pause(): void {
     if (on || !h.live()) return;
     on = true;
     const s = h.state();
+    if (s === "speaking") return h.talkOver(false);
     if (s !== "listening" && s !== "adding" && s !== "hearing" && s !== "sending") return; // its next listen is a paused one
     void h.closeMic(false);
     void h.listen("pause");
@@ -36,7 +40,8 @@ export function createPauseControl(h: PauseHost) {
   function resume(): void {
     if (!on || !h.live()) return;
     on = false;
-    if (h.state() !== "paused") return; // speaking: its end gives the owner the turn
+    if (h.state() === "speaking") return h.talkOver(true); // its end gives the owner the turn
+    if (h.state() !== "paused") return;
     void h.closeMic(false);
     void h.listen("resume");
   }
