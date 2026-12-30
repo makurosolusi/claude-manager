@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { SHORTCUT_ACTIONS } from "../src/shortcuts/shortcuts.config.ts";
+import { SHORTCUT_ACTIONS, SHORTCUT_SETTINGS } from "../src/shortcuts/shortcuts.config.ts";
 import { chordOfPress, SHORTCUT_GROUPS, ShortcutsSettings } from "../src/web/components/shortcuts.settings.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { shortcutItems } from "../src/web/lib/palette.shortcuts.ts";
@@ -244,4 +244,12 @@ test("the search finds an action by name, by a word for all, and by its key; Ent
   for (const q of ["⌥V", "alt v", "option v", "alt+v"]) expect(first(q)?.id).toBe("key:dictate");
   for (const q of ["shortcut", "keyboard", "pintasan", "tombol"]) expect(shortcutItems(q)).toHaveLength(SHORTCUT_ACTIONS.length);
   expect(shortcutItems("")).toEqual([]);
+});
+
+test("the box keys: the setting takes a key for them, and the search shows it", async () => {
+  const setting = SHORTCUT_SETTINGS[0]!;
+  for (const id of ["box", "question", "attach"]) await setting.check!(`${id}=Alt+Shift+KeyX`);
+  setOverrides(["question=Alt+Shift+KeyX"]);
+  expect(shortcutItems("just a question", true, true)[0]).toMatchObject({ id: "key:question", shortcut: "⌥⇧X" });
+  expect(shortcutItems("lampirkan", true, true)[0]).toMatchObject({ id: "key:attach", shortcut: "⌥⇧U" });
 });

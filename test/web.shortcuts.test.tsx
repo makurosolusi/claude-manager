@@ -6,8 +6,10 @@ import { PAGE_WORDS, SETTING_WORDS } from "../src/web/lib/palette.words.ts";
 import { SECTIONS } from "../src/web/lib/settings.registry.ts";
 import { NAV_PAGES, OFF_NAV_PAGES, SETTINGS_NAV } from "../src/web/lib/shell.routes.ts";
 import { keysOf, MORE_SHORTCUTS, TOP_SHORTCUTS, topShortcuts } from "../src/web/lib/shortcuts.list.ts";
-import { keyLabel, setOverrides } from "../src/web/lib/shortcuts.keys.ts";
+import { keyLabel, setOverrides, setRecording } from "../src/web/lib/shortcuts.keys.ts";
 import { isHelpKey, isNewChatKey } from "../src/web/lib/shortcuts.ts";
+import { onPageSpeechKey } from "../src/web/lib/voice.browser.ts";
+import { addSpeechPlayer, resetSpeechStop } from "../src/web/lib/voice.stop.ts";
 
 const noop = () => undefined;
 const ALL = [...TOP_SHORTCUTS, ...MORE_SHORTCUTS];
@@ -55,6 +57,21 @@ describe("F21: one sheet with the shortcuts", () => {
     expect(isHelpKey(e, page, false)).toBe(true);
     expect([isHelpKey(e, field, false), isHelpKey(e, page, true), isHelpKey({ ...e, metaKey: true }, page, false), isHelpKey({ ...e, isComposing: true }, page, false), isHelpKey({ ...e, key: "/" }, page, false)]).toEqual([false, false, false, false, false]);
   });
+});
+
+test("while a new key is typed in, Esc leaves the spoken reply alone", () => {
+  resetSpeechStop();
+  let stopped = 0;
+  const remove = addSpeechPlayer({ active: () => true, paused: () => false, who: () => "m1", pause: noop, resume: noop, stop: () => void stopped++ } as never);
+  const esc = () => onPageSpeechKey({ key: "Escape", target: null, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, isComposing: false, defaultPrevented: false, preventDefault: noop, stopPropagation: noop } as unknown as KeyboardEvent);
+  try {
+    setRecording(true);
+    esc();
+    expect(stopped).toBe(0);
+    setRecording(false);
+    esc();
+    expect(stopped).toBeGreaterThan(0);
+  } finally { setRecording(false); remove(); resetSpeechStop(); }
 });
 
 describe("F22: the quick search knows Indonesian", () => {

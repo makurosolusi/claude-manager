@@ -20,7 +20,7 @@ const moved = (path: string, params: URLSearchParams, drop?: string): string => 
 const toSection = (section: string, params: URLSearchParams, drop?: string): string => moved(`${SETTINGS_PATH}/${section}`, params, drop);
 
 /** A section's name typed as a page of its own (`#/budget`); `market` and `managers` are real pages, so they are not here. */
-const BARE_SECTION = /^\/(budget|protection|models|general|notifications|voice|system|claude-code)$/;
+const BARE_SECTION = /^\/(budget|protection|models|general|notifications|voice|system|claude-code|shortcuts)$/;
 
 /**
  * Where an old address lives now (mostly in Settings), params kept; null when `path` is not an old address.

@@ -42,7 +42,7 @@ const SAY = words(
 export const SHORTCUT_GROUPS = {
   voice: ["dictate", "conversation", "replies", "speech"],
   everywhere: ["search", "notes", "reminders", "jobs", "messages", "working", "screenshot", "approval", "settings", "menu"],
-  workspace: ["newChat", "findProject", "nextNeeds", "files", "openFolder", "chats", "rail", "collapse", "minimize"],
+  workspace: ["newChat", "findProject", "nextNeeds", "files", "openFolder", "chats", "rail", "collapse", "minimize", "box", "question", "attach"],
 } as const satisfies Record<string, readonly ActionId[]>;
 
 const SETTING = "shortcuts";

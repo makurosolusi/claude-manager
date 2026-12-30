@@ -25,7 +25,6 @@ type Plain = Mods & Pick<Press, "key"> & { isComposing?: boolean; repeat?: boole
 const bare = (e: Plain): boolean => !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && !e.defaultPrevented;
 /** ⌥⇧A: the focus goes to the newest approval on the page. */
 export const isAnswerFocusKey = (e: Mods & Pick<Press, "key" | "code">): boolean => hears("approval", e);
-export const SPEECH_PAUSE_KEY = "P";
 /** ⌥⇧P: pauses the voice that speaks, or goes on; in the message box too (speech.buttons.tsx). */
 export const isSpeechPauseKey = (e: Mods & Pick<Press, "key" | "code">): boolean => hears("speech", e);
 /** Y and N on an approval that has the focus. A held key is one press. */

@@ -6,7 +6,9 @@ import { renderToStaticMarkup as html } from "react-dom/server";
 import { NotesFloat } from "../src/web/components/notes.float.tsx";
 import { IconButton } from "../src/web/components/ui/icon.button.tsx";
 import { KeyHint } from "../src/web/components/ui/key.hint.tsx";
+import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { MoreEntry } from "../src/web/components/workspace.header.more.tsx";
+import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
 import { DEFAULTS, keyLabel, setOverrides, type ActionId } from "../src/web/lib/shortcuts.keys.ts";
 
 const IDS = Object.keys(DEFAULTS) as ActionId[];
@@ -57,6 +59,15 @@ describe("a control shows the key that works now", () => {
       expect(out).toMatch(/<kbd[^>]*\[@media\(pointer:coarse\)\]:hidden/);
     }
   });
+});
+
+test("the Ask / Do it switch and the Upload entry show the key that works now", () => {
+  setOverrides(["question=Alt+Shift+KeyX", "attach=Alt+Shift+KeyG"]);
+  const out = html(<WorkspaceComposer allowQuestion onSend={() => undefined} working={false} onStop={() => undefined} onNewChat={() => undefined} meta={EMPTY_META} placeholder="Reply"
+    attach={{ items: [], notice: null, uploading: false, failed: false } as never} />);
+  expect(out).toMatch(/role="radiogroup"[^>]*aria-keyshortcuts="Alt\+Shift\+X"/);
+  expect(out).toMatch(/aria-label="Upload files or images" aria-keyshortcuts="Alt\+Shift\+G"/);
+  for (const key of ["⌥⇧X", "⌥⇧G"]) expect(out).toMatch(new RegExp(`<kbd[^>]*pointer:coarse[^>]*>${key}</kbd>`));
 });
 
 // Keys are written from the table (keyLabel, ariaKeys), never by hand. Comments are not read; the fixed keys are no action's key.

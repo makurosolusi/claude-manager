@@ -1,10 +1,15 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as chips from "../src/web/components/workspace.chips.tsx";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { setOverrides } from "../src/web/lib/shortcuts.keys.ts";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
 import * as model from "../src/web/lib/workspace.model.ts";
+import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
 // T-1053 E1-E4, S1, S3, S5, S17: the message box has five controls, and each says what it does.
 
@@ -296,5 +301,139 @@ describe("S17: the real model name", () => {
     expect(of?.("claude", agents, settings)).toBe("claude-sonnet-5");
     expect(of?.("frontend-manager", agents, settings)).toBeUndefined();
     expect(of?.("claude", agents, undefined)).toBeUndefined();
+  });
+});
+
+describe("T-2494: the keys of the message box", () => {
+  type Node = { tagName?: string; childNodes: Node[] } & Record<string, unknown>;
+  type Fn = (e: object) => void;
+  const g = globalThis as unknown as Record<string, unknown>;
+  const old = { fetch: globalThis.fetch, Element: Object.getOwnPropertyDescriptor(g, "Element") };
+  /** A place with its own keys (the terminal). */
+  class OwnKeys { closest() { return this; } }
+  let restore = () => {};
+  let heard: [string, Fn][] = [];
+  let write = true;
+  const roots: Root[] = [];
+
+  beforeAll(() => {
+    restore = installTinyDom();
+    Object.assign(window, {
+      addEventListener: (type: string, fn: Fn) => void heard.push([type, fn]),
+      removeEventListener: (type: string, fn: Fn) => { heard = heard.filter(([t, f]) => t !== type || f !== fn); },
+    });
+    g.Element = OwnKeys;
+    // One answer for every read the box makes: the session, the settings, the ideas.
+    globalThis.fetch = (async () => Response.json({ token: "t", write, settings: [], open: [], discussed: [], deleted: [], items: [] })) as unknown as typeof fetch;
+  });
+  beforeEach(() => { write = true; resetSession(); });
+  afterEach(() => {
+    for (const r of roots.splice(0)) flushSync(() => r.unmount());
+    setOverrides([]);
+    Object.assign(document, { activeElement: null, querySelectorAll: () => [] });
+  });
+  afterAll(async () => {
+    await Bun.sleep(20); // React's last effects still read `window`
+    globalThis.fetch = old.fetch;
+    if (old.Element) Object.defineProperty(g, "Element", old.Element); else delete g.Element;
+    restore();
+  });
+
+  const all = (n: Node, tag: string): Node[] => [...(n.tagName === tag ? [n] : []), ...n.childNodes.flatMap((c) => all(c, tag))];
+  const propsOf = (n: Node) => n[Object.keys(n).find((k) => k.startsWith("__reactProps$"))!] as Record<string, unknown>;
+
+  /** A mounted box, with what its keys did. */
+  async function mount(over: Record<string, unknown> = {}) {
+    const host = tinyBox() as unknown as Node;
+    const root = createRoot(host as unknown as HTMLElement);
+    roots.push(root);
+    flushSync(() => root.render(createElement(WorkspaceComposer, { allowQuestion: true, onSend: noop, working: false, onStop: noop, onNewChat: noop, meta: EMPTY_META, attach, placeholder: "Reply", ...over } as never)));
+    await Bun.sleep(20);
+    const textarea = all(host, "TEXTAREA")[0]!;
+    const did = { focus: 0, picker: 0, caret: -1 };
+    textarea.value ??= ""; // as a real textarea has it
+    textarea.focus = () => void did.focus++;
+    textarea.setSelectionRange = (at: number) => void (did.caret = at);
+    all(host, "INPUT").find((i) => propsOf(i).type === "file")!.click = () => void did.picker++;
+    /** Whether Ask is chosen in each switch drawn. */
+    const asks = () => all(host, "INPUT").filter((i) => propsOf(i).value === "ask").map((i) => propsOf(i).checked);
+    const type = (text: string) => flushSync(() => (propsOf(textarea).onChange as Fn)({ target: { value: text } }));
+    return { textarea, did, asks, type, text: () => propsOf(textarea).value };
+  }
+  /** A keydown as the window gets it; true when it was taken (nothing is typed). */
+  function key(letter: string, over: object = {}, up = true): boolean {
+    let taken = false;
+    const e = { key: "Œ", code: `Key${letter}`, altKey: true, shiftKey: true, ctrlKey: false, metaKey: false, isComposing: false, repeat: false, target: null, preventDefault: () => { taken = true; }, ...over };
+    flushSync(() => { for (const [t, fn] of [...heard]) if (t === "keydown") fn(e); });
+    if (up) for (const [t, fn] of [...heard]) if (t === "keyup") fn(e);
+    return taken;
+  }
+
+  test("⌥⇧M goes to the box, the caret at the end", async () => {
+    const box = await mount();
+    box.type("halo");
+    expect(key("M")).toBe(true);
+    expect(box.did).toMatchObject({ focus: 1, caret: 4 });
+  });
+
+  test("⌥⇧Q flips the switch and back, both copies of it, and leaves the text", async () => {
+    const box = await mount();
+    box.type("halo");
+    expect(box.asks()).toEqual([false, false]);
+    expect(key("Q")).toBe(true);
+    expect([box.asks(), box.text(), box.did.focus, box.did.caret]).toEqual([[true, true], "halo", 0, -1]);
+    key("Q");
+    expect(box.asks()).toEqual([false, false]);
+  });
+
+  test("without the switch ⌥⇧Q is left alone", async () => {
+    await mount({ allowQuestion: false });
+    expect(key("Q")).toBe(false);
+  });
+
+  test("⌥⇧U opens the picker once; a held key types nothing, also after Alt is up", async () => {
+    const box = await mount();
+    expect([key("U", {}, false), key("U", { repeat: true }, false), key("U", { repeat: true, altKey: false, shiftKey: false }, false)]).toEqual([true, true, true]);
+    expect(box.did.picker).toBe(1);
+  });
+
+  test("a read-only page, a blocked box, the terminal and a dialog without a box: nothing acts", async () => {
+    const none = () => ["M", "Q", "U"].map((k) => key(k));
+    const blocked = await mount({ blockedReason: "Host is down" });
+    expect([none(), blocked.did.focus, blocked.did.picker]).toEqual([[false, false, false], 0, 0]);
+    flushSync(() => roots.pop()!.unmount());
+    write = false;
+    resetSession();
+    const readOnly = await mount();
+    expect([none(), readOnly.did.focus, readOnly.did.picker]).toEqual([[false, false, false], 0, 0]);
+    flushSync(() => roots.pop()!.unmount());
+    write = true;
+    resetSession();
+    const box = await mount();
+    expect(["M", "Q", "U"].map((k) => key(k, { target: new OwnKeys() }))).toEqual([false, false, false]);
+    Object.assign(document, { querySelectorAll: () => [{ closest: () => null, contains: () => false }] });
+    expect([none(), box.did.focus, box.did.picker]).toEqual([[false, false, false], 0, 0]);
+  });
+
+  test("of two boxes the one with the focus takes the key, else the newest", async () => {
+    const first = await mount(), second = await mount();
+    key("M");
+    expect([first.did.focus, second.did.focus]).toEqual([0, 1]);
+    Object.assign(document, { activeElement: first.textarea });
+    key("M");
+    expect([first.did.focus, second.did.focus]).toEqual([1, 1]);
+  });
+
+  test("his own key takes the place of the default", async () => {
+    const box = await mount();
+    setOverrides(["question=Alt+Shift+KeyX"]);
+    expect([key("Q"), box.asks()]).toEqual([false, [false, false]]);
+    expect([key("X"), box.asks()]).toEqual([true, [true, true]]);
+  });
+
+  test("the last box to leave takes the listener along", async () => {
+    await mount();
+    flushSync(() => roots.pop()!.unmount());
+    expect(key("M")).toBe(false);
   });
 });

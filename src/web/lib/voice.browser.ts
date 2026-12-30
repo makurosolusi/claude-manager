@@ -4,6 +4,7 @@ import { useManagersSocket } from "./use.managers.ts";
 import { VOICE_API } from "./voice.client.ts";
 import { clipQueued, clipState, endTalkClips, resetGiven } from "./voice.given.ts";
 import { ClipQueue, SEQ_WAIT_MS, type QueuedClip } from "./voice.queue.ts";
+import { isRecording } from "./shortcuts.keys.ts";
 import { addSpeechPlayer, onSpeechKey, speechChanged, stopAllSpeech } from "./voice.stop.ts";
 import { listenVoice, tellPage } from "./voice.told.ts";
 import { clipEnded, clipStarted, noteClipText, showSubtitlesAgain } from "./subtitle.store.ts";
@@ -317,6 +318,9 @@ export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (c:
   if (sound) d.enqueue(ev);
 }
 
+/** `onSpeechKey`, but not while a new shortcut is being typed in: that Esc only ends the typing. */
+export function onPageSpeechKey(e: KeyboardEvent): void { if (!isRecording()) onSpeechKey(e); }
+
 /** Listens for the host's spoken updates for the whole app; returns the toast to show (null when none) and its close. */
 export function useVoiceClips(): { toast: { id: string; text: string } | null; close: () => void } {
   const socket = useManagersSocket();
@@ -324,8 +328,8 @@ export function useVoiceClips(): { toast: { id: string; text: string } | null; c
   const close = useCallback(() => setToast(null), []);
   useEffect(() => {
     const off = listenVoice(socket, setToast);
-    window.addEventListener("keydown", onSpeechKey, true); // Space or Esc stops a spoken reply, in a conversation or not (T-877)
-    return () => { off(); window.removeEventListener("keydown", onSpeechKey, true); shared?.dispose(); shared = null; };
+    window.addEventListener("keydown", onPageSpeechKey, true); // Space or Esc stops a spoken reply, in a conversation or not (T-877)
+    return () => { off(); window.removeEventListener("keydown", onPageSpeechKey, true); shared?.dispose(); shared = null; };
   }, [socket]);
   return { toast, close };
 }

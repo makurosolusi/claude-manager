@@ -41,6 +41,7 @@ const SAY = words(
     rail: "Compact or wide chats", collapse: "Collapse the projects", menu: "Collapse the menu on the left", approval: "Go to the newest approval",
     answer: "Allow or refuse, on that approval", message: "Next or previous message", newest: "Newest message", speech: "Pause the voice, or go on", minimize: "Minimize the chat",
     dictate: "Dictate (tap, or hold while you talk)", conversation: "Start or pause a conversation", replies: "Voice replies on or off",
+    box: "Go to the message box", question: "Just a question, or do it", attach: "Attach a file",
   },
   {
     search: "Cari semuanya", newChat: "Chat baru", findProject: "Cari proyek", nextNeeds: "Chat berikutnya yang menunggu Anda", files: "File dan tools", notes: "Notes",
@@ -49,6 +50,7 @@ const SAY = words(
     rail: "Chat ringkas atau lebar", collapse: "Lipat proyek", menu: "Lipat menu di kiri", approval: "Ke persetujuan terbaru",
     answer: "Izinkan atau tolak, di persetujuan itu", message: "Pesan berikutnya atau sebelumnya", newest: "Pesan terbaru", speech: "Jeda suara, atau lanjutkan", minimize: "Kecilkan chat",
     dictate: "Dikte (tekan sebentar, atau tahan sambil bicara)", conversation: "Mulai atau jeda percakapan", replies: "Nyalakan atau matikan balasan suara",
+    box: "Ke kotak pesan", question: "Hanya bertanya, atau kerjakan", attach: "Lampirkan file",
   },
 );
 
@@ -106,6 +108,9 @@ export const MORE_SHORTCUTS: readonly Shortcut[] = [
   item("answer", { press: plain("y"), heard: (e) => answerKeyOf(e) === "allow", keyText: "Y / N" }),
   item("message", { press: plain("j"), heard: (e) => messageKeyOf(e, null) === "next", keyText: "J / K" }),
   item("newest", { press: plain("g"), heard: (e) => messageKeyOf(e, null) === "newest" }),
+  action("box", (e) => hears("box", e)),
+  action("question", (e) => hears("question", e)),
+  action("attach", (e) => hears("attach", e)),
 ];
 
 /** The keys of a press as the owner reads them: ["⌘", "⇧", "O"] on a Mac, ["Ctrl", "Shift", "O"] elsewhere; none for an empty press. */

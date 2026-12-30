@@ -163,3 +163,9 @@ describe("his choices come from the settings API", () => {
     expect(keyLabel("notes", true)).toBe("⌥⇧Y");
   });
 });
+
+test("the box keys come last: a key he chose before them stays with its action", () => {
+  expect(IDS.slice(-3).map((id) => [id, keyLabel(id, false)])).toEqual([["box", "Alt+Shift+M"], ["question", "Alt+Shift+Q"], ["attach", "Alt+Shift+U"]]);
+  setOverrides(["notes=Alt+Shift+KeyM"]);
+  expect([heardBy(altShift("M")), keyLabel("box", false)]).toEqual([["notes"], ""]);
+});

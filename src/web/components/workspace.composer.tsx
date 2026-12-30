@@ -9,6 +9,9 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ScreenshotButton } from "@/components/screenshot.button.tsx";
 import { VoiceButton } from "@/components/voice.button.tsx";
 import { AskSwitch } from "@/components/workspace.ask.switch.tsx";
+import { KeyHint } from "@/components/ui/key.hint.tsx";
+import { offerBox, type BoxAction } from "@/lib/composer.keys.ts";
+import { ariaKeys, useKeyLabel } from "@/lib/shortcuts.keys.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { appendTranscript, typedOf } from "@/lib/mic.record.ts";
 import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
@@ -278,6 +281,16 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
     return does === "close-list";
   };
   useEffect(() => onFreeEscape(() => onEsc.current()), []);
+  /** What the box's own page-wide keys do now (lib/composer.keys.ts). */
+  const onBoxKey = useRef<(id: BoxAction) => (() => void) | undefined>(() => undefined);
+  onBoxKey.current = (id) => {
+    if (readOnly || blockedReason) return undefined;
+    if (id === "attach") return () => file.current?.click();
+    if (id === "question") return allowQuestion ? () => chooseQuestion(!question) : undefined;
+    return () => { const el = ref.current; if (!el) return; el.focus(); el.setSelectionRange(el.value.length, el.value.length); };
+  };
+  useEffect(() => offerBox({ root: () => wrap.current, act: (id) => onBoxKey.current(id) }), []);
+  useKeyLabel("attach"); // draws the menu again when the key changes, for `aria-keyshortcuts`
 
   const sent = withMentions(text, mentions.items);
   /** The words as they go: a side question takes no pictures, so their marks stay behind too. */
@@ -451,7 +464,7 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
               </Tooltip>
             )}>
               <div role="menu" aria-label={t.add} className="py-1">
-                <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, () => file.current?.click())}><Paperclip aria-hidden className="size-4 text-muted-foreground" />{t.upload}</button>
+                <button type="button" role="menuitem" aria-label={t.upload} aria-keyshortcuts={ariaKeys("attach")} className={MENU_ITEM} onClick={(e) => closeMenu(e, () => file.current?.click())}><Paperclip aria-hidden className="size-4 text-muted-foreground" />{t.upload}<span className="ml-auto pl-3 text-xs"><KeyHint id="attach" /></span></button>
                 {onBrowse && <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onBrowse)}><FolderSearch aria-hidden className="size-4 text-muted-foreground" />{t.mention}</button>}
                 <div role="separator" className="my-1 h-px bg-border" />
                 {SIGNS.map((s) => <ComposerEntry key={s.sign} icon={s.icon} name={t.signs[s.sign]}state={s.example} disabled={withSign(text, s.sign) === null} onSelect={() => typeSign(s.sign)} />)}

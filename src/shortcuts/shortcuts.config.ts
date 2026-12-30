@@ -6,7 +6,7 @@ import { parseChord } from "./shortcuts.chord.ts";
 /** The dashboard's actions a key can be chosen for, by id: the same as its key table (src/web/lib/shortcuts.keys.ts), which a test checks. */
 export const SHORTCUT_ACTIONS = [
   "dictate", "conversation", "replies", "search", "newChat", "findProject", "nextNeeds", "files", "notes", "reminders", "jobs", "messages", "working", "settings",
-  "screenshot", "openFolder", "chats", "rail", "collapse", "menu", "minimize", "speech", "approval",
+  "screenshot", "openFolder", "chats", "rail", "collapse", "menu", "minimize", "speech", "approval", "box", "question", "attach",
 ] as const;
 
 /** Why "action=keys" cannot be used; null when it can. */

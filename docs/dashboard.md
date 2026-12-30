@@ -113,6 +113,12 @@ API: `GET /api/reminders?status=open|done|all&limit=&before=` (returns `items`, 
 
 Each recent request has one live card under your message that started it, and the strip above the chat leads to it: the arrow on its row (**Show in the chat**) goes to the card and opens its **Details**. Without a card on the page, the arrow opens the details in the strip. A request's name over a report is a button that opens its details window in one click. See [managers.md](managers.md) for what the card shows.
 
+## Shortcuts
+
+- **Voice.** Alt+V dictates into the message box: tap to start and tap again to stop, or hold it for 400 ms or longer and talk until you let go. Esc drops the clip. Alt+Shift+V starts a conversation, pauses it and goes on; during a conversation, Alt+V says the words that follow are for the manager. Alt+Shift+S turns voice replies on and off.
+- **Message box.** Alt+Shift+M goes to it, Alt+Shift+Q switches between **Ask** and **Do it**, and Alt+Shift+U attaches a file.
+- Change any of them under **Settings › Shortcuts** (`#/shortcuts`). The quick search finds them by name or by key, and `?` shows the whole list. On a Mac, Alt is ⌥.
+
 ## The message box
 
 - **Slash commands.** Type `/` to see every command with what it does.

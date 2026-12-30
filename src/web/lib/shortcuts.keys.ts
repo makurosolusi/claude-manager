@@ -34,6 +34,9 @@ export const DEFAULTS = {
   minimize: { code: "KeyM", alt: true },
   speech: { code: "KeyP", alt: true, shift: true },
   approval: { code: "KeyA", alt: true, shift: true },
+  box: { code: "KeyM", alt: true, shift: true },
+  question: { code: "KeyQ", alt: true, shift: true },
+  attach: { code: "KeyU", alt: true, shift: true },
 } as const satisfies Record<string, Chord>;
 export type ActionId = keyof typeof DEFAULTS;
 
@@ -144,6 +147,8 @@ export function setOverrides(entries: readonly string[]): void {
 
 /** While a new key is typed in, no action hears a key. */
 export function setRecording(on: boolean): void { recording = on; }
+/** For a listener of a fixed key (Esc), which asks `hears` nothing. */
+export const isRecording = (): boolean => recording;
 
 async function readSetting(): Promise<void> {
   const mine = ++turn;

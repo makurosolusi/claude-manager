@@ -6,7 +6,7 @@ import { fmtClock, micNote, needsKey, SPEECH_SETTINGS_HREF, useMic } from "@/lib
 import { words } from "../../lang/lang.ts";
 import { holdPlainMic, useConversationOn } from "@/lib/conversation.lock.ts";
 import { useRecorder } from "@/lib/rec.browser.ts";
-import { ariaKeys, useKeyLabel } from "@/lib/shortcuts.keys.ts";
+import { ariaKeys, isRecording, useKeyLabel } from "@/lib/shortcuts.keys.ts";
 import { offerVoice } from "@/lib/voice.keys.ts";
 import { VOICE_BTN, VOICE_NOTE } from "@/components/conversation.button.tsx";
 
@@ -31,7 +31,7 @@ export function useTalk({ onText, onLive }: TalkProps, own = false) {
   // Esc drops the clip; capture phase and preventDefault so the composer's Esc does not also stop the turn.
   useEffect(() => {
     if (!holding) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); mic.discard(); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !isRecording()) { e.preventDefault(); mic.discard(); } };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [holding]);
