@@ -12,6 +12,7 @@ const ROOT = join(import.meta.dir, "..");
 const NAMED = /["'`/](Desktop|Documents|Downloads)["'`/]|Library\\?\/\(?(Containers|Group Containers|Mobile Documents)|"(Group Containers|Mobile Documents)"/g;
 
 const ALLOWED: Record<string, [number, string]> = {
+  "src/desktop/desktop.saves.ts": [1, "an example path in the text of a refusal: paths are judged as text, and only /Volumes is read"],
   "src/storage/path.real.ts": [1, "the deny-list itself: paths under it are never looked up"],
   "src/storage/path.areas.ts": [3, "folder names of the three TCC areas, compared lexically with a path: it never touches the disk"],
   "src/commands/doctor.privacy.ts": [3, "display names of the three TCC areas in doctor lines; the folders are probed only by the host, and only with --privacy"],

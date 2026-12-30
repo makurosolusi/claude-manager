@@ -23,6 +23,8 @@ const NOT_CHATS = [
   "host/job.light.ts", // one scheduled question, answered by one `oneshot` call
   "jobs/job.read.ts", // reads one sentence as a schedule, by one `oneshot` call
   "notes/notes.rec.summary.ts", "peers/peers.desk.ts", "policy/policy.hook.ts", "server/claude.bin.api.ts", "server/side.question.api.ts",
+  "server/quick.api.ts", // only looks up the claude binary for quick.session.ts
+  "server/quick.session.ts", // answers spoken words: `claude -p` with no tools, MCP, settings or saved session
   "server/since.summary.ts", "server/workspace.shells.ts", "setup/setup.state.ts",
 ];
 
@@ -44,5 +46,6 @@ test("every chat start sends its env through the window", () => {
 
 test("chat processes are spawned in two places only", () => {
   const spawns = found.flatMap((f) => (read(f).match(/\b(?:ChatProcess|PtyProcess)\.spawn\b/g) ?? []).map(() => f));
-  expect(spawns).toEqual(["host/manager.lifecycle.ts", "host/manager.terminal.ts", "server/workspace.shells.ts"]);
+  // quick.session.ts is no chat: the short-lived, isolated process for spoken words (see NOT_CHATS).
+  expect(spawns).toEqual(["host/manager.lifecycle.ts", "host/manager.terminal.ts", "server/quick.session.ts", "server/workspace.shells.ts"]);
 });

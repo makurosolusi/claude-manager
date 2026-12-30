@@ -1,7 +1,7 @@
 import { CliError } from "../cli.error.ts";
 
 /**
- * `claude-manager speech-engine <version>`: listens and speaks on this computer for the app itself, started by
+ * The internal `speech-engine <version>` command: listens and speaks on this computer for the app itself, started by
  * src/speech/local/local.run.ts and never by hand. Its recogniser runs in a thread, which is this same command again.
  * The voice is loaded at the first sentence, so an engine that only listens never holds it.
  */

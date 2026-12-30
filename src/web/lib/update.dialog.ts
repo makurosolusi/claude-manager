@@ -58,7 +58,7 @@ export function readLater(): Later | null {
 export const writeLater = (version: string, at: number): void => keep(LATER_KEY, JSON.stringify({ version, at }));
 
 const FIELD = "textarea, select, input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]), [contenteditable]:not([contenteditable=false]), .xterm, .cm-editor, iframe";
-const MESSAGE_BOX = "textarea:not([readonly]):not(:disabled):not(.xterm-helper-textarea)";
+const MESSAGE_BOX = "textarea:not([readonly]):not(:disabled):not(.xterm textarea)"; // a terminal's hidden textarea is no message box
 const LAYER = "dialog[open], [aria-modal=true], [data-full-picture]";
 /** Marks the update dialog itself, which is not "another dialog". */
 export const OWN_DIALOG = "data-update-dialog";

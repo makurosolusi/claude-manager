@@ -10,7 +10,7 @@ const SHEET = await Bun.file(`${WEB}icons.motion.css`).text();
 const CSS = SHEET.replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** Among the hundred most used, these have no part that could move by itself: they pop, as everything not named. */
-const POPS = ["BookOpen", "CircleStop", "File", "Laptop", "Shield", "Square"];
+const POPS = ["BookOpen", "Circle", "CircleStop", "Laptop", "Shield", "Square"];
 
 type Drawing = { name: string; classes: string[]; parts: { tag: string; attrs: Record<string, string> }[] };
 
@@ -228,7 +228,7 @@ describe("icons that move", () => {
       for (const [, names] of src.matchAll(/import\s*\{([^}]*)\}\s*from\s*"lucide-react"/g))
         for (const name of names!.split(",").map((n) => n.trim().split(/\s+as\s+/)[0]!)) if (name && !name.startsWith("type ")) used.set(name, (used.get(name) ?? 0) + 1);
     }
-    const top = [...used].sort((a, b) => b[1] - a[1]).slice(0, 100).map(([name]) => name);
+    const top = [...used].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 100).map(([name]) => name);
     const named = new Set(ICON_RULES.map((r) => split(r.selector)[0].slice(1)));
     const byName = lucide as unknown as Record<string, ComponentType>;
     const dull = top.filter((name) => byName[name] && !renderToStaticMarkup(createElement(byName[name]!)).match(/class="([^"]*)"/)![1]!.split(" ").some((c) => c !== "lucide" && named.has(c)));
