@@ -32,6 +32,8 @@ export const VOICE = {
   /** A look prints only the last speech, or once he was heard the last of the recording: a print that grows from the start hides who came
    *  in later. */
   LOOK_MS: 3_000,
+  /** A look answered later than this says nothing about now, unless it heard him. */
+  LOOK_LATE_MS: 2_000,
   /** So many looks in a row must find somebody else, or miss him: one bad look must not chop his sentence. */
   LOOKS: 2,
   /** A look this near heard him. Higher than the bands: they give him the benefit of the doubt, but here a mistake lets the TV pause the
@@ -135,10 +137,10 @@ export interface TurnVoice {
   /** Looks at the open recording `m` when that is `due`, and calls `end` once he was heard and is gone, or once it is surely not him. That
    *  last one not when `spared`: then the turn is his whatever it sounds like, or nothing waits for it. */
   look(m: Mic, due: () => boolean, spared: () => boolean, end: () => void): void;
-  /** A look at the bar heard him and opened this turn: it is his, whoever else is in it. */
+  /** A look at the bar heard him and opened this turn. */
   hear(h: Heard): void;
-  /** The last look heard him. */
-  speaking(): boolean;
+  /** He was heard in this turn, so it is his, whoever else is in it. */
+  heard(): boolean;
   /** The part of the turn's `speech` that may be his; null when that is all of it. */
   his(speech: readonly Span[]): Span[] | null;
   /** The turn is over and recorded in `clip`; `pressed`: he pressed to speak, so it is no other voice. */
@@ -212,15 +214,15 @@ export function createVoices() {
     return { busy, look: (m, vad, his) => look(m, vad, null, (p, speech) => { const h = heardIn(t, mics, p, speech); if (h) his(h); }) };
   }
 
-  /** A turn begins; `near`: a reply sounds, or did a moment ago, so it may be the reply itself. */
-  function begin(near: boolean): TurnVoice {
+  /** A turn begins; `near`: a reply sounds, or did a moment ago, so it may be the reply itself. `before`: somebody else may have been heard
+   *  in it already, as under the bar or by a look before he was heard: then his words begin at `from`, else with the turn. */
+  function begin(near: boolean, before = false): TurnVoice {
     const t = talk, { mics } = t;
     let print: Print | null = null, who: Who = "unsure";
     let pressed = false, sent = false, grown = false, over = false;
     const looking = looks(t);
     let others = 0; // looks in a row that found somebody else, or missed him
-    let best: Heard | null = null, speaking = false, seen = 0; // the nearest look that heard him; where the speech the last look knew of ended
-    let before = false, from = 0; // a look before he was heard may have found somebody else; then his words begin here, else with the turn
+    let best: Heard | null = null, from = 0, seen = 0; // the nearest look that heard him; where the speech the last look knew of ended
     let missed = Infinity, to = Infinity; // up to where they may go, by the first look that missed him, and once the second did too
     let at = 0, maybeBefore: number | null = null;
 
@@ -256,7 +258,6 @@ export function createVoices() {
       if (!best || h.near > best.near) { best = h; print = h.print; }
       seen = h.to;
       who = "his";
-      speaking = true;
       others = 0;
     }
 
@@ -267,8 +268,8 @@ export function createVoices() {
           if (over || !due()) return;
           const h = heardIn(t, mics, p, speech);
           if (h) return hear(h);
-          speaking = false;
           seen = speech.at(-1)!.to;
+          if (Date.now() - now > VOICE.LOOK_LATE_MS) { others = 0; return; } // a miss before it is as old: only two fresh ones count
           const v = p ? judge(p) : "unsure";
           before ||= v !== "his" && v !== "unsure";
           const not = best ? nearHim(t, mics, p) < best.near * VOICE.GONE_SHARE : !spared() && (v === "other" || v === "agent");
@@ -281,8 +282,8 @@ export function createVoices() {
           end();
         });
       },
-      hear(h) { before = true; hear(h); }, // the bar is there because somebody else was heard
-      speaking: () => speaking,
+      hear,
+      heard: () => best !== null,
       his(speech) {
         if (!best) return null;
         const until = (end: number) => speech.map((s) => ({ from: Math.max(s.from, from), to: Math.min(s.to, end) })).filter((s) => s.to > s.from);

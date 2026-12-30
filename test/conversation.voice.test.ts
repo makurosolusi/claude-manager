@@ -8,6 +8,7 @@ import { getHeld, sendHeld, setHeld } from "../src/web/lib/held.client.ts";
 import { resetLiveOptions } from "../src/web/lib/live.options.ts";
 import { withNote } from "../src/web/lib/quick.client.ts";
 import { loadVad, resetVad } from "../src/web/lib/vad.silero.ts";
+import { addSpeechPlayer, pauseSpeech, speechChanged } from "../src/web/lib/voice.stop.ts";
 import type { QuickCall, QuickOut } from "../src/voice/quick.types.ts";
 import { advance, clip, Ctx, deliver, fx, LOUD, M, QUIET, useConversationFakes } from "./conversation.harness.ts";
 
@@ -832,6 +833,127 @@ describe("in a conversation", () => {
     await voice("cuaca besok cerah", 8_000);
     expect(looked).toBeGreaterThanOrEqual(5);
     expect(h.state()).toBe("hearing");
+    h.c.stop(null);
+  });
+
+  test("the bar runs out over a TV and he is heard only then: the TV before him is cut", async () => {
+    try {
+      const h = await speaking();
+      await barred(h);
+      const asked = cuttable();
+      speaks = () => ({ print: opens(h) ? HIS : TV, seconds: 3 });
+      let at = 0;
+      const began = fx.now;
+      await voice("tolong cek laporan", 25_000, () => { if (!at && opens(h)) at = fx.now; return !at || fx.now - at < 3_000; });
+      expect(at - began).toBeGreaterThan(8_000);
+      await quiet();
+      expect(h.sent).toEqual([`tolong cek laporan\n\n${INTERRUPT_MARK}`]);
+      expect(written(asked)).toBeLessThanOrEqual(8.75); // 5 s before the first look of the turn, the 3 s after it began, and the 250 ms on both sides
+      h.c.stop(null);
+    } finally { delete g.OfflineAudioContext; }
+  });
+
+  test("a look that misses him 8 s late says nothing: his turn goes on, and only two fresh ones end it", async () => {
+    try {
+      const h = await talk(), asked = cuttable();
+      const late = Promise.withResolvers<Print>(), began = fx.now;
+      const first = looked;
+      speaks = () => (looked === first + 1 ? { print: HIS, seconds: 3 } : looked === first + 3 ? late.promise : { print: TV, seconds: 3 });
+      await voice("cerita yang panjang sekali", 20_000, () => {
+        if (looked === first + 3 && fx.now - began > 11_500) late.resolve({ print: TV, seconds: 3 });
+        return h.state() !== "transcribing" && h.sent.length === 0;
+      });
+      expect(looked).toBe(first + 5); // heard, missed, late, and two fresh ones
+      await advance(500);
+      expect(h.sent).toEqual(["cerita yang panjang sekali"]);
+      expect(written(asked)).toBeGreaterThanOrEqual(10); // cut 1.5 s before the first fresh look, at 11.5 s, not before the old miss
+      h.c.stop(null);
+    } finally { delete g.OfflineAudioContext; }
+  });
+
+  /** A reply comes while a turn is being spoken, so it waits in the queue. */
+  const replies = () => deliver({ ...clip("c9", M), text: "the calendar is open now" });
+
+  test("a reply that comes during a TV's turn waits for it no longer than two looks", async () => {
+    const h = await talk();
+    await say("buka kalender");
+    is(TV);
+    await voice("berita malam ini", 10_000);
+    expect(h.state()).toBe("hearing");
+    replies();
+    const came = fx.now;
+    await voice("berita malam ini", 10_000, () => !playing());
+    expect(fx.now - came).toBeLessThanOrEqual(3_000);
+    expect(playing()).toBe(1);
+    expect(h.sent).toEqual(["buka kalender"]);
+    expect(row()).toBe("berita malam ini");
+    h.c.stop(null);
+  });
+
+  test("a reply that comes while he speaks waits until his words are sent", async () => {
+    const h = await talk();
+    await say("buka kalender");
+    await voice("lalu buka surat yang kemarin", 12_000, () => { if (looked === 5) replies(); });
+    expect(h.state()).toBe("hearing");
+    expect(playing()).toBe(0);
+    await quiet();
+    expect(h.sent).toEqual(["buka kalender", "lalu buka surat yang kemarin"]);
+    expect(playing()).toBe(1);
+    h.c.stop(null);
+  });
+
+  test.each<[QuickOut, boolean]>([[HOLD, false], [PASS, true]])("without a voice check, a reply that comes 45 s into a turn has its words judged, once: %j, it goes on %p", async (says, on) => {
+    const h = await talk();
+    speaks = () => ({ print: null });
+    answer = says;
+    await voice("besok kita ke pasar", 45_000);
+    calls.length = 0;
+    replies();
+    await voice("besok kita ke pasar", 5_000, () => h.state() === "hearing");
+    expect(h.state() === "hearing").toBe(on);
+    expect(judged().filter((c) => c.do === "go")).toHaveLength(1);
+    h.c.stop(null);
+  });
+
+  test("he paused all voices: a reply in the queue ends no turn", async () => {
+    const h = await talk();
+    await say("buka kalender");
+    let held = false;
+    const off = addSpeechPlayer({ active: () => true, paused: () => held, pause: () => { held = true; }, resume: () => { held = false; }, stop: () => false, who: () => "other" });
+    speechChanged();
+    expect(pauseSpeech()).toBe(true); // while another voice reads out: the pause lasts as long as that one waits
+    replies();
+    is(TV);
+    h.states.length = 0;
+    await voice("berita malam ini", 25_000);
+    expect(h.states).toEqual(["hearing"]);
+    expect(playing()).toBe(0);
+    h.c.stop(null);
+    off();
+  });
+
+  test("one weak look just before the 20th second does not end the turn he opened", async () => {
+    const h = await speaking();
+    await barred(h);
+    calls.length = 0;
+    let at = 0;
+    speaks = () => ({ print: at && fx.now - at > 18_900 && fx.now - at < 20_200 ? near(0.42) : near(0.8), seconds: 3 }); // not him for sure, nor gone
+    await voice("cerita yang panjang sekali", 27_000, () => { if (!at && opens(h)) at = fx.now; });
+    expect(fx.now - at).toBeGreaterThan(25_000);
+    expect(h.states).toEqual(["speaking", "hearing"]);
+    expect(judged()).toEqual([]);
+    h.c.stop(null);
+  });
+
+  test.each<[QuickOut, boolean]>([[HOLD, false], [PASS, true]])("the bar ran out and there is no voice check: after 20 s his words are judged: %j, it goes on %p", async (says, on) => {
+    const h = await speaking();
+    await barred(h);
+    speaks = () => ({ print: null });
+    answer = says;
+    let at = 0;
+    await voice("cerita yang panjang sekali", 40_000, () => { if (!at && opens(h)) at = fx.now; return !at || (h.state() === "hearing" && fx.now - at < 22_000); });
+    expect(fx.now - at).toBeGreaterThanOrEqual(20_000);
+    expect(h.state() === "hearing").toBe(on);
     h.c.stop(null);
   });
 

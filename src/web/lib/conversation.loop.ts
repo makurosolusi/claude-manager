@@ -143,8 +143,8 @@ export function createConversation(d: ConvDeps) {
     sendRow: () => sendHeld(d.managerId), pause: () => paused.pause(), plays: voices.plays,
     atBar: voices.atBar,
     hearing: (now, underBar, his) => {
-      began();
-      if (underBar) { opened = true; pausedAt = now; holdAt = now + BARGE.HOLD_MAX_MS; }
+      began(underBar);
+      if (underBar) { pausedAt = now; holdAt = now + BARGE.HOLD_MAX_MS; }
       if (his) whose.hear(his);
       quick.speech(); replyDue = false; quietSince = now; heard = shown = ""; heardAt = null; d.onNote(null, null); go("hearing");
     },
@@ -219,15 +219,16 @@ export function createConversation(d: ConvDeps) {
   /** The live words that count: a thanks written for a tone does not, until enough clear voice came with it. */
   const liveNow = (): string => (mic && phantomThanks(heard, mic.vad.clear()) ? "" : heard);
 
-  /** His turn begins on the open mic: whether a press makes it his, and whether a reply may still be sounding. */
-  function began(): void {
+  /** His turn begins on the open mic: whether a press makes it his, and whether a reply may still be sounding. `underBar`: it began while
+   *  the reply was kept from pausing. */
+  function began(underBar = false): void {
     const from = spokeAt = pausedAt = mic?.vad.segments()[0]?.from ?? Date.now();
-    opened = false;
+    opened = underBar;
     pressed = press !== null && press.until !== null && from <= press.until;
     tapped = false;
     holdAt = from + BARGE.HOLD_MAX_MS;
     tail = r.ended && from - r.ended.at <= TAIL_MS ? r.ended.words : null;
-    whose = voices.begin(tail !== null || r.cutText !== null);
+    whose = voices.begin(tail !== null || r.cutText !== null, underBar);
   }
 
   /** The words that wait in this chat's row. */
@@ -444,12 +445,15 @@ export function createConversation(d: ConvDeps) {
     if (state === "hearing") void finishTurn();
   }
 
+  /** A reply waits for the turn being spoken: this turn paused it, or it came meanwhile. */
+  const replyWaits = (): boolean => b.r.held !== null || (queue.pending() && !hushed);
+
   /** A reply waits long already for the turn being spoken, `words` so far: only when they are his does it go on. */
   async function stillHis(words: string): Promise<void> {
     const since = spokeAt;
-    holdAt += BARGE.HOLD_MAX_MS;
+    do holdAt += BARGE.HOLD_MAX_MS; while (holdAt <= Date.now()); // a reply that came late in the turn asks once
     const his = outcomeOf({ text: words, clear: mic?.vad.clear() ?? null, said: [r.cutText ?? ""], brief: false }) === "turn"
-      && (pressed || callsName(words, d.name?.() ?? null) || sendsRow(words) || (opened ? whose.speaking() : (await quick.soFar(words)) === "pass"));
+      && (pressed || callsName(words, d.name?.() ?? null) || sendsRow(words) || (opened && whose.heard()) || (await quick.soFar(words)) === "pass");
     if (!his && since === spokeAt) endTurn();
   }
 
@@ -458,7 +462,7 @@ export function createConversation(d: ConvDeps) {
   function lookWhose(m: Mic): void {
     const v = whose;
     v.look(m, () => v === whose && state === "hearing",
-      () => !b.r.held || pressed || callsName(liveNow(), d.name?.() ?? null), endTurn);
+      () => !replyWaits() || pressed || callsName(liveNow(), d.name?.() ?? null), endTurn);
   }
 
   /** He sends the turn now instead of waiting out the pause: these words are his, and meant. */
@@ -558,10 +562,10 @@ export function createConversation(d: ConvDeps) {
     const r = m.vad.feed(hear(m), now, endMs);
     preview?.hear(m.vad);
     // Nothing is asked about words that send the held row, that may be the manager's own voice, or whose beginning is missing: it may be a
-    // "jangan". Those are judged once the turn is written down.
+    // "jangan". Those are judged once the turn is written down, or when a reply waits long for them (stillHis).
     if (state === "hearing" && !paused.on && !opened && !sendsRow(words) && !alreadyOut(words, spokeAt) && !(tail && repeatsTail(words, tail))) quick.beat({ heard: words, heardAt, quiet: m.vad.quiet(now), echo: b.r.cutText });
     if (r === "speech" && state !== "hearing") { began(); quick.speech(); go("hearing"); d.onNote(null, null); preview?.speech(); }
-    else if (r === "speech" && b.r.held && (wordless ? now - pausedAt >= BARGE.NO_WORDS_MS : now >= holdAt)) void stillHis(words);
+    else if (r === "speech" && replyWaits() && (wordless ? now - pausedAt >= BARGE.NO_WORDS_MS : now >= holdAt)) void stillHis(words);
     else if (r === "speech") countdown(countdownOf(m.vad.quiet(now), endMs)); // a pause counts down; more speech cancels it
     else if (r === "end" || r === "max") void finishTurn();
     else if (r === "idle") {
