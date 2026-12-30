@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import type { TakenKey } from "../src/server/keys.types.ts";
 import { SHORTCUT_ACTIONS, SHORTCUT_SETTINGS } from "../src/shortcuts/shortcuts.config.ts";
 import { chordOfPress, SHORTCUT_GROUPS, ShortcutsSettings } from "../src/web/components/shortcuts.settings.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
@@ -42,7 +43,7 @@ const viewNow = (lock?: string) => ({
   settings: [{ key: "shortcuts", type: "list", value: stored, default: [], ...(lock ? { lock } : {}) }, { key: "shortcutsOutside", type: "bool", value: outsideOn, default: true, ...(lock ? { lock } : {}) }],
 }) as unknown as ConfigView;
 /** The stored switch and the server's side of `/api/shortcuts/outside`; null = an older server without it. */
-let outsideOn: boolean, outside: { works: boolean; failed: boolean; taken: { id: string; why: string }[] } | null, reads: number;
+let outsideOn: boolean, outside: { works: boolean; failed: boolean; taken: TakenKey[] } | null, reads: number;
 let box: HTMLElement, root: Root;
 
 beforeEach(() => {
@@ -295,7 +296,9 @@ test("the box keys: the setting takes a key for them, and the search shows it", 
 
 describe("keys in other apps", () => {
   const HELP = "Hold Control as well, such as ⌃⌥V to dictate. Pausing a reply works only on this page.";
-  const hears = (taken: { id: string; why: string }[] = [], failed = false) => ({ works: true, failed, taken });
+  const hears = (taken: TakenKey[] = [], failed = false) => ({ works: true, failed, taken });
+  const DICTATE: TakenKey = { id: "dictate", code: "KeyV", mods: ["ctrl", "alt"], why: "app" };
+  const REPLIES: TakenKey = { id: "replies", code: "KeyS", mods: ["ctrl", "alt", "shift"], why: "system" };
   const toggle = () => click("Also in other apps");
   const checked = () => /aria-checked="(\w+)"/.exec(markupOf(box))?.[1];
   /** The page's own timers: the 10 s reading and the one 3 s after a save are run by hand. */
@@ -343,22 +346,36 @@ describe("keys in other apps", () => {
   });
 
   test("a taken key is said under its action until the next reading no longer has it", async () => {
-    await open(hears([{ id: "dictate", why: "app" }, { id: "replies", why: "system" }]));
+    await open(hears([DICTATE, REPLIES]));
     expect(text()).toContain("Change⌃⌥V is used by another app. Choose another key.");
     expect(text()).toContain("macOS uses ⌃⌥⇧S. Choose another key.");
     outside = hears();
-    listen("Dictate (tap, or hold while you talk)");
-    fire("keydown", X);
+    every();
     await saved();
-    const before = reads;
-    afterSave.at(-1)!();
-    await saved();
-    expect(reads).toBe(before + 1);
     expect(text()).not.toContain("Choose another key.");
   });
 
+  test("a changed key is never called taken because of the old one, also while the server still answers about that", async () => {
+    await open(hears([DICTATE, REPLIES]));
+    listen("Dictate (tap, or hold while you talk)");
+    fire("keydown", X);
+    for (const wait of [saved, async () => afterSave.at(-1)!(), saved]) {
+      await wait();
+      expect(text()).toContain("⌥⇧X");
+      expect(text()).not.toContain("used by another app");
+      expect(text()).toContain("macOS uses ⌃⌥⇧S.");
+    }
+    expect(reads).toBe(2);
+    // The new key can be taken too; then it is said with its own name.
+    outside = hears([{ ...DICTATE, code: "KeyX", mods: ["ctrl", "alt", "shift"] }]);
+    every();
+    await saved();
+    expect(text()).toContain("⌃⌥⇧X is used by another app.");
+    expect(text()).not.toContain("macOS uses");
+  });
+
   test("an error of the row comes before the taken line", async () => {
-    await open(hears([{ id: "dictate", why: "app" }]));
+    await open(hears([DICTATE]));
     listen("Dictate (tap, or hold while you talk)");
     fire("keydown", R);
     expect(text()).toContain("This is the key for Reminders.");
@@ -366,7 +383,7 @@ describe("keys in other apps", () => {
   });
 
   test("switching off stores false and drops the taken lines at once; on resets", async () => {
-    await open(hears([{ id: "dictate", why: "app" }], true));
+    await open(hears([DICTATE], true));
     toggle();
     expect(checked()).toBe("false");
     expect(text()).not.toContain("used by another app");

@@ -38,13 +38,17 @@ private func usedBySystem(code: Int, mods: Int) -> Bool {
 
 final class Keys {
   private struct Key { let id: String; let code: Int; let ref: EventHotKeyRef }
-  private struct Held { let key: Key; var readDown = false }
+  private struct Held { let key: Key; var readDown: Bool }
+  private struct Wish { let id: String; let name: String; let code: Int; let names: [String]; let mods: Int }
+  private struct Refused { let wish: Wish; var why: String }
 
   var locked = false { didSet { if locked { held = [:]; watch() } } }  // forgotten: no release is sent from a locked screen
   private var registered: [UInt32: Key] = [:]
   private var held: [UInt32: Held] = [:]
   private var serial: UInt32 = 0  // never reused, so a late event of an old key cannot name a new one
   private var timer: Timer?
+  private var refused: [Refused] = []
+  private var retry: Timer?  // runs only while something is refused
 
   init() {
     var specs = [kEventHotKeyPressed, kEventHotKeyReleased].map { EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0)) }
@@ -62,23 +66,56 @@ final class Keys {
     for number in Array(held.keys) { release(number) }
     for key in registered.values { UnregisterEventHotKey(key.ref) }
     registered = [:]
+    refused = []
     for case let entry as [String: Any] in entries {
       guard let id = entry["id"] as? String, ids.contains(id), let name = entry["code"] as? String, let code = codes[name],
         let names = entry["mods"] as? [String], names.allSatisfy({ modifiers[$0] != nil })
       else { continue }
-      let mods = names.reduce(0) { $0 | modifiers[$1]! }
-      if usedBySystem(code: code, mods: mods) { say("{\"ev\":\"taken\",\"id\":\"\(id)\",\"why\":\"system\"}"); continue }
-      serial += 1
-      var ref: EventHotKeyRef?
-      let status = RegisterEventHotKey(UInt32(code), UInt32(mods), EventHotKeyID(signature: 0x434D4B59, id: serial), GetEventDispatcherTarget(), OptionBits(kEventHotKeyExclusive), &ref)
-      if status == noErr, let ref { registered[serial] = Key(id: id, code: code, ref: ref) }
-      else { say("{\"ev\":\"taken\",\"id\":\"\(id)\",\"why\":\"app\"}") }
+      let wish = Wish(id: id, name: name, code: code, names: names, mods: names.reduce(0) { $0 | modifiers[$1]! })
+      if let why = register(wish) { refused.append(Refused(wish: wish, why: why)); sayTaken(wish, why) }
     }
+    retry?.invalidate()
+    retry = nil
+    if refused.isEmpty { return }
+    let next = Timer(timeInterval: 5, repeats: true) { [unowned self] _ in tryRefused() }
+    RunLoop.main.add(next, forMode: .common)
+    retry = next
   }
 
+  /// Takes one key and leaves the others as they are. Nil when it is held now, else why not.
+  private func register(_ wish: Wish) -> String? {
+    if usedBySystem(code: wish.code, mods: wish.mods) { return "system" }
+    serial += 1
+    var ref: EventHotKeyRef?
+    let status = RegisterEventHotKey(UInt32(wish.code), UInt32(wish.mods), EventHotKeyID(signature: 0x434D4B59, id: serial), GetEventDispatcherTarget(), OptionBits(kEventHotKeyExclusive), &ref)
+    guard status == noErr, let ref else { return "app" }
+    registered[serial] = Key(id: wish.id, code: wish.code, ref: ref)
+    return nil
+  }
+
+  /// macOS does not say when another app lets a key go. Only the refused ones are tried: a new `set` would end a key that is held.
+  private func tryRefused() {
+    refused = refused.compactMap { one in
+      guard let why = register(one.wish) else { say("{\"ev\":\"free\",\"id\":\"\(one.wish.id)\"}"); return nil }
+      if why != one.why { sayTaken(one.wish, why) }
+      return Refused(wish: one.wish, why: why)
+    }
+    if refused.isEmpty { retry?.invalidate(); retry = nil }
+  }
+
+  /// With the key itself: the host may have sent other keys before it reads this line.
+  private func sayTaken(_ wish: Wish, _ why: String) {
+    let mods = wish.names.map { "\"\($0)\"" }.joined(separator: ",")
+    say("{\"ev\":\"taken\",\"id\":\"\(wish.id)\",\"code\":\"\(wish.name)\",\"mods\":[\(mods)],\"why\":\"\(why)\"}")
+  }
+
+  private func isDown(_ key: Key) -> Bool { CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(key.code)) }
+
+  /// macOS sends one press per real press, so a second one means that the release between them was lost.
   private func press(_ number: UInt32) {
-    guard !locked, held[number] == nil, let key = registered[number] else { return }
-    held[number] = Held(key: key)
+    guard !locked, let key = registered[number] else { return }
+    release(number)
+    held[number] = Held(key: key, readDown: isDown(key))  // read now: a short tap is over before the first turn of the timer
     say("{\"ev\":\"key\",\"id\":\"\(key.id)\",\"down\":true}")
     watch()
   }
@@ -95,7 +132,7 @@ final class Keys {
     if timer != nil { return }
     let next = Timer(timeInterval: 0.1, repeats: true) { [unowned self] _ in
       for (number, one) in held {
-        if CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(one.key.code)) { held[number]?.readDown = true }
+        if isDown(one.key) { held[number]?.readDown = true }
         else if one.readDown { release(number) }
       }
     }

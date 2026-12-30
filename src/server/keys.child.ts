@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appDir } from "../app.paths.ts";
@@ -6,7 +6,7 @@ import { configPath, loadConfigSync, type Config } from "../config/config.store.
 import { isSupervised } from "../service/service.units.ts";
 import { shortcutEntries } from "../shortcuts/shortcuts.config.ts";
 import { OUTSIDE_ACTIONS, outsideKeys, type OutsideAction, type OutsideKey } from "../shortcuts/shortcuts.defaults.ts";
-import type { KeysEvent, KeysLine, KeysSay, OutsideRules } from "./keys.types.ts";
+import type { KeysLine, KeysLineIn, KeysSay, OutsideRules, TakenKey } from "./keys.types.ts";
 
 // Runs the Mac's key listener (its own program, native/keys) beside the installed dashboard and follows the user's settings.
 
@@ -30,8 +30,8 @@ export interface OutsideKeysState {
   works: boolean;
   /** Switched on, but the listener gave up. */
   failed: boolean;
-  /** Keys that another app or macOS has. */
-  taken: { id: OutsideAction; why: "app" | "system" }[];
+  /** Keys that another app or macOS has, each with the key itself: a page that already shows a newer one must not blame that. */
+  taken: TakenKey[];
 }
 
 /** The listener `startKeys` started in this process. */
@@ -83,8 +83,8 @@ const defaultDeps = (): KeysDeps => ({
 
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** One line of the listener's output; null when it is not a `KeysEvent`. */
-function parseEvent(line: string): KeysEvent | null {
+/** One line of the listener's output; null when it is not one of `KeysLineIn`, or when `keys` no longer has the key it calls taken. */
+function parseLine(line: string, keys: readonly OutsideKey[]): KeysLineIn | null {
   let v: Record<string, unknown>;
   try {
     v = Object(JSON.parse(line));
@@ -94,7 +94,11 @@ function parseEvent(line: string): KeysEvent | null {
   const id = OUTSIDE_ACTIONS.find((a) => a === v.id);
   switch (v.ev) {
     case "key": return id && typeof v.down === "boolean" ? { ev: "key", id, down: v.down } : null;
-    case "taken": return id && (v.why === "app" || v.why === "system") ? { ev: "taken", id, why: v.why } : null;
+    case "taken": {
+      const key = keys.find((k) => k.id === id && k.code === v.code && JSON.stringify(k.mods) === JSON.stringify(v.mods));
+      return key && (v.why === "app" || v.why === "system") ? { ev: "taken", ...key, why: v.why } : null;
+    }
+    case "free": return id ? { ev: "free", id } : null;
     case "locked": return typeof v.locked === "boolean" ? { ev: "locked", locked: v.locked } : null;
     case "sign": return typeof v.on === "boolean" ? { ev: "sign", on: v.on } : null;
     case "stop": return { ev: "stop" };
@@ -110,8 +114,9 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
   if (platform !== "darwin" || !(deps.supervised ?? defaultDeps().supervised)) return { stop: () => {}, taken: () => [] };
   const d: KeysDeps = { ...defaultDeps(), ...deps };
 
-  const taken = new Map<OutsideAction, "app" | "system">();
+  const taken = new Map<OutsideAction, TakenKey>();
   let stamp: string | undefined;
+  let loggedUnread = false;
   let on = false;
   let keys: OutsideKey[] = [];
   let child: Run | null = null;
@@ -153,10 +158,16 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
   }
 
   function take(run: Run, line: string) {
-    const ev = child === run ? parseEvent(line) : null;
-    if (!ev) return;
-    if (ev.ev === "taken") taken.set(ev.id, ev.why);
-    tell(`handle "${ev.ev}"`, () => rules.event(ev));
+    const said = child === run ? parseLine(line, keys) : null;
+    if (!said) return;
+    if (said.ev === "free") {
+      taken.delete(said.id);
+      return;
+    }
+    if (said.ev !== "taken") return tell(`handle "${said.ev}"`, () => rules.event(said));
+    const { ev, ...key } = said;
+    taken.set(key.id, key);
+    tell(`handle "${ev}"`, () => rules.event({ ev, id: key.id, why: key.why }));
   }
 
   async function read(run: Run) {
@@ -187,7 +198,7 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
     tell("detach", () => rules.attach(null));
   }
 
-  function exited(run: Run) {
+  function exited(run: Run, code: number) {
     run.cancelKill?.();
     if (child !== run) return; // ended on purpose
     child = null;
@@ -195,10 +206,11 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
     tell("detach", () => rules.attach(null));
     if (d.now() - run.at > STABLE_MS) retried = loggedGiveUp = false;
     if (retried) {
-      giveUp("keys: the key listener ended twice in a row; tried again every 10 minutes");
+      giveUp(`keys: the key listener ended twice in a row (exit ${code}); tried again every 10 minutes`);
       return;
     }
     retried = true;
+    if (!loggedGiveUp) d.log(`keys: the key listener ended by itself (exit ${code}); started again`);
     cancelRetry = d.after(RESTART_MS, () => {
       cancelRetry = undefined;
       void start();
@@ -224,7 +236,7 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
     if (!VERSION.test(version)) throw new Error(`${join(d.bundle, "version")} does not hold 12 hex digits`);
     const dir = join(d.folder, version);
     const file = join(dir, "keys");
-    if (statSync(file, { throwIfNoEntry: false })?.size !== bytes.length) {
+    if (!existsSync(file) || !readFileSync(file).equals(bytes)) {
       mkdirSync(dir, { recursive: true });
       const temp = join(dir, `keys.${process.pid}.tmp`);
       writeFileSync(temp, bytes);
@@ -253,7 +265,7 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
       const run: Run = { proc: d.spawn([file]), at: d.now() };
       child = run;
       gaveUp = false;
-      run.proc.exited.then(() => exited(run)).catch((err) => d.log(`keys: after the key listener's exit: ${text(err)}`));
+      run.proc.exited.then((code) => exited(run, code)).catch((err) => d.log(`keys: after the key listener's exit: ${text(err)}`));
       read(run).catch((err) => d.log(`keys: read from the key listener: ${text(err)}`));
       sendSet(run);
       const line: KeysLine = { sign: (sign) => send(run, { sign }) };
@@ -266,16 +278,19 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
     }
   }
 
-  /** Reads the config again when its file changed; one that cannot be read keeps the last good values. */
+  /** Reads the config again when its file changed; one that cannot be read keeps the last good values and is read again at every poll,
+   *  since a repaired file can have the size and the time of the broken one. */
   function follow() {
     try {
       const info = statSync(d.configFile, { throwIfNoEntry: false });
       const now = info ? `${info.mtimeMs}:${info.size}` : "none";
       if (now === stamp) return;
-      stamp = now;
+      stamp = undefined; // until this reading worked
       const config = d.readConfig();
-      on = config.shortcutsOutside !== false;
       const next = outsideKeys(shortcutEntries(config));
+      stamp = now;
+      loggedUnread = false;
+      on = config.shortcutsOutside !== false;
       const changed = JSON.stringify(next) !== JSON.stringify(keys);
       keys = next;
       if (!on) {
@@ -285,7 +300,8 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
         end();
       } else if (changed && child) sendSet(child);
     } catch (err) {
-      d.log(`keys: read ${d.configFile}: ${text(err)}`);
+      if (!loggedUnread) d.log(`keys: read ${d.configFile}: ${text(err)}`);
+      loggedUnread = true;
     }
   }
 
@@ -295,7 +311,7 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
     cancelPoll = d.after(POLL_MS, poll);
   }
   poll();
-  const heldKeys = () => [...taken].map(([id, why]) => ({ id, why }));
+  const heldKeys = () => [...taken.values()];
   const state = (): OutsideKeysState => ({ works: true, failed: on && gaveUp, taken: heldKeys() });
   running = state;
 

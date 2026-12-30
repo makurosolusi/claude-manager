@@ -19,6 +19,13 @@ export type KeysEvent =
   | { ev: "stop" }
   | { ev: "open" };
 
+/** Listener to dashboard, for keys.child.ts alone. A `taken` line also names the refused key, which may be older than the last `set`;
+ *  `free`: a key that was taken is held now. */
+export type KeysLineIn = Exclude<KeysEvent, { ev: "taken" }> | ({ ev: "taken" } & TakenKey) | { ev: "free"; id: OutsideAction };
+
+/** A key that another app or macOS has. */
+export interface TakenKey extends OutsideKey { why: "app" | "system" }
+
 /** The running listener, as the rules see it. */
 export interface KeysLine { sign(sign: KeySign): void }
 

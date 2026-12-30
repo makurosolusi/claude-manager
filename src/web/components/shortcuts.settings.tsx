@@ -165,11 +165,15 @@ function useOutside(saves: number): OutsideKeysState | null {
   return state?.works ? state : null;
 }
 
-/** The key heard in other apps for `id`, as written on a Mac (that is where it is heard); "" when the action has no key. */
-function outsideText(id: ActionId): string {
+/** The key heard in other apps for `id`; null when the action has no key. */
+function outsideOf(id: ActionId): ReturnType<typeof outsideKey> | null {
   const press = pressOf(id, true);
-  if (!press.key) return "";
-  const { mods } = outsideKey({ code: press.code, alt: press.altKey, shift: press.shiftKey, mod: press.metaKey });
+  return press.key ? outsideKey({ code: press.code, alt: press.altKey, shift: press.shiftKey, mod: press.metaKey }) : null;
+}
+/** That key as written on a Mac (that is where it is heard); "" when the action has none. */
+function outsideText(id: ActionId): string {
+  const press = pressOf(id, true), mods = outsideOf(id)?.mods;
+  if (!mods) return "";
   return keysOf({ press: () => ({ ...press, ctrlKey: mods.includes("ctrl") }) }, true).map((k) => (k === "Ctrl" ? "⌃" : k)).join("");
 }
 
@@ -396,10 +400,11 @@ export function ShortcutsSettings({ write, config }: { write: boolean; config: {
       setBusy(false);
     }
   };
+  /** Only for the key the row has now: after a change, the server's answer is about the old one for a while. */
   const takenText = (id: ActionId): string | undefined => {
-    const why = on ? outside?.taken.find((x) => x.id === id)?.why : undefined;
-    const key = why && outsideText(id);
-    return key ? (why === "system" ? t.takenSystem(key) : t.takenApp(key)) : undefined;
+    const now = on ? outsideOf(id) : null;
+    const taken = now && outside?.taken.find((x) => x.id === id && x.code === now.code && String(x.mods) === String(now.mods));
+    return taken ? (taken.why === "system" ? t.takenSystem : t.takenApp)(outsideText(id)) : undefined;
   };
   const outsideBlock = () => {
     const at = globalThis.location;

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { KEYS_BIN, keysVersion } from "../scripts/build.keys.ts";
-import type { KeysEvent, KeysSay } from "../src/server/keys.types.ts";
+import type { KeysLineIn, KeysSay } from "../src/server/keys.types.ts";
 import type { OutsideKey } from "../src/shortcuts/shortcuts.defaults.ts";
 
 const PROGRAM = join(KEYS_BIN, "keys");
@@ -29,10 +29,14 @@ describe("the committed key listener", () => {
 
 // The real program on this Mac. It is never told to show a sign, and takes only a key nobody presses by chance.
 const UNUSED = { code: "Backquote", mods: ["ctrl", "alt", "shift", "cmd"] } satisfies Omit<OutsideKey, "id">;
-const dictate: OutsideKey = { id: "dictate", ...UNUSED };
+const OTHER = { ...UNUSED, code: "Minus" };
+const dictate: OutsideKey ={ id: "dictate", ...UNUSED };
 /** The same key a second time is refused, which also shows that the lines before it were handled. */
 const replies: OutsideKey = { id: "replies", ...UNUSED };
-const taken = (id: OutsideKey["id"], why: "app" | "system" = "app"): KeysEvent => ({ ev: "taken", id, why });
+const taken = (id: OutsideKey["id"], why: "app" | "system" = "app", key: Omit<OutsideKey, "id"> = UNUSED): KeysLineIn => ({ ev: "taken", id, ...key, why });
+const free = (id: OutsideKey["id"]): KeysLineIn => ({ ev: "free", id });
+/** Refused keys are tried again every 5 s; a wait for that and what is around it. */
+const RETRY_MS = 5_000, SLOW_TEST_MS = 20_000;
 
 /** Whether macOS's "picture of an area" key (Cmd+Shift+4, entry 30) is on; an entry never changed is on. */
 function screenshotKeyOn(): boolean {
@@ -49,7 +53,7 @@ describe.skipIf(process.platform !== "darwin")("the key listener on this Mac", (
     const child = Bun.spawn([PROGRAM], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
     running.push(child);
     const reader = child.stdout.pipeThrough(new TextDecoderStream()).getReader();
-    const events: KeysEvent[] = [];
+    const events: KeysLineIn[] = [];
     let rest = "";
     return {
       child,
@@ -65,7 +69,7 @@ describe.skipIf(process.platform !== "darwin")("the key listener on this Mac", (
           if (done) throw new Error(`the listener ended after ${JSON.stringify(events)}`);
           const lines = (rest + value).split("\n");
           rest = lines.pop()!;
-          events.push(...lines.map((line) => JSON.parse(line) as KeysEvent));
+          events.push(...lines.map((line) => JSON.parse(line) as KeysLineIn));
         }
         return events.slice(1);
       },
@@ -111,17 +115,67 @@ describe.skipIf(process.platform !== "darwin")("the key listener on this Mac", (
     second.say({ set: [dictate] });
     expect(await second.until(2)).toEqual([taken("dictate")]);
     first.say({ set: [] });
-    const other = { ...UNUSED, code: "Minus" };
-    first.say({ set: [{ id: "conversation", ...other }, { id: "endConversation", ...other }] });
+    first.say({ set: [{ id: "conversation", ...OTHER }, { id: "endConversation", ...OTHER }] });
     await first.until(3); // its refusal shows that the empty set before it was handled
     second.say({ set: [dictate, replies] });
     expect((await second.until(3)).slice(1)).toEqual([taken("replies")]);
   });
 
+  /** Whether `key` is held by some copy now: a new copy asks for it and ends. */
+  async function isHeld(key: Omit<OutsideKey, "id">): Promise<boolean> {
+    const probe = start();
+    // The same key twice: one refusal when it was free (its own second try), two when another copy has it.
+    probe.say({ set: [{ id: "dictate", ...key }, { id: "replies", ...key }] });
+    const said = await probe.until(2);
+    probe.child.kill();
+    await probe.child.exited;
+    return said[0]!.ev === "taken" && said[0]!.id === "dictate";
+  }
+
+  test("takes a refused key once the other app quits, and only that one", async () => {
+    const one = start(), two = start(), late = start();
+    one.say({ set: [dictate, replies] });
+    two.say({ set: [{ id: "dictate", ...OTHER }, { id: "replies", ...OTHER }] });
+    await Promise.all([one.until(2), two.until(2)]);
+    late.say({ set: [dictate, { id: "conversation", ...OTHER }] });
+    const refused = [taken("dictate"), taken("conversation", "app", OTHER)];
+    expect(await late.until(3)).toEqual(refused);
+    one.child.kill();
+    await one.child.exited;
+    expect(await isHeld(UNUSED)).toBe(false);
+    const began = Date.now();
+    expect(await late.until(4)).toEqual([...refused, free("dictate")]);
+    expect(Date.now() - began).toBeLessThan(RETRY_MS + 500);
+    expect(await isHeld(UNUSED)).toBe(true);
+    // The other one was tried several times by the time it is free, and its refusal was not repeated.
+    two.child.kill();
+    expect(await late.until(5)).toEqual([...refused, free("dictate"), free("conversation")]);
+    expect([await isHeld(UNUSED), await isHeld(OTHER)]).toEqual([true, true]);
+  }, SLOW_TEST_MS);
+
+  test("a new set ends the tries for the keys refused before it", async () => {
+    const first = start(), second = start();
+    first.say({ set: [dictate, replies] });
+    await first.until(2);
+    second.say({ set: [dictate] });
+    await second.until(2);
+    second.say({ set: [{ id: "conversation", ...OTHER }, { id: "replies", ...OTHER }] }); // its own second refusal keeps the tries going
+    await second.until(3);
+    first.child.kill();
+    await first.child.exited;
+    await Bun.sleep(RETRY_MS + 1_000);
+    expect(await isHeld(UNUSED)).toBe(false);
+    expect(await isHeld(OTHER)).toBe(true);
+    second.child.stdin.end();
+    await expect(second.until(4)).rejects.toThrow("the listener ended"); // nothing more was said
+    expect(second.events.slice(1)).toEqual([taken("dictate"), taken("replies", "app", OTHER)]);
+  }, SLOW_TEST_MS);
+
   test.skipIf(!screenshotKeyOn())("leaves macOS's own keys alone", async () => {
     const keys = start();
-    keys.say({ set: [{ id: "dictate", code: "Digit4", mods: ["cmd", "shift"] }] });
-    expect(await keys.until(2)).toEqual([taken("dictate", "system")]);
+    const picture: OutsideKey = { id: "dictate", code: "Digit4", mods: ["cmd", "shift"] };
+    keys.say({ set: [picture] });
+    expect(await keys.until(2)).toEqual([taken("dictate", "system", picture)]);
   });
 
   test("ignores what it cannot read, item by item", async () => {

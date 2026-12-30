@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { embedsHelper, writeKeysProgram } from "../scripts/build.ts";
 import { outsideKeysState, spawnKeys, startKeys, type KeysDeps, type KeysProc } from "../src/server/keys.child.ts";
 import type { KeysEvent, KeysLine, OutsideRules } from "../src/server/keys.types.ts";
+import type { OutsideKey } from "../src/shortcuts/shortcuts.defaults.ts";
 import { useTempHome } from "./test.home.ts";
 
 const home = useTempHome();
@@ -43,9 +44,9 @@ function fakeProc() {
       p.die();
     },
     print: (s: string) => out.enqueue(new TextEncoder().encode(s)),
-    die: () => {
+    die: (code = 0) => {
       p.dead = true;
-      exit(0);
+      exit(code);
     },
   };
   return p;
@@ -99,6 +100,11 @@ function world(over: Partial<KeysDeps> = {}) {
   return { bundle, folder, deps, rules, procs, spawned, logs, events, attached, pass, config, pending: () => timers.length };
 }
 
+const DICTATE: OutsideKey = { id: "dictate", code: "KeyV", mods: ["ctrl", "alt"] };
+const REPLIES: OutsideKey = { id: "replies", code: "KeyS", mods: ["ctrl", "alt", "shift"] };
+/** What the program prints about a refused key. */
+const takenLine = (key: OutsideKey, why: "app" | "system" = "app") => `${JSON.stringify({ ev: "taken", ...key, why })}\n`;
+
 const setOf = (line: string) => (JSON.parse(line) as { set: { id: string; code: string; mods: string[] }[] }).set;
 
 test("another system, or a copy that is not the service, does nothing", async () => {
@@ -119,14 +125,45 @@ test("the state says it hears keys, also while switched off, and what is taken",
   const w = world();
   const keys = startKeys(w.rules, w.deps);
   await settle();
-  w.procs[0]!.print('{"ev":"taken","id":"dictate","why":"system"}\n');
+  w.procs[0]!.print(takenLine(DICTATE, "system"));
   await settle();
-  expect(outsideKeysState()).toEqual({ works: true, failed: false, taken: [{ id: "dictate", why: "system" }] });
+  expect(outsideKeysState()).toEqual({ works: true, failed: false, taken: [{ ...DICTATE, why: "system" }] });
   w.config({ shortcutsOutside: false });
   await w.pass(2_000);
   expect(outsideKeysState()).toEqual({ works: true, failed: false, taken: [] });
   keys.stop();
   expect(outsideKeysState()).toEqual({ works: false, failed: false, taken: [] });
+});
+
+test("a freed key is no longer taken, the other one stays, and the rules hear nothing of it", async () => {
+  const w = world();
+  const keys = startKeys(w.rules, w.deps);
+  await settle();
+  w.procs[0]!.print(takenLine(DICTATE) + takenLine(REPLIES) + takenLine(REPLIES, "system"));
+  await settle();
+  expect(outsideKeysState().taken).toEqual([{ ...DICTATE, why: "app" }, { ...REPLIES, why: "system" }]);
+  const told = w.events.length;
+  expect(w.events[0]).toEqual({ ev: "taken", id: "dictate", why: "app" });
+  w.procs[0]!.print('{"ev":"free","id":"dictate"}\n{"ev":"free","id":"search"}\n{"ev":"free"}\n');
+  await settle();
+  expect(outsideKeysState().taken).toEqual([{ ...REPLIES, why: "system" }]);
+  expect(w.events).toHaveLength(told);
+  w.procs[0]!.die();
+  await settle();
+  expect(outsideKeysState().taken).toEqual([]);
+  keys.stop();
+});
+
+test("a refusal of the old key that arrives after a change is not put on the new key", async () => {
+  const w = world();
+  const keys = startKeys(w.rules, w.deps);
+  await settle();
+  w.config({ shortcuts: ["dictate=Alt+Shift+KeyD"] });
+  await w.pass(2_000);
+  w.procs[0]!.print(takenLine(DICTATE) + takenLine(REPLIES));
+  await settle();
+  expect(keys.taken()).toEqual([{ ...REPLIES, why: "app" }]);
+  keys.stop();
 });
 
 test("after giving up it tries again every 10 minutes, logs once, and a start clears the failure", async () => {
@@ -160,7 +197,7 @@ test("a program that ends again after a later try is not logged again; switching
   w.procs[2]!.die();
   await w.pass(1_000);
   expect(outsideKeysState().failed).toBe(true);
-  expect(w.logs).toHaveLength(1);
+  expect(w.logs).toHaveLength(2); // the first end and the give-up line
   w.config({ shortcutsOutside: false });
   await w.pass(30 * 60_000, brief);
   expect(outsideKeysState().failed).toBe(false);
@@ -207,9 +244,9 @@ test("a changed key is sent to the same program and clears what was taken", asyn
   const w = world();
   const keys = startKeys(w.rules, w.deps);
   await settle();
-  w.procs[0]!.print('{"ev":"taken","id":"dictate","why":"app"}\n');
+  w.procs[0]!.print(takenLine(DICTATE));
   await settle();
-  expect(keys.taken()).toEqual([{ id: "dictate", why: "app" }]);
+  expect(keys.taken()).toEqual([{ ...DICTATE, why: "app" }]);
   w.config({ shortcuts: ["dictate=Alt+Shift+KeyD"] });
   await w.pass(2_000);
   expect(w.spawned).toHaveLength(1);
@@ -221,6 +258,28 @@ test("a changed key is sent to the same program and clears what was taken", asyn
   expect(w.procs[0]!.said).toHaveLength(2);
   expect(w.procs[0]!.closed).toBe(false);
   expect(w.logs).toHaveLength(1);
+  keys.stop();
+});
+
+test("a broken config is read again at every poll, also when the repaired file has the same size and time", async () => {
+  const w = world();
+  const off = JSON.stringify({ shortcutsOutside: false }), at = new Date(1_700_000_000_000);
+  const put = (text: string) => { w.config(text); utimesSync(join(home.app, "config.json"), at, at); };
+  const keys = startKeys(w.rules, w.deps);
+  await settle();
+  const broken = "{".padEnd(off.length, "x");
+  put(broken);
+  await w.pass(6_000);
+  expect(w.procs[0]!.closed).toBe(false);
+  expect(w.logs).toHaveLength(1);
+  expect(w.logs[0]).toContain("config.json");
+  put(off);
+  await w.pass(2_000);
+  expect(w.procs[0]!.closed).toBe(true);
+  expect(w.logs).toHaveLength(1);
+  put(`${broken}x`); // broken anew after it worked: said again
+  await w.pass(4_000);
+  expect(w.logs).toHaveLength(2);
   keys.stop();
 });
 
@@ -240,6 +299,8 @@ test("switching off ends the program and on starts it again", async () => {
   expect(w.spawned).toHaveLength(2);
   expect(w.attached.at(-1)).not.toBeNull();
   keys.stop();
+  await settle();
+  expect(w.logs).toEqual([]); // both ends were asked for
 });
 
 test("a program that keeps ending is started twice, then left alone until off and on", async () => {
@@ -249,10 +310,10 @@ test("a program that keeps ending is started twice, then left alone until off an
   w.procs[0]!.die();
   await w.pass(2_000);
   expect(w.spawned).toHaveLength(2);
-  w.procs[1]!.die();
+  w.procs[1]!.die(9);
   await w.pass(60_000);
   expect(w.spawned).toHaveLength(2);
-  expect(w.logs).toHaveLength(1);
+  expect(w.logs).toEqual([expect.stringContaining("(exit 0)"), expect.stringMatching(/twice in a row \(exit 9\)/)]);
   expect(w.attached.at(-1)).toBeNull();
   w.config({ shortcutsOutside: false });
   await w.pass(2_000);
@@ -262,17 +323,19 @@ test("a program that keeps ending is started twice, then left alone until off an
   keys.stop();
 });
 
-test("a long run starts the count over", async () => {
+test("a long run starts the count over: started again each time, each end logged with its code", async () => {
   const w = world();
   const keys = startKeys(w.rules, w.deps);
   await settle();
-  w.procs[0]!.die();
-  await w.pass(2_000);
-  await w.pass(61_000);
-  w.procs[1]!.die();
-  await w.pass(2_000);
-  expect(w.spawned).toHaveLength(3);
-  expect(w.logs).toEqual([]);
+  for (const code of [5, 6, 7]) {
+    await w.pass(5 * 60_000, brief);
+    w.procs.at(-1)!.die(code);
+    await w.pass(2_000);
+  }
+  await settle();
+  expect(w.spawned).toHaveLength(4);
+  expect(w.logs).toEqual([5, 6, 7].map((code) => expect.stringContaining(`(exit ${code})`)));
+  expect(outsideKeysState().failed).toBe(false);
   keys.stop();
 });
 
@@ -293,16 +356,21 @@ test("reads lines in pieces and ignores what is not an event", async () => {
   keys.stop();
 });
 
-test("a copy of the same version and size is not written again", async () => {
-  const w = world();
+test("a good copy is not written again; one of the same size with other bytes is, before it is started", async () => {
+  const spawnedWith: string[] = [];
+  const w = world({ spawn: ([file]) => (spawnedWith.push(readFileSync(file!, "utf8")), fakeProc()) });
   const file = join(w.folder, VERSION, "keys");
   mkdirSync(join(w.folder, VERSION), { recursive: true });
-  writeFileSync(file, "KEPT KEYS"); // as long as "fake keys"
-  const keys = startKeys(w.rules, w.deps);
-  await settle();
-  expect(w.spawned).toEqual([[file]]);
-  expect(readFileSync(file, "utf8")).toBe("KEPT KEYS");
-  keys.stop();
+  for (const [there, kept] of [["fake keys", true], ["FAKE KEYS", false]] as const) {
+    writeFileSync(file, there);
+    const { ino } = statSync(file);
+    const keys = startKeys(w.rules, w.deps);
+    await settle();
+    keys.stop();
+    expect(spawnedWith.splice(0)).toEqual(["fake keys"]);
+    expect(statSync(file).ino === ino).toBe(kept); // a new copy is a new file
+  }
+  expect(statSync(file).mode & 0o777).toBe(0o755);
 });
 
 test("a missing file or a version that is no version logs once and writes nothing", async () => {
