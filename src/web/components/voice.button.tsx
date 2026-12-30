@@ -169,7 +169,8 @@ export function VoiceControls({ talk, conv, replies, managed, canConverse, micBu
       {on && (conv.pause !== null
         ? <button type="button" title={CONV_BUTTON_SAY().sendNow} onClick={conv.sendNow} className={`${STATE_CHIP} hover:bg-accent hover:text-accent-foreground max-sm:min-h-11`}><span role="status" aria-live="polite">{pauseLabel(conv.pause)}</span><span className="sr-only">. {CONV_BUTTON_SAY().sendNow}</span></button>
         // Paused: what to say is in the title (and Resume's), so the chip is never cut in the middle of the phrase.
-        : <span role="status" aria-live="polite" title={paused ? liveLabel("paused", false) : undefined} className={STATE_CHIP}>{paused ? t.paused : liveLabel(conv.state, conv.hearing)}</span>)}
+        // A phone only reads it out: Resume says it there, and the buttons stay on one line.
+        : <span role="status" aria-live="polite" title={paused ? liveLabel("paused", false) : undefined} className={cn(STATE_CHIP, paused && "max-sm:sr-only")}>{paused ? t.paused : liveLabel(conv.state, conv.hearing)}</span>)}
       {conv.resumable && (
         <button type="button" title={CONV_BUTTON_SAY().resumeTip} disabled={micBusy} onClick={conv.start} className={RESUME_CHIP}>{CONV_BUTTON_SAY().resume}</button>
       )}

@@ -98,6 +98,9 @@ describe("pausing by voice", () => {
       const html = renderToStaticMarkup(<ResumeButton onResume={() => h.c.resume()} />);
       expect(html).toContain(`aria-label="${PAUSE_SAY.resume}"`);
       expect(html).toContain(`>${PAUSE_SAY.resume}</span></button>`);
+      // Icon or word, never both: the icon only on a phone whose box is under 22rem, where the word gives way.
+      expect(html).toContain("size-4 sm:hidden @[22rem]/box:hidden");
+      expect(html).toContain('<span class="max-sm:@max-[22rem]/box:hidden">');
       (ResumeButton({ onResume: () => h.c.resume() }) as unknown as { props: { onClick: () => void } }).props.onClick();
       await advance(300);
       expect(h.state()).toBe("listening");

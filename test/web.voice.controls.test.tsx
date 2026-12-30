@@ -91,7 +91,9 @@ describe("one lit voice control at a time", () => {
 
   test("6: paused: a short chip, neutral Resume and End as one group, nothing lit, no menu; the phrase is in the titles", () => {
     const html = render({ conv: { state: "paused" }, view: on });
-    expect(html).toMatch(/<span role="status"[^>]*title="Paused — say “manager lanjut”"[^>]*>Paused<\/span>/);
+    // A phone only reads the chip out, so Resume and End keep the line.
+    expect(html).toMatch(/<span role="status"[^>]*title="Paused — say “manager lanjut”"[^>]*max-sm:sr-only[^>]*>Paused<\/span>/);
+    expect(render({ conv: { state: "listening" }, view: on })).not.toContain("max-sm:sr-only");
     expect(buttons(html).map(label)).toEqual(["Resume", "End conversation"]);
     expect(button(html, "Resume")).toContain("bg-foreground/[0.06]");
     expect(button(html, "Resume")).toContain("manager lanjut");

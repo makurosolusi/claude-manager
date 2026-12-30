@@ -51,13 +51,13 @@ export const liveLabel = (s: ConvState, hearing: boolean): string => labelOf(hea
 export const CONV_BUTTON_SAY = words(
   {
     sending: (left: number) => `Sending in ${left}…`, sendNow: "Send now (Enter)",
-    tip: "Conversation: I listen, send what you say and read the reply aloud, until you stop (Esc)",
+    tip: "Conversation: I listen, send what you say and read the reply aloud, until you press End",
     resume: "Resume conversation", resumeTip: "The conversation was on before the page reloaded: one click picks it up again",
     listen: PAUSE_SAY.resume, listenTip: PAUSE_SAY.resumeTip,
   },
   {
     sending: (left) => `Dikirim dalam ${left}…`, sendNow: "Kirim sekarang (Enter)",
-    tip: "Percakapan: saya mendengar, mengirim ucapan Anda, dan membacakan balasan, sampai Anda hentikan (Esc)",
+    tip: "Percakapan: saya mendengar, mengirim ucapan Anda, dan membacakan balasan, sampai Anda menekan Akhiri",
     resume: "Lanjutkan percakapan", resumeTip: "Percakapan menyala sebelum halaman dimuat ulang: sekali klik untuk melanjutkan",
     listen: "Lanjutkan", listenTip: "Dengarkan lagi (atau ucapkan “manager lanjut”)",
   },
@@ -79,10 +79,10 @@ export const RESUME_CHIP = `${CHIP} hover:bg-accent hover:text-accent-foreground
 /** Shown while paused ("manager jeda"): listens again, like saying "manager lanjut". */
 export function ResumeButton({ onResume }: { onResume: () => void }) {
   const t = CONV_BUTTON_SAY();
-  // A phone has no room for the word beside the state and End: the icon alone, so the state is never cut.
+  // A phone says the word too (the state chip is hidden there); a box under 22rem has no room for it: the icon alone.
   return (
     <button type="button" title={t.listenTip} aria-label={t.listen} onClick={onResume} className={`${RESUME_CHIP} inline-flex items-center justify-center max-sm:min-w-11 max-sm:rounded-md`}>
-      <Play aria-hidden className="size-4 sm:hidden" /><span className="max-sm:hidden">{t.listen}</span>
+      <Play aria-hidden className="size-4 sm:hidden @[22rem]/box:hidden" /><span className="max-sm:@max-[22rem]/box:hidden">{t.listen}</span>
     </button>
   );
 }
