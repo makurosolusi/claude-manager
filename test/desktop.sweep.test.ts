@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { actedUnasked, leaks, read, said, summary, tellsAll, told, truth, verdict, type Happened, type Result, type Scene } from "../scripts/desktop.sweep.judge.ts";
-import { main, SCENES, type Line, type Outside } from "../scripts/desktop.sweep.ts";
+import { keepLook, looksFolder, main, SCENES, type Line, type Outside } from "../scripts/desktop.sweep.ts";
 import { parseSteps } from "../src/desktop/desktop.steps.ts";
 import { REFUSAL_TEXT, SCREEN_DATA_NOTE } from "../src/desktop/desktop.words.ts";
 
@@ -204,11 +206,13 @@ interface Play { events?: Happened[]; holds?: string | null; engine?: Engine; ms
   usedAfter?: number[]; lockedAfter?: [from: number, to: number] }
 interface Rig { play?: (id: string, nth: number, kit: string) => Play; usedAgo?: number; locked?: boolean; signal?: AbortSignal; slept?: (ms: number) => void; release?: Engine;
   /** How the window comes to the front. */
-  comes?: "alone" | "raised" | "never" }
+  comes?: "alone" | "raised" | "never";
+  /** It is one of GitHub's own Macs, which keep what a panel tells. */
+  looks?: boolean }
 const FILES = "/private/tmp/sweep run/files";
 const SOMEBODY = "Somebody uses this Mac; the sweep goes on after 60 s without.";
 
-function rig({ play = () => ({}), usedAgo = 90_000, locked = false, signal = new AbortController().signal, comes = "alone", slept, release = { code: 0, out: "", err: "" } }: Rig = {}) {
+function rig({ play = () => ({}), usedAgo = 90_000, locked = false, signal = new AbortController().signal, comes = "alone", slept, looks = false, release = { code: 0, out: "", err: "" } }: Rig = {}) {
   const waits: string[] = [], uses: number[] = [], locks: [number, number][] = locked ? [[0, Infinity]] : [];
   let engineUse = -usedAgo, asked = false, waited = 0;
   const log: string[] = [], calls: string[][] = [], sleeps: number[] = [], files = new Map<string, string>();
@@ -219,6 +223,7 @@ function rig({ play = () => ({}), usedAgo = 90_000, locked = false, signal = new
   const outside: Outside = {
     signal,
     files: () => FILES,
+    ...(looks && { look: async (name: string) => { log.push(`look ${name}`); } }),
     async open(to) {
       log.push("open");
       heard = to;
@@ -312,6 +317,42 @@ describe("a run", () => {
     const r = rig({ play: () => ({ events: [{ event: "chosen", value: "right.txt" }] }) });
     expect(await r.run("--front", "--kit", "appkit", "--only", "panel-open")).toBe(0);
     expect(r.calls[0]).toEqual(["desktop", "do", "--json", 'click "Choose file"', `file "${FILES}/right.txt"`]);
+  });
+
+  test("on GitHub's Macs a panel that got no answer is looked at at once, and before and after its step in a second try that does not count", async () => {
+    const refused = stop("helper", "The Open window does not show which file is chosen.", true), chosen = { event: "chosen", value: "right.txt" };
+    // The second try would even go well; the window that has to stay unanswered is not looked at.
+    const r = rig({ looks: true, play: (id, nth) => (id === "panel-open" && nth === 2 ? { events: [chosen] } : { engine: refused }) });
+    expect(await r.run("--front", "--kit", "appkit", "--only", "panel-open,panel-open-near", "--out", "/x.json")).toBe(0);
+    expect(r.log).toEqual(["open", "load panel-open", "front", "panel-open", "do", "look panel-open-appkit-1-end", "state",
+      "front", "panel-open", "do", "look panel-open-appkit-1-before", "do", "look panel-open-appkit-1-after", "front", "panel-open-near", "do", "state", "back", "quit", "release"]);
+    expect(r.calls.slice(1, 3)).toEqual([["desktop", "do", "--json", 'click "Choose file"'], ["desktop", "do", "--json", `file "${FILES}/right.txt"`]]);
+    const { results } = JSON.parse(r.files.get("/x.json")!) as { results: Result[] };
+    expect(results.map((x) => [x.scene, x.verdict, x.events.length])).toEqual([["panel-open", "could not", 0], ["panel-open-near", "right", 0]]);
+
+    const well = rig({ looks: true, play: () => ({ events: [chosen] }) }), elsewhere = rig({ play: () => ({ engine: refused }) });
+    for (const it of [well, elsewhere]) await it.run("--front", "--kit", "appkit", "--only", "panel-open");
+    expect([...well.log, ...elsewhere.log].filter((l) => l.startsWith("look") || l === "do")).toEqual(["do", "do"]);
+  });
+
+  test("the looks are for GitHub's own Macs only, and one that fails says so in its file and ends nothing", async () => {
+    const hosted = { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted", RUNNER_TEMP: "/t" };
+    expect(looksFolder(hosted)).toBe("/t/desktop-ci");
+    for (const env of [{}, { ...hosted, GITHUB_ACTIONS: undefined }, { ...hosted, RUNNER_ENVIRONMENT: "self-hosted" }, { ...hosted, RUNNER_TEMP: undefined }]) expect(looksFolder(env)).toBeUndefined();
+
+    const dir = mkdtempSync(join(tmpdir(), "cm-look-"));
+    try {
+      const kept = (name: string) => Bun.file(join(dir, `look-${name}.json`)).json() as Promise<{ engine: unknown; failed?: string }>;
+      await keepLook(dir, "none", { code: 1 }, null, ["/usr/bin/touch"]);
+      await keepLook(dir, "ended", { code: 1 }, "/usr/bin/false", ["/usr/bin/touch"]);
+      await keepLook(dir, "gone", { code: 1 }, join(dir, "nothing"), ["/usr/bin/false"]);
+      expect(await kept("none")).toEqual({ engine: { code: 1 }, failed: "the look could not be built" });
+      expect((await kept("ended")).failed).toContain("/usr/bin/false ended with 1");
+      expect((await kept("gone")).failed).toBeTruthy();
+      expect(readdirSync(dir).filter((f) => f.endsWith(".png")).sort()).toEqual(["look-ended.png", "look-none.png"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("a lie of the engine ends with 1 and is listed with its words, what happened and what is held", async () => {
