@@ -182,10 +182,10 @@ describe("the rules", () => {
     const type = (text: string): Act => ({ verb: "type", snap: "s1", text });
     for (const role of ["AXIncrementor", "AXDateField", "AXTimeField", "AXSlider"]) {
       for (const text of ["17", "2027-02-17", "14:30", "17/02/2027", "1.5"]) expect([role, text, verdict(type(text), on("Day", role))]).toEqual([role, text, go]);
-      for (const text of ["a", "17a", "17\n", "-", "1 2"]) expect([role, text, "ask" in verdict(type(text), on("Day", role))]).toEqual([role, text, true]);
+      for (const text of ["a", "17a", "17\n", "-", "1 2"]) expect([role, text, "go" in verdict(type(text), on("Day", role))]).toEqual([role, text, false]);
       expect(verdict(type("17"), on("Pay", role))).toMatchObject({ ask: "pay" });
     }
-    expect(verdict(type("17"), on("Files", "AXList"))).toMatchObject({ ask: "shortcut" });
+    expect(verdict(type("17"), on("Files", "AXList"))).toMatchObject({ refuse: "bad-input" });
   });
 });
 

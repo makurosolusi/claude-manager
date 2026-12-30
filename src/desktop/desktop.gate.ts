@@ -6,8 +6,8 @@ import { neverApp, protectedApp } from "./desktop.programs.ts";
 import { intoRule, panelRule, pathByHand, pathRule } from "./desktop.saves.ts";
 import { startRule } from "./desktop.starts.ts";
 import { READ_FROM_MAX, SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Hold, type Kind, type Opens, type Place, type Point, type Probe, type Target, type Verdict, type WindowOp, type Zone } from "./desktop.types.ts";
-import { isOtherRisk, isVague, riskOf, tidy } from "./desktop.words.ts";
-import { FINDER_ID, inSpotlight, isEndingItem, isEndingKey, isSwitchKey, isTab, isUnsaidEnd, keysIn, opensKnown, unsaid, zoneRule } from "./desktop.zones.ts";
+import { isOtherRisk, isVague, riskOf, tidy, withoutReplacing } from "./desktop.words.ts";
+import { FINDER_ID, inSpotlight, isEndingItem, isEndingKey, isMenuItem, isSwitchKey, isTab, isUnsaidEnd, keysIn, opensKnown, unsaid, zoneRule } from "./desktop.zones.ts";
 
 export { neverApp, protectedApp };
 
@@ -397,6 +397,13 @@ const chosen = (act: Act): string[] => (act.verb === "choose" ? act.path.slice(-
 /** What an act is about: its element, or the menu item it names. */
 export const aboutOf = (act: Act, t: Target): string => nameOf(t) || (act.verb === "choose" ? tidy(act.path.at(-1)!) : "");
 
+/**
+ * A menu item whose own name ends in dots only opens a window, and that window's button is judged when it is pressed. The dots of
+ * the asked path prove nothing: there they also mean how a name begins, so "Replace…" may reach "Replace All".
+ */
+const opensWindow = (act: Act, t: Target): boolean =>
+  (act.verb === "choose" || (isPlainClick(act) && act.verb === "click" && !act.hold?.length)) && isMenuItem(t) && nameOf(t).endsWith("...");
+
 /** Set by the rules when they used what is around the target, not only the target itself. */
 interface Lean { around: boolean }
 
@@ -408,7 +415,8 @@ function risky(act: Act, probe: Probe, names: boolean, lean: Lean): Extract<Verd
   const targets = !names ? [] : probe.to ? [probe.target, probe.to] : [probe.target];
   const effect = tidy(probe.effect ?? "");
   const said = names ? chosen(act) : [];
-  const own = [...targets.flatMap((t) => [nameOf(t), t.help]), ...said];
+  const words = [...targets.flatMap((t) => [nameOf(t), t.help]), ...said];
+  const own = opensWindow(act, probe.target) ? words.map(withoutReplacing) : words;
   const vague = names && [...targets.map(nameOf), ...said, effect].some(isVague);
   if (vague) lean.around = true; // also when nothing risky is there now
   const texts = [...own, effect, ...(vague ? targets.flatMap((t) => t.context) : [])];
@@ -427,6 +435,8 @@ const movesCaret = ({ mods, key }: { mods: string[]; key: string }, t: Target): 
 const DELETE_KEYS = new Set(["backspace", "delete"]);
 const EDIT_KEYS = new Set(["c", "v", "x", "a", "z", "f"]);
 const TEXT_APPS = new Set(["com.apple.textedit", "com.apple.notes", "com.apple.iwork.pages", "com.apple.pages"]);
+/** They keep everything on this Mac and can undo it. Finder by its id: FINDER_ID may not be there yet while the modules load each other. */
+const KEEPS_HERE = new Set([...TEXT_APPS, "com.apple.finder", "com.apple.preview", "com.apple.iwork.numbers", "com.apple.numbers", "com.apple.iwork.keynote", "com.apple.keynote", "com.apple.stickies", "com.apple.freeform"]);
 
 export const BROWSER_IDS: ReadonlySet<string> = new Set([
   "com.apple.safari", "com.apple.safaritechnologypreview", "com.google.chrome", "com.google.chrome.beta", "com.google.chrome.dev", "com.google.chrome.canary",
@@ -469,9 +479,17 @@ function enterIsHarmless(p: Probe, typed: string): boolean {
   return !!own && isTextField(p.target) && ADDRESS_NAME_RE.test(nameOf(p.target)) && opensAddress(own, typed);
 }
 
+/** Roles that say no more than that nothing known has the keyboard. */
+const NO_FOCUS = new Set(["", "unknown", "window", "application", "sheet", "dialog"]);
+const hasNoFocus = (t: Target): boolean => NO_FOCUS.has(kind(t.role)) || kind(t.subrole).endsWith("dialog");
+
+/** Enter on a control of a program that keeps everything here. An Open or Save window, a program and a file nobody can name are not among it. */
+const enterStaysHere = (p: Probe): boolean =>
+  KEEPS_HERE.has(keysIn(p)) && !hasNoFocus(p.target) && !p.panel && (!p.opens || (p.opens.kind !== "program" && opensKnown(p.opens)));
+
 /** Enter: a default button that passed the word check, or a place where Enter does nothing risky. */
 function enter(probe: Probe, modified: boolean, typed = ""): Verdict {
-  if (tidy(probe.effect ?? "") || (!modified && enterIsHarmless(probe, typed))) return { go: true };
+  if (tidy(probe.effect ?? "") || (!modified && (enterIsHarmless(probe, typed) || enterStaysHere(probe)))) return { go: true };
   return { ask: "enter", name: "Enter" };
 }
 
@@ -537,14 +555,11 @@ function namesCount(act: Act, t: Target): boolean {
   return !(PLAIN_KEYS.has(key) || ((DELETE_KEYS.has(key) || key === "space") && isTextField(t)));
 }
 
-/** Roles that say no more than that nothing known has the keyboard. */
-const NO_FOCUS = new Set(["", "unknown", "window", "application", "sheet", "dialog"]);
-
 /** Space, alone or with shift, after the word check: it types, presses what has the keyboard as a click does, or scrolls. */
 function space(act: Act & { verb: "key" }, probe: Probe): Verdict {
   const t = probe.target;
   if (isTextField(t)) return { go: true };
-  if (NO_FOCUS.has(kind(t.role)) || kind(t.subrole).endsWith("dialog")) return tidy(probe.effect ?? "") ? { go: true } : { ask: "shortcut", name: act.keys };
+  if (hasNoFocus(t)) return tidy(probe.effect ?? "") ? { go: true } : { ask: "shortcut", name: act.keys };
   // It scrolls or previews there.
   if (LISTS.has(kind(t.role)) || kind(t.role) === "webarea") return { go: true };
   return unnamed(act, probe);
@@ -554,6 +569,17 @@ const TAB_LEAVES = "A Tab leaves this field. End the text there, look again and 
 const ENTER_LEAVES = "Enter leaves this field. End the text there, look again and type the rest.";
 const NO_FIELD = "This is no text field. Use click, then type.";
 const NO_TEXT = "This is no text field: select and caret work only in one.";
+
+const NO_KEYS_FIELD = "No text field has the keyboard. Click the field first, then type; for a single key use key.";
+
+/** Controls that take no typed text; letters are commands there. Any other role may be an editor the program draws itself. "browser" is the column view. */
+const TAKES_NO_TEXT = new Set(["list", "outline", "browser", "row", "button", "checkbox", "radiobutton", "popupbutton", "menubutton", "menu", "menuitem", "tabgroup", "toolbar",
+  "image", "statictext", "link", "disclosuretriangle", "slider"]);
+function takesNoText(text: string, p: Probe): boolean {
+  const role = kind(p.target.role);
+  if (isTextField(p.target) || (DIGIT_FIELDS.has(role) && DIGITS_RE.test(text.trim()))) return false;
+  return TAKES_NO_TEXT.has(role) || (role === "table" && keysIn(p) === FINDER_ID); // elsewhere a table may be a spreadsheet
+}
 
 /** `fill` reads the field back, so it must still be in it at the end: no Tab, and a line break only where it is text. */
 function badFill(text: string, t: Target): string | null {
@@ -630,6 +656,8 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   // What an Open window is given is read by its program, not run.
   const there = zoneRule(act, probe) ?? (probe.panel ? panelRule(act, probe) : startRule(act, probe));
   if (there) return there;
+  // Before the words: he is not asked about a list's name for letters it would not take.
+  if (typing(act) && takesNoText(act.text, probe) && !inSpotlight(probe) && !isCalculating(act, probe)) return { refuse: "bad-input", what: NO_KEYS_FIELD };
   const switches = probe.where !== "behind" && isSwitchKey(act);
   const names = !switches && namesCount(act, probe.target);
   const word = risky(act, probe, names, lean);
@@ -729,6 +757,17 @@ export function judge(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent
     return { ask: verdict.ask, name: unsaid(probe) ?? cutName(verdict.name) };
   } catch {
     return { refuse: "helper" }; // the reason is in the verdict; the input is not logged, it may hold typed text
+  }
+}
+
+/** True when a `type` only lacks a text field with the keyboard: one may still be coming, as after a menu item that renames. */
+export function missesField(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent): boolean {
+  if (act.verb !== "type") return false;
+  try {
+    const verdict = rules(act, probe, yesKeys, agent);
+    return "ask" in verdict ? verdict.ask === "shortcut" : "refuse" in verdict && verdict.what === NO_KEYS_FIELD;
+  } catch {
+    return false; // `judge` refuses this probe
   }
 }
 

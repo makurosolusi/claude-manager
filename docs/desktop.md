@@ -40,6 +40,10 @@ this app itself; and when it cannot tell what a button, Enter or a shortcut will
   folder, iCloud Drive and other cloud folders go without a question. Only the path is read: a link is not followed, but for the start disk's own name in `/Volumes`;
 - puts the Mac to sleep, locks it, logs you out or ends a program by force, from a menu or by a shortcut such as cmd+ctrl+Q.
 
+Enter goes without a question in programs that keep everything on this Mac and can undo it: Finder, TextEdit, Notes, Pages, Numbers,
+Keynote, Preview, Stickies and Freeform. It still asks there when its button deletes something, in a sheet or window whose button
+cannot be read, and together with cmd, ctrl or alt.
+
 "Accept all" for cookies asks: choose "Reject all" or "Only necessary" instead, which go without a question.
 
 With the mouse and keyboard agents never touch a password manager (1Password, Bitwarden, Passwords, Keychain Access and
@@ -128,6 +132,9 @@ wait "Rina"
 The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `fill`, `type`, `key`, `check`, `uncheck`,
 `select`, `caret`, `set`, `pick`, `menu`, `scroll`, `drag`, `draw`, `wait`, `window`, `file` and `read`. A step names its button or field as `see` shows it.
 
+- `type "Report"` types where the keyboard is. When no text field has it yet, as just after `menu "File > New Folder"`, it waits up to
+  2 seconds for one. If a list, a button or another control that takes no text still has it then, the step is refused and you are not
+  asked; where a program may draw its own editor, you are asked.
 - `read "Notes"` gives the agent the whole text of that element, also what is not in view; `read` alone that of the document, page, table or list at work. One answer holds 20,000 characters (`--from 20000` goes on), one list 60,000. The text is not kept in the audit, on the page or anywhere else.
 
 - `select "Notes" "Monday"` marks a text, `select "Notes" "Dear" to "Regards"` all between two; `#2` takes the second one.
@@ -177,7 +184,7 @@ be done ends the list, and the command says which one it was.
 | `claude-manager desktop see --behind "TextEdit"` | The same for the window of an app behind the others |
 | `claude-manager desktop see --in "Settings"` | The same for another window, or for `menubar`, `dock`, `desktop` or `notifications` |
 | `claude-manager desktop see --screen` | The whole screen: a picture of each display and the list of windows; it also says how many windows agents may not see |
-| `claude-manager desktop do` | Does a list of steps |
+| `claude-manager desktop do` | Does a list of steps, one per argument or line on stdin (also `do -`) |
 | `claude-manager desktop do --behind "TextEdit"` | Does them in the window of an app behind the others |
 | `claude-manager desktop do --rest` | Goes on with the step that stopped the last list |
 | `claude-manager desktop picture` | Gives the agent the picture of the last look |

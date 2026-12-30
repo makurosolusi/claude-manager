@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { askKey, badInput, badSteps, CLIPBOARD_BEHIND, detailOf, differing, judge, leansOnAround, nameOf,neverApp, parseKeys, protectedApp } from "../src/desktop/desktop.gate.ts";
+import { askKey, badInput, badSteps, CLIPBOARD_BEHIND, detailOf, differing, judge, leansOnAround, missesField, nameOf, neverApp, parseKeys, protectedApp } from "../src/desktop/desktop.gate.ts";
 import type { Act, Agent, Probe, Step, Target } from "../src/desktop/desktop.types.ts";
 
 const A: Agent = { id: "a-1", name: "Ana" };
@@ -37,6 +37,35 @@ describe("risky words", () => {
     expect(run(click, probe({ name: "Lanjutkan", context: ["Hapus semua?"] }))).toMatchObject({ ask: "delete" });
     expect(run(click, probe({ name: "OK", context: ["Saved"] }))).toEqual(go);
     expect(run(click, probe({ name: "Cancel", context: ["Delete 3 files?"] }))).toEqual(go);
+  });
+});
+
+describe("a menu item that only opens a window", () => {
+  const item = (name: string, over: Partial<Target> = {}) => probe({ name, role: "AXMenuItem", ...over });
+  const choose = (path: string): Act => ({ verb: "choose", snap: "s1", path: path.split(" > ") });
+  const menu = (path: string, real = path.split(" > ").at(-1)!) => run(choose(path), item(real));
+
+  test("its words for replacing do not count, by menu or by a click", () => {
+    for (const path of ["Edit > Find > Find and Replace…", "Edit > Find > Find and Replace...", "Edit > Replace… ", "Edit > Ganti…", "Edit > Ganti semua…", "File > Timpa…"]) expect([path, menu(path)]).toEqual([path, go]);
+    for (const name of ["Replace…", "Replace...", "Replace… ", "Ganti…", "Ganti semua…", "Timpa…"]) expect([name, run(click, item(name))]).toEqual([name, go]);
+    expect(run(click, item("Find and Replace…", { help: "Replace text" }))).toEqual(go);
+  });
+
+  test("without the dots, on a button and for every other word it asks as before", () => {
+    expect(menu("Edit > Replace All")).toEqual({ ask: "delete", name: "Replace All" });
+    expect(run(click, item("Replace All"))).toMatchObject({ ask: "delete" });
+    expect(run(click, probe({ name: "Replace…" }))).toMatchObject({ ask: "delete" });
+    expect(run(click, probe({ name: "Overwrite" }))).toMatchObject({ ask: "delete" });
+    expect(menu("File > Delete Account…")).toMatchObject({ ask: "delete" });
+    expect(menu("Message > Send…")).toMatchObject({ ask: "send" });
+    expect(menu("File > Replace and Delete…")).toMatchObject({ ask: "delete" });
+    expect(menu("File > Replace and Send…")).toMatchObject({ ask: "send" });
+    expect(run({ ...click, hold: ["alt"] } as Act, item("Replace…"))).toMatchObject({ ask: "delete" }); // alt may turn it into another item
+  });
+
+  test("dots in the path alone prove nothing: they also mean how a name begins", () => {
+    expect(menu("Edit > Replace…", "Replace All")).toMatchObject({ ask: "delete" });
+    expect(menu("Edit > Replace…", "")).toMatchObject({ ask: "delete" }); // a menu filled only once it opens: the name is not known yet
   });
 });
 
@@ -511,14 +540,99 @@ describe("no word check where nothing happens by itself", () => {
     expect(run(click, probe())).toMatchObject({ ask: "unnamed" });
   });
 
-  test.each(["AXList", "AXButton", "AXWebArea"])("outside a text field (%s) typing asks and delete keys delete", (role) => {
+  test.each(["AXList", "AXButton", "AXWebArea"])("outside a text field (%s) typing does not go and delete keys delete", (role) => {
     const p = probe({ role, name: "Inbox" });
-    expect(run(type("e"), p)).toEqual({ ask: "shortcut", name: "Inbox" });
+    expect(run(type("e"), p)).toEqual(role === "AXWebArea" ? { ask: "shortcut", name: "Inbox" } : noField);
     for (const k of ["backspace", "delete"]) expect(run(key(k), p)).toEqual({ ask: "delete", name: "Inbox" });
   });
 
   test("a default button does not let letters through outside a text field", () => {
-    expect(run(type("a\n"), probe({ role: "AXList" }, { effect: "OK" }))).toMatchObject({ ask: "shortcut" });
+    expect(run(type("a\n"), probe({ role: "AXList" }, { effect: "OK" }))).toEqual(noField);
+    expect(run(type("a\n"), probe({ role: "AXGroup" }, { effect: "OK" }))).toMatchObject({ ask: "shortcut" });
+  });
+});
+
+const noField = { refuse: "bad-input", what: "No text field has the keyboard. Click the field first, then type; for a single key use key." } as const;
+const finder = { app: "Finder", bundleId: "com.apple.finder", title: "Downloads" };
+
+describe("typing where no text field has the keyboard", () => {
+  test.each(["AXList", "AXOutline", "AXBrowser", "AXRow", "AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXMenu", "AXMenuItem", "AXTabGroup", "AXToolbar",
+    "AXImage", "AXStaticText", "AXLink", "AXDisclosureTriangle", "AXSlider"])("%s takes no text: refused, whatever it is called",(role) => {
+    for (const name of ["", "Files", "Delete"]) {
+      for (const text of ["abc", "abc\n"]) {
+        expect([name, text, run(type(text), probe({ role, name }, finder))]).toEqual([name, text, noField]);
+      }
+    }
+  });
+
+  test.each(["AXWindow", "AXUnknown", "", "AXGroup", "AXWebArea", "AXScrollArea", "AXCell", "AXTable", "AXLayoutArea"])("%s may be an editor of the program's own: he is asked", (role) => {
+    expect(run(type("abc"), probe({ role }))).toEqual({ ask: "shortcut", name: "Mail" });
+  });
+
+  test("a table takes none in Finder only", () => {
+    expect(run(type("abc"), probe({ role: "AXTable" }, finder))).toEqual(noField);
+    expect(run(type("abc"), probe({ role: "AXTable" }, { bundleId: "com.apple.iWork.Numbers" }))).toMatchObject({ ask: "shortcut" });
+  });
+
+  test("a text field, digits, Calculator, Spotlight, a protected app and fill are as before", () => {
+    expect(run(type("abc"), probe({ role: "AXTextField" }, finder))).toEqual(go);
+    expect(run(type("17"), probe({ role: "AXSlider", name: "Volume" }))).toEqual(go);
+    expect(run(type("17"), probe({ role: "AXDateField" }))).toEqual(go);
+    expect(run(type("7"), probe({ name: "7" }, { app: "Calculator", bundleId: "com.apple.calculator" }))).toEqual(go);
+    expect(run(type("notes"), probe({ role: "AXList" }, { app: "Spotlight", bundleId: "com.apple.Spotlight" }))).toEqual(go);
+    expect(run(type("ls"), probe({ role: "AXList" }, { app: "Terminal", bundleId: "com.apple.Terminal" }))).toMatchObject({ ask: "protected-app" });
+    expect(run({ verb: "fill", snap: "s1", at: { ref: 1 }, text: "x" }, probe({ role: "AXList" }, finder))).toMatchObject({ refuse: "bad-input", what: expect.stringContaining("This is no text field.") });
+  });
+
+  test("only a type that lacks its field is worth a wait", () => {
+    const waits = (act: Act, p: Probe, yes = new Set<string>()) => missesField(act, p, yes, A);
+    const list = probe({ role: "AXList" }, finder), web = probe({ role: "AXWebArea" });
+    expect([waits(type("abc"), list), waits(type("abc\n"), list), waits(type("abc"), web), waits(type("a".repeat(501)), web)]).toEqual([true, true, true, true]);
+    expect(waits(type("abc"), web, new Set([askKey(A, type("abc"), web)]))).toBe(false);
+    const others: [Act, Probe][] = [
+      [type("abc"), probe({ role: "AXTextField" })], [type("abc"), probe({ role: "AXTextField", secure: true })], [type("abc"), probe({ role: "AXTextField", name: "Password" })],
+      [type("ls"), probe({ role: "AXList" }, { bundleId: "com.apple.Terminal" })], [type("abc"), probe({ role: "AXList" }, { app: "1Password", bundleId: "com.1password.1password" })],
+      [{ verb: "fill", snap: "s1", at: { ref: 1 }, text: "x" }, list], [key("space"), probe({ role: "AXWindow" })], [type("abc"), {} as Probe],
+    ];
+    for (const [act, p] of others) expect([act, p, waits(act, p)]).toEqual([act, p, false]);
+  });
+});
+
+describe("Enter where everything stays on this Mac and can be undone", () => {
+  const KEEPS = ["com.apple.finder", "com.apple.Preview", "com.apple.iWork.Numbers", "com.apple.Numbers", "com.apple.iWork.Keynote", "com.apple.Keynote", "com.apple.Stickies", "com.apple.freeform", "com.apple.TextEdit", "com.apple.Notes", "com.apple.iWork.Pages", "com.apple.Pages"];
+  const asks = { ask: "enter", name: "Enter" } as const;
+
+  test.each(KEEPS)("%s: on a control it goes, as a key and at the end of a text", (bundleId) => {
+    for (const role of ["AXTextField", "AXList", "AXOutline", "AXCell"]) expect([role, run(key("enter"), probe({ role }, { bundleId }))]).toEqual([role, go]);
+    expect(run(type("abc\n"), probe({ role: "AXTextField" }, { bundleId }))).toEqual(go);
+  });
+
+  test("not on a window, a sheet or a dialog, nor with cmd, ctrl or alt, nor in an Open or Save window", () => {
+    for (const role of ["AXWindow", "AXSheet", "AXDialog", "AXApplication", "AXUnknown", ""]) expect([role, run(key("enter"), probe({ role }, finder))]).toEqual([role, asks]);
+    expect(run(key("enter"), probe({ role: "AXGroup", subrole: "AXApplicationDialog" }, finder))).toEqual(asks);
+    for (const k of ["cmd+enter", "ctrl+enter", "alt+enter"]) expect([k, run(key(k), probe({ role: "AXTextField" }, finder))]).toEqual([k, asks]);
+    expect(run(key("enter"), probe({ role: "AXTextField" }, { bundleId: "com.apple.TextEdit", panel: { kind: "save", button: "" } }))).toEqual(asks);
+  });
+
+  test("risky words still ask", () => {
+    for (const effect of ["Delete", "Move to Trash"]) expect(run(key("enter"), probe({ role: "AXTextField" }, { ...finder, effect }))).toEqual({ ask: "delete", name: effect });
+    expect(run(type("abc\n"), probe({ role: "AXTextField" }, { ...finder, effect: "Replace" }))).toMatchObject({ ask: "delete" });
+  });
+
+  test("a program or a file nobody can name is asked about, a plain file or folder is not", () => {
+    const opening = (opens: Probe["opens"]) => run(key("enter"), probe({ role: "AXOutline" }, { ...finder, opens }));
+    expect([opening({ kind: "program", app: "Mail" }), opening({ kind: "other" }), opening({ kind: "file", app: "run.command", runs: true })]).toEqual([asks, asks, asks]);
+    expect([opening({ kind: "file" }), opening({ kind: "folder" })]).toEqual([go, go]);
+  });
+
+  test("everywhere else it asks as before", () => {
+    for (const bundleId of ["com.apple.mail", "com.apple.MobileSMS", "org.new.app"]) {
+      expect([bundleId, run(key("enter"), probe({ role: "AXTextField" }, { bundleId }))]).toEqual([bundleId, asks]);
+      expect([bundleId, run(type("abc\n"), probe({ role: "AXTextField" }, { bundleId }))]).toEqual([bundleId, asks]);
+    }
+    expect(run(key("enter"), probe({ role: "AXTextField" }, { app: "Safari", bundleId: "com.apple.Safari", enterIn: { web: true, text: "" } }))).toEqual(asks);
+    // A panel over Finder has the keys, not Finder.
+    expect(run(key("enter"), probe({ role: "AXTextField" }, { ...finder, owner: { pid: 7, app: "New", bundleId: "org.new.app" } }))).toEqual(asks);
   });
 });
 

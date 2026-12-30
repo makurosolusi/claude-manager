@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { heldText, isVague, REFUSAL_TEXT, refusalText, riskOf, RISK_ORDER } from "../src/desktop/desktop.words.ts";
+import { askedLine, heldText, isVague, REFUSAL_TEXT, refusalText, riskOf, RISK_ORDER } from "../src/desktop/desktop.words.ts";
 import { askTitle, refusal } from "../src/server/desktop.say.ts";
 
 // Every word of the contract's table (and RISKY_RE's), in both languages.
@@ -71,5 +71,11 @@ describe("texts", () => {
 
   test("the held text names the question and the way on", () => {
     expect(heldText({ verb: "click", name: "Send", app: "Mail" })).toBe('The owner is asked: "click Send in Mail?". Run `desktop wait`, then the same command.');
+  });
+
+  test("a name that is empty or only repeats the program's is left out for the agent too", () => {
+    for (const name of ["Finder", " finder ", "", "  "]) expect(askedLine({ verb: "type", name, app: "Finder" })).toBe('The owner is asked: "type in Finder?".');
+    expect(heldText({ verb: "type", name: "Finder", app: "Finder" })).toBe('The owner is asked: "type in Finder?". Run `desktop wait`, then the same command.');
+    expect(askedLine({ verb: "type", name: "Finder 2", app: "Finder" })).toBe('The owner is asked: "type Finder 2 in Finder?".');
   });
 });

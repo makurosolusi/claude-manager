@@ -334,7 +334,7 @@ test("`using` is true while a question is open, false after a Stop", async () =>
 });
 
 test("the text to be typed is only for the owner's page", async () => {
-  replies.probe = { probe: { ...PROBE, target: { ...PROBE.target, role: "AXGroup", name: "Canvas" } } };
+  replies.probe = { probe: { ...PROBE, app: "Terminal", bundleId: "com.apple.Terminal", target: { ...PROBE.target, role: "AXGroup", name: "Canvas" } } };
   await agent({ do: "see", image: false });
   const held = await agent({ do: "act", act: { verb: "type", snap: "snap-1", text: "halo" } });
   expect(held.body.held).toMatchObject({ name: "Canvas" });

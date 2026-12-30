@@ -287,8 +287,8 @@ describe("every road to the same result", () => {
       said(click(2), openIn(program, "secret.pdf", { opens: NOTE }, FIELD)),
     ];
     expect(steps(PROGRAMS.Chrome)).toEqual(["go", ...Array(8).fill("send")]);
-    // Space on a button asks everywhere, as it did.
-    expect(steps(PROGRAMS.TextEdit)).toEqual(["go", "go", "go", "shortcut", ...Array(5).fill("go")]);
+    // Space presses the button, as a click does.
+    expect(steps(PROGRAMS.TextEdit)).toEqual(Array(9).fill("go"));
     expect(verdict(click(), openIn(PROGRAMS.Chrome, "Open"))).toEqual({ ask: "send", name: "Google Chrome" });
     // Going into a folder gives nothing; a program nobody knows sends.
     expect(said(click(2), openIn(PROGRAMS.Chrome, "Pictures", { opens: FOLDER }, ROW))).toBe("go");

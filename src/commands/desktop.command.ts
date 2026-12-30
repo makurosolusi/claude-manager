@@ -39,7 +39,7 @@ Use the mouse and keyboard of this Mac. The owner turns it on, watches, and is a
   desktop see --in "Settings"             The same of the window with that title, or of menubar, dock, desktop or notifications
   desktop see --screen                    The whole screen: a picture of each display and the list of windows
   desktop do 'click "Save"' [--behind "<app>"] [--snap <id>] [--json]
-                                          A list of steps in one call, the fast way: one per argument or line on stdin, at most 50
+                                          A list of steps in one call, the fast way: one per argument or line on stdin (also do -), at most 50
   desktop do --rest                       Go on with the step that stopped the last list
   desktop picture                         The last look's picture as one data: address
 
@@ -333,7 +333,9 @@ async function doSteps(agent: Agent, { values, positionals }: Parsed, io: Deskto
     if (words.length) throw usageError("desktop", "do --rest goes on with the last list and takes no steps", USAGE);
     if (values.behind !== undefined) throw usageError("desktop", "do --rest goes on in the window of the last list and takes no --behind", USAGE);
   } else {
-    const read = parseSteps(words.length ? words.join("\n") : await io.stdin(), { snap: values.snap, behind: values.behind, readSvg: io.readSvg });
+    const isStdin = !words.length || words.includes("-");
+    if (isStdin && words.length > 1) throw usageError("desktop", "do - reads the steps from stdin and takes no other steps", USAGE);
+    const read = parseSteps(!isStdin ? words.join("\n") : await io.stdin(), { snap: values.snap, behind: values.behind, readSvg: io.readSvg });
     if (!read.ok) {
       io.err(`${read.line ? `Line ${read.line}: ` : ""}${read.error}${/[.!?]$/.test(read.error) ? "" : "."} Nothing was done.`);
       return 1;

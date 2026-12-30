@@ -1574,11 +1574,17 @@ test("the card says what the page says, in both languages", () => {
 });
 
 const typing = (snap: string, text: string): Act => ({ verb: "type", snap, text });
+/** Types, and lets the time pass in which a text field may still come. */
+async function typed(r: Rig, text: string) {
+  const going = act(r, typing(await see(r), text));
+  await r.rig.advance(2_500, 100);
+  return going;
+}
 
 test("a question for typing shows the text on the card and the page, and nowhere else", async () => {
   const r = makeRig();
   r.rig.probe = probeOf("Canvas", { target: target("Canvas", { role: "AXGroup" }) });
-  const got = await act(r, typing(await see(r), "halo"));
+  const got = await typed(r, "halo");
   if (got.ok || !("held" in got)) throw new Error(`not asked: ${JSON.stringify(got)}`);
   expect(r.rig.last("card")).toMatchObject({ detail: "Text: “halo”" });
   expect(r.broker.view().ask!.detail).toEqual({ kind: "text", text: "halo" });
@@ -1591,7 +1597,7 @@ test("the card's detail is in the owner's language, fits the card, and is left o
   const r = makeRig();
   r.rig.config.lang = "id";
   r.rig.probe = probeOf("Canvas", { target: target("Canvas", { role: "AXGroup" }) });
-  await act(r, typing(await see(r), "😀".repeat(500)));
+  await typed(r, "😀".repeat(500));
   const line = r.rig.last("card")!.detail as string;
   expect(line).toBe(`Teks: “${"😀".repeat(500)}”`);
   expect([...line].length).toBeLessThanOrEqual(600);
@@ -1599,6 +1605,120 @@ test("the card's detail is in the owner's language, fits the card, and is left o
   await ask(plain);
   expect(plain.rig.last("card")).not.toHaveProperty("detail");
   expect(plain.broker.view().ask).not.toHaveProperty("detail");
+});
+
+// ---- type waits for its text field ----
+
+const FINDER = { app: "Finder", bundleId: "com.apple.finder", title: "Downloads" };
+const focused = (role: string, name = "", over: Partial<Probe> = {}) => probeOf(name, { ...FINDER, target: target(name, { role }), ...over });
+/** The screen turns from `before` into `after` at `ms` after the look. */
+async function turning(r: Rig, before: Probe, after: Probe | HelperError, ms: number, text = "name") {
+  const snap = await see(r), at = r.rig.now() + ms;
+  r.rig.on.probe = () => (r.rig.now() < at ? { probe: before } : after instanceof HelperError ? Promise.reject(after) : { probe: after });
+  const start = r.rig.now();
+  let end = -1;
+  const going = act(r, typing(snap, text)).then((got) => ((end = r.rig.now() - start), got));
+  await r.rig.advance(3_000, 100);
+  return { got: await going, end };
+}
+
+test("field 1: a menu's text field comes 300 ms later: typed, nobody is asked", async () => {
+  for (const text of ["name", "name\n"]) {
+    const r = makeRig();
+    const { got, end } = await turning(r, focused("AXList", "list view"), focused("AXTextField", "untitled folder"), 300, text);
+    expect([got, end]).toEqual([{ ok: true }, 300]);
+    expect(r.rig.last("act")).toMatchObject({ act: { verb: "type", text }, expect: "h-untitled folder" });
+    expect([r.rig.count("act"), r.rig.count("card"), r.rig.count("probe")]).toEqual([1, 0, 4]);
+    expect(r.rig.audits.filter((a) => a.verb === "type").map((a) => a.decision)).toEqual(["allow"]);
+  }
+});
+
+test("field 2: still a list after 2 s: refused with what to do, nothing typed, nobody asked", async () => {
+  const r = makeRig(), list = focused("AXList", "list view");
+  const { got, end } = await turning(r, list, list, 0);
+  expect(got).toMatchObject({ refused: "bad-input", message: expect.stringContaining("No text field has the keyboard. Click the field first, then type; for a single key use key.") });
+  expect([end, r.rig.count("act"), r.rig.count("card"), r.broker.view().ask]).toEqual([2_000, 0, 0, null]);
+  expect(r.rig.audits.filter((a) => a.verb === "type")).toMatchObject([{ decision: "deny", note: "bad-input" }]);
+});
+
+test("field 3: a web area or a bare window is asked about once, after the wait; his Yes then goes without one", async () => {
+  for (const role of ["AXWebArea", "AXWindow"]) {
+    const r = makeRig(), page = focused(role, "", { app: "New", bundleId: "org.new.app" });
+    const { got, end } = await turning(r, page, page, 0);
+    expect([why(got), end, r.rig.count("card"), r.rig.count("act")]).toEqual(["held", 2_000, 1, 0]);
+    r.broker.answer(r.broker.view().ask!.id, true);
+    const again = await turning(r, page, page, 0);
+    expect([why(again.got), again.end, r.rig.count("card"), r.rig.count("act")]).toEqual(["ok", 0, 1, 1]);
+  }
+});
+
+test("field 3: his Yes for a web area types nothing into another screen", async () => {
+  const r = makeRig(), page = focused("AXWebArea", "Canvas");
+  await turning(r, page, page, 0);
+  r.broker.answer(r.broker.view().ask!.id, true);
+  const { got } = await turning(r, focused("AXList", "list view"), focused("AXWebArea", "Other"), 300);
+  expect([why(got), r.rig.count("act")]).toEqual(["held", 0]);
+});
+
+test("field 4, 12: a text field, a sum or digits for a date do not wait", async () => {
+  for (const [p, text] of [
+    [focused("AXTextField", "Name"), "name"], [focused("AXDateField", "Day"), "17"], [focused("AXWindow", "", { app: "Calculator", bundleId: "com.apple.calculator" }), "7"],
+  ] as const) {
+    const r = makeRig();
+    const { got, end } = await turning(r, p, p, 0, text);
+    expect([text, got, end, r.rig.count("probe"), r.rig.count("act")]).toEqual([text, { ok: true }, 0, 1, 1]);
+  }
+});
+
+for (const [name, how, want] of [
+  ["Stop", (r: Rig) => void r.broker.stop(), "stopped"],
+  ["the owner's mouse", (r: Rig) => r.rig.emit({ ev: "owner" }), "paused"],
+  ["a locked screen", (r: Rig) => r.rig.emit({ ev: "screen", locked: true }), "locked"],
+] as const) {
+  test(`field 5: ${name} ends the wait at once`, async () => {
+    const r = makeRig();
+    r.rig.probe = focused("AXList");
+    const going = act(r, typing(await see(r), "name"));
+    await r.rig.advance(300, 100);
+    const before = r.rig.count("probe");
+    expect(before).toBeGreaterThan(2);
+    how(r);
+    expect(why(await going)).toBe(want); // the clock stands still
+    r.rig.probe = focused("AXTextField");
+    await r.rig.advance(3_000, 100);
+    expect([r.rig.count("probe"), r.rig.count("act"), r.rig.count("card")]).toEqual([before, 0, 0]);
+  });
+}
+
+test("field 5: a caller that went away ends the wait; what the helper refuses does too", async () => {
+  const r = makeRig(), gone = new AbortController();
+  r.rig.probe = focused("AXList");
+  const going = r.broker.agent({ agent: A, do: "act", act: typing(await see(r), "name") }, gone.signal);
+  await r.rig.advance(300, 100);
+  const before = r.rig.count("probe");
+  gone.abort();
+  await r.rig.advance(100);
+  expect(why(await going)).toBe("see-first");
+  expect([r.rig.count("probe"), r.rig.count("act")]).toEqual([before, 0]);
+  const s = makeRig();
+  const { got, end } = await turning(s, focused("AXList"), new HelperError("other-app", "Another app came to the front."), 200);
+  expect([why(got), end, s.rig.count("act")]).toEqual(["other-app", 200, 0]);
+});
+
+test("field 6: a password field comes instead: secure, nothing typed", async () => {
+  const r = makeRig(), secret = focused("AXTextField", "Password", { target: target("Password", { role: "AXTextField", secure: true }) });
+  const { got, end } = await turning(r, focused("AXList"), secret, 100);
+  expect([why(got), end, r.rig.count("act"), r.rig.count("card")]).toEqual(["secure", 100, 0, 0]);
+});
+
+test("field 7, 13: a protected app asks at once, and fill has its own refusal at once", async () => {
+  const r = makeRig(), list = focused("AXList", "", { app: "Terminal", bundleId: "com.apple.Terminal" });
+  const { got, end } = await turning(r, list, list, 0);
+  expect([(got as { held: { risk: string } }).held.risk, end]).toEqual(["protected-app", 0]);
+  const f = makeRig();
+  f.rig.probe = focused("AXList");
+  expect(await act(f, { verb: "fill", snap: await see(f), at: { ref: 1 }, text: "x" })).toMatchObject({ refused: "bad-input", message: expect.stringContaining("This is no text field.") });
+  expect(f.rig.count("probe")).toBe(1);
 });
 
 // ---- a Yes is for this action only ----

@@ -1,7 +1,7 @@
 // What an agent reads of a look at the screen and of a list of steps. Pure.
 import { BROWSER_IDS } from "./desktop.gate.ts";
 import type { ActResult, Kind, Node, Reason, Rect, RunView, ScreenView, Snap } from "./desktop.types.ts";
-import { refusalText, SCREEN_DATA_NOTE, tidy } from "./desktop.words.ts";
+import { askedLine, refusalText, SCREEN_DATA_NOTE, tidy } from "./desktop.words.ts";
 
 export const NAME_CUT = 100;
 const LINE_CUT = 60, LEFT_SHOWN = 10;
@@ -84,7 +84,7 @@ function nextLine(why: NotDone, later: boolean, behind: string | undefined): str
 
 function whyText(why: NotDone): string {
   // Not heldText: its "then the same command" would send the whole list again.
-  if ("held" in why) return sentence(`The owner is asked: "${why.held.verb} ${why.held.name} in ${why.held.app}?".`);
+  if ("held" in why) return sentence(askedLine(why.held));
   return sentence(why.message || refusalText(why.refused, { typed: why.typed }));
 }
 

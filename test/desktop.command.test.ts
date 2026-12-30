@@ -280,7 +280,7 @@ describe("do", () => {
   const done = (from: number, to: number) => at(from, to).map(({ line }) => ({ line }));
   const ran = (more: Partial<RunView>): ActResult => ({ ok: true, run: { id: "r1", of: 7, done: done(1, 7), ms: 1_900, more: false, left: [], snap, ...more } });
   const stopAt5 = (why: Exclude<ActResult, { ok: true }>) => ran({ done: done(1, 4), ms: 1_200, left: at(5, 7), stop: { line: 7, why } });
-  const held: Exclude<ActResult, { ok: true }> = { ok: false, held: { id: "q", key: "k", agent: who, verb: "click", risk: "send", name: "Kirim", app: "Safari", at: 0, until: 1 } };
+  const held: Extract<ActResult, { held: unknown }> = { ok: false, held: { id: "q", key: "k", agent: who, verb: "click", risk: "send", name: "Kirim", app: "Safari", at: 0, until: 1 } };
   const look = lookText(snap, null);
 
   test("all done: the count, then the look", async () => {
@@ -298,6 +298,22 @@ describe("do", () => {
     expect(await runDesktop(["do", 'click "Besar"', "key enter"], io)).toBe(0);
     expect(f.sent[0]).toMatchObject({ steps: [{ line: 1, text: 'click "Besar"' }, { line: 2, text: "key enter" }] });
     expect(f.sent[0]).not.toHaveProperty("snap");
+  });
+
+  test("do - reads the list on stdin; with other steps it is refused and nothing is read or sent", async () => {
+    const f = fake([ran({ of: 2, done: [{ line: 1 }, { line: 2 }] })], 'click "Besar"\nkey enter\n');
+    expect(await runDesktop(["do", "-"], f.io)).toBe(0);
+    expect(f.sent[0]).toMatchObject({ steps: [{ line: 1, text: 'click "Besar"' }, { line: 2, text: "key enter" }] });
+    const g = fake([ran({})], LIST);
+    const io = { ...g.io, stdin: () => Promise.reject(new Error("read")) };
+    for (const words of [["-", "key a"], ["key a", "-"], ["-", "-"]]) await expect(runDesktop(["do", ...words], io)).rejects.toThrow("do - reads the steps from stdin and takes no other steps");
+    expect(g.sent).toEqual([]);
+  });
+
+  test("the program's name is not said twice in the question", async () => {
+    const f = fake([stopAt5({ ...held, held: { ...held.held, verb: "type", name: "Finder", app: "Finder" } })], LIST);
+    expect(await runDesktop(["do"], f.io)).toBe(75);
+    expect(f.out.join("\n")).toContain('The owner is asked: "type in Finder?".');
   });
 
   test.each([

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type Helper, HelperError, type HelperMethod, lookNumbers } from "../desktop/desktop.client.ts";
 import { isNewAct, needsNew, OLD_HELPER, withoutNeeds } from "../desktop/desktop.controls.ts";
-import { askKey, detailOf, differing, judge, leansOnAround, nameOf } from "../desktop/desktop.gate.ts";
+import { askKey, detailOf, differing, judge, leansOnAround, missesField, nameOf } from "../desktop/desktop.gate.ts";
 import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
 import { createLock } from "../desktop/desktop.lock.ts";
 import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type Box, type Count, type DesktopStatus, IDLE_MS, type On, type Probe, QUIET_MS, type Reason, type Risk, type ScreenView, type Snap, SPEAKS, type State, type Target, type Verdict, type Which } from "../desktop/desktop.types.ts";
@@ -30,6 +30,9 @@ const CROP_TIMEOUT_MS = 5_000;
 /** How long an action is tried again while its target changes, and the wait before every try after the second. */
 const AGAIN_MS = 2_000;
 const AGAIN_GAP_MS = 60;
+/** How long `type` waits for a text field to get the keyboard, and between two looks for it. */
+const FIELD_MS = 2_000;
+const FIELD_GAP_MS = 100;
 /** How many times a question is prepared while its target changes. */
 const ASK_ROUNDS = 3;
 const NO_STATE = "This is no checkbox or switch, so it cannot be checked or unchecked. Use click.";
@@ -747,6 +750,14 @@ export function createDesktopBroker(deps: BrokerDeps) {
       first = await probed(turn, part(0));
     }
     if ("no" in first) return first.no;
+    // The keys are judged by where they go once they have arrived there: a menu item may still be opening its field.
+    for (const until = deps.now() + FIELD_MS; deps.now() < until && missesField(whole, first.probe, asks.yes(), agent); ) {
+      await nap(FIELD_GAP_MS);
+      const end = recheck(turn) ?? (turn.gone() ? nobodyWaits() : null);
+      if (end) return end;
+      first = await probed(turn, part(0));
+      if ("no" in first) return first.no;
+    }
     // Between a verdict and what follows from it nothing waits.
     const aim = first.probe;
     /** The newest one: only this is judged, shown to the owner and pressed. */

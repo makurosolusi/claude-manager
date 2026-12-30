@@ -546,7 +546,9 @@ test("what a step says reaches no audit line, log, note or status: an app, a dra
       r.rig.on.probe = () => ({ probe: r.rig.probe }); // a name on the screen may be shown to him; here it is the agent's words that count
       fail(r);
       const s = make();
-      await run(r, [s]);
+      const going = run(r, [s]);
+      await r.rig.advance(2_500, 100); // typing waits for a text field
+      await going;
       // The owner alone reads on his page what he is asked to allow.
       const { ask, ...status } = r.broker.view();
       expect([what, s.do, JSON.stringify([r.rig.audits, logged, r.rig.note, status, { ...ask, detail: null }])]).not.toEqual([what, s.do, expect.stringContaining(SECRET)]);
