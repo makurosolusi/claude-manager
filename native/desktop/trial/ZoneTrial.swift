@@ -72,7 +72,7 @@ final class MadeUpZones {
     c.running = { [self] in programs.filter { !gone.contains($0.pid) } }
     c.program = { [self] pid in programs.first { $0.pid == pid && !gone.contains(pid) } }
     c.front = { [self] in programs.first { $0.pid == front } }
-    c.keeps = { _ in true }
+    c.keeps = { _ in true }; c.isHere = { _ in true }
     c.set = { [self] _, name, _ in done.append("set \(name)"); return .success }
     c.press = { [self] _, action in done.append(action); return .success }
     c.activate = { [self] _ in done.append("activate") }

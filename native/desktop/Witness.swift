@@ -53,11 +53,13 @@ extension PlaceCalls {
   /// Whether a window that is not drawn may be there still, only on another desktop, hidden or minimised: that is not closed. So is one of which nobody
   /// says. `isNamed`: whether its program names it still, nil when that does not answer. A program that closes a window and keeps it does not, but neither
   /// does it name one on another desktop: so it is asked only where macOS answers for other windows that this one has no desktop.
-  func isAway(_ id: CGWindowID, _ pid: pid_t, isNamed: () -> Bool?) -> Bool {
+  func isAway(_ id: CGWindowID, _ pid: pid_t, _ window: AXUIElement?, isNamed: () -> Bool?) -> Bool {
     let all = all()
     guard !all.isEmpty else { return true } // no answer: there is always some window
     guard all.contains(where: { $0.id == id && $0.pid == pid }) else { return false }
-    return keeps(id) || !tellsDesktops() || isNamed() != false
+    // One that its program closed and holds on to has its desktop still. Only when that is shown now and macOS knows the window's element no more was it closed.
+    let isClosed = !keeps(id) || isHere(id) && window.map(isOver) == true
+    return !isClosed || !tellsDesktops() || isNamed() != false
   }
   /// Whether macOS answers at all which windows have a desktop.
   func tellsDesktops() -> Bool { drawn().contains { keeps($0.id) } }
@@ -66,7 +68,7 @@ extension PlaceCalls {
     value(AXUIElementCreateApplication(pid), kAXWindowsAttribute).map { axElements($0).contains { CFEqual($0, window) } }
   }
   /// Nil while nobody says, and while it is away.
-  func isThere(_ id: CGWindowID, _ pid: pid_t, isNamed: () -> Bool?) -> Bool? { Witness(after: drawn(), id, pid) { isAway(id, pid, isNamed: isNamed) }.windowThere }
+  func isThere(_ id: CGWindowID, _ pid: pid_t, _ window: AXUIElement, isNamed: () -> Bool?) -> Bool? { Witness(after: drawn(), id, pid) { isAway(id, pid, window, isNamed: isNamed) }.windowThere }
 }
 
 /// One ledger for each of the last windows. Belongs to the work queue.
@@ -126,25 +128,26 @@ struct Subject {
   var frame: AXUIElement?
 }
 
+func askRole(_ el: AXUIElement) -> (AXError, String?) {
+  #if CM_TRIAL
+  if let madeUp { let role = madeUp.value(el, kAXRoleAttribute) as? String; return (role == nil ? .invalidUIElement : .success, role) }
+  #endif
+  var v: CFTypeRef?
+  let e = AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &v)
+  Late.note(e)
+  return (e, v as? String)
+}
 /// The macOS calls the reader needs, so that a test can stand in for them.
 struct WitnessCalls {
   var windows: () -> [Win] = drawn
-  var isAway: (CGWindowID, pid_t) -> Bool = { world.places.isAway($0, $1) { nil } }
+  var isAway: (CGWindowID, pid_t) -> Bool = { world.places.isAway($0, $1, nil) { nil } }
   /// The windows of a program that have a place on some desktop, drawn or not. All that it has when macOS does not tell.
   var kept: (pid_t) -> Set<CGWindowID> = { pid in
     let own = world.places.all().filter { $0.pid == pid }.map(\.id)
     return Set(world.places.tellsDesktops() ? own.filter(world.places.keeps) : own)
   }
   /// `.invalidUIElement` once the element is gone.
-  var role: (AXUIElement) -> (AXError, String?) = {
-    #if CM_TRIAL
-    if let madeUp { let role = madeUp.value($0, kAXRoleAttribute) as? String; return (role == nil ? .invalidUIElement : .success, role) }
-    #endif
-    var v: CFTypeRef?
-    let e = AXUIElementCopyAttributeValue($0, kAXRoleAttribute as CFString, &v)
-    Late.note(e)
-    return (e, v as? String)
-  }
+  var role: (AXUIElement) -> (AXError, String?) = askRole
   var read: (AXUIElement, _ attribute: String) -> AnyObject? = axValue
   /// Nil: the program did not answer in time.
   var actions: (AXUIElement) -> [String]? = BehindCalls.macOS.actions

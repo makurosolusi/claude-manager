@@ -116,12 +116,15 @@ private typealias Connection = @convention(c) () -> Int32
 private typealias DesktopsOf = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
 private func symbol<T>(_ name: String, _ type: T.Type) -> T? { dlsym(UnsafeMutableRawPointer(bitPattern: -2), name).map { unsafeBitCast($0, to: type) } } // -2: RTLD_DEFAULT
 private let connection = symbol("CGSMainConnectionID", Connection.self), desktopsOf = symbol("CGSCopySpacesForWindows", DesktopsOf.self)
-/// Whether macOS keeps a place for this window on any desktop. It does for one that is put away, and not for a closed one that its program
-/// keeps: both stay in the list of windows. No public call tells them apart. On a macOS without this one nothing counts as put away.
-func hasDesktop(_ id: CGWindowID) -> Bool {
+/// Whether macOS keeps a place for this window on any desktop. It does for one that is put away, and not for one that was closed: both can stay in the
+/// list of windows. One that its program only took off the screen and holds on to, as AppKit does with an Open window, has its place still.
+/// No public call tells. On a macOS without this one nothing counts as put away.
+func hasDesktop(_ id: CGWindowID) -> Bool { isOnDesktop(id, 7) } // the ones shown now, the others, and those of programs in full screen
+/// Whether that place is on a desktop that is shown now.
+func isOnShownDesktop(_ id: CGWindowID) -> Bool { isOnDesktop(id, 5) }
+private func isOnDesktop(_ id: CGWindowID, _ kinds: Int32) -> Bool {
   guard let connection, let desktopsOf else { return false }
-  let everyKind: Int32 = 7 // the current one, the others, and those of programs in full screen
-  return ((desktopsOf(connection(), everyKind, [NSNumber(value: id)] as CFArray)?.takeRetainedValue() as? [AnyObject]) ?? []).isEmpty == false
+  return ((desktopsOf(connection(), kinds, [NSNumber(value: id)] as CFArray)?.takeRetainedValue() as? [AnyObject]) ?? []).isEmpty == false
 }
 
 /// Whether a pinned window that is not drawn still exists. `all`: every window macOS lists.

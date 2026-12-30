@@ -109,7 +109,7 @@ final class WindowStep {
     guard let button = axElement(calls.value(window, kAXCloseButtonAttribute)), boolean(calls.value(button, kAXEnabledAttribute)) != false else { throw Refused(.disabled, "This window cannot be closed.") }
     let before = questions()
     var old = Witness(), now = Witness() // another window of the program says nothing about this one
-    func isThere() -> Bool? { calls.isThere(id, pid) { calls.names(window, pid) } }
+    func isThere() -> Bool? { calls.isThere(id, pid, window) { calls.names(window, pid) } }
     old.windowThere = isThere() ?? true // its button was just read, so without an answer it is there
     try check(); began = true
     _ = calls.press(button, kAXPressAction)

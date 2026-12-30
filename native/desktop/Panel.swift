@@ -417,7 +417,7 @@ final class PanelStep {
   private func isThere() -> Bool? {
     /// A sheet is none of the windows of its program, but a child of one.
     func isSheet() -> Bool? { children(window)?.contains { CFEqual($0, panel.el) } }
-    let isOwn = CFEqual(window, panel.el), there = calls.isThere(id, pid) { isOwn ? calls.names(window, pid) : isSheet() }
+    let isOwn = CFEqual(window, panel.el), there = calls.isThere(id, pid, panel.el) { isOwn ? calls.names(window, pid) : isSheet() }
     guard there == true else { return there }
     return isOwn ? true : isSheet()
   }

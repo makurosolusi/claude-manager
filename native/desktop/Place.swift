@@ -17,8 +17,10 @@ struct PlaceCalls {
   var program: (pid_t) -> Running?, front: () -> Running?
   /// Front to back; `all` also those that are not drawn.
   var drawn: () -> [Win], all: () -> [Win]
-  /// It has a place on some desktop, so it is no window that was closed.
-  var keeps: (CGWindowID) -> Bool
+  /// It has a place on some desktop; `isHere`: on one that is shown now.
+  var keeps: (CGWindowID) -> Bool, isHere: (CGWindowID) -> Bool
+  /// macOS knows this element no more.
+  var isOver: (AXUIElement) -> Bool = { askRole($0).0 == .invalidUIElement }
   var never: (_ pid: pid_t, _ app: String, _ titles: [String]) -> Bool
   var value: (AXUIElement, _ attribute: String) -> AnyObject?
   var frame: (AXUIElement) -> CGRect?
@@ -49,7 +51,7 @@ extension PlaceCalls {
   static let macOS = PlaceCalls(
     running: { runningApps().filter { $0.activationPolicy != .prohibited }.map(Running.init) },
     program: { NSRunningApplication(processIdentifier: $0).map(Running.init) }, front: { frontApp().map(Running.init) }, drawn: windows, all: allWindows,
-    keeps: hasDesktop, never: isNever, value: axValue, frame: axFrame,
+    keeps: hasDesktop, isHere: isOnShownDesktop, never: isNever, value: axValue, frame: axFrame,
     set: { AXUIElementSetAttributeValue($0, $1 as CFString, $2) }, press: { AXUIElementPerformAction($0, $1 as CFString) },
     activate: { pid in onMain { _ = NSRunningApplication(processIdentifier: pid)?.activate(options: []) } }, onDisk: whatIsThere, displays: Display.all, free: freeArea, tree: .macOS)
 }
