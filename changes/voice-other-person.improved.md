@@ -1,0 +1,1 @@
+**A voice conversation tells your voice from another one.** What a friend or a TV says is no longer sent as yours: it waits under "Heard, not sent", where one tap still sends it. A reply they talk over goes on after about 3 seconds instead of 20. There is nothing to set up, and nothing about your voice is kept.

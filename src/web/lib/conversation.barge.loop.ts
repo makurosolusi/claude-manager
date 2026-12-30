@@ -1,6 +1,6 @@
 import { keepStream } from "@/lib/mic.record.ts";
-import { type ConvState, createVad, CONV, type Hear, speechWindows } from "@/lib/conversation.vad.ts";
-import { bargeStream, type Clip, hear, levelOf, loadClip, micReport, type Mic, transcribe } from "@/lib/conversation.mic.ts";
+import { type ConvState, createVad, CONV, type Hear } from "@/lib/conversation.vad.ts";
+import { bargeStream, type Clip, hear, levelOf, loadClip, micReport, type Mic, openClip, transcribe } from "@/lib/conversation.mic.ts";
 import { createReplyOut, type ReplyOut } from "@/lib/conversation.out.ts";
 import { traceInfo, traceTick } from "@/lib/voice.trace.ts";
 import { BARGE, type BargeDecision, createBargeIn } from "@/lib/conversation.bargein.ts";
@@ -71,6 +71,8 @@ export interface BargeEnv {
   think: (working: boolean) => void;
   /** The owner starts talking over the reply: his turn is already hearing, nothing is due, the live words start over. */
   hearing: (now: number) => void;
+  /** A clip begins to play. */
+  plays: (audio: AudioBuffer) => void;
   /** Keeps his words, said in session `g`, on the screen: heard, not sent. */
   row: (text: string, g: number) => void;
   /** Words of his for this manager wait there already. */
@@ -148,7 +150,7 @@ export function createBarge(e: BargeEnv) {
     if (e.stale(g) || !c || k !== r.cuts) return; // ended, or the owner cut (or paused) the reply meanwhile
     if (!audio || e.queue.stale(next.id)) { clipState(next.id, "end"); r.cur = null; r.playing = false; return playNext(); } // skipped: gone, unreadable, or of a turn a newer one cut short
     r.ahead ??= load();
-    if (next.at === undefined) saying(next.id);
+    if (next.at === undefined) { saying(next.id); e.plays(audio); }
     clipState(next.id, "start");
     r.play = playClip(c, audio, () => { clipState(next.id, "end"); r.play = null; r.cur = null; r.playing = false; void playNext(); }, next.id, next.at ?? 0);
     r.play.volume(r.vol);
@@ -242,16 +244,8 @@ export function createBarge(e: BargeEnv) {
   }
 
   /** A sound over the reply that was too brief to pause it (`d`), with what the open recording holds so far. */
-  function brief({ rec, chunks, recAt }: Mic, d: BargeDecision): Brief {
-    const clip = new Promise<Clip>((resolve) => {
-      rec.addEventListener("dataavailable", () => {
-        const ms = Date.now() - recAt;
-        resolve({ blob: new Blob(chunks, { type: rec.mimeType }), ms, heard: d.to - d.from, clear: d.clear, speech: speechWindows([d], recAt, ms) });
-      }, { once: true });
-      rec.requestData();
-    });
-    return { det: r.det, d, clip, reply: r.reply, said: r.saying, g: e.gen() };
-  }
+  const brief = (m: Mic, d: BargeDecision): Brief =>
+    ({ det: r.det, d, clip: openClip(m, [d], d.to - d.from, d.clear), reply: r.reply, said: r.saying, g: e.gen() });
 
   /** Writes a brief sound down. After a duck (`ducks`) the reply stays low for at most STOP_CHECK_MS; its words count also when they come
    *  later. Then the first of `next` is. */

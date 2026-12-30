@@ -19,11 +19,13 @@ export const LOUD = 0.2;
 export const QUIET = 0.002;
 export const M = "m1";
 
-class Track { stopped = false; onended: (() => void) | null = null; stop() { this.stopped = true; } }
+class Track { stopped = false; onended: (() => void) | null = null; stop() { this.stopped = true; } getSettings() { return { deviceId: fx.device }; } }
 export class Stream { tracks = [new Track()]; getTracks() { return this.tracks; } getAudioTracks() { return this.tracks; } }
 /** `from`: the offset in seconds it started at (a resumed clip plays on from where it paused). */
 export interface Source { started: boolean; stopped: boolean; from: number; onended: (() => void) | null }
 interface Timer { id: number; at: number; every: number | null; fn: () => void }
+
+const NO_PRINT: (type: string) => unknown = () => ({ print: null });
 
 export const fx = {
   now: 0,
@@ -53,6 +55,10 @@ export const fx = {
   settings: [] as { key: string; value: unknown }[],
   /** GET /api/speech: whether this computer can write the live words now. */
   liveHere: "waiting",
+  /** The microphone the next getUserMedia opens. */
+  device: "mic-1",
+  /** What POST /api/speech/voice answers to a sound of this type; a number is an HTTP status. No print unless a test makes one up. */
+  voice: NO_PRINT,
 };
 /** The soft cue set, whose tones the older tests count (the default robot set is tested on its own), and talk-over off: the older tests
  *  check the mic is closed while a reply plays (talk-over, on by default, is tested in conversation.bargein.loop.test.ts). */
@@ -164,6 +170,10 @@ async function fakeFetch(input: unknown, init?: RequestInit): Promise<Response> 
     return fx.repliesFail ? json({ error: "down" }, 500) : json({ state: { web, telegram: null, ready: true, why: null } });
   }
   if (url === "/api/speech/transcribe") { if (fx.transcribeGate) await fx.transcribeGate; return fx.transcribeFail ? json({ ...fx.transcribeFail, notice: null }, 422) : json({ text: fx.transcript }); }
+  if (url === "/api/speech/voice") {
+    const out = await fx.voice(new Headers(init?.headers).get("Content-Type") ?? "");
+    return typeof out === "number" ? json({ error: "down" }, out) : json(out);
+  }
   if (url.startsWith("/api/voice/clip/")) return new Response(new Blob(["mp3"]));
   return json({ error: `unexpected ${url}` }, 404);
 }
@@ -174,7 +184,7 @@ export function useConversationFakes(): void {
   const saved = { window: g.window, MediaRecorder: g.MediaRecorder, RTCPeerConnection: g.RTCPeerConnection, Audio: g.Audio, fetch: g.fetch, setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: g.setInterval, clearInterval: g.clearInterval, nav: Object.getOwnPropertyDescriptor(globalThis, "navigator"), dateNow: Date.now };
   beforeEach(() => {
     Object.assign(fx, { now: 1_000_000, level: QUIET, peers: [], pairs: true, streams: [], recs: [], sources: [], contexts: [], puts: [], fetched: [],
-      transcript: "hello there", transcribeGate: null, transcribeFail: null, repliesFail: false, repliesOn: false, putFail: false, putGate: null, resumeHangs: false, settings: [...DEFAULT_SETTINGS], liveHere: "waiting" });
+      transcript: "hello there", transcribeGate: null, transcribeFail: null, repliesFail: false, repliesOn: false, putFail: false, putGate: null, resumeHangs: false, settings: [...DEFAULT_SETTINGS], liveHere: "waiting", device: "mic-1", voice: NO_PRINT });
     timers = [];
     resetCuePrefs();
     resetBargeIn();

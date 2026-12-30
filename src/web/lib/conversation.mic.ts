@@ -77,6 +77,25 @@ export function record(m: Pick<Mic, "stream"> & Partial<Mic>, sliceMs: number | 
   return Object.assign(m, { rec, chunks, recAt, vad: createVad(recAt, m.vad?.floor() ?? floor) }) as Mic;
 }
 
+/** What the open recording of `m` holds so far, with `speech` in it (absolute times); it records on, and nothing is taken out of it. */
+export function openClip({ rec, chunks, recAt }: Mic, speech: readonly Span[], heard: number, clear: number | null): Promise<Clip> {
+  return new Promise((resolve) => {
+    rec.addEventListener("dataavailable", () => {
+      const ms = Date.now() - recAt;
+      resolve({ blob: new Blob(chunks, { type: rec.mimeType }), ms, heard, clear, speech: speechWindows(speech, recAt, ms) });
+    }, { once: true });
+    rec.requestData();
+  });
+}
+
+const cuts = new WeakMap<Clip, ReturnType<typeof trimClip>>();
+/** `clip` cut to its speech: once, though it is written down and its voice compared. */
+export function cutOf(clip: Clip): ReturnType<typeof trimClip> {
+  const cut = cuts.get(clip) ?? trimClip(clip.blob, clip.speech, clip.ms);
+  cuts.set(clip, cut);
+  return cut;
+}
+
 /** Writing a clip down may take this long, or this many times its length when that is more. */
 export const WRITE_MIN_MS = 15_000;
 const WRITE_TIMES = 1.5;
@@ -88,7 +107,7 @@ export async function transcribe(clip: Clip, limited = false): Promise<MicResult
   const stop = new AbortController();
   const write = async (): Promise<MicResult> => {
     const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
-    const a = await trimClip(clip.blob, clip.speech, clip.ms);
+    const a = await cutOf(clip);
     return sendAudio(a.blob, a.seconds, token, ((url, init) => fetch(url, { ...init, signal: stop.signal })) as typeof fetch);
   };
   if (!limited) return write();

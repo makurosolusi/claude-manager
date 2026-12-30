@@ -33,6 +33,8 @@ export function createQuickTurns(d: {
   send(text: string): void | Promise<boolean | void | { failed: string }>;
   /** The words of an order that was not carried out whole went out (`failed` null) or did not. */
   sent(failed: string | null): void;
+  /** Ms since a voice that may not be his was heard; undefined when none was. */
+  otherMs(): number | undefined;
 }) {
   /** One per conversation: nothing of an ended one reaches the next. */
   let session = 0;
@@ -166,7 +168,7 @@ export function createQuickTurns(d: {
     if (row && turn === shown) show({ ...row, step: null, end: { how: "lost" } });
   }
 
-  const quick = createQuick({ managerId: d.managerId, call: postQuick, now: () => Date.now(), onLost, onStop,
+  const quick = createQuick({ managerId: d.managerId, call: postQuick, now: () => Date.now(), otherMs: d.otherMs, onLost, onStop,
     onOut: (out, of) => onOut(out, asking ? { ...of, spokeOn: true } : of) });
 
   return {

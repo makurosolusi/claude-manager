@@ -36,6 +36,8 @@ export function createQuick(d: {
   managerId: string;
   call(c: QuickCall): Promise<QuickOut>;
   now(): number;
+  /** Ms since a voice that may not be his was heard; undefined when none was. */
+  otherMs?(): number | undefined;
   onOut(out: QuickOut, of: Answered): void;
   /** The steps of `turn` can no longer be followed. */
   onLost?(turn: number): void;
@@ -63,8 +65,10 @@ export function createQuick(d: {
   let moves = false;
   let stopSent = false;
 
-  const call = (what: QuickCall["do"], n: number, text?: string): Promise<QuickOut> =>
-    d.call({ do: what, managerId: d.managerId, page, turn: n, ...(text === undefined ? {} : { text }) });
+  const call = (what: QuickCall["do"], n: number, text?: string): Promise<QuickOut> => {
+    const otherMs = what === "hint" || what === "go" ? d.otherMs?.() : undefined;
+    return d.call({ do: what, managerId: d.managerId, page, turn: n, ...(text === undefined ? {} : { text }), ...(otherMs === undefined ? {} : { otherMs }) });
+  };
   // A lost drop costs nothing: the next hint's higher number replaces the old one.
   const drop = (n: number): void => void call("drop", n).catch(() => {});
 
