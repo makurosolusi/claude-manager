@@ -59,8 +59,8 @@ const television = (tv: readonly Sound[], count: number, first: Pick<Step, "afte
 const FAR_DB = -12;
 const BARGE = "Amel, berhenti dulu, tolong cek laporan yang kemarin sore";
 const SECOND = "Amel, siapkan ringkasan rapat besok pagi untuk semua anggota tim";
-/** 3 s of silence end a turn, then the judge and the countdown of 3 s. */
-const SOON_MS = 7_000;
+/** His voice is found to be gone 3 to 6 s after his last word (docs/research/voice-trial-t2469.md); writing down and the judge take 2 to 3 s. */
+const SOON_MS = 9_000;
 const RINGTONE: Sound = { file: `${TONES}/Ringtones/Reflection.m4r`, seconds: 5 };
 const marimba = (seconds: number): Sound => ({ file: `${TONES}/Ringtones/Marimba.m4r`, seconds });
 /** Into the second sentence of the reply. */

@@ -163,6 +163,20 @@ held / passed / EER), it separates voices clearly better, but still misses the 5
 
 The subset is small (120 own trials), so read these as a direction, not as rates.
 
+## His words over a TV, and when his voice is gone (30 Dec, CAM++, 40 speakers)
+
+He speaks 3.5 s over another speaker 12 dB below, who then goes on. The sample is 2.5 s of his own speech. A look prints the last 3 s of
+the recording, one per second; a look at 0.45 or nearer has heard him.
+
+| His turn ends after | within 3 s, same / other sex | within 4 s | while he still talks |
+|---|---|---|---|
+| two looks "somebody else" (below 0.25) | - | 35 / 88 % | - |
+| two looks below half of his best look | 25 / 65 % | 78 / 100 % | 1 of 80 |
+
+- Every one of the 80 mixes was heard as him before he stopped.
+- The second rule in a quiet room: his own talk of 11.5 s was cut in 0 of 60; with a thinking pause of 1 to 2.8 s in it, in 1 of 160.
+- The windows must go by the clock. Counted in detected speech they came up to 7 s late, because a soft TV is only partly detected.
+
 ## What was not tested, and what flatters or limits the numbers
 
 - The owner, his microphone, phone, room, a cold, another day. Each public speaker is one recording set-up: own turns are likely
