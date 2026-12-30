@@ -52,8 +52,8 @@ function fakes(over: Partial<HelperDeps> = {}) {
     dropPrevious: () => void calls.push("drop"),
     answers: async () => (calls.push("answers"), true),
     health: async () => "no-route",
-    startService: async () => void calls.push("start"),
-    stopped: () => false,
+    restartService: async () => void calls.push("restart"),
+    stopped: async () => false,
     resetFailed: async () => void calls.push("reset"),
     sleep: async (ms) => void (t += ms),
     now: () => t,
@@ -88,7 +88,7 @@ describe("runUpdateHelper", () => {
     const { p, states, phases } = recorder();
     const { deps, calls } = fakes({ answers: async () => false });
     expect(await runUpdateHelper(p, { awaitDashboard: true }, deps)).toBe(1);
-    expect(calls).toEqual(["ready", "install", "finish", "reset", "restore", "hold 2.0.0", "start"]); // not offered here again; nothing answered after it, so the service is started
+    expect(calls).toEqual(["ready", "install", "finish", "reset", "restore", "hold 2.0.0", "restart"]); // not offered here again; nothing answered after it, so the service is restarted
     expect(phases()).toEqual(["starting", "checking", "downloading", "restarting", "ready", "rolling-back", "rolled-back"]);
     expect(states.at(-1)?.error).toBe(`2.0.0 did not answer within ${ANSWER_WAIT_MS / 1000} s`);
     expect(states.at(-1)?.step).toBe(`Back on ${FROM}`);
@@ -106,7 +106,7 @@ describe("runUpdateHelper", () => {
     const { p, states } = recorder();
     const { deps, calls } = fakes({ answers: async () => false, restore: async () => { throw new Error("prev missing"); } });
     expect(await runUpdateHelper(p, { awaitDashboard: true }, deps)).toBe(1);
-    expect(calls.at(-1)).toBe("start"); // something must run, whichever version is in place
+    expect(calls.at(-1)).toBe("restart"); // something must run, whichever version is in place
     expect(states.at(-1)?.phase).toBe("failed");
     expect(states.at(-1)?.error).toContain("did not answer");
     expect(states.at(-1)?.error).toContain("prev missing");
@@ -194,7 +194,7 @@ describe("the real download behind the helper", () => {
     expectMode(previousPath(target), 0o755);
     const runs: string[][] = [];
     const order: string[] = [];
-    await restorePrevious(target, { resetFailed: async () => void order.push("reset"), run: async (argv) => (order.push("run"), runs.push(argv), { code: 0, stdout: "" }) });
+    await restorePrevious(target, { stopped: async () => false, resetFailed: async () => void order.push("reset"),run: async (argv) => (order.push("run"), runs.push(argv), { code: 0, stdout: "" }) });
     expect(readFileSync(target, "utf8")).toBe("OLD");
     expect(order).toEqual(["reset", "run"]); // the start-limit is cleared before the old binary restarts the service
     expect(runs).toEqual([[target, "update", "--finish"]]); // the old binary has no --no-dashboard and must restart the service
@@ -259,7 +259,7 @@ describe("update.rollback", () => {
   });
 
   test("restorePrevious without a kept binary refuses and changes nothing", async () => {
-    await expect(restorePrevious(target, { resetFailed: async () => {}, run: async () => ({ code: 0, stdout: "" }) })).rejects.toThrow("the old binary");
+    await expect(restorePrevious(target, { stopped: async () => false, resetFailed: async () => {},run: async () => ({ code: 0, stdout: "" }) })).rejects.toThrow("the old binary");
     expect(readFileSync(target, "utf8")).toBe("OLD");
   });
 

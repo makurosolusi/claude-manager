@@ -2,6 +2,7 @@ import pkg from "../../package.json" with { type: "json" };
 import { CliError } from "../cli.error.ts";
 import { liveInfo } from "../install/live.binary.ts";
 import { readPrevious } from "../install/previous.binary.ts";
+import { forgetStop } from "../service/service.manager.ts";
 import { isSupervised, RESTART_EXIT_CODE } from "../service/service.units.ts";
 import { crashVerdict, markEnd, readStarts, recordStart, STEADY_AFTER_MS, triedKey, writeStarts } from "../update/update.crash.ts";
 import { FINAL_PHASES } from "../update/update.progress.ts";
@@ -44,9 +45,10 @@ export interface GuardDeps {
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   steadyAfterMs: number;
+  forgetStop: () => void;
 }
 
-const realGuard = (): GuardDeps => ({ supervised: isSupervised(), run: () => realRunDeps(true), now: Date.now, sleep: (ms) => Bun.sleep(ms), steadyAfterMs: STEADY_AFTER_MS });
+const realGuard = (): GuardDeps => ({ supervised: isSupervised(), run: () => realRunDeps(true), now: Date.now, sleep: (ms) => Bun.sleep(ms), steadyAfterMs: STEADY_AFTER_MS, forgetStop });
 
 /**
  * Waits for the going-back run `pid`, so no start of the service manager's limit is used up while the helper works. At
@@ -97,6 +99,7 @@ export function startCrashGuard(readOnly: boolean, d: GuardDeps = realGuard()): 
   if (readOnly || !d.supervised) return { goBackIfCrashing: async () => {}, startFailed: () => {} };
   const startedAt = d.now();
   recordStart(pkg.version, startedAt);
+  d.forgetStop();
   watchStops(startedAt);
   return {
     goBackIfCrashing: async (at) => {

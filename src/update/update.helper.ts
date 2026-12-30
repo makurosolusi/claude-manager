@@ -12,12 +12,13 @@ import { CliError } from "../cli.error.ts";
 import { fileProgress, type FileProgress, type UpdateRunState } from "./update.progress.ts";
 import { readLive, liveAheadMessage } from "./update.local.ts";
 import { withUpdateLock } from "./update.lock.ts";
-import { finishIn, previousPath, resetSystemdFailed, restorePrevious, startDashboardService, stoppedSinceNow } from "./update.rollback.ts";
+import { isStoppedOnPurpose } from "../service/service.manager.ts";
+import { finishIn, previousPath, resetSystemdFailed, restartDashboardService, restorePrevious } from "./update.rollback.ts";
 import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary, releaseVersion } from "./update.service.ts";
 import { backDeps, runGoBack } from "./update.back.ts";
 import { holdBack } from "./update.held.ts";
 import { readHealth } from "./update.health.ts";
-import { ANSWER_WAIT_MS, clearStartLimit, ensureRunning, hostLineOf, messageOf, type WaitDeps, waitHealthy } from "./update.wait.ts";
+import { ANSWER_WAIT_MS, clearStartLimit, ensureRunning, hostLineOf, messageOf, STAYS_STOPPED, type WaitDeps, waitHealthy } from "./update.wait.ts";
 
 // The detached helper the dashboard's Update button starts (`claude-manager update --progress-file …`): it outlives the
 // dashboard it restarts, so it is the one that knows whether the new version came up, and puts the old binary back if not.
@@ -110,9 +111,9 @@ export async function runUpdateHelper(p: FileProgress, opts: { awaitDashboard: b
     }
     await clearStartLimit(d);
     p.set({ phase: "ready", step: "Restarting the dashboard…", ...(hostLine ? { hostLine } : {}) });
-    const why = await waitHealthy(d, latest, before);
-    if (why) return await rollBack(why);
-    p.set({ phase: "done", step: `Updated to ${latest}` });
+    const result = await waitHealthy(d, latest, before);
+    if (result && result !== "stopped") return await rollBack(result.why);
+    p.set({ phase: "done", step: `Updated to ${latest}${result === "stopped" ? STAYS_STOPPED : ""}` });
     dropPrevious();
     return 0;
   } catch (err) {
@@ -185,8 +186,8 @@ export function helperDeps(target: string, probeUrl: string): HelperDeps {
     holdBack: (version) => void holdBack(version, "failed"),
     dropPrevious: () => rmSync(previousPath(target), { force: true }),
     ...dashboardProbe(probeUrl, Date.now()),
-    startService: startDashboardService,
-    stopped: stoppedSinceNow(),
+    restartService: restartDashboardService,
+    stopped: () => isStoppedOnPurpose(),
     resetFailed: resetSystemdFailed,
     sleep: (ms) => Bun.sleep(ms),
     now: Date.now,

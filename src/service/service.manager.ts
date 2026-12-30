@@ -152,7 +152,7 @@ async function runStep(d: ServiceDeps, s: Step) {
   }
 }
 
-/** Holds the time of the last asked-for stop or uninstall; gone once the service is started again. */
+/** Holds the time of the last asked-for stop or uninstall; gone once the service is started again, by the next login too. */
 const stoppedPath = () => join(appDir(), "run", "service-stopped");
 
 /** Never throws: a stop or start must not fail over its marker. */
@@ -166,14 +166,15 @@ function markStopped(stopped: boolean): void {
   }
 }
 
-/** True when the service was stopped or uninstalled at or after `since` (ms) and not started since. */
-export function stoppedSince(since: number): boolean {
-  try {
-    return Number(readFileSync(stoppedPath(), "utf8")) >= since;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") console.error(`service: could not read ${stoppedPath()}: ${(err as Error).message}`);
-    return false;
-  }
+/** A supervised dashboard that starts calls this: it runs, so an earlier stop is over. */
+export const forgetStop = (): void => markStopped(false);
+
+/**
+ * The one rule for every program change: the owner stopped (or uninstalled) the service and it still does not run, so it
+ * is left that way. A marker beside a running service means nothing; the dashboard removes it as it starts (`forgetStop`).
+ */
+export async function isStoppedOnPurpose(d = defaultDeps()): Promise<boolean> {
+  return existsSync(stoppedPath()) && !(await serviceStatus(d)).running;
 }
 
 function writeUnit(file: NonNullable<Plan["write"]>): void {
@@ -232,7 +233,7 @@ export async function serviceOp(op: ServiceOp, port: number, d = defaultDeps()):
 /** install / update: an installed service restarts on the new live binary instead of serving a stale dashboard. */
 export async function restartServiceIfInstalled(d = defaultDeps()): Promise<boolean> {
   const p = platformOf(d);
-  if (!p || !existsSync(p.unitPath())) return false;
+  if (!p || !existsSync(p.unitPath()) || (await isStoppedOnPurpose(d))) return false;
   markStopped(false);
   await runPlan(d, p.restart());
   return true;
@@ -263,7 +264,7 @@ export async function addStopLimit(d = defaultDeps()): Promise<void> {
   }
 }
 
-/** What `refreshStaleService` did: "folders" rewrote and reloaded the unit, "limit" only wrote the stop limit. */
+/** What `refreshStaleService` did: "folders" rewrote and reloaded the unit, "limit" wrote it and restarted nothing. */
 export type Refreshed = "folders" | "limit" | false;
 
 /**
@@ -276,7 +277,13 @@ export async function refreshStaleService(d = defaultDeps()): Promise<Refreshed>
   if (!p) return false;
   const text = readFileSync(p.unitPath(), "utf8");
   if (unitWithClaudeDirs(text) === null) return (await writeStopLimit(d, p, text)) ? "limit" : false;
-  await runPlan(d, { ...p.install(), write: { path: p.unitPath(), content: refreshedUnit(text)! } }); // the install plan's reload, with the patched file
+  const write = { path: p.unitPath(), content: refreshedUnit(text)! };
+  if (await isStoppedOnPurpose(d)) {
+    writeUnit(write); // the install plan would start it
+    if (p.reload) await runStep(d, p.reload);
+    return "limit"; // written, nothing restarted
+  }
+  await runPlan(d, { ...p.install(), write }); // the install plan's reload, with the patched file
   return "folders";
 }
 

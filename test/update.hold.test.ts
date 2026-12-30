@@ -26,7 +26,7 @@ const run = () => ({
   installable: (opts) => updateInstallable({ ...opts, execPath: "/opt/cm" }),
   spawn: (_argv, log) => real.spawn([process.execPath, helper, how], log),
 });
-const guard = startCrashGuard(false, { supervised: true, run, now: Date.now, sleep: Bun.sleep, steadyAfterMs: 60_000 });
+const guard = startCrashGuard(false, { supervised: true, run, now: Date.now, sleep: Bun.sleep, steadyAfterMs: 60_000, forgetStop: () => {} });
 await guard.goBackIfCrashing({ bind: undefined, port: 5757 });
 console.log("database opens");
 process.exit(3);

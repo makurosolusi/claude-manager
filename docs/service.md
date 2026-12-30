@@ -44,6 +44,7 @@ The dashboard's **Run in the background** card does the same from the browser.
 
 `status` shows whether the service is installed and running, its pid (not on
 Windows), the unit file and the log path. On macOS, `stop` lasts until the next login or `start`.
+A service you stopped stays stopped through an update, going back, putting a version back, `install` and `setup repair`.
 Restarting from the dashboard exits the process with code 75 and the supervisor
 starts it again. Settings › System › Apply now uses the same exit to move the dashboard
 to a new address or port; if the new one is not confirmed within 30 seconds of
@@ -103,11 +104,10 @@ ended with the task, in which case a failed update is not rolled back by itself;
 run `claude-manager update` again from a terminal. On Linux, an update, a going
 back and a rollback run `systemctl --user reset-failed` first, so systemd's
 start limit does not refuse the restart. On every system: when the old version
-is back and no dashboard answers within 60 s, the helper starts the service once,
-unless you stopped or uninstalled it since the run began. If the dashboard came
-up on another port, the helper finds it through the dashboards' own records.
-A new version that can't answer the health check counts as working only if the
-old one couldn't either, or when you are going back.
+is back and no dashboard answers within 60 s, the helper restarts the service
+once. If the dashboard came up on another port, the helper finds it through the
+dashboards' own records. A new version that can't answer the health check counts
+as working only if the old one couldn't either, or when you are going back.
 
 `service status` reads the state from Task Scheduler; it reports no pid, so
 `status` shows "running" without one. You can also use

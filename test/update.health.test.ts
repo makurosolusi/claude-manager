@@ -116,8 +116,8 @@ function fakes(healths: (swapped: boolean, seconds: number) => Health | null, ov
     dropPrevious: () => void calls.push("drop"),
     answers: async () => true,
     health: async () => healths(swapped, t / 1000),
-    startService: async () => void calls.push("start"),
-    stopped: () => false,
+    restartService: async () => void calls.push("restart"),
+    stopped: async () => false,
     resetFailed: async () => {},
     sleep: async (ms) => void (t += ms),
     now: () => t,
@@ -224,7 +224,7 @@ describe("in the terminal", () => {
       answers: async () => false,
     };
     expect(await goBackFromTerminal(TO, { yes: true, noLink: true, ask: null }, back, async () => "http://127.0.0.1:1")).toBe(1);
-    expect(f.calls).toEqual([`leave ${TO}`, "restore", `stay ${TO}`, "start"]);
+    expect(f.calls).toEqual([`leave ${TO}`, "restore", `stay ${TO}`, "restart"]);
     expect(lines).toContain(`${FROM} did not work on this computer; you are back on ${TO}`);
   });
 });

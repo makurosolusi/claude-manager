@@ -5,6 +5,9 @@ import pkg from "../package.json" with { type: "json" };
 import { addressRefused, type GuardDeps, startCrashGuard } from "../src/commands/dashboard.crash.ts";
 import { previousInfoPath } from "../src/install/previous.binary.ts";
 import { serveDashboard } from "../src/server/dashboard.serve.ts";
+import { forgetStop, isStoppedOnPurpose, serviceOp } from "../src/service/service.manager.ts";
+import { plistPath } from "../src/service/service.units.ts";
+import { fakeDeps } from "./service.fake.ts";
 import { crashVerdict, type CrashFacts, markEnd, readStarts, recordStart, startsPath, writeStarts } from "../src/update/update.crash.ts";
 import { type RunDeps, updateInstallable } from "../src/update/update.run.ts";
 import type { UpdateRunState } from "../src/update/update.progress.ts";
@@ -100,7 +103,7 @@ function crashing(over: Partial<RunDeps> = {}) {
   let polls = 0;
   let endsAfter = 3;
   const guard: GuardDeps = {
-    supervised: true, run: () => deps, now: () => t, steadyAfterMs: 5,
+    supervised: true, run: () => deps, now: () => t, steadyAfterMs: 5, forgetStop,
     sleep: async (ms) => {
       t += ms;
       if (++polls === endsAfter && run) run = { ...run, phase: "failed", step: "Nothing was changed", error: "test" };
@@ -129,6 +132,20 @@ async function withListeners(fn: () => Promise<void>) {
 }
 
 describe("startCrashGuard", () => {
+  test("a supervised start ends an earlier stop, so its own restart is not taken for one", () =>
+    withListeners(async () => {
+      mkdirSync(dirname(plistPath()), { recursive: true });
+      writeFileSync(plistPath(), "unit");
+      const { deps } = fakeDeps(); // its status says: not running
+      const { guard } = crashing();
+      await serviceOp("stop", at.port, deps);
+      startCrashGuard(true, guard);
+      startCrashGuard(false, { ...guard, supervised: false });
+      expect(await isStoppedOnPurpose(deps)).toBe(true);
+      startCrashGuard(false, guard); // the next login
+      expect(await isStoppedOnPurpose(deps)).toBe(false);
+    }));
+
   test("goes back once: --go-back --crashed, tried written, not again", () =>
     withListeners(async () => {
       const c = crashing();
@@ -217,7 +234,7 @@ const CHILD = `
 import { startCrashGuard } from ${JSON.stringify(join(import.meta.dir, "../src/commands/dashboard.crash.ts"))};
 const how = process.argv[2];
 if (how === "own") process.once("SIGINT", () => process.exit(0));
-if (how !== "plain") startCrashGuard(false, { supervised: true, run: () => { throw new Error("unused"); }, now: Date.now, sleep: Bun.sleep, steadyAfterMs: 60_000 });
+if (how !== "plain") startCrashGuard(false, { supervised: true, run: () => { throw new Error("unused"); }, now: Date.now, sleep: Bun.sleep, steadyAfterMs: 60_000, forgetStop: () => {} });
 if (how.startsWith("exit")) process.exit(Number(how.slice(4)));
 console.log("ready");
 setInterval(() => {}, 1000);

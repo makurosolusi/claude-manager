@@ -6,10 +6,10 @@ import { readDataVersions, readPrevious } from "../install/previous.binary.ts";
 import { listDashboards } from "../server/dashboard.registry.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { realPath } from "../storage/path.real.ts";
-import { backDeps, type BackDeps, goBackBlocker, NOTHING_EARLIER, runGoBack } from "./update.back.ts";
-import { readHealth } from "./update.health.ts";
+import { isStoppedOnPurpose } from "../service/service.manager.ts";
+import { backDeps, type BackDeps, goBackBlocker, NOTHING_EARLIER, runGoBack, takesNoDashboard } from "./update.back.ts";
 import { allowAgain } from "./update.held.ts";
-import { assertUpdatableNow, dashboardAnswers, type HelperDeps, helperDeps, runUpdateHelper } from "./update.helper.ts";
+import { assertUpdatableNow, dashboardProbe, type HelperDeps, helperDeps, runUpdateHelper } from "./update.helper.ts";
 import { withUpdateLock } from "./update.lock.ts";
 import { FINAL_PHASES, type FileProgress, stderrProgress, type UpdateRunState } from "./update.progress.ts";
 import { finishIn } from "./update.rollback.ts";
@@ -87,15 +87,16 @@ export interface TerminalBackOptions { yes: boolean; noLink: boolean; ask: Ask |
 
 export async function goBackFromTerminal(current: string, opts: TerminalBackOptions, over: Partial<BackDeps> = {}, watch = supervisedDashboard): Promise<number> {
   const target = realPath(process.execPath);
-  let url: string | null = null;
+  let probe = dashboardProbe("", 0); // asked only once a dashboard was found, below
   const deps = backDeps(target, current, {
     assertReady: async () => {
       await assertUpdatableNow();
       wrapHook(liveBinPath(), []); // throws, before any write, for a path the hooks can't run from
     },
-    answers: (version) => dashboardAnswers(url ?? "", version),
-    health: async () => (url ? await readHealth(url) : null),
-    finish: () => finishIn(target, { noLink: opts.noLink }),
+    answers: (version) => probe.answers(version),
+    health: () => probe.health(),
+    // The earlier binary may not know that a stopped service stays stopped, so it is told to leave the dashboard alone.
+    finish: async (version) => finishIn(target, { noLink: opts.noLink, ...(takesNoDashboard(version) && (await isStoppedOnPurpose()) ? { dashboard: false } : {}) }),
     previous: readPrevious,
     data: readDataVersions,
     ...over,
@@ -109,7 +110,8 @@ export async function goBackFromTerminal(current: string, opts: TerminalBackOpti
     if (!opts.ask) throw new CliError("going back needs a confirmation; pass --yes when not on a terminal");
     if (!opts.ask(`Go back to ${previous.version}? Your chats and settings stay. ${current} is not offered here again. [y/N]`)) throw new CliError("Cancelled, nothing changed.");
   }
-  url = await watch();
+  const url = await watch();
+  if (url) probe = dashboardProbe(url, Date.now()); // also finds one that comes back on another port
   const { p, last } = terminalProgress();
   const code = await withUpdateLock(() => runGoBack(p, { awaitDashboard: url !== null }, deps));
   const { phase, step, error } = last();

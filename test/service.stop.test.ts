@@ -1,10 +1,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { goLive } from "../src/commands/install.command.ts";
-import { addStopLimit, refreshStaleService, removeServiceIfInstalled, restartServiceIfInstalled, serviceOp } from "../src/service/service.manager.ts";
-import { stoppedSinceNow } from "../src/update/update.rollback.ts";
-import { ensureRunning, type WaitDeps } from "../src/update/update.wait.ts";
+import { restartDashboardOrDefer } from "../src/server/dashboard.update.ts";
+import { addStopLimit, isStoppedOnPurpose, refreshStaleService, removeServiceIfInstalled, restartServiceIfInstalled, serviceOp } from "../src/service/service.manager.ts";
 import { plistPath, refreshedUnit, renderPlist, renderUnit, serviceEnv, systemdUnitPath } from "../src/service/service.units.ts";
 import { win32Platform } from "../src/service/service.win32.ts";
 import { crashVerdict, readStarts, recordStart } from "../src/update/update.crash.ts";
@@ -61,6 +60,7 @@ describe("a stop or restart that is asked for", () => {
     expect(last()).toBeUndefined();
     await serviceOp("stop", PORT, deps);
     expect(last()).toBe("purpose");
+    await serviceOp("start", PORT, deps);
     recordStart(VERSION, 2);
     await restartServiceIfInstalled(deps);
     expect(last()).toBe("purpose");
@@ -68,42 +68,64 @@ describe("a stop or restart that is asked for", () => {
 });
 
 describe("stopped on purpose during an update", () => {
-  const nobody = (stopped: () => boolean, started: string[]): WaitDeps => {
-    let t = 0;
-    return { answers: async () => false, health: async () => null, startService: async () => void started.push("start"), stopped, resetFailed: async () => {}, now: () => t, sleep: async (ms) => void (t += ms) };
-  };
-  const log = () => spyOn(console, "error").mockImplementation(() => {});
+  const running = { code: 0, stdout: LAUNCHCTL_RUNNING, stderr: "" };
 
-  test("stays stopped after `service stop` and uninstall; a marker from before the run, or none, does not count", async () => {
-    const quiet = log();
+  test("`service stop` and uninstall count, however long ago; no marker does not", async () => {
     put(plistPath(), "unit");
     const { deps } = fakeDeps();
+    expect(await isStoppedOnPurpose(deps)).toBe(false);
     for (const stop of [() => serviceOp("stop", PORT, deps), () => removeServiceIfInstalled(deps)]) {
       put(plistPath(), "unit");
-      const started: string[] = [];
-      const run = stoppedSinceNow();
-      await ensureRunning(nobody(run, started), VERSION);
-      expect(started).toEqual(["start"]); // no marker yet, or only an older one
-      await Bun.sleep(5);
-      const later = stoppedSinceNow();
       await stop();
-      await ensureRunning(nobody(later, started), VERSION);
-      expect(started).toEqual(["start"]);
-      await Bun.sleep(5);
-      expect(stoppedSinceNow()()).toBe(false); // older than a run that begins now
+      expect(await isStoppedOnPurpose(deps)).toBe(true);
     }
-    quiet.mockRestore();
   });
 
-  test("start, restart and the restart after an update take the marker away", async () => {
+  test("start and restart, asked for, take the marker away", async () => {
     put(plistPath(), "unit");
     const { deps } = fakeDeps();
-    for (const again of [() => serviceOp("start", PORT, deps), () => serviceOp("restart", PORT, deps), () => restartServiceIfInstalled(deps)]) {
-      const run = stoppedSinceNow();
+    for (const again of [() => serviceOp("start", PORT, deps), () => serviceOp("restart", PORT, deps)]) {
       await serviceOp("stop", PORT, deps);
-      expect(run()).toBe(true);
       await again();
-      expect(run()).toBe(false);
+      expect(await isStoppedOnPurpose(deps)).toBe(false);
+    }
+  });
+
+  test("an update or install leaves a stopped service alone and keeps the marker", async () => {
+    put(plistPath(), "unit");
+    const { deps, fake } = fakeDeps();
+    await serviceOp("stop", PORT, deps);
+    fake.calls.length = 0;
+    const install = await restartDashboardOrDefer(null, { openShells: async () => 0, restart: () => restartServiceIfInstalled(deps), mark: () => {} });
+    expect(install.serviceRestarted).toBe(false);
+    expect(fake.calls.filter((c) => !c.includes(" print "))).toEqual([]);
+    expect(await isStoppedOnPurpose(deps)).toBe(true);
+    rmSync(plistPath());
+    expect(await restartServiceIfInstalled(deps)).toBe(false); // no service: as before
+  });
+
+  test("a marker beside a running service means nothing: restarted, marker removed", async () => {
+    put(plistPath(), "unit");
+    const { deps, fake } = fakeDeps();
+    await serviceOp("stop", PORT, deps);
+    fake.status = running; // started by hand with launchctl
+    expect(await restartServiceIfInstalled(deps)).toBe(true);
+    fake.status = { code: 113, stdout: "", stderr: "" };
+    expect(await isStoppedOnPurpose(deps)).toBe(false);
+  });
+
+  unix.test("setup repair writes a stale unit of a stopped service and starts nothing", async () => {
+    for (const platform of ["darwin", "linux"] as const) {
+      const path = platform === "darwin" ? plistPath() : systemdUnitPath();
+      const fresh = platform === "darwin" ? renderPlist() : renderUnit();
+      const stale = platform === "darwin" ? fresh.replace(/(<key>PATH<\/key><string>)[^<]*/, "$1/usr/bin") : fresh.replace(/PATH=[^"\n]*/, "PATH=/usr/bin");
+      put(path, stale);
+      const { deps, fake } = fakeDeps({ platform });
+      await serviceOp("stop", PORT, deps);
+      fake.calls.length = 0;
+      expect(await refreshStaleService(deps)).toBe("limit");
+      expect(readFileSync(path, "utf8")).toBe(refreshedUnit(stale)!);
+      expect(fake.calls.filter((c) => !/ (print|show) /.test(c))).toEqual(platform === "linux" ? ["systemctl --user daemon-reload"] : []);
     }
   });
 });
