@@ -5,6 +5,7 @@ import { CliError } from "../cli.error.ts";
 import { liveBinPath } from "../install/live.binary.ts";
 import { darwinPlatform, linuxPlatform, type Plan, type Runner, type ServicePlatform, type Step } from "./service.platform.ts";
 import { isHeadless, systemdBooted, inContainer } from "../machine/machine.headless.ts";
+import { windowsPowerShellEnv } from "../machine/powershell.env.ts";
 import { lingerText, noSystemdMessage, tryEnableLinger } from "./service.linux.ts";
 import { win32Platform, windowsUserId } from "./service.win32.ts";
 import { isSupervised, SERVICE_LOG_MAX_BYTES, serviceLogPath, unitWithClaudeDirs } from "./service.units.ts";
@@ -61,7 +62,7 @@ export const tccMessage = () =>
 export const lingerMessage = (user: string, headless = false) => lingerText(user, headless);
 
 async function spawnRun(argv: string[]) {
-  const p = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn(argv, { env: windowsPowerShellEnv(), stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   return { code, stdout, stderr };
 }

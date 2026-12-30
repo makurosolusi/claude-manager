@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, win32 } from "node:path";
+import { windowsPowerShellEnv } from "../machine/powershell.env.ts";
 import { hostDir } from "./host.paths.ts";
 
 // The Windows host pipe's shared secret (host.pipe.ts). Any local user can create a pipe name first, so both ends prove
@@ -63,7 +64,7 @@ export function aclProblem(sids: readonly string[], userSid: string): string | n
 /** Runs argv with `env`; injectable so tests run anywhere. */
 export type AclRun = (argv: string[], env: Record<string, string>) => { exitCode: number | null; stdout: string; stderr: string };
 const runSync: AclRun = (argv, env) => {
-  const r = Bun.spawnSync(argv, { env: { ...process.env, ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true, timeout: ACL_TIMEOUT_MS });
+  const r = Bun.spawnSync(argv, { env: { ...windowsPowerShellEnv(), ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true, timeout: ACL_TIMEOUT_MS });
   return { exitCode: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
 };
 

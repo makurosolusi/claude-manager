@@ -1,4 +1,5 @@
 import { extname } from "node:path";
+import { windowsPowerShellEnv } from "../machine/powershell.env.ts";
 
 // Players. The hook starts one detached and leaves at once; nothing here waits for the sound to end or reads its output.
 
@@ -64,7 +65,7 @@ export function playDetached(file: string, volume: number, o: PlayerOpts & { onE
   const argv = playerArgv(file, volume, o);
   if (!argv) return false;
   try {
-    Bun.spawn(argv, { detached: true, env: { ...process.env, [SOUND_FILE_ENV]: file }, stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true }).unref();
+    Bun.spawn(argv, { detached: true, env: { ...windowsPowerShellEnv(), [SOUND_FILE_ENV]: file }, stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true }).unref();
   } catch (err) {
     o.onError?.(new Error(`start ${argv[0]}: ${(err as Error).message}`, { cause: err }));
   }

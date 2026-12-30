@@ -1,5 +1,5 @@
 // Mouse & keyboard on GitHub's own macOS machines (.github/workflows/desktop.yml), so no Mac of ours must be unlocked for it.
-//   bun scripts/desktop.ci.ts plan         which jobs the last commit asks for ("Desktop-Jobs: panels web"), as JSON for the matrix
+//   bun scripts/desktop.ci.ts plan         what the last commit asks for ("Desktop-Jobs: panels web install"): `jobs` for the matrix, `install`
 //   bun scripts/desktop.ci.ts run <job>    makes the machine ready, runs one job, leaves its evidence in $RUNNER_TEMP/desktop-ci
 // `run` writes permissions straight into macOS's own list. That is right only on a machine that is thrown away afterwards, so it
 // refuses everywhere else. Exit: that of the sweep; 1 when a step failed or nothing was measured.
@@ -52,11 +52,11 @@ export interface Machine {
   say(text: string): void;
 }
 
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const scrub = (s: string) => s.replace(TOKEN, "[token]");
+export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+export const scrub = (s: string) => s.replace(TOKEN, "[token]");
 const tail = (s: string, lines: number) => s.trim().split("\n").slice(-lines).join("\n");
 /** One annotation of GitHub's, however many lines it has. */
-const asData = (s: string) => s.replaceAll("%", "%25").replaceAll("\r", "").replaceAll("\n", "%0A");
+export const asData = (s: string) => s.replaceAll("%", "%25").replaceAll("\r", "").replaceAll("\n", "%0A");
 
 /** Why this machine must not be touched; null on one of GitHub's own. */
 async function refusal(mac: Machine): Promise<string | null> {
@@ -269,9 +269,10 @@ async function run(id: string, mac: Machine): Promise<number> {
 
 /** Reads one commit and changes nothing, so it may run anywhere. */
 async function plan(mac: Machine): Promise<number> {
-  const jobs = JSON.stringify(planned(await must(mac, ["git", "-C", ROOT, "log", "-1", "--format=%B"])));
-  mac.say(jobs);
-  if (mac.env.GITHUB_OUTPUT) await mac.append(mac.env.GITHUB_OUTPUT, `jobs=${jobs}\n`);
+  const { jobs, install } = planned(await must(mac, ["git", "-C", ROOT, "log", "-1", "--format=%B"]));
+  const output = `jobs=${JSON.stringify(jobs)}\ninstall=${install}\n`;
+  mac.say(output);
+  if (mac.env.GITHUB_OUTPUT) await mac.append(mac.env.GITHUB_OUTPUT, output);
   return 0;
 }
 

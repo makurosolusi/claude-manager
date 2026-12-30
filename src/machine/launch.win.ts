@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { windowsPowerShellEnv } from "./powershell.env.ts";
 
 // Starts a long-lived program (host, dashboard) on Windows so that it outlives the CLI that started it, ignores Ctrl-C
 // and the closing of that terminal, and shows no window. A child Bun spawns attached shares the launcher's console
@@ -44,7 +45,7 @@ export function launchSpec(argv: string[], o: LaunchOptions & { out: string }): 
   const line = `/d /s /c "${program} < NUL ${sink}"`;
   return {
     argv: ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", LAUNCH_SCRIPT],
-    env: { ...o.env, ...vars, ...(o.log === null ? {} : { [LOG_ENV]: o.log }), CM_LAUNCH_LINE: line, CM_LAUNCH_CWD: o.cwd, CM_LAUNCH_OUT: o.out },
+    env: { ...windowsPowerShellEnv(o.env), ...vars, ...(o.log === null ? {} : { [LOG_ENV]: o.log }), CM_LAUNCH_LINE: line, CM_LAUNCH_CWD: o.cwd, CM_LAUNCH_OUT: o.out },
   };
 }
 

@@ -2,6 +2,7 @@ name: desktop
 
 # The real-screen sweep of Mouse & keyboard on GitHub's own Macs (scripts/desktop.ci.ts). Only when asked for: push a branch
 # ci/desktop-<anything>. A line "Desktop-Jobs: panels web" in the last commit limits it to those jobs (panels page web behind front voice).
+# "Desktop-Jobs: install" runs the one-line install command on macOS, Ubuntu and Windows instead (scripts/install.ci.ts); only when named.
 on:
   push:
     branches: ["ci/desktop-**"]
@@ -20,6 +21,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
+      install: ${{ steps.plan.outputs.install }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -32,6 +34,7 @@ jobs:
 
   sweep:
     needs: plan
+    if: needs.plan.outputs.jobs != '[]' # an empty matrix is an error; a skipped job is not
     name: ${{ matrix.job }}
     strategy:
       fail-fast: false
@@ -61,5 +64,42 @@ jobs:
         with:
           name: desktop-${{ matrix.job }}
           path: ${{ runner.temp }}/desktop-ci
+          if-no-files-found: warn
+          retention-days: 7
+
+  install:
+    needs: plan
+    if: needs.plan.outputs.install == 'true'
+    name: install ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      # The container test of ci.yml, proven here first. Before the trial: both need port 5757 of this machine.
+      - if: runner.os == 'Linux'
+        name: Install in a container without systemd
+        timeout-minutes: 6
+        run: |
+          bun run build bun-linux-x64 --out dist/claude-manager-linux-x64
+          scripts/ci.linux.smoke.sh debian:12 dist/claude-manager-linux-x64 claude-manager-linux-x64 root
+      - if: ${{ !cancelled() }}
+        name: The install command, six cases
+        timeout-minutes: 32 # over the script's own 30, under the job's: what it leaves is still uploaded
+        run: bun scripts/install.ci.ts
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: install-${{ matrix.os }}
+          path: ${{ runner.temp }}/install-ci
           if-no-files-found: warn
           retention-days: 7

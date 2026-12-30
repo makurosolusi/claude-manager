@@ -267,7 +267,9 @@ inspect_destination() {
   fi
   if [ -e "$dest" ] || [ -L "$dest" ]; then
     old_version="$(version_of "$dest")"
-    if [ -z "$old_version" ] && [ "$FORCE" != 1 ]; then
+    if [ -z "$old_version" ] && [ "$link_target" = "${CLAUDE_MANAGER_HOME:-${HOME:-}/.claude-manager}/bin/$BIN" ]; then
+      info "the installed program is damaged or missing: it is downloaded again" # our own link, so what it leads to was ours
+    elif [ -z "$old_version" ] && [ "$FORCE" != 1 ]; then
       fail "$dest exists but does not look like claude-manager (-v did not print a bare version)" \
         "It was left untouched. Move it away, or run this again with --force to replace it."
     fi
