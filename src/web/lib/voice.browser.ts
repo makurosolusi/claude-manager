@@ -302,10 +302,13 @@ function firstOfTurn(turn: string | undefined): boolean {
   return true;
 }
 
+/** What the floating notice of a reply needs (components/reply.notice.tsx). */
+export type VoiceToast = Pick<VoiceEvent, "id" | "text" | "managerId" | "elsewhere">;
+
 /** What to do with one live event: the toast (once per reply turn) when the tab is visible, the sound when the switch is on. An `end` frame has no sound and no toast: it only closes its turn in the player. A `stop` frame (the owner cut
  *  the reply short, maybe in another tab) stops every player in this tab; the host already knows. A clip another page reads only shows its
  *  toast. */
-export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (c: QueuedClip) => void; toast: (t: { id: string; text: string }) => void }): void {
+export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (c: QueuedClip) => void; toast: (t: VoiceToast) => void }): void {
   if (ev.type !== "voice" || typeof ev.id !== "string" || typeof ev.text !== "string") return;
   if (ev.stop) return void stopAllSpeech({ host: false });
   if (!ev.elsewhere) {
@@ -314,7 +317,7 @@ export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (c:
   }
   const sound = !ev.elsewhere && browserVoiceOn(); // a page that cannot play yet keeps the clip for his next click
   if (ev.end) { if (sound) d.enqueue(ev); return; }
-  if (!ev.again && d.visible && firstOfTurn(ev.turn)) d.toast({ id: ev.id, text: ev.text });
+  if (!ev.again && d.visible && firstOfTurn(ev.turn)) d.toast({ id: ev.id, text: ev.text, managerId: ev.managerId, elsewhere: ev.elsewhere });
   if (sound) d.enqueue(ev);
 }
 
@@ -322,9 +325,9 @@ export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (c:
 export function onPageSpeechKey(e: KeyboardEvent): void { if (!isRecording()) onSpeechKey(e); }
 
 /** Listens for the host's spoken updates for the whole app; returns the toast to show (null when none) and its close. */
-export function useVoiceClips(): { toast: { id: string; text: string } | null; close: () => void } {
+export function useVoiceClips(): { toast: VoiceToast | null; close: () => void } {
   const socket = useManagersSocket();
-  const [toast, setToast] = useState<{ id: string; text: string } | null>(null);
+  const [toast, setToast] = useState<VoiceToast | null>(null);
   const close = useCallback(() => setToast(null), []);
   useEffect(() => {
     const off = listenVoice(socket, setToast);

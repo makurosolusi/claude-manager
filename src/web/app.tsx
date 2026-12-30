@@ -51,8 +51,8 @@ import { useAppBadge } from "@/lib/app.badge.ts";
 import { useSoundRing } from "@/lib/sound.ring.ts";
 import { useTabStatus } from "@/lib/tab.status.use.ts";
 import { useVoiceSeen } from "@/lib/use.voice.seen.ts";
-import { TOAST_MS, useVoiceClips } from "@/lib/voice.browser.ts";
-import { Toast } from "@/components/toaster.tsx";
+import { useVoiceClips } from "@/lib/voice.browser.ts";
+import { ReplyNotice } from "@/components/reply.notice.tsx";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
 import { renderPage } from "./app.routes.tsx";
 import { isRequestsTimeline } from "@/lib/tasks.route.ts";
@@ -186,7 +186,7 @@ export function App() {
       <RecordingPill />
       <SpeechControls />
       {wide && <StatusBar path={path} meta={shownMeta} />}
-      {voice.toast && <Toast tone="info" autoDismissMs={TOAST_MS} onClose={voice.close}>{voice.toast.text}</Toast>}
+      {voice.toast && <ReplyNotice key={voice.toast.id} toast={voice.toast} route={route} onClose={voice.close} />}
     </div>
   );
 }
