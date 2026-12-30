@@ -15,6 +15,7 @@
     "build:parts": "bun scripts/build.parts.ts",
     "build:native": "bun scripts/build.native.ts",
     "build:desktop": "bun scripts/build.desktop.ts",
+    "build:keys": "bun scripts/build.keys.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
