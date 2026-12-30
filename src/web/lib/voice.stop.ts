@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { interruptKey } from "@/lib/conversation.bargein.ts";
+import { subtitleStopped } from "@/lib/subtitle.store.ts";
 import { stopVoiceReply } from "@/lib/voice.client.ts";
 
 // Pause, go on and stop for everything this tab says. Pausing (T-1141) stays in this tab: `pauseSpeech` holds every player where it is.
@@ -130,6 +131,7 @@ export function stopAllSpeech(o: { cut?: boolean; host?: boolean } = {}): boolea
   let any = o.cut === true;
   each("stop", (p) => { if (p.stop(o.host !== false)) any = true; });
   speechChanged();
+  subtitleStopped(any);
   if (!any) return false;
   if (o.host !== false) tell().catch((err: unknown) => console.warn(`voice: the host was not told to stop the reply: ${err instanceof Error ? err.message : String(err)}`));
   return true;

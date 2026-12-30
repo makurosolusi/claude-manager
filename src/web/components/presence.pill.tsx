@@ -9,6 +9,7 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { FaceStack, STACK_GAP, type StackBot } from "@/components/face.stack.tsx";
 import { actOfPresence } from "@/lib/act.ts";
 import { botIcon, type Presence } from "@/lib/bot.persona.ts";
+import { useTalkUnseen } from "@/components/talk.pill.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
@@ -64,6 +65,7 @@ export function PresencePill() {
   const s = presenceSummary(managers, Date.now(), useManagersUnread());
   // While the companion is minimized the pill stays (even with no manager on) and carries a dot: Central's row in its menu brings it back.
   const minimized = useCompanionMode() === "min";
+  const talk = useTalkUnseen() !== null; // on a phone the talk's pill takes this place
   if (!s.bots.length && !minimized) return null;
   const ring = cn("inline-flex h-8 items-center gap-2 rounded-full text-xs", s.live ? "bg-tone-info/10" : "bg-foreground/[0.04]");
   const LINK = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
@@ -72,7 +74,7 @@ export function PresencePill() {
   return (
     <>
       {/* Phones: no menu there, so a minimized companion gets its own button back. */}
-      {minimized && (
+      {minimized && !talk && (
         <button type="button" {...dock} aria-label={SAY().show} title={SAY().show} onClick={() => setCompanionMinimized(false)}
           className={cn("relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-full sm:hidden", LINK)}>
           {/* The dot sits on the face's corner: on the 44 px button's corner the scrolling top bar cuts it off. */}
@@ -80,7 +82,7 @@ export function PresencePill() {
         </button>
       )}
       {/* Phones: the whole pill is one link to Managers; the faces are pictures and the summary is read out. */}
-      {s.bots.length > 0 && (
+      {s.bots.length > 0 && !talk && (
         <a href="#/managers" className={cn(ring, "min-h-11 min-w-11 justify-center px-1 sm:hidden", LINK)}>
           <span aria-hidden className={cn("flex items-center", STACK_GAP)}>
             {s.bots.slice(0, PHONE_FACES).map((b, i) => (

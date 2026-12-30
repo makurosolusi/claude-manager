@@ -1,8 +1,12 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState, type MouseEvent } from "react";
+import { X } from "lucide-react";
 import { flushSync } from "react-dom";
 import { KEPT_HIDDEN, onScreen } from "@/components/keep.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { keepHeld, sendHeld, useHeld, useHeldAny, type HeldRow as Held } from "@/lib/held.client.ts";
+import { IconButton } from "@/components/ui/icon.button.tsx";
+import { cn } from "@/lib/cn.ts";
+import { COMPANION_ATTR } from "@/lib/conversation.app.ts";
+import { keepHeld, sendHeld, setHeld, useHeld, useHeldAny, type HeldRow as Held } from "@/lib/held.client.ts";
 import { FULL_PICTURE_SELECTOR } from "@/lib/layers.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -11,8 +15,8 @@ import { words } from "../../lang/lang.ts";
 // balloon (companion.balloon.tsx), else a notice (held.notice.tsx).
 
 const SAY = words(
-  { label: "Heard, not sent", hint: "Heard, not sent. Say it again to send.", send: "Send" },
-  { label: "Terdengar, tidak dikirim", hint: "Terdengar, tidak dikirim. Ulangi untuk mengirim.", send: "Kirim" },
+  { label: "Heard, not sent", hint: "Heard, not sent. Say “send it” to send.", send: "Send", drop: "Dismiss" },
+  { label: "Terdengar, tidak dikirim", hint: "Terdengar, tidak dikirim. Ucapkan “kirim” untuk mengirim.", send: "Kirim", drop: "Buang" },
 );
 export const heldLabel = (): string => SAY().label;
 
@@ -34,14 +38,28 @@ export function HeldSend({ row }: { row: Held }) {
   return <Button type="button" variant="outline" size="sm" onClick={() => sendHeld(row.managerId)} className="flex-none text-foreground max-sm:h-11">{SAY().send}</Button>;
 }
 
-/** The words, the label and Send, as every place outside the chat shows them; the place around it is a column. */
-export function HeldWords({ row }: { row: Held }) {
+/** Drops the words and hands the focus on, as this button goes away: to the message box under the row (not on a touch screen, where
+ *  that opens the keyboard), or to the companion's first button beside the words. */
+function drop(e: MouseEvent<HTMLButtonElement>): void {
+  const words = e.currentTarget.closest(`[${HELD_ROW_ATTR}], [role=group]`);
+  const companion = words?.closest(`[${COMPANION_ATTR}]`);
+  if (companion) [...companion.querySelectorAll("button")].find((b) => !words!.contains(b))?.focus();
+  else if (!(typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches)) words?.parentElement?.querySelector("textarea")?.focus();
+  setHeld(null);
+}
+const HeldDrop = () => <IconButton label={SAY().drop} side="top" onClick={drop}><X aria-hidden className="size-4" /></IconButton>;
+
+/** All of the words, however many: past the height given beside it they scroll inside; half a line at its edge shows there are more. */
+const WORDS = "min-w-0 overflow-y-auto overscroll-contain whitespace-normal break-words";
+
+/** The words, the label and Send, as every place outside the chat shows them; the place around it is a column. `cross`: it has no other way to drop the words. */
+export function HeldWords({ row, cross = false }: { row: Held; cross?: boolean }) {
   return (
     <>
-      <p className="relative line-clamp-2 whitespace-normal break-words font-semibold" title={row.text}>{row.text}</p>
+      <p key={row.at} className={cn(WORDS, "relative max-h-[4.5lh] font-semibold")}>{row.text}</p>
       <div className="relative flex items-center justify-between gap-3">
         <span className="min-w-0 text-xs text-muted-foreground">{heldLabel()}</span>
-        <HeldSend row={row} />
+        <span className="flex flex-none items-center gap-1"><HeldSend row={row} />{cross && <HeldDrop />}</span>
       </div>
     </>
   );
@@ -93,10 +111,10 @@ export function HeldRowView({ row, leaving = false }: { row: Held; leaving?: boo
     <section aria-label={t.label} inert={leaving} {...{ [HELD_ROW_ATTR]: "" }} {...keep}
       className={`flex min-w-0 items-start gap-2 px-4 pt-3 text-xs text-muted-foreground transition-opacity duration-150 motion-reduce:transition-none starting:opacity-0 ${leaving ? "opacity-0" : ""}`}>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p className="truncate text-sm text-foreground" title={row.text}>{row.text}</p>
+        <p key={row.at} className={cn(WORDS, "max-h-[6.5lh] text-sm text-foreground")}>{row.text}</p>
         <p role="status" aria-live="polite" className="min-w-0 break-words">{t.hint}</p>
       </div>
-      <HeldSend row={row} />
+      <span className="flex flex-none items-center gap-1"><HeldSend row={row} /><HeldDrop /></span>
     </section>
   );
 }

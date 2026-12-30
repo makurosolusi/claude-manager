@@ -216,7 +216,7 @@ describe("words that were heard and not sent (T-2469)", () => {
     expect(sends()).toBe(1);
     expect(said()).toBe("Heard, not sent");
     expect(html()).toContain("pointer-events-auto");
-    expect(html()).not.toContain("aria-hidden");
+    expect(html()).not.toMatch(/<DIV[^>]*aria-hidden/); // only the cross's picture is
   });
 
   test("Send in the balloon sends once and the balloon goes away", async () => {
@@ -283,11 +283,22 @@ describe("words that were heard and not sent (T-2469)", () => {
     expect(sends()).toBe(1);
   });
 
-  test("300 characters are two cut lines with the whole text in title; the button keeps its phone height", () => {
+  test("300 characters can all be read, scrolling past four lines; Send and the cross keep their phone height", () => {
     const out = renderToStaticMarkup(<HeldBalloonView row={{ managerId: "m1", text: long, at: 0, send() {} }} place="above" toward="left" />);
     expect(long.length).toBeGreaterThanOrEqual(299);
-    expect(out).toContain(`title="${long}"`);
-    for (const name of ["line-clamp-2", "whitespace-normal", "max-w-[min(18rem,78vw)]", "max-sm:h-11", "flex-none"]) expect(out).toContain(name);
+    expect(out).toContain(`>${long}</p>`);
+    expect(out).not.toContain("line-clamp");
+    for (const name of ["max-h-[4.5lh]", "overflow-y-auto", "whitespace-normal", "max-w-[min(18rem,78vw)]", "max-sm:h-11", "max-sm:size-touch", "flex-none"]) expect(out).toContain(name);
+  });
+
+  test("its cross drops the words and sends nothing", async () => {
+    draw();
+    hold("besok saja");
+    flushSync(() => press(box, "Dismiss"));
+    expect(html()).toContain("inert");
+    await Bun.sleep(250);
+    expect(html()).not.toContain("data-balloon=");
+    expect(sent).toEqual([]);
   });
 
   test("the pointer on it keeps the words; going away lets them go", () => {

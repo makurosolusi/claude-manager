@@ -256,13 +256,26 @@ describe("the notice", () => {
     expect(sent).toEqual([]);
   });
 
-  test("300 characters: two cut lines with the whole text as title, and the phone's button height", () => {
+  test("60 words: all there, scrolling past four lines, the phone's button height, and no second cross", () => {
     const long = "kata ".repeat(60).trim();
     start("min");
     hold(long);
     const html = markupOf(toasts);
-    expect(html).toContain(`title="${long}"`);
-    for (const name of ["line-clamp-2", "break-words", "font-semibold", "max-sm:h-11", "flex-none", "w-full"]) expect(html).toContain(name);
+    expect(html).toContain(`>${long}<`);
+    expect(html).not.toMatch(/line-clamp|truncate/);
+    for (const name of ["max-h-[4.5lh]", "overflow-y-auto", "break-words", "font-semibold", "max-sm:h-11", "flex-none", "w-full"]) expect(html).toContain(name);
+    expect(html).not.toContain('aria-label="Dismiss"');
+  });
+
+  test("popped out: a cross drops the words and sends nothing", () => {
+    pip = { document: { body: popped } } as unknown as Window;
+    start("on");
+    hold();
+    expect(markupOf(popped)).toContain("max-h-[4.5lh]");
+    flushSync(() => press(popped, "Dismiss"));
+    expect(getHeld()).toBeNull();
+    expect(places()).toEqual([]);
+    expect(sent).toEqual([]);
   });
 
   test("a dialog that opens after it does not cover it", () => {

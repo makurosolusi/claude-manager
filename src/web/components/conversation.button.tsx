@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Play } from "lucide-react";
 import type { ConvDeps } from "@/lib/conversation.loop.ts";
 import { labelOf, type ConvState } from "@/lib/conversation.vad.ts";
@@ -6,6 +6,21 @@ import { resumeLeft } from "@/lib/conversation.resume.ts";
 import { attachChat, dismissConversationNote, resumeConversation, sendNowConversation, sendsNow, startConversation, stopConversation, useAppConversation } from "@/lib/conversation.app.ts";
 import { PAUSE_SAY } from "@/lib/conversation.pause.ts";
 import { words } from "../../lang/lang.ts";
+
+/** The chats whose voice buttons are drawn, one entry each: they show the state of their talk and its End. */
+const drawn: string[] = [];
+const subs = new Set<() => void>();
+const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+function drawChat(managerId: string): () => void {
+  drawn.push(managerId);
+  subs.forEach((f) => f());
+  return () => { drawn.splice(drawn.indexOf(managerId), 1); subs.forEach((f) => f()); };
+}
+/** Whether the chat of `managerId` is drawn with its voice buttons (a page held hidden is not). */
+export function useChatDrawn(managerId: string | null): boolean {
+  const get = () => managerId !== null && drawn.includes(managerId);
+  return useSyncExternalStore(subscribe, get, get);
+}
 
 /** The app's one conversation (conversation.app.ts) as this chat shows it: state, the last note (and the settings link it needs), start
  *  and stop. The chat lends it its send, `working` and live box while mounted; leaving the chat does not end it (Esc, a hidden tab or
@@ -15,6 +30,7 @@ export function useConversation({ managerId, send, working, onLive }: { managerI
   const lent = useRef({ send, working, onLive });
   lent.current = { send, working, onLive };
   useEffect(() => (managerId ? attachChat(managerId, { send: (t) => lent.current.send(t), working: () => lent.current.working, onLive: (t) => lent.current.onLive?.(t) }) : undefined), [managerId]);
+  useLayoutEffect(() => (managerId ? drawChat(managerId) : undefined), [managerId]);
   // It was on before this page loaded (a reload): one click resumes it (the browser needs the click for the mic and the sound).
   const [resumable, setResumable] = useState(() => !!managerId && resumeLeft(managerId) > 0);
   useEffect(() => {

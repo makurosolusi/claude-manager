@@ -16,6 +16,7 @@ import { CHAT_SHORTCUT, ChatFloat } from "@/components/people.float.tsx";
 import { WorkingMenu } from "@/components/presence.menu.tsx";
 import { presenceSummary } from "@/components/presence.pill.tsx";
 import { RemindersFloat } from "@/components/reminders.float.tsx";
+import { TalkPill } from "@/components/talk.pill.tsx";
 import { SleepPanel } from "@/components/sleep.panel.tsx";
 import { sleepOffReason } from "@/components/sleep.toggle.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
@@ -272,7 +273,7 @@ function useFocusBack() {
 /** The header's words beside Notes and Reminders, where the header is wide enough for them. */
 const WORDED = "contents max-sm:[&>span]:hidden @4xl:[&_button]:w-auto @4xl:[&_button]:gap-1.5 @4xl:[&_button]:px-2.5 @4xl:[&_button]:text-sm";
 
-/** The header beside the title: with room the icons (`HeaderIcons`), then Notes, Reminders, Files and tools, More, which holds what is not there. On a phone only More. */
+/** The header beside the title: a running talk nothing else shows, with room the icons (`HeaderIcons`), then Notes, Reminders, Files and tools, More, which holds what is not there. On a phone only More. */
 export function HeaderTools({ live, ...menu }: Omit<MoreProps, "facts"> & { live: boolean }) {
   const [version, setVersion] = useState(0);
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
@@ -295,6 +296,7 @@ export function HeaderTools({ live, ...menu }: Omit<MoreProps, "facts"> & { live
   const messages = <ChatFloat />, schedule = <JobsFloat badge={badges.jobs} data={jobs} refresh={refresh} />;
   return (
     <div className="relative flex flex-none items-center gap-1 sm:[--spacing-hit:2.25rem]" ref={ref}>
+      <TalkPill />
       {icons && <HeaderIcons facts={facts} overview={menu.overview} messages={messages} jobs={schedule} working={working} sleep={sleeping} />}
       <div className={`${WORDED} ${SAY().notesWord}`}><NotesFloat badge={badges.notes} /></div>
       <div className={`${WORDED} ${SAY().remindersWord}`}><RemindersFloat badge={badges} tick={tick} refresh={refresh} /></div>

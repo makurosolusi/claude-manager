@@ -42,7 +42,7 @@ function PoppedOut({ row }: { row: HeldRow }) {
   const keep = useKeepHeld();
   return (
     <div {...keep} role="group" aria-label={heldLabel()} className="flex w-full max-w-64 flex-col gap-1 rounded-2xl border border-border bg-card px-3 py-2 text-sm text-foreground shadow-lg">
-      <HeldWords row={row} />
+      <HeldWords row={row} cross />
     </div>
   );
 }

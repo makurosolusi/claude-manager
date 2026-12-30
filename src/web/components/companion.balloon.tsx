@@ -93,7 +93,7 @@ export function HeldBalloonView({ row, leaving = false, ...placed }: Placed & { 
   return (
     <BalloonFrame {...placed} {...keep} kind="held" leaving={leaving} inert={leaving} role="group" aria-label={heldLabel()}
       className={`${leaving ? "pointer-events-none" : "pointer-events-auto"} max-w-[min(18rem,78vw)] flex-col gap-1 py-2`}>
-      <HeldWords row={row} />
+      <HeldWords row={row} cross />
     </BalloonFrame>
   );
 }

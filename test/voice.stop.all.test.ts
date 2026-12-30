@@ -3,6 +3,7 @@ import { BARGE } from "../src/web/lib/conversation.bargein.ts";
 import { CONV } from "../src/web/lib/conversation.vad.ts";
 import { ClipPlayer, onVoiceEvent, type AudioLike, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { interruptConversation, resetAppConversation } from "../src/web/lib/conversation.app.ts";
+import { getSubtitle, noteClipText, resetSubtitles, STOPPED_MS } from "../src/web/lib/subtitle.store.ts";
 import { onSpeechKey, pauseSpeech, resetSpeechStop, resumeSpeech, speechActive, stopAllSpeech } from "../src/web/lib/voice.stop.ts";
 import { advance, deliver, fx, LOUD, M, QUIET, setup, speak, useConversationFakes } from "./conversation.harness.ts";
 
@@ -130,6 +131,20 @@ describe("every interrupt stops every player", () => {
     player.enqueue(part("a1", 1)); // the cut reply's late clip
     await advance(0);
     expect(audio.plays).toBe(1);
+  });
+
+  test("the subtitle of a stopped reply goes within a second", async () => {
+    resetSubtitles();
+    const { player } = appPlayer();
+    noteClipText({ id: "a0", text: "the build passed", managerId: M, turn: "t1" });
+    player.enqueue(part("a0", 0));
+    await advance(0);
+    expect(getSubtitle().cur?.text).toBe("the build passed");
+    stopAllSpeech();
+    await advance(STOPPED_MS - 100);
+    expect(getSubtitle().cur?.text).toBe("the build passed");
+    await advance(200);
+    expect(getSubtitle().cur).toBeNull();
   });
 
   test("a newer reply after the cut plays", async () => {

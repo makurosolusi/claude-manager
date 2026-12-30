@@ -94,20 +94,58 @@ describe("the row", () => {
   const long = "kata ".repeat(120).trim();
   const view = () => renderToStaticMarkup(<HeldRowView row={{ managerId: "m1", text: long, at: 0, send() {} }} />);
 
-  test("long words are one cut line with the whole text in title; the button keeps its place", () => {
+  test("long words wrap whole, scroll past six lines, and Send and the cross keep their place", () => {
     const out = view();
-    expect(out).toContain(`<p class="truncate text-sm text-foreground" title="${long}">${long}</p>`);
-    const button = /<button.*<\/button>/.exec(out)![0];
+    const [, classes] = new RegExp(`<p class="([^"]*)">${long}</p>`).exec(out)!;
+    for (const name of ["max-h-[6.5lh]", "overflow-y-auto", "break-words", "whitespace-normal"]) expect(classes).toContain(name);
+    expect(classes).not.toMatch(/truncate|line-clamp/);
+    const button = /<button.*?<\/button>/.exec(out)![0];
     for (const name of ['data-variant="outline"', 'data-size="sm"', "max-sm:h-11", "flex-none", ">Send<"]) expect(button).toContain(name);
-    expect(out.match(/<button/g)).toHaveLength(1);
+    expect(out).toMatch(/<button[^>]*aria-label="Dismiss"[^>]*max-sm:size-touch/);
+    expect(out.match(/<button/g)).toHaveLength(2);
     expect(out).toContain("motion-reduce:transition-none");
   });
 
   test("only the muted line is announced, in both languages", () => {
-    expect(view()).toMatch(/<p role="status" aria-live="polite"[^>]*>Heard, not sent\. Say it again to send\.<\/p>/);
+    expect(view()).toMatch(/<p role="status" aria-live="polite"[^>]*>Heard, not sent\. Say “send it” to send\.<\/p>/);
     setCurrentLang("id");
-    expect(view()).toContain("Terdengar, tidak dikirim. Ulangi untuk mengirim.");
+    expect(view()).toContain("Terdengar, tidak dikirim. Ucapkan “kirim” untuk mengirim.");
     expect(view()).toContain(">Kirim</button>");
+    expect(view()).toContain('aria-label="Buang"');
+  });
+
+  test("the cross drops the words, sends nothing and gives the focus to the message box; not on a touch screen", async () => {
+    const restore = installTinyDom();
+    const box = tinyBox(), root = createRoot(box);
+    /** The cross's own handler, pressed inside a composer that holds the row and a message box. */
+    const cross = (): ((e: object) => void) => {
+      const find = (n: Node): ((e: object) => void) | null => {
+        const p = Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] as Record<string, unknown> | undefined;
+        if (p?.["aria-label"] === "Dismiss" && p.onClick) return p.onClick as (e: object) => void;
+        for (const c of n.childNodes) { const hit = find(c); if (hit) return hit; }
+        return null;
+      };
+      return find(box)!;
+    };
+    let focused = 0;
+    const row = { closest: () => null, parentElement: { querySelector: (q: string) => (q === "textarea" ? { focus: () => { focused++; } } : null) } };
+    try {
+      for (const touch of [false, true]) {
+        focused = 0;
+        Object.assign(globalThis, { matchMedia: (q: string) => ({ matches: touch && q === "(pointer: coarse)", addEventListener() {}, removeEventListener() {} }) });
+        flushSync(() => { hold("besok"); root.render(<HeldRow managerId="m1" />); });
+        flushSync(() => cross()({ currentTarget: { closest: () => row } }));
+        expect(focused).toBe(touch ? 0 : 1);
+        expect(getHeld()).toBeNull();
+        expect(sent).toEqual([]);
+        await Bun.sleep(200);
+        expect(markupOf(box)).toBe("");
+      }
+    } finally {
+      flushSync(() => root.unmount());
+      await Bun.sleep(20);
+      restore();
+    }
   });
 
   test("is drawn for its chat only, above a running order's row, sends once and fades out", async () => {

@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { claimClips, ClipPlayer, onVoiceEvent, resetVoiceBrowser, type AudioLike, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
-import { clipEnded, clipStarted, getSubtitle, hideSubtitles, noteClipText, resetSubtitles, setSubtitlesOn, SUBTITLES_KEY, subtitlesOn } from "../src/web/lib/subtitle.store.ts";
+import { clipEnded, clipStarted, getSubtitle, hideSubtitles, LINGER_MS, noteClipText, resetSubtitles, setSubtitlesOn, STOPPED_MS, SUBTITLES_KEY, subtitlesOn, subtitleStopped } from "../src/web/lib/subtitle.store.ts";
 import { probes, spokenIndex } from "../src/web/lib/subtitle.scroll.ts";
 import { COMMA_PAUSE, estimateDuration, FALLBACK_CHARS_PER_SEC, splitWords, STOP_PAUSE, WORD_GAP, wordAt, wordTimes } from "../src/web/lib/subtitle.timing.ts";
 import { ENTRIES } from "../src/web/lib/settings.registry.ts";
@@ -91,6 +91,54 @@ describe("subtitle state", () => {
     expect(getSubtitle().prev).toBeNull();
     clipEnded("a0"); // the older clip's late end does not touch the new line
     expect(getSubtitle().cur?.clock).not.toBeNull();
+  });
+
+  describe("how long the line stays", () => {
+    beforeEach(() => { jest.useFakeTimers(); });
+    afterEach(() => { jest.useRealTimers(); });
+    const line = () => getSubtitle().cur?.text ?? null;
+    const play = (id: string, at: number, text = "A reply.") => { clip(id, text, id); clipStarted(id, 4, () => at); };
+
+    test("stopped for good: half a second, also when the player's own end comes later; the next reply shows as usual", () => {
+      play("a", 1);
+      subtitleStopped(true);
+      clipEnded("a");
+      jest.advanceTimersByTime(STOPPED_MS - 1);
+      expect(line()).toBe("A reply."); // the Stop button stays between press and release
+      jest.advanceTimersByTime(1);
+      expect(line()).toBeNull();
+      play("b", 0, "The next one.");
+      jest.advanceTimersByTime(LINGER_MS * 2);
+      expect(line()).toBe("The next one.");
+    });
+
+    test("a new reply within the half second is not taken away", () => {
+      play("a", 1);
+      subtitleStopped(true);
+      play("b", 0, "The next one.");
+      jest.advanceTimersByTime(LINGER_MS);
+      expect(line()).toBe("The next one.");
+    });
+
+    test("ended by itself: six seconds, also when the conversation is ended meanwhile", () => {
+      play("a", 3.95);
+      clipEnded("a");
+      subtitleStopped(false);
+      jest.advanceTimersByTime(LINGER_MS - 1);
+      expect(line()).toBe("A reply.");
+      jest.advanceTimersByTime(1);
+      expect(line()).toBeNull();
+    });
+
+    test("cut in the middle: a pause keeps the line, ending the talk then takes it away", () => {
+      play("a", 1);
+      clipEnded("a");
+      jest.advanceTimersByTime(STOPPED_MS * 2);
+      expect(line()).toBe("A reply.");
+      subtitleStopped(false); // nothing plays any more
+      jest.advanceTimersByTime(STOPPED_MS);
+      expect(line()).toBeNull();
+    });
   });
 
   test("a clip with no text (a preview, an end frame) shows nothing", () => {

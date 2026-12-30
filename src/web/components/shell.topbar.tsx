@@ -7,6 +7,7 @@ import { ReadOnlyChip } from "@/components/readonly.chip.tsx";
 import { PresencePill } from "@/components/presence.pill.tsx";
 import { Breadcrumb } from "@/components/shell.breadcrumb.tsx";
 import { StatusChips } from "@/components/shell.status.tsx";
+import { TalkPill } from "@/components/talk.pill.tsx";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
 import { type Route, withParams } from "@/lib/hash.route.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
@@ -22,7 +23,7 @@ const SAY = words({ openMenu: "Open menu" }, { openMenu: "Buka menu" });
 
 interface Props { route: Route; range: Range; meta: SyncMeta | undefined; dataVersion: number; menuOpen: boolean; onMenu: () => void; onSearch: () => void }
 
-/** 48px sticky top bar: menu button (below lg), breadcrumb (detail pages only), the managers-on presence pill, search, range picker (analytics pages only), Read-only chip, status chips and the Chat button. */
+/** 48px sticky top bar: menu button (below lg), breadcrumb (detail pages only), the running talk when nothing else shows it, the managers-on presence pill, search, range picker (analytics pages only), Read-only chip, status chips and the Chat button. */
 export function Topbar({ route, range, meta, dataVersion, menuOpen, onMenu, onSearch }: Props) {
   return (
     <header className={`sticky top-0 ${Z.sticky} flex h-12 shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur max-[22.5rem]:gap-1 max-[22.5rem]:px-2 sm:px-6`}>
@@ -38,6 +39,7 @@ export function Topbar({ route, range, meta, dataVersion, menuOpen, onMenu, onSe
       </button>
       {showCrumbs(route.path) ? <Breadcrumb path={route.path} range={range} version={dataVersion} /> : <span className="flex-1" />}
       <div className="ml-auto flex min-w-0 items-center gap-2 overflow-x-auto max-[22.5rem]:gap-1">
+        <TalkPill />
         <PresencePill />
         <SearchButton onClick={onSearch} />
         {showRange(route.path, route.params) && (

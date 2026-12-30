@@ -1,0 +1,1 @@
+**A running voice conversation always shows.** With the companion minimized or off, a small sign in the header says what the conversation is doing and ends it with one click, on every page. Words that were heard but not sent can now be read in full and dismissed, and the subtitle goes away soon after you stop a reply.
