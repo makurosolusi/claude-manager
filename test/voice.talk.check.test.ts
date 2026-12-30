@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { CASES, casesOf, lay, overReply, sceneOf, type Case, type Step } from "../scripts/voice.talk/cases.ts";
 import { askedWords, kindOf, promptsOf, QUICK_BEGIN, quickAnswer, readLog, shimText } from "../scripts/voice.talk/claude.ts";
 import { publicEnv } from "../scripts/voice.talk/home.ts";
-import { alike, heardSounds, judge, lastIsWhole, ownWords, REPLY, replyAt, replyCell, turnsOf, type PageEvent, type Played } from "../scripts/voice.talk/judge.ts";
+import { alike, heardSounds, judge, lastIsWhole, ownWords, REPLY, replyAt, replyCell, seconds, turnsOf, type PageEvent, type Played } from "../scripts/voice.talk/judge.ts";
 import { speechEvent } from "../scripts/voice.talk/page.ts";
 import { isSpeech, level, RATE, readWav, recordings, render, shape, wavOf } from "../scripts/voice.talk/sounds.ts";
 import { toneResult } from "../scripts/voice.talk/tones.ts";
@@ -308,7 +308,7 @@ describe("the television", () => {
     expect(slots.map((s) => s.from)).toEqual(Array.from({ length: 8 }, (_, i) => 10_500 + i * 6400));
     expect(tvOf(stepsOf(cases, "5"))).toHaveLength(3);
     // Nothing else changes.
-    const rest = (all: readonly Case[]) => all.filter((c) => !["5", "16", "19"].includes(c.id));
+    const rest = (all: readonly Case[]) => all.filter((c) => !["5", "16", "19", "20"].includes(c.id));
     expect(rest(cases)).toEqual(rest(CASES));
   }));
   test("without a folder the made voices sound as before, and also in 19", () => {
@@ -383,7 +383,51 @@ describe("the television", () => {
     test("the stand-in lets his sentence through amid the television, and nothing else of it", () => {
       const scene = sceneOf(it);
       expect([HIS, `${NEWS_1} ${HIS}`, NEWS_1].map((w) => quickAnswer(w, scene))).toEqual(["PASS", "PASS", "HOLD"]);
-      expect(CASES.filter((c) => sceneOf(c).amid).map((c) => c.id)).toEqual(["19"]);
+      expect(CASES.filter((c) => sceneOf(c).amid).map((c) => c.id)).toEqual(["19", "20"]);
+    });
+  });
+
+  describe("20: he gives an order while it goes on, with no reply", () => {
+    const it = CASES.find((c) => c.id === "20")!;
+    const HIS = it.expect.sent[1]!, TO = 28_000;
+    const NEWS_2 = "Petugas masih mengatur lalu lintas di sekitar bundaran, sementara warga diminta menunda perjalanan.";
+    const news = (n: number, from: number, to: number) => played({ name: `news ${n}`, from, to, text: NEWS_2, heard: false });
+    const TV = [news(1, 15_000, 21_000), news(2, 21_000, 27_000), news(3, 27_000, 33_000)];
+    const loud: PageEvent = { t: 16_000, ev: "level", rms: 0.03 };
+    const run = (o: { said?: [string, number][]; tv?: Played[]; level?: PageEvent[] }) => {
+      const said = o.said ?? [[HIS, TO + 4000]];
+      const events: PageEvent[] = [{ t: 600, ev: "post", text: order }, ...REPLY_EVENTS, ...(o.level ?? [loud]), { t: 25_000, ev: "level", rms: 0.1 }, ...said.map(([text, t]): PageEvent => ({ t, ev: "post", text: `${text}\n\n[msg d996f5]` }))];
+      return judge(it.expect, events, [played({}), played({ name: "second order", from: 24_000, to: TO, text: HIS }), ...(o.tv ?? TV)], [order, ...said.map(([text]) => text)].map((text) => ({ at: 0, text })), true);
+    };
+
+    test("the television begins after the reply and goes on without a gap; he speaks 9 s into it", () => {
+      expect(lay(it.steps, { listen: 0, over: 5000, mics: [0] }, () => 6000)).toHaveLength(1);
+      const slots = lay(it.steps, { listen: 0, over: 5000, replied: 20_000, mics: [0, 20_100] }, () => 6000);
+      expect(slots[1]!.from - slots[2]!.from).toBe(9000);
+      expect(slots.slice(2).map((s) => s.from)).toEqual(Array.from({ length: 8 }, (_, i) => 21_500 + i * 6000));
+      expect(tvOf(it.steps).map((s) => s.sound)).toEqual(tvOf(stepsOf(CASES, "19")).map((s) => s.sound));
+    });
+    test("sent 4 s after his last word it passes, and the time is told", () => {
+      const o = run({});
+      expect([o.result, o.why, seconds(o.sentMs)]).toEqual(["PASS", [], "4.0 s"]);
+      expect(run({ said: [[HIS, TO + 7000]] }).result).toBe("PASS");
+    });
+    test("sent late or never it fails", () => {
+      expect(run({ said: [[HIS, TO + 12_000]] }).why).toEqual(["sent 12.0 s after his last word"]);
+      expect(run({ said: [] })).toMatchObject({ why: [`not sent: "${HIS}"`], sentMs: null });
+    });
+    test("words of the television around his sentence pass as in 19; too few of his words, or a message of its own, fail with the words", () => {
+      expect(run({ said: [[`${NEWS_2} ${HIS}`, TO + 4000]] }).why).toEqual([]);
+      const part = `${NEWS_2} Amel, siapkan ringkasan`;
+      expect(run({ said: [[part, TO + 4000]] }).why).toEqual([`not sent: "${HIS}"`, `sent, and must not be: "${part}"`]);
+      expect(run({ said: [[NEWS_2, 23_000], [HIS, TO + 4000]] })).toMatchObject({ why: [`sent, and must not be: "${NEWS_2}"`], sentMs: 4000 });
+    });
+    test("it proves nothing when the television did not sound all the time he spoke", () => {
+      const silent = ["the television did not sound all the time he spoke"];
+      expect(run({ tv: [] }).why).toEqual(silent);
+      expect(run({ tv: TV.slice(0, 2) }).why).toEqual(silent);
+      expect(run({ tv: [TV[0]!, TV[2]!] }).why).toEqual(silent);
+      expect(run({ level: [] }).why).toEqual(silent); // only his own voice was heard
     });
   });
 });

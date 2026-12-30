@@ -52,12 +52,15 @@ const NEWS = [
 ];
 /** With 0.4 s between them, 8 sentences sound for 45 s: much longer than the reply. */
 const NEWS_LONG = 8;
-/** `count` sounds of the television `tv` in turn, the first one as `first` says. */
-const television = (tv: readonly Sound[], count: number, first: Pick<Step, "after" | "gap">, db?: number): Step[] =>
-  Array.from({ length: count }, (_, i) => ({ name: `news ${i + 1}`, sound: db ? { ...tv[i % tv.length]!, db } : tv[i % tv.length]!, ...(i ? { after: "previous", gap: 400 } : first) }));
+/** `count` sounds of the television `tv` in turn, the first one as `first` says, with `between` ms from one to the next. */
+const television = (tv: readonly Sound[], count: number, first: Pick<Step, "after" | "gap">, db?: number, between = 400): Step[] =>
+  Array.from({ length: count }, (_, i) => ({ name: `news ${i + 1}`, sound: db ? { ...tv[i % tv.length]!, db } : tv[i % tv.length]!, ...(i ? { after: "previous", gap: between } : first) }));
 /** The television stands further away than he does. */
 const FAR_DB = -12;
 const BARGE = "Amel, berhenti dulu, tolong cek laporan yang kemarin sore";
+const SECOND = "Amel, siapkan ringkasan rapat besok pagi untuk semua anggota tim";
+/** 3 s of silence end a turn, then the judge and the countdown of 3 s. */
+const SOON_MS = 7_000;
 const RINGTONE: Sound = { file: `${TONES}/Ringtones/Reflection.m4r`, seconds: 5 };
 const marimba = (seconds: number): Sound => ({ file: `${TONES}/Ringtones/Marimba.m4r`, seconds });
 /** Into the second sentence of the reply. */
@@ -97,6 +100,7 @@ export const casesOf = (tv: readonly Sound[]): readonly Case[] => [
   { id: "18", title: 'held words, then he says "kirim"', steps: [order, friend(LUNCH_2), { name: "send it", sound: say(OWNER, "Kirim."), after: "mic", gap: 1000 }], expect: { sent: [ORDER_TEXT, LUNCH_2], held: [LUNCH_2], rowGone: true } },
   // He stands before the television in the list because the last step must be the last one to end.
   { id: "19", title: "he speaks over a reply while the television goes on", steps: [order, { name: "his words", sound: say(OWNER, BARGE), after: "over", gap: 9000 }, ...television(tv, NEWS_LONG, { after: "over", gap: 500 }, FAR_DB)], expect: { sent: [ORDER_TEXT, BARGE], amid: BARGE, during: "news 1", reply: "broken off" } },
+  { id: "20", title: "he gives an order while the television goes on, with no reply", steps: [order, { name: "second order", sound: say(OWNER, SECOND), after: "replied", gap: 1500 + 9000 }, ...television(tv, NEWS_LONG, { after: "replied", gap: 1500 }, FAR_DB, 0)], expect: { sent: [ORDER_TEXT, SECOND], amid: SECOND, soonMs: SOON_MS } },
 ];
 export const CASES = casesOf(NEWS);
 

@@ -4,7 +4,7 @@
 //   bun scripts/voice.talk.check.ts                          all talks once, about 40 s each
 //   bun scripts/voice.talk.check.ts --only 7,14 --rounds 2   only these cases, twice
 //   bun scripts/voice.talk.check.ts --tones --rounds 10      single tones and short sentences into a silent room
-//   --tv <folder>   the recordings in it (wav, m4a, mp3, flac) are the television of cases 5, 16 and 19: made voices sound too alike
+//   --tv <folder>   the recordings in it (wav, m4a, mp3, flac) are the television of cases 5, 16, 19 and 20: made voices sound too alike
 //   --json <file>   per turn what was heard, asked, answered and sent, and every event
 //   --shots <dir>   pictures of the held words, wide and narrow
 // It needs nothing else: it starts its own copy (port 5897) and its own Chrome (port 9584) under /tmp/claude/talk584 and ends both.
@@ -189,9 +189,9 @@ function table(results: readonly Result[]): string {
   const rows = results.map((r) => {
     const o = r.outcome;
     const reply = o ? replyCell(o.reply) : "-";
-    return `| ${r.id}.${r.round} | ${r.title} | ${r.status} | ${o ? o.sent.map((s) => `"${s}"`).join("; ") || "nothing" : "-"} | ${o ? o.held.map((s) => `"${s}"`).join("; ") || "no" : "-"} | ${reply} | ${seconds(o?.answerMs ?? null)} | ${r.note} |`;
+    return `| ${r.id}.${r.round} | ${r.title} | ${r.status} | ${o ? o.sent.map((s) => `"${s}"`).join("; ") || "nothing" : "-"} | ${o ? o.held.map((s) => `"${s}"`).join("; ") || "no" : "-"} | ${reply} | ${seconds(o?.answerMs ?? null)} | ${seconds(o?.sentMs ?? null)} | ${r.note} |`;
   });
-  return ["| case.round | what | result | sent to the manager | held line | reply | answer after | why |", "|---|---|---|---|---|---|---|---|", ...rows].join("\n");
+  return ["| case.round | what | result | sent to the manager | held line | reply | answer after | sent after his last word (19, 20) | why |", "|---|---|---|---|---|---|---|---|---|", ...rows].join("\n");
 }
 
 const shots = opt.shots ? resolve(opt.shots) : null;

@@ -42,6 +42,8 @@ export interface Expect {
   sent: readonly string[];
   /** This one of `sent` may have words of the television around it. What sounds after it need not be heard: the microphone closes to send it. */
   amid?: string;
+  /** `amid` is sent at most this long after his last word, and the television sounds all the time he speaks. */
+  soonMs?: number;
   /** The line "Terdengar, tidak dikirim" must have shown one of these sentences. */
   held?: readonly string[];
   /** Where it must stand; the row in the chat unless something else is said. */
@@ -81,6 +83,8 @@ export interface Outcome {
   reply: Reply;
   /** From the end of the sentence that was sent to the first sound of the answer. */
   answerMs: number | null;
+  /** From the last word of the sentence `amid` to its sending. */
+  sentMs: number | null;
 }
 
 const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -258,6 +262,14 @@ function screenFaults(expect: Expect, events: readonly PageEvent[]): string[] {
   return why;
 }
 
+/** Whether `tv` sounded from his first word to his last: laid under all of them, and heard before he began, when no level was his. */
+function soundsUnder(his: Played, tv: readonly Played[], events: readonly PageEvent[]): boolean {
+  let covered = his.from;
+  for (const p of [...tv].sort((a, b) => a.from - b.from)) if (p.from <= covered) covered = Math.max(covered, p.to);
+  const begin = Math.min(...tv.map((p) => p.from));
+  return covered >= his.to && events.some((e) => e.ev === "level" && e.rms >= LEVEL_MIN && e.t >= begin && e.t < his.from);
+}
+
 /** The sounds that the page really heard: words like it for speech, a level for a tone. */
 export function heardSounds(events: readonly PageEvent[], played: readonly Omit<Played, "heard">[]): Played[] {
   return played.map((p) => {
@@ -277,8 +289,11 @@ export function judge(expect: Expect, events: readonly PageEvent[], played: read
   const pause = { from: press("pause"), to: press("go on") };
   // While he pauses the reply the app may close the microphone; an open one tells its level all the time.
   const micOff = (p: Played) => p.from >= pause.from && p.to <= pause.to && !events.some((e) => e.ev === "level" && e.t >= p.from && e.t <= p.to);
-  const his = played.find((p) => expect.amid && p.text === expect.amid)?.to ?? Infinity;
-  for (const p of played) if (!p.heard && p.from < his && !(expect.paused && micOff(p))) why.push(`the page did not hear "${p.name}"`);
+  const his = played.find((p) => expect.amid && p.text === expect.amid);
+  // Behind his words the page need not write down what the television says: that it sounded is asked by its level.
+  const tv = expect.soonMs ? played.filter((p) => !p.text || !expect.sent.includes(p.text)) : [];
+  for (const p of played) if (!p.heard && !tv.includes(p) && p.from < (his?.to ?? Infinity) && !(expect.paused && micOff(p))) why.push(`the page did not hear "${p.name}"`);
+  if (expect.soonMs && !(his && soundsUnder(his, tv, events))) why.push("the television did not sound all the time he spoke");
   const sent= prompts.map((p) => p.text);
   const rest = [...sent];
   let last = -1;
@@ -293,6 +308,10 @@ export function judge(expect: Expect, events: readonly PageEvent[], played: read
     rest[at] = "";
   }
   for (const got of rest) if (got) why.push(`sent, and must not be: "${got}"`);
+  const sentAt = his && events.find((e) => e.ev === "post" && isIt(expect.amid!, ownWords(e.text)))?.t;
+  const sentMs = his && sentAt !== undefined ? sentAt - his.to : null;
+  if (expect.soonMs && sentMs !== null && sentMs > expect.soonMs) why.push(`sent ${seconds(sentMs)} after his last word`);
+  if (expect.soonMs && sentMs === null && sent.some((got) => isIt(expect.amid!, got))) why.push("it is not known when his sentence was sent");
   const held = events.flatMap((e) => (e.ev === "held" && e.text ? [e.text] : []));
   const shown = events.flatMap((e) => (e.ev === "held" && e.text ? [e] : []));
   const place = expect.place ?? "row";
@@ -322,7 +341,7 @@ export function judge(expect: Expect, events: readonly PageEvent[], played: read
   const slow = each.map((r) => describe(r, 0, spans).slow).filter((s) => s !== null).sort((a, b) => b.ms - a.ms)[0] ?? null;
   const order = played.find((p) => p.text && expect.sent[0] && p.text === expect.sent[0]);
   const first = order && events.find((e) => e.ev === "clip" && e.t > order.to);
-  return { result: why.length ? "FAIL" : slow ? "SLOW" : "PASS", why, slow, sent, held, reply, answerMs: order && first ? first.t - order.to : null };
+  return { result: why.length ? "FAIL" : slow ? "SLOW" : "PASS", why, slow, sent, held, reply, answerMs: order && first ? first.t - order.to : null, sentMs };
 }
 
 /** One turn of the microphone: what the page heard, what the small model was asked and said, and what became of it. */
