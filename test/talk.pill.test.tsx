@@ -13,6 +13,7 @@ import { Topbar } from "../src/web/components/shell.topbar.tsx";
 import { COMPOSER_ID } from "../src/web/components/workspace.composer.tsx";
 import * as app from "../src/web/lib/conversation.app.ts";
 import { FULL_PICTURE_SELECTOR } from "../src/web/lib/layers.ts";
+import { ariaKeys } from "../src/web/lib/shortcuts.keys.ts";
 
 // T-2469: a running talk always has exactly one sign on screen: the companion's face, its own chat, or this pill.
 
@@ -141,6 +142,12 @@ describe("the pill", () => {
     conv = { ...conv, activeId };
     start("off");
     expect(html()).toContain(`href="${href}`);
+  });
+
+  test("End names the shortcut that ends the talk", () => {
+    start("min");
+    expect(ariaKeys("endConversation")).toBeDefined();
+    expect(html()).toContain(`aria-keyshortcuts="${ariaKeys("endConversation")}" aria-label="End conversation"`);
   });
 
   test("the width is that of the widest state, whatever the state is", () => {

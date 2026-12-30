@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn.ts";
 import { dismissConversationNote, type AppConversation } from "@/lib/conversation.app.ts";
 import { CONV_SAY, convNote } from "@/lib/conversation.vad.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
+import { ariaKeys, useKeyLabel, type ActionId } from "@/lib/shortcuts.keys.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -17,7 +18,7 @@ const SAY = words(
 // appear. Arrow keys move along the arc, Home/End jump to its ends; Esc (handled by the companion's root) closes it and refocuses the avatar.
 
 export interface Point { x: number; y: number }
-export interface MenuAction { id: string; label: string; icon: LucideIcon; onSelect: () => void; title?: string; disabled?: boolean; pressed?: boolean }
+export interface MenuAction { id: string; label: string; icon: LucideIcon; onSelect: () => void; title?: string; disabled?: boolean; pressed?: boolean; /** The action it does: the hint names the key that works now. */ keyId?: ActionId }
 
 /** A button's size: desktop, and on touch screens (the 44 px hit area). */
 export const BUTTON_PX = 40;
@@ -85,6 +86,21 @@ function useFan(open: boolean, n: number): { mounted: boolean; closing: boolean 
   return { mounted: open || mounted, closing: !open && mounted };
 }
 
+/** One button of the arc; `closing` while it folds back. */
+function MenuButton({ a, closing, style }: { a: MenuAction; closing: boolean; style: CSSProperties }) {
+  const key = useKeyLabel(a.keyId); // also draws the button again when the key changes, for `aria-keyshortcuts`
+  const Icon = a.icon;
+  const title = a.title ?? a.label;
+  return (
+    <button type="button" role="menuitem" aria-label={a.label} title={key ? `${title} (${key})` : title} aria-keyshortcuts={a.keyId ? ariaKeys(a.keyId) : undefined} disabled={a.disabled}
+      tabIndex={closing ? -1 : undefined} data-closing={closing || undefined} onClick={a.onSelect} style={style}
+      className={cn("cmp-fan absolute inline-flex items-center justify-center rounded-full border bg-popover text-popover-foreground shadow-md outline-hidden",
+        "hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/60 disabled:opacity-50", a.pressed && SELECTED)}>
+      <Icon aria-hidden className="size-[18px]" />
+    </button>
+  );
+}
+
 /** The arc of icon buttons around the avatar (`anchor`, `size` px). Rendered inside the avatar's box; focuses its first button on open. */
 export function RadialMenu({ open, actions, anchor, size, touch, vw, vh }: {
   open: boolean; actions: readonly MenuAction[]; anchor: { current: HTMLElement | null }; size: number; touch: boolean; vw: number; vh: number;
@@ -116,17 +132,9 @@ export function RadialMenu({ open, actions, anchor, size, touch, vw, vh }: {
     <div ref={box} popover="manual" role="menu" aria-label={SAY().menu} aria-hidden={closing || undefined} onKeyDown={onKey} style={place} className="fixed">
       <style>{FAN_CSS}</style>
       {actions.map((a, i) => {
-        const Icon = a.icon;
         const style = { left: size / 2 + at[i]!.x, top: size / 2 + at[i]!.y, width: button, height: button, "--dx": `${at[i]!.x}px`, "--dy": `${at[i]!.y}px`,
           animationDelay: `${STAGGER_MS * (closing ? actions.length - 1 - i : i)}ms` } as CSSProperties;
-        return (
-          <button key={a.id} type="button" role="menuitem" aria-label={a.label} title={a.title ?? a.label} disabled={a.disabled}
-            tabIndex={closing ? -1 : undefined} data-closing={closing || undefined} onClick={a.onSelect} style={style}
-            className={cn("cmp-fan absolute inline-flex items-center justify-center rounded-full border bg-popover text-popover-foreground shadow-md outline-hidden",
-              "hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/60 disabled:opacity-50", a.pressed && SELECTED)}>
-            <Icon aria-hidden className="size-[18px]" />
-          </button>
-        );
+        return <MenuButton key={a.id} a={a} closing={closing} style={style} />;
       })}
     </div>
   );

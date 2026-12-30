@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BUTTON_PX, radialLayout, radialStep, StatusPill, TOUCH_BUTTON_PX } from "../src/web/components/companion.menu.tsx";
+import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
+import { BUTTON_PX, RadialMenu, radialLayout, radialStep, StatusPill, TOUCH_BUTTON_PX } from "../src/web/components/companion.menu.tsx";
+import { setOverrides } from "../src/web/lib/shortcuts.keys.ts";
 import { SpeechBubble } from "../src/web/components/companion.subtitle.tsx";
 import { COMPANION_KEY, COMPANION_MIGRATED_KEY, companionActions, companionMode, companionOn, setCompanionMinimized, setCompanionOn } from "../src/web/components/companion.layer.tsx";
 import type { AppConversation } from "../src/web/lib/conversation.app.ts";
@@ -85,11 +89,73 @@ describe("menu actions", () => {
   });
 
   test("while talking: End, Pause; paused: Resume; no chat yet: Start is disabled with the reason", () => {
-    expect(companionActions(conv({ state: "listening", activeId: "m1" }), opts).slice(0, 2).map((x) => x.label)).toEqual(["End conversation (Esc)", "Pause"]);
+    expect(companionActions(conv({ state: "listening", activeId: "m1" }), opts).slice(0, 2).map((x) => x.label)).toEqual(["End conversation", "Pause"]);
     expect(companionActions(conv({ state: "paused", activeId: "m1" }), opts).map((x) => x.id)).toContain("resume");
     const none = companionActions(conv({ boundId: null }), { ...opts, chatHref: null, pip: { supported: false, open: false } });
     expect(none[0]).toMatchObject({ disabled: true, title: expect.stringContaining("open a chat first") });
     expect(none.map((x) => x.id)).toEqual(["talk", "minimize"]);
+  });
+
+  describe("the hint names the key that works now", () => {
+    const real = Object.getOwnPropertyDescriptor(navigator, "platform");
+    beforeEach(() => Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" }));
+    afterEach(() => {
+      setOverrides([]);
+      if (real) Object.defineProperty(navigator, "platform", real);
+      else delete (navigator as { platform?: string }).platform;
+    });
+    const menu = (over: Partial<AppConversation> = {}, o: Partial<Parameters<typeof companionActions>[1]> = {}) =>
+      <RadialMenu open actions={companionActions(conv(over), { ...opts, ...o })} anchor={{ current: null }} size={84} touch={false} vw={1440} vh={900} />;
+    /** The opening tag of the button with this name. */
+    const tag = (html: string, label: string) => html.match(/<button[^>]*>/g)?.find((b) => b.includes(`aria-label="${label}"`)) ?? "";
+    const hint = (html: string, label: string, title: string, keys: string) => {
+      expect(tag(html, label)).toContain(`title="${title}"`);
+      expect(tag(html, label)).toContain(`aria-keyshortcuts="${keys}"`);
+    };
+    const pauseTip = "Pause: stop sending for now; nothing you say is sent until you resume";
+
+    test("running: End and Pause; paused: Resume", () => {
+      const running = renderToStaticMarkup(menu({ state: "listening", activeId: "m1" }));
+      hint(running, "End conversation", "End conversation (⌥⇧E)", "Alt+Shift+E");
+      hint(running, "Pause", `${pauseTip} (⌥⇧V)`, "Alt+Shift+V");
+      hint(renderToStaticMarkup(menu({ state: "paused", activeId: "m1" })), "Resume listening", "Resume listening (⌥⇧V)", "Alt+Shift+V");
+    });
+
+    test("not running: Start, also when it is disabled for lack of a chat", () => {
+      hint(renderToStaticMarkup(menu()), "Start conversation", "Start conversation (⌥⇧V)", "Alt+Shift+V");
+      const none = renderToStaticMarkup(menu({ boundId: null }, { chatHref: null }));
+      hint(none, "Start conversation", "Start conversation: open a chat first, the companion talks with its manager (⌥⇧V)", "Alt+Shift+V");
+      expect(tag(none, "Start conversation")).toContain('disabled=""');
+    });
+
+    test("Send, chat, pop out, pop back and minimize have no key", () => {
+      const out = renderToStaticMarkup(menu({ state: "listening", activeId: "m1", pause: 2 }));
+      const back = renderToStaticMarkup(menu({}, { pip: { supported: true, open: true } }));
+      for (const [html, label, title] of [[out, "Send now", "Send now"], [out, "Open chat", "Open chat"], [out, "Pop out (stays on top)", "Pop out (stays on top)"],
+        [back, "Back into the page", "Back into the page"], [out, "Minimize", "Minimize into the header: Central&#x27;s row in the managers menu brings it back"]] as const) {
+        expect(tag(html, label)).toContain(`title="${title}"`);
+        expect(tag(html, label)).not.toContain("aria-keyshortcuts");
+      }
+    });
+
+    test("a key the user changes shows without a reload; a key taken by another action leaves the hint bare", async () => {
+      const restore = installTinyDom();
+      const box = tinyBox(), root = createRoot(box);
+      try {
+        flushSync(() => root.render(menu({ state: "listening", activeId: "m1" })));
+        expect(markupOf(box)).toContain('title="End conversation (⌥⇧E)"');
+        flushSync(() => setOverrides(["endConversation=Alt+Shift+KeyX"]));
+        expect(markupOf(box)).toContain('title="End conversation (⌥⇧X)"');
+        expect(markupOf(box)).toContain('aria-keyshortcuts="Alt+Shift+X"');
+        flushSync(() => setOverrides(["endConversation=Alt+Shift+KeyV"])); // conversation comes first and keeps it
+        expect(markupOf(box)).toContain('title="End conversation"');
+        expect(markupOf(box).match(/aria-keyshortcuts/g)).toHaveLength(1); // Pause's own
+      } finally {
+        flushSync(() => root.unmount());
+        await Bun.sleep(20); // React's scheduler still reads window
+        restore();
+      }
+    });
   });
 
   test("the status line is a small pill with its own dismiss", () => {

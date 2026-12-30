@@ -65,7 +65,7 @@ export function TalkPill() {
         </span>
         <span className="sr-only">. {t.open}</span>
       </a>
-      <IconButton label={t.end} onClick={stopConversation} className="rounded-full text-foreground"><PhoneOff aria-hidden className="size-4" /></IconButton>
+      <IconButton label={t.end} keyId="endConversation" onClick={stopConversation} className="rounded-full text-foreground"><PhoneOff aria-hidden className="size-4" /></IconButton>
     </div>
   );
 }

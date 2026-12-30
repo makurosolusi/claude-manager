@@ -35,14 +35,14 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     companion: "Companion", status: (what: string) => `Companion, ${what}`, sendingIn: (n: number) => `sending in ${n}`,
-    end: "End conversation (Esc)", start: "Start conversation", startWhy: "Start conversation: open a chat first, the companion talks with its manager",
+    end: "End conversation", start: "Start conversation", startWhy: "Start conversation: open a chat first, the companion talks with its manager",
     resume: "Resume listening", pause: "Pause", pauseTip: "Pause: stop sending for now; nothing you say is sent until you resume", sendNow: "Send now", openChat: "Open chat",
     pipBack: "Back into the page", pipOut: "Pop out (stays on top)", minimize: "Minimize", minimizeTip: "Minimize into the header: Central's row in the managers menu brings it back",
     endShort: "End", talk: "Talk",
   },
   {
     companion: "Pendamping", status: (what) => `Pendamping, ${what}`, sendingIn: (n) => `mengirim dalam ${n}`,
-    end: "Hentikan percakapan (Esc)", start: "Mulai percakapan", startWhy: "Mulai percakapan: buka chat dulu, pendamping berbicara dengan manager-nya",
+    end: "Akhiri percakapan", start: "Mulai percakapan", startWhy: "Mulai percakapan: buka chat dulu, pendamping berbicara dengan manager-nya",
     resume: "Lanjut mendengarkan", pause: "Jeda", pauseTip: "Jeda: berhenti mengirim dulu; ucapan Anda tidak dikirim sampai dilanjutkan", sendNow: "Kirim sekarang", openChat: "Buka chat",
     pipBack: "Kembalikan ke halaman", pipOut: "Keluarkan jendela (tetap di atas)", minimize: "Ciutkan", minimizeTip: "Ciutkan ke header: baris Central di menu manager memunculkannya lagi",
     endShort: "Akhiri", talk: "Bicara",
@@ -352,11 +352,11 @@ export function companionActions(conv: AppConversation, o: { micBusy: boolean; c
   const target = targetOf(conv);
   const t = SAY();
   const a: MenuAction[] = [on
-    ? { id: "talk", label: t.end, icon: PhoneOff, pressed: true, onSelect: stopConversation }
-    : { id: "talk", label: t.start, icon: Mic, disabled: !target || o.micBusy, onSelect: () => startConversation(target),
+    ? { id: "talk", label: t.end, icon: PhoneOff, pressed: true, onSelect: stopConversation, keyId: "endConversation" }
+    : { id: "talk", label: t.start, icon: Mic, disabled: !target || o.micBusy, onSelect: () => startConversation(target), keyId: "conversation",
       title: target ? undefined : t.startWhy }];
-  if (conv.state === "paused") a.push({ id: "resume", label: t.resume, icon: Play, onSelect: resumeConversation });
-  else if (on) a.push({ id: "pause", label: t.pause, title: t.pauseTip, icon: Pause, onSelect: pauseConversation });
+  if (conv.state === "paused") a.push({ id: "resume", label: t.resume, icon: Play, onSelect: resumeConversation, keyId: "conversation" });
+  else if (on) a.push({ id: "pause", label: t.pause, title: t.pauseTip, icon: Pause, onSelect: pauseConversation, keyId: "conversation" });
   if (conv.pause !== null) a.push({ id: "send", label: t.sendNow, icon: Send, onSelect: sendNowConversation });
   const href = o.chatHref;
   if (href) a.push({ id: "chat", label: t.openChat, icon: MessageSquare, onSelect: () => { location.hash = href; } });
