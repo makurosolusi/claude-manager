@@ -1,0 +1,124 @@
+# Voice shortcuts while another app is in front (T-2496, stage 2 of T-2494)
+
+Status: designed 31 December 2026, nothing built. Way A is chosen; the trial (section 6) decides whether it stands.
+
+**Decided by the manager**
+
+- On by default, with one switch in Settings › Shortcuts: no character is taken from another app, and one click undoes it.
+- The trial uses a recorded sentence as the microphone, so nobody's voice is recorded. Its page half runs first, because it can kill way A by itself; the key half needs an unlocked screen.
+- P2 rebuilds the helper of Mouse & keyboard, so it waits until that engine's freeze ends. Until then only the trial and P1 may be done.
+
+## 1. Ways compared
+
+- **A. Mac listener, page records.** Small Swift file plus a host relay. Risk: Chrome's background mic. User: nothing.
+- **B. Mac listener also records.** Works in every browser and with the dashboard closed. Needs a new macOS **Microphone** permission (one click) and a second recorder. Conversations still need the page.
+- **C. Chrome extension.** User installs it. [Suggested global keys are only Ctrl+Shift+0-9](https://developer.chrome.com/docs/extensions/reference/api/commands), and no release event is documented, so no hold-to-talk.
+- **D. Installed web app.** May play sound without a click. I found no way for it to hear outside keys (not checked fully).
+
+## 2. Recommendation
+
+**A.** If the trial fails on the background mic, build B for dictation; the listener and relay stay the same.
+
+**Default outside key: the same key plus Control.** ⌃⌥V dictate, ⌃⌥⇧V conversation, ⌃⌥⇧E end, ⌃⌥⇧S replies. ⌥V keeps typing √ elsewhere, and changing a key changes both. The page ignores Ctrl+Alt chords, so nothing fires twice. Pausing a reply (⌥⇧P) stays page-only.
+
+On by default, with one switch in Settings › Shortcuts.
+
+## 3. The cases
+
+1. **Tab in background.** The page records. Words land in the message box of the chat open there and are not sent. Proof: a short sound, a menu bar item with the running time (click stops it), and the orange dot.
+2. **Dashboard closed.** The key opens the dashboard. Nothing records; he presses again.
+3. **Several tabs or devices.** Only pages on the computer where the key was pressed count. First the one already recording or talking, else the one used last. A press is never retried on a second page.
+4. **Laptop keyboard, chat on the office Mac.** The laptop's claude-manager hears the key and passes it through its existing forward. The office host picks the page opened through that forward's port. Without claude-manager on the laptop, or with the page opened by direct address, the key does not work, and Settings says so.
+5. **Mic not allowed.** The menu bar item says "Microphone not allowed"; a click opens the dashboard, where the browser asks. macOS has nothing to deny the listener. Firefox and Safari show "Bring the dashboard to the front". A mic request answered after its press ended is closed at once.
+6. **Key already held.** Settings shows "Used by another app" or "Used by macOS" beside it, with Change. An app holding it non-exclusively cannot be detected; both may react.
+7. **Release lost.** The recording ends on the release message, on socket close, or after 6 s without a beat from the host. That check runs on recorded data arriving, not on a timer. The 5-minute cap stays as a backstop.
+8. **Locked or switched off.** Locking removes the keys and ends any recording or conversation started from outside. Switched off means no listener process.
+
+**No sign, no mic:** the host sends beats only while the listener confirms its sign is showing.
+
+## 4. Data and message path
+
+Key → listener → host → one page → `voicePress()` → state back to host → sign.
+
+```ts
+// host → listener, JSON lines on stdin; it exits when stdin closes
+{ set: [{ id, code, mods: ("ctrl"|"alt"|"shift"|"cmd")[] }] }
+{ sign: { kind: "on"|"blocked"|"off", text? } }
+// listener → host, stdout
+{ ev: "key", id, down } | { ev: "taken", id, why: "app"|"system" }
+{ ev: "locked", locked } | { ev: "sign", on } | { ev: "stop" }
+// host → page
+{ type: "vkey", press, action, down, lost? } | { type: "vbeat", press }
+// page → host
+{ type: "vkeyed", press, state: "on"|"off"|"blocked"|"none", why?: "permission"|"focus" }
+```
+
+New config key: `shortcutsOutside: boolean`, default true. No migration.
+
+## 5. Steps
+
+**P0. Trial** (section 6).
+
+**P1. One table, shared types**
+- `src/shortcuts/shortcuts.defaults.ts` (new): move `DEFAULTS` here from `src/web/lib/shortcuts.keys.ts:13`, and add `outsideKey(chord)`.
+- `src/web/lib/shortcuts.keys.ts`: import it.
+- `src/shortcuts/shortcuts.config.ts`: add `shortcutsOutside`.
+- `src/server/managers.types.ts`: the three frames.
+- Test: `test/shortcuts.outside.test.ts` (new). An override changes both keys.
+
+**P2. Listener**
+- `native/desktop/Keys.swift` (new): exclusive Carbon hot keys, lock watch, menu bar item, sound. It must not use `frontmostApplication`; `test/desktop.helper.test.ts:46` allows one use.
+- `native/desktop/main.swift:545`: one branch for `helper keys`, before the launchd check. Judging, seeing and acting code stays as is.
+- `native/desktop/bin`: rebuild with `bun run build:desktop`. The helper version changes, so Macs with Mouse & keyboard reinstall it; the update code is written to keep permissions.
+- Test: `test/desktop.keys.test.ts` (new, Mac only). It exits when stdin closes and reports a taken key.
+
+**P3. Host**
+- `src/server/voice.outside.ts` (new): page choice, press ids, beats, opening the dashboard.
+- `src/server/keys.child.ts` (new): copies the helper via `readBundle` into a folder per version, starts it, restarts it once.
+- `src/server/managers.term.ts`, `src/server/managers.ws.ts`: keep the Host port at upgrade; route `vkeyed`.
+- `src/commands/dashboard.command.ts:147`: start unless read-only; stop on exit.
+- Test: `test/voice.outside.test.ts` (new). Two tabs give one press; a tunnel page is ignored for an office key; a lost sign stops the beats.
+
+**P4. Page**
+- `src/web/lib/voice.outside.ts` (new): check mic permission, call `voicePress`, answer, end on missed beats, close a late mic.
+- `src/web/components/speech.controls.tsx:129`: mount it.
+- `src/web/lib/mic.record.ts`: ask for data slices on outside presses; never drop a clip as quiet when level readings were sparse.
+- Test: `test/voice.outside.page.test.ts` (new), plus `test/mic.record.test.ts`.
+
+**P5. Settings and docs**
+- `src/web/components/shortcuts.settings.tsx`: the switch, the outside key, "used by".
+- `docs/dashboard.md`, `docs/configuration.md`, `CHANGELOG.md`.
+- Test: `test/shortcuts.settings.test.tsx`.
+
+**P6. Laptop link**
+- `src/server/voice.outside.link.ts` (new): the laptop signs in over `forwardSocket(localPort)` as a tunnelled page does, then passes on presses, beats and sign state.
+- `src/server/voice.outside.ts`: accept them.
+- The coder first confirms that sign-in works over the socket; I have not verified it.
+- Test: `test/voice.outside.link.test.ts` (new).
+
+**Parallel split:** P0, then P1, then P2, P3 and P4 together, then P5 and P6 together. No file is in two parallel groups.
+
+**Check for each piece:** `claude-manager test --changed` and `bunx tsc --noEmit`.
+
+## 6. The trial
+
+A throwaway Swift hot-key program, started as a child of a test LaunchAgent, plus a local test page in Chrome over a WebSocket. The server starts the mic by itself, 10 times in each state, while a sound plays:
+- window covered by another app;
+- another tab selected;
+- hidden for more than 5 minutes.
+
+The owner allows the mic once for the test page and presses the key 10 times, releasing the letter first in half of them and the modifiers first in the rest.
+
+**Pass:** all 30 starts give audible sound within 500 ms, all 10 releases arrive within 500 ms, and macOS asks for nothing.
+
+**Fail:**
+- Silent or waiting mic: go to B.
+- Missing releases: outside keys become press to start, press to stop.
+- No key in the service child: start the listener as its own LaunchAgent.
+
+## 7. Risks and rollback
+
+- Two laptops using the same forward port look alike to the office host; the page used last wins.
+- ⌃⌥ is also VoiceOver's modifier (from memory).
+- Secure password entry may block the keys.
+- Rollback: the switch ends the listener at once. Reverting P2 to P6 leaves the in-page keys untouched.
