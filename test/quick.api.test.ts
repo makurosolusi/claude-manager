@@ -1,0 +1,98 @@
+import type { Database } from "bun:sqlite";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { openDb } from "../src/db/db.schema.ts";
+import { markActor } from "../src/server/access.guard.ts";
+import { makeQuickModule, stopQuick } from "../src/server/quick.api.ts";
+import type { QuickCall } from "../src/voice/quick.types.ts";
+import { useTempHome } from "./test.home.ts";
+
+// Who may ask for a quick answer, and with what. The logic behind it is made up: no Claude, no Mac.
+
+useTempHome();
+const SESSION = "s".repeat(64); // test-only dashboard token
+const PORT = 5757;
+const PATH = "/api/quick";
+const HINT = { do: "hint", managerId: "m-1", page: "p1", turn: 1, text: "buka Safari" };
+
+let db: Database;
+let calls: QuickCall[];
+let made: number;
+let fails: Error | null;
+beforeEach(() => {
+  db = openDb();
+  [calls, made, fails] = [[], 0, null];
+});
+afterEach(() => db.close());
+
+const module = makeQuickModule(() => {
+  made++;
+  return {
+    async handle(call) {
+      calls.push(call);
+      if (fails) throw fails;
+      return { kind: "pass", mac: "Studio" };
+    },
+    stop: async () => {},
+  };
+});
+
+async function post(body: unknown, o: { agent?: boolean; from?: string; token?: string; method?: string } = {}) {
+  const req = new Request(`http://127.0.0.1:${PORT}${PATH}`, {
+    method: o.method ?? "POST", body: JSON.stringify(body),
+    headers: { origin: `http://127.0.0.1:${PORT}`, "x-cm-token": o.token ?? SESSION, "content-type": "application/json", ...(o.from ? { "x-forwarded-for": o.from } : {}) },
+  });
+  if (o.agent) markActor(req, "manager:abc");
+  const res = await module.write(req, db, PATH, { readOnly: false, token: SESSION }, PORT);
+  return { status: res.status, body: (await res.json()) as { error?: string; kind?: string } };
+}
+
+test("a call goes through as it is, trimmed, and gets the answer", async () => {
+  expect(await post({ ...HINT, text: " buka Safari ", extra: 1 })).toEqual({ status: 200, body: { kind: "pass", mac: "Studio" } as never });
+  expect((await post({ do: "start", managerId: "m-1", page: "p1", turn: 0 })).status).toBe(200);
+  expect((await post({ ...HINT, text: "x".repeat(2_000) })).status).toBe(200);
+  expect(calls.slice(0, 2)).toEqual([HINT as QuickCall, { do: "start", managerId: "m-1", page: "p1", turn: 0 }]);
+});
+
+test("7: an agent, another machine, a wrong token and another method are refused, and nothing is asked", async () => {
+  const before = made;
+  expect((await post(HINT, { agent: true })).status).toBe(409);
+  expect((await post(HINT, { from: "10.0.0.9" })).status).toBe(403);
+  expect((await post(HINT, { token: "x".repeat(64) })).status).toBe(403);
+  expect((await post(HINT, { method: "PUT" })).status).toBe(405);
+  expect([calls, made]).toEqual([[], before]);
+});
+
+test("7: what is missing or wrong in a call is a 400 that names it", async () => {
+  const wrong: [string, unknown][] = [
+    ["managerId", { ...HINT, managerId: undefined }], ["managerId", { ...HINT, managerId: "../x" }],
+    ["page", { ...HINT, page: "" }], ["do", { ...HINT, do: "jump" }], ["do", {}],
+    ["turn", { ...HINT, turn: "1" }], ["turn", { ...HINT, turn: -1 }],
+    ["text", { ...HINT, text: "x".repeat(2_001) }], ["text", { ...HINT, text: 5 }], ["text", { ...HINT, text: "  " }], ["body", [HINT]],
+  ];
+  for (const [names, body] of wrong) {
+    const got = await post(body);
+    expect([body, got.status, got.body.error?.split(/\W/)[0]]).toEqual([body, 400, names]);
+  }
+  expect(calls).toEqual([]);
+});
+
+test("stop before any call makes nothing; after a call it stops what was made", async () => {
+  await stopQuick();
+  let [built, stopped] = [0, 0];
+  const own = makeQuickModule(() => (built++, { handle: async () => ({ kind: "pass", mac: "Studio" }), stop: async () => void stopped++ }));
+  await own.stop();
+  expect([built, stopped]).toEqual([0, 0]);
+  const req = new Request(`http://127.0.0.1:${PORT}${PATH}`, {
+    method: "POST", body: JSON.stringify(HINT),
+    headers: { origin: `http://127.0.0.1:${PORT}`, "x-cm-token": SESSION, "content-type": "application/json" },
+  });
+  expect((await own.write(req, db, PATH, { readOnly: false, token: SESSION }, PORT)).status).toBe(200);
+  await own.stop();
+  expect([built, stopped]).toEqual([1, 1]);
+});
+
+test("the module answers its own path only, and a failure is an error answer", async () => {
+  expect([module.matches(PATH), module.matches(`${PATH}/x`), module.isWrite("POST", PATH), module.isWrite("GET", PATH)]).toEqual([true, false, true, false]);
+  fails = new Error("broken");
+  expect((await post(HINT)).status).toBeGreaterThanOrEqual(400);
+});

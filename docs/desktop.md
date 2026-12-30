@@ -83,6 +83,18 @@ looks for itself. Scrolling works where the app shows its own scroll bar.
 In a web page behind, an agent can press, fill, type and use keys. For scrolling and the rest of a web page agents use
 their own browser (`claude-manager browser`), so yours stays free.
 
+## By voice
+
+Start a conversation in the chat and say what you want: "Open Safari and make a new tab". The first step runs about a second
+and a half after you stop talking, without waiting for the manager's turn. There is nothing to turn on besides Mouse & keyboard.
+
+- Below your words you see each step, the name of the Mac it runs on and a **Stop** button. Say "stop", "berhenti" or "batal"
+  to end the steps; the conversation goes on.
+- The same rules hold as for every agent: it asks before anything risky, waits while another agent uses the Mac, and pauses
+  when you use the mouse yourself.
+- What needs thinking, or could not be finished, goes to the manager together with what was already done.
+- Ask "what are you doing?" while the manager is busy and you hear a short answer at once; the manager still gets your words.
+
 ## Over Screen Sharing
 
 Your mouse and keyboard over Screen Sharing count as yours: they pause the agent, and your click on the card counts.

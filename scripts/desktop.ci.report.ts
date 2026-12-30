@@ -4,14 +4,18 @@ import { KITS, said, VERDICTS, type Kit, type Result } from "./desktop.sweep.jud
 const PANELS = "panel-open,panel-open-sheet,panel-open-far,panel-open-near,panel-open-kind,panel-save,panel-save-exists,panel-none";
 const PAGE_SCENES = "set-date,set-time,scroll-bottom,scroll-top,scroll-right,scroll-to,scroll-to-up";
 
-/** What the sweep gets, or null for the page test. `times`: as so many separate jobs, each a whole run of its own. */
-export const JOBS: Record<string, { sweep: readonly string[] | null; times: number }> = {
+/** What the sweep gets; null for a job with a test of its own: the page test, or with `voice` the spoken orders. `times`: as so many separate jobs, each a whole run of its own. */
+export const JOBS: Record<string, { sweep: readonly string[] | null; times: number; voice?: true }> = {
   panels: { sweep: ["--front", "--rounds", "3", "--only", PANELS], times: 1 },
   page: { sweep: null, times: 1 },
   web: { sweep: ["--kit", "webkit", "--rounds", "3", "--only", PAGE_SCENES], times: 1 },
   behind: { sweep: [], times: 3 },
   front: { sweep: ["--front"], times: 3 },
+  voice: { sweep: null, times: 1, voice: true },
 };
+
+/** One run of a case of the voice job. `first`, `end`: ms from `go` to the first answer and to the end. */
+export interface VoiceRow { case: number; round: number; passed: boolean; first: number | null; end: number | null; reason?: string }
 const NAMES = Object.keys(JOBS).join(", ");
 
 const splitUp = (name: string): string[] => {
@@ -49,11 +53,19 @@ export function unmeasured(results: readonly Result[]): string | null {
 /** A backtick or a line break in what a program said would break out of its place. */
 const code = (s: string) => `\`${s.replaceAll("`", "'").replace(/\s+/g, " ").trim()}\``;
 
+const voiceTable = (rows: readonly VoiceRow[]): string[] => [
+  "The model is a stand-in: the times are without its own.", "",
+  "| case | round | passed | go to first answer, ms | go to end, ms |", "| ---: | ---: | --- | ---: | ---: |",
+  ...rows.map((r) => `| ${r.case} | ${r.round} | ${r.passed ? "yes" : "**no**"} | ${r.first ?? "-"} | ${r.end ?? "-"} |`),
+  "", ...rows.filter((r) => !r.passed).map((r) => `- case ${r.case}, round ${r.round}: ${code(r.reason ?? "no reason was told")}`),
+];
+
 /** For the run's page on GitHub. `failed`: why the job is red, when it is not the verdicts that say so. */
-export function report(job: string, results: readonly Result[], failed?: string): string {
+export function report(job: string, results: readonly Result[], failed?: string, rows: readonly VoiceRow[] = []): string {
   const row = (cells: readonly (string | number)[]) => `| ${cells.join(" | ")} |`;
   const text = [`### ${job}`, ""];
   if (failed) text.push(`**Failed:** ${code(failed)}`, "");
+  if (rows.length) return `${[...text, ...voiceTable(rows)].join("\n")}\n`;
   if (!results.length) return `${[...text, ...(failed ? [] : ["Passed."])].join("\n")}\n`;
   text.push(row(["kit", ...VERDICTS]), row(["---", ...VERDICTS.map(() => "---:")]));
   for (const kit of kitsOf(results)) text.push(row([kit, ...VERDICTS.map((v) => results.filter((r) => r.kit === kit && r.verdict === v).length)]));

@@ -35,9 +35,9 @@ class FakeChild implements QuickChild {
   delta(text: string, kind: "text" | "thinking" = "text"): void {
     for (const cb of this.events) cb({ type: "delta", msgId: "m", kind, text });
   }
-  end(error?: string): void {
+  end(error?: string, costUsd = 0): void {
     const e: UiEvent = {
-      type: "turn_end", subtype: error ? "error_during_execution" : "success", isError: !!error, costUsd: 0, durationMs: 1,
+      type: "turn_end", subtype: error ? "error_during_execution" : "success", isError: !!error, costUsd, durationMs: 1,
       terminalReason: null, userMessageUuid: null, ...(error ? { error: { text: error, errors: [] } } : {}),
     };
     for (const cb of this.events) cb(e);
@@ -50,6 +50,7 @@ class FakeChild implements QuickChild {
 function harness(opts: { spawnThrows?: boolean } = {}) {
   const children: FakeChild[] = [];
   const logs: string[] = [];
+  const records: { start: unknown[]; ends: { why: string | null; costUsd: number | null }[] }[] = [];
   let now = 0;
   let timers: { at: number; fn: () => void }[] = [];
   const session = createQuickSession({
@@ -71,7 +72,13 @@ function harness(opts: { spawnThrows?: boolean } = {}) {
     },
     clearTimer: (h) => void (timers = timers.filter((t) => t !== h)),
     log: (text) => void logs.push(text),
+    record: (...start) => {
+      const r: (typeof records)[number] = { start, ends: [] };
+      records.push(r);
+      return (end) => void r.ends.push(end);
+    },
   });
+  const ends = () => records.map((r) => r.ends);
   const advance = (ms: number) => {
     now += ms;
     for (const t of timers.filter((t) => t.at <= now)) {
@@ -84,8 +91,79 @@ function harness(opts: { spawnThrows?: boolean } = {}) {
     const texts: string[] = [];
     return { texts, result: session.ask(prompt, (t) => void texts.push(t)) };
   };
-  return { session, children, logs, advance, ask, child: (i = children.length - 1) => children[i]! };
+  return { session, children, logs, records, ends, advance, ask, child: (i = children.length - 1) => children[i]! };
 }
+
+const once = (why: string | null, costUsd: number | null) => [{ why, costUsd }];
+
+describe("quick session on the work log", () => {
+  test("each good turn costs what it added to the total; no words are recorded", async () => {
+    const h = harness();
+    const a = h.ask("secret");
+    h.child().delta("answer");
+    h.child().end(undefined, 0.01);
+    h.ask("more");
+    h.child().end(undefined, 0.016);
+    await a.result;
+    expect(h.records.map((r) => r.start)).toEqual([["voice_command", "m1", 10_000], ["voice_command", "m1", 10_000]]);
+    expect(h.records[0]!.ends).toEqual(once(null, 0.01));
+    expect(h.records[1]!.ends[0]!.costUsd).toBeCloseTo(0.006);
+    expect(JSON.stringify(h.records)).not.toMatch(/secret|answer/);
+  });
+
+  test("an interrupted turn ends as worked, with its cost; a replaced waiting question has no record", async () => {
+    const h = harness();
+    h.ask("one");
+    h.session.interrupt();
+    h.ask("two");
+    h.ask("three");
+    h.child().end("interrupted", 0.002);
+    expect(h.child().sent).toEqual(["one", "three"]);
+    expect(h.ends()).toEqual([once(null, 0.002), []]);
+  });
+
+  test("no first text in time is a timeout, whether the turn ends or not", async () => {
+    const h = harness();
+    h.ask();
+    h.advance(2_500);
+    h.child().end("interrupted", 0.003);
+    h.ask();
+    h.advance(2_500);
+    h.advance(7_500);
+    expect(h.ends()).toEqual([once("timeout", 0.003), once("timeout", null)]);
+  });
+
+  test("the watchdog, an exit and a stop each end the record once, without a cost", async () => {
+    const h = harness();
+    h.ask();
+    h.child().delta("x");
+    h.advance(10_000);
+    h.ask();
+    h.child().exit();
+    h.child().exit();
+    h.ask();
+    await h.session.stop();
+    await h.session.stop();
+    expect(h.ends()).toEqual([once("timeout", null), once("other", null), once(null, null)]);
+  });
+
+  test("an error turn is recorded by its kind", () => {
+    const h = harness();
+    h.ask();
+    h.child().end("usage limit reached");
+    expect(h.ends()).toEqual([once("limit", 0)]);
+  });
+
+  test("a new child's cost counts from 0", () => {
+    const h = harness();
+    for (let i = 1; i <= 21; i++) {
+      h.ask();
+      h.child().end(undefined, i <= 20 ? i : 0.5);
+    }
+    expect(h.children).toHaveLength(2);
+    expect(h.records[20]!.ends).toEqual(once(null, 0.5));
+  });
+});
 
 describe("quick session", () => {
   test("hands the deltas on in order and ends done, in a sealed low-effort child", async () => {

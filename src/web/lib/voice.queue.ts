@@ -5,7 +5,8 @@
 // (a failed chunk) is skipped after SEQ_WAIT_MS, or at once when the end frame says nothing more is coming. Clips without a turn (notices,
 // an older host) play in arrival order. Pure: the caller gives the time.
 
-export interface QueuedClip { id: string; managerId?: string; turn?: string; seq?: number; follows?: boolean; end?: boolean }
+/** `quick`: a clip of the quick sentence, which answers the message being sent. */
+export interface QueuedClip { id: string; managerId?: string; turn?: string; seq?: number; follows?: boolean; end?: boolean; quick?: boolean }
 
 /** How long a gap in a turn's seqs is held before the clips after it play. */
 export const SEQ_WAIT_MS = 3000;
@@ -14,7 +15,7 @@ const GONE_MAX = 32;
 /** Taken clips remembered (a player holds one fetched ahead). */
 const TAKEN_MAX = 4;
 
-interface Lane { turn: string; managerId: string; next: number; held: Map<number, string>; endSeq: number | null; gapAt: number | null }
+interface Lane { turn: string; managerId: string; quick: boolean; next: number; held: Map<number, string>; endSeq: number | null; gapAt: number | null }
 
 /** Every clip of the turn has been taken, and its end frame came. */
 const isOver = (l: Lane) => l.endSeq !== null && l.held.size === 0;
@@ -42,7 +43,7 @@ export class ClipQueue {
       // The end of a turn never heard (cancelled before its first clip) only retires it: it says nothing about the reply being waited for.
       if (c.end) { this.retire(c.turn); if (mine && !waits) this.drop(); return false; }
       if (!waits) { this.drop(); this.outdate(); }
-      lane = { turn: c.turn, managerId, next: 0, held: new Map(), endSeq: null, gapAt: null };
+      lane = { turn: c.turn, managerId, quick: c.quick === true, next: 0, held: new Map(), endSeq: null, gapAt: null };
       this.lanes.push(lane);
     }
     if (c.end) lane.endSeq = c.seq;
@@ -98,9 +99,10 @@ export class ClipQueue {
     return mine.length > 0 && mine.every(isOver);
   }
 
-  /** Forgets the manager's turns once they are over (their late frames are then dropped). */
+  /** Forgets the manager's turns once they are over (their late frames are then dropped). A quick sentence with clips still to come
+   *  stays: its end frame may arrive before them. */
   settle(managerId?: string): void {
-    if (this.over(managerId)) this.drop(this.of(managerId));
+    if (this.over(managerId)) this.drop(this.of(managerId).filter((l) => !(l.quick && l.next < l.endSeq!)));
   }
 
   clear(): void { this.plain.length = 0; this.lanes = []; }

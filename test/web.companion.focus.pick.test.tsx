@@ -125,5 +125,5 @@ test("an old raw line in a sent bubble renders as a chip; other brackets stay as
   expect(html).toContain("Pointing at: request_file (cm)0s");
   expect(html).not.toContain("[Owner");
   expect(splitPointing(`x\n\n[Owner may be pointing at: ${SAVE}]`).pointing).toMatchObject({ sure: false });
-  for (const t of ["see [Owner is pointing at: this] please", `[Owner is pointing at: ${SAVE}] and more`, "list\n\n[1]"]) expect(splitPointing(t)).toEqual({ text: t, pointing: null });
+  for (const t of ["see [Owner is pointing at: this] please", `[Owner is pointing at: ${SAVE}] and more`, "list\n\n[1]"]) expect(splitPointing(t)).toEqual({ text: t, pointing: null, voice: null });
 });

@@ -9,14 +9,21 @@ plan of 30 Dec 2026. Where the three differ, this one holds.
    the host. It is `ChatProcess.spawn` without `id` (`src/host/chat.process.ts:49`), so it dies with its parent, with the
    isolation flags of `src/claude/claude.oneshot.ts:102-111` without the budget cap, and the model of the `work` tier.
 3. It starts with a conversation, stops when that ends, and starts again on exit or after 20 turns.
-4. Page to dashboard: `QuickCall = {do: "start"|"hint"|"go"|"drop"|"stop"; managerId; turn: number; text?}`.
-   `go` returns `QuickOut = {kind: "say"|"steps"|"pass"; note?: string; line?: string; mac: string}`.
-   Facts from the host: `QuickFacts = {busy; unanswered: string[]; lastReply; tasks: string[]}`.
+4. Page to dashboard: `QuickCall` and `QuickOut` in `src/voice/quick.types.ts`. `go` returns at the first step, not at the last:
+   the page then asks `more`, which answers when something changed or after 20 s, until `more` is false.
+   Facts: `QuickFacts` in `src/voice/quick.words.ts`, put together in the dashboard process from the host's `status`, the
+   transcript and the task list; no new host verb.
 5. Hint after 0.35 s of pause: the model starts, its output is held. Go after 0.8 s: the output is released. He speaks again
    before that: interrupt and drop.
 6. `say` or a first step ends his spoken turn at once. `pass` keeps today's pause, so a long order is not split.
-7. His words always reach the manager through today's send, without interrupting, with a note of what was already answered or done.
-8. Dead, slower than 2.5 s, or no quota left: `pass`, which is today's path.
+7. The manager always learns his words. A question that was answered, and an order that was not finished, go through today's send,
+   without interrupting, with a note of what was already said or done. An order that was carried out whole starts no turn (it
+   would only make the manager say what he just saw): the manager reads it in an alert at its next step (`appendAlert`).
+   One rule for the page: a note in the answer means send his words with it, no note means send nothing; `pass` without a note is
+   today's send.
+8. `say` counts only while the manager is busy. When it is idle it answers itself, with all it knows. After steps a `say` is spoken
+   in any case: it is the answer to what the screen showed.
+9. Dead, slower than 2.5 s, or no quota left: `pass`, which is today's path.
 
 ## Rules that correct the first plans
 - **No switch for voice commands.** Mouse & keyboard on or off decides; nothing else to find or set.
@@ -65,10 +72,11 @@ Not measured: a real microphone, a hidden tab, a room with other voices.
 |---|---|---|
 | P1 reader and prompt | new `src/voice/quick.words.ts`: `quickPrompt(facts, screen, text)`, `readQuick(chunk)`, `isStopWord(text)` | `test/quick.words.test.ts`: half a line releases nothing; mixed kinds or prose is `pass`; "batal" stops |
 | P2 process | new `src/server/quick.session.ts`: `{ask(prompt, onText), interrupt(), stop()}`; `claude.oneshot.ts` exports its sealed flags; `work.row.tsx` wording | `test/quick.session.test.ts`: exit, deadline and quota give `pass`, the next ask starts it again |
-| P3 steps | new `src/server/quick.steps.ts`: parse, check, run under its own agent name, always release, `cancel()` | `test/quick.steps.test.ts`: an asking step waits for a click; cancel leaves `ready`; off, locked or busy is one sentence |
-| P4 host | new `src/host/quick.facts.ts`, `src/voice/quick.reply.ts`; small edits in `host.wiring.ts`, `voice.replies.ts`, `voice.reply.stream.ts` | `test/quick.facts.test.ts`: two open messages are both named; `test/voice.replies.test.ts`: the clip outlives its own send, the manager's first text takes over |
+| P3 steps | new `src/server/quick.steps.ts`: `look()` and `order()`; parse, check, run under its own agent name, always release, `cancel()` | `test/quick.steps.test.ts`: an asking step waits for a click; cancel leaves `ready`; off, locked or busy comes back as a code |
+| P4 spoken sentence | host verb `voice.quick` in `voice.replies.ts`, `voice.explicit.ts`, `voice.reply.stream.ts` | `test/quick.reply.test.ts`: the clip outlives his own send; what the manager writes afterwards waits behind it |
+| P4b facts | new `src/server/quick.facts.ts`, in the dashboard process | `test/quick.facts.test.ts`: two open messages are both named |
 | P5 page logic | new `src/web/lib/conversation.quick.ts`; `soundsOpen` in `conversation.endpoint.ts` | `test/conversation.quick.test.ts`: speaking on drops; "buka Safari lalu" waits; "… lalu cari resep soto" goes |
-| P6 route | new `src/server/quick.api.ts`, owner only, latest turn wins | `test/quick.api.test.ts`: an agent is refused; two pages give one answer; `drop` before `go` moves nothing |
+| P6 route | new `src/server/quick.turns.ts` (the turns) and `src/server/quick.api.ts` (owner only) | `test/quick.turns.test.ts`, `test/quick.api.test.ts`: an agent is refused; two pages give one answer; `drop` before `go` moves nothing |
 | P7 page | `conversation.loop.ts`, `conversation.app.ts`, one row: what was heard, the steps, the Mac's name, Stop | `test/conversation.loop.test.ts`: "berhenti" during a move stops it and the conversation goes on |
 | P8 last | jobs in `scripts/desktop.ci.ts`, help texts | the jobs on GitHub's Macs |
 

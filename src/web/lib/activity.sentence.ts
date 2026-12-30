@@ -27,6 +27,7 @@ const SAY = words(
       contact_reply: "Answering a contact's message", side_question: "Answering your side question", away_summary: "Summing up what happened while you were away",
       voice_summary: "Preparing what to say out loud", connection_check: "Checking that an AI connection works",
       vision_check: "Checked whether the model can read pictures", scheduled_ask: "Carrying out a scheduled request", schedule_read: "Reading your schedule sentence",
+      voice_command: "Answering or acting on what you said",
     } satisfies Record<AiPurpose, string>,
     why: {
       timeout: "It took too long", limit: "A usage limit was reached", signin: "The sign-in was refused", bad_answer: "The answer could not be read",
@@ -60,6 +61,7 @@ const SAY = words(
       contact_reply: "Menjawab pesan dari kontak", side_question: "Menjawab pertanyaan sampingan Anda", away_summary: "Merangkum yang terjadi selagi Anda pergi",
       voice_summary: "Menyiapkan ucapan suara", connection_check: "Memeriksa apakah sambungan AI berfungsi",
       vision_check: "Mengecek apakah model bisa membaca gambar", scheduled_ask: "Mengerjakan permintaan terjadwal", schedule_read: "Membaca kalimat jadwal Anda",
+      voice_command: "Menjawab atau menjalankan ucapan Anda",
     },
     why: {
       timeout: "Terlalu lama", limit: "Batas pemakaian tercapai", signin: "Proses masuk ditolak", bad_answer: "Jawabannya tidak bisa dibaca",

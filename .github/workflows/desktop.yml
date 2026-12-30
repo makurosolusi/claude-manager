@@ -1,7 +1,7 @@
 name: desktop
 
 # The real-screen sweep of Mouse & keyboard on GitHub's own Macs (scripts/desktop.ci.ts). Only when asked for: push a branch
-# ci/desktop-<anything>. A line "Desktop-Jobs: panels web" in the last commit limits it to those jobs (panels page web behind front).
+# ci/desktop-<anything>. A line "Desktop-Jobs: panels web" in the last commit limits it to those jobs (panels page web behind front voice).
 on:
   push:
     branches: ["ci/desktop-**"]

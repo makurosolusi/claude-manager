@@ -2,6 +2,7 @@ import { withNeeds } from "../desktop/desktop.controls.ts";
 import { lookText } from "../desktop/desktop.look.ts";
 import { parseSteps } from "../desktop/desktop.steps.ts";
 import type { ActResult, Agent, AgentCall, Reason, Snap, Step } from "../desktop/desktop.types.ts";
+import type { QuickWhy } from "../voice/quick.types.ts";
 import { QUICK_STEPS, type QuickScreen } from "../voice/quick.words.ts";
 import type { DesktopBroker } from "./desktop.broker.ts";
 import { errorText } from "./desktop.deps.ts";
@@ -9,7 +10,6 @@ import { errorText } from "./desktop.deps.ts";
 // Step lines of a spoken order, run through the desktop broker as they arrive: the first at once, later ones gathered into one
 // list. The broker decides everything about the Mac; this only sends, waits and tells what was done.
 
-export type QuickWhy = Reason | "cancelled" | "bad-line";
 /** did, unsure, left: step texts. unsure: sent, or begun, and nothing shows that it worked. */
 export interface QuickRound { did: string[]; unsure: string[]; left: string[]; why: QuickWhy | null; who: string | null; screen: QuickScreen | null }
 export interface QuickOrder {

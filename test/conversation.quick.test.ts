@@ -38,7 +38,7 @@ describe("hint and go", () => {
     expect(h.sent()).toEqual(["hint1"]);
     for (const ms of [GO_MS, 900, 2_000]) h.beat("buka Safari.", ms);
     expect(h.sent()).toEqual(["hint1", "go1"]);
-    expect(h.calls[0]).toEqual({ do: "hint", managerId: M, turn: 1, text: "buka Safari" });
+    expect(h.calls[0]).toEqual({ do: "hint", managerId: M, page: expect.any(String), turn: 1, text: "buka Safari" });
   });
 
   test.each(["buka Safari lalu", "", "  ", "...", "eh", "Tolong buka.", "please CLICK!"])("%p sends nothing", (text) => {
@@ -196,6 +196,19 @@ describe("the answer", () => {
     expect(h.outs).toEqual([]);
     expect(h.sent()).toEqual(["hint1", "go1", "drop1"]);
   });
+});
+
+test("every conversation has its own page id, kept for all its calls", () => {
+  const a = setup(), b = setup();
+  for (const h of [a, b]) {
+    h.beat("buka Safari", GO_MS);
+    h.q.reset();
+  }
+  const pages = (h: typeof a) => new Set(h.calls.map((c) => c.page));
+  expect(a.calls.length).toBeGreaterThan(1);
+  expect(pages(a).size).toBe(1);
+  expect(pages(b).size).toBe(1);
+  expect([...pages(a)][0]).not.toBe([...pages(b)][0]);
 });
 
 describe("stop words", () => {

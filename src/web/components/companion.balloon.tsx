@@ -4,6 +4,7 @@ import { useAppConversation } from "@/lib/conversation.app.ts";
 import { BALLOON, balloonOf, createHold, errorLabel, wakingOf, type BalloonStatus } from "@/lib/companion.status.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
+import { useQuickRow } from "@/lib/quick.client.ts";
 
 // The companion's comic balloon (T-890): a hand-drawn speech balloon beside the avatar that says what it is doing, in a couple of emoji and
 // icons and two or three words: listening, hearing you, writing down, sending, waking a suspended manager, processing, the team at work, speaking, paused, a failure, then a short
@@ -73,7 +74,7 @@ export function BalloonView({ status, place, toward, leaving = false, refEl }: {
         {status.emoji.map((e) => <span key={e} className="text-base leading-none">{e}</span>)}
         {status.icons.map((Icon, i) => <Icon key={i} className="size-4" strokeWidth={2.5} />)}
       </span>
-      <span className="relative">{status.label}</span>
+      <span className="relative min-w-0 truncate">{status.label}</span>
       {status.anim === "bars" ? <span className="cmb-bars relative" aria-hidden="true"><i className="cmb-bar" /><i className="cmb-bar" /><i className="cmb-bar" /></span>
         : status.anim ? <span className={`cmb-${status.anim} relative`} aria-hidden="true"><i className="cmb-dot" /><i className="cmb-dot" /><i className="cmb-dot" /></span> : null}
     </div>
@@ -90,7 +91,10 @@ export function CompanionBalloon({ size, toward, open, greet = false }: { size: 
   const id = conv.activeId ?? conv.boundId ?? conv.centralId;
   const row = rows?.find((r) => r.id === id);
   const on = conv.state !== "off";
-  const live = balloonOf({ state: conv.state, pause: conv.pause, note: conv.note, workers: row?.workers ?? 0, waking: row ? wakingOf(row.status, callNameOf(row)) : null })
+  const order = useQuickRow();
+  // A step that runs on the Mac is what it is doing now (T-2373).
+  const step = on && order && !order.end && order.managerId === conv.activeId ? order.step : null;
+  const live = step ? { ...BALLOON.thinking, label: step } : balloonOf({ state: conv.state, pause: conv.pause, note: conv.note, workers: row?.workers ?? 0, waking: row ? wakingOf(row.status, callNameOf(row)) : null })
     ?? (greet && !on ? BALLOON.ready : null);
   const [held, setHeld] = useState<BalloonStatus | null>(null);
   const [view, setView] = useState<{ s: BalloonStatus; leaving: boolean } | null>(null);

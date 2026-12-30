@@ -3,7 +3,7 @@
  * of a new process (T-2373). It takes one question at a time, and a question never waits long for an answer: every
  * failure is "failed", which the caller treats as "leave it to the manager", and the next question starts a new child.
  */
-import { isolationArgs, sealPrompt, whyOf } from "../claude/claude.oneshot.ts";
+import { isolationArgs, logAiCall, sealPrompt, whyOf, type AiWhy } from "../claude/claude.oneshot.ts";
 import { ChatProcess } from "../host/chat.process.ts";
 import type { UiEvent } from "../host/chat.events.ts";
 
@@ -29,6 +29,7 @@ export interface QuickSessionDeps {
   spawn?: (cmd: string[], opts: { cwd: string; env: Record<string, string> }) => QuickChild;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (timer: unknown) => void;
+  record?: typeof logAiCall;
   log(text: string): void;
 }
 
@@ -46,14 +47,16 @@ interface Job {
   firstText?: unknown;
   settled?: true;
 }
-interface Child { proc: QuickChild; turns: number; off: () => void }
+/** `spentUsd`: Claude reports the cost as the total of the process so far. */
+interface Child { proc: QuickChild; model: string; spentUsd: number; turns: number; off: () => void }
 /** The turn the child is working on. `job` goes when its question ended before the turn did. */
-interface Turn { job: Job | null; watchdog: unknown; cut?: true }
+interface Turn { job: Job | null; watchdog: unknown; record: ReturnType<typeof logAiCall>; cut?: true; late?: true }
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export function createQuickSession(d: QuickSessionDeps): QuickSession {
   const spawn = d.spawn ?? ChatProcess.spawn;
+  const record = d.record ?? logAiCall;
   const setTimer = d.setTimer ?? ((fn: () => void, ms: number): unknown => setTimeout(fn, ms));
   const clearTimer = d.clearTimer ?? ((t: unknown) => clearTimeout(t as ReturnType<typeof setTimeout>));
   let child: Child | null = null;
@@ -74,11 +77,12 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession {
   };
 
   /** Forgets the child and its turn, and ends the process. */
-  const retire = (c: Child): void => {
+  const retire = (c: Child, why: AiWhy | null): void => {
     child = null;
     c.off();
     if (turn) {
       clearTimer(turn.watchdog);
+      turn.record({ why: turn.late ? "timeout" : why, costUsd: null });
       if (turn.job) settle(turn.job, "failed");
       turn = null;
     }
@@ -89,7 +93,7 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession {
   const lose = (c: Child, cause: string): void => {
     if (child !== c) return;
     d.log(`quick: the child is gone: ${cause}`);
-    retire(c);
+    retire(c, turn?.cut ? null : "other");
     if (++exits >= EXITS_BEFORE_PAUSE && pause === undefined) pause = setTimer(() => (pause = undefined), PAUSE_MS);
     pump();
   };
@@ -102,18 +106,21 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession {
       clearTimer(job.firstText);
       job.onText(e.text);
     } else if (e.type === "turn_end") {
-      const { job, watchdog, cut } = turn;
+      const { job, watchdog, record: ended, cut, late } = turn;
       clearTimer(watchdog);
       turn = null;
       c.turns++;
       if (!e.isError) exits = 0;
       // An interrupted turn may end as an error; that says nothing about the child.
       const broken = e.isError && !cut;
-      if (broken) d.log(`quick: the turn ended with an error: ${e.subtype} (${whyOf([e.error?.text, ...(e.error?.errors ?? [])].join(" "))})`);
+      const why = broken ? whyOf([e.error?.text, ...(e.error?.errors ?? [])].join(" ")) : null;
+      if (why) d.log(`quick: the turn ended with an error: ${e.subtype} (${why})`);
+      ended({ why: late ? "timeout" : why, costUsd: Math.max(0, e.costUsd - c.spentUsd) });
+      c.spentUsd = Math.max(c.spentUsd, e.costUsd);
       if (job) settle(job, broken ? "failed" : "done");
-      if (broken) retire(c);
+      if (broken) retire(c, why);
       else if (c.turns >= TURNS_PER_CHILD) {
-        retire(c);
+        retire(c, null);
         start();
       }
       pump();
@@ -124,18 +131,16 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession {
     if (child || pause !== undefined) return;
     try {
       const env: Record<string, string> = { ...d.env(), MAX_THINKING_TOKENS: "0" };
+      const model = d.model();
       const argv = [
-        d.claudeBin(), "-p", "--model", d.model(), "--effort", "low", "--input-format", "stream-json", "--output-format", "stream-json",
+        d.claudeBin(), "-p", "--model", model,"--effort", "low", "--input-format", "stream-json", "--output-format", "stream-json",
         "--verbose", "--include-partial-messages", ...isolationArgs({ systemPrompt: d.system, bare: Boolean(env.ANTHROPIC_API_KEY) }),
       ];
-      const c: Child = { proc: spawn(argv, { cwd: d.cwd(), env }), turns: 0, off: () => {} };
+      const c: Child = { proc: spawn(argv, { cwd: d.cwd(), env }), model, spentUsd: 0, turns: 0, off: () => {} };
       child = c;
       const offEvent = c.proc.onEvent((e) => onEvent(c, e));
       const offExit = c.proc.onExit((exit) => lose(c, `exit ${exit.code ?? exit.signal} (${exit.reason})`));
-      c.off = () => {
-        offEvent();
-        offExit();
-      };
+      c.off = () => (offEvent(), offExit());
     } catch (err) {
       d.log(`quick: starting claude failed: ${msg(err)}`);
     }
@@ -153,16 +158,17 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession {
       job,
       watchdog: setTimer(() => {
         d.log(`quick: a turn did not end within ${TURN_MS} ms`);
-        retire(c);
+        retire(c, "timeout");
         start();
         pump();
       }, TURN_MS),
+      record: record("voice_command", c.model, TURN_MS),
     };
     try {
       c.proc.send(sealPrompt(job.prompt), crypto.randomUUID());
     } catch (err) {
       d.log(`quick: sending to the child failed: ${msg(err)}`);
-      retire(c);
+      retire(c, "other");
     }
   }
 
@@ -190,6 +196,7 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession {
         const job: Job = { prompt, onText, resolve };
         job.firstText = setTimer(() => {
           d.log(`quick: no text within ${FIRST_TEXT_MS} ms`);
+          if (turn?.job === job) turn.late = true;
           end("failed");
         }, FIRST_TEXT_MS);
         waiting = job;
@@ -200,7 +207,7 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession {
     async stop() {
       const job = waiting ?? turn?.job;
       if (job) settle(job, "dropped");
-      if (child) retire(child);
+      if (child) retire(child, null);
       clearTimer(pause);
       pause = undefined;
       exits = 0;

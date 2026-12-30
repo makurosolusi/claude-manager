@@ -1,0 +1,586 @@
+import { expect, test } from "bun:test";
+import type { ActResult, AgentCall, Reason, Snap } from "../src/desktop/desktop.types.ts";
+import type { QuickOutcome } from "../src/server/quick.session.ts";
+import { createQuickSteps } from "../src/server/quick.steps.ts";
+import { createQuickTurns } from "../src/server/quick.turns.ts";
+import type { QuickCall, QuickOut } from "../src/voice/quick.types.ts";
+import type { QuickFacts } from "../src/voice/quick.words.ts";
+
+// Early spoken words on the real step runner, with a made-up session, Mac and clock. The numbers are the cases of the brief (task #509).
+
+const BUSY: QuickFacts = { busy: "running tests", sinceMs: 1_000, unanswered: [], lastReply: null, tasks: [] };
+const IDLE: QuickFacts = { ...BUSY, busy: null };
+const SNAP = { id: "s1", app: "Finder", bundleId: "com.apple.finder", windowId: 1, title: "SECRET-SCREEN", display: { id: 1 }, nodes: [] } as unknown as Snap;
+const SAFARI = 'app "Safari"', TAB = "key cmd+t", NEXT = 'click "Go"';
+
+type Ran = { stopAt?: number; why?: Reason; began?: true; unsure?: true };
+
+function rig() {
+  let now = 0;
+  let timers: { at: number; fn: () => void }[] = [];
+  const settle = async () => { for (let i = 0; i < 5; i++) await Bun.sleep(0); };
+  const after = (ms: number, fn: () => void) => {
+    const t = { at: now + ms, fn };
+    timers.push(t);
+    return () => void (timers = timers.filter((x) => x !== t));
+  };
+  const advance = async (ms: number) => {
+    const end = now + ms;
+    await settle();
+    for (;;) {
+      const next = timers.filter((t) => t.at <= end).sort((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      now = Math.max(now, next.at);
+      timers = timers.filter((t) => t !== next);
+      next.fn();
+      await settle();
+    }
+    now = end;
+  };
+
+  const r = {
+    advance, settle,
+    facts: BUSY as QuickFacts | null,
+    heard: true as boolean,
+    sayFails: null as Error | null,
+    state: "ready",
+    noSnap: false,
+    user: null as { id: string; name: string } | null,
+    /** How a list of steps goes; a promise holds it back. */
+    onRun: (async () => ({})) as (texts: string[]) => Promise<Ran>,
+    onSee: (async () => ({ ok: true, snap: SNAP })) as () => Promise<ActResult>,
+    onWait: (async () => ({ ok: true })) as () => Promise<ActResult>,
+    asks: [] as { prompt: string; onText: (chunk: string) => void; resolve: (o: QuickOutcome) => void }[],
+    lists: [] as string[][],
+    said: [] as string[],
+    alerts: [] as string[],
+    logs: [] as string[],
+    looks: 0, interrupts: 0, starts: 0, stops: 0, factReads: 0,
+    /** What the session writes; without `open` its answer ends there. */
+    async write(text: string, o: { open?: true; how?: QuickOutcome } = {}) {
+      const ask = r.asks.at(-1)!;
+      ask.onText(text);
+      if (!o.open) ask.resolve(o.how ?? "done");
+      await settle();
+    },
+    async call(what: QuickCall["do"], turn: number, text?: string, page = "p1", gone?: AbortSignal): Promise<QuickOut> {
+      return turns.handle({ do: what, managerId: "m1", page, turn, ...(text === undefined ? {} : { text }) }, gone);
+    },
+    /** A hint that has been answered with `answer`. */
+    async hint(turn: number, text: string, answer: string, page = "p1") {
+      await r.call("hint", turn, text, page);
+      await settle();
+      await r.write(answer);
+    },
+    stop: () => turns.stop(),
+  };
+
+  const broker = {
+    view: () => ({ state: r.state, grants: { ax: true, screen: true }, user: r.user }) as never,
+    async agent(call: AgentCall, signal?: AbortSignal): Promise<ActResult> {
+      if (call.do === "see") return (r.looks++, r.onSee());
+      if (call.do === "wait") return r.onWait();
+      if (call.do !== "run") return { ok: true };
+      const steps = [...new Map(call.steps.map((s) => [s.line, s.text])).entries()];
+      r.lists.push(steps.map(([, text]) => text));
+      const cancelled = new Promise<Ran>((resolve) => signal?.addEventListener("abort", () => resolve({ stopAt: 0, why: "stopped" })));
+      const got = await Promise.race([r.onRun(steps.map(([, text]) => text)), cancelled]);
+      const at = got.stopAt ?? steps.length;
+      const stop = got.stopAt === undefined ? {} : { stop: { line: steps[at]![0], why: { ok: false, refused: got.why!, message: "", ...(got.began ? { began: true } : {}) } } };
+      return { ok: true, run: { id: "r", of: steps.length, ms: 1, more: false, left: [], snap: r.noSnap ? null : SNAP, done: steps.slice(0, at).map(([line]) => ({ line, ...(got.unsure ? { note: "sent, not proven" } : {}) })), ...stop } } as unknown as ActResult;
+    },
+  };
+  const turns = createQuickTurns({
+    session: {
+      start: () => void r.starts++,
+      ask(prompt, onText) {
+        r.asks.at(-1)?.resolve("dropped");
+        return new Promise((resolve) => void r.asks.push({ prompt, onText, resolve }));
+      },
+      interrupt: () => (r.interrupts++, r.asks.at(-1)?.resolve("dropped")),
+      stop: async () => (r.stops++, r.asks.at(-1)?.resolve("dropped")),
+    },
+    steps: createQuickSteps({ broker, mac: () => "Studio", after }),
+    facts: async () => (r.factReads++, r.facts),
+    async say(_id, text) {
+      if (r.sayFails) throw r.sayFails;
+      r.said.push(text);
+      return r.heard;
+    },
+    alert: (id, text) => { expect(id).toBe("m1"); r.alerts.push(text); },
+    mac: () => "Studio", now: () => now, after, log: (line) => void r.logs.push(line),
+  });
+  return r;
+}
+
+const PASS = { kind: "pass", mac: "Studio" } as const;
+const hold = <T>() => Promise.withResolvers<T>();
+
+test("1: go answers at the first step, more tells the rest, one alert and no note", async () => {
+  const r = rig();
+  const first = hold<Ran>();
+  r.onRun = (texts) => (texts[0] === SAFARI ? first.promise : Promise.resolve({}));
+  await r.call("hint", 1, "buka tab baru di Safari");
+  await r.settle();
+  await r.write(`${SAFARI}\n`, { open: true });
+  expect(r.lists).toEqual([]); // nothing moves before go
+  const go = r.call("go", 1, "Buka tab baru di Safari.");
+  await r.advance(60);
+  expect(await go).toEqual({ kind: "steps", mac: "Studio", did: [], line: SAFARI, more: true });
+  const more = r.call("more", 1);
+  await r.write(TAB);
+  first.resolve({});
+  await r.settle();
+  let out = await more;
+  if (out.more) out = await r.call("more", 1);
+  expect(out).toEqual({ kind: "steps", mac: "Studio", did: [SAFARI, TAB], more: false });
+  expect(r.lists).toEqual([[SAFARI], [TAB]]);
+  await r.advance(60_000);
+  expect(r.alerts).toEqual([`Voice order on his Mac (Studio), "buka tab baru di Safari": carried out, nothing more to do. Done: ${SAFARI}; ${TAB}.`]);
+  expect(r.asks.length).toBe(1);
+});
+
+test("2: only the newest hint's answer comes out, also between two pages", async () => {
+  const r = rig();
+  await r.call("hint", 1, "buka");
+  await r.settle();
+  await r.call("hint", 2, "buka Safari");
+  await r.settle();
+  await r.write(SAFARI);
+  expect(await r.call("go", 1, "buka")).toEqual(PASS);
+  expect(r.lists).toEqual([]);
+  const go = r.call("go", 2, "buka Safari");
+  await r.advance(60);
+  expect((await go).kind).toBe("steps");
+  expect(r.lists).toEqual([[SAFARI]]);
+
+  await r.hint(3, "satu", NEXT);
+  await r.hint(1, "dua", "PASS", "p2");
+  expect(await r.call("go", 3, "satu")).toEqual(PASS);
+  expect(r.lists.length).toBe(1);
+});
+
+test("3: a sentence is spoken only while the manager is busy, and only when he heard it", async () => {
+  const r = rig();
+  await r.hint(1, "lagi apa?", "SAY Sedang menjalankan tes.");
+  expect(r.said).toEqual([]);
+  expect(await r.call("go", 1, "lagi apa?")).toEqual({ kind: "say", mac: "Studio", line: "Sedang menjalankan tes.", note: 'Already said to him aloud: "Sedang menjalankan tes.". Do not repeat it; correct it only if it is wrong.' });
+  for (const [facts, heard] of [[IDLE, true], [null, true], [BUSY, false]] as const) {
+    const s = rig();
+    [s.facts, s.heard] = [facts, heard];
+    await s.hint(1, "lagi apa?", "SAY Tidak ada.");
+    expect(await s.call("go", 1)).toEqual(PASS);
+    expect(s.said.length).toBe(heard ? 0 : 1);
+  }
+});
+
+test("4: PASS, prose, mixed answers and a session that fails are a plain pass; nothing moves", async () => {
+  for (const [text, how] of [["PASS", "done"], ["Tentu, saya buka.", "done"], [`${SAFARI}\nPASS`, "done"], [`${SAFARI}\n`, "failed"], ["", "failed"]] as const) {
+    const r = rig();
+    await r.call("hint", 1, "x");
+    await r.settle();
+    await r.write(text, { how });
+    expect(await r.call("go", 1)).toEqual(PASS);
+    await r.advance(60_000);
+    expect([r.lists, r.said, r.alerts]).toEqual([[], [], []]);
+  }
+});
+
+test("4: no answer in time is a pass, and what is written later moves nothing", async () => {
+  const r = rig();
+  await r.call("hint", 1, "buka Safari");
+  await r.settle();
+  const go = r.call("go", 1);
+  await r.advance(3_500);
+  expect(await go).toEqual(PASS);
+  await r.write(SAFARI);
+  await r.advance(1_000);
+  expect(r.lists).toEqual([]);
+});
+
+test("4: a Mac that is off, locked or used by another agent is a plain pass from go", async () => {
+  for (const set of [{ state: "off" }, { state: "locked" }, { user: { id: "a2", name: "Worker" } }]) {
+    for (const open of [undefined, true] as const) { // the session is done, or still writes
+      const r = rig();
+      Object.assign(r, set);
+      await r.call("hint", 1, "buka Safari");
+      await r.settle();
+      await r.write(`${SAFARI}\n${TAB}\n`, open ? { open } : {});
+      expect(await r.call("go", 1)).toEqual(PASS);
+      await r.advance(60_000);
+      expect([r.lists, r.alerts]).toEqual([[], []]);
+    }
+  }
+});
+
+test("a first step refused after go was answered: more is a pass with a note, so the words are not lost", async () => {
+  const r = rig();
+  const slow = hold<Ran>();
+  r.onRun = () => slow.promise;
+  await r.hint(1, "buka Safari", SAFARI);
+  const go = r.call("go", 1);
+  await r.advance(60);
+  expect((await go).more).toBe(true);
+  slow.resolve({ stopAt: 0, why: "not-found" });
+  const out = await r.call("more", 1);
+  expect(out).toEqual({ kind: "pass", mac: "Studio", did: [], why: "not-found", more: false, note: out.note! });
+  expect(out.note).toContain("Nothing was done.");
+});
+
+test("5: a failed or doubtful step ends with a note that names what is done and what is left; the alert does not repeat it", async () => {
+  for (const began of [undefined, true] as const) {
+    const r = rig();
+    r.onRun = async (texts) => (texts[0] === SAFARI ? {} : { stopAt: 0, why: "not-found", ...(began ? { began } : {}) });
+    await r.hint(1, "buka Safari lalu Go", `${SAFARI}\n${TAB}\n${NEXT}`);
+    const go = r.call("go", 1);
+    await r.advance(60);
+    let out = await go;
+    if (out.more) out = await r.call("more", 1);
+    expect(out).toEqual({ kind: "steps", mac: "Studio", more: false, why: "not-found", note: out.note!, did: [SAFARI], ...(began ? { unsure: [TAB] } : {}) });
+    expect(out.note).toContain(`Done: ${SAFARI}. ${began ? `Sent, not sure it worked: ${TAB}. Not done: ${NEXT}.` : `Not done: ${TAB}; ${NEXT}.`} Why: nothing with that name`);
+    expect((await r.call("more", 1)).note).toBe(out.note!); // the answer got lost on its way: asked again
+    await r.advance(60_000);
+    expect(r.alerts).toEqual([]);
+  }
+});
+
+test("lines written after a step failed are named as not done", async () => {
+  const r = rig();
+  r.onRun = async (texts) => (texts[0] === SAFARI ? {} : { stopAt: 0, why: "covered" });
+  await r.call("hint", 1, "x");
+  await r.settle();
+  const go = r.call("go", 1);
+  await r.write(`${SAFARI}\n`, { open: true });
+  await r.write(`${TAB}\n`, { open: true });
+  expect((await go).kind).toBe("steps");
+  await r.write(NEXT);
+  expect((await r.call("more", 1)).note).toContain(`Not done: ${TAB}; ${NEXT}.`);
+});
+
+test("6: stop during step 2 cancels it, also with a newer turn number and after the last line was written", async () => {
+  for (const open of [undefined, true] as const) {
+    const r = rig();
+    r.onRun = (texts) => (texts[0] === SAFARI ? Promise.resolve({}) : new Promise(() => {}));
+    await r.call("hint", 1, "buka");
+    await r.settle();
+    const go = r.call("go", 1);
+    await r.write(`${SAFARI}\n${TAB}\n`, open ? { open } : {});
+    await r.advance(60);
+    expect((await go).more).toBe(true);
+    const stop = r.call("stop", 7);
+    await r.advance(600);
+    expect((await stop).more).toBe(false);
+    if (open) await r.write(`${NEXT}\n`);
+    expect(await r.call("more", 1)).toEqual({ kind: "steps", mac: "Studio", did: [SAFARI], more: false });
+    await r.advance(60_000);
+    expect(r.lists).toEqual([[SAFARI], [TAB]]);
+    expect(r.alerts.length).toBe(1);
+    expect(r.alerts[0]).toContain(`he stopped it. Done: ${SAFARI}. Not done: ${TAB}.`);
+  }
+});
+
+test("8: the page goes away during the steps: they end, and the alert tells it once, in pieces that fit", async () => {
+  const r = rig();
+  const slow = hold<Ran>();
+  r.onRun = (texts) => (texts[0] === SAFARI ? Promise.resolve({}) : slow.promise);
+  await r.hint(1, "w".repeat(500), `${SAFARI}\n${TAB}\n${NEXT}`);
+  const go = r.call("go", 1);
+  await r.advance(60);
+  await go;
+  const left = new AbortController();
+  const more = r.call("more", 1, undefined, "p1", left.signal);
+  await r.settle();
+  left.abort();
+  await more;
+  slow.resolve({ stopAt: 1, why: "changed" });
+  await r.advance(29_000);
+  expect(r.alerts).toEqual([]);
+  await r.advance(2_000);
+  expect(r.alerts.length).toBeGreaterThan(1);
+  expect(r.alerts.every((a) => a.length <= 240)).toBe(true);
+  expect(r.alerts.join("")).toContain(`Done: ${SAFARI}; ${TAB}. Not done: ${NEXT}. Why: the screen changed`);
+  expect(await r.call("more", 1)).toEqual({ kind: "steps", mac: "Studio", did: [SAFARI, TAB], more: false });
+});
+
+test("more waits for news, 20 s at the latest; of an order nobody knows it warns the manager", async () => {
+  const r = rig();
+  r.onRun = () => new Promise(() => {});
+  await r.hint(1, "x", SAFARI);
+  const go = r.call("go", 1);
+  await r.advance(60);
+  await go;
+  let done = false;
+  const more = r.call("more", 1).then((o) => ((done = true), o));
+  await r.advance(19_000);
+  expect(done).toBe(false);
+  await r.advance(1_000);
+  expect((await more).more).toBe(true);
+  expect((await r.call("more", 99)).note).toContain("not known");
+});
+
+test("LOOK shows the screen again and goes on; a sentence after steps is spoken also for an idle manager", async () => {
+  const r = rig();
+  r.facts = IDLE;
+  await r.hint(1, "buka Safari", `${SAFARI}\nLOOK`);
+  const go = r.call("go", 1);
+  await r.advance(60);
+  await go;
+  expect(r.asks.length).toBe(2);
+  expect(r.asks[1]!.prompt).toContain(`Done:\n- ${SAFARI}`);
+  await r.write("SAY Sudah terbuka.");
+  expect(r.said).toEqual(["Sudah terbuka."]);
+  expect(await r.call("more", 1)).toEqual({ kind: "steps", mac: "Studio", did: [SAFARI], more: false });
+});
+
+test("after steps, PASS, a broken session, an unheard sentence and endless looks each end with a note", async () => {
+  const cases: [string, QuickOut["why"], string, QuickOutcome?][] = [["PASS", "manager", "the rest is for the manager"], ["", "broke-off", "broke off", "failed"], ["SAY Sudah.", "unsaid", 'could not be said to him aloud: "Sudah."']];
+  for (const [text, code, words, how] of cases) {
+    const r = rig();
+    r.heard = false;
+    await r.hint(1, "x", `${SAFARI}\n${TAB}\nLOOK`);
+    const go = r.call("go", 1);
+    await r.advance(60);
+    await go;
+    await r.write(text, how ? { how } : {});
+    const out = await r.call("more", 1);
+    expect([out.why, out.did, out.line]).toEqual([code, [SAFARI, TAB], undefined]);
+    expect(out.note).toContain(words);
+  }
+  const r = rig();
+  await r.hint(1, "x", `${SAFARI}\nLOOK`);
+  const go = r.call("go", 1);
+  await r.advance(60);
+  await go;
+  for (let i = 0; i < 6; i++) await r.write(`${NEXT}\nLOOK`);
+  expect(r.asks.length).toBe(7);
+  const out = await r.call("more", 1);
+  expect(out.why).toBe("too-long");
+  expect(out.note).toContain("6 looks");
+});
+
+test("a screen that cannot be read ends as no-screen", async () => {
+  const r = rig();
+  const slow = hold<Ran>();
+  r.onRun = () => slow.promise;
+  await r.hint(1, "x", `${SAFARI}\nLOOK`);
+  const go = r.call("go", 1);
+  await r.advance(60);
+  await go;
+  r.onSee = async () => ({ ok: false, refused: "helper", message: "" }) as unknown as ActResult;
+  // The list comes back without a screen, so it has to be looked at.
+  r.noSnap = true;
+  slow.resolve({});
+  await r.advance(1_000);
+  const out = await r.call("more", 1);
+  expect([out.why, out.did]).toEqual(["no-screen", [SAFARI]]);
+  expect(out.note).toContain("the screen could not be read");
+});
+
+test("one step done, one unsure, then covered: both lists and the reason", async () => {
+  const r = rig();
+  r.onRun = async (texts) => (texts[0] === SAFARI ? {} : { stopAt: 0, why: "covered", began: true });
+  await r.hint(1, "x", `${SAFARI}\n${TAB}`);
+  const go = r.call("go", 1);
+  await r.advance(60);
+  let out = await go;
+  if (out.more) out = await r.call("more", 1);
+  expect(out).toEqual({ kind: "steps", mac: "Studio", did: [SAFARI], unsure: [TAB], why: "covered", more: false, note: out.note! });
+});
+
+test("another agent takes the Mac after one step: busy, with its name", async () => {
+  const r = rig();
+  r.onRun = async (texts) => {
+    if (texts[0] === SAFARI) return {};
+    r.user = { id: "a2", name: "Worker" };
+    return { stopAt: 0, why: "busy" };
+  };
+  r.onWait = async () => ({ ok: false, refused: "busy", message: "" }) as unknown as ActResult;
+  await r.hint(1, "x", `${SAFARI}\n${TAB}`);
+  const go = r.call("go", 1);
+  await r.advance(60);
+  await go;
+  await r.advance(125_000); // the broker's longest wait, and not so long that the ending goes out as an alert
+  const out = await r.call("more", 1);
+  expect([out.why, out.who, out.did]).toEqual(["busy", "Worker", [SAFARI]]);
+});
+
+test("go that gives up behind a running order says so once, and its words never move the Mac", async () => {
+  const r = rig();
+  const slow = hold<Ran>();
+  r.onRun = () => slow.promise;
+  await r.hint(1, "w".repeat(200), SAFARI);
+  const go = r.call("go", 1);
+  await r.advance(60);
+  await go;
+  await r.call("hint", 2, "dua");
+  const late = r.call("go", 2);
+  await r.advance(3_500);
+  expect(await late).toEqual({ ...PASS, note: `An earlier voice order is still running on his Mac (Studio): "${"w".repeat(119)}…". Nothing of these words was done.` });
+  slow.resolve({});
+  await r.advance(60_000);
+  expect([r.lists, r.asks.length]).toEqual([[[SAFARI]], 1]);
+  expect(r.alerts.join("")).not.toContain("earlier voice order");
+});
+
+test("a dropped turn never moves the Mac: before go, before its hint arrives, and after go", async () => {
+  const r = rig();
+  await r.call("hint", 1, "buka");
+  await r.settle();
+  await r.write(`${SAFARI}\n`, { open: true });
+  await r.call("drop", 1);
+  expect(await r.call("go", 1, "buka")).toEqual(PASS);
+  await r.call("drop", 2);
+  await r.call("hint", 2, "buka"); // overtaken on its way
+  await r.settle();
+  expect(r.asks.length).toBe(1);
+  await r.call("hint", 3, "buka");
+  await r.settle();
+  const go = r.call("go", 3);
+  await r.call("drop", 3);
+  expect(await go).toEqual(PASS);
+  await r.write(SAFARI);
+  await r.advance(1_000);
+  expect(r.lists).toEqual([]);
+});
+
+test("a drop while steps run is ignored", async () => {
+  const r = rig();
+  const slow = hold<Ran>();
+  r.onRun = () => slow.promise;
+  await r.hint(1, "x", `${SAFARI}\n${TAB}`);
+  const go = r.call("go", 1);
+  await r.advance(60);
+  await go;
+  await r.call("drop", 1);
+  slow.resolve({});
+  await r.settle();
+  expect(r.lists).toEqual([[SAFARI], [TAB]]);
+});
+
+test("go with other words asks anew and lets that out; go that overtakes its hint does too, once", async () => {
+  const r = rig();
+  await r.hint(1, "buka", SAFARI);
+  const go = r.call("go", 1, "buka Notes");
+  await r.settle();
+  expect(r.asks.length).toBe(2);
+  expect(r.asks[1]!.prompt).toContain("<<<buka Notes>>>");
+  await r.write("PASS");
+  expect(await go).toEqual(PASS);
+  const early = r.call("go", 2, "lagi apa");
+  await r.call("hint", 2, "lagi apa");
+  await r.settle();
+  expect(r.asks.length).toBe(3);
+  await r.write("SAY Tes.");
+  expect((await early).kind).toBe("say");
+  expect(r.lists).toEqual([]);
+});
+
+test("a second order waits for the end of the first and does not disturb it; too long is a pass", async () => {
+  const r = rig();
+  const slow = hold<Ran>();
+  r.onRun = () => slow.promise;
+  await r.call("hint", 1, "satu");
+  await r.settle();
+  const go = r.call("go", 1);
+  await r.write(`${SAFARI}\n`, { open: true });
+  await r.advance(60);
+  await go;
+  await r.call("hint", 2, "dua");
+  const late = r.call("go", 2);
+  await r.advance(3_500);
+  expect((await late).note).toContain('"satu"');
+  await r.call("hint", 3, "tiga");
+  await r.settle();
+  expect([r.asks.length, r.interrupts]).toEqual([1, 0]);
+  await r.write("");
+  slow.resolve({});
+  await r.advance(10);
+  expect(r.asks.length).toBe(2);
+  expect(r.asks[1]!.prompt).toContain("<<<tiga>>>");
+});
+
+test("start reads ahead at most every 2 s; a hint uses a look of 5 s, waits 0.8 s for a new one, then takes the last", async () => {
+  const r = rig();
+  await r.call("start", 0);
+  await r.call("start", 0);
+  await r.settle();
+  expect([r.starts, r.factReads, r.looks]).toEqual([2, 1, 1]);
+  await r.advance(1_000);
+  await r.call("hint", 1, "x");
+  await r.settle();
+  expect([r.factReads, r.looks]).toEqual([1, 1]);
+  expect(r.asks[0]!.prompt).toContain("SECRET-SCREEN");
+  r.onSee = () => new Promise(() => {});
+  await r.advance(10_000);
+  await r.call("hint", 2, "x");
+  await r.advance(790);
+  expect(r.asks.length).toBe(1);
+  await r.advance(20);
+  expect(r.asks[1]!.prompt).toContain("SECRET-SCREEN");
+  await r.advance(60_000);
+  await r.call("hint", 3, "x");
+  await r.advance(810);
+  expect(r.asks[2]!.prompt).toContain("No screen is given.");
+});
+
+test("a new conversation on the same page counts from the start again", async () => {
+  const r = rig();
+  await r.hint(5, "x", "PASS");
+  await r.call("start", 0);
+  await r.hint(1, "lagi apa", "SAY Tes.");
+  expect((await r.call("go", 1)).kind).toBe("say");
+});
+
+test("the session rests after 5 min without a call, but not under a running order", async () => {
+  const r = rig();
+  await r.call("start", 0);
+  await r.advance(299_000);
+  await r.call("start", 0);
+  await r.advance(299_000);
+  expect(r.stops).toBe(0);
+  await r.advance(1_000);
+  expect(r.stops).toBe(1);
+  r.onRun = () => new Promise(() => {});
+  await r.hint(1, "x", SAFARI);
+  const go = r.call("go", 1);
+  await r.advance(400_000);
+  await go;
+  expect(r.stops).toBe(1);
+});
+
+test("the dashboard ends: the order is cancelled and the alert says how far it came", async () => {
+  const r = rig();
+  r.onRun = (texts) => (texts[0] === SAFARI ? Promise.resolve({}) : new Promise(() => {}));
+  await r.hint(1, "x", `${SAFARI}\n${TAB}`);
+  const go = r.call("go", 1);
+  await r.advance(60);
+  await go;
+  const stop = r.stop();
+  await r.advance(600);
+  await stop;
+  expect(r.alerts.join("")).toContain(`Done: ${SAFARI}. Not done: ${TAB}. Why: the dashboard was closed.`);
+  expect(r.stops).toBe(1);
+  const told = r.alerts.length;
+  await r.stop();
+  await r.advance(60_000);
+  expect(r.alerts.length).toBe(told);
+});
+
+test("his words, the screen and the steps are in no log, also when everything fails", async () => {
+  const r = rig();
+  const lines: string[] = [];
+  const saved = console.error;
+  console.error = (...a: unknown[]) => void lines.push(a.join(" "));
+  try {
+    r.sayFails = new Error("host is down");
+    await r.hint(1, "RAHASIA", "SAY JAWABAN");
+    expect(await r.call("go", 1)).toEqual(PASS);
+    r.onRun = async () => { throw new Error("helper is gone"); };
+    await r.hint(2, "RAHASIA", NEXT);
+    await r.call("go", 2);
+  } finally {
+    console.error = saved;
+  }
+  expect(r.logs).toEqual(["quick turns: say for m1: host is down"]);
+  expect([...r.logs, ...lines].join("\n")).not.toMatch(/RAHASIA|JAWABAN|SECRET|click/);
+});

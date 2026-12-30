@@ -5,17 +5,26 @@ import { stripReply } from "./reply.line.ts";
 /** focusLine() as sendWorkspaceMessage puts it: bracketed, last in the message. */
 const TRAILING_LINE = /(?:^|\n\n)\[(Owner (is|may be) pointing at: ([^"\n]+) "([^"\n]*)" on \/\S* \(ref [^\n]*\))\]$/;
 
-/** A sent message as the owner's own words and, apart, the pointing line that was added to it (null when there is none). */
-export function splitPointing(text: string): { text: string; pointing: { line: string; role: string; label: string; sure: boolean } | null } {
+/** A quick voice answer's note (quick.client.ts `withNote`): one line, before the pointing line. */
+const TRAILING_VOICE = /(?:^|\n\n)\[By voice: ([^\n]*)\]$/;
+
+/** A sent message as the owner's own words and, apart, the lines that were added to it (null when there is none). */
+export function splitPointing(text: string): { text: string; pointing: { line: string; role: string; label: string; sure: boolean } | null; voice: string | null } {
   const m = TRAILING_LINE.exec(text);
-  return m ? { text: text.slice(0, m.index), pointing: { line: m[1]!, role: m[3]!, label: m[4]!, sure: m[2] === "is" } } : { text, pointing: null };
+  const rest = m ? text.slice(0, m.index) : text;
+  const v = TRAILING_VOICE.exec(rest);
+  return {
+    text: v ? rest.slice(0, v.index) : rest,
+    pointing: m ? { line: m[1]!, role: m[3]!, label: m[4]!, sure: m[2] === "is" } : null,
+    voice: v ? v[1]! : null,
+  };
 }
 
-const OPENING = ["[Owner is pointing at: ", "[Owner may be pointing at: "];
-/** A whole pointing line anywhere in stored text (several messages joined). */
-const WHOLE_LINE = /^\[Owner (?:is|may be) pointing at: [^\n]*\(ref [^\n]*\)\]$/gm;
+const OPENING = ["[Owner is pointing at: ", "[Owner may be pointing at: ", "[By voice: "];
+/** A whole added line anywhere in stored text (several messages joined). */
+const WHOLE_LINE = /^\[(?:Owner (?:is|may be) pointing at: [^\n]*\(ref [^\n]*\)|By voice: [^\n]*)\]$/gm;
 
-/** The last line of a text that a length cap cut inside the pointing line, also inside its first words. */
+/** The last line of a text that a length cap cut inside an added line, also inside its first words. */
 const cutStart = (text: string): number => {
   const at = text.lastIndexOf("\n\n[");
   if (at < 0) return -1;
@@ -23,7 +32,7 @@ const cutStart = (text: string): number => {
   return !tail.includes("\n") && OPENING.some((o) => tail.startsWith(o) || (tail.length >= "[Own".length && o.startsWith(tail))) ? at : -1;
 };
 
-/** Stored text with every pointing line gone (at its end, in the middle, or cut off by a length cap) and every reply block. */
+/** Stored text with every pointing line and voice note gone (at its end, in the middle, or cut off by a length cap) and every reply block. */
 export function stripPointing(text: string): string {
   const whole = stripReply(text).replace(WHOLE_LINE, "");
   const cut = cutStart(whole);

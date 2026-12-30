@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { MousePointer2, X } from "lucide-react";
+import { AudioLines, MousePointer2, X } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
 import { SentMatter } from "@/components/matter.again.tsx";
 import { AnotherChat } from "@/components/pointing.need.tsx";
@@ -19,6 +19,7 @@ import { splitReply, type Reply as ReplyQuote } from "../../tasks/reply.line.ts"
 
 const SAY = words(
   {
+    byVoice: "With what was already said or done",
     pointing: "Pointing at", maybe: "May be pointing at", about: "About", remove: "Remove what you point at",
     quoted: (quote: string) => `Go to what you quoted: ${quote}`,
     ownMessage: "Your message", managerMessage: "The manager's message", toMessage: (start: string) => `Go to that message: ${start}`,
@@ -27,6 +28,7 @@ const SAY = words(
     quickNeed: ["Explain simply", "What do you advise?", "What if I wait?"],
   },
   {
+    byVoice: "Disertai yang sudah dijawab atau dikerjakan",
     pointing: "Menunjuk", maybe: "Mungkin menunjuk", about: "Tentang", remove: "Hapus yang Anda tunjuk",
     quoted: (quote) => `Buka bagian yang Anda kutip: ${quote}`,
     ownMessage: "Pesan Anda", managerMessage: "Pesan manager", toMessage: (start) => `Ke pesan itu: ${start}`,
@@ -138,21 +140,27 @@ function RepliedTo({ reply, topic }: { reply: ReplyQuote; topic: Topic | undefin
 
 /**
  * A sent message's text: a reply shows what it answers, a leading quote from the chat links back to its place (not when
- * `unlinked`: a message still on its way has no place yet), a trailing pointing line is a quiet chip; `children` renders the words.
+ * `unlinked`: a message still on its way has no place yet), a trailing pointing line or voice note is a quiet chip; `children`
+ * renders the words.
  * `topic`: the task a reply is about (`repliedTopic`); without it the reply shows the task's number.
  */
 export function SentText({ text, topic, unlinked, children }: { text: string; topic?: Topic; unlinked?: boolean; children: (words: string) => ReactNode }) {
-  const { text: said, pointing } = splitPointing(text);
+  const { text: said, pointing, voice } = splitPointing(text);
   const { reply, text: own } = splitReply(said);
   const quoted = reply || unlinked ? null : splitQuote(said);
   const rest = quoted ? quoted.rest : own;
-  if (!pointing && !quoted && !reply) return <>{children(text)}</>;
+  if (!pointing && voice === null && !quoted && !reply) return <>{children(text)}</>;
   return (
     <>
       {reply && (reply.matter ? <SentMatter reply={reply} topic={topic} /> : <RepliedTo reply={reply} topic={topic} />)}
       {quoted && <QuoteBack quote={quoted.quote} find={quoted.find} />}
       {rest && children(rest)}
-      {pointing && <Pointed pointing={pointing} />}
+      {(pointing || voice !== null) && (
+        <span className="mt-1 flex flex-wrap justify-end gap-1">
+          {voice !== null && <ByVoice note={voice} />}
+          {pointing && <Pointed pointing={pointing} />}
+        </span>
+      )}
     </>
   );
 }
@@ -161,11 +169,19 @@ function Pointed({ pointing }: { pointing: NonNullable<ReturnType<typeof splitPo
   const t = SAY();
   const lead = !pointing.sure ? t.maybe : isTopic(pointing.role) ? t.about : t.pointing;
   return (
-    <span className="mt-1 flex justify-end">
-      <span title={shownLabel(pointing.role, pointing.line)} className={`${CHIP} px-2`}>
-        <MousePointer2 aria-hidden className="size-3 flex-none" />
-        <span className="truncate">{lead}: {shownLabel(pointing.role, pointing.label)}</span>
-      </span>
+    <span title={shownLabel(pointing.role, pointing.line)} className={`${CHIP} px-2`}>
+      <MousePointer2 aria-hidden className="size-3 flex-none" />
+      <span className="truncate">{lead}: {shownLabel(pointing.role, pointing.label)}</span>
+    </span>
+  );
+}
+
+/** A quick voice answer's note that went with his words (T-2373). */
+function ByVoice({ note }: { note: string }) {
+  return (
+    <span title={note} className={`${CHIP} px-2`}>
+      <AudioLines aria-hidden className="size-3 flex-none" />
+      <span className="truncate">{SAY().byVoice}</span>
     </span>
   );
 }

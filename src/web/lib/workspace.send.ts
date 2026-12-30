@@ -6,6 +6,7 @@ import { ManagersApiError, NotConfirmedError, sendUntilLanded, takeBack, whyOf }
 import type { DraftImage } from "./chat.draft.ts";
 import { splitPointing, takeFocusLine } from "./companion.focus.ts";
 import { sendWorkspaceMessage } from "./workspace.client.ts";
+import { withNote } from "./quick.client.ts";
 import { words } from "../../lang/lang.ts";
 
 /** In place of the server's words, which name a socket path. */
@@ -58,7 +59,8 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
    */
   const entryFor = (key: string, uuid: string, text: string, attachments?: SentImage[], now = false, question = false, dictated = false, landed?: () => void, named = false) => {
     // What the owner points at, taken once for every retry. A row made from the record has it in its words: what he points at now stays his.
-    const context = built.current.has(key) ? undefined : takeFocusLine(text, dictated, undefined, id);
+    // A quick answer's note (T-2373) travels the same way.
+    const context = built.current.has(key) ? undefined : withNote(id, text, takeFocusLine(text, dictated, undefined, id));
     if (context) patch(key, { context });
     let retried = false;
     const go = () => sendUntilLanded(() => sendWorkspaceMessage(id, text, attachments, now, question, entry.uuid, dictated, context, named)).then((r) => {

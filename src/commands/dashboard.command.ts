@@ -32,6 +32,7 @@ import { appPage } from "../server/app.assets.ts";
 import type { Command } from "./command.types.ts";
 import { registerDashboard, unregisterDashboard } from "../server/dashboard.registry.ts";
 import { desktop } from "../server/desktop.broker.ts";
+import { stopQuick } from "../server/quick.api.ts";
 import { startChatSearch } from "../search/search.service.ts";
 import { startMemory } from "../memory/memory.service.ts";
 import { startOrphansLoop } from "./dashboard.orphans.tick.ts";
@@ -149,6 +150,7 @@ Options:
         hub.stop();
         stopPreviews();
         void stopShells().catch((err: Error) => console.warn(`dashboard: stop web shells: ${err.message}`));
+        void stopQuick().catch((err: Error) => console.warn(`dashboard: stop voice orders: ${err.message}`));
         cancelLogin(); // the detached `claude auth login` child would outlive the dashboard
         server.stop(true);
         db.close();

@@ -11,6 +11,7 @@ import { chatDraftKey, loadDraft, saveDraft } from "@/lib/chat.draft.ts";
 import { ManagersApiError, NotConfirmedError, sendUntilLanded } from "@/lib/managers.client.ts";
 import { sendWorkspaceMessage } from "@/lib/workspace.client.ts";
 import { isWorking } from "@/lib/workspace.sidebar.model.ts";
+import { withNote } from "@/lib/quick.client.ts";
 
 // The app's one conversation (T-857): it lives here, not in the chat's composer, so it keeps running while the owner moves between
 // pages. It talks to the bound manager (the open chat's, or whoever `bindConversation` names). While that chat is on screen its composer
@@ -84,7 +85,7 @@ function sendTo(id: string, text: string): void | Promise<boolean | { failed: st
   const link = links.get(id);
   if (link) return link.send(text);
   const uuid = crypto.randomUUID(); // kept over the retries: the host answers an ask again from its ledger, not with a second turn
-  const context = takeFocusLine(text, true, undefined, id);
+  const context = withNote(id, text, takeFocusLine(text, true, undefined, id));
   return sendUntilLanded(() => sendWorkspaceMessage(id, text, undefined, false, false, uuid, true, context), SEND_WAITS_MS).then(() => true, (err: unknown) => {
     const why = sendWhy(err);
     console.warn(`conversation: sending to ${id} failed (${why})`, err);

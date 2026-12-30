@@ -8,6 +8,10 @@ import { isStopWord } from "../../voice/quick.words.ts";
 export const HINT_MS = 350;
 export const GO_MS = 800;
 export const ANSWER_MS = 4_000;
+export const MORE_RETRY_MS = 1_000;
+export const MORE_TRIES = 5;
+/** What an answer belongs to: the hint's number and words, and whether he spoke on after go. */
+export interface Answered { turn: number; text: string; spokeOn: boolean }
 
 /** The hint that still counts. `goAt` is null until go; `dropped` = he spoke on after go, the answer still decides. */
 interface Open {
@@ -16,12 +20,27 @@ interface Open {
   key: string;
   goAt: number | null;
   dropped: boolean;
+  /** Settles with the answer to go. */
+  answer?: Promise<void>;
 }
 
 /** Case and sentence punctuation are not new words; a late full stop must not ask twice. */
 const keyOf = (text: string): string => text.toLowerCase().replace(/[.,!?…;:]+(?=\s|$)/gu, "");
 
-export function createQuick(d: { managerId: string; call(c: QuickCall): Promise<QuickOut>; now(): number; onOut(out: QuickOut): void }) {
+export function createQuick(d: {
+  managerId: string;
+  call(c: QuickCall): Promise<QuickOut>;
+  now(): number;
+  onOut(out: QuickOut, of: Answered): void;
+  /** The steps of `turn` can no longer be followed. */
+  onLost?(turn: number): void;
+  wait?(ms: number): Promise<void>;
+}) {
+  const wait = d.wait ?? ((ms: number) => new Promise<void>((r) => { setTimeout(r, ms); }));
+  /** One per conversation; the dashboard counts turns under it. */
+  const page = crypto.randomUUID();
+  /** Turns whose steps still run, with their words. */
+  const running = new Map<number, string>();
   let turn = 0;
   let open: Open | null = null;
   let answered = false;
@@ -32,7 +51,7 @@ export function createQuick(d: { managerId: string; call(c: QuickCall): Promise<
   let stopSent = false;
 
   const call = (what: QuickCall["do"], n: number, text?: string): Promise<QuickOut> =>
-    d.call({ do: what, managerId: d.managerId, turn: n, ...(text === undefined ? {} : { text }) });
+    d.call({ do: what, managerId: d.managerId, page, turn: n, ...(text === undefined ? {} : { text }) });
   // A lost drop costs nothing: the next hint's higher number replaces the old one.
   const drop = (n: number): void => void call("drop", n).catch(() => {});
 
@@ -46,11 +65,56 @@ export function createQuick(d: { managerId: string; call(c: QuickCall): Promise<
 
   function take(n: number, out: QuickOut): void {
     if (open?.turn !== n) return;
+    const of: Answered = { turn: n, text: open.text, spokeOn: open.dropped };
     if (out.kind !== "pass") answered = true;
     else if (!open.dropped) passed = open.key;
     open = null;
-    d.onOut(out);
+    const follows = out.kind === "steps" && out.more === true;
+    if (follows) running.set(n, of.text);
+    d.onOut(out, of);
+    if (follows) void follow(n);
   }
+
+  /** Asks how far the steps of `n` are until they are over, the conversation ends or they are out of reach. */
+  async function follow(n: number): Promise<void> {
+    let fails = 0;
+    for (let text = running.get(n); text !== undefined; text = running.get(n)) {
+      let out: QuickOut;
+      try {
+        out = await call("more", n);
+        fails = 0;
+      } catch (err) {
+        if (++fails < MORE_TRIES) { await wait(MORE_RETRY_MS); continue; }
+        console.warn(`quick: the steps of turn ${n} could not be followed`, err);
+        if (running.delete(n)) d.onLost?.(n);
+        return;
+      }
+      if (!running.has(n)) return;
+      if (!out.more) running.delete(n);
+      d.onOut(out, { turn: n, text, spokeOn: false });
+    }
+  }
+
+  /** The turn ends: a hint without go is thrown away, a go without answer is waited for, at most until ANSWER_MS after it. */
+  async function settle(): Promise<void> {
+    if (!open) return;
+    if (open.goAt === null) return cancel();
+    const n = open.turn;
+    await Promise.race([open.answer, wait(Math.max(0, open.goAt + ANSWER_MS - d.now())).then(() => fail(n))]);
+  }
+
+  /** Asks for the movement to stop. */
+  const stop = (): Promise<unknown> => call("stop", [...running.keys()].at(-1) ?? turn);
+
+  /** The conversation is over: what still moves is stopped and no longer followed. */
+  function end(): void {
+    reset();
+    if (running.size) void stop().catch((err: unknown) => console.warn("quick: the stop at the end did not arrive", err));
+    running.clear();
+  }
+
+  /** Lets the waiting session get ready. Silent: without it the hint starts the session. */
+  const begin = (): void => void call("start", turn).catch(() => {});
 
   /** No answer to go: today's path takes over. */
   function fail(n: number): void {
@@ -84,7 +148,8 @@ export function createQuick(d: { managerId: string; call(c: QuickCall): Promise<
     if (i.quietMs < GO_MS) return;
     asked.goAt = d.now();
     const n = asked.turn;
-    call("go", n, text).then((out) => take(n, out), () => fail(n));
+    // A rejected go is today's path (404 and 500 are expected from an older dashboard).
+    asked.answer = call("go", n, text).then((out) => take(n, out), () => fail(n));
   }
 
   function heard(text: string): "stop" | null {
@@ -92,7 +157,7 @@ export function createQuick(d: { managerId: string; call(c: QuickCall): Promise<
     if (!stopSent) {
       stopSent = true;
       // A stop that did not arrive is sent again with his next words.
-      void call("stop", turn).catch(() => { stopSent = false; });
+      void stop().catch(() => { stopSent = false; });
     }
     return "stop";
   }
@@ -110,5 +175,5 @@ export function createQuick(d: { managerId: string; call(c: QuickCall): Promise<
     lastQuiet = 0;
   }
 
-  return { beat, heard, moving, reset };
+  return { begin, beat, heard, moving, reset, settle, stop, end };
 }

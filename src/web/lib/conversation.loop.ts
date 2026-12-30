@@ -18,6 +18,7 @@ import { LIVE_FALLBACK, type LivePreview } from "@/lib/live.fallback.ts";
 import { startConvLive } from "@/lib/conversation.live.ts";
 import { setAudioSession, watchPage } from "@/lib/conversation.page.ts";
 import { endSilenceOf } from "@/lib/conversation.endpoint.ts";
+import { createQuickTurns } from "@/lib/conversation.quick.turn.ts";
 import { playCueSound } from "@/lib/conversation.cue.ts";
 import { addSpeechPlayer, speechChanged, stopAllSpeech } from "@/lib/voice.stop.ts";
 
@@ -90,12 +91,14 @@ export function createConversation(d: ConvDeps) {
   // Timeslices: a server preview can send what was recorded so far.
   const record = (m: Pick<Mic, "stream"> & Partial<Mic>): Mic => recordOn(m, d.onLive ? LIVE_FALLBACK.sliceMs : undefined, (b) => preview?.add(b), floor);
   const cue = (name: CueName): Promise<void> => (ctx ? playCueSound(ctx, name, cueChoiceOf(cues, name)) : Promise.resolve());
+  // Quick answers (T-2373): early question while he speaks; a say or steps end his turn at once.
+  const quick = createQuickTurns({ managerId: d.managerId, cut: () => sendNow(), send: d.send, sent: orderSent });
   // Replies: playing the clips and the talk-over wiring (conversation.barge.loop.ts); `r` is the reply's own state.
   const b = createBarge({
     managerId: d.managerId, queue, ctx: () => ctx, mic: () => mic, setMic: (m) => { mic = m; }, state: () => state, go, live, stale, gen: () => gen,
     nextTurn: () => ++turn, turn: () => turn, barge: () => barge, paused: () => paused.on, working: d.working, note: (n) => d.onNote(n, null),
     record, closeMic, restart, listen, startPreview, think,
-    hearing: (now) => { replyDue = false; quietSince = now; heard = ""; heardAt = null; d.onNote(null, null); go("hearing"); },
+    hearing: (now) => { quick.speech(); replyDue = false; quietSince = now; heard = ""; heardAt = null; d.onNote(null, null); go("hearing"); },
   });
   const r = b.r;
 
@@ -149,7 +152,11 @@ export function createConversation(d: ConvDeps) {
   async function startPreview(my: number): Promise<void> {
     if (!d.onLive || paused.on) return;
     const p = await startConvLive({ mic: () => (my === turn ? mic : null), // the mic may have closed meanwhile: then nothing starts
-      onText: (t) => { if (my === turn) { heard = t; heardAt = Date.now(); } d.onLive?.(t); }, onReason: (line) => d.onNote(line, null) });
+      onText: (t) => {
+        if (my === turn && quick.heard(t) === "stop") { void closeMic(false); void (r.held ? b.resumeReply() : listen()); return; }
+        if (my === turn) { heard = t; heardAt = Date.now(); }
+        d.onLive?.(t);
+      }, onReason: (line) => d.onNote(line, null) });
     if (my !== turn) p?.stop();
     if (!p || my !== turn) return;
     preview = p;
@@ -168,6 +175,15 @@ export function createConversation(d: ConvDeps) {
     const again = (): Promise<void> => (r.held ? b.resumeReply() : listen());
     if (!clip || clip.heard < CONV.MIN_SPEECH_MS) { d.onLive?.(""); return again(); }
     if (!r.held && !pauseWords(words)) void cue("sent"); // a real turn: the mic is closed, so the tone is not recorded
+    const order = quick.order();
+    if (order !== undefined) {
+      b.confirmCut(); // steps run already: listen again at once, the words are written down meanwhile in case they must go out
+      const final = liveFinal;
+      quick.hold(order, (async () => { const s = await final; const text = finalWords(s ? { text: s } : await transcribe(clip), words); return text && marked(text); })()
+        .catch((err: unknown) => { warn(`writing down an order to ${d.managerId} failed`)(err); return words || null; }));
+      d.onLive?.("");
+      return listen();
+    }
     const spoken = await liveFinal; // all of it from OpenAI's live words, or null: then the clip is written down (live.words.ts)
     const out = spoken ? { text: spoken } : await transcribe(clip);
     if (stale(g)) return;
@@ -187,24 +203,36 @@ export function createConversation(d: ConvDeps) {
     if (!text) { d.onLive?.(""); return again(); }
     d.onLive?.("");
     if (echo && echoOf(text, echo)) return again(); // the reply heard back through the speakers, not the owner: dropped
+    if (quick.heard(text) === "stop") return again(); // it stops the movement, not the conversation
     b.confirmCut(); // his own words: the paused reply is cut, the host told, and this message is marked
     if (endWords(text)) return end(CONV_SAY.words);
     if (pauseWords(text)) return paused.pause(); // never sent
-    const message = r.interrupted ? `${text}\n\n${INTERRUPT_MARK}` : text;
-    const ok = await Promise.resolve(d.send(message)).catch((err: unknown) => { warn(`sending to ${d.managerId} failed`)(err); return false; });
+    const got = await quick.take();
     if (stale(g)) return;
-    if (ok === false || (typeof ok === "object" && ok !== null)) {
+    if (got.order !== undefined) { quick.hold(got.order, Promise.resolve(marked(text))); return listen(); }
+    const failed = await quick.send(marked(text), got.note);
+    if (stale(g)) return;
+    if (failed !== null) {
       // One failed send does not end the talk (the sender keeps the words): listen on with the reason; a second in a row ends it.
-      const why = typeof ok === "object" ? ok.failed : "";
-      if (++sendFails >= 2) return end(why ? `${CONV_SAY.notSent} ${why}` : CONV_SAY.notSent);
-      d.onNote(why ? `${SEND_FAILED} ${why}` : SEND_FAILED, null);
-      r.interrupted = false;
+      if (++sendFails >= 2) return end(failed ? `${CONV_SAY.notSent} ${failed}` : CONV_SAY.notSent);
+      d.onNote(failed ? `${SEND_FAILED} ${failed}` : SEND_FAILED, null);
       return listen();
     }
     sendFails = 0;
-    r.interrupted = false;
     queue.settle(d.managerId); // the reply heard before is done with: only a new turn's end counts now
     think(false); // listens on for more (no tone: the turn has not changed), or plays a reply that came meanwhile
+  }
+
+  /** His words with the mark of a reply he talked over. */
+  function marked(text: string): string {
+    const message = r.interrupted ? `${text}\n\n${INTERRUPT_MARK}` : text; r.interrupted = false; return message;
+  }
+
+  /** The words of an order that was not carried out whole went out, or not; the mic may be open meanwhile, so it is left as it is. */
+  function orderSent(failed: string | null): void {
+    if (failed !== null) return d.onNote(failed ? `${SEND_FAILED} ${failed}` : SEND_FAILED, null);
+    queue.settle(d.managerId); thinkAt = Date.now(); overAt = null; sawWorking = false; replyDue = true;
+    if (state === "listening") go("adding");
   }
 
   /** The manager's turn runs: the mic is open for the owner's additions until its reply, or its next message, starts playing. */
@@ -303,7 +331,8 @@ export function createConversation(d: ConvDeps) {
     const endMs = q === null ? CONV.END_SILENCE_MS : endSilenceOf(heard, heardAt, now - q);
     const r = m.vad.feed(hear(m), now, endMs);
     preview?.hear(m.vad);
-    if (r === "speech" && state !== "hearing") { go("hearing"); d.onNote(null, null); preview?.speech(); }
+    if (state === "hearing" && !paused.on) quick.beat({ heard, heardAt, quiet: m.vad.quiet(now), echo: b.r.cutText });
+    if (r === "speech" && state !== "hearing") { quick.speech(); go("hearing"); d.onNote(null, null); preview?.speech(); }
     else if (r === "speech") countdown(countdownOf(m.vad.quiet(now), endMs)); // a pause counts down; more speech cancels it
     else if (r === "end" || r === "max") void finishTurn();
     else if (r === "idle") {
@@ -364,6 +393,7 @@ export function createConversation(d: ConvDeps) {
     parked = null;
     paused.clear();
     queue.clear();
+    quick.end();
     r.ahead = null;
     r.out?.close();
     r.out = null;
@@ -396,6 +426,7 @@ export function createConversation(d: ConvDeps) {
     floor = null;
     d.onNote(null, null);
     go("starting");
+    quick.start();
     setConversationOn(true);
     setAudioSession("play-and-record");
     offWake ??= watchPage(() => ctx, () => { quietSince = Date.now(); });

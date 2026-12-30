@@ -13,6 +13,7 @@ import { useWriteMode } from "@/lib/agent.write.ts";
 import { appendTranscript, typedOf } from "@/lib/mic.record.ts";
 import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
 import { PointingChip } from "@/components/pointing.chip.tsx";
+import { QuickRow } from "@/components/quick.row.tsx";
 import { MentionChips, MentionDropZone, useMentionDrop, useMentions } from "@/components/workspace.mention.chips.tsx";
 import { useBoxLists } from "@/components/workspace.composer.lists.tsx";
 import { words } from "../../lang/lang.ts";
@@ -387,6 +388,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />
         {/* A quick question leaves the draft and the attachments in the box, and is filed as a question, not as a new request. */}
+        {managerId && <QuickRow managerId={managerId} />}
         {managerId && <PointingChip chat={managerId} onRemoved={focusComposer} onAsk={starting || (blocks && !quickAside) || readOnly ? undefined : (q) => { if (quickAside) quickAside(q); else void onSend(q, [], true); focusComposer(); }} />}
         {managerId && (
           <div className="flex flex-col gap-2 px-3 pt-3 empty:hidden">

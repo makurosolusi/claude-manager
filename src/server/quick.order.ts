@@ -1,0 +1,160 @@
+import type { QuickOut, QuickWhy } from "../voice/quick.types.ts";
+import type { QuickScreen } from "../voice/quick.words.ts";
+import { doneList, type Halt, type OrderFacts, orderText, unfinishedText } from "./quick.notes.ts";
+import type { QuickOrder, QuickRound } from "./quick.steps.ts";
+
+// The steps of one spoken order from the first to the end: what was done, what the page is told, and who learns how it ended.
+// The ending is told once: as a note through the page, or as an alert when nobody asks for it.
+
+const MORE_MAX_MS = 20_000, UNFETCHED_MS = 30_000;
+
+export interface OrderRunDeps {
+  q: QuickOrder;
+  words: string;
+  mac(): string;
+  after(ms: number, fn: () => void): () => void;
+  alert(text: string): void;
+  /** Once, when nothing of it moves any more. */
+  onOver(screen: QuickScreen | null): void;
+}
+export type OrderRun = ReturnType<typeof createOrderRun>;
+
+export function createOrderRun(d: OrderRunDeps) {
+  const sent: string[] = [], did: string[] = [], unsure: string[] = [], left: string[] = [];
+  /** The same round goes to all who wait for it. */
+  const seen = new Set<QuickRound>();
+  const waiters = new Set<() => void>();
+  const ended = Promise.withResolvers<void>();
+  let why: QuickWhy | null = null, who: string | null = null, halt: Halt | null = null;
+  let screen: QuickScreen | null = null;
+  let stopped = false, over = false;
+  let finishing: Promise<void> | null = null;
+  /** Set at the end when the manager must go on with it; gone once told. */
+  let note: string | null = null;
+  let offUntold = () => {};
+  /** What the page was told last. */
+  let told = "";
+
+  const moved = () => did.length + unsure.length > 0;
+  const counted = () => did.length + unsure.length + left.length;
+  const lineNow = () => sent[counted()] ?? sent.at(-1) ?? "";
+  const state = () => JSON.stringify([over, did.length + unsure.length, lineNow()]);
+  const poke = (): void => { for (const wake of [...waiters]) wake(); };
+  const facts = (): OrderFacts => ({ mac: d.mac(), words: d.words, did, unsure, left, why, who, halt });
+
+  function absorb(r: QuickRound): void {
+    if (seen.has(r)) return;
+    seen.add(r);
+    did.push(...r.did);
+    unsure.push(...r.unsure);
+    left.push(...r.left);
+    why ??= r.why;
+    who ??= r.who;
+    if (r.did.length + r.unsure.length) screen = r.screen;
+    poke();
+  }
+
+  /** Nobody asked for the ending. */
+  function untold(): void {
+    offUntold();
+    if (note) d.alert(note);
+    note = null;
+  }
+
+  /** Once. `because`: why it ends although no step failed; null when he got all he asked for. */
+  function finish(because: Halt | null): Promise<void> {
+    return (finishing ??= (async () => {
+      halt = because;
+      absorb(await d.q.end());
+      // Lines written after a step failed were never taken.
+      left.push(...sent.slice(counted()));
+      over = true;
+      if (stopped) d.alert(orderText(facts(), "he stopped it"));
+      else if (!why && !halt && !left.length) d.alert(orderText(facts(), "carried out, nothing more to do"));
+      else {
+        note = unfinishedText(facts());
+        offUntold = d.after(UNFETCHED_MS, untold);
+      }
+      d.onOver(screen);
+      ended.resolve();
+      poke();
+    })());
+  }
+
+  /** The steps as written: the page words what is not sure. */
+  const steps = () => ({ did: [...did], ...(unsure.length ? { unsure: [...unsure] } : {}) });
+
+  function reason(): Pick<QuickOut, "why" | "who"> {
+    const code = halt && (!why || why === "cancelled") ? halt.code : why;
+    return { ...(code ? { why: code } : {}), ...(code === "busy" && who ? { who } : {}) };
+  }
+
+  function view(gone?: AbortSignal): QuickOut {
+    const at = { mac: d.mac(), ...steps() };
+    // Nobody reads this answer: the ending stays for the alert.
+    if (gone?.aborted) return { kind: "steps", ...at, more: true };
+    told = state();
+    if (!over) return { kind: "steps", ...at, line: lineNow(), more: true };
+    offUntold();
+    return note ? { kind: moved() ? "steps" : "pass", ...at, ...reason(), more: false, note } : { kind: "steps", ...at, more: false };
+  }
+
+  return {
+    ended: ended.promise,
+    /** It ends or has ended: nothing more is taken. */
+    closing: () => finishing !== null,
+    failed: () => why !== null,
+    moved,
+    done: () => doneList({ did, unsure }),
+    words: d.words,
+    steps,
+    finish,
+    untold,
+    view,
+
+    add(line: string): void {
+      if (finishing) return;
+      sent.push(line);
+      d.q.add(line);
+      poke();
+    },
+    /** Waits for what is on its way. */
+    async rest(): Promise<void> {
+      absorb(await d.q.rest());
+    },
+    /** The screen after the last steps; once, the next one must be newer. */
+    takeScreen(): QuickScreen | null {
+      const got = screen;
+      screen = null;
+      return got;
+    },
+    /** `byHim`: he said stop or pressed it; else `because` says why. */
+    async cancel(byHim: boolean, because: Halt | null = null): Promise<void> {
+      void d.q.cancel();
+      const end = finish(because);
+      // It may have been ending already, waiting for its last steps.
+      if (!over) [stopped, halt] = [byHim, because ?? halt];
+      await end;
+    },
+    /** Ended with nothing moved: the caller answers as if nobody had tried, and no ending is told. */
+    waive(): boolean {
+      if (!over || stopped || moved()) return false;
+      offUntold();
+      note = null;
+      return true;
+    },
+    /** Answers when there is news, after 20 s at the latest. */
+    async more(gone?: AbortSignal): Promise<QuickOut> {
+      if (!over && state() === told && !gone?.aborted) {
+        await new Promise<void>((resolve) => {
+          const done = () => (off(), waiters.delete(wake), gone?.removeEventListener("abort", done), resolve());
+          const wake = () => { if (state() !== told) done(); };
+          const off = d.after(MORE_MAX_MS, done);
+          waiters.add(wake);
+          gone?.addEventListener("abort", done);
+        });
+      }
+      return view(gone);
+    },
+  };
+}

@@ -221,7 +221,7 @@ describe("the page test", () => {
 });
 
 describe("which jobs", () => {
-  const ALL = ["panels", "page", "web", "behind-1", "behind-2", "behind-3", "front-1", "front-2", "front-3"];
+  const ALL = ["panels", "page", "web", "behind-1", "behind-2", "behind-3", "front-1", "front-2", "front-3", "voice"];
 
   test("all without the line, else those it names", () => {
     expect(planned("ci: try\n\nCo-Authored-By: x")).toEqual(ALL);
@@ -233,7 +233,7 @@ describe("which jobs", () => {
   test("an unknown name fails with the list", async () => {
     const m = machine({ message: "x\n\nDesktop-Jobs: panels pannels" });
     expect(await main(["plan"], m.mac)).toBe(1);
-    expect(m.said).toEqual(['Desktop-Jobs names no job "pannels"; the jobs are panels, page, web, behind, front.']);
+    expect(m.said).toEqual(['Desktop-Jobs names no job "pannels"; the jobs are panels, page, web, behind, front, voice.']);
     expect(m.file("output")).toBe("");
     const run = machine();
     expect(await main(["run", "front"], run.mac)).toBe(1);

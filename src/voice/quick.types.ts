@@ -1,16 +1,41 @@
+import type { Reason } from "../desktop/desktop.types.ts";
+
 // What the page and the dashboard say to each other about a quick answer (docs/plans/voice-commands-build-t2373.md, Shape 4).
 
 export interface QuickCall {
-  do: "start" | "hint" | "go" | "drop" | "stop";
+  /** start: he begins to speak, get ready. hint: the words so far. go: the pause is long enough. more: how far the steps are. */
+  do: "start" | "hint" | "go" | "more" | "drop" | "stop";
   managerId: string;
-  /** The number of the hint a go or drop belongs to. */
+  /** One conversation on one open page; turns are counted per page. */
+  page: string;
+  /** The number of the hint a go, more, drop or stop belongs to. */
   turn: number;
   text?: string;
 }
 
+/** Why a step was not done: the broker's own refusals, a cancelled order, a line nobody can read. */
+export type QuickWhy = Reason | "cancelled" | "bad-line";
+/** Why an order ended although no step failed. manager: the rest is for the manager. broke-off: the quick answer broke off.
+ *  too-long: not over after the last look. unsaid: its closing sentence could not be spoken. closing: the dashboard was closed. */
+export type QuickHalt = "manager" | "broke-off" | "too-long" | "no-screen" | "unsaid" | "closing" | "error";
+
+/** pass without a note: his words go to the manager as always. A note: they go with it. Neither: nothing is sent. */
 export interface QuickOut {
   kind: "say" | "steps" | "pass";
+  /** For the manager, in English; the page shows it nowhere but behind the message's chip. */
   note?: string;
+  /** say: the sentence. steps: the step that runs now, as written; absent once it is over. */
   line?: string;
+  /** The Mac that is moved, by name. */
   mac: string;
+  /** steps: what is done so far, as written, in order. */
+  did?: string[];
+  /** steps: sent, but nothing shows that it worked; absent when there is none. */
+  unsure?: string[];
+  /** Over before all was done: why. The page has the words for it. */
+  why?: QuickWhy | QuickHalt;
+  /** Who uses the Mac, when `why` is "busy" and it is known. */
+  who?: string;
+  /** steps: not over yet; ask again with "more". */
+  more?: boolean;
 }

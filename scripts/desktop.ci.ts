@@ -6,7 +6,8 @@
 import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import type { Api } from "../src/control/control.types.ts";
-import { jobOf, planned, report, unmeasured } from "./desktop.ci.report.ts";
+import { jobOf, planned, report, unmeasured, type VoiceRow } from "./desktop.ci.report.ts";
+import { claudeShim, voice } from "./desktop.ci.voice.ts";
 import type { Result } from "./desktop.sweep.judge.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -41,8 +42,8 @@ export interface Machine {
   uid: number;
   /** late: killed at its limit. live: its words are shown while it runs. */
   run(cmd: string[], o: { limitMs: number; live?: boolean }): Promise<Ran & { late?: boolean }>;
-  /** The running dashboard. It throws while there is none. The token stays inside. */
-  api: Api;
+  /** The running dashboard. It throws while there is none, or past `limitMs`. The token stays inside. */
+  api(...call: [...Parameters<Api>, limitMs?: number]): ReturnType<Api>;
   read(path: string): Promise<string | null>;
   write(path: string, text: string, mode?: number): Promise<void>;
   append(path: string, text: string): Promise<void>;
@@ -54,6 +55,8 @@ export interface Machine {
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const scrub = (s: string) => s.replace(TOKEN, "[token]");
 const tail = (s: string, lines: number) => s.trim().split("\n").slice(-lines).join("\n");
+/** One annotation of GitHub's, however many lines it has. */
+const asData = (s: string) => s.replaceAll("%", "%25").replaceAll("\r", "").replaceAll("\n", "%0A");
 
 /** Why this machine must not be touched; null on one of GitHub's own. */
 async function refusal(mac: Machine): Promise<string | null> {
@@ -99,15 +102,17 @@ async function status(mac: Machine): Promise<Status> {
   return body as Status;
 }
 
-/** From a fresh machine to an engine that may read, take pictures and press. */
-async function ready(mac: Machine): Promise<void> {
+/** claude-manager only needs a Claude Code that answers --version (scripts/ci.linux.smoke.sh does the same). */
+const VERSION_ONLY = '#!/bin/sh\necho "2.1.0 (Claude Code)"\n';
+
+/** From a fresh machine to an engine that may read, take pictures and press. `claude`: the text of the program that stands for Claude Code. */
+async function ready(mac: Machine, claude: string): Promise<void> {
   const [{ DESKTOP_BUNDLE_ID, DESKTOP_LABEL, desktopAppPath }, { liveBinPath }, { serviceLogPath }] = await Promise.all([
     import("../src/desktop/desktop.install.ts"), import("../src/install/live.binary.ts"), import("../src/service/service.units.ts")]);
   const home = mac.env.HOME!;
 
   await step(mac, "install", async () => {
-    // claude-manager only needs a Claude Code that answers --version (scripts/ci.linux.smoke.sh does the same).
-    await mac.write(join(home, ".local", "bin", "claude"), '#!/bin/sh\necho "2.1.0 (Claude Code)"\n', EXECUTABLE);
+    await mac.write(join(home, ".local", "bin", "claude"), claude, EXECUTABLE);
     const said = await must(mac, [join(ROOT, "dist", "claude-manager"), "install"]);
     mac.say(said.trim());
     // The helper takes orders only from a dashboard signed with this Mac's own certificate, and `install` only warns when that failed.
@@ -232,25 +237,30 @@ async function run(id: string, mac: Machine): Promise<number> {
     mac.say(no);
     return 1;
   }
-  const { sweep: args } = jobOf(id);
+  const { sweep: args, voice: speaks } = jobOf(id);
+  const engine = args !== null || !!speaks;
   const folder = join(mac.env.RUNNER_TEMP!, "desktop-ci"), until = mac.now() + JOB_MS;
-  let code = 1, failed: string | undefined, results: Result[] = [];
+  let code = 1, failed: string | undefined, results: Result[] = [], rows: VoiceRow[] = [];
   try {
     await must(mac, ["mkdir", "-p", folder]);
-    if (args) await ready(mac);
+    if (engine) await ready(mac, speaks ? claudeShim() : VERSION_ONLY);
     else await step(mac, "permissions", () => grant(mac, HELPER_SERVICES.slice(0, 1), RUNNER_AGENT, BY_PATH, true)); // GitHub's image has it already; a row that is there stays
     await picture(mac, join(folder, "start.png"));
-    code = await step(mac, id, () => (args ? sweep(mac, args, folder, until, (r) => { results = r; }) : pageTest(mac, folder, until)));
-    if (code !== 0) mac.say(`::error::${results.filter((r) => r.verdict.startsWith("false")).map((r) => `${r.scene} ${r.kit}: ${r.verdict}`).join("%0A") || `${id} ended with ${code}`}`);
+    code = await step(mac, id, () => (speaks ? voice(mac, folder, (r) => { rows = r; }) : args ? sweep(mac, args, folder, until, (r) => { results = r; }) : pageTest(mac, folder, until)));
+    const wrong = [
+      ...results.filter((r) => r.verdict.startsWith("false")).map((r) => `${r.scene} ${r.kit}: ${r.verdict}`),
+      ...rows.filter((r) => !r.passed).map((r) => `case ${r.case}, round ${r.round}: ${scrub(r.reason ?? "no reason")}`),
+    ];
+    if (code !== 0) mac.say(`::error::${asData(wrong.join("\n") || `${id} ended with ${code}`)}`);
   } catch (e) {
     code = 1;
     failed = scrub(errorText(e));
-    mac.say(`::error::${failed.replaceAll("%", "%25").replaceAll("\r", "").replaceAll("\n", "%0A")}`);
+    mac.say(`::error::${asData(failed)}`);
   }
   try {
     await picture(mac, join(folder, "end.png"));
-    await evidence(mac, folder, args !== null);
-    if (mac.env.GITHUB_STEP_SUMMARY) await mac.append(mac.env.GITHUB_STEP_SUMMARY, scrub(report(id, results, failed)));
+    await evidence(mac, folder, engine);
+    if (mac.env.GITHUB_STEP_SUMMARY) await mac.append(mac.env.GITHUB_STEP_SUMMARY, scrub(report(id, results, failed, rows)));
   } catch (e) {
     mac.say(`Not all of the evidence could be kept: ${errorText(e)}`);
   }
@@ -302,7 +312,7 @@ function thisMachine(): Machine {
       clearTimeout(last);
       return { code, out, err, late };
     },
-    api: async (method, path, body) => (await import("../src/control/control.call.ts")).liveApi(method === "GET" ? STATUS_MS : ENABLE_MS)(method, path, body),
+    api: async (method, path, body, etag, limitMs) => (await import("../src/control/control.call.ts")).liveApi(limitMs ?? (method === "GET" ? STATUS_MS : ENABLE_MS))(method, path, body, etag),
     read: async (path) => ((await Bun.file(path).exists()) ? Bun.file(path).text() : null),
     async write(path, text, mode) {
       await Bun.write(path, text);

@@ -1,0 +1,122 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { appendAlert } from "../alerts/alerts.queue.ts";
+import { resolveClaudeBin } from "../claude/claude.bin.ts";
+import { ONESHOT_ENV } from "../claude/claude.oneshot.ts";
+import { spawnEnv } from "../claude/connections.spawn.ts";
+import { BRAIN_RUN_ENV } from "../claude/run.env.ts";
+import { loadConfigSync } from "../config/config.store.ts";
+import { hostCall } from "../host/host.client.ts";
+import type { HostCall } from "../host/host.types.ts";
+import { machineName } from "../host/manager.label.ts";
+import { ownerOnly } from "../policy/policy.owner.ts";
+import type { QuickCall } from "../voice/quick.types.ts";
+import { QUICK_SYSTEM } from "../voice/quick.words.ts";
+import { callerOfRequest } from "./access.guard.ts";
+import type { ApiModule } from "./api.routes.ts";
+import { desktop } from "./desktop.broker.ts";
+import { fail, STATUS, trim } from "./policy.api.ts";
+import { gatherFacts } from "./quick.facts.ts";
+import { createQuickSession } from "./quick.session.ts";
+import { createQuickSteps } from "./quick.steps.ts";
+import { createQuickTurns } from "./quick.turns.ts";
+import { hostFailure, localOnly, ownerPlace } from "./telegram.api.guard.ts";
+import { checkWrite } from "./write.guard.ts";
+
+// POST /api/quick QuickCall -> QuickOut : early spoken words as a sentence, steps on this Mac, or "the manager does it".
+// Owner only, from this computer or his own tunnel: it moves his Mac and speaks to him.
+
+export const QUICK_PATH = "/api/quick";
+const TEXT_MAX = 2_000;
+/** As the alert queue takes a manager's id. */
+const ID = /^[A-Za-z0-9_-]{1,100}$/;
+/** `voice.quick` answers when the sentence is made and sent. */
+const SAY_TIMEOUT_MS = 10_000;
+/** Claude Code then attaches no file that the words or the screen happen to name (claude.oneshot.ts does the same). */
+const NO_ATTACHMENTS_ENV = "CLAUDE_CODE_DISABLE_ATTACHMENTS";
+const DOES: readonly string[] = ["start", "hint", "go", "more", "drop", "stop"] satisfies QuickCall["do"][];
+
+export type QuickTurns = ReturnType<typeof createQuickTurns>;
+
+function childEnv(): Record<string, string> {
+  const set = Object.entries(spawnEnv(process.env)).filter((e): e is [string, string] => e[1] !== undefined);
+  return { ...Object.fromEntries(set), [ONESHOT_ENV]: "1", [BRAIN_RUN_ENV]: "1", [NO_ATTACHMENTS_ENV]: "1" };
+}
+
+function realTurns(): QuickTurns {
+  const log = (line: string) => console.error(line);
+  const after = (ms: number, fn: () => void) => {
+    const timer = setTimeout(fn, ms);
+    return () => clearTimeout(timer);
+  };
+  let folder: string | null = null;
+  const session = createQuickSession({
+    claudeBin: () => resolveClaudeBin().path,
+    model: () => loadConfigSync().tiers.work,
+    system: QUICK_SYSTEM,
+    cwd: () => (folder ??= mkdtempSync(join(tmpdir(), "cm-quick-"))), // no project CLAUDE.md, hooks or .mcp.json load from here
+    env: childEnv,
+    log,
+  });
+  return createQuickTurns({
+    session,
+    steps: createQuickSteps({ broker: desktop, mac: () => machineName(), after }),
+    facts: gatherFacts,
+    async say(managerId, text, ownerAt) {
+      const req = { verb: "voice.quick", args: { managerId, text, ownerAt } } as unknown as HostCall;
+      return ((await hostCall(req, { timeoutMs: SAY_TIMEOUT_MS })) as { spoken?: unknown } | null)?.spoken === true;
+    },
+    alert: (managerId, text) => void appendAlert(managerId, { kind: "voice", text }),
+    mac: () => machineName(),
+    now: () => Date.now(),
+    after,
+    log,
+  });
+}
+
+const isId = (v: unknown): v is string => typeof v === "string" && ID.test(v);
+
+/** The call, or what is wrong with it. */
+function callOf(body: unknown): QuickCall | string {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return "body must be a JSON object";
+  const b = body as Record<string, unknown>;
+  if (typeof b.do !== "string" || !DOES.includes(b.do)) return `do: use one of ${DOES.join(", ")}`;
+  if (!isId(b.managerId)) return "managerId: send the manager he talks to";
+  if (!isId(b.page)) return "page: send the id of this open page";
+  if (typeof b.turn !== "number" || !Number.isSafeInteger(b.turn) || b.turn < 0) return "turn: send the number of the hint";
+  if (b.text !== undefined && typeof b.text !== "string") return "text: send his words as text";
+  if (b.text !== undefined && b.text.length > TEXT_MAX) return `text: at most ${TEXT_MAX} characters`;
+  const text = b.text?.trim();
+  if (b.do === "hint" && !text) return "text: send his words";
+  return { do: b.do as QuickCall["do"], managerId: b.managerId, page: b.page, turn: b.turn, ...(text ? { text } : {}) };
+}
+
+/** The module; `turns` is made at the first call, so a dashboard nobody speaks to starts nothing. */
+export function makeQuickModule(make: () => QuickTurns = realTurns): ApiModule & { stop(): Promise<void> } {
+  let turns: QuickTurns | null = null;
+  const isQuick = (method: string, p: string) => method === "POST" && trim(p) === QUICK_PATH;
+  return {
+    matches: (p) => trim(p) === QUICK_PATH,
+    isWrite: isQuick,
+    read: async () => fail(STATUS.notFound, "not found"),
+    async write(req, _db, pathname, session, port) {
+      const checked = await checkWrite(req, { ...session, port, isWriteRoute: isQuick(req.method, pathname) });
+      if (!checked.ok) return checked.res;
+      try {
+        ownerOnly(callerOfRequest(req), "answer the owner's spoken words and move his Mac");
+        if (!ownerPlace(req, port)) return localOnly();
+        const call = callOf(checked.body);
+        if (typeof call === "string") return fail(STATUS.badRequest, call);
+        return Response.json(await (turns ??= make()).handle(call, req.signal));
+      } catch (err) {
+        return hostFailure(err, `POST ${QUICK_PATH}`);
+      }
+    },
+    stop: async () => turns?.stop(),
+  };
+}
+
+export const quickModule = makeQuickModule();
+/** For the dashboard's end: a running order is cancelled and told. */
+export const stopQuick = (): Promise<void> => quickModule.stop();

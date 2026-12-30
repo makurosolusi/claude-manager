@@ -254,6 +254,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/speech/try/speak", reason: "owner only, dashboard only: Try it speaks a sentence in the owner's tab" },
   { method: "POST", path: "/api/speech/files", reason: "owner only, dashboard only: fetches the voice files this computer needs, now; the app also fetches them by itself at first use, so an agent never has to" },
   { method: "POST", path: "/api/speech/warm", reason: "owner only, dashboard only: the mic gets this computer ready to listen the moment the owner presses it; an agent has no microphone to speak for the owner" },
+  { method: "POST", path: "/api/quick", reason: "owner only, dashboard only: the owner's own spoken words are answered aloud or move his Mac; an agent moves it with `claude-manager desktop do`, which asks him first" },
   { method: "POST", path: "/api/speech/preview", reason: "owner only, dashboard only: a voice sample plays in the owner's tab" },
   { method: "POST", path: "/api/speech/transcribe", reason: "owner only, dashboard only: the mic's recording of the owner's own voice is written down on this computer; an agent has no microphone to speak for the owner" },
   { method: "POST", path: "/api/claude/connections/detect", reason: "dashboard only: the owner's Detect probes a URL (and may send a token to it) from the Connections card; an agent must not point the owner's token anywhere" },
