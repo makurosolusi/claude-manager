@@ -158,11 +158,11 @@ test("listenReady: asks once, caches briefly, asks again after the TTL, and says
 
 test("the voice button starts off, dictates on a click, and says what a conversation does", () => {
   const html = renderToStaticMarkup(createElement(VoiceButton, { managerId: "m-1", canConverse: true, canSwitch: true, working: false, send: () => undefined, onText: () => undefined }));
-  expect(html).toContain('aria-label="Conversation: talk back and forth"');
+  expect(html).toContain('aria-label="Conversation"');
   expect(html).toContain('aria-label="Talk" title="Talk"');
   expect(html).toContain('aria-pressed="false"');
   expect(html).toContain("max-sm:h-11 max-sm:min-w-11"); // 44 px on phones
-  expect(html.match(/focus-visible:ring-\[3px\]/g)).toHaveLength(3); // a visible focus ring on mic, conversation and menu
+  expect(html.match(/focus-visible:ring-\[3px\]/g)).toHaveLength(2); // a visible focus ring on mic and conversation
   expect(html).not.toContain('role="status"'); // no state label while off
   expect(html).not.toMatch(/aria-label="Talk"[^>]*disabled/);
   expect(CONV_BUTTON_SAY("en").tip).toContain("until you press End");

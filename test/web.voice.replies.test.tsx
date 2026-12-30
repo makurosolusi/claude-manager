@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { ManagersSocket } from "../src/web/lib/managers.socket.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
@@ -11,8 +12,7 @@ import { VoiceButton, VoiceMenu, VoiceNote, VoiceToggles } from "../src/web/comp
 import { applyFrame, REPLIES_SAY, viewOf,VOICE_KEY_HREF, type RepliesState, type RepliesView } from "../src/web/lib/voice.replies.ts";
 
 const noop = () => {};
-/** While dictating no speaker stands beside the mic, so the menu has the entry in every state. */
-const render = (view: RepliesView | null, setUp?: string, dictating = true) => renderToStaticMarkup(createElement(VoiceMenu, { replies: { view, turnOn: noop, turnOff: noop }, setUp, dictating }));
+const render = (view: RepliesView | null, setUp?: string) => renderToStaticMarkup(createElement(VoiceMenu, { replies: { view, turnOn: noop, turnOff: noop }, setUp }));
 const on: RepliesView = { on: true, ready: true, why: null, idle: false };
 const frame = (o: Record<string, unknown>) => ({ type: "voiceMode", id: "e1", managerId: "m1", scope: "web", on: true, ready: true, at: 1, ...o });
 
@@ -41,7 +41,7 @@ describe("voice replies in the voice menu", () => {
   test("the entry turns it on when off and off when on", () => {
     const calls: string[] = [];
     const press = (view: RepliesView) => {
-      const menu = VoiceMenu({ replies: { view, turnOn: () => calls.push("on"), turnOff: () => calls.push("off") }, dictating: true }) as unknown as { props: { children: ({ props: { name?: string; onSelect: () => void } } | false | undefined)[] } };
+      const menu = VoiceMenu({ replies: { view, turnOn: () => calls.push("on"), turnOff: () => calls.push("off") } }) as unknown as { props: { children: ({ props: { name?: string; onSelect: () => void } } | false | undefined)[] } };
       const entry = menu.props.children.find((c) => c && c.props.name === "Voice replies");
       if (entry) entry.props.onSelect();
     };
@@ -50,10 +50,13 @@ describe("voice replies in the voice menu", () => {
     expect(calls).toEqual(["on", "off"]);
   });
 
-  test("no entry while the speaker stands beside the mic; off or not set up keeps it", () => {
-    expect(render(on, undefined, false)).not.toContain("Voice replies");
-    expect(render({ ...on, on: false }, undefined, false)).toContain('aria-label="Voice replies: off"');
-    expect(render({ ...on, ready: false }, undefined, false)).toContain('aria-label="Voice replies: on, once voice is set up"');
+  test("the conversation row does not repeat its title in the text under it", () => {
+    const menu = () => renderToStaticMarkup(createElement(VoiceMenu, { conversation: { busy: false, start: noop }, replies: { view: null, turnOn: noop, turnOff: noop } }));
+    expect(menu()).toContain(">I listen, send what you say and read the reply aloud, until you press End</p>");
+    try {
+      setCurrentLang("id");
+      expect(menu()).toContain(">Saya mendengar, mengirim ucapan Anda, dan membacakan balasan, sampai Anda menekan Akhiri</p>");
+    } finally { setCurrentLang("en"); }
   });
 
   test("a quiet-stretch switch-off says so in plain words, until it is closed", () => {
@@ -79,10 +82,8 @@ describe("conversation and voice replies beside the microphone", () => {
     expect(off).not.toContain("bg-tone-info-bg");
   });
 
-  test("on a phone only a switched-on speaker is shown", () => {
-    const [conv, speaker] = tags(buttons(on));
-    expect(conv).toContain("max-sm:hidden");
-    expect(speaker).not.toContain("max-sm:hidden");
+  test("a phone shows both buttons, or neither when the two wait under the arrow", () => {
+    for (const b of tags(buttons(on))) expect(b).not.toContain("max-sm:hidden");
     for (const b of tags(buttons({ ...on, on: false }))) expect(b).toContain("max-sm:hidden");
   });
 

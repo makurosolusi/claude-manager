@@ -104,16 +104,16 @@ describe("one lit voice control at a time", () => {
   });
 
   test("7: after a reload the resume chip is neutral; the rest is case 1 or 2", () => {
-    for (const [view, count] of [[off, 0], [on, 1]] as const) {
+    for (const [view, count, shown] of [[off, 0, 5], [on, 1, 4]] as const) {
       const html = render({ conv: { resumable: true }, view });
       expect(html).toMatch(/<button[^>]*bg-foreground\/\[0\.06\][^>]*>Resume conversation<\/button>/);
-      expect(buttons(html)).toHaveLength(5);
+      expect(buttons(html)).toHaveLength(shown);
       expect(lit(html)).toHaveLength(count);
     }
   });
 
-  test("8: no conversation possible here: no waveform; no arrow once the speaker shows; at most one lit", () => {
-    for (const [c, count, shown] of [[{}, 0, 3], [{ view: on }, 1, 2], [{ view: { ...on, ready: false } }, 0, 3], [{ view: on, mic: "recording" }, 1, 3]] as const) {
+  test("8: no conversation possible here: no waveform; an arrow only while dictating; at most one lit", () => {
+    for (const [c, count, shown] of [[{}, 0, 2], [{ view: on }, 1, 2], [{ view: { ...on, ready: false } }, 0, 2], [{ view: on, mic: "recording" }, 1, 3]] as const) {
       const html = render({ ...c, canConverse: false });
       expect(button(html, "Conversation")).toBeUndefined();
       expect(buttons(html)).toHaveLength(shown);
@@ -122,33 +122,42 @@ describe("one lit voice control at a time", () => {
     }
   });
 
-  test("9: on a phone mic, the speaker only while replies are on, and the arrow; End alone in a conversation", () => {
-    const idle = render({ view: on });
-    expect(phone(idle).map(label)).toEqual(["Talk", "Voice replies: on, answers are read aloud", "More ways to use your voice"]);
-    expect(lit(phone(idle).join(""))).toHaveLength(1);
-    expect(idle).not.toContain('aria-label="Voice replies: on, answers are read aloud" role="menuitem"');
-    expect(idle.match(/role="menuitem"/g)).toHaveLength(1);
-    // Dictating hides the speaker, so the menu and the arrow's name say it instead.
+  const READ = "Voice replies: on, answers are read aloud";
+  const MORE = "More ways to use your voice";
+  test("9: a phone shows the buttons themselves; the arrow only for two entries", () => {
+    for (const [c, shown] of [
+      [{ view: on }, ["Talk", "Conversation", READ]],
+      [{ view: null }, ["Talk", "Conversation"]],
+      [{ view: off, canConverse: false }, ["Talk", "Voice replies: off"]],
+      [{ view: { ...on, ready: false }, canConverse: false }, ["Talk", "Voice replies: on, once voice is set up"]],
+      [{ view: off }, ["Talk", MORE]],
+    ] as const) {
+      const html = render(c);
+      expect(phone(html).map(label)).toEqual([...shown]);
+      expect(html.match(/role="menuitem"/g)?.length ?? 0).toBe((shown as readonly string[]).includes(MORE) ? 2 : 0);
+    }
+    // Dictating hides both buttons, so the menu and the arrow's name say it instead.
     const dictating = render({ view: on, mic: "recording" });
-    expect(button(dictating, "More ways")).toContain('aria-label="More ways to use your voice. Voice replies are on"');
+    expect(phone(dictating).map(label)).toEqual(["Stop and write it down", `${MORE}. Voice replies are on`]);
     expect(dictating.match(/role="menuitem"/g)).toHaveLength(2);
-    expect(phone(render()).map(label)).toEqual(["Talk", "More ways to use your voice"]);
     const talking = render({ view: on, conv: { state: "speaking" } });
     expect(phone(talking).map(label)).toEqual(["End conversation"]);
     expect(lit(phone(talking).join(""))).toHaveLength(1);
   });
 
-  test("the arrow is for a phone only; conversation and speaker stay on a wide screen", () => {
+  test("a wide screen has Talk, Conversation and the speaker in every state; the arrow is for a phone only", () => {
     for (const view of [off, on, { ...on, ready: false }]) {
       const html = render({ view });
-      expect(button(html, "More ways")).toMatch(/(?<![\w:-])sm:hidden/);
-      for (const name of ["Talk", "Conversation", "Voice replies"]) expect(button(html, name)).not.toMatch(/(?<![\w:-])sm:hidden/);
+      const wide = buttons(html).filter((b) => !/(?<![\w:-])sm:hidden/.test(b)).map(label);
+      expect(wide).toHaveLength(3);
+      expect(wide.slice(0, 2)).toEqual(["Talk", "Conversation"]);
+      expect(wide[2]).toStartWith("Voice replies");
     }
   });
 
-  test("10: a host without voice replies has no speaker and no menu row", () => {
+  test("10: a host without voice replies has no speaker and no menu", () => {
     const html = render({ view: null });
-    expect(buttons(html).map(label)).toEqual(["Talk", "Conversation", "More ways to use your voice"]);
+    expect(buttons(html).map(label)).toEqual(["Talk", "Conversation"]);
     expect(html).not.toContain("Voice replies");
     expect(lit(html)).toHaveLength(0);
   });
