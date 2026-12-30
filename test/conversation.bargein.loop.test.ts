@@ -77,7 +77,7 @@ describe("talking over a reply", () => {
     expect(told).toBe(0);
   });
 
-  test("a voice held through the duck cuts the reply and listens at once, before any transcript; the host is told", async () => {
+  test("a voice held through the duck pauses the reply and listens at once; the host is not told, as it may not be his (T-2488)", async () => {
     const h = await speaking();
     let release = () => {};
     fx.transcribeGate = new Promise<void>((res) => { release = res; }); // the speech service has not answered (nor been asked)
@@ -87,7 +87,7 @@ describe("talking over a reply", () => {
     expect(fx.sources[0]!.stopped).toBe(false);
     await talkOver(h);
     expect(fx.sources[0]!.stopped).toBe(true);
-    expect(told).toBe(1); // cut for good now, not paused until his words are written down
+    expect(told).toBe(0); // paused until the words are written down
     expect(h.state()).toBe("hearing");
     expect(openMic()).not.toBeNull(); // the same mic goes on recording: his first words are kept
     const decision = voiceTrace().infos.find((i) => i.event === "decision");
@@ -110,15 +110,16 @@ describe("talking over a reply", () => {
     expect(voiceTrace().infos.find((i) => i.event === "decision")?.data).toMatchObject({ decision: "restore", reason: "brief: too little speech after the duck" });
   });
 
-  test("an echo transcript after a cut is dropped: nothing is sent, the reply does not come back, the loop listens", async () => {
+  test("an echo transcript plays the reply on, 0.3 s back: it was the reply itself, so nothing was said to cut it (T-2488)", async () => {
     const h = await speaking();
     fx.transcript = "the release is ready";
-    await talkOver(h);
+    const at = (await talkOver(h) - h.startedAt) / 1000;
     await stopTalking();
     expect(h.sent).toEqual(["hello there"]);
-    expect(told).toBe(1);
-    expect(h.state()).toBe("listening");
-    expect(fx.sources).toHaveLength(1);
+    expect(told).toBe(0);
+    expect(h.state()).toBe("speaking");
+    expect(fx.sources).toHaveLength(2);
+    expect(fx.sources[1]!.from).toBeCloseTo(at - BARGE.RESUME_BACK_S, 5);
   });
 
   test("the echo is known also with a long report waiting behind the clip that plays (T-2345)", async () => {
@@ -130,24 +131,31 @@ describe("talking over a reply", () => {
     expect(h.sent).toEqual(["hello there"]);
   });
 
-  test("an empty transcript after a cut does not resume the reply: the loop keeps listening and his next words are marked", async () => {
+  test("an empty transcript plays the reply on to its end, as no one said a word; his next words carry no mark (T-2488)", async () => {
     const h = await speaking();
     fx.transcript = "";
     await talkOver(h);
     await stopTalking();
     expect(h.sent).toEqual(["hello there"]);
+    expect(h.state()).toBe("speaking");
+    fx.sources[1]!.onended!();
+    await advance(0);
+    expect(fx.sources).toHaveLength(3); // c0, c0 again, c1
+    expect(fx.sources[2]!.from).toBe(0);
+    deliver({ type: "voice", id: "e", text: "", at: 1, managerId: M, turn: "t1", seq: 2, end: true });
+    fx.sources[2]!.onended!();
+    await advance(1000);
     expect(h.state()).toBe("listening");
-    expect(fx.sources).toHaveLength(1);
-    expect(openMic()).not.toBeNull();
+    expect(told).toBe(0);
     fx.transcript = "tunggu";
     await speak();
-    expect(h.sent.at(-1)).toBe(`tunggu\n\n${INTERRUPT_MARK}`);
+    expect(h.sent.at(-1)).toBe("tunggu");
   });
 
-  test("his own words after the cut are sent marked; the host was told once; the rest never plays", async () => {
+  test("his own words are sent marked; the host is told once; the rest never plays", async () => {
     const h = await speaking();
     await talkOver(h);
-    expect(told).toBe(1);
+    expect(told).toBe(0);
     await stopTalking();
     expect(told).toBe(1);
     expect(h.sent).toEqual(["hello there", `hello there\n\n${INTERRUPT_MARK}`]);
@@ -155,7 +163,7 @@ describe("talking over a reply", () => {
     expect(voiceTrace().infos.find((i) => i.event === "reply")?.data.step).toBe("cut");
   });
 
-  test("late clips of the cut reply are dropped; the next reply plays", async () => {
+  test("clips that came while the reply was paused go with it when his words cut it; the next reply plays", async () => {
     const h = await speaking();
     await talkOver(h);
     expect(deliver(part("c2", 2))).toBe(true);
@@ -167,7 +175,7 @@ describe("talking over a reply", () => {
     expect(fx.sources).toHaveLength(2);
   });
 
-  test("Space while he talks after a cut changes nothing: the reply is already stopped and his turn goes on", async () => {
+  test("Space while he talks over a paused reply cuts it for good and his turn goes on", async () => {
     const h = await speaking();
     await talkOver(h);
     const e = { key: " ", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, isComposing: false, defaultPrevented: false, target: null,
@@ -175,7 +183,9 @@ describe("talking over a reply", () => {
     onSpeechKey(e);
     expect(told).toBe(1);
     expect(h.state()).toBe("hearing");
+    fx.transcript = ""; // even with no words the reply does not come back: he stopped it
     await stopTalking();
+    expect(told).toBe(1);
     expect(fx.sources).toHaveLength(1);
   });
 

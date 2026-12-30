@@ -4,10 +4,11 @@ import { CONV, hearOf, thresholdOf, type Hear } from "@/lib/conversation.vad.ts"
 
 // Talking over a spoken reply (T-877, docs/plans/barge-in-root-t877.md section 2). While a reply plays the mic stays open with the
 // browser's echo cancellation, and the reply is its far-end reference (conversation.out.ts). A stricter speech check finds a voice;
-// duck-and-see then tells the owner from our own echo: the reply is ducked, echo falls with it, his voice does not. Speech that adds up
-// to CONFIRM_MS within the ducked window (gaps between words allowed) at a level that did not fall with the duck cuts the reply at once,
-// with no wait for the transcript; brief speech, or speech that fell with the duck (echo), restores the volume. Pure apart from the
-// setting's reader. Revised 2026-12-22 (docs/plans/barge-in-root-t877.md "Revision"): the per-tick level test it replaced lost real speech.
+// duck-and-see then tells a voice in the room from our own echo: the reply is ducked, echo falls with it, a voice does not. Speech that
+// adds up to CONFIRM_MS within the ducked window (gaps between words allowed) at a level that did not fall with the duck pauses the reply
+// at once (the step "cut"), with no wait for the transcript, which then says whether the reply stays cut or plays on
+// (conversation.barge.loop.ts); brief speech, or speech that fell with the duck (echo), restores the volume. Pure apart from the
+// setting's reader. Why the level is judged over the window: docs/plans/barge-in-root-t877.md "Revision".
 
 /** The talk-over thresholds, in one place (the owner's Talk-over test numbers, talkover.check.ts, tune them). */
 export const BARGE = {
@@ -19,9 +20,9 @@ export const BARGE = {
   SUSTAIN_PROB: 0.5,
   /** Speech held this long ducks the reply. */
   TRIGGER_MS: 250,
-  /** Speech adding up to this long within the ducked window (short gaps allowed) cuts the reply; less is a cough, a click or "hm". */
+  /** Speech adding up to this long within the ducked window (short gaps allowed) pauses the reply; less is a cough, a click or "hm". */
   CONFIRM_MS: 400,
-  /** The ducked window: no cut this long after the duck and the volume comes back. */
+  /** The ducked window: no pause this long after the duck and the volume comes back. */
   GIVE_UP_MS: 800,
   /** The mean level of his speech after the duck must be at least this share of its mean before it: echo falls with the duck. */
   DROP: 0.5,
@@ -37,6 +38,16 @@ export const BARGE = {
   PLAY_MIN: 0.01,
   /** A paused reply that resumes starts this many seconds before where it stopped, so the cut word is heard again. */
   RESUME_BACK_S: 0.3,
+  /** Live words work but none came for what paused the reply: this much quiet ends the turn, as no sentence is waited for. */
+  NO_WORDS_QUIET_MS: 1200,
+  /** The same while the sound goes on (a ringtone, music): live words come about 1.5 s after speech begins, so this is late enough. */
+  NO_WORDS_MS: 4000,
+  /** The sound that paused a reply and still went on when it resumed pauses it again only after this much quiet: then it is a new one. */
+  AGAIN_QUIET_MS: 1000,
+  /** The longest that sound is kept from pausing again, so his own voice over a TV gets through. */
+  AGAIN_MAX_MS: 10_000,
+  /** The reply stays ducked at most this long while a brief sound is written down, to see whether it was "stop". */
+  STOP_CHECK_MS: 1500,
 } as const;
 
 /** The line the next message carries after the owner talked over (or stopped) a spoken reply. */
@@ -78,12 +89,16 @@ const sustained = (h: Hear, floor: number | null): boolean =>
   h.prob !== null ? h.prob >= BARGE.SUSTAIN_PROB : h.rms >= thresholdOf(floor) * BARGE.LEVEL_TIMES;
 
 /** What one duck came to, for the `[barge] decision` line: his speech after the duck (ms), its mean probability (null without the
- *  model), the mean level of that speech over the level before the duck, the step and why. `from`: when his speech began. */
-export interface BargeDecision { speechMs: number; meanProb: number | null; drop: number | null; step: "cut" | "restore"; reason: string; from: number }
+ *  model), the mean level of that speech over the level before the duck, the step and why. `from` and `to`: when his speech began, and its last loud reading. `brief`: a restore of too little speech. */
+export interface BargeDecision { speechMs: number; meanProb: number | null; drop: number | null; step: "cut" | "restore"; reason: string; from: number; to: number; brief: boolean }
 
 /** The duck-and-see detector for one playing reply. `feed` gets each tick's mic reading, the reply's level (kept for the callers'
- *  traces; the duck is the echo check), the room's noise floor and the time (ms). After a "cut" or "restore", `decision()` says why. */
-export function createBargeIn() {
+ *  traces; the duck is the echo check), the room's noise floor and the time (ms). After a "cut" or "restore", `decision()` says why.
+ *  `sameSound`: the sound that paused this reply before still goes on, so it only ducks until AGAIN_QUIET_MS of quiet (AGAIN_MAX_MS). */
+export function createBargeIn(sameSound = false) {
+  let barred = sameSound;
+  let barredAt: number | null = null; // the first reading
+  let voiceAt = 0; // the last reading with that sound in it
   let run: number | null = null; // start of the current stretch of speech
   let lastLoud = 0;
   let sum = 0, n = 0; // the mic level over that stretch: the "before" of duck-and-see
@@ -95,7 +110,7 @@ export function createBargeIn() {
   const reset = () => { duckAt = run = null; sum = n = 0; };
   const decide = (step: "cut" | "restore", reason: string): BargeStep => {
     decided = { speechMs, meanProb: probN ? Number((probSum / probN).toFixed(2)) : null, drop: rmsN && before ? Number((rmsSum / rmsN / before).toFixed(2)) : null,
-      step, reason, from: run ?? duckAt ?? last };
+      step, reason, from: run ?? duckAt ?? last, to: lastLoud, brief: step === "restore" && speechMs < BARGE.CONFIRM_MS };
     reset();
     return step;
   };
@@ -104,6 +119,11 @@ export function createBargeIn() {
       const h = hearOf(mic);
       const dt = Math.min(t - last, 2 * CONV.TICK_MS); // a late tick stands for at most two
       last = t;
+      if (barred) {
+        if (barredAt === null) barredAt = voiceAt = t;
+        if (sustained(h, floor)) voiceAt = t;
+        barred = t - voiceAt < BARGE.AGAIN_QUIET_MS && t - barredAt < BARGE.AGAIN_MAX_MS;
+      }
       if (duckAt === null) {
         const loud = ownerSpeech(h, floor);
         if (loud) { lastLoud = t; run ??= t; sum += h.rms; n++; }
@@ -115,13 +135,16 @@ export function createBargeIn() {
         return "duck";
       }
       if (h.prob !== null) { probSum += h.prob; probN++; }
-      if (sustained(h, floor)) { speechMs += dt; rmsSum += h.rms; rmsN++; }
+      if (sustained(h, floor)) { speechMs += dt; rmsSum += h.rms; rmsN++; lastLoud = t; }
       // The level is judged on the mean of his speech, not tick by tick: a 20 ms reading dips between syllables.
       const kept = rmsN > 0 && rmsSum / rmsN >= before * BARGE.DROP;
-      if (speechMs >= BARGE.CONFIRM_MS && kept) return decide("cut", "sustained speech through the duck");
+      if (speechMs >= BARGE.CONFIRM_MS && kept && !barred) return decide("cut", "sustained speech through the duck");
       if (t - duckAt < BARGE.GIVE_UP_MS) return "none";
-      return decide("restore", speechMs >= BARGE.CONFIRM_MS ? "echo: the level fell with the duck" : "brief: too little speech after the duck");
+      if (speechMs < BARGE.CONFIRM_MS) return decide("restore", "brief: too little speech after the duck");
+      return decide("restore", kept ? "same sound: it paused the reply before" : "echo: the level fell with the duck");
     },
+    /** The reply is lowered now. */
+    ducked: () => duckAt !== null,
     /** No speech is being followed: the recording may roll over. */
     idle: () => run === null && duckAt === null,
     /** The last duck's outcome (after a "cut" or "restore"). */

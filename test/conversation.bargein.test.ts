@@ -132,6 +132,32 @@ describe("duck-and-see detector", () => {
     expect(d.idle()).toBe(true);
     expect(run(d, 5000, BARGE.TRIGGER_MS + CONV.TICK_MS, LOUD).map((s) => s.step)).toEqual(["duck"]);
   });
+
+  test("a brief restore says so, with when the sound began and ended", () => {
+    const d = createBargeIn();
+    run(d, 1000, 400, LOUD);
+    run(d, 1400, BARGE.GIVE_UP_MS, QUIET);
+    expect(d.decision()).toMatchObject({ step: "restore", brief: true, from: 1000, to: 1350 });
+  });
+
+  test("the same unbroken sound only ducks, until AGAIN_MAX_MS", () => {
+    const d = createBargeIn(true);
+    const steps = run(d, 0, BARGE.AGAIN_MAX_MS, LOUD);
+    expect(steps.map((s) => s.step)).not.toContain("cut");
+    expect(d.decision()).toMatchObject({ step: "restore", reason: "same sound: it paused the reply before", brief: false });
+    expect(run(d, BARGE.AGAIN_MAX_MS, 1500, LOUD).map((s) => s.step)).toContain("cut");
+  });
+
+  test("after AGAIN_QUIET_MS of quiet a sound is a new one and cuts; a shorter gap is still the same sound", () => {
+    const after = (gap: number) => {
+      const d = createBargeIn(true);
+      run(d, 0, 500, LOUD);
+      run(d, 500, gap, QUIET);
+      return run(d, 500 + gap, 700, LOUD).map((s) => s.step);
+    };
+    expect(after(BARGE.AGAIN_QUIET_MS)).toContain("cut");
+    expect(after(BARGE.AGAIN_QUIET_MS / 2)).not.toContain("cut");
+  });
 });
 
 describe("echo check", () => {

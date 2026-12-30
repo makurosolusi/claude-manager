@@ -12,8 +12,8 @@ import { isStopWord } from "../../voice/quick.words.ts";
 // What a quick answer does to the conversation's turns (T-2373): which words go to the manager, with which note, and what the row shows.
 
 /** What the turn being spoken got: a note to send with it (`turn`: the order whose note or words it carries, so the dashboard
- *  waits to be told), or (`order`) steps that carry its words until they are over. */
-export interface Taken { note?: string; turn?: number; order?: number }
+ *  waits to be told), or (`order`) steps that carry its words until they are over. `said`: a quick sentence answers it aloud. */
+export interface Taken { note?: string; turn?: number; order?: number; said?: boolean }
 
 interface Run {
   /** His words, when the turn was ended for the order; absent when it went on and they go with the turn. */
@@ -126,6 +126,7 @@ export function createQuickTurns(d: {
     if (!run && out.kind !== "steps") {
       // pass and hold keep the usual pause; a say ends the turn at once, unless he is already speaking on.
       if (out.note) mine = { ...mine, note: out.note, turn: undefined };
+      if (out.kind === "say") mine.said = true;
       if (out.kind === "say" && !of.spokeOn) d.cut();
       return;
     }

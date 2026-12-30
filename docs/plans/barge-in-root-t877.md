@@ -171,6 +171,13 @@ Now (`conversation.bargein.ts`, `BARGE`):
 
 This supersedes steps 2–4 of the interrupt policy above. It also answers question 2: the host learns at once.
 
+**Changed 2026-12-30 (T-2488):** a "cut" is no longer final at once. A friend, a ringtone or a TV ended the reply for good, so the confirmed voice now only pauses it:
+- The clip keeps its place, the queue stays, and the host is not told. The open mic is his turn.
+- His own words cut it for good, tell the host and mark the message. Held words ("Heard, not sent"), an echo or no words at all play it on, 0.3 s back.
+- When live words work but none come, the turn ends after 1.2 s of quiet or 4 s of sound. The sound that paused it pauses it again only after 1 s of quiet, or after 10 s.
+- A brief sound is written down while the reply stays ducked (at most 1.5 s): a stop word stops the reply. "Stop" over a reply never ends the conversation.
+- Question 2 again: the host learns once the words are known.
+
 ## Questions for the owner
 1. Which browser and version, and which speakers (iMac built-in)? This decides whether R1 can be confirmed right away.
 2. Is it OK that the host learns about the interruption about 1 s later (after the transcript check), in exchange for the reply resuming after a false trigger?
