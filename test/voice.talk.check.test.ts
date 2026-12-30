@@ -1,6 +1,6 @@
 // The pure parts of scripts/voice.talk.check.ts: when a sound is laid, what the microphone file holds, and what a case's events say.
 import { describe, expect, test } from "bun:test";
-import { CASES, lay, overReply } from "../scripts/voice.talk/cases.ts";
+import { CASES, lay, overReply, sceneOf } from "../scripts/voice.talk/cases.ts";
 import { askedWords, kindOf, promptsOf, QUICK_BEGIN, quickAnswer, readLog, shimText } from "../scripts/voice.talk/claude.ts";
 import { publicEnv } from "../scripts/voice.talk/home.ts";
 import { alike, heardSounds, judge, lastIsWhole, ownWords, REPLY, replyAt, turnsOf, type PageEvent, type Played } from "../scripts/voice.talk/judge.ts";
@@ -62,15 +62,15 @@ describe("when a sound begins", () => {
 });
 
 describe("what happened to a reply", () => {
-  test("it went on", () => expect(replyAt(REPLY_EVENTS, 3000)).toEqual({ how: "went on", pausedMs: 0, quietMs: null, slow: null }));
+  test("it went on", () => expect(replyAt(REPLY_EVENTS, 3000)).toEqual({ how: "went on", pausedMs: 0, longestMs: 0, quietMs: null, slow: null }));
   test("none played", () => expect(replyAt(REPLY_EVENTS, 20_000).how).toBe("none"));
   test("it was broken off in the middle of a clip", () => {
-    expect(replyAt([...REPLY_EVENTS.slice(0, 3), stop(5000, 2)], 4500)).toEqual({ how: "broken off", pausedMs: 0, quietMs: 500, slow: null });
+    expect(replyAt([...REPLY_EVENTS.slice(0, 3), stop(5000, 2)], 4500)).toEqual({ how: "broken off", pausedMs: 0, longestMs: 0, quietMs: 500, slow: null });
   });
   test("it was broken off between two sentences", () => expect(replyAt(REPLY_EVENTS.slice(0, 2), 3500).how).toBe("broken off"));
   test("it paused and went on where it was", () => {
     const paused = [...REPLY_EVENTS.slice(0, 3), stop(5010, 2), clip(8010, 2, 1), stop(11_010, 2), clip(11_020, 3), stop(16_020, 3)];
-    expect(replyAt(paused, 4800)).toEqual({ how: "paused", pausedMs: 3000, quietMs: 210, slow: null });
+    expect(replyAt(paused, 4800)).toEqual({ how: "paused", pausedMs: 3000, longestMs: 3000, quietMs: 210, slow: null });
   });
   test("it is over when every sentence was spoken, not in a silence before the last ones", () => {
     expect([4, 5, 6].map((n) => lastIsWhole(REPLY_EVENTS.slice(0, n)))).toEqual([false, false, true]);
@@ -155,9 +155,9 @@ describe("the verdict", () => {
 
 describe("sounds and presses over a reply: the right thing passes, a wrong one fails", () => {
   const posted: PageEvent = { t: 600, ev: "post", text: order };
-  const whole = [posted, ...REPLY_EVENTS];
+  const whole: PageEvent[] = [posted, { t: 1000, ev: "subtitle", text: REPLY[0] }, ...REPLY_EVENTS, { t: 13_500, ev: "subtitle", text: null }];
   /** The reply stops in its second sentence. */
-  const cut = (t: number) => [...whole.slice(0, 4), stop(t, 2)];
+  const cut = (t: number): PageEvent[] => [...whole.slice(0, 5), stop(t, 2), { t: t + 100, ev: "subtitle", text: null }];
   const row = (text: string): PageEvent => ({ t: 14_000, ev: "held", text, places: ["row"], send: true });
   const why = (id: string, over: Partial<Played>[], events: PageEvent[], more: string[] = []) => {
     const it = CASES.find((c) => c.id === id)!;
@@ -184,7 +184,7 @@ describe("sounds and presses over a reply: the right thing passes, a wrong one f
   test("10d: silent from Jeda to Lanjutkan, then on from where it was", () => {
     const friend = [{ from: 8000, to: 10_000, text: "Di warung depan aja yuk" }];
     const press = (t: number, what: "pause" | "go on"): PageEvent => ({ t, ev: "press", what });
-    const paused = [...whole.slice(0, 4), press(6500, "pause"), stop(6600, 2)];
+    const paused = [...whole.slice(0, 5), press(6500, "pause"), stop(6600, 2)];
     const rest = (from: number) => [press(13_000, "go on"), clip(13_050, 2, from), stop(13_050 + (4 - from) * 1000, 2), clip(18_000, 3), stop(23_000, 3)];
     expect(why("10d", friend, [...paused, ...rest(2.59)])).toEqual([]);
     expect(why("10d", friend, [...paused, clip(9000, 2, 2.59), stop(9500, 2), ...rest(2.59)])).toEqual(["the reply was heard while it was paused"]);
@@ -217,6 +217,68 @@ describe("sounds and presses over a reply: the right thing passes, a wrong one f
   test("a sound right after one over the reply is also over it", () => {
     const steps = CASES.find((c) => c.id === "10f")!.steps;
     expect(steps.map((s) => overReply(steps, s))).toEqual([false, true, true]);
+  });
+});
+
+describe("what stands on the screen: the right thing passes, a wrong one fails", () => {
+  const caseOf = (id: string) => CASES.find((c) => c.id === id)!;
+  const why = (id: string, events: PageEvent[], more: string[] = [], sounds: Partial<Played>[] = []) =>
+    judge(caseOf(id).expect, [{ t: 600, ev: "post", text: order }, ...events], [played({}), ...sounds.map((p, i) => played({ name: caseOf(id).steps[i + 1]!.name, ...p }))], [order, ...more].map((text) => ({ at: 0, text })), true).why;
+  const LUNCH = "Di warung depan aja yuk, laper banget";
+  const held = (t: number, text: string | null, place: "row" | "notice" = "row"): PageEvent => ({ t, ev: "held", text, places: text ? [place] : [], send: !!text });
+
+  test("16: the television sounds for 45 s with short gaps, and only the order may be sent", () => {
+    const { steps } = caseOf("16");
+    const slots = lay(steps, { listen: 0, over: 10_000, mics: [0] }, (s) => ("text" in s && s.text.length > 105 ? 5_600 : 5_000));
+    expect(slots).toHaveLength(steps.length);
+    expect(slots.slice(2).every((s, i) => s.from - slots[i + 1]!.to === 400)).toBe(true);
+    expect(slots.at(-1)!.to - slots[1]!.from).toBeGreaterThan(40_000);
+    const news = [{ from: 1500, to: 46_000, over: true }];
+    const broken = [clip(1000, 1), stop(4000, 1), clip(4010, 2), stop(5010, 2)];
+    const late = [...broken, clip(20_000, 2, 1), stop(23_000, 2), clip(48_000, 3), stop(53_000, 3)];
+    expect(why("16", late, [], news)).toEqual([]);
+    expect(judge(caseOf("16").expect, late, [played({}), played({ name: "news 1", ...news[0] })], [], true).reply).toMatchObject({ how: "paused", pausedMs: 39_990, longestMs: 25_000 });
+    expect(why("16", broken, [], news)).toEqual(["the reply was broken off"]);
+    expect(why("16", late, ["Selamat malam pemirsa."], news)).toEqual(['sent, and must not be: "Selamat malam pemirsa."']);
+  });
+  test("17: the same sentence again is not sent and stands once in the row", () => {
+    expect(why("17", [...REPLY_EVENTS, held(20_000, LUNCH)])).toEqual([]);
+    expect(why("17", [...REPLY_EVENTS, held(20_000, LUNCH), held(26_000, `${LUNCH} ${LUNCH}`)])).toEqual(["the held line showed the same sentence twice"]);
+    expect(why("17", [...REPLY_EVENTS, held(20_000, LUNCH)], [LUNCH])).toEqual([`sent, and must not be: "${LUNCH}"`]);
+    expect(quickAnswer(LUNCH, sceneOf(caseOf("17")))).toBe("HOLD");
+    expect(quickAnswer(`${LUNCH} ${LUNCH}`, sceneOf(caseOf("17")))).toBe("HOLD");
+  });
+  test("18: kirim sends the held words once, and the row goes", () => {
+    const post: PageEvent = { t: 25_000, ev: "post", text: LUNCH };
+    const events = [...REPLY_EVENTS, held(20_000, LUNCH), post];
+    expect(why("18", [...events.slice(0, -1), held(24_990, null), post], [LUNCH])).toEqual([]);
+    expect(why("18", events, [LUNCH])).toEqual(["the held line still stood after its words were sent"]);
+    expect(why("18", [...REPLY_EVENTS, held(20_000, LUNCH), held(24_990, null)])).toEqual([`not sent: "${LUNCH}"`]);
+    expect(why("18", [...events.slice(0, -1), held(24_990, null), post], [LUNCH, "Kirim."])).toEqual(['sent, and must not be: "Kirim."']);
+  });
+  test("10 and 10b: the subtitle goes soon after the reply fell silent", () => {
+    const cut = [clip(1000, 1), stop(4000, 1), clip(4010, 2), stop(5400, 2)];
+    const bar = (t: number, text: string | null): PageEvent => ({ t, ev: "subtitle", text });
+    const over = [{ from: 4500, to: 5000, text: "Stop.", over: true }];
+    expect(why("10", [...cut, bar(1010, REPLY[0]), bar(6000, null)], [], over)).toEqual([]);
+    const still = ["the subtitle still stood 1.5 s after the reply fell silent"];
+    expect(why("10", [...cut, bar(1010, REPLY[0]), bar(11_400, null)], [], over)).toEqual(still);
+    expect(why("10", [...cut, bar(1010, REPLY[0]), bar(6000, null), bar(8000, REPLY[1])], [], over)).toEqual(still);
+    expect(why("10", cut, [], over)).toEqual(["no subtitle was seen while the reply was spoken"]);
+    expect(caseOf("10b").expect.subtitleGone).toBe(true);
+  });
+  test("14b and 14c: the header tells the state beside End, and End ends the talk", () => {
+    const header = (t: number, text: string | null): PageEvent => ({ t, ev: "header", text });
+    const listening = (t: number, on: boolean): PageEvent => ({ t, ev: "listening", on });
+    const shown = [...REPLY_EVENTS, header(5000, "Berbicara…"), header(13_100, "Mendengarkan…"), listening(13_200, true), held(20_000, LUNCH, "notice")];
+    expect(why("14b", shown)).toEqual([]);
+    expect(why("14b", [...REPLY_EVENTS, header(0, null), held(20_000, LUNCH, "notice")])).toEqual(["the header had no End button"]);
+    expect(why("14b", [...REPLY_EVENTS, header(5000, "1 manager"), held(20_000, LUNCH, "notice")])).toEqual(['the header did not tell the state of the talk, only "1 manager"']);
+    const press: PageEvent = { t: 40_000, ev: "press", what: "end" };
+    expect(why("14c", [...shown, press, header(40_050, null), listening(40_060, false)])).toEqual([]);
+    expect(why("14c", shown)).toEqual(["End in the header was not pressed"]);
+    for (const events of [[press, header(40_050, null)], [press, listening(40_060, false)], [press, header(40_050, null), listening(40_060, false), { t: 43_000, ev: "mic", id: 9, over: false } as PageEvent]])
+      expect(why("14c", [...shown, ...events])).toEqual(["End in the header did not end the talk"]);
   });
 });
 

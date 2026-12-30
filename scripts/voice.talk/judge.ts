@@ -26,7 +26,10 @@ export type PageEvent = { t: number } & (
   | { ev: "words"; by: "live" | "final" | "clip"; text: string; error: unknown }
   | { ev: "held"; text: string | null; places: Place[]; send: boolean }
   | { ev: "state"; text: string }
-  | { ev: "press"; what: "pause" | "go on" }
+  | { ev: "subtitle"; /** The bar over the message box; null: it is not there. */ text: string | null }
+  | { ev: "header"; /** What stands beside the End button in the header; null: no such button is seen. */ text: string | null }
+  | { ev: "listening"; on: boolean }
+  | { ev: "press"; what: "pause" | "go on" | "end" }
 );
 
 /** One sound as it was really laid: when it began and ended for the microphone. */
@@ -48,13 +51,23 @@ export interface Expect {
   answered?: string;
   /** The reply is silent from the press on Jeda to the press on Lanjutkan, and then goes on from where it was. */
   paused?: boolean;
+  /** This sentence never stands twice in the held line. */
+  heldOnce?: string;
+  /** The held line is gone once its words were sent. */
+  rowGone?: boolean;
+  /** The subtitle goes away soon after the reply fell silent. */
+  subtitleGone?: boolean;
+  /** While the held words show, the header tells the state of the talk beside an End button. */
+  header?: boolean;
+  /** The End button in the header is pressed last, and ends the talk. */
+  ended?: boolean;
   /** The trial ends when the message is out, before any reply. */
   endsSent?: boolean;
 }
 
 /** A silence between two sentences with nothing sounding over it: the voice was not ready in time. */
 export interface Slow { ms: number; until: number }
-export interface Reply { how: "none" | "went on" | "paused" | "broken off"; pausedMs: number; /** From the sound's begin to the silence. */ quietMs: number | null; slow: Slow | null }
+export interface Reply { how: "none" | "went on" | "paused" | "broken off"; /** All its pauses together. */ pausedMs: number; longestMs: number; /** From the sound's begin to the silence. */ quietMs: number | null; slow: Slow | null }
 export interface Outcome {
   /** SLOW: nothing is wrong but a long silence between two sentences of a reply that was spoken to its end. It is no pass. */
   result: "PASS" | "SLOW" | "FAIL";
@@ -96,6 +109,14 @@ const REACT_MS = 1_500;
 const PRESS_MS = 300;
 /** A clip that goes on may do so this far from where it was. */
 const WHERE_S = 0.7;
+/** The subtitle may stand this long after the reply fell silent. */
+const SUBTITLE_MS = 1_500;
+/** The held line may stand this long after its words were sent. */
+const ROW_MS = 1_000;
+/** The header may show a new page's talk, and a talk may end, this long after its cause. */
+const HEADER_MS = 500, END_MS = 2_000;
+/** How the state of a talk is told (src/web/lib/conversation.vad.ts); the header may use shorter words. */
+const STATE_WORD = /\b(?:memulai|mendengar|menulis|mengirim|menunggu|berbicara|dijeda)/i;
 /** Louder than the room's noise: a tone reached the page. */
 export const LEVEL_MIN = 0.01;
 /** Words come this long after they were said. */
@@ -160,7 +181,7 @@ export const lastIsWhole = (events: readonly PageEvent[]): boolean => isWhole(re
 interface Span { from: number; to: number }
 
 function describe(reply: readonly Stretch[], at: number, spans: readonly Span[]): Reply {
-  if (!reply.length) return { how: "none", pausedMs: 0, quietMs: null, slow: null };
+  if (!reply.length) return { how: "none", pausedMs: 0, longestMs: 0, quietMs: null, slow: null };
   const whole = isWhole(reply);
   const gaps = reply.flatMap((s, i) => {
     const before = reply[i - 1];
@@ -174,7 +195,7 @@ function describe(reply: readonly Stretch[], at: number, spans: readonly Span[])
   const pauses = gaps.filter((g) => g.until > at && !(slow && g.own));
   const pausedMs = pauses.reduce((n, g) => n + g.ms, 0);
   const quiet = pauses[0]?.from ?? (whole ? Infinity : reply.at(-1)!.to);
-  return { how: !whole ? "broken off" : pausedMs ? "paused" : "went on", pausedMs, quietMs: Number.isFinite(quiet) ? Math.round(quiet - at) : null, slow };
+  return { how: !whole ? "broken off" : pausedMs ? "paused" : "went on", pausedMs, longestMs: Math.max(0, ...pauses.map((g) => g.ms)), quietMs: Number.isFinite(quiet) ? Math.round(quiet - at) : null, slow };
 }
 
 /** What happened to the reply that sounded at `at`; `spans` are the sounds over it and his pause. */
@@ -194,6 +215,39 @@ function pauseFaults(events: readonly PageEvent[]): string[] {
   if (!next) return [...why, "the reply did not go on after Lanjutkan"];
   const there = next.clip === before.clip ? Math.abs(next.start - before.start - before.said) <= WHERE_S : before.whole && next.start === 0;
   return there ? why : [...why, "the reply did not go on from where it was"];
+}
+
+/** What is wrong with what stood on the screen, apart from the place of the held words. */
+function screenFaults(expect: Expect, events: readonly PageEvent[]): string[] {
+  const why: string[] = [];
+  const shows = <K extends "held" | "subtitle" | "header" | "listening">(ev: K, t: number) =>
+    events.findLast((e): e is Extract<PageEvent, { ev: K }> => e.ev === ev && e.t <= t);
+  if (expect.heldOnce) {
+    const want = new Set(words(expect.heldOnce));
+    const twice = (text: string) => [...want].filter((w) => words(text).filter((x) => x === w).length > 1).length / want.size >= HEARD;
+    if (events.some((e) => e.ev === "held" && e.text && twice(e.text))) why.push("the held line showed the same sentence twice");
+  }
+  if (expect.rowGone) {
+    const post = events.findLast((e) => e.ev === "post")?.t;
+    if (post !== undefined && shows("held", post + ROW_MS)?.text) why.push("the held line still stood after its words were sent");
+  }
+  if (expect.subtitleGone) {
+    const quiet = stretches(events).at(-1)?.to ?? Infinity;
+    if (!shows("subtitle", quiet)?.text) why.push("no subtitle was seen while the reply was spoken");
+    else if (events.some((e) => e.ev === "subtitle" && e.text && e.t > quiet + SUBTITLE_MS) || shows("subtitle", quiet + SUBTITLE_MS)?.text) why.push(`the subtitle still stood ${SUBTITLE_MS / 1000} s after the reply fell silent`);
+  }
+  if (expect.header) {
+    const at = events.find((e) => e.ev === "held" && e.text)?.t ?? Infinity;
+    const text = shows("header", at + HEADER_MS)?.text ?? null;
+    if (text === null) why.push("the header had no End button");
+    else if (!STATE_WORD.test(text)) why.push(`the header did not tell the state of the talk, only "${text}"`);
+  }
+  if (expect.ended) {
+    const end = events.findLast((e) => e.ev === "press" && e.what === "end")?.t;
+    if (end === undefined) why.push("End in the header was not pressed");
+    else if (shows("listening", Infinity)?.on !== false || shows("header", Infinity)?.text || events.some((e) => e.ev === "mic" && e.t > end + END_MS)) why.push("End in the header did not end the talk");
+  }
+  return why;
 }
 
 /** The sounds that the page really heard: words like it for speech, a level for a tone. */
@@ -248,6 +302,7 @@ export function judge(expect: Expect, events: readonly PageEvent[], played: read
   // Nothing sounds over the first reply here, so it is spoken to its end.
   else if (!expect.during && !expect.endsSent && expect.sent.length && reply.how !== "went on") why.push(reply.how === "none" ? "the reply was not spoken" : `the first reply was ${reply.how}, with nothing sounding over it`);
   if (expect.paused) why.push(...pauseFaults(events));
+  why.push(...screenFaults(expect, events));
   const each = replies(events);
   if (expect.answered) {
     const posts = events.flatMap((e) => (e.ev === "post" ? [ownWords(e.text)] : []));

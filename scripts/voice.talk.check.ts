@@ -34,7 +34,10 @@ const TONE_QUIET_MS = 3_000;
 const AFTER_REPLY_MS = 1_500;
 /** A reply that is silent this long with sentences left will not go on; a busy computer takes up to 12 s for one. */
 const GIVE_UP_MS = 20_000;
-const CASE_MS = 100_000;
+/** After End was pressed in the header: a talk that did not end opens the microphone again in this time. */
+const ENDED_MS = 4_000;
+/** The longest case: 45 s of television over a reply, which may take the rest of its 15 s only then. */
+const CASE_MS = 140_000;
 const WIDE = [1440, 900] as const, PHONE = [390, 844] as const;
 /** How long Chrome takes to open the microphone; measured at every opening. */
 let openMs = 300;
@@ -154,6 +157,10 @@ async function talk(c: Case, copy: Copy, app: App, mic: string, sound: (s: Sound
     while (!over() && Date.now() - began < CASE_MS) await Bun.sleep(100);
     if (Date.now() - began >= CASE_MS) say(`  the case took longer than ${CASE_MS / 1000} s`);
     await Promise.all(jobs);
+    if (c.expect.ended) {
+      job(page.press(SELECTORS.headerEnd).then(() => { events.push({ t: Date.now(), ev: "press", what: "end" }); return Bun.sleep(ENDED_MS); }));
+      await Promise.all(jobs);
+    }
     await page.press(SELECTORS.end).catch(() => undefined); // it may have ended by itself
   } finally {
     await page.close();
@@ -174,7 +181,7 @@ const seconds = (ms: number | null) => (ms === null ? "-" : `${(ms / 1000).toFix
 function table(results: readonly Result[]): string {
   const rows = results.map((r) => {
     const o = r.outcome;
-    const reply = !o ? "-" : o.reply.how + (o.reply.pausedMs ? ` ${seconds(o.reply.pausedMs)}` : "") + (o.reply.quietMs !== null ? ` (quiet after ${seconds(o.reply.quietMs)})` : "");
+    const reply = !o ? "-" : o.reply.how + (o.reply.pausedMs ? ` ${seconds(o.reply.pausedMs)} in all, longest ${seconds(o.reply.longestMs)}` : "") + (o.reply.quietMs !== null ? ` (quiet after ${seconds(o.reply.quietMs)})` : "");
     return `| ${r.id}.${r.round} | ${r.title} | ${r.status} | ${o ? o.sent.map((s) => `"${s}"`).join("; ") || "nothing" : "-"} | ${o ? o.held.map((s) => `"${s}"`).join("; ") || "no" : "-"} | ${reply} | ${seconds(o?.answerMs ?? null)} | ${r.note} |`;
   });
   return ["| case.round | what | result | sent to the manager | held line | reply | answer after | why |", "|---|---|---|---|---|---|---|---|", ...rows].join("\n");

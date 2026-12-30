@@ -4,11 +4,11 @@
 import type { PageEvent } from "./judge.ts";
 
 const CALL_MS = 15_000;
-const HELD_LABEL = "Terdengar, tidak dikirim";
+const HELD_LABEL = "Terdengar, tidak dikirim", BAR_LABEL = "Subtitel";
 const START = 'button[aria-label="Percakapan"]', END = 'button[aria-label="Akhiri percakapan"]';
 
 /** Runs in the page: it must not use anything from outside. */
-function hook(heldLabel: string, endSelector: string, companion: string): void {
+function hook(heldLabel: string, endSelector: string, companion: string, barLabel: string, headerEnd: string): void {
   const w = window as unknown as Record<string, unknown> & { talkEvent(s: string): void };
   if (w.talkOpen) return;
   const tell = (e: Record<string, unknown>) => w.talkEvent(JSON.stringify({ t: Date.now(), ...e }));
@@ -20,6 +20,7 @@ function hook(heldLabel: string, endSelector: string, companion: string): void {
   } catch { return; } // about:blank has no storage and no app
   // The microphone.
   const opens = new Map<number, () => void>();
+  const streams: MediaStream[] = [];
   let mics = 0;
   w.talkOpen = (id: number) => opens.get(id)?.();
   const devices = navigator.mediaDevices;
@@ -31,6 +32,7 @@ function hook(heldLabel: string, endSelector: string, companion: string): void {
     await new Promise((r) => setTimeout(r, 40)); // the held line is drawn first
     await new Promise<void>((r) => { opens.set(id, r); tell({ ev: "mic", id, over }); });
     const s = await open(c);
+    streams.push(s);
     tell({ ev: "open", id });
     return s;
   };
@@ -145,7 +147,16 @@ function hook(heldLabel: string, endSelector: string, companion: string): void {
     }
   };
   // What stands on the screen.
-  let held: string | null = null, state: string | null = null;
+  let held: string | null = null, state: string | null = null, listening: boolean | null = null;
+  let subtitle: string | null | undefined, header: string | null | undefined;
+  /** The nearest words around a button in the header, without its own. Only what is seen (innerText): words may also stand there unseen, to hold the width. */
+  const besideOf = (button: Element): string => {
+    for (let e = button.parentElement; e && e.tagName !== "HEADER"; e = e.parentElement) {
+      const text = [...e.childNodes].filter((n) => !n.contains(button)).map((n) => (n instanceof HTMLElement ? n.innerText : n instanceof Text ? n.data : "")).join(" ").trim();
+      if (text) return text;
+    }
+    return "";
+  };
   setInterval(() => {
     const rows = [...document.querySelectorAll(`[aria-label="${heldLabel}"]:not([inert])`)].filter((e) => e.checkVisibility());
     const text = rows[0]?.querySelector("p")?.textContent ?? null;
@@ -156,6 +167,14 @@ function hook(heldLabel: string, endSelector: string, companion: string): void {
     }
     const now = document.querySelector(endSelector) ? "on" : "off";
     if (now !== state) tell({ ev: "state", text: (state = now) });
+    const bar = document.querySelector(`[role="region"][aria-label="${barLabel}"]`);
+    const says = bar?.checkVisibility() ? (bar.textContent ?? "") : null;
+    if (says !== subtitle) tell({ ev: "subtitle", text: (subtitle = says) });
+    const end = document.querySelector(headerEnd);
+    const beside = end?.checkVisibility() ? besideOf(end) : null;
+    if (beside !== header) tell({ ev: "header", text: (header = beside) });
+    const live = streams.some((s) => s.getTracks().some((x) => x.readyState === "live"));
+    if (live !== listening) tell({ ev: "listening", on: (listening = live) });
   }, 25);
 }
 
@@ -175,14 +194,16 @@ export interface TalkPage {
 export const SELECTORS = {
   start: START, end: END, send: `section[aria-label="${HELD_LABEL}"]:not([inert]) button`,
   /** Jeda, then Lanjutkan, in the bar over the message box; the companion has a Jeda too, which pauses the listening. */
-  pause: '[role="region"][aria-label="Subtitel"] button[aria-keyshortcuts="Alt+Shift+P"]',
+  pause: `[role="region"][aria-label="${BAR_LABEL}"] button[aria-keyshortcuts="Alt+Shift+P"]`,
+  /** End of a running talk in the bar at the top of every page. */
+  headerEnd: 'header.sticky button:is([aria-label="Akhiri percakapan"], [aria-label="End conversation"])',
 } as const;
 /** What lies over a button may move away in this time. */
 const FREE_MS = 2_000;
 const WIDE = { width: 1440, height: 900 };
 const PHONE_MAX = 640;
 
-export interface PageOptions { port: number; url: string; companion: "on" | "min"; on(e: PageEvent): void; say(line: string): void }
+export interface PageOptions { port: number; url: string; companion: "on" | "min" | "off"; on(e: PageEvent): void; say(line: string): void }
 
 export async function openPage(o: PageOptions): Promise<TalkPage> {
   const { port, url, on, say } = o;
@@ -214,7 +235,7 @@ export async function openPage(o: PageOptions): Promise<TalkPage> {
   await call("Page.enable");
   await call("Runtime.enable");
   await call("Runtime.addBinding", { name: "talkEvent" });
-  await call("Page.addScriptToEvaluateOnNewDocument", { source: `(${hook.toString()})(${JSON.stringify(HELD_LABEL)}, ${JSON.stringify(END)}, ${JSON.stringify(o.companion)});` });
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: `(${hook.toString()})(${[HELD_LABEL, END, o.companion, BAR_LABEL, SELECTORS.headerEnd].map((s) => JSON.stringify(s)).join(", ")});` });
   await size(WIDE.width, WIDE.height);
   await call("Page.navigate", { url });
 

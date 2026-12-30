@@ -20,8 +20,8 @@ export interface Case {
   expect: Expect;
   /** The manager thinks this long before it answers. */
   thinkMs?: number;
-  /** Goes to another page while the reply plays, with the companion shown or minimized. */
-  elsewhere?: "on" | "min";
+  /** Goes to another page while the reply plays, with the companion shown, minimized or switched off. */
+  elsewhere?: "on" | "min" | "off";
   /** Presses Jeda this long after the microphone over the reply opened, and Lanjutkan this long after the last sound. */
   pause?: { afterMs: number; goOnMs: number };
   /** Presses Kirim in the held line this many times, once it shows. */
@@ -50,6 +50,8 @@ const NEWS = [
   say(FRIEND_2, "Petugas masih mengatur lalu lintas di sekitar bundaran, sementara warga diminta menunda perjalanan."),
   say(FRIEND, "Belanja hemat akhir pekan ini, diskon sampai lima puluh persen untuk semua kebutuhan rumah tangga. Hanya di toko kami!"),
 ];
+/** With 0.4 s between them, 8 sentences sound for 45 s: much longer than the reply. */
+const NEWS_LONG = 8;
 const RINGTONE: Sound = { file: `${TONES}/Ringtones/Reflection.m4r`, seconds: 5 };
 const marimba = (seconds: number): Sound => ({ file: `${TONES}/Ringtones/Marimba.m4r`, seconds });
 /** Into the second sentence of the reply. */
@@ -69,8 +71,8 @@ export const CASES: readonly Case[] = [
   { id: "8a", title: "a soft ringtone while a reply plays", steps: [order, over("ringtone", RINGTONE)], expect: { sent: [ORDER_TEXT], during: "ringtone", reply: "went on" } },
   { id: "8b", title: "a loud ringtone while a reply plays", steps: [order, over("ringtone", marimba(5))], expect: { sent: [ORDER_TEXT], during: "ringtone", reply: "went on" } },
   { id: "9", title: "a friend talks while a reply plays", steps: [order, over("friend", say(FRIEND, "Eh, nanti sore jadi pergi ke bengkel atau tidak?"))], expect: { sent: [ORDER_TEXT], during: "friend", reply: "went on" } },
-  { id: "10", title: 'he says "stop" while a reply plays', steps: [order, over("stop", say(OWNER, "Stop."))], expect: { sent: [ORDER_TEXT], during: "stop", reply: "broken off" } },
-  { id: "10b", title: 'he says "jangan" while a reply plays', steps: [order, over("no", say(OWNER, "Jangan."))], expect: { sent: [ORDER_TEXT], held: ["Jangan"], during: "no", reply: "broken off" } },
+  { id: "10", title: 'he says "stop" while a reply plays', steps: [order, over("stop", say(OWNER, "Stop."))], expect: { sent: [ORDER_TEXT], during: "stop", reply: "broken off", subtitleGone: true } },
+  { id: "10b", title: 'he says "jangan" while a reply plays', steps: [order, over("no", say(OWNER, "Jangan."))], expect: { sent: [ORDER_TEXT], held: ["Jangan"], during: "no", reply: "broken off", subtitleGone: true } },
   { id: "10c", title: "a short word while a reply plays", steps: [order, over("short word", say(OWNER, "Oke."))], expect: { sent: [ORDER_TEXT], held: ["Oke"], during: "short word", reply: "went on" } },
   { id: "10d", title: "the Pause button while a reply plays", steps: [order, { name: "friend", sound: say(FRIEND, LUNCH_2), after: "over", gap: OVER_MS + 1500 }], expect: { sent: [ORDER_TEXT], reply: "went on", paused: true }, pause: { afterMs: OVER_MS, goOnMs: 3000 } },
   { id: "10e", title: "his question over a reply", steps: [order, over("question", say(OWNER, ASK))], expect: { sent: [ORDER_TEXT, ASK], during: "question", reply: "broken off", answered: ASK } },
@@ -79,8 +81,13 @@ export const CASES: readonly Case[] = [
   { id: "12", title: "held words, then he says the opposite", steps: [order, friend(REPORT), { name: "correction", sound: say(OWNER, NO_REPORT), after: "mic", gap: 500 }], expect: { sent: [ORDER_TEXT, NO_REPORT], held: [REPORT] } },
   { id: "13", title: "a friend talks while the manager works on his order", steps: [order, { ...friend(LUNCH_2), after: "mic", gap: 1500 }], expect: { sent: [ORDER_TEXT], held: [LUNCH_2] }, thinkMs: 14_000 },
   { id: "14a", title: "held on another page, companion shown", steps: [order, friend(LUNCH_2)], expect: { sent: [ORDER_TEXT], held: [LUNCH_2], place: "balloon" }, elsewhere: "on" },
-  { id: "14b", title: "held on another page, companion minimized", steps: [order, friend(LUNCH_2)], expect: { sent: [ORDER_TEXT], held: [LUNCH_2], place: "notice" }, elsewhere: "min" },
+  { id: "14b", title: "held on another page, companion minimized", steps: [order, friend(LUNCH_2)], expect: { sent: [ORDER_TEXT], held: [LUNCH_2], place: "notice", header: true }, elsewhere: "min" },
+  { id: "14c", title: "held on another page, companion off, then End in the header", steps: [order, friend(LUNCH_2)], expect: { sent: [ORDER_TEXT], held: [LUNCH_2], place: "notice", header: true, ended: true }, elsewhere: "off" },
   { id: "15", title: "a very long sentence is held", steps: [order, friend(LONG)], expect: { sent: [ORDER_TEXT], held: [LONG] } },
+  // The microphone over the reply opens about 0.5 s after the reply begins.
+  { id: "16", title: "television through a whole reply", steps: [order, ...Array.from({ length: NEWS_LONG }, (_, i): Step => ({ name: `news ${i + 1}`, sound: NEWS[i % NEWS.length]!, after: i ? "previous" : "over", gap: i ? 400 : 500 }))], expect: { sent: [ORDER_TEXT], during: "news 1", reply: "went on" } },
+  { id: "17", title: "a friend repeats himself", steps: [order, friend(LUNCH_2), { name: "the same again", sound: say(FRIEND, LUNCH_2), after: "mic", gap: 2000 }], expect: { sent: [ORDER_TEXT], held: [LUNCH_2], heldOnce: LUNCH_2 } },
+  { id: "18", title: 'held words, then he says "kirim"', steps: [order, friend(LUNCH_2), { name: "send it", sound: say(OWNER, "Kirim."), after: "mic", gap: 1000 }], expect: { sent: [ORDER_TEXT, LUNCH_2], held: [LUNCH_2], rowGone: true } },
 ];
 
 /** Who says what in a case, for the stand-in's verdicts. */
