@@ -333,7 +333,7 @@ unix.describe("Claude Code's folders on the service PATH", () => {
     expect(await refreshStaleService(deps)).toBe(false); // not installed
     mkdirSync(dirname(plistPath()), { recursive: true });
     writeFileSync(plistPath(), renderPlist({ PATH: "/usr/bin:/bin", HOME: process.env.HOME!, CLAUDE_MANAGER_HOME: "/custom/cm" }, ["/b", "dashboard"], "/l")); // written by 3.12.1
-    expect(await refreshStaleService(deps)).toBe(true);
+    expect(await refreshStaleService(deps)).toBe("folders");
     expect(fake.calls.map((c) => c.split(" ")[1])).toEqual(["bootout", "bootstrap"]);
     const text = readFileSync(plistPath(), "utf8");
     expect(text).toContain(`<string>/usr/bin:/bin:${join(process.env.HOME!, ".local", "bin")}:`);

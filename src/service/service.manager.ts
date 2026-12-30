@@ -7,8 +7,9 @@ import { darwinPlatform, linuxPlatform, type Plan, type Runner, type ServicePlat
 import { isHeadless, systemdBooted, inContainer } from "../machine/machine.headless.ts";
 import { lingerText, noSystemdMessage, tryEnableLinger } from "./service.linux.ts";
 import { win32Platform, windowsUserId } from "./service.win32.ts";
-import { isSupervised, refreshedUnit, SERVICE_LOG_MAX_BYTES, serviceLogPath } from "./service.units.ts";
+import { isSupervised, refreshedUnit, SERVICE_LOG_MAX_BYTES, serviceLogPath, unitWithClaudeDirs, withStopLimit } from "./service.units.ts";
 import { markLastOnPurpose } from "../update/update.crash.ts";
+import { appDir } from "../app.paths.ts";
 
 export { SERVICE_LOG_MAX_BYTES };
 
@@ -151,16 +152,42 @@ async function runStep(d: ServiceDeps, s: Step) {
   }
 }
 
+/** Holds the time of the last asked-for stop or uninstall; gone once the service is started again. */
+const stoppedPath = () => join(appDir(), "run", "service-stopped");
+
+/** Never throws: a stop or start must not fail over its marker. */
+function markStopped(stopped: boolean): void {
+  try {
+    if (!stopped) return rmSync(stoppedPath(), { force: true });
+    mkdirSync(dirname(stoppedPath()), { recursive: true, mode: 0o700 });
+    writeFileSync(stoppedPath(), String(Date.now()), { mode: 0o600 });
+  } catch (err) {
+    console.error(`service: could not ${stopped ? "write" : "remove"} ${stoppedPath()}: ${(err as Error).message}`);
+  }
+}
+
+/** True when the service was stopped or uninstalled at or after `since` (ms) and not started since. */
+export function stoppedSince(since: number): boolean {
+  try {
+    return Number(readFileSync(stoppedPath(), "utf8")) >= since;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") console.error(`service: could not read ${stoppedPath()}: ${(err as Error).message}`);
+    return false;
+  }
+}
+
+function writeUnit(file: NonNullable<Plan["write"]>): void {
+  mkdirSync(dirname(file.path), { recursive: true });
+  mkdirSync(dirname(serviceLogPath()), { recursive: true, mode: 0o700 });
+  writeFileSync(file.path, file.content, { mode: 0o600, encoding: file.encoding });
+}
+
 /**
  * Files and `pre` steps now; `post` now, or detached when this process is the supervised dashboard. `endsRun`: `post`
  * ends the running dashboard, so its start is marked as ended on purpose (update.crash.ts), not as a crash.
  */
 async function runPlan(d: ServiceDeps, plan: Plan, endsRun = true): Promise<"now" | "detached"> {
-  if (plan.write) {
-    mkdirSync(dirname(plan.write.path), { recursive: true });
-    mkdirSync(dirname(serviceLogPath()), { recursive: true, mode: 0o700 });
-    writeFileSync(plan.write.path, plan.write.content, { mode: 0o600, encoding: plan.write.encoding });
-  }
+  if (plan.write) writeUnit(plan.write);
   for (const s of plan.pre) await runStep(d, s);
   if (plan.remove) rmSync(plan.remove, { force: true });
   if (endsRun) markLastOnPurpose();
@@ -193,6 +220,7 @@ export async function serviceOp(op: ServiceOp, port: number, d = defaultDeps()):
     throw new CliError(`the service is not installed: run "claude-manager service install"`, 1, "not_found");
   }
   if (op === "install" && p.name === "linux") await tryEnableLinger(d);
+  markStopped(!RUNNING_AFTER[op]); // before the steps: a stop from the dashboard ends this process
   const when = await runPlan(d, p[op](), op !== "start");
   if (when === "now") return serviceStatus(d);
   // The detached steps have not run yet: report the state they lead to (the old pid is going away).
@@ -205,29 +233,58 @@ export async function serviceOp(op: ServiceOp, port: number, d = defaultDeps()):
 export async function restartServiceIfInstalled(d = defaultDeps()): Promise<boolean> {
   const p = platformOf(d);
   if (!p || !existsSync(p.unitPath())) return false;
+  markStopped(false);
   await runPlan(d, p.restart());
   return true;
 }
 
+/** The unit this process can bring up to date: an installed plist or systemd unit (the Windows task is never stale). */
+const patchable = (d: ServiceDeps): ServicePlatform | null => {
+  const p = platformOf(d);
+  return p && p.name !== "win32" && existsSync(p.unitPath()) ? p : null;
+};
+
+/** Writes the missing stop limit and restarts nothing; false when the unit has one. */
+async function writeStopLimit(d: ServiceDeps, p: ServicePlatform, text: string): Promise<boolean> {
+  const content = withStopLimit(text);
+  if (content === text) return false;
+  writeUnit({ path: p.unitPath(), content });
+  if (p.reload) await runStep(d, p.reload);
+  return true;
+}
+
+/** Before an install or update restarts the service: the stop limit, when the unit lacks it. A failure is logged, never fatal. */
+export async function addStopLimit(d = defaultDeps()): Promise<void> {
+  try {
+    const p = patchable(d);
+    if (p) await writeStopLimit(d, p, readFileSync(p.unitPath(), "utf8"));
+  } catch (err) {
+    console.error(`service: adding the stop limit to the unit failed: ${(err as Error).message}`);
+  }
+}
+
+/** What `refreshStaleService` did: "folders" rewrote and reloaded the unit, "limit" only wrote the stop limit. */
+export type Refreshed = "folders" | "limit" | false;
+
 /**
  * `setup repair` (the app runs it at each launch): an installed unit written without Claude Code's install folders on
- * PATH (a Claude installed after it stays unseen) or without the stop limit is written again and reloaded. False when
- * nothing was stale.
+ * PATH (a Claude installed after it stays unseen) is written again and reloaded; one that only lacks the stop limit is
+ * written without restarting anything. False when nothing was stale.
  */
-export async function refreshStaleService(d = defaultDeps()): Promise<boolean> {
-  const p = platformOf(d);
-  // The Windows task carries no PATH of its own (it inherits the user's), so it is never stale.
-  if (!p || p.name === "win32" || !existsSync(p.unitPath())) return false;
-  const content = refreshedUnit(readFileSync(p.unitPath(), "utf8"));
-  if (content === null) return false;
-  await runPlan(d, { ...p.install(), write: { path: p.unitPath(), content } }); // the install plan's reload, with the patched file
-  return true;
+export async function refreshStaleService(d = defaultDeps()): Promise<Refreshed> {
+  const p = patchable(d);
+  if (!p) return false;
+  const text = readFileSync(p.unitPath(), "utf8");
+  if (unitWithClaudeDirs(text) === null) return (await writeStopLimit(d, p, text)) ? "limit" : false;
+  await runPlan(d, { ...p.install(), write: { path: p.unitPath(), content: refreshedUnit(text)! } }); // the install plan's reload, with the patched file
+  return "folders";
 }
 
 /** claude-manager uninstall: removes the service; false when none was installed. */
 export async function removeServiceIfInstalled(d = defaultDeps()): Promise<boolean> {
   const p = platformOf(d);
   if (!p || !existsSync(p.unitPath())) return false;
+  markStopped(true);
   await runPlan(d, p.uninstall());
   return true;
 }

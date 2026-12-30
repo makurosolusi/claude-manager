@@ -1,11 +1,14 @@
-import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ANSWER_WAIT_MS, type HelperDeps, runUpdateHelper } from "../src/update/update.helper.ts";
+import { dashboardsDir } from "../src/server/dashboard.registry.ts";
+import { backDeps } from "../src/update/update.back.ts";
+import { ANSWER_WAIT_MS, type HelperDeps, helperDeps, runUpdateHelper } from "../src/update/update.helper.ts";
 import { fileProgress, type FileProgress, type UpdatePhase, type UpdateRunState } from "../src/update/update.progress.ts";
-import { finishIn, keepPrevious, previousPath, restorePrevious, type RunFinish } from "../src/update/update.rollback.ts";
+import { finishIn, keepPrevious, previousPath, resetSystemdFailed, restorePrevious, type RunFinish } from "../src/update/update.rollback.ts";
 import { installRelease, type ReleaseSource } from "../src/update/update.service.ts";
+import { useTempHome } from "./test.home.ts";
 import { expectMode, posixOnly } from "./test.platform.ts";
 
 process.env.CLAUDE_MANAGER_UPDATE_TEST = "1"; // test-only: lets the fake release server on loopback http be used
@@ -50,6 +53,8 @@ function fakes(over: Partial<HelperDeps> = {}) {
     answers: async () => (calls.push("answers"), true),
     health: async () => "no-route",
     startService: async () => void calls.push("start"),
+    stopped: () => false,
+    resetFailed: async () => void calls.push("reset"),
     sleep: async (ms) => void (t += ms),
     now: () => t,
     ...over,
@@ -63,7 +68,7 @@ describe("runUpdateHelper", () => {
     const { deps, calls } = fakes();
     expect(await runUpdateHelper(p, { awaitDashboard: true }, deps)).toBe(0);
     expect(phases()).toEqual(["starting", "checking", "downloading", "restarting", "ready", "done"]);
-    expect(calls).toEqual(["ready", "install", "finish", "answers", "drop"]); // the old binary is deleted once the new one answered
+    expect(calls).toEqual(["ready", "install", "finish", "reset", "answers", "drop"]); // the old binary is deleted once the new one answered
     expect(states.find((s) => s.phase === "ready")).toMatchObject({ to: "2.0.0", hostLine: HOST_LINE });
     expect(states.at(-1)).toMatchObject({ phase: "done", to: "2.0.0", from: FROM });
   });
@@ -83,7 +88,7 @@ describe("runUpdateHelper", () => {
     const { p, states, phases } = recorder();
     const { deps, calls } = fakes({ answers: async () => false });
     expect(await runUpdateHelper(p, { awaitDashboard: true }, deps)).toBe(1);
-    expect(calls).toEqual(["ready", "install", "finish", "restore", "hold 2.0.0", "start"]); // not offered here again; nothing answered after it, so the service is started
+    expect(calls).toEqual(["ready", "install", "finish", "reset", "restore", "hold 2.0.0", "start"]);// not offered here again; nothing answered after it, so the service is started
     expect(phases()).toEqual(["starting", "checking", "downloading", "restarting", "ready", "rolling-back", "rolled-back"]);
     expect(states.at(-1)?.error).toBe(`2.0.0 did not answer within ${ANSWER_WAIT_MS / 1000} s`);
     expect(states.at(-1)?.step).toBe(`Back on ${FROM}`);
@@ -193,6 +198,54 @@ describe("the real download behind the helper", () => {
     expect(readFileSync(target, "utf8")).toBe("OLD");
     expect(order).toEqual(["reset", "run"]); // the start-limit is cleared before the old binary restarts the service
     expect(runs).toEqual([[target, "update", "--finish"]]); // the old binary has no --no-dashboard and must restart the service
+  });
+});
+
+describe("the start limit", () => {
+  test("a reset that fails is logged and the run goes on; the real helper uses the systemd reset", async () => {
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    const { p } = recorder();
+    expect(await runUpdateHelper(p, { awaitDashboard: true }, fakes({ resetFailed: async () => { throw new Error("no bus"); } }).deps)).toBe(0);
+    expect(log.mock.calls.at(-1)![0]).toContain("no bus");
+    log.mockRestore();
+    expect(helperDeps(target, "http://127.0.0.1:1").resetFailed).toBe(resetSystemdFailed);
+    expect(backDeps(target, FROM, { assertReady: async () => {}, answers: async () => true, health: async () => null }).resetFailed).toBe(resetSystemdFailed);
+  });
+});
+
+describe("a dashboard on another port", () => {
+  useTempHome();
+  const register = (pid: number, port: number, version: string, startedAt: number) => {
+    mkdirSync(dashboardsDir(), { recursive: true });
+    writeFileSync(join(dashboardsDir(), `${pid}.json`), JSON.stringify({ pid, port, version, startedAt: new Date(startedAt).toISOString(), agentSession: null }));
+  };
+  const GONE = "http://127.0.0.1:1"; // test-only: nothing listens there
+  const serve = () => Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json({ ok: true, version: "2.0.0", checks: [] }) });
+
+  test("is found through the registry, and its health is asked there", async () => {
+    const server = serve();
+    try {
+      const deps = helperDeps(target, GONE);
+      expect(await deps.answers("2.0.0")).toBe(false);
+      register(process.pid, server.port!, "2.0.0", Date.now());
+      expect(await deps.answers("2.0.0")).toBe(true);
+      expect(await deps.health()).toEqual({ ok: true, version: "2.0.0", checks: [] });
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  test("one from before the run, or of another version, is not taken", async () => {
+    const server = serve();
+    try {
+      const deps = helperDeps(target, GONE);
+      register(process.pid, server.port!, "2.0.0", Date.now() - 60_000); // started by hand, earlier
+      register(process.ppid, server.port!, "1.5.0", Date.now());
+      expect(await deps.answers("2.0.0")).toBe(false);
+      expect(await deps.health()).toBeNull();
+    } finally {
+      await server.stop(true);
+    }
   });
 });
 

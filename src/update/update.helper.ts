@@ -12,12 +12,12 @@ import { CliError } from "../cli.error.ts";
 import { fileProgress, type FileProgress, type UpdateRunState } from "./update.progress.ts";
 import { readLive, liveAheadMessage } from "./update.local.ts";
 import { withUpdateLock } from "./update.lock.ts";
-import { finishIn, previousPath, restorePrevious, startDashboardService } from "./update.rollback.ts";
+import { finishIn, previousPath, resetSystemdFailed, restorePrevious, startDashboardService, stoppedSinceNow } from "./update.rollback.ts";
 import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary, releaseVersion } from "./update.service.ts";
 import { backDeps, runGoBack } from "./update.back.ts";
 import { holdBack } from "./update.held.ts";
 import { readHealth } from "./update.health.ts";
-import { ANSWER_WAIT_MS, ensureRunning, hostLineOf, messageOf, type WaitDeps, waitHealthy } from "./update.wait.ts";
+import { ANSWER_WAIT_MS, clearStartLimit, ensureRunning, hostLineOf, messageOf, type WaitDeps, waitHealthy } from "./update.wait.ts";
 
 // The detached helper the dashboard's Update button starts (`claude-manager update --progress-file …`): it outlives the
 // dashboard it restarts, so it is the one that knows whether the new version came up, and puts the old binary back if not.
@@ -108,6 +108,7 @@ export async function runUpdateHelper(p: FileProgress, opts: { awaitDashboard: b
       dropPrevious();
       return 0;
     }
+    await clearStartLimit(d);
     p.set({ phase: "ready", step: "Restarting the dashboard…", ...(hostLine ? { hostLine } : {}) });
     const why = await waitHealthy(d, latest, before);
     if (why) return await rollBack(why);
@@ -121,15 +122,41 @@ export async function runUpdateHelper(p: FileProgress, opts: { awaitDashboard: b
   }
 }
 
-/** A dashboard of `version` is registered and alive, and `probeUrl` (the address it is bound to) gets an HTTP answer, whatever the status. */
-export async function dashboardAnswers(probeUrl: string, version: string): Promise<boolean> {
-  if (!listDashboards().some((e) => pidAlive(e.pid) && typeof e.version === "string" && compareVersions(e.version, version) === 0)) return false;
+const dashboardsOf = (version: string) => listDashboards().filter((e) => pidAlive(e.pid) && typeof e.version === "string" && compareVersions(e.version, version) === 0);
+
+/** True on any HTTP answer, whatever the status. */
+async function reaches(url: string): Promise<boolean> {
   try {
-    await fetch(`${probeUrl}/api/session`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    await fetch(`${url}/api/session`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
     return true;
   } catch {
     return false; // refused or timed out: not up yet, the caller asks again
   }
+}
+
+/** A dashboard of `version` is registered and alive, and `probeUrl` (the address it is bound to) gets an HTTP answer. */
+export async function dashboardAnswers(probeUrl: string, version: string): Promise<boolean> {
+  return dashboardsOf(version).length > 0 && (await reaches(probeUrl));
+}
+
+/**
+ * The dashboard a run waits for: at `probeUrl`, else on the port where one of the wanted version registered since `since`
+ * (the port changed). `health` asks the address that answered last.
+ */
+export function dashboardProbe(probeUrl: string, since: number): Pick<WaitDeps, "answers" | "health"> {
+  let at = probeUrl;
+  return {
+    answers: async (version) => {
+      if (await dashboardAnswers(probeUrl, version)) return ((at = probeUrl), true);
+      for (const entry of dashboardsOf(version).filter((e) => Date.parse(e.startedAt) >= since)) {
+        const moved = new URL(probeUrl);
+        moved.port = String(entry.port);
+        if (await reaches(moved.origin)) return ((at = moved.origin), true);
+      }
+      return false;
+    },
+    health: () => readHealth(at),
+  };
 }
 
 /** `evenAsleep`: sleep mode does not stop this run; `execPath`: the program asked about (this one). */
@@ -157,9 +184,10 @@ export function helperDeps(target: string, probeUrl: string): HelperDeps {
     liveAhead: async (latest) => liveAheadMessage(await readLive(liveBinPath(), (bin) => probeVersion(bin, LIVE_PROBE_TIMEOUT_MS)), latest),
     holdBack: (version) => void holdBack(version, "failed"),
     dropPrevious: () => rmSync(previousPath(target), { force: true }),
-    answers: (version) => dashboardAnswers(probeUrl, version),
-    health: () => readHealth(probeUrl),
+    ...dashboardProbe(probeUrl, Date.now()),
     startService: startDashboardService,
+    stopped: stoppedSinceNow(),
+    resetFailed: resetSystemdFailed,
     sleep: (ms) => Bun.sleep(ms),
     now: Date.now,
   };
@@ -182,7 +210,7 @@ export async function updateHelperMain(statePath: string, opts: { awaitDashboard
   };
   const run = (ui: FileProgress) =>
     opts.goBack
-      ? runGoBack(ui, { awaitDashboard: opts.awaitDashboard }, backDeps(target, pkg.version, { answers: deps.answers, health: deps.health, assertReady: deps.assertReady, ...(crashed ? crashedDeps : {}) }))
+      ? runGoBack(ui, { awaitDashboard: opts.awaitDashboard }, backDeps(target, pkg.version, { answers: deps.answers, health: deps.health, stopped: deps.stopped, assertReady: deps.assertReady, ...(crashed ? crashedDeps : {}) }))
       : runUpdateHelper(ui, { awaitDashboard: opts.awaitDashboard }, deps);
   let p: FileProgress | undefined;
   try {

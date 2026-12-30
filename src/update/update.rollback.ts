@@ -3,7 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { replaceExecutable } from "../install/exec.replace.ts";
 import { exeSuffix } from "../install/live.binary.ts";
-import { serviceOp } from "../service/service.manager.ts";
+import { serviceOp, stoppedSince } from "../service/service.manager.ts";
 import { SYSTEMD_UNIT } from "../service/service.units.ts";
 
 // Going live in the new binary, and going back to the old one: the update helper keeps `<target>.prev` until it knows the
@@ -56,7 +56,7 @@ export interface RollbackDeps {
 }
 
 /** systemd gives up on a unit after 5 starts in 300 s; `reset-failed` makes the next restart count from zero. A failure is logged, never fatal. */
-async function resetSystemdFailed(): Promise<void> {
+export async function resetSystemdFailed(): Promise<void> {
   if (process.platform !== "linux") return;
   try {
     const proc = Bun.spawn(["systemctl", "--user", "reset-failed", SYSTEMD_UNIT], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
@@ -70,6 +70,12 @@ async function resetSystemdFailed(): Promise<void> {
 /** Starts the installed dashboard service; systemd's start limit is cleared first (service.platform.ts). */
 export async function startDashboardService(): Promise<void> {
   await serviceOp("start", 0); // the port is only read by "install"
+}
+
+/** `WaitDeps.stopped` for a run that begins now. */
+export function stoppedSinceNow(): () => boolean {
+  const since = Date.now();
+  return () => stoppedSince(since);
 }
 
 const REAL_ROLLBACK: RollbackDeps = { run: spawnFinish, resetFailed: resetSystemdFailed };

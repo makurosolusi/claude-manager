@@ -17,6 +17,7 @@ import { ensurePolicy } from "../policy/policy.apply.ts";
 import { canApplyHook } from "../policy/policy.hook.ts";
 import { assertAwake } from "../policy/policy.service.ts";
 import { restartDashboardOrDefer } from "../server/dashboard.update.ts";
+import { addStopLimit } from "../service/service.manager.ts";
 import { autoStatusLine } from "../statusline/statusline.service.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
 import type { Command } from "./command.types.ts";
@@ -48,6 +49,7 @@ export async function goLive(src: string, opts: { link?: boolean; dashboard?: bo
   });
   const protection = await ensurePolicy();
   const statusLine = await autoStatusLine(src);
+  await addStopLimit(); // before any restart below, or by the update helper (`dashboard: false`)
   const engine = env[HOST_SESSION_ENV] ? await restartViaHelper(env) : null;
   const host = engine ?? (await restartHostReport());
   const hostLine = host ? restartLine(host.report) : null;

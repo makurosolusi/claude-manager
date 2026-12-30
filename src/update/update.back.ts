@@ -5,9 +5,9 @@ import { exeSuffix } from "../install/live.binary.ts";
 import { keptValid, previousBinPath, type PreviousInfo, readDataVersions, readPrevious } from "../install/previous.binary.ts";
 import { holdBack } from "./update.held.ts";
 import type { FileProgress, UpdateProgress } from "./update.progress.ts";
-import { finishIn, keepPrevious, previousPath, restorePrevious, startDashboardService } from "./update.rollback.ts";
+import { finishIn, keepPrevious, previousPath, resetSystemdFailed, restorePrevious, startDashboardService, stoppedSinceNow } from "./update.rollback.ts";
 import { assetName, compareVersions, installRelease } from "./update.service.ts";
-import { ensureRunning, hostLineOf, messageOf, type WaitDeps, waitHealthy } from "./update.wait.ts";
+import { clearStartLimit, ensureRunning, hostLineOf, messageOf, type WaitDeps, waitHealthy } from "./update.wait.ts";
 
 // Going back to the version that ran before the last upgrade (docs/plans/update-dialog-rollback-t2416.md, rule 3): run
 // by the same detached helper as the update, or in the terminal by `update --back`.
@@ -103,8 +103,9 @@ export async function runGoBack(p: FileProgress, opts: { awaitDashboard: boolean
       dropPrevious();
       return 0;
     }
+    await clearStartLimit(d);
     p.set({ phase: "ready", step: "Restarting the dashboard…", ...extra });
-    const why = await waitHealthy(d, to, before);
+    const why = await waitHealthy(d, to, before, true);
     if (why) return await putBack(why);
     p.set({ phase: "done", step: `Went back to ${to}` });
     dropPrevious();
@@ -144,6 +145,8 @@ export function backDeps(target: string, current: string, over: Pick<BackDeps, "
     restore: () => restorePrevious(target),
     dropPrevious: () => rmSync(previousPath(target), { force: true }),
     startService: startDashboardService,
+    stopped: stoppedSinceNow(),
+    resetFailed: resetSystemdFailed,
     sleep: (ms) => Bun.sleep(ms),
     now: Date.now,
     ...over,

@@ -15,7 +15,7 @@ function clock(asleep: Record<number, number> = {}) {
 }
 
 const deps = (c: ReturnType<typeof clock>, over: Partial<WaitDeps> = {}): WaitDeps => ({
-  answers: async () => true, health: async () => health(TO), startService: async () => {}, now: c.now, sleep: c.sleep, ...over,
+  answers: async () => true, health: async () => health(TO), startService: async () => {}, stopped: () => false, resetFailed: async () => {}, now: c.now, sleep: c.sleep, ...over,
 });
 
 describe("waitHealthy", () => {
@@ -35,8 +35,10 @@ describe("waitHealthy", () => {
     expect(await waitHealthy(deps(clock(), { health: async () => answers.shift()! }), TO, health(FROM))).toBeNull();
   });
 
-  test("a version without the route is accepted because it answers", async () => {
-    expect(await waitHealthy(deps(clock(), { health: async () => "no-route" }), FROM, health(TO))).toBeNull();
+  test("going back, a version without the route is accepted because it answers", async () => {
+    const noRoute = () => deps(clock(), { health: async () => "no-route" });
+    expect(await waitHealthy(noRoute(), FROM, health(TO), true)).toBeNull();
+    expect(await waitHealthy(noRoute(), FROM, health(TO))).toContain("did not say");
   });
 
   test("40 min asleep do not use up the wait; a dashboard that never comes still ends it", async () => {

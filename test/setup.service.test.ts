@@ -283,9 +283,11 @@ unix.test("the profile line quotes a folder name with special characters", () =>
 
 unix.test("repair rewrites a service unit without Claude Code's folders, before anything else, even when the app set up nothing", async () => {
   let asked = 0;
-  const r = await setupRepair({ refreshService: async () => (asked++, true) });
+  const r = await setupRepair({ refreshService: async () => (asked++, "folders") });
   expect(asked).toBe(1);
   expect(r.repaired).toEqual(["added Claude Code's folders to the service's PATH"]);
+  expect((await setupRepair({ refreshService: async () => "limit" })).repaired).toEqual(["updated the service file"]);
+  expect((await setupRepair({ refreshService: async () => false })).repaired).toEqual([]);
   const failed = await setupRepair({ refreshService: async () => { throw new Error("launchctl bootstrap failed"); } });
   expect(failed.notes).toEqual(["Left the service as it was: launchctl bootstrap failed"]);
 });

@@ -92,7 +92,7 @@ const PLIST_STOP = `  <key>ExitTimeOut</key><integer>${STOP_TIMEOUT_S}</integer>
 const UNIT_STOP = `TimeoutStopSec=${STOP_TIMEOUT_S}`;
 
 /** `text` with the stop limit where it has none; a limit the owner wrote stays. */
-function withStopLimit(text: string): string {
+export function withStopLimit(text: string): string {
   if (!text.includes("<plist")) return /^TimeoutStopSec=/m.test(text) ? text : text.replace(/^\[Service\][ \t]*$/m, (head) => `${head}\n${UNIT_STOP}`);
   return text.includes("<key>ExitTimeOut</key>") ? text : text.replace(/<\/dict>\s*<\/plist>\s*$/, (end) => `${PLIST_STOP}\n${end}`);
 }

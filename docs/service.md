@@ -26,8 +26,11 @@ in its terminal). Install writes:
 A dashboard told to stop gets 10 s, then it is killed (`ExitTimeOut`,
 `TimeoutStopSec`), so one that hangs cannot hold up an update. A service
 installed before this limit existed gets it from `claude-manager service install`,
-or from `claude-manager setup repair`, which the app runs each time it opens: it
-adds the missing line, leaves your own lines alone and reloads the service once.
+`update`, or `claude-manager setup repair`, which the app runs each time it opens.
+Only the missing line is added and nothing restarts: Linux reads it after
+`daemon-reload`, launchd at the next time it loads the file (your next login).
+A service file without Claude Code's folders on its `PATH` is still rewritten and
+reloaded by `setup repair`. Your own lines are left alone.
 
 Only `PATH` (not on Windows, where the task inherits yours), `HOME`, `USER`, `LANG`, `TMPDIR` and `CLAUDE_MANAGER_*` are copied
 into the unit, never the rest of your environment. `claude-manager install` and
@@ -97,10 +100,14 @@ restarts, and uninstall deletes the task and then stops it.
 The dashboard's Update button runs a detached helper that outlives the
 dashboard's exit with 75. On Windows this is not verified: the helper may be
 ended with the task, in which case a failed update is not rolled back by itself;
-run `claude-manager update` again from a terminal. On Linux, a rollback runs
-`systemctl --user reset-failed` first, so systemd's start limit does not
-refuse the restart. On every system: when the old version is back and no
-dashboard answers within 60 s, the helper starts the service once.
+run `claude-manager update` again from a terminal. On Linux, an update, a going
+back and a rollback run `systemctl --user reset-failed` first, so systemd's
+start limit does not refuse the restart. On every system: when the old version
+is back and no dashboard answers within 60 s, the helper starts the service once,
+unless you stopped or uninstalled it since the run began. If the dashboard came
+up on another port, the helper finds it through the dashboards' own records.
+A new version that can't answer the health check counts as working only if the
+old one couldn't either, or when you are going back.
 
 `service status` reads the state from Task Scheduler; it reports no pid, so
 `status` shows "running" without one. You can also use

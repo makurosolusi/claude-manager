@@ -56,8 +56,12 @@ export function brokenSince(before: Health | null, after: Health): string | null
   return id ? BROKEN[id] : null;
 }
 
-/** True when `after` is `version` and as healthy as `before`, or comes from a version that can't tell. */
-export function healthyAgain(before: Health | null, after: HealthAnswer, version: string): boolean {
+/**
+ * True when `after` is `version` and as healthy as `before`. A version that can't tell is accepted only when `before`
+ * could not either, or `older`: going back, the earlier version may lack the route.
+ */
+export function healthyAgain(before: Health | null, after: HealthAnswer, version: string, older = false): boolean {
   if (after === null) return false;
-  return after === "no-route" || (after.version === version && brokenSince(before, after) === null);
+  if (after === "no-route") return older || before === null;
+  return after.version === version && brokenSince(before, after) === null;
 }

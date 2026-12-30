@@ -20,12 +20,14 @@ const health = (version: string, broken: HealthCheckId[] = []): Health => ({
 });
 
 describe("healthyAgain", () => {
-  test("what worked before must work; what was broken does not count; no route is accepted, no answer never", () => {
+  test("what worked before must work; what was broken does not count; no route only when nothing better was known or going back; no answer never", () => {
     expect(healthyAgain(health(FROM), health(TO), TO)).toBe(true);
     expect(healthyAgain(health(FROM), health(TO, ["page"]), TO)).toBe(false);
     expect(healthyAgain(health(FROM, ["data"]), health(TO, ["data"]), TO)).toBe(true);
-    expect(healthyAgain(health(FROM), "no-route", TO)).toBe(true);
-    for (const before of [health(FROM), null]) expect(healthyAgain(before, null, TO)).toBe(false);
+    expect(healthyAgain(health(FROM), "no-route", TO)).toBe(false);
+    expect(healthyAgain(null, "no-route", TO)).toBe(true);
+    expect(healthyAgain(health(FROM), "no-route", TO, true)).toBe(true);
+    for (const before of [health(FROM), null]) expect(healthyAgain(before, null, TO, true)).toBe(false);
     expect(healthyAgain(health(FROM), health(FROM), TO)).toBe(false);
     expect(healthyAgain(null, health(TO, ["engine", "data"]), TO)).toBe(true);
     expect(healthyAgain(null, health(TO, ["page"]), TO)).toBe(false);
@@ -115,6 +117,8 @@ function fakes(healths: (swapped: boolean, seconds: number) => Health | null, ov
     answers: async () => true,
     health: async () => healths(swapped, t / 1000),
     startService: async () => void calls.push("start"),
+    stopped: () => false,
+    resetFailed: async () => {},
     sleep: async (ms) => void (t += ms),
     now: () => t,
     ...over,
@@ -148,6 +152,19 @@ describe("an update waits for health", () => {
   test("data broken before and after: done", async () => {
     const f = fakes((swapped) => health(swapped ? TO : FROM, ["data"]));
     expect((await run(f.deps)).code).toBe(0);
+  });
+
+  test("a new version that answers 404 on health goes back when the old one had health, not when it had none", async () => {
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("no", { status: 404 }) });
+    const ask = () => readHealth(`http://127.0.0.1:${server.port}`);
+    try {
+      let swapped = false;
+      const had = fakes(() => null, { install: async () => void (swapped = true), health: async () => (swapped ? await ask() : health(FROM)) });
+      expect((await run(had.deps)).last).toMatchObject({ phase: "rolled-back", error: `${TO} started, but it did not say whether it works` });
+      expect((await run(fakes(() => null, { health: ask }).deps)).last.phase).toBe("done");
+    } finally {
+      await server.stop(true);
+    }
   });
 
   test("the old version cannot be put back: still held back", async () => {

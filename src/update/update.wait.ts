@@ -33,18 +33,31 @@ export interface WaitDeps {
   health: () => Promise<HealthAnswer>;
   /** Starts the dashboard's service when it is not running. */
   startService: () => Promise<void>;
+  /** True when the owner stopped or uninstalled the service since this run began. */
+  stopped: () => boolean;
+  /** Clears systemd's start limit, so the restart of a unit that crashed too often is not refused. */
+  resetFailed: () => Promise<void>;
   sleep: (ms: number) => Promise<void>;
   now: () => number;
 }
 
-/** Waits until `version` answers and everything that worked `before` works again; null then, else why it did not. */
-export async function waitHealthy(d: WaitDeps, version: string, before: HealthAnswer): Promise<string | null> {
+/** Before the new dashboard is awaited. Never throws: without the reset the wait still decides. */
+export async function clearStartLimit(d: WaitDeps): Promise<void> {
+  try {
+    await d.resetFailed();
+  } catch (err) {
+    console.error(`update: clearing the dashboard service's start limit failed: ${messageOf(err)}`);
+  }
+}
+
+/** Waits until `version` answers and everything that worked `before` works again; null then, else why it did not. `older`: see healthyAgain. */
+export async function waitHealthy(d: WaitDeps, version: string, before: HealthAnswer, older = false): Promise<string | null> {
   const was = healthIn(before);
   let why = `${version} did not answer within ${ANSWER_WAIT_MS / 1000} s`;
   for (const waited = awakeTimer(d.now); waited() < ANSWER_WAIT_MS; await d.sleep(POLL_MS)) {
     if (!(await d.answers(version))) continue;
     const after = await d.health();
-    if (healthyAgain(was, after, version)) return null;
+    if (healthyAgain(was, after, version, older)) return null;
     const health = healthIn(after);
     const broken = health ? brokenSince(was, health) : "it did not say whether it works";
     if (broken) why = `${version} started, but ${broken}`;
@@ -52,12 +65,16 @@ export async function waitHealthy(d: WaitDeps, version: string, before: HealthAn
   return why;
 }
 
-/** `version` was put back: when no dashboard of it comes up by itself, its service is started, once. Never throws. */
+/**
+ * `version` was put back: when no dashboard of it comes up by itself, its service is started, once, unless it was
+ * stopped on purpose meanwhile. Never throws.
+ */
 export async function ensureRunning(d: WaitDeps, version: string): Promise<void> {
   try {
     for (const waited = awakeTimer(d.now); waited() < ANSWER_WAIT_MS; await d.sleep(POLL_MS)) {
       if (await d.answers(version)) return;
     }
+    if (d.stopped()) return console.error(`update: the dashboard's service was stopped on purpose; not starting ${version}`);
     console.error(`update: no dashboard of ${version} answers; starting its service`);
     await d.startService();
   } catch (err) {

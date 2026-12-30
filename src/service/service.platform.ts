@@ -24,6 +24,8 @@ export interface ServicePlatform {
   restart(): Plan;
   /** The step whose output `parseStatus` reads. */
   statusStep(): Step;
+  /** Makes the supervisor read an edited unit file without restarting anything; launchd can't (it reads it at the next load). */
+  reload?: Step;
   parseStatus(out: RunResult): { running: boolean; pid?: number };
 }
 
@@ -104,6 +106,7 @@ export function linuxPlatform(): ServicePlatform {
     stop: () => ({ pre: [], post: [ctl("stop", SYSTEMD_UNIT)] }),
     restart: () => ({ pre: [], post: afresh("restart") }),
     statusStep: () => ({ ...ctl("show", SYSTEMD_UNIT, "-p", "ActiveState", "-p", "MainPID"), mayFail: true }),
+    reload: ctl("daemon-reload"),
     parseStatus: parseSystemctlShow,
   };
 }

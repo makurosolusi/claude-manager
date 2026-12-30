@@ -51,6 +51,8 @@ function fakes(over: Partial<BackDeps> = {}) {
     answers: async () => true,
     health: async () => "no-route",
     startService: async () => void calls.push("start"),
+    stopped: () => false,
+    resetFailed: async () => {},
     sleep: async (ms) => void (t += ms),
     now: () => t,
     ...over,
@@ -66,6 +68,16 @@ describe("runGoBack", () => {
     expect(phases()).toEqual(["starting", "checking", "restarting", "ready", "done"]);
     expect(calls).toEqual(["kept", `leave ${NEW}`, "finish", "drop"]);
     expect(states.at(-1)).toMatchObject({ kind: "back", to: OLD, step: `Went back to ${OLD}`, hostLine: "work lost 0" });
+  });
+
+  test("the start limit is cleared before the dashboard is awaited; a version without health is accepted", async () => {
+    const { p, states } = recorder();
+    const at: (string | undefined)[] = [];
+    let asked = 0;
+    const had = { ok: true, version: NEW, checks: [{ id: "page" as const, ok: true }] };
+    const { deps } = fakes({ resetFailed: async () => void at.push(states.at(-1)?.phase), health: async () => (asked++ ? "no-route" : had) });
+    expect(await runGoBack(p, { awaitDashboard: true }, deps)).toBe(0);
+    expect(at).toEqual(["restarting"]); // not yet "ready"
   });
 
   test("a dashboard started by hand is not waited for", async () => {
@@ -145,6 +157,7 @@ async function upgraded() {
     answers: async () => true,
     health: async () => "no-route",
     startService: async () => {},
+    resetFailed: async () => {},
     finish: async () => ((await promoteBinary(liveBinPath())).version),
     download: async (v, ui) => {
       downloads.push(v);

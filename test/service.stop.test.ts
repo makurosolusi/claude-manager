@@ -1,13 +1,16 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-import { refreshStaleService, restartServiceIfInstalled, serviceOp } from "../src/service/service.manager.ts";
+import { dirname, join } from "node:path";
+import { goLive } from "../src/commands/install.command.ts";
+import { addStopLimit, refreshStaleService, removeServiceIfInstalled, restartServiceIfInstalled, serviceOp } from "../src/service/service.manager.ts";
+import { stoppedSinceNow } from "../src/update/update.rollback.ts";
+import { ensureRunning, type WaitDeps } from "../src/update/update.wait.ts";
 import { plistPath, refreshedUnit, renderPlist, renderUnit, serviceEnv, systemdUnitPath } from "../src/service/service.units.ts";
 import { win32Platform } from "../src/service/service.win32.ts";
 import { crashVerdict, readStarts, recordStart } from "../src/update/update.crash.ts";
-import { fakeDeps, seedLiveBinary } from "./service.fake.ts";
+import { fakeDeps, LAUNCHCTL_RUNNING, seedLiveBinary } from "./service.fake.ts";
 import { useTempHome } from "./test.home.ts";
-import { posixOnly } from "./test.platform.ts";
+import { posixOnly, scriptBin } from "./test.platform.ts";
 
 useTempHome();
 const PORT = 5757;
@@ -64,6 +67,47 @@ describe("a stop or restart that is asked for", () => {
   });
 });
 
+describe("stopped on purpose during an update", () => {
+  const nobody = (stopped: () => boolean, started: string[]): WaitDeps => {
+    let t = 0;
+    return { answers: async () => false, health: async () => null, startService: async () => void started.push("start"), stopped, resetFailed: async () => {}, now: () => t, sleep: async (ms) => void (t += ms) };
+  };
+  const log = () => spyOn(console, "error").mockImplementation(() => {});
+
+  test("stays stopped after `service stop` and uninstall; a marker from before the run, or none, does not count", async () => {
+    const quiet = log();
+    put(plistPath(), "unit");
+    const { deps } = fakeDeps();
+    for (const stop of [() => serviceOp("stop", PORT, deps), () => removeServiceIfInstalled(deps)]) {
+      put(plistPath(), "unit");
+      const started: string[] = [];
+      const run = stoppedSinceNow();
+      await ensureRunning(nobody(run, started), VERSION);
+      expect(started).toEqual(["start"]); // no marker yet, or only an older one
+      await Bun.sleep(5);
+      const later = stoppedSinceNow();
+      await stop();
+      await ensureRunning(nobody(later, started), VERSION);
+      expect(started).toEqual(["start"]);
+      await Bun.sleep(5);
+      expect(stoppedSinceNow()()).toBe(false); // older than a run that begins now
+    }
+    quiet.mockRestore();
+  });
+
+  test("start, restart and the restart after an update take the marker away", async () => {
+    put(plistPath(), "unit");
+    const { deps } = fakeDeps();
+    for (const again of [() => serviceOp("start", PORT, deps), () => serviceOp("restart", PORT, deps), () => restartServiceIfInstalled(deps)]) {
+      const run = stoppedSinceNow();
+      await serviceOp("stop", PORT, deps);
+      expect(run()).toBe(true);
+      await again();
+      expect(run()).toBe(false);
+    }
+  });
+});
+
 unix.describe("after a crash loop", () => {
   test("systemd counts from zero before a start, and a reset that fails does not stop it", async () => {
     seedLiveBinary();
@@ -99,13 +143,61 @@ unix.describe("10 s to stop", () => {
     expect(refreshedUnit(old.replace("</dict>\n</plist>", "<key>ExitTimeOut</key><integer>45</integer>\n</dict>\n</plist>"))).toBeNull();
   });
 
-  test("setup repair writes and reloads it once", async () => {
+  const running = { code: 0, stdout: LAUNCHCTL_RUNNING, stderr: "" };
+
+  test("only the limit missing, macOS: written once, launchctl not asked, the dashboard not marked as ended", async () => {
     put(plistPath(), renderPlist().replace(PLIST_STOP, ""));
-    const { deps, fake } = fakeDeps();
-    expect(await refreshStaleService(deps)).toBe(true);
+    recordStart(VERSION, 1);
+    const { deps, fake } = fakeDeps({ status: running, supervised: true });
+    expect(await refreshStaleService(deps)).toBe("limit");
     expect(readFileSync(plistPath(), "utf8")).toContain(PLIST_STOP);
-    expect(fake.calls.map((c) => c.split(" ")[1])).toEqual(["bootout", "bootstrap"]);
     expect(await refreshStaleService(deps)).toBe(false);
+    expect([fake.calls, fake.detached, fake.exits]).toEqual([[], [], []]);
+    expect(readStarts().starts.at(-1)!.end).toBeUndefined();
+  });
+
+  test("only the limit missing, Linux: one daemon-reload, no restart; also before an update's restart", async () => {
+    for (const write of [refreshStaleService, addStopLimit]) {
+      put(systemdUnitPath(), renderUnit().replace("TimeoutStopSec=10\n", ""));
+      const { deps, fake } = fakeDeps({ platform: "linux" });
+      await write(deps);
+      expect(readFileSync(systemdUnitPath(), "utf8")).toContain("TimeoutStopSec=10\n");
+      expect(fake.calls).toEqual(["systemctl --user daemon-reload"]);
+      fake.calls.length = 0;
+      await write(deps);
+      expect(fake.calls).toEqual([]);
+    }
+  });
+
+  test("folders and limit missing: reloaded as before; before a restart only the limit is added", async () => {
+    const old = renderPlist({ PATH: "/usr/bin", HOME: process.env.HOME! }, ["/b", "dashboard"], "/l").replace(PLIST_STOP, "").replace(/(<key>PATH<\/key><string>)[^<]*/, "$1/usr/bin");
+    put(plistPath(), old);
+    const { deps, fake } = fakeDeps();
+    await addStopLimit(deps);
+    expect(readFileSync(plistPath(), "utf8")).toContain("<key>PATH</key><string>/usr/bin</string>");
+    expect(readFileSync(plistPath(), "utf8")).toContain(PLIST_STOP);
+    expect(fake.calls).toEqual([]);
+    expect(await refreshStaleService(deps)).toBe("folders");
+    expect(fake.calls.map((c) => c.split(" ")[1])).toEqual(["bootout", "bootstrap"]);
+  });
+
+  test("before a restart: no service or an unreadable unit is no error", async () => {
+    const { deps, fake } = fakeDeps();
+    await addStopLimit(deps);
+    mkdirSync(plistPath(), { recursive: true }); // a folder where the file should be: reading it fails
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    await addStopLimit(deps);
+    expect(log.mock.calls.length).toBe(1);
+    log.mockRestore();
+    expect(fake.calls).toEqual([]);
+  });
+
+  test.skipIf(process.platform !== "darwin")("an update that leaves the dashboard to its helper still adds the limit", async () => {
+    put(plistPath(), renderPlist().replace(PLIST_STOP, ""));
+    mkdirSync(join(process.env.HOME!, "download"));
+    const dist = await scriptBin(join(process.env.HOME!, "download", "claude-manager"), 'console.log("1.2.3");\n');
+    await goLive(dist, { link: false, dashboard: false });
+    expect(readFileSync(plistPath(), "utf8")).toContain(PLIST_STOP);
   });
 
   test.skipIf(process.platform !== "darwin")("macOS accepts the patched file", async () => {
