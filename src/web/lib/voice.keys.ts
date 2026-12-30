@@ -53,6 +53,8 @@ export interface VoiceOffer {
   dictate: Dictate;
   /** It records, waits for the microphone or writes down: no conversation starts meanwhile. */
   busy?: () => boolean;
+  /** What the mic last told the user. */
+  said?: () => string | null;
   /** Switches the chat's voice replies, as a click on their button does: now on, now off, or null when voice is not set up and the
    *  settings were opened. Nothing where there is no such button. */
   replies?: () => boolean | null | void;
@@ -62,6 +64,9 @@ export interface VoiceOffer {
 
 const offers = new Set<VoiceOffer>(); // in the order they came onto the page
 const hold = createHold();
+
+/** The press that is still open is over and ends nothing: its up will not come, or what it began has ended. */
+export function dropVoicePress(): void { hold.forget(); hold.up(); }
 
 /** A mounted mic takes part; returns its removal. */
 export function offerVoice(offer: VoiceOffer): () => void {

@@ -14,7 +14,7 @@ import { MIC_SAY, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
 import { setOverrides } from "../src/web/lib/shortcuts.keys.ts";
 import { resetListenCheck } from "../src/web/lib/speech.client.ts";
 import { resetSpeechStop } from "../src/web/lib/voice.stop.ts";
-import { createHold, HOLD_MS, listenVoice, offerVoice, voicePress, voiceTaker, type Dictate } from "../src/web/lib/voice.keys.ts";
+import { createHold, dropVoicePress, HOLD_MS, listenVoice, offerVoice, voicePress, voiceTaker, type Dictate } from "../src/web/lib/voice.keys.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 // ⌥V from the key to the text. The real page code runs; the microphone, the recorder, the host and the page's events are the test's.
@@ -421,6 +421,19 @@ test("an offer lasts until its removal, and a press needs no key event", () => {
   voicePress("dictate", false);
   off();
   expect([did, voicePress("dictate", true)]).toEqual([["press", "release"], false]);
+});
+
+test("a dropped press ends nothing, however long it was, and the next one acts", () => {
+  const did: string[] = [];
+  const off = offerVoice({ root: () => null, dictate: { press: () => { did.push("press"); return true; }, release: () => did.push("release"), tapped: () => did.push("tapped"), running: () => false } });
+  voicePress("dictate", true);
+  wait(900);
+  dropVoicePress();
+  expect([did, voicePress("dictate", false)]).toEqual([["press", "tapped"], false]);
+  voicePress("dictate", true);
+  voicePress("dictate", false);
+  off();
+  expect(did).toEqual(["press", "tapped", "press", "tapped"]);
 });
 
 test("the key that ends a conversation changes nothing while he dictates, tapped or held, and types nothing", async () => {

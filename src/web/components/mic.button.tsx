@@ -49,6 +49,7 @@ export function useTalk({ onText, onLive }: TalkProps, own = false, box: Pick<Vo
     own,
     get managerId() { return chat.current.managerId; },
     busy: () => latest.current.running() || latest.current.state !== "idle",
+    said: () => latest.current.message,
     replies: () => chat.current.replies?.(),
     dictate: {
       press: () => {

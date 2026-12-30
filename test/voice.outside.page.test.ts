@@ -8,7 +8,7 @@ import { VoiceButton } from "../src/web/components/voice.button.tsx";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { bindConversation, getAppConversation, isRunning, resetAppConversation, startConversation, stopConversation } from "../src/web/lib/conversation.app.ts";
-import { TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
+import { MIC_MAX_MS, MIC_SAY, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
 import { resetListenCheck } from "../src/web/lib/speech.client.ts";
 import { resetSpeechStop } from "../src/web/lib/voice.stop.ts";
 import { listenOutside } from "../src/web/lib/voice.outside.ts";
@@ -392,6 +392,119 @@ test("lost with nothing running: off, and nothing starts", async () => {
   s.key("dictate", true, "p9", true);
   expect(await s.got(1)).toEqual([["off", undefined]]);
   expect([asked, recordings, isRunning()]).toEqual([0, 0, false]);
+});
+
+test("an up after another key's press ends its dictation and answers that newer press", async () => {
+  const box = composer();
+  const s = server();
+  s.down();
+  await records(box);
+  s.down("conversation"); // p2, while the dictate key is still down
+  await s.got(1);
+  wait(HOLD_MS + 600);
+  s.key("dictate", false, "p1");
+  await written(box);
+  await s.got(2);
+  expect([s.answers.at(-1), texts]).toEqual([{ press: "p2", state: "off", say: WRITING }, ["halo"]]);
+});
+
+/** In a paused conversation the dictate key goes on with it: seen only when its press is not swallowed. */
+async function dictateGoesOn(s: ReturnType<typeof server>): Promise<void> {
+  s.tap("conversation");
+  await until(() => s.last()[0] === "paused", "paused");
+  s.tap();
+  await until(() => s.last()[0] === "on", "on again");
+  expect([getAppConversation().state === "paused", isRunning()]).toEqual([false, true]);
+}
+
+test("lost while the dictate key is down in a conversation: the next presses act", async () => {
+  bindConversation("m-1");
+  composer();
+  const s = server();
+  s.down("conversation");
+  s.down();
+  await s.got(2);
+  s.lost();
+  expect((await s.got(3))[2]).toEqual(["off", "Conversation ended"]);
+  s.tap("conversation");
+  expect((await s.got(4))[3]).toEqual(["on", "Conversation"]);
+  await dictateGoesOn(s);
+});
+
+test("lost before the up of the press that stopped a dictation: the next tap starts a new one", async () => {
+  const box = composer();
+  const s = server();
+  s.tap();
+  await records(box);
+  wait(900);
+  s.down();
+  s.lost();
+  await written(box);
+  expect((await s.got(3)).at(-1)).toEqual(["off", undefined]);
+  s.tap();
+  await records(box);
+  wait(900);
+  s.tap();
+  await until(() => uploads === 2 && reads(box) === "Talk", "the second text");
+  expect(recordings).toBe(2);
+});
+
+test("a dictate down whose up never came: the next press stops the dictation", async () => {
+  const box = composer();
+  const s = server();
+  s.down();
+  await records(box);
+  wait(5_000);
+  s.down();
+  await written(box); // by the down alone
+  s.up();
+  await look();
+  expect(await s.got(2)).toEqual([["on", "Dictating"], ["off", WRITING]]);
+  expect([texts, uploads, recordings, live]).toEqual([["halo"], 1, 1, 0]);
+});
+
+test("a dictate down whose up never came, in a conversation: it goes on and the next press acts", async () => {
+  bindConversation("m-1");
+  composer();
+  const s = server();
+  s.down("conversation");
+  s.down();
+  wait(5_000);
+  s.tap();
+  expect(await s.got(3)).toEqual([["on", "Conversation"], ["on", "Conversation"], ["on", "Conversation"]]);
+  s.down(); // again without an up
+  await s.got(4);
+  wait(5_000);
+  await dictateGoesOn(s);
+});
+
+const quiet = () => Response.json({ error: MIC_SAY.quiet }, { status: 422 });
+const heard = () => Response.json({ text: "halo" });
+
+test.each([
+  ["no speech in it", "en", quiet, "No speech was heard"],
+  ["no speech in it, in Indonesian", "id", quiet, "Tidak ada ucapan yang terdengar"],
+  ["still being written", "en", null, WRITING],
+  ["written, with nothing to say", "en", heard, "Dictation stopped"],
+] as const)("a dictation on a hidden page that ends by itself, %s: told why", async (_how, lang, answer, say) => {
+  setCurrentLang(lang);
+  const upload = Promise.withResolvers<Response>(); // held back while `answer` is null
+  const inner = g.fetch as typeof fetch;
+  g.fetch = (async (input: string, init?: RequestInit) => (String(input) === TRANSCRIBE_PATH ? answer?.() ?? upload.promise : inner(input, init))) as typeof fetch;
+  try {
+    composer();
+    const s = server();
+    s.tap();
+    await until(() => live === 1, "the microphone");
+    await settle();
+    Object.assign(document, { visibilityState: "hidden" });
+    wait(MIC_MAX_MS); // its longest time: it stops by itself
+    s.beat();
+    await until(() => s.last()[0] === "off", "off");
+    expect(s.last()).toEqual(["off", say]);
+    upload.resolve(heard());
+    if (answer !== quiet) await until(() => texts.length === 1, "the text");
+  } finally { g.fetch = inner; }
 });
 
 test("voice replies: on, off, not set up; while dictating nothing changes", async () => {
