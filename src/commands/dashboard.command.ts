@@ -32,6 +32,8 @@ import { appPage } from "../server/app.assets.ts";
 import type { Command } from "./command.types.ts";
 import { registerDashboard, unregisterDashboard } from "../server/dashboard.registry.ts";
 import { desktop } from "../server/desktop.broker.ts";
+import { noRules, startKeys } from "../server/keys.child.ts";
+import type { OutsideRules } from "../server/keys.types.ts";
 import { stopQuick } from "../server/quick.api.ts";
 import { startChatSearch } from "../search/search.service.ts";
 import { startMemory } from "../memory/memory.service.ts";
@@ -145,6 +147,7 @@ Options:
     const purger = startTrashPurgeLoop(readOnly);
     const stopAutoUpdate = startUpdateLoop(readOnly, isSupervised(), bind, server.port ?? port);
     if (!readOnly) desktop.start();
+    const keys = readOnly ? null : startKeys((hub as { outside?: OutsideRules }).outside ?? noRules);
     registerDashboard(server.port ?? port);
     process.once("exit", () => unregisterDashboard());
     for (const line of startupLines(bind, server.port ?? port)) console.log(line);
@@ -158,6 +161,7 @@ Options:
         if (purger) clearInterval(purger);
         stopAutoUpdate?.();
         unregisterDashboard();
+        keys?.stop();
         hub.stop();
         stopPreviews();
         void stopShells().catch((err: Error) => console.warn(`dashboard: stop web shells: ${err.message}`));

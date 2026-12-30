@@ -1,0 +1,276 @@
+import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { appDir } from "../app.paths.ts";
+import { configPath, loadConfigSync, type Config } from "../config/config.store.ts";
+import { readBundle } from "../desktop/desktop.bundle.ts";
+import { defaultDesktopDeps } from "../desktop/desktop.install.ts";
+import { isSupervised } from "../service/service.units.ts";
+import { shortcutEntries } from "../shortcuts/shortcuts.config.ts";
+import { OUTSIDE_ACTIONS, outsideKeys, type OutsideAction, type OutsideKey } from "../shortcuts/shortcuts.defaults.ts";
+import type { KeysEvent, KeysLine, KeysSay, OutsideRules } from "./keys.types.ts";
+
+// Runs the Mac's key listener (`helper keys`) beside the installed dashboard and follows the user's settings.
+
+const POLL_MS = 2_000;
+const RESTART_MS = 2_000;
+const STABLE_MS = 60_000;
+const KILL_MS = 1_000;
+const MAX_LINE = 4096;
+
+export const noRules: OutsideRules = { attach() {}, event() {} };
+
+export interface KeysProc {
+  stdin: { write(data: string): number | Promise<number>; flush(): number | Promise<number>; end(): number | Promise<number> };
+  stdout: ReadableStream<Uint8Array>;
+  exited: Promise<number>;
+  kill(): void;
+}
+
+export interface KeysDeps {
+  platform: string;
+  supervised: boolean;
+  spawn: (cmd: string[]) => KeysProc;
+  readConfig: () => Config;
+  configFile: string;
+  now: () => number;
+  /** A one-shot timer; the result cancels it. */
+  after: (ms: number, run: () => void) => () => void;
+  /** Holds the helper files. */
+  bundle: string;
+  /** Gets one folder per helper version. */
+  folder: string;
+  log: (line: string) => void;
+}
+
+export const spawnKeys = (cmd: string[]): KeysProc => Bun.spawn(cmd, { stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+
+const defaultDeps = (): KeysDeps => ({
+  platform: process.platform,
+  // The marker is inherited by every shell under the service; only launchd's own child may take the user's keys.
+  supervised: isSupervised() && process.ppid === 1,
+  spawn: spawnKeys,
+  readConfig: loadConfigSync,
+  configFile: configPath(),
+  now: Date.now,
+  after: (ms, run) => {
+    const timer = setTimeout(run, ms);
+    return () => clearTimeout(timer);
+  },
+  bundle: defaultDesktopDeps().bundle,
+  folder: join(appDir(), "keys"),
+  log: (line) => console.warn(line),
+});
+
+const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** One line of the listener's output; null when it is not a `KeysEvent`. */
+function parseEvent(line: string): KeysEvent | null {
+  let v: Record<string, unknown>;
+  try {
+    v = Object(JSON.parse(line));
+  } catch {
+    return null; // not JSON: ignored like any other unknown line
+  }
+  const id = OUTSIDE_ACTIONS.find((a) => a === v.id);
+  switch (v.ev) {
+    case "key": return id && typeof v.down === "boolean" ? { ev: "key", id, down: v.down } : null;
+    case "taken": return id && (v.why === "app" || v.why === "system") ? { ev: "taken", id, why: v.why } : null;
+    case "locked": return typeof v.locked === "boolean" ? { ev: "locked", locked: v.locked } : null;
+    case "sign": return typeof v.on === "boolean" ? { ev: "sign", on: v.on } : null;
+    case "stop": return { ev: "stop" };
+    case "open": return { ev: "open" };
+    default: return null;
+  }
+}
+
+interface Run { proc: KeysProc; at: number; cancelKill?: () => void }
+
+export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
+  const platform = deps.platform ?? process.platform;
+  if (platform !== "darwin" || !(deps.supervised ?? defaultDeps().supervised)) return { stop: () => {}, taken: () => [] };
+  const d: KeysDeps = { ...defaultDeps(), ...deps };
+
+  const taken = new Map<OutsideAction, "app" | "system">();
+  let stamp: string | undefined;
+  let on = false;
+  let keys: OutsideKey[] = [];
+  let child: Run | null = null;
+  let starting = false;
+  let retried = false;
+  let gaveUp = false;
+  let stopped = false;
+  let cancelPoll: (() => void) | undefined;
+  let cancelRetry: (() => void) | undefined;
+
+  const tell = (what: string, call: () => void) => {
+    try {
+      call();
+    } catch (err) {
+      d.log(`keys: ${what}: ${text(err)}`);
+    }
+  };
+
+  // A write to a program that just died fails; its exit is what gets handled.
+  const quiet = (write: () => number | Promise<number>) => {
+    try {
+      const done = write();
+      if (done instanceof Promise) done.catch(() => {});
+    } catch {
+      // see above
+    }
+  };
+
+  function send(run: Run, say: KeysSay) {
+    if (child !== run) return;
+    quiet(() => run.proc.stdin.write(`${JSON.stringify(say)}\n`));
+    quiet(() => run.proc.stdin.flush());
+  }
+
+  function sendSet(run: Run) {
+    taken.clear();
+    send(run, { set: keys });
+  }
+
+  function take(run: Run, line: string) {
+    const ev = child === run ? parseEvent(line) : null;
+    if (!ev) return;
+    if (ev.ev === "taken") taken.set(ev.id, ev.why);
+    tell(`handle "${ev.ev}"`, () => rules.event(ev));
+  }
+
+  async function read(run: Run) {
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let skipping = false; // inside a line that was too long
+    for await (const chunk of run.proc.stdout) {
+      const lines = (buffer + decoder.decode(chunk, { stream: true })).split("\n");
+      buffer = lines.pop()!;
+      for (const line of lines) {
+        if (!skipping && line.length <= MAX_LINE) take(run, line);
+        skipping = false;
+      }
+      if (buffer.length > MAX_LINE) {
+        buffer = "";
+        skipping = true;
+      }
+    }
+  }
+
+  function end() {
+    const run = child;
+    if (!run) return;
+    child = null;
+    taken.clear();
+    quiet(() => run.proc.stdin.end());
+    run.cancelKill = d.after(KILL_MS, () => run.proc.kill());
+    tell("detach", () => rules.attach(null));
+  }
+
+  function exited(run: Run) {
+    run.cancelKill?.();
+    if (child !== run) return; // ended on purpose
+    child = null;
+    taken.clear();
+    tell("detach", () => rules.attach(null));
+    if (d.now() - run.at > STABLE_MS) retried = false;
+    if (retried) {
+      gaveUp = true;
+      d.log("keys: the key listener ended twice in a row; not started again until the setting is switched off and on or the dashboard restarts");
+      return;
+    }
+    retried = true;
+    cancelRetry = d.after(RESTART_MS, () => {
+      cancelRetry = undefined;
+      void start();
+    });
+  }
+
+  /** Puts the helper of this version in its folder. */
+  async function install() {
+    const { files, version } = await readBundle(d.bundle);
+    const bytes = files.get("helper")!;
+    const dir = join(d.folder, version);
+    const file = join(dir, "helper");
+    if (statSync(file, { throwIfNoEntry: false })?.size !== bytes.length) {
+      mkdirSync(dir, { recursive: true });
+      const temp = join(dir, `helper.${process.pid}.tmp`);
+      writeFileSync(temp, bytes);
+      chmodSync(temp, 0o755);
+      renameSync(temp, file);
+    }
+    return { file, version };
+  }
+
+  function removeOtherVersions(version: string) {
+    try {
+      for (const name of readdirSync(d.folder)) {
+        if (name !== version) rmSync(join(d.folder, name), { recursive: true, force: true });
+      }
+    } catch (err) {
+      d.log(`keys: remove old helper versions in ${d.folder}: ${text(err)}`);
+    }
+  }
+
+  async function start() {
+    if (stopped || !on || child || starting || gaveUp || cancelRetry) return;
+    starting = true;
+    try {
+      const { file, version } = await install();
+      if (stopped || !on) return;
+      const run: Run = { proc: d.spawn([file, "keys"]), at: d.now() };
+      child = run;
+      run.proc.exited.then(() => exited(run)).catch((err) => d.log(`keys: after the key listener's exit: ${text(err)}`));
+      read(run).catch((err) => d.log(`keys: read from the key listener: ${text(err)}`));
+      sendSet(run);
+      const line: KeysLine = { sign: (sign) => send(run, { sign }) };
+      tell("attach", () => rules.attach(line));
+      removeOtherVersions(version);
+    } catch (err) {
+      gaveUp = true;
+      d.log(`keys: start the key listener: ${text(err)}`);
+    } finally {
+      starting = false;
+    }
+  }
+
+  /** Reads the config again when its file changed; one that cannot be read keeps the last good values. */
+  function follow() {
+    try {
+      const info = statSync(d.configFile, { throwIfNoEntry: false });
+      const now = info ? `${info.mtimeMs}:${info.size}` : "none";
+      if (now === stamp) return;
+      stamp = now;
+      const config = d.readConfig();
+      on = config.shortcutsOutside !== false;
+      const next = outsideKeys(shortcutEntries(config));
+      const changed = JSON.stringify(next) !== JSON.stringify(keys);
+      keys = next;
+      if (!on) {
+        cancelRetry?.();
+        cancelRetry = undefined;
+        retried = gaveUp = false;
+        end();
+      } else if (changed && child) sendSet(child);
+    } catch (err) {
+      d.log(`keys: read ${d.configFile}: ${text(err)}`);
+    }
+  }
+
+  function poll() {
+    follow();
+    void start();
+    cancelPoll = d.after(POLL_MS, poll);
+  }
+  poll();
+
+  return {
+    stop() {
+      stopped = true;
+      cancelPoll?.();
+      cancelRetry?.();
+      cancelRetry = undefined;
+      end();
+    },
+    taken: () => [...taken].map(([id, why]) => ({ id, why })),
+  };
+}

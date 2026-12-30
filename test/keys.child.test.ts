@@ -1,0 +1,288 @@
+import { expect, test } from "bun:test";
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { spawnKeys, startKeys, noRules, type KeysDeps, type KeysProc } from "../src/server/keys.child.ts";
+import type { KeysEvent, KeysLine, OutsideRules } from "../src/server/keys.types.ts";
+import { useTempHome } from "./test.home.ts";
+
+const home = useTempHome();
+
+/** Lets file reads and stream reads finish. */
+const settle = () => Bun.sleep(20);
+
+function fakeProc() {
+  let out!: ReadableStreamDefaultController<Uint8Array>;
+  let exit!: (code: number) => void;
+  const p = {
+    said: [] as string[],
+    closed: false,
+    killed: false,
+    dead: false,
+    stdout: new ReadableStream<Uint8Array>({ start: (c) => void (out = c) }),
+    exited: new Promise<number>((r) => (exit = r)),
+    stdin: {
+      write: (s: string) => {
+        if (p.dead) throw new Error("EPIPE");
+        p.said.push(s);
+        return s.length;
+      },
+      flush: () => (p.dead ? Promise.reject(new Error("EPIPE")) : 0),
+      end: () => {
+        p.closed = true;
+        return 0;
+      },
+    },
+    kill: () => {
+      p.killed = true;
+      p.die();
+    },
+    print: (s: string) => out.enqueue(new TextEncoder().encode(s)),
+    die: () => {
+      p.dead = true;
+      exit(0);
+    },
+  };
+  return p;
+}
+
+function world(over: Partial<KeysDeps> = {}) {
+  const bundle = join(home.home, "bundle"), folder = join(home.app, "keys"), configFile = join(home.app, "config.json");
+  mkdirSync(bundle, { recursive: true });
+  mkdirSync(home.app, { recursive: true });
+  for (const [name, data] of [["helper", "fake helper"], ["Info.plist", ""], ["AppIcon.icns", ""], ["version", "7\n"]] as const) writeFileSync(join(bundle, name), data);
+  let time = 1_000;
+  let timers: { at: number; run: () => void }[] = [];
+  const procs: ReturnType<typeof fakeProc>[] = [];
+  const spawned: string[][] = [], logs: string[] = [], events: KeysEvent[] = [], attached: (KeysLine | null)[] = [];
+  const rules: OutsideRules = { attach: (l) => void attached.push(l), event: (e) => void events.push(e) };
+  const deps: Partial<KeysDeps> = {
+    platform: "darwin",
+    supervised: true,
+    bundle,
+    folder,
+    configFile,
+    now: () => time,
+    after: (ms, run) => {
+      const timer = { at: time + ms, run };
+      timers.push(timer);
+      return () => void (timers = timers.filter((t) => t !== timer));
+    },
+    spawn: (cmd): KeysProc => {
+      spawned.push(cmd);
+      const p = fakeProc();
+      procs.push(p);
+      return p;
+    },
+    log: (line) => void logs.push(line),
+    ...over,
+  };
+  /** Runs every timer that falls due, in order. */
+  const pass = async (ms: number) => {
+    const until = time + ms;
+    for (;;) {
+      await settle();
+      const next = timers.filter((t) => t.at <= until).sort((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      timers = timers.filter((t) => t !== next);
+      time = next.at;
+      next.run();
+    }
+    time = until;
+  };
+  const config = (value: object | string) => writeFileSync(configFile, typeof value === "string" ? value : JSON.stringify(value));
+  return { bundle, folder, deps, rules, procs, spawned, logs, events, attached, pass, config, pending: () => timers.length };
+}
+
+const setOf = (line: string) => (JSON.parse(line) as { set: { id: string; code: string; mods: string[] }[] }).set;
+
+test("another system, or a copy that is not the service, does nothing", async () => {
+  for (const over of [{ platform: "linux" }, { supervised: false }]) {
+    const w = world(over);
+    const keys = startKeys(w.rules, w.deps);
+    await w.pass(10_000);
+    expect(w.spawned).toEqual([]);
+    expect(w.pending()).toBe(0);
+    expect(existsSync(w.folder)).toBe(false);
+    expect(keys.taken()).toEqual([]);
+    keys.stop();
+  }
+});
+
+test("a test run is never taken for the service, even with its marker inherited", async () => {
+  const before = process.env.CLAUDE_MANAGER_SUPERVISED;
+  process.env.CLAUDE_MANAGER_SUPERVISED = "1";
+  const w = world();
+  const { supervised: _, ...deps } = w.deps;
+  try {
+    startKeys(noRules, deps).stop();
+    await settle();
+    expect(w.spawned).toEqual([]);
+    expect(existsSync(w.folder)).toBe(false);
+  } finally {
+    if (before === undefined) delete process.env.CLAUDE_MANAGER_SUPERVISED;
+    else process.env.CLAUDE_MANAGER_SUPERVISED = before;
+  }
+});
+
+test("starts the helper of this version with four keys and drops older versions", async () => {
+  const w = world();
+  mkdirSync(join(w.folder, "6"), { recursive: true });
+  const keys = startKeys(w.rules, w.deps);
+  await settle();
+  const file = join(w.folder, "7", "helper");
+  expect(w.spawned).toEqual([[file, "keys"]]);
+  expect(statSync(file).mode & 0o777).toBe(0o755);
+  expect(readdirSync(w.folder)).toEqual(["7"]);
+  expect(readdirSync(join(w.folder, "7"))).toEqual(["helper"]);
+  expect(w.procs[0]!.said).toHaveLength(1);
+  expect(w.procs[0]!.said[0]!.endsWith("\n")).toBe(true);
+  expect(setOf(w.procs[0]!.said[0]!).map((k) => k.id)).toEqual(["dictate", "conversation", "endConversation", "replies"]);
+  w.attached[0]!.sign({ kind: "on", text: "0:01" });
+  expect(w.procs[0]!.said[1]).toBe('{"sign":{"kind":"on","text":"0:01"}}\n');
+  keys.stop();
+});
+
+test("a changed key is sent to the same program and clears what was taken", async () => {
+  const w = world();
+  const keys = startKeys(w.rules, w.deps);
+  await settle();
+  w.procs[0]!.print('{"ev":"taken","id":"dictate","why":"app"}\n');
+  await settle();
+  expect(keys.taken()).toEqual([{ id: "dictate", why: "app" }]);
+  w.config({ shortcuts: ["dictate=Alt+Shift+KeyD"] });
+  await w.pass(2_000);
+  expect(w.spawned).toHaveLength(1);
+  expect(setOf(w.procs[0]!.said[1]!)[0]).toEqual({ id: "dictate", code: "KeyD", mods: ["ctrl", "alt", "shift"] });
+  expect(keys.taken()).toEqual([]);
+  // A file that cannot be read changes nothing.
+  w.config("{ broken");
+  await w.pass(4_000);
+  expect(w.procs[0]!.said).toHaveLength(2);
+  expect(w.procs[0]!.closed).toBe(false);
+  expect(w.logs).toHaveLength(1);
+  keys.stop();
+});
+
+test("switching off ends the program and on starts it again", async () => {
+  const w = world();
+  const keys = startKeys(w.rules, w.deps);
+  await settle();
+  w.config({ shortcutsOutside: false });
+  await w.pass(2_000);
+  expect(w.procs[0]!.closed).toBe(true);
+  expect(w.attached.at(-1)).toBeNull();
+  expect(w.procs[0]!.killed).toBe(false);
+  await w.pass(1_000);
+  expect(w.procs[0]!.killed).toBe(true);
+  w.config({ shortcutsOutside: true });
+  await w.pass(2_000);
+  expect(w.spawned).toHaveLength(2);
+  expect(w.attached.at(-1)).not.toBeNull();
+  keys.stop();
+});
+
+test("a program that keeps ending is started twice, then left alone until off and on", async () => {
+  const w = world();
+  const keys = startKeys(w.rules, w.deps);
+  await settle();
+  w.procs[0]!.die();
+  await w.pass(2_000);
+  expect(w.spawned).toHaveLength(2);
+  w.procs[1]!.die();
+  await w.pass(60_000);
+  expect(w.spawned).toHaveLength(2);
+  expect(w.logs).toHaveLength(1);
+  expect(w.attached.at(-1)).toBeNull();
+  w.config({ shortcutsOutside: false });
+  await w.pass(2_000);
+  w.config({ shortcutsOutside: true });
+  await w.pass(2_000);
+  expect(w.spawned).toHaveLength(3);
+  keys.stop();
+});
+
+test("a long run starts the count over", async () => {
+  const w = world();
+  const keys = startKeys(w.rules, w.deps);
+  await settle();
+  w.procs[0]!.die();
+  await w.pass(2_000);
+  await w.pass(61_000);
+  w.procs[1]!.die();
+  await w.pass(2_000);
+  expect(w.spawned).toHaveLength(3);
+  expect(w.logs).toEqual([]);
+  keys.stop();
+});
+
+test("reads lines in pieces and ignores what is not an event", async () => {
+  const w = world();
+  const keys = startKeys(w.rules, w.deps);
+  await settle();
+  const p = w.procs[0]!;
+  p.print('{"ev":"key","id":"dic');
+  await settle();
+  p.print('tate","down":true}\n');
+  p.print('rubbish\nnull\n[]\n{"ev":"key","id":"search","down":true}\n{"ev":"key","id":"dictate"}\n{"ev":"taken","id":"replies"}\n{"ev":"nope"}\n');
+  p.print(`{"ev":"stop","pad":"${"x".repeat(5000)}`);
+  await settle();
+  p.print('"}\n{"ev":"open"}\n');
+  await settle();
+  expect(w.events).toEqual([{ ev: "key", id: "dictate", down: true }, { ev: "open" }]);
+  keys.stop();
+});
+
+test("missing helper files log once and nothing starts", async () => {
+  const w = world();
+  const keys = startKeys(w.rules, { ...w.deps, bundle: join(home.home, "none") });
+  await w.pass(10_000);
+  expect(w.spawned).toEqual([]);
+  expect(w.logs).toHaveLength(1);
+  expect(w.logs[0]).toContain("cannot be read");
+  keys.stop();
+});
+
+test("stop during a start leaves no program and no timer", async () => {
+  const early = world();
+  startKeys(early.rules, early.deps).stop();
+  await settle();
+  expect(early.spawned).toEqual([]);
+  expect(early.pending()).toBe(0);
+
+  const w = world();
+  const keys = startKeys(w.rules, w.deps);
+  await settle();
+  keys.stop();
+  expect(w.procs[0]!.closed).toBe(true);
+  w.procs[0]!.print('{"ev":"open"}\n');
+  await w.pass(10_000);
+  expect(w.events).toEqual([]);
+  expect(w.procs[0]!.killed).toBe(true);
+  expect(w.spawned).toHaveLength(1);
+  expect(w.pending()).toBe(0);
+});
+
+test("writing to a program that just died is harmless", async () => {
+  const w = world();
+  const keys = startKeys(w.rules, w.deps);
+  await settle();
+  w.procs[0]!.dead = true;
+  expect(() => w.attached[0]!.sign({ kind: "off" })).not.toThrow();
+  await settle();
+  keys.stop();
+});
+
+test("talks to a real child over its pipes and ends it by closing its input", async () => {
+  const script = `for await (const line of console) console.log(JSON.stringify({ ev: "sign", on: line.includes('"set"') }));`;
+  let proc!: KeysProc;
+  const { promise, resolve } = Promise.withResolvers<KeysEvent>();
+  const w = world({ spawn: () => (proc = spawnKeys([process.execPath, "-e", script])) });
+  const keys = startKeys({ attach: () => {}, event: resolve }, w.deps);
+  try {
+    expect(await promise).toEqual({ ev: "sign", on: true });
+  } finally {
+    keys.stop();
+  }
+  expect(await proc.exited).toBe(0);
+  expect(w.pending()).toBe(0);
+});
