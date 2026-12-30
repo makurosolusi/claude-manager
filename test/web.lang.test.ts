@@ -172,6 +172,7 @@ const DONE: readonly string[] = [
   "components/gantt.history.tsx",
   "components/gantt.row.bar.tsx",
   "components/gantt.row.tsx",
+  "components/held.row.tsx",
   "components/job.ask.box.tsx",
   "components/job.ask.card.tsx",
   "components/job.ask.view.tsx",
