@@ -26,7 +26,7 @@ function fake(over: Partial<RunDeps> = {}): Fake {
   const deps: RunDeps = {
     installable: async () => ({ ok: true }),
     lockHeld: async () => false,
-    spawn: (argv) => (f.spawned.push(argv), 4242),
+    spawn: async (argv) => (f.spawned.push(argv), 4242),
     read: () => f.state.current,
     write: (s) => void (f.state.current = s),
     alive: () => true,
@@ -136,6 +136,19 @@ describe("POST /api/update/run: who may press Update", () => {
     expect(error).toContain("delete both files");
   });
 
+  test("a second POST while the helper is still being started (seconds on Windows) gets 409, no second helper", async () => {
+    let started = (_pid: number) => {};
+    const spawns: string[][] = [];
+    const f = fake({ spawn: (argv) => (spawns.push(argv), new Promise<number>((r) => (started = r))) });
+    const m = makeUpdateRunModule(() => env(f));
+    const first = post(m, local());
+    while (!spawns.length) await Bun.sleep(1);
+    expect((await post(m, local())).status).toBe(409);
+    started(4242);
+    expect((await first).status).toBe(202);
+    expect(spawns).toHaveLength(1);
+  });
+
   test("a live lock held by another update (terminal) is a 409 too", async () => {
     const f = fake({ lockHeld: async () => true });
     const res = await post(makeUpdateRunModule(() => env(f)), local());
@@ -181,6 +194,22 @@ describe("startUpdateRun watching the helper", () => {
     await Bun.sleep(400);
     expect(f.exits).toEqual([UPDATE_EXIT_CODE]);
     expect(f.stopped()).toBe(true);
+  });
+
+  test("what the helper wrote before its pid was known here stands: its `ready` is not lost", async () => {
+    const early: UpdateRunState = { phase: "ready", step: "Ready", done: 1, total: 1, from: "1.0.0", to: "2.0.0", pid: 4242, supervised: true };
+    const f = fake({ spawn: async () => ((f.state.current = early), 4242) });
+    expect(await startUpdateRun("http://127.0.0.1:5757", f.deps)).toEqual(early);
+    f.tick();
+    await Bun.sleep(400);
+    expect(f.exits).toEqual([UPDATE_EXIT_CODE]);
+  });
+
+  test("an earlier run's state under the same, reused pid is replaced", async () => {
+    const f = fake();
+    f.state.current = { phase: "failed", step: "x", done: 0, total: null, from: "1.0.0", to: null, pid: 4242, supervised: true };
+    expect((await startUpdateRun("http://127.0.0.1:5757", f.deps)).phase).toBe("starting");
+    expect(f.state.current.phase).toBe("starting");
   });
 
   test("a dashboard started by hand never exits; the helper is not told to await it, and the Update ready card is marked when done", async () => {

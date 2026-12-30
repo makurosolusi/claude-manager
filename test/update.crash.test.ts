@@ -95,7 +95,7 @@ function crashing(over: Partial<RunDeps> = {}) {
   let run: UpdateRunState | null = null;
   const deps: RunDeps = {
     installable: (opts) => updateInstallable({ ...opts, execPath: "/opt/cm" }), // the real check, asked about an installed program
-    lockHeld: async () => false, spawn: (argv) => (spawned.push(argv), 4242),
+    lockHeld: async () => false, spawn: async (argv) => (spawned.push(argv), 4242),
     read: () => run, write: (s) => void (run = s), alive: () => true, supervised: true, exit: () => {}, markByHand: () => {},
     every: () => () => {}, execPath: "/opt/cm", ...over,
   };

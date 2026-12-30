@@ -285,7 +285,7 @@ describe("POST /api/update/run bodies", () => {
     let state: UpdateRunState | null = null;
     const deps: RunDeps = {
       installable: async () => (installable ? { ok: true } : { ok: false, why: "sleep mode is on" }),
-      lockHeld: async () => false, spawn: (argv) => (spawned.push(argv), 7), read: () => state, write: (s) => void (state = s),
+      lockHeld: async () => false, spawn: async (argv) => (spawned.push(argv), 7), read: () => state, write: (s) => void (state = s),
       alive: () => true, supervised: true, exit: () => {}, markByHand: () => {}, every: () => () => {}, execPath: "/opt/cm",
     };
     const env: UpdateRunEnv = { run: () => deps, openShells: () => 0, latest: async () => latest };

@@ -4,6 +4,7 @@ import pkg from "../../package.json" with { type: "json" };
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { HOST_SESSION_ENV } from "../host/host.owned.ts";
+import { LaunchLeftoverError, launchOutsideJob } from "../machine/launch.win.ts";
 import { SUPERVISED_ENV } from "../service/service.units.ts";
 import { markDashboardUpdate } from "../server/dashboard.update.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
@@ -27,7 +28,7 @@ export const updateLogPath = () => join(appDir(), "logs", "update.log");
 export interface RunDeps {
   installable: (opts?: UpdatableOpts) => Promise<{ ok: boolean; why?: string }>;
   /** Starts the detached helper with its output in `logPath`; returns its pid. */
-  spawn: (argv: string[], logPath: string) => number;
+  spawn: (argv: string[], logPath: string) => Promise<number>;
   /** An update from the terminal or another helper holds the update lock (a lock left by a dead process does not count). */
   lockHeld: () => Promise<boolean>;
   read: () => UpdateRunState | null;
@@ -72,14 +73,26 @@ export function helperEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return rest;
 }
 
-function spawnHelper(argv: string[], logPath: string): number {
+/** What `spawnHelper` needs of the system; tests pass fakes. */
+export interface HelperDeps { platform: string; outsideJob: typeof launchOutsideJob; spawn: typeof Bun.spawn }
+const realHelper: HelperDeps = { platform: process.platform, outsideJob: launchOutsideJob, spawn: Bun.spawn };
+
+export async function spawnHelper(argv: string[], logPath: string, d: HelperDeps = realHelper): Promise<number> {
   mkdirSync(dirname(logPath), { recursive: true, mode: 0o700 });
-  const log = openSync(logPath, "a", 0o600);
   const env = helperEnv(process.env);
+  if (d.platform === "win32") {
+    try {
+      return await d.outsideJob(argv, { cwd: process.cwd(), env, log: logPath });
+    } catch (err) {
+      if (err instanceof LaunchLeftoverError) throw err; // the first helper may still run: never start a second
+      console.error(`dashboard: the update helper starts inside the service's job and may end with it: ${(err as Error).message}`);
+    }
+  }
+  const log = openSync(logPath, "a", 0o600);
   try {
     // detached = its own session, so it survives this dashboard's exit (systemd KillMode=process, launchd AbandonProcessGroup).
-    // Windows: not verified that the helper survives the task ending; docs/service.md says so.
-    const proc = Bun.spawn(argv, { detached: true, stdin: "ignore", stdout: log, stderr: log, env });
+    // Windows: only the fallback; the supervisor's job ends this helper together with the task.
+    const proc = d.spawn(argv, { detached: true, stdin: "ignore", stdout: log, stderr: log, env });
     proc.unref();
     return proc.pid;
   } finally {
@@ -90,7 +103,7 @@ function spawnHelper(argv: string[], logPath: string): number {
 /** The real thing; `supervised` and `exit` come from the dashboard module. */
 export const realRunDeps = (supervised: boolean, exit: (code: number) => void = (c) => process.exit(c)): RunDeps => ({
   installable: updateInstallable,
-  spawn: spawnHelper,
+  spawn: (argv, logPath) => spawnHelper(argv, logPath),
   lockHeld: updateLockHeld,
   read: readState,
   write: (s) => writeStateFile(updateStatePath(), JSON.stringify(s)),
@@ -145,9 +158,12 @@ async function start(probeUrl: string, d: RunDeps, { back, crashed }: RunOpts): 
   const running = currentRun(d);
   if ((running && !FINAL_PHASES.includes(running.phase)) || (await d.lockHeld())) throw new CliError(alreadyRunning(), 1, "conflict");
   const argv = [d.execPath, "update", "--progress-file", updateStatePath(), ...(back ? ["--go-back"] : []), ...(crashed ? ["--crashed"] : []), ...(d.supervised ? ["--await-dashboard", "--probe-url", probeUrl] : [])];
-  const pid = d.spawn(argv, updateLogPath());
-  const state: UpdateRunState = { phase: "starting", step: "Starting…", done: 0, total: null, from: pkg.version, to: null, pid, supervised: d.supervised, ...(back ? { kind: "back" as const } : {}), ...(crashed ? { crashed } : {}) };
-  d.write(state);
+  const pid = await d.spawn(argv, updateLogPath());
+  // On Windows the helper runs seconds before its pid is known here: what it wrote by now (even its end) must stand.
+  const written = d.read();
+  const own = written?.pid === pid && running?.pid !== pid ? written : null;
+  const state: UpdateRunState = own ?? { phase: "starting", step: "Starting…", done: 0, total: null, from: pkg.version, to: null, pid, supervised: d.supervised, ...(back ? { kind: "back" as const } : {}), ...(crashed ? { crashed } : {}) };
+  if (!own) d.write(state);
   const stop = d.every(() => {
     const s = currentRun(d);
     if (!s || s.pid !== pid) return stop();
