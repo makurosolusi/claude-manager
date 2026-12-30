@@ -1,5 +1,6 @@
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { UpdateRunKind } from "./update.offer.types.ts";
 
 const MB = 1_048_576;
 const BAR_WIDTH = 10;
@@ -56,6 +57,8 @@ export const FINAL_PHASES: readonly UpdatePhase[] = ["done", "done-by-hand", "ro
 
 /** The state file of an update run (what the dashboard page polls); `ready` = the new binary is live, the dashboard may restart. */
 export interface UpdateRunState {
+  /** Missing on a file written by an older version: an update. */
+  kind?: UpdateRunKind;
   phase: UpdatePhase;
   step: string;
   done: number;
