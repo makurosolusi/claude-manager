@@ -130,6 +130,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
     for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 11, 14]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
+    expect(Object.keys(out).filter((name) => name.startsWith("several "))).toHaveLength(8); // one window of a program that has several
   }, 65_000);
 
   test("the whole text of a document, page, table or window is read, never a password or a window agents may not touch, on a made-up screen", () => {

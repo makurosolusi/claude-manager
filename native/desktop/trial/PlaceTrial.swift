@@ -10,6 +10,9 @@ final class MadeUpMac {
     var takenOut = false
     /// What macOS draws as its title, when that differs.
     var drawnTitle: String?
+    /// The window whose sheet it is.
+    var sheetOf: Int?
+    var subrole: String?
   }
   static let letter: pid_t = 4_300_001, notes: pid_t = 4_300_002, never: pid_t = 4_300_003, spotlight: pid_t = 4_300_004, icons: pid_t = 4_300_005
   private static let windowBase: pid_t = 30_000_000, focusBase: pid_t = 31_000_000
@@ -52,14 +55,16 @@ final class MadeUpMac {
           case kAXMinimizedAttribute: return windows[i].minimised as CFBoolean
           case "AXFullScreen": return full.contains(windows[i].id) as CFBoolean
           case kAXCloseButtonAttribute: return closes == .never ? nil : Self.closeButton
-          case kAXChildrenAttribute: return (asking ? [Self.sheet] : []) as CFArray
+          case kAXRoleAttribute: return windows[i].sheetOf.map { _ in kAXSheetRole as CFString }
+          case kAXSubroleAttribute: return windows[i].subrole as CFString?
+          case kAXChildrenAttribute: return ((asking ? [Self.sheet] : []) + windows.filter { $0.sheetOf == windows[i].id }.map { Self.el($0.id) }) as CFArray
           default: return nil
           }
         }
         if let part = Self.parts[pid] { return name == kAXRoleAttribute ? part.role as CFString : name == kAXValueAttribute ? part.text as CFString : nil }
         if name == kAXWindowAttribute { return pid > Self.focusBase ? Self.el(Int(pid - Self.focusBase)) : nil }
         switch name {
-        case kAXWindowsAttribute: return windows.filter { $0.pid == pid && !$0.elsewhere && !$0.takenOut }.map { Self.el($0.id) } as CFArray
+        case kAXWindowsAttribute: return windows.filter { $0.pid == pid && !$0.elsewhere && !$0.takenOut && $0.sheetOf == nil }.map { Self.el($0.id) } as CFArray
         case kAXFocusedWindowAttribute: return focused[pid].map(Self.el)
         case kAXFocusedUIElementAttribute: return keys[pid].map { AXUIElementCreateApplication(Self.focusBase + pid_t($0)) }
         case kAXFrontmostAttribute: return (pid == front || frontmost.contains(pid)) as CFBoolean

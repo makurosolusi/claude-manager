@@ -120,7 +120,7 @@ class Camera {
     let front = try Front(pin)
     guard let display = Display.of(front.frame, in: Display.all()) else { throw Refused(.locked, "No display is on.") }
     let shot = try window(front.id, on: display.id, wait: 0, scene: {
-      Scene(front.id, frame: front.frame, display: display.frame, all: try withoutOthers(windows(), front.id, own: front.window) { axElements(axValue(front.root, kAXWindowsAttribute)) })
+      try Scene(of: front, on: display.frame, all: windows(), behind: true)
     }, black: { [fields] area in
       try secretsBehind(chromeLike: world.whole.chromeLike(front.pid), refresh: { refresh(front.pid, window: front.frame) }) {
         fields.search([front.pid], within: area)

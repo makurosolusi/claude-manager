@@ -225,7 +225,7 @@ struct ScreenSight: Sight {
     let bar = axElement(axValue(front.root, kAXMenuBarAttribute))
     guard let display = Display.of(front.frame, in: Display.all()) else { throw Refused(.locked, "No display is on.") }
     let drawn = windows(), menus = openMenus(of: front.host, in: drawn, focus: front.keysOf)
-    let area = whole ? .infinite : Scene(front.id, frame: front.frame, display: display.frame, all: drawn).area
+    let area = whole ? .infinite : try Scene(of: front, on: display.frame, all: drawn, behind: pin != nil).area
     let pulled = bar.map { axElements(axValue($0, kAXSelectedChildrenAttribute)).flatMap { axElements(axValue($0, kAXChildrenAttribute)) } } ?? []
     let top = named.contains { $0.kind == .menu } ? bar.map { axElements(axValue($0, kAXChildrenAttribute)) } ?? [] : []
     let roots = menus.enumerated().map { Root(el: $1, clip: .infinite, first: true, rank: $0) } + pulled.map { Root(el: $0, clip: .infinite, first: true, rank: menus.count) }

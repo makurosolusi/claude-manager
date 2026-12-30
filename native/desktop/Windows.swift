@@ -126,6 +126,37 @@ final class WindowStep {
   private func questions() -> [AXUIElement] { questionsOf(window, pid, calls) }
 }
 
+// MARK: one window of several
+
+extension Scene {
+  /// The window that was chosen with its own sheets, menus, pop-ups and panels, without the program's other real windows and their sheets. The program is
+  /// asked only when something of it lies there. From behind it must answer: a picture of two documents would be read as one. The window in front has no
+  /// other real one over it, so there it stays as it is drawn.
+  init(of front: Front, on display: CGRect, all: [Win], behind: Bool, _ calls: PlaceCalls = world.places) throws {
+    func made(_ all: [Win]) -> Scene { Scene(front.id, frame: front.frame, display: display, all: all) }
+    let seen = made(all)
+    guard seen.windows.count > 1 else { self = seen; return }
+    do {
+      var others: [AXUIElement] = []
+      let left = try withoutOthers(all, front.id, own: front.window, listed: {
+        let named = axElements(calls.value(AXUIElementCreateApplication(front.host), kAXWindowsAttribute))
+        others = named.filter { el in !CFEqual(el, front.window) && calls.frame(el).map { f in seen.windows.contains { near($0.frame, f) } } == true }
+        return named.filter { CFEqual($0, front.window) } + others
+      }, subrole: { calls.value($0, kAXSubroleAttribute) }, frame: calls.frame)
+      let hung = try answered { others.flatMap { sheets(of: $0, calls) }.compactMap(calls.frame) }
+      self = made(left.filter { w in w.id == front.id || !hung.contains { near($0, w.frame) } })
+    } catch {
+      if behind { throw error }
+      self = seen
+    }
+  }
+  /// Whether another window of the program, which the picture leaves out, lies over what it shows there: that one would get the press.
+  func isCovered(_ p: CGPoint, in all: [Win]) -> Bool {
+    guard let drawn = window(at: p) else { return false }
+    return all.prefix { $0.id != drawn.id }.contains { $0.pid == drawn.pid && $0.frame.contains(p) }
+  }
+}
+
 // MARK: what a program asks
 
 func sheets(of window: AXUIElement, _ calls: PlaceCalls) -> [AXUIElement] {

@@ -205,7 +205,7 @@ class Eyes {
     last = (front.id, front.host)
     let began = nowNs(), drawn = windows(), beside = Beside { [glance] in try glance(front.id, $0) } // the agent's own picture is too large to compare
     defer { if let tiles = try? beside.wait({}) { ledgers.saw(drawn, front.id, front.host, tiles, at: began) } }
-    let scene = { Scene(front.id, frame: front.frame, display: display.frame, all: windows()) }
+    let scene = { [pin] in try Scene(of: front, on: display.frame, all: windows(), behind: pin != nil) }
     if let was {
       guard front.pid == was.pid, front.id == was.windowId, near(front.frame, was.frame), displays == was.displays else { throw changed }
     }
@@ -213,7 +213,7 @@ class Eyes {
       try was?.picture.map { try z.frame(picture: CGSize(width: $0.image.width, height: $0.image.height), of: $0.scene.area, scale: CGFloat(display.pxW) / display.frame.width) }
     }
     let nodes = try untilWhole(asked: { _ in world.whole.asked(front.host) }, pause: { try pause(100, may); try prepare(front) }, {
-      Nodes(openMenus(of: front.host, in: drawn, focus: front.keysOf) + [front.window], Listing(.inView), max: nodesMax, within: part ?? scene().area)
+      Nodes(openMenus(of: front.host, in: drawn, focus: front.keysOf) + [front.window], Listing(.inView), max: nodesMax, within: try part ?? scene().area)
     }, lacks: \.lacks)
     var met: Set<AXUIElement> = [] // a menu that also hangs in the window is read twice
     let picked = Array((nodes.controls + nodes.labels).filter { met.insert($0.e.el).inserted }.prefix(nodesMax))
@@ -500,7 +500,7 @@ class Eyes {
       json["target"] = windowTarget(e, front.title, secure: secure); places = [rect(front.frame)]
       if crop, let display = Display.of(front.frame, in: snap.displays) {
         // No name is told in the question, so the picture shows the whole window. Without one the owner is still asked.
-        let scene = { Scene(front.id, frame: front.frame, display: display.frame, all: windows()) }
+        let scene = { [pin] in try Scene(of: front, on: display.frame, all: windows(), behind: pin != nil) }
         let image = snap.whole?.image ?? (try? camera.window(front.id, on: display.id, wait: 0.5, scene: scene, black: { secrets(front, $0) }))?.whole.image
         if let crop = image.flatMap(cardPicture) { json["crop"] = crop }
       }
@@ -877,7 +877,9 @@ class Eyes {
       guard let (image, scene) = snap.picture else { throw bad("This look at the screen has no picture; use an element number.") }
       point = try pixelPoint(x, y, picture: CGSize(width: image.width, height: image.height), of: scene.area)
       // Only what the picture shows there: not what lies beside a menu, nor under one that has closed since.
-      guard let drawn = scene.window(at: point), windows().contains(where: { $0.id == drawn.id && near($0.frame, drawn.frame) }) else { throw changed }
+      let all = windows()
+      guard let drawn = scene.window(at: point), all.contains(where: { $0.id == drawn.id && near($0.frame, drawn.frame) }) else { throw changed }
+      guard !scene.isCovered(point, in: all) else { throw covered }
     }
     guard let hit = try top(point, snap, front), let under = Element(hit) else { throw changed }
     let up = ancestors(hit)

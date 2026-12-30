@@ -77,5 +77,39 @@ func windowTest() -> [String: Bool] {
     && [["op": "move", "x": -20000, "y": 20000], ["op": "size", "w": 100, "h": 10_000], ["op": "close"]].allSatisfy { said($0 as Json) == nil }
   let title = "Letter to the bank", target = windowTarget(Element(fake: MadeUpMac.el(10), role: kAXWindowRole, subrole: kAXStandardWindowSubrole, name: title, frame: start, kids: [], enabled: true), title, secure: false)
   out["8 what is asked about a window does not name it"] = target["name"] as? String == "" && target["role"] as? String == kAXWindowRole
+  out.merge(oneOfSeveralTest()) { $0 && $1 }
+  return out
+}
+
+/// Two windows of one title, the newer one (11) over the older one (10), which was chosen.
+private func oneOfSeveralTest() -> [String: Bool] {
+  typealias W = MadeUpMac.Window
+  var out: [String: Bool] = [:]
+  let older = CGRect(x: 300, y: 200, width: 500, height: 400), newer = CGRect(x: 200, y: 100, width: 500, height: 400), display = CGRect(x: 0, y: 0, width: 1200, height: 900)
+  let old = W(id: 10, pid: MadeUpMac.letter, title: "surat.rtf", frame: older, subrole: kAXStandardWindowSubrole), new = W(id: 11, pid: MadeUpMac.letter, title: "surat.rtf", frame: newer, subrole: kAXStandardWindowSubrole)
+  let sheet = W(id: 12, pid: MadeUpMac.letter, title: "", frame: CGRect(x: 400, y: 230, width: 300, height: 150), sheetOf: 10), newSheet = W(id: 13, pid: MadeUpMac.letter, title: "", frame: CGRect(x: 310, y: 130, width: 280, height: 150), sheetOf: 11)
+  let menu = W(id: 14, pid: MadeUpMac.letter, title: "", frame: CGRect(x: 750, y: 300, width: 200, height: 150), layer: 101), panel = W(id: 15, pid: MadeUpMac.letter, title: "Colours", frame: CGRect(x: 700, y: 500, width: 200, height: 200), layer: 3, subrole: kAXFloatingWindowSubrole)
+  /// `mute`: the program does not name its windows in time.
+  func scene(_ windows: [W], behind: Bool = true, mute: Bool = false) throws -> Scene {
+    let mac = MadeUpMac(windows); mac.focused[MadeUpMac.letter] = 10
+    var calls = mac.calls
+    let front = try Front(behind ? Pin(pid: MadeUpMac.letter, windowId: 10) : nil, nil, calls), value = calls.value
+    if mute { calls.value = { el, name in if name == kAXWindowsAttribute { Late.note(.cannotComplete); return nil }; return value(el, name) } }
+    return try Scene(of: front, on: display, all: calls.drawn(), behind: behind, calls)
+  }
+  func shows(_ windows: [W], _ ids: [CGWindowID], _ area: CGRect = older, behind: Bool = true, mute: Bool = false) -> Bool {
+    (try? scene(windows, behind: behind, mute: mute)).map { $0.windows.map(\.id) == ids && $0.area == area } == true
+  }
+  let drawn = MadeUpMac([new, old]).calls.drawn(), mixed = Scene(10, frame: older, display: display, all: drawn)
+  out["several 1 the older window alone is in the picture and bounds the list, where all that is drawn shows both"] = shows([new, old], [10]) && mixed.windows.map(\.id) == [11, 10] && mixed.area == older.union(newer)
+  out["several 2 its sheet is in the picture, the sheet of the newer one is not"] = shows([newSheet, new, sheet, old], [12, 10])
+  out["several 2 its menu and a panel of the program are in the picture"] = shows([menu, panel, new, old], [14, 15, 10], older.union(menu.frame).union(panel.frame))
+  out["several 5 one window is as before, also when the program is slow"] = shows([old], [10]) && shows([old], [10], mute: true)
+  out["several the one in front has no other in its picture, and stays as drawn when the program is slow"] = shows([new, old], [10], behind: false) && shows([menu, old], [14, 10], older.union(menu.frame), behind: false, mute: true)
+  out["several from behind nothing is shown when the program does not say what is what"] = refusal { _ = try scene([new, old], mute: true) }?.code == .changed
+  let alone = try? scene([new, old]), under = CGPoint(x: 500, y: 300), free = CGPoint(x: 750, y: 550)
+  out["several a press on a pixel under the newer window is refused, beside it not"] = alone.map { $0.isCovered(under, in: drawn) && !$0.isCovered(free, in: drawn) } == true
+  let hung = [menu, new, old], open = try? scene(hung)
+  out["several a press on its menu is not refused"] = open?.isCovered(CGPoint(x: 800, y: 350), in: MadeUpMac(hung).calls.drawn()) == false
   return out
 }
