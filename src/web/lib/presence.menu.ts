@@ -6,6 +6,7 @@ import { hashHref } from "./hash.route.ts";
 import { callNameOf } from "./manager.callname.ts";
 import { projectLabel } from "./managers.list.ts";
 import { managerStatus } from "./managers.status.ts";
+import { hears, keyLabel } from "./shortcuts.keys.ts";
 import type { WorkspaceRoot } from "./workspace.client.ts";
 import { ownerOf } from "./workspace.sidebar.model.ts";
 
@@ -56,11 +57,10 @@ export function workingTree(managers: readonly ManagerRow[], workers: Readonly<R
   });
 }
 
-/** Alt+Shift+W (⌥⇧W on a Mac) opens the menu: not a browser shortcut, and ⌥⇧N is Notes. The physical key (`code`) counts because Option changes the typed character; `key` covers synthetic events. */
-export const isWorkingShortcut = (e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">): boolean =>
-  e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && (e.code === "KeyW" || (!e.code && e.key.toLowerCase() === "w"));
+/** Alt+Shift+W (⌥⇧W on a Mac) opens the menu: not a browser shortcut, and ⌥⇧N is Notes. */
+export const isWorkingShortcut = (e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">): boolean => hears("working", e);
 
-export const workingShortcutLabel = (mac: boolean): string => (mac ? "⌥⇧W" : "Alt+Shift+W");
+export const workingShortcutLabel = (mac: boolean): string => keyLabel("working", mac);
 
 /** Marks a button that opens the working menu (the top-bar pill, the Workspace header's compact one). */
 export const WORKING_TRIGGER_ATTR = "data-working-trigger";

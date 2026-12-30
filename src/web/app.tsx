@@ -46,6 +46,7 @@ import { INBOX_PATH, shellShortcut, showsCost } from "@/lib/shell.routes.ts";
 import { useSidebar } from "@/lib/sidebar.prefs.ts";
 import { readLastRoot } from "@/lib/workspace.restore.ts";
 import { isWorkingShortcut, openWorkingMenu } from "@/lib/presence.menu.ts";
+import { loadShortcuts } from "@/lib/shortcuts.keys.ts";
 import { useAppBadge } from "@/lib/app.badge.ts";
 import { useSoundRing } from "@/lib/sound.ring.ts";
 import { useTabStatus } from "@/lib/tab.status.use.ts";
@@ -101,6 +102,7 @@ export function PageFooter({ wide, cost, className }: { wide: boolean; cost: boo
 export function App() {
   useTabStatus();
   useAppBadge();
+  useEffect(loadShortcuts, []);
   const route = useHashRoute();
   const { path, params } = route;
   const { meta, error, dataVersion } = useSyncMeta();

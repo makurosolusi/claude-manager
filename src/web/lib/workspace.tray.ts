@@ -1,6 +1,7 @@
 import { words } from "../../lang/lang.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { fmtProject, fmtRelative } from "./format.ts";
+import { hears } from "./shortcuts.keys.ts";
 import { stateOfRow } from "./workspace.sidebar.model.ts";
 import { chatWords } from "./workspace.sidebar.words.ts";
 import { chatTitle } from "./workspace.use.ts";
@@ -77,4 +78,4 @@ export const badgeOf = (i: Pick<TrayItem, "status" | "unread">): string | null =
 
 /** The minimize shortcut: ⌥M with no other modifier, never while typing or composing. Esc never minimizes. */
 export const trayKey = (e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing">, editable: boolean): boolean =>
-  e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.isComposing && !editable && e.code === "KeyM";
+  !e.isComposing && !editable && hears("minimize", e);

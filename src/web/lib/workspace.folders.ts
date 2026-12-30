@@ -1,4 +1,5 @@
 import type { Created, FolderListing } from "../../server/workspace.folders.ts";
+import { hears } from "./shortcuts.keys.ts";
 import { apiJson } from "./workspace.files.ts";
 
 export type { Created, FolderEntry, FolderListing, Place } from "../../server/workspace.folders.ts";
@@ -40,7 +41,7 @@ type KeyLike = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "s
 type TargetLike = { tagName?: string; isContentEditable?: boolean } | null;
 /** True when ⌘O / Ctrl+O should open the Open folder dialog: not while a dialog is open, and not inside a text field (its own shortcut wins). */
 export function isOpenFolderKey(e: KeyLike, target: TargetLike, dialogOpen: boolean): boolean {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "o" || dialogOpen) return false;
+  if (!hears("openFolder", e) || dialogOpen) return false;
   return !(target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName ?? ""));
 }
 

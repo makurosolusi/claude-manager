@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { hashHref, withParams } from "./hash.route.ts";
 import { NAV_ICON } from "./icon.map.ts";
+import { hears } from "./shortcuts.keys.ts";
 import { words } from "../../lang/lang.ts";
 
 /** The left bar's own names, in the page's language when drawn. */
@@ -196,7 +197,6 @@ type KeyLike = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "s
 type TargetLike = { tagName?: string; isContentEditable?: boolean } | null;
 /** App-wide shortcut a key press means: ⌘, / Ctrl+, opens Settings, ⌘\ / Ctrl+\ toggles the sidebar. Never inside a text field (its own keys win). */
 export function shellShortcut(e: KeyLike, target: TargetLike): "settings" | "sidebar" | null {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return null;
   if (target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName ?? "")) return null;
-  return e.key === "," ? "settings" : e.key === "\\" ? "sidebar" : null;
+  return hears("settings", e) ? "settings" : hears("menu", e) ? "sidebar" : null;
 }

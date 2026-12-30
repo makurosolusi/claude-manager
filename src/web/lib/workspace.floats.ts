@@ -4,7 +4,9 @@ import type { JobRun, JobView } from "./jobs.client.ts";
 import type { Reminder } from "./reminders.client.ts";
 import { NEXT_SESSION } from "../../reminders/reminder.types.ts";
 import { words } from "../../lang/lang.ts";
+import { formatChord } from "../../shortcuts/shortcuts.chord.ts";
 import { fmtInt } from "./format.ts";
+import { DEFAULTS, hears, keyLabel, type ActionId } from "./shortcuts.keys.ts";
 
 export type FloatName = "chat" | "notes" | "reminders" | "jobs";
 /** Window event: panel `detail.name` opened or closed; on an open the others close, since they share one place on screen (and one dock). */
@@ -42,10 +44,18 @@ export const BADGE_POLL_MS = 30_000;
 /** localStorage keys of "when the owner last looked at" each panel. */
 export const SEEN_KEY: Record<"notes" | "jobs", string> = { notes: "cm-seen-notes", jobs: "cm-seen-jobs" };
 
-/** Alt+Shift+<letter> (⌥⇧ on a Mac), read from the physical key like the Notes shortcut. */
-export const isAltShift = (e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">, letter: string): boolean =>
-  e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && (e.code === `Key${letter.toUpperCase()}` || (!e.code && e.key.toLowerCase() === letter.toLowerCase()));
-export const altShiftLabel = (letter: string, mac: boolean): string => (mac ? `⌥⇧${letter}` : `Alt+Shift+${letter}`);
+/** The action whose default key is Alt+Shift+<letter>. */
+const byLetter = (letter: string): ActionId | undefined =>
+  (Object.keys(DEFAULTS) as ActionId[]).find((id) => formatChord(DEFAULTS[id]) === `Alt+Shift+Key${letter.toUpperCase()}`);
+/** The key of the action that has Alt+Shift+<letter> (⌥⇧ on a Mac) by default: the user's own key when he chose one. */
+export const isAltShift = (e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">, letter: string): boolean => {
+  const id = byLetter(letter);
+  return !!id && hears(id, e);
+};
+export const altShiftLabel = (letter: string, mac: boolean): string => {
+  const id = byLetter(letter);
+  return id ? keyLabel(id, mac) : "";
+};
 
 /** Highest count a header badge spells out; past it the badge reads "9+" so it stays one small pill. */
 export const BADGE_CAP = 9;

@@ -7,6 +7,7 @@ import { PAGE_WORDS, SETTING_WORDS } from "../src/web/lib/palette.words.ts";
 import { SECTIONS } from "../src/web/lib/settings.registry.ts";
 import { NAV_PAGES, OFF_NAV_PAGES, SETTINGS_NAV } from "../src/web/lib/shell.routes.ts";
 import { keysOf, MORE_SHORTCUTS, TOP_SHORTCUTS, topShortcuts } from "../src/web/lib/shortcuts.list.ts";
+import { setOverrides } from "../src/web/lib/shortcuts.keys.ts";
 import { isHelpKey, isNewChatKey } from "../src/web/lib/shortcuts.ts";
 import { notesShortcutLabel } from "../src/web/lib/notes.float.ts";
 import { altShiftLabel } from "../src/web/lib/workspace.floats.ts";
@@ -39,11 +40,18 @@ describe("F21: one sheet with the shortcuts", () => {
     const sheet = (app: boolean) => renderToStaticMarkup(<ShortcutsList mac all={false} app={app} onAll={noop} />).match(/New chat<\/dt>.*?<\/dd>/)![0].match(/>([^<]+)<\/kbd>/g)!.join("");
     expect([sheet(true), sheet(false)]).toEqual([">⌘</kbd>>N</kbd>", ">⌘</kbd>>⇧</kbd>>O</kbd>"]);
   });
-  test("ten first, all behind one button", () => {
+  test("thirteen first, the voice keys on top, all behind one button", () => {
     const html = renderToStaticMarkup(<ShortcutsList mac all={false} onAll={noop} />);
-    expect(html.match(/<dt/g)).toHaveLength(10);
+    expect(html.match(/<dt/g)).toHaveLength(13);
+    expect(TOP_SHORTCUTS.slice(0, 3).map((s) => [s.what, keysOf(s, true).join("")])).toEqual([["Dictate (tap, or hold while you talk)", "⌥V"], ["Start or pause a conversation", "⌥⇧V"], ["Voice replies on or off", "⌥⇧S"]]);
     expect(html).toContain("Show all shortcuts");
     expect(renderToStaticMarkup(<ShortcutsList mac all onAll={noop} />).match(/<dt/g)).toHaveLength(ALL.length);
+  });
+  test("a key of his own shows on the sheet in place of the default", () => {
+    setOverrides(["notes=Alt+Shift+KeyX"]);
+    try {
+      expect(renderToStaticMarkup(<ShortcutsList mac all={false} onAll={noop} />).match(/Notes<\/dt>.*?<\/dd>/)![0].match(/>([^<]+)<\/kbd>/g)!.join("")).toBe(">⌥</kbd>>⇧</kbd>>X</kbd>");
+    } finally { setOverrides([]); }
   });
   test("? opens it, but never while typing, under a dialog or with another key held", () => {
     const e = { key: "?", metaKey: false, ctrlKey: false, altKey: false };

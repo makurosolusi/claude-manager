@@ -2,6 +2,7 @@
 import { words } from "../../lang/lang.ts";
 import type { NoteMeta } from "../../notes/notes.types.ts";
 import { hashHref } from "./hash.route.ts";
+import { hears, keyLabel } from "./shortcuts.keys.ts";
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface PanelPref { rect: Rect; docked: boolean }
@@ -67,14 +68,12 @@ export function writePref(pref: PanelPref, store?: Pick<Storage, "setItem">): vo
 
 /**
  * Alt+Shift+N (⌥⇧N on a Mac). Cmd/Ctrl+Shift+N is Incognito in Chrome and is swallowed before the page sees it; Alt+Shift+N is not a
- * built-in browser shortcut in Chrome, Firefox or Safari (Alt+Shift+letter is only a page access key). On a Mac Option changes the
- * typed character, so the physical key (`code`) is what counts; `key` covers synthetic events that have no code.
+ * built-in browser shortcut in Chrome, Firefox or Safari (Alt+Shift+letter is only a page access key).
  */
-export const isNotesShortcut = (e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">): boolean =>
-  e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && (e.code === "KeyN" || (!e.code && e.key.toLowerCase() === "n"));
+export const isNotesShortcut = (e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">): boolean => hears("notes", e);
 
 /** The shortcut as shown in the tooltip. */
-export const notesShortcutLabel = (mac: boolean): string => (mac ? "⌥⇧N" : "Alt+Shift+N");
+export const notesShortcutLabel = (mac: boolean): string => keyLabel("notes", mac);
 
 /** Gap kept between the panel and the composer it steps away from. */
 const DODGE_GAP_PX = 8;
