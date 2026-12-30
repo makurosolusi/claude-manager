@@ -128,8 +128,10 @@ export function handleRequest(req: Request, db: Database, port = DEFAULT_DASHBOA
     const denied = guard(req, url, port, hosts);
     if (denied) return denied;
     const local = isLocal(req, url, port);
+    // links: a laptop may send its voice keys here (voice.outside.links.ts).
+    const links = !session.readOnly && session.token !== null ? { links: true } : {};
     // version: the Update button waits for the restarted dashboard to report the new one.
-    return Response.json({ write: !session.readOnly, token: session.token, local, tunnel: !local && isTunnelRequest(req), version: pkg.version, ...pendingView() }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ write: !session.readOnly, token: session.token, ...links, local, tunnel: !local && isTunnelRequest(req), version: pkg.version, ...pendingView() }, { headers: { "Cache-Control": "no-store" } });
   }
   if (url.pathname.startsWith(MONACO_PREFIX)) return guard(req, url, port, hosts) ?? serveMonaco(req); // library files: Host check only, like xterm
   if (url.pathname.startsWith(NOTES_EDITOR_PREFIX)) return guard(req, url, port, hosts) ?? serveNotesEditor(req); // the notes editor's library files, like Monaco

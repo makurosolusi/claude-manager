@@ -9,6 +9,7 @@ import type { BrowserSessionView } from "./browser.api.ts";
 import type { SeenView } from "./browser.seen.hub.ts";
 import type { LedgerRow } from "../browser/browser.ledger.ts";
 import type { BrowserClip } from "../voice/voice.types.ts";
+import type { KeysEvent, KeySign } from "./keys.types.ts";
 import type { Versions } from "./topics.ts";
 import type { OutsideAction } from "../shortcuts/shortcuts.defaults.ts";
 
@@ -122,7 +123,21 @@ export type ClientFrame =
   /** Drive (T-838): the tab got focus or changed visibility; and its answer to a `drive` op (only taken from the tab it went to). */
   | DriveActiveFrame
   | DriveResultFrame
-  | VoiceFrame;
+  | VoiceFrame
+  | LinkFrame;
+
+/**
+ * The voice keys of a laptop, for the pages it has open here through its tunnel (voice.outside.linked.ts); only on a `?link=keys` socket.
+ * `n` counts the events up from 1. `browser`: a browser on the laptop is connected to its end of the tunnel, asked after `tabs` was that.
+ */
+export type LinkFrame = { type: "vlink"; n: number; ev: KeysEvent } | { type: "vlink"; browser: boolean; tabs: number };
+
+/** What the laptop is told: show this sign, open the dashboard at its end of the tunnel, or how it stands here. `n`: the last event seen;
+ *  `busy`: an earlier press still runs; `tabs` goes up whenever a page comes or goes at that port; `ago`: ms since a page was used, null = never. */
+export type LinkedFrame =
+  | { type: "vlink"; sign: KeySign }
+  | { type: "vlink"; open: true }
+  | { type: "vlink"; n: number; busy: boolean; tabs: number; pages: { mic: boolean; talk: boolean; ago: number | null }[] };
 
 /**
  * Spoken replies (voice.relay.ts). `vpage`: sound can play in this page, it is on screen, the owner just used it, a conversation runs in it.
@@ -194,6 +209,7 @@ export type ServerFrame =
   | { type: "vkey"; press: string; action: OutsideAction; down: boolean; lost?: true }
   /** The sign of that press still shows; a page that hears no more beats ends what an outside key began. */
   | { type: "vbeat"; press: string }
+  | LinkedFrame
   | { type: "health"; managerId: string; health: HealthItem[] }
   /** `you`: the server-derived keyboard identity of this connection, `loopback#<tag>` (one per socket) or the device id. */
   /** `own`: the page is on this computer, for sounds only, never access or trust; absent = the connection does not say (or an older server). */

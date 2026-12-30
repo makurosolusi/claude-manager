@@ -13,8 +13,11 @@ const ANSWER_MS = 1500;
 const SIGN_MS = 1500;
 const BEAT_MS = 2000;
 const NOTE_MS = 6000;
-const REOPEN_MS = 5000;
+/** A dashboard is opened at most once in this time. */
+export const REOPEN_MS = 5000;
 const SAY_MAX = 80;
+/** `inputAt` of a page that was never used, before every other time (also one from before this server started). */
+export const NEVER = -Number.MAX_SAFE_INTEGER;
 const OPEN = 1;
 const STATES = ["on", "paused", "off", "blocked", "none"];
 const TEXT = {
@@ -22,13 +25,27 @@ const TEXT = {
   silent: { en: "The dashboard did not answer. Reload it.", id: "Dashboard tidak menjawab. Muat ulang halamannya." },
 } as const;
 
+/** What the choice of a page looks at. */
+export interface PageFacts { talk: boolean; mic: boolean; inputAt: number }
+
+/** The page the key would end comes first (the dictating one for the dictate key, the talking one for any other), then the one used last. */
+export function bestFirst(action: OutsideAction): (a: PageFacts, b: PageFacts) => number {
+  const [first, then] = action === "dictate" ? (["mic", "talk"] as const) : (["talk", "mic"] as const);
+  return (a, b) => Number(b[first]) - Number(a[first]) || Number(b[then]) - Number(a[then]) || b.inputAt - a.inputAt;
+}
+
+/** Words for the sign: one short line, or nothing. */
+export const signText = (text = ""): string | undefined => [...text.replace(/\p{Cc}/gu, "")].slice(0, SAY_MAX).join("") || undefined;
+
 export interface OutsideDeps {
   /** A read-only dashboard, or one without a token: nothing happens. */
   off: boolean;
   sockets: Iterable<Ws>;
   port: number;
   send: (ws: Ws, frame: ServerFrame) => void;
-  page: (ws: Ws) => { talk: boolean; mic: boolean; inputAt: number } | null;
+  page: (ws: Ws) => PageFacts | null;
+  /** The pages on the computer with this listener; by default those on this one. */
+  here?: (ws: Ws) => boolean;
   openDashboard?: () => void;
   lang?: () => OwnerLang;
   now?: () => number;
@@ -39,7 +56,7 @@ export interface OutsideDeps {
 /** The newest press sent to a page. `mic`: that page last said its microphone is open. */
 interface Press { ws: Ws; press: string; action: OutsideAction; mic: boolean }
 
-function openInBrowser(port: number): void {
+export function openInBrowser(port: number): void {
   if (process.platform !== "darwin") return;
   const url = `http://127.0.0.1:${port}/`;
   const failed = (why: string) => console.warn(`dashboard: open ${url} for a voice key: ${why}`);
@@ -68,15 +85,9 @@ export function createOutside(d: OutsideDeps) {
   let unsign: (() => void) | null = null;
   let beat: { press: string; cancel: () => void } | null = null;
 
-  const here = (ws: Ws) => ws.data.hello && ws.readyState === OPEN && (ws.data.own === true || (ws.data.own === undefined && ws.data.hostPort === d.port));
-
-  function pick(action: OutsideAction): Ws | null {
-    if (active) return active.ws;
-    const pages = [...d.sockets].filter(here).flatMap((ws) => { const p = d.page(ws); return p ? [{ ws, ...p }] : []; });
-    // The page the key would end comes first: the dictating one for the dictate key, the talking one for any other.
-    const [first, then] = action === "dictate" ? (["mic", "talk"] as const) : (["talk", "mic"] as const);
-    return pages.sort((a, b) => Number(b[first]) - Number(a[first]) || Number(b[then]) - Number(a[then]) || b.inputAt - a.inputAt)[0]?.ws ?? null;
-  }
+  const here = d.here ?? ((ws: Ws) => ws.data.own === true || (ws.data.own === undefined && ws.data.hostPort === d.port));
+  const pages = () => [...d.sockets].filter((ws) => ws.data.hello && ws.readyState === OPEN && here(ws)).flatMap((ws) => { const p = d.page(ws); return p ? [{ ws, ...p }] : []; });
+  const pick = (action: OutsideAction): Ws | null => (active ? active.ws : pages().sort(bestFirst(action))[0]?.ws ?? null);
 
   function sign(s: KeySign) {
     unsign?.();
@@ -182,10 +193,14 @@ export function createOutside(d: OutsideDeps) {
 
   return {
     ...rules,
+    /** An earlier press still runs in a page here: the next one belongs to it. */
+    busy: () => active !== null,
+    /** The pages a press could go to, to be compared with those of other dashboards. */
+    pages: (): PageFacts[] => (d.off || stopped ? [] : pages().map((p) => ({ talk: p.talk, mic: p.mic, inputAt: p.inputAt === 0 ? NEVER : p.inputAt }))),
     onFrame(ws: Ws, f: Extract<VoiceFrame, { type: "vkeyed" }>) {
       if (d.off || stopped || !active || active.ws !== ws || f.press !== active.press) return;
       if (!STATES.includes(f.state) || (f.say !== undefined && typeof f.say !== "string")) return;
-      const say = [...(f.say ?? "").replace(/\p{Cc}/gu, "")].slice(0, SAY_MAX).join("") || undefined;
+      const say = signText(f.say);
       answer?.();
       answer = null;
       active.mic = f.state === "on";
@@ -217,3 +232,5 @@ export function createOutside(d: OutsideDeps) {
     },
   };
 }
+
+export type Outside = ReturnType<typeof createOutside>;

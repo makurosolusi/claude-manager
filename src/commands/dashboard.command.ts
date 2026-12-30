@@ -33,6 +33,7 @@ import type { Command } from "./command.types.ts";
 import { registerDashboard, unregisterDashboard } from "../server/dashboard.registry.ts";
 import { desktop } from "../server/desktop.broker.ts";
 import { startKeys } from "../server/keys.child.ts";
+import { createLinks } from "../server/voice.outside.links.ts";
 import { stopQuick } from "../server/quick.api.ts";
 import { startChatSearch } from "../search/search.service.ts";
 import { startMemory } from "../memory/memory.service.ts";
@@ -146,7 +147,7 @@ Options:
     const purger = startTrashPurgeLoop(readOnly);
     const stopAutoUpdate = startUpdateLoop(readOnly, isSupervised(), bind, server.port ?? port);
     if (!readOnly) desktop.start();
-    const keys = readOnly ? null : startKeys(hub.outside);
+    const keys = readOnly ? null : startKeys(createLinks({ own: hub.outside }));
     registerDashboard(server.port ?? port);
     process.once("exit", () => unregisterDashboard());
     for (const line of startupLines(bind, server.port ?? port)) console.log(line);

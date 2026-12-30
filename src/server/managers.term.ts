@@ -35,6 +35,8 @@ export interface WsData extends HubWsData {
   elsewhere?: boolean;
   /** The port in the Host header it connected with: a tunnelled page has another one than the dashboard. */
   hostPort?: number;
+  /** Not a page: a laptop's claude-manager that sends its voice keys (voice.outside.linked.ts). */
+  link?: boolean;
   tsubs: Set<string>;
   holders: Map<string, string | null>;
 }

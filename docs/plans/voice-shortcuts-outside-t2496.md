@@ -1,6 +1,6 @@
 # Voice shortcuts while another app is in front (T-2496, stage 2 of T-2494)
 
-Status: designed 31 December 2026; P1 to P5 are built and reviewed, P6 is being built. Way A is chosen; the key half of the trial (section 6) still decides whether it stands.
+Status: designed 31 December 2026; P1 to P5 are built and reviewed, P6 is built. Way A is chosen; the key half of the trial (section 6) still decides whether it stands.
 
 **Decided by the manager**
 
@@ -118,14 +118,15 @@ New config key: `shortcutsOutside: boolean`, default true. No migration.
 ```ts
 // laptop → remote, on /api/managers/ws?link=keys after hello
 { type: "vlink", n, ev: KeysEvent }        // key | locked | sign | stop; n counts these up from 1
-{ type: "vlink", browser: boolean }        // a browser on the laptop is connected to this port
+{ type: "vlink", browser: boolean, tabs } // a browser on the laptop is connected to this port; tabs = the count it was asked at
 // remote → laptop
 { type: "vlink", sign: KeySign }           // show this
 { type: "vlink", open: true }              // open the dashboard at the laptop's port
-{ type: "vlink", n, busy, pages: { mic, talk, ago }[] } // after every event and every change; n = the last event seen
+{ type: "vlink", n, busy, tabs, pages: { mic, talk, ago }[] } // after every event and every change; n = the last event seen;
+                                           // tabs goes up when a page comes or goes at the port; ago: null = never used
 ```
 
-*Signing in.* `GET http://127.0.0.1:<localPort>/api/session` gives the token and a new field `links: true`; without that field (an older version, read-only) there is no link. Then the socket with `Host` and `Origin` of `127.0.0.1:<localPort>`, and `hello`. Both pass today's tunnel checks; nothing in the guards changes. A link socket is not a window, gets no `changed` frames and is never given a reply to read.
+*Signing in.* `GET http://127.0.0.1:<localPort>/api/session` gives the token and a new field `links: true`; without that field (an older version, read-only) there is no link, and it is asked again every minute, because the remote can update itself while the tunnel stays up. Then the socket with `Host` and `Origin` of `127.0.0.1:<localPort>`, and `hello`. Both pass today's tunnel checks; nothing in the guards changes. The remote refuses the link socket (403) when it is read-only or the connection is not a tunnel's. `hello` carries a random id of the laptop's run as `page`, so a reconnect replaces its own dead link instead of blocking it. A link socket is not a window, gets no `changed` frames and is never given a reply to read.
 
 *The laptop.* It learns of its tunnels from `remotes.subscribe` and links to each connected one, only while its own listener runs.
 - A press goes to the dashboard that is busy with an earlier press; else to the best page of all, by the same order as today (recording or talking first, then used last); no page anywhere: its own dashboard opens, as today.
@@ -134,9 +135,9 @@ New config key: `shortcutsOutside: boolean`, default true. No migration.
 - Locked goes to all.
 - No `vlink` answer to an event within 2 s: the link is closed and made again, so a dead line never swallows the keys.
 
-*Which laptop.* Two laptops may use the same port to one remote, and all their connections look alike there (they come from the same Tailscale process, checked). So a link counts only while a browser on that laptop is connected to that port (`lsof`, asked when the number of pages changes and at most every 30 s otherwise). Two links that both count on one port: neither gets a press, because a key on one laptop must never open the microphone of the other.
+*Which laptop.* Two laptops may use the same port to one remote, and all their connections look alike there (they come from the same Tailscale process, checked). So a link counts only while a browser on that laptop is connected to that port (`lsof`, asked when the number of pages changes and at most every 30 s otherwise). Two links that both count on one port: neither gets a press, because a key on one laptop must never open the microphone of the other. A page that just came belongs to nobody until its laptop has answered for the new `tabs`, so an old answer can't claim another laptop's page. A tunnel on the remote dashboard's own port number has no pages, because they would look like the remote's own; the app already refuses such a port.
 
-*When the line drops.* The remote ends what ran (`attach(null)`), the page ends by itself after 6 s without a beat, the laptop takes its sign away.
+*When the line drops.* It is made again after 5 s, then with growing pauses up to 60 s; all links close when the stream of tunnels ends. The remote ends what ran (`attach(null)`), the page ends by itself after 6 s without a beat, the laptop takes its sign away.
 
 - `src/server/voice.outside.links.ts` (new): the laptop's side.
 - `src/server/voice.outside.linked.ts` (new): the remote's side.

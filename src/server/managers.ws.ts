@@ -11,6 +11,7 @@ import { ownComputer } from "./own.computer.ts";
 import { createTerms, keyboardIdOf, type TermOptions, type TermWs as Ws, type WsData } from "./managers.term.ts";
 import { onBump, versions } from "./topics.ts";
 import { SHELL_FRAMES, TERM_FRAMES, WS_CLOSE, type BrowserFrame, type ClientFrame, type ShellFrame, type TermFrame } from "./managers.types.ts";
+import { createLinked } from "./voice.outside.linked.ts";
 import { createOutside } from "./voice.outside.ts";
 import { createShellFrames } from "./workspace.shells.api.ts";
 import { isTunnelOrigin, isTunnelRequest, LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
@@ -73,6 +74,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
   const broker = createBroker(send, session.readOnly || session.token === null, sockets, { terminalInput: opts.terminalInput, ...opts.browser });
   const shellFrames = createShellFrames({ send, readOnly: session.readOnly || session.token === null, sockets, resolveRoot: opts.resolveRoot });
   const outside = createOutside({ off: session.readOnly || session.token === null, sockets, port, send, page: feeds.voice.page, openDashboard: opts.openDashboard });
+  const linked = createLinked({ sockets, port, send, page: feeds.voice.page });
 
   const offRevoke = onRevoke((deviceId) => {
     for (const ws of sockets) {
@@ -121,15 +123,24 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     const { loopback, ip } = requestInfo(req);
     if (!loopback && !device) return fail(HTTP.unauthorized, "pair this device first");
     const by = loopback ? "loopback" : device!.id;
-    const window = windowKind(req.headers.get("user-agent"), hostOf(req), device?.name);
+    const own = ownComputer(req, ip);
     const hostPort = Number(/:(\d+)$/.exec(hostOf(req))?.[1]) || undefined;
-    const data: WsData = { own: ownComputer(req, ip), hostPort, elsewhere: ownerElsewhere(req), window, deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
+    const link = new URL(req.url).searchParams.get("link") === "keys";
+    if (link && (session.readOnly || session.token === null || own !== undefined || hostPort === undefined)) return fail(HTTP.forbidden, "voice keys come only through a tunnel, to a dashboard that can write");
+    const window = link ? null : windowKind(req.headers.get("user-agent"), hostOf(req), device?.name);
+    const data: WsData = { own, hostPort, link, elsewhere: ownerElsewhere(req), window, deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
     return server.upgrade(req, { data }) ? undefined : fail(HTTP.badRequest, "expected a WebSocket upgrade");
+  }
+
+  /** A laptop's voice keys: never among the pages, so it is no window and gets nothing that is meant for them. */
+  function linkFrame(ws: Ws, frame: ClientFrame | null) {
+    if (frame?.type === "ping") send(ws, { type: "pong" });
+    else if (frame?.type === "vlink") linked.onFrame(ws, { ...frame });
   }
 
   const websocket: WebSocketHandler<WsData> = {
     open(ws) {
-      sockets.add(ws);
+      if (!ws.data.link) sockets.add(ws);
       ws.data.helloTimer = setTimeout(() => ws.close(WS_CLOSE.badHello, "no hello"), helloTimeoutMs);
     },
     message(ws, raw) {
@@ -140,9 +151,14 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
         clearTimeout(ws.data.helloTimer!);
         windows.heard(ws.data.window, true);
         send(ws, { type: "ready", you: ws.data.keyboard, own: ws.data.own });
-        if (!(session.readOnly || session.token === null)) feeds.watchVoice(ws, frame.page); // after `ready`: a page that is back answers what it gets again
+        if (ws.data.link) return linked.join(ws, frame.page);
+        if (!(session.readOnly || session.token === null)) {
+          feeds.watchVoice(ws, frame.page); // after `ready`: a page that is back answers what it gets again
+          linked.page(ws, true);
+        }
         return send(ws, { type: "changed", ...versions() });
       }
+      if (ws.data.link) return linkFrame(ws, frame);
       windows.heard(ws.data.window);
       if (!frame) return send(ws, { type: "error", error: "frames must be JSON objects with a type" });
       if (frame.type === "ping") return send(ws, { type: "pong" });
@@ -156,10 +172,14 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
       }
       if (frame.type === "vpage" || frame.type === "vclip" || frame.type === "vask" || frame.type === "vbye") {
         if (session.readOnly || session.token === null) return; // a read-only dashboard is given no replies
-        return feeds.voice.onFrame(ws, frame);
+        feeds.voice.onFrame(ws, frame);
+        return frame.type === "vpage" ? linked.changed() : undefined;
       }
-      if (frame.type === "vkeyed") return outside.onFrame(ws, frame);
-      const feed = frame as Exclude<ClientFrame, ShellFrame | BrowserFrame | { type: "hello" | "ping" | "dactive" | "dresult" | "vpage" | "vclip" | "vask" | "vbye" | "vkeyed" }>; // those returned above
+      if (frame.type === "vkeyed") {
+        outside.onFrame(ws, frame);
+        return linked.keyed(ws, frame);
+      }
+      const feed = frame as Exclude<ClientFrame, ShellFrame | BrowserFrame | { type: "hello" | "ping" | "dactive" | "dresult" | "vpage" | "vclip" | "vask" | "vbye" | "vkeyed" | "vlink" }>; // those returned above
       if (!isSafeSessionId(feed.id)) return send(ws, { type: "error", error: `${feed.type}: id must be a manager id` });
       if (feed.type === "sub" || feed.type === "subscribe") return ws.data.subs.has(feed.id) ? undefined : feeds.join(feed.id, ws);
       if (feed.type === "unsub" || feed.type === "unsubscribe") return feeds.leave(feed.id, ws);
@@ -171,7 +191,9 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     close(ws) {
       sockets.delete(ws);
       if (ws.data.helloTimer) clearTimeout(ws.data.helloTimer);
+      if (ws.data.link) return linked.leave(ws);
       outside.leave(ws);
+      if (ws.data.hello) linked.page(ws, false);
       feeds.unwatchVoice(ws);
       feeds.drive.leave(ws);
       for (const id of [...ws.data.subs]) feeds.leave(id, ws);
@@ -189,6 +211,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     outside,
     stop() {
       outside.stop();
+      linked.stop();
       offRevoke();
       offBump();
       if (burst) clearTimeout(burst);
