@@ -1,0 +1,196 @@
+// One page of the dashboard in a real Chrome, driven through CDP. A small script runs in the page before the app's own: it tells
+// when the microphone opens, what was heard and sent, what the held line shows and what the reply does. It changes nothing but
+// one thing: the microphone waits a moment until the sound file for it is written.
+import type { PageEvent } from "./judge.ts";
+
+const CALL_MS = 15_000;
+const HELD_LABEL = "Terdengar, tidak dikirim";
+const START = 'button[aria-label="Percakapan"]', END = 'button[aria-label="Akhiri percakapan"]';
+
+/** Runs in the page: it must not use anything from outside. */
+function hook(heldLabel: string, endSelector: string): void {
+  const w = window as unknown as Record<string, unknown> & { talkEvent(s: string): void };
+  if (w.talkOpen) return;
+  const tell = (e: Record<string, unknown>) => w.talkEvent(JSON.stringify({ t: Date.now(), ...e }));
+  try {
+    localStorage.setItem("cm-theme", "dark");
+    localStorage.setItem("cm-lang", "id");
+  } catch { return; } // about:blank has no storage and no app
+  // The microphone.
+  const opens = new Map<number, () => void>();
+  let mics = 0;
+  w.talkOpen = (id: number) => opens.get(id)?.();
+  const devices = navigator.mediaDevices;
+  const open = devices.getUserMedia.bind(devices);
+  devices.getUserMedia = async (c) => {
+    if (!c?.audio) return open(c);
+    const id = ++mics;
+    const over = typeof c.audio === "object" && c.audio.autoGainControl === false;
+    await new Promise((r) => setTimeout(r, 40)); // the held line is drawn first
+    await new Promise<void>((r) => { opens.set(id, r); tell({ ev: "mic", id, over }); });
+    const s = await open(c);
+    tell({ ev: "open", id });
+    return s;
+  };
+  // The level the page's own detector reads.
+  const nodes = new WeakSet<object>();
+  const source = AudioContext.prototype.createMediaStreamSource;
+  AudioContext.prototype.createMediaStreamSource = function (s) { const n = source.call(this, s); nodes.add(n); return n; };
+  const connect = AudioNode.prototype.connect as (...a: unknown[]) => AudioNode;
+  AudioNode.prototype.connect = function (this: AudioNode, ...a: unknown[]) {
+    if (nodes.has(this) && a[0] instanceof AnalyserNode) nodes.add(a[0]);
+    return connect.apply(this, a);
+  } as AudioNode["connect"];
+  const read = AnalyserNode.prototype.getFloatTimeDomainData;
+  let top = 0, since = 0;
+  AnalyserNode.prototype.getFloatTimeDomainData = function (b) {
+    read.call(this, b);
+    if (!nodes.has(this)) return;
+    top = Math.max(top, Math.sqrt(b.reduce((s, y) => s + y * y, 0) / b.length));
+    if (Date.now() - since < 250) return;
+    tell({ ev: "level", rms: Math.round(top * 10_000) / 10_000 });
+    since = Date.now();
+    top = 0;
+  };
+  // The reply: only clips that were fetched, not the tones.
+  const clips = new WeakMap<object, number>();
+  let made = 0;
+  const decode = BaseAudioContext.prototype.decodeAudioData;
+  BaseAudioContext.prototype.decodeAudioData = async function (b: ArrayBuffer) { const a = await decode.call(this, b); clips.set(a, ++made); return a; };
+  const start = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (when, from) {
+    const clip = this.buffer ? clips.get(this.buffer) : undefined;
+    if (clip) {
+      clips.set(this, clip);
+      tell({ ev: "clip", clip, from: from ?? 0, seconds: this.buffer!.duration });
+      this.addEventListener("ended", () => tell({ ev: "clipOver", clip }));
+    }
+    return start.call(this, when, from);
+  };
+  const stop = AudioScheduledSourceNode.prototype.stop;
+  AudioScheduledSourceNode.prototype.stop = function (when) {
+    const clip = clips.get(this);
+    if (clip) tell({ ev: "clipOver", clip });
+    return stop.call(this, when);
+  };
+  const value = Object.getOwnPropertyDescriptor(AudioParam.prototype, "value")!;
+  let low = false;
+  Object.defineProperty(AudioParam.prototype, "value", { ...value, set(this: AudioParam, v: number) {
+    if (v === 0.2 || (v === 1 && low)) { low = v !== 1; tell({ ev: "volume", low }); }
+    value.set!.call(this, v);
+  } });
+  // What was written down, asked and sent.
+  const ask = window.fetch.bind(window);
+  window.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
+    const post = (init?.method ?? "GET") === "POST";
+    const body = typeof init?.body === "string" ? init.body : "";
+    if (post && /^\/api\/managers\/[^/]+\/messages$/.test(path)) tell({ ev: "post", text: String((JSON.parse(body) as { text?: string }).text ?? "") });
+    const asked = Date.now();
+    const res = await ask(input, init);
+    if (post && (path === "/api/quick" || path.startsWith("/api/speech/"))) {
+      const call = path === "/api/quick" ? (JSON.parse(body) as { do?: string; text?: string }) : null;
+      void res.clone().json().then((j: Record<string, unknown>) => (call
+        ? tell({ ev: "judge", do: call.do, text: call.text ?? "", kind: String(j.kind ?? j.error ?? res.status), late: j.late === true, ms: Date.now() - asked })
+        : tell({ ev: "words", by: "clip", text: String(j.text ?? ""), error: j.error ?? null }))).catch(() => undefined);
+    }
+    return res;
+  }, { preconnect: () => undefined }) as typeof window.fetch;
+  const Wire = window.WebSocket;
+  window.WebSocket = class extends Wire {
+    constructor(url: string | URL, protocols?: string | string[]) {
+      super(url, protocols);
+      if (!String(url).includes("/api/speech/live")) return;
+      this.addEventListener("message", (e: MessageEvent) => {
+        if (typeof e.data !== "string") return;
+        const f = JSON.parse(e.data) as { type: string; text?: string };
+        if (f.type === "words" || f.type === "delta" || f.type === "final") tell({ ev: "words", by: f.type === "final" ? "final" : "live", text: f.text ?? "", error: null });
+      });
+    }
+  };
+  // What stands on the screen.
+  let held: string | null = null, state: string | null = null;
+  setInterval(() => {
+    const row = document.querySelector(`section[aria-label="${heldLabel}"]:not([inert])`);
+    const text = row?.querySelector("p")?.textContent ?? null;
+    if (text !== held) tell({ ev: "held", text: (held = text) });
+    const now = document.querySelector(endSelector) ? "on" : "off";
+    if (now !== state) tell({ ev: "state", text: (state = now) });
+  }, 25);
+}
+
+interface Answer { id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { message: string } }
+
+export interface TalkPage {
+  /** Presses what `selector` finds, `times` times, as a mouse does. */
+  press(selector: string, times?: number): Promise<void>;
+  waitFor(selector: string, ms: number): Promise<void>;
+  /** The microphone `id` may open now. */
+  letOpen(id: number): Promise<void>;
+  picture(path: string, width: number, height: number): Promise<void>;
+  close(): Promise<void>;
+}
+export const SELECTORS = { start: START, end: END, send: `section[aria-label="${HELD_LABEL}"]:not([inert]) button` } as const;
+const WIDE = { width: 1440, height: 900 };
+const PHONE_MAX = 640;
+
+export async function openPage(port: number, url: string, on: (e: PageEvent) => void, say: (line: string) => void): Promise<TalkPage> {
+  const made = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" });
+  if (!made.ok) throw new Error(`Chrome made no page: ${made.status}`);
+  const target = (await made.json()) as { id: string; webSocketDebuggerUrl: string };
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  const waits = new Map<number, { done(a: Answer): void }>();
+  let last = 0;
+  ws.onmessage = (m) => {
+    const a = JSON.parse(String(m.data)) as Answer;
+    if (a.id !== undefined) return waits.get(a.id)?.done(a);
+    if (a.method === "Runtime.bindingCalled") on(JSON.parse(String(a.params!.payload)) as PageEvent);
+    else if (a.method === "Runtime.exceptionThrown") say(`page: ${JSON.stringify(a.params).slice(0, 300)}`);
+  };
+  await new Promise<void>((resolve, reject) => { ws.onopen = () => resolve(); ws.onerror = () => reject(new Error("the page took no connection")); });
+  const call = (method: string, params: object = {}): Promise<Record<string, unknown>> => new Promise((resolve, reject) => {
+    const id = ++last;
+    const timer = setTimeout(() => { waits.delete(id); reject(new Error(`${method} got no answer in ${CALL_MS / 1000} s`)); }, CALL_MS);
+    waits.set(id, { done(a) { clearTimeout(timer); waits.delete(id); if (a.error) reject(new Error(`${method}: ${a.error.message}`)); else resolve(a.result ?? {}); } });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  const evaluate = async <T>(expression: string): Promise<T> => {
+    const r = (await call("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })) as { result: { value: T }; exceptionDetails?: { text: string } };
+    if (r.exceptionDetails) throw new Error(`the page could not run ${expression.slice(0, 80)}: ${r.exceptionDetails.text}`);
+    return r.result.value;
+  };
+  const size = (width: number, height: number) => call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: width < PHONE_MAX ? 2 : 1, mobile: width < PHONE_MAX });
+  await call("Page.enable");
+  await call("Runtime.enable");
+  await call("Runtime.addBinding", { name: "talkEvent" });
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: `(${hook.toString()})(${JSON.stringify(HELD_LABEL)}, ${JSON.stringify(END)});` });
+  await size(WIDE.width, WIDE.height);
+  await call("Page.navigate", { url });
+
+  return {
+    async waitFor(selector, ms) {
+      const until = Date.now() + ms;
+      while (!(await evaluate<boolean>(`!!document.querySelector(${JSON.stringify(selector)}) && !document.querySelector(${JSON.stringify(selector)}).disabled`))) {
+        if (Date.now() > until) throw new Error(`the page shows no ${selector} after ${ms / 1000} s`);
+        await Bun.sleep(100);
+      }
+    },
+    async press(selector, times = 1) {
+      const at = await evaluate<{ x: number; y: number } | null>(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      if (!at) throw new Error(`there is no ${selector} to press`);
+      for (let i = 0; i < times; i++) for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: i + 1 });
+    },
+    letOpen: (id) => evaluate(`window.talkOpen(${id})`),
+    async picture(path, width, height) {
+      await size(width, height);
+      await Bun.sleep(400); // the layout for this width
+      const { data } = (await call("Page.captureScreenshot", { format: "png" })) as { data: string };
+      await Bun.write(path, Buffer.from(data, "base64"));
+      await size(WIDE.width, WIDE.height);
+    },
+    async close() {
+      ws.close();
+      await fetch(`http://127.0.0.1:${port}/json/close/${target.id}`);
+    },
+  };
+}
