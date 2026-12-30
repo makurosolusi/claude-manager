@@ -438,8 +438,9 @@ private func moreCases() {
 
 /// `opens`: the menu comes up; `takes`: an item becomes its value; `apart`: the menu hangs nowhere in the tree, as in a page.
 /// `shadow`: as Chrome has it, a second menu under the button whose items have no title, and which nothing closes. `lateNs`: the real one comes that much after it.
-private func popUp(opens: Bool = true, takes: Bool = true, apart: Bool = false, shadow: Bool = false, lateNs: UInt64 = 0) -> (mac: Program, el: AXUIElement, isOpen: () -> Bool) {
-  let mac = Program(), items = [("Red", true), ("Green", true), ("Blue", false)].map { mac.add(kAXMenuItemRole, [kAXTitleAttribute: $0.0, kAXEnabledAttribute: $0.1]) }
+/// `blank`: the items of the menu have no title.
+private func popUp(opens: Bool = true, takes: Bool = true, apart: Bool = false, shadow: Bool = false, lateNs: UInt64 = 0, blank: Bool = false) -> (mac: Program, el: AXUIElement, isOpen: () -> Bool) {
+  let mac = Program(), items = [("Red", true), ("Green", true), ("Blue", false)].map { mac.add(kAXMenuItemRole, [kAXTitleAttribute: blank ? "" : $0.0, kAXEnabledAttribute: $0.1]) }
   let menu = mac.add(kAXMenuRole, kids: items), el = mac.add(kAXPopUpButtonRole, [kAXValueAttribute: "Red"], offers: [kAXPressAction])
   let shade = mac.add(kAXMenuRole, kids: ["Red", "Green", "Blue"].map { mac.add(kAXMenuItemRole, [kAXTitleAttribute: "", kAXValueAttribute: $0]) })
   var up: UInt64 = 0
@@ -474,10 +475,12 @@ private func popUpCases() {
 
   let two = popUp(apart: true, shadow: true), gone = popUp(apart: true, shadow: true), slow = popUp(apart: true, shadow: true, lateNs: 200_000_000), only = popUp(opens: false, apart: true, shadow: true)
   let h = two.mac.run(pick("Green"), on: two.el, web: true), i = gone.mac.run(pick("Gree"), on: gone.el, web: true), j = slow.mac.run(pick("Green"), on: slow.el, web: true), k = only.mac.run(pick("Green"), on: only.el, web: true)
-  func green(_ p: (mac: Program, el: AXUIElement, isOpen: () -> Bool)) -> Bool { p.mac.has[p.el]?[kAXValueAttribute] as? String == "Green" && !p.isOpen() }
+  let bare = popUp(blank: true), n = bare.mac.run(pick("Green"), on: bare.el)
+  func green(_ p:(mac: Program, el: AXUIElement, isOpen: () -> Bool)) -> Bool { p.mac.has[p.el]?[kAXValueAttribute] as? String == "Green" && !p.isOpen() }
   check("C26 a pop-up of a page with a second menu under it, without titles", [("picked in the real menu", h.verdict == reached && green(two)),
     ("missing: the names of the real menu, which is closed", i.r?.message == "Nothing there has this name." && names(i.r).first == "Green" && !gone.isOpen() && gone.mac.sent.last == kAXCancelAction),
-    ("the real menu comes late", j.verdict == reached && green(slow)), ("the second one alone: nothing pressed", k.r?.message == "The menu of the pop-up did not come up." && only.mac.sent == [kAXPressAction, kAXCancelAction])])
+    ("the real menu comes late", j.verdict == reached && green(slow)), ("the second one alone: nothing pressed", k.r?.message == "The menu of the pop-up did not come up." && only.mac.sent == [kAXPressAction, kAXCancelAction]),
+    ("a native one without titles is closed", n.r?.message == "The menu of the pop-up did not come up." && !bare.isOpen() && bare.mac.sent == [kAXPressAction, kAXCancelAction])])
 }
 
 /// File > Export > PDF…, Print…, and two items named Twin; Recent is filled only once File is open. What gets pressed is noted by title.

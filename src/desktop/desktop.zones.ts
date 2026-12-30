@@ -61,11 +61,15 @@ function spotlightRule(act: Act, p: Probe): Verdict | null {
 }
 
 /** The parts of Control Centre that change nothing but what the owner hears and sees at once. */
-const HARMLESS_IDS = new Set(["sound", "volume", "brightness", "playing", "nowplaying", "play", "pause", "forward", "backward"]);
+const HARMLESS_IDS = new Set(["sound", "volume", "brightness", "playing", "nowplaying"]);
+/** These count only as the whole id: `airplay-play` or an arrow's `forward` is something else. */
+const PLAYER_IDS = new Set(["play", "pause", "forward", "backward"]);
 /** Words that only say how it is drawn: `…-volume-slider`, `play.fill`. */
 const DRAWN_AS = new Set(["slider", "fill"]);
 const isHarmlessId = (id: string | undefined): boolean => {
   const words = lower(id).split(/[^\p{L}]+/u).filter(Boolean);
+  const [first = "", ...rest] = words;
+  if (PLAYER_IDS.has(first) && (!rest.length || rest.join() === "fill")) return true;
   if (DRAWN_AS.has(words.at(-1) ?? "")) words.pop();
   return HARMLESS_IDS.has(words.at(-1) ?? "");
 };

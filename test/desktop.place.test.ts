@@ -314,8 +314,9 @@ describe("the Dock and the menu bar", () => {
   });
 
   test("8: inside Control Centre the slider and fill that end an id are not its name", async () => {
-    const harmless = ["controlcenter-volume-slider", "controlcenter-display-brightness-slider", "play.fill", "pause.fill", "forward.fill", "backward.fill"];
-    const asked = ["controlcenter-wifi", "controlcenter-airplay", "controlcenter-focus-modes", "controlcenter-wifi-slider", "slider", "fill", undefined];
+    const harmless = ["controlcenter-volume-slider", "controlcenter-display-brightness-slider", "play.fill", "pause", "pause.fill", "forward.fill", "backward.fill"];
+    const asked = ["controlcenter-wifi", "controlcenter-airplay", "controlcenter-focus-modes", "controlcenter-wifi-slider", "slider", "fill", undefined,
+      "controlcenter-airplay-play", "network-play", "screen-sharing.pause", "controlcenter-focus-forward", "square.and.arrow.forward"];
     const all = [...harmless, ...asked];
     const m = mac([MAIL], Object.fromEntries(all.map((id, i) => [`C${i}`, { ...CENTRE, target: target(`C${i}`, { role: "AXSlider", ...(id ? { id } : {}) }) }])));
     const came: [string | undefined, string][] = [];
