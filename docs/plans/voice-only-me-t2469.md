@@ -96,8 +96,8 @@ So today's fault is reproduced (every word of others is sent), and knowing who s
 "menurutmu lebih bagus yang mana" and "terserah kamu" right after another person spoke, "terima kasih ya sudah cukup" (nothing to do),
 and "amel tolong dong", because the prompt does not know the manager's name. From that, three more choices:
 - The prompt is given the manager's call name. A sentence that opens or ends with it is sent without asking the model.
-- *Say it again.* The same words a second time while "Heard, not sent" is on screen are sent. People repeat themselves when nobody
-  answers, so there is nothing to learn. "Iya, buat kamu" and "kirim" send the held words too.
+- *Say "kirim".* "Kirim" and "iya, buat kamu" send the held words, as Send does. The first build also sent words said a second time;
+  that went on 30 December, because a friend who was not heard and a TV repeat themselves too. Words said again are judged like any other.
 - No answer in time (about 1 in 50): sent when only his voice was heard, held when another voice was.
 
 ## Build, after the trials

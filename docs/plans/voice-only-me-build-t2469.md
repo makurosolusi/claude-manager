@@ -138,14 +138,14 @@ voiceOf(near: number, seconds: number): "his" | "maybe" | "other" | "unsure"
 **Order:** {1, 2} together → 3 → 4 → 8. Brief 5 can run beside 3 or 4. Briefs 3, 4 and 8 share `conversation.loop.ts`, so never run them together. Each ends with `bun test <its files>` and `bunx tsc --noEmit`.
 
 ## Added after the review of 1 to 3
-- **3b, the gate's gaps:** a repeat counts only from 3 words on; words already sent do not go out again; the row waits while he
+- **3b, the gate's gaps:** words already sent do not go out again; the row waits while he
   speaks; a verdict counts only for the sentence it was given for; words nobody could judge because an order or another device stood
   in the way (`busy`) are held, not sent.
 - **3c, always visible:** the held row stands above a running order's row, and outside the chat the companion's balloon has the words
   and Send.
-- **3d, corrections:** a repeat sends the words he says now and clears the row; only "kirim" sends the row's own words. This replaces
-  step 3's "send the held text once": the repeat may be a correction ("jangan kirim …"). A first "hold" stays when a later question in
-  the turn gets no verdict.
+- **3d, repeats:** only "kirim" sends the row's words. Words said again are judged like any other, because a friend and a TV repeat
+  themselves too (measured on 30 December); when they go out, the old row leaves. This replaces step 3's "send the held text once". A
+  first "hold" stays when a later question in the turn gets no verdict.
 - **3e, without the balloon:** with the companion minimized, off, popped out or behind a full-screen picture the held words show in
   its own window or as the app's usual notice, with Send.
 
@@ -154,7 +154,7 @@ voiceOf(near: number, seconds: number): "his" | "maybe" | "other" | "unsure"
 - **Another person presses the button:** that voice is "his" for that conversation only.
 
 ## Risks and rollback
-- His own orders were held in 2/30, 2/20 and 3/20 of trials. The cure is one tap, a repeat, or the call name.
+- His own orders were held in 2/30, 2/20 and 3/20 of trials. The cure is one tap, "kirim", or the call name.
 - Pausing was dropped on 22 Dec because the reply played on. Here the sound still stops at once; only the final cut waits for words.
 - The thresholds come from public recordings. If his own turns are marked too often on this Mac, only the lower band stays.
 - Rollback: revert the brief. 1-4 do not depend on the print; without the "voice" file it behaves as today.
