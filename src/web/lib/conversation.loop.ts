@@ -101,7 +101,8 @@ export function createConversation(d: ConvDeps) {
   let cues: CuePrefs = DEFAULT_CUE_PREFS;
 
   let press: { until: number | null } | null = null; // he pressed to speak and no words used it up yet; `until` is set once the mic is open
-  let pressed = false; // the turn being spoken is his by a press: it is sent without a verdict
+  let pressed = false; // the turn being spoken is his by a press: with a clear voice in it, it is sent without a verdict
+  let tapped = false; // he sent the turn being spoken himself (sendNow): it needs neither
   let tail: string | null = null; // the last words of a reply that ended just before this turn began
   let spokeAt = 0; // when the turn being spoken began
 
@@ -202,6 +203,7 @@ export function createConversation(d: ConvDeps) {
   function began(): void {
     const from = spokeAt = mic?.vad.segments()[0]?.from ?? Date.now();
     pressed = press !== null && press.until !== null && from <= press.until;
+    tapped = false;
     tail = r.ended && from - r.ended.at <= TAIL_MS ? r.ended.words : null;
   }
 
@@ -297,7 +299,7 @@ export function createConversation(d: ConvDeps) {
     if (quick.heard(text) === "stop") { b.confirmCut(); return listen(); } // it stops the movement and the reply, not the conversation
     if (endWords(text)) return end(CONV_SAY.words);
     if (pauseWords(text)) { b.confirmCut(); return paused.pause(); } // never sent
-    const byPress = pressed && (clip.clear === null || clip.clear >= CONV.CLEAR_MS); // a sound without a clear voice may not be him
+    const byPress = tapped || (pressed && (clip.clear === null || clip.clear >= CONV.CLEAR_MS)); // a sound without a clear voice may not be him
     const own = last !== null && repeatsTail(text, last); // the manager's own voice, or he repeats it on purpose: only he can tell
     const calls = callsName(text, d.name?.() ?? null);
     const repeat = repeatsHeld(text);
@@ -383,7 +385,7 @@ export function createConversation(d: ConvDeps) {
   /** He sends the turn now instead of waiting out the pause: these words are his, and meant. */
   function sendNow(): void {
     if (state !== "hearing") return;
-    pressed = true;
+    tapped = true;
     tail = null;
     endTurn();
   }

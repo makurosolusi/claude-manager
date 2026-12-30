@@ -301,6 +301,39 @@ describe("in a conversation", () => {
     }
   });
 
+  test("Send now sends the words on screen without a clear voice and without a verdict; the next turn is judged again", async () => {
+    answer = HOLD;
+    const h = await talk();
+    await advance(PRESS_MS + 1_000); // the button that opened the microphone no longer counts
+    await sound("Buka Safari", [steady(() => 0.8, 1_000)]);
+    await quiet(LIVE_FALLBACK.firstMs);
+    expect(h.live.at(-1)).toBe("Buka Safari");
+    calls.length = 0;
+    h.c.sendNow();
+    await advance(500);
+    expect(h.sent).toEqual(["Buka Safari"]);
+    expect(asked()).toEqual([]);
+    expect(getHeld()).toBeNull();
+    await sound("Nanti makan apa", [steady(() => 0.8, 1_000)]);
+    await quiet();
+    expect(asked()).toContain("Nanti makan apa");
+    expect(h.sent).toEqual(["Buka Safari"]);
+    expect(getHeld()?.text).toBe("Nanti makan apa");
+    h.c.stop(null);
+  });
+
+  test("Send now on a thanks written for a tone sends nothing", async () => {
+    const h = await talk();
+    await sound("Terima kasih.", [SERIES.Submarine![0]!]);
+    await quiet(LIVE_FALLBACK.firstMs);
+    expect(h.state()).toBe("hearing");
+    h.c.sendNow();
+    await advance(500);
+    expect(h.state()).toBe("listening");
+    nothing(h);
+    h.c.stop(null);
+  });
+
   test("case 8: a tone and then his order in one turn go out whole", async () => {
     const h = await talk();
     await sound("Terima kasih. Buka Safari.", [SERIES.Submarine![0]!, SERIES.word3![0]!], 600);
