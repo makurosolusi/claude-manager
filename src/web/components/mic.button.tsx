@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Mic, X } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
@@ -6,12 +6,20 @@ import { fmtClock, micNote, needsKey, SPEECH_SETTINGS_HREF, useMic } from "@/lib
 import { words } from "../../lang/lang.ts";
 import { holdPlainMic, useConversationOn } from "@/lib/conversation.lock.ts";
 import { useRecorder } from "@/lib/rec.browser.ts";
+import { ariaKeys, useKeyLabel } from "@/lib/shortcuts.keys.ts";
+import { offerVoice } from "@/lib/voice.keys.ts";
 import { VOICE_BTN, VOICE_NOTE } from "@/components/conversation.button.tsx";
 
 export interface TalkProps { onText: (text: string) => void; onLive?: (text: string) => void }
 
-/** Dictation: the mic, whether it can start here now, and Esc to drop the clip. The text goes to `onText`, never sent by itself. */
-export function useTalk({ onText, onLive }: TalkProps) {
+/** The part of the page a mic stands in: a dialog or floating panel, else the note or the message box. */
+const panelOf = (el: Element): Element => el.closest("dialog, [role=dialog]") ?? el.closest("article, [data-composer-stack]") ?? el;
+/** A button that takes no click now: switched off, or in a message box folded away. */
+const isOff = (el: HTMLButtonElement): boolean => el.disabled || !!el.closest("[inert]");
+
+/** Dictation: the mic, whether it can start here now, its key, and Esc to drop the clip. The text goes to `onText`, never sent by itself.
+ *  `own`: a mic beside a text of its own, not a message box. */
+export function useTalk({ onText, onLive }: TalkProps, own = false) {
   const mic = useMic({ onText, onLive });
   const recording = mic.state === "recording";
   const { phase } = useRecorder();
@@ -27,9 +35,36 @@ export function useTalk({ onText, onLive }: TalkProps) {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [holding]);
-  return { mic, noting, talking };
+
+  // The key does what a click on the button would, so where the button is off or not there it does nothing.
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<Element>(null); // stays known while a conversation's End button stands in its place
+  const at = useCallback((el: HTMLButtonElement | null) => { button.current = el; if (el) panel.current = panelOf(el); }, []);
+  const latest = useRef(mic);
+  latest.current = mic;
+  useEffect(() => offerVoice({
+    root: () => panel.current,
+    own,
+    dictate: {
+      press: () => {
+        const m = latest.current;
+        if (m.running()) { m.toggle(); return false; }
+        return !!button.current && !isOff(button.current) && m.begin();
+      },
+      release: () => latest.current.finish(),
+      running: () => latest.current.running(),
+    },
+  }), [own]);
+  return { mic, noting, talking, at, press: useKeyLabel("dictate") };
 }
-export type Talk = ReturnType<typeof useTalk>;
+/** What the button draws. `at` tells the key where it stands; `press` names the key, "" for none. */
+export interface Talk {
+  mic: Omit<ReturnType<typeof useMic>, "begin" | "finish" | "running">;
+  noting: boolean;
+  talking: boolean;
+  at?: (el: HTMLButtonElement | null) => void;
+  press?: string;
+}
 
 const SAY = words(
   {
@@ -45,7 +80,7 @@ const SAY = words(
 );
 
 /** The dictate button of a `useTalk`: click to talk, click again to write it down (while the mic still opens: to cancel). `tip`: its hint while it is idle. */
-export function TalkButton({ talk: { mic, noting, talking }, tip: idleTip }: { talk: Talk; tip?: string }) {
+export function TalkButton({ talk: { mic, noting, talking, at, press }, tip: idleTip }: { talk: Talk; tip?: string }) {
   const t = SAY();
   const recording = mic.state === "recording";
   const asking = mic.state === "asking";
@@ -53,8 +88,8 @@ export function TalkButton({ talk: { mic, noting, talking }, tip: idleTip }: { t
   const label = recording ? t.stopWrite : asking ? t.cancel : sending ? t.writing : t.talk;
   const tip = recording ? t.stopTip : asking ? t.cancel : noting ? t.noting : idleTip ?? t.ask;
   return (
-    <Tooltip side="top" content={tip}>
-      <button type="button" data-focus-skip="" data-talk={recording ? "on" : sending ? "sending" : "idle"} aria-label={label} title={label} aria-pressed={recording} aria-busy={asking || sending || undefined} disabled={sending || ((talking || noting) && !recording && !asking)} onClick={mic.toggle}
+    <Tooltip side="top" content={press ? <>{tip} <kbd className="font-sans text-muted-foreground [@media(pointer:coarse)]:hidden">{press}</kbd></> : tip}>
+      <button ref={at} type="button" data-focus-skip="" aria-keyshortcuts={press ? ariaKeys("dictate") : undefined} data-talk={recording ? "on" : sending ? "sending" : "idle"} aria-label={label} title={label} aria-pressed={recording} aria-busy={asking || sending || undefined} disabled={sending || ((talking || noting) && !recording && !asking)} onClick={mic.toggle}
         // In a narrow message box the time goes under the stop icon, so recording takes no more width than the mic.
         className={`${VOICE_BTN} gap-1 ${recording ? "bg-tone-danger-bg px-2 text-tone-danger-fg @max-[22rem]/box:flex-col @max-[22rem]/box:gap-0 @max-[22rem]/box:px-0" : ""}`}>
         {sending ? <ActMark act="hear" />
@@ -67,7 +102,7 @@ export function TalkButton({ talk: { mic, noting, talking }, tip: idleTip }: { t
 
 /** A mic of its own (notes); the message box has it in its voice button (voice.button.tsx). */
 export function MicButton(props: TalkProps) {
-  const talk = useTalk(props);
+  const talk = useTalk(props, true);
   const { mic } = talk;
   return (
     <span className="inline-flex">

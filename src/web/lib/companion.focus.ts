@@ -238,6 +238,7 @@ export function trackFocus(doc: Document = document): () => void {
     if (s && !hasSkip(s.el)) setFocusPick(pickFocus([{ ...s, from: "selection" }], routeNow(), doc));
   };
   const onKey = (e: KeyboardEvent) => {
+    if (e.key !== "Alt" && e.type === "keydown") off(); // Alt with another key is a shortcut (⌥V), not pointing
     if (e.key !== "Alt" || e.repeat) return;
     alt = e.type === "keydown";
     if (alt) show(doc.elementFromPoint(last.x, last.y)); else emit(null);

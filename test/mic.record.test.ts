@@ -3,7 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CONV_BUTTON_SAY } from "../src/web/components/conversation.button.tsx";
 import { VoiceButton } from "../src/web/components/voice.button.tsx";
-import { appendTranscript, fmtClock, keepStream, MIC_MAX_MS, MIC_SAY, micError, micUnavailable, needsKey, pickMime, sendAudio, stopDue, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
+import { appendTranscript, fmtClock, keepStream, MIC_MAX_MS, MIC_SAY, micError, micNote, micUnavailable, needsKey, pickMime, sendAudio, stopDue, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
+import { currentLang, setCurrentLang } from "../src/lang/lang.ts";
 import { secureHint } from "../src/web/lib/secure.context.ts";
 
 /** The SpeechView fields these readiness tests don't look at. */
@@ -42,6 +43,15 @@ test("a blocked or missing microphone is explained in plain words", () => {
   expect(micError({ name: "NotAllowedError" })).toBe(MIC_SAY.blocked);
   expect(micError({ name: "NotFoundError" })).toBe(MIC_SAY.none);
   expect(micError(new Error("x"))).toBe(MIC_SAY.failed);
+});
+
+test("what a held key gets to read is there in both languages", () => {
+  expect([micNote(MIC_SAY.notOpen), micNote(MIC_SAY.heldShort)]).toEqual(["The microphone was not open yet. Press the key again.", "That was too short. Hold the key while you talk."]);
+  const before = currentLang();
+  setCurrentLang("id");
+  try {
+    expect([micNote(MIC_SAY.notOpen), micNote(MIC_SAY.heldShort)]).toEqual(["Mikrofon belum siap. Tekan tombolnya lagi.", "Terlalu pendek. Tahan tombolnya sambil bicara."]);
+  } finally { setCurrentLang(before); }
 });
 
 test("on plain http a refused mic names the secure address instead of saying it is blocked", () => {

@@ -8,6 +8,7 @@ import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { useViewport } from "@/lib/notes.float.use.ts";
 import { clipHeld, onClipHeld } from "@/lib/voice.browser.ts";
 import { boxOf, covers, defaultAt, layoutMark, placeFor, readKeep, type Keep, type Point } from "@/lib/rec.place.ts";
+import { listenVoice } from "@/lib/voice.keys.ts";
 import { putReplies } from "@/lib/voice.replies.ts";
 import { pauseSpeech, resumeSpeech, useSpeech, type Speech } from "@/lib/voice.stop.ts";
 import { words } from "../../lang/lang.ts";
@@ -120,11 +121,12 @@ function OffToast({ managerId, ok }: { managerId: string; ok: boolean }) {
   return <Toast tone={ok ? "success" : "danger"} onClose={close} action={ok ? { label: t.undo, onClick: undo } : undefined}>{ok ? t.isOff(name) : t.notOff}</Toast>;
 }
 
-/** Mounted once in the app shell: the bar, its key, and the media keys of the keyboard or headset. */
+/** Mounted once in the app shell: the bar, its key, the voice keys, and the media keys of the keyboard or headset. */
 export function SpeechControls() {
   const speech = useSpeech();
   const answer = offAnswer.use();
   const { state } = speech;
+  useEffect(listenVoice, []);
   useEffect(() => {
     window.addEventListener("keydown", onSpeechPauseKey, true);
     return () => window.removeEventListener("keydown", onSpeechPauseKey, true);

@@ -3,7 +3,7 @@ import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TranscriptItem } from "../src/web/components/manager.chat.list.tsx";
 import { PickChip, PointingChip } from "../src/web/components/pointing.chip.tsx";
-import { asksAboutScreen, getFocusPick, HOVER_HOLD_MS, holdFocus, setFocusPick, splitPointing, takeFocusLine, trackFocus } from "../src/web/lib/companion.focus.ts";
+import { asksAboutScreen, getFocusPick, HOVER_HOLD_MS, holdFocus, onPointMode, setFocusPick, splitPointing, takeFocusLine, trackFocus } from "../src/web/lib/companion.focus.ts";
 import { el, FakeDoc, type FakeEl } from "./web.drive.fake.ts";
 
 // The owner points only when he means to: a selection or an Alt-click goes with any message; a click or a resting mouse only with
@@ -56,6 +56,26 @@ test("an Alt-click goes with the next message, once", () => {
   fire("click", save, { altKey: true });
   expect(takeFocusLine("fix it", false)).toBe(`Owner is pointing at: ${SAVE}`);
   expect(takeFocusLine("fix it", false)).toBeUndefined();
+});
+
+test("Alt shows what he points at; another key with it is a shortcut and ends that at once", () => {
+  const modes: boolean[] = [];
+  const off = onPointMode((m) => modes.push(m !== null));
+  Object.assign(doc, { elementFromPoint: () => save });
+  try {
+    fire("keydown", null, { key: "Alt", repeat: false });
+    expect(modes.at(-1)).toBe(true);
+    fire("keydown", null, { key: "√", code: "KeyV", altKey: true, repeat: false });
+    expect(modes.at(-1)).toBe(false);
+    const shown = modes.length;
+    fire("keydown", null, { key: "Alt", altKey: true, repeat: true });
+    fire("pointermove", save, { clientX: 1, clientY: 1, altKey: true });
+    fire("keyup", null, { key: "√", code: "KeyV", altKey: true });
+    expect(modes.slice(shown)).not.toContain(true);
+    fire("keyup", null, { key: "Alt" });
+    fire("keydown", null, { key: "Alt", repeat: false }); // Alt alone points again
+    expect(modes.at(-1)).toBe(true);
+  } finally { off(); delete (doc as unknown as Record<string, unknown>).elementFromPoint; }
 });
 
 test("a text selection goes with the next message, also after focus moved to the composer", () => {

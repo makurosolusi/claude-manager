@@ -39,6 +39,8 @@ export const MIC_SAY = {
   failed: "The microphone could not start. Try again.",
   noKey: "This computer can't write down what you say; Settings › Voice says why.",
   network: "The recording did not reach the dashboard. Try again.",
+  notOpen: "The microphone was not open yet. Press the key again.",
+  heldShort: "That was too short. Hold the key while you talk.",
 } as const;
 
 const MIC_WORDS = words(
@@ -52,6 +54,8 @@ const MIC_WORDS = words(
     failed: "Mikrofon tidak bisa dimulai. Coba lagi.",
     noKey: "Komputer ini tidak bisa menuliskan ucapan Anda; alasannya ada di Settings › Voice.",
     network: "Rekaman tidak sampai ke dashboard. Coba lagi.",
+    notOpen: "Mikrofon belum siap. Tekan tombolnya lagi.",
+    heldShort: "Terlalu pendek. Tahan tombolnya sambil bicara.",
   },
 );
 
@@ -250,17 +254,18 @@ async function askLive(here: boolean): Promise<LiveAsk> {
 }
 
 /** A toggle recorder: `toggle()` starts (asking for the mic the first time) and stops-and-sends; `discard()` drops the clip (Esc).
+ * For a key that is held: `begin()` starts and says whether it was free to, `finish()` stops and sends, or gives up a mic that is not open yet.
  * `maxMs` stops and sends by itself sooner (Settings › Voice › Try it); `onHeard` also gets who heard it, how fast and the clip;
  * `url` sends the clip elsewhere (a try: POST /api/speech/try/listen); with `here` its words come as in the chat while he speaks, or not at all. */
 export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive, here = false }: { onText: (text: string) => void; maxMs?: number; onHeard?: (h: MicHeard) => void; url?: string; onLive?: (text: string) => void; here?: boolean }) {
   const [state, show] = useState<MicState>("idle");
   const now = useRef<MicState>("idle"); // `state` without waiting for the next draw: a second quick press must see the first
   const setState = (s: MicState) => { now.current = s; show(s); };
-  const drop = useRef<() => void>(() => {}); // ends a press whose microphone is still opening
+  const drop = useRef<(say?: string) => void>(() => {}); // ends a press whose microphone is still opening
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
-  const rec = useRef<{ r: MediaRecorder; stream: MediaStream; started: number; stopped: number | null; keep: boolean; timers: ReturnType<typeof setInterval>[]; level: ReturnType<typeof watchLevel> } | null>(null);
+  const rec = useRef<{ r: MediaRecorder; stream: MediaStream; started: number; stopped: number | null; keep: boolean; held: boolean; timers: ReturnType<typeof setInterval>[]; level: ReturnType<typeof watchLevel> } | null>(null);
   const cb = useRef(onText);
   cb.current = onText;
   const liveCb = useRef(onLive);
@@ -279,10 +284,11 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive, here 
   };
   useEffect(() => () => { drop.current(); if (rec.current) { rec.current.keep = false; if (rec.current.r.state !== "inactive") rec.current.r.stop(); release(); } }, []);
 
-  const stop = (keep: boolean) => {
+  const stop = (keep: boolean, held = false) => {
     const cur = rec.current;
     if (!cur || cur.r.state === "inactive") return;
     cur.keep = keep;
+    cur.held = held;
     cur.stopped = Date.now();
     cur.r.stop();
   };
@@ -331,7 +337,7 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive, here 
     const r = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     const chunks: Blob[] = [];
     const started = Date.now();
-    const cur = { r, stream, started, stopped: null as number | null, keep: true, timers: [] as ReturnType<typeof setInterval>[], level: watchLevel(ctx, stream, started, (vad) => live?.hear(vad)) };
+    const cur = { r, stream, started, stopped: null as number | null, keep: true, held: false, timers: [] as ReturnType<typeof setInterval>[], level: watchLevel(ctx, stream, started, (vad) => live?.hear(vad)) };
     const early = wanted && cur.level.source ? earlyTap(tapOf(cur.level.source)) : null; // kept until the settings are known
     let words: LiveWords | null = null;
     let live: LivePreview | null = null;
@@ -365,7 +371,7 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive, here 
       const quiet = speech?.length === 0; // the mic was read and no speech was in it: never sent (T-886)
       if (!cur.keep || ms < MIC_MIN_MS || quiet) { words?.cancel(); liveCb.current?.(""); }
       if (!cur.keep) { setState("idle"); return; }
-      if (ms < MIC_MIN_MS) { setState("idle"); setMessage(MIC_SAY.short); return; }
+      if (ms < MIC_MIN_MS) { setState("idle"); setMessage(cur.held ? MIC_SAY.heldShort : MIC_SAY.short); return; }
       if (quiet) { setState("idle"); setMessage(MIC_SAY.quiet); return; }
       setState("sending");
       void (async () => {
@@ -409,5 +415,15 @@ export function useMic({ onText, maxMs = MIC_MAX_MS, onHeard, url, onLive, here 
     else if (now.current === "asking") drop.current(); // pressed twice: he does not want it
     else if (now.current === "idle") start();
   };
-  return { state, elapsed, message, code, toggle, discard: () => (now.current === "asking" ? drop.current() : stop(false)), dismiss: () => setMessage(null) };
+  const begin = (): boolean => {
+    if (now.current !== "idle") return false;
+    start();
+    return true;
+  };
+  const finish = () => {
+    if (now.current === "recording") stop(true, true);
+    else if (now.current === "asking") drop.current(MIC_SAY.notOpen);
+  };
+  const running = (): boolean => now.current === "asking" || now.current === "recording";
+  return { state, elapsed, message, code, toggle, begin, finish, running, discard: () => (now.current === "asking" ? drop.current() : stop(false)), dismiss: () => setMessage(null) };
 }
