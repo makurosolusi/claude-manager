@@ -35,6 +35,8 @@ export interface BrowserClip {
   seq?: number;
   /** This turn waits behind the earlier ones of the same manager (T-2345) instead of replacing them. A tab that does not know it replaces them. */
   follows?: true;
+  /** A clip or end frame of the quick sentence (`voice.quick`). */
+  quick?: true;
   /** The last frame of that turn: no audio (`text` is empty, the id is not a clip); the reply is over. */
   end?: true;
   /** With `end`: the owner cut the reply short (T-877), every tab stops all its speech now. A tab that does not know it ignores it. */

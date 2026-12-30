@@ -43,8 +43,8 @@ export interface ReplyStream {
 
 /** `ownerAt`: when the owner sent the message it answers, if known (for the timing). `bridge`: when this reply cuts an older one short,
  *  it leads with BRIDGE (not for an answer to the owner's own message: he knows a new reply is coming). `onUnread`: this many characters
- *  were not read, and why; once for each message, or for the whole turn when it was stopped. */
-export interface ReplyOptions { ownerAt?: number; bridge?: boolean; onUnread?: (chars: number, why: string) => void }
+ *  were not read, and why; once for each message, or for the whole turn when it was stopped. `quick`: marks every frame of the stream. */
+export interface ReplyOptions { ownerAt?: number; bridge?: boolean; quick?: true; onUnread?: (chars: number, why: string) => void }
 
 export interface StreamDeps {
   c: ExplicitCore;
@@ -149,7 +149,7 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
       pump();
     });
   }
-  const tag = (l: Lane) => ({ count: false, managerId, turn: l.turn, seq: l.seq, follows: l.follows });
+  const tag = (l: Lane) => ({ count: false, managerId, turn: l.turn, seq: l.seq, follows: l.follows, quick: o.quick });
   /** Delivers one chunk in the engine's queue, after its audio is made; skipped once its message stopped (it does not wait for the audio then). */
   async function deliverChunk(m: Msg, l: Lane, text: string, cfg: SpeakAs, audio: Promise<Uint8Array | null> | null, given: number): Promise<void> {
     if (!off(m)) await audio?.then(() => {}, () => {}); // a failure is reported by `guarded` below, with the engine's rules

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { endSilenceOf, looksComplete } from "../src/web/lib/conversation.endpoint.ts";
+import { endSilenceOf, looksComplete, soundsOpen } from "../src/web/lib/conversation.endpoint.ts";
 import { createConversation } from "../src/web/lib/conversation.loop.ts";
 import { CONV, countdownOf } from "../src/web/lib/conversation.vad.ts";
 import { LIVE_FALLBACK } from "../src/web/lib/live.fallback.ts";
@@ -25,6 +25,15 @@ describe("a finished sentence", () => {
     ["because", false], ["open the", false], ["a lot of", false], ["start with", false], ["fix the build,", false], ["and then...", false],
     ["deploy", false], ["", false], ["  ", false], ["Jadi.", false], ["UM", false], ["kasih", false],
   ])("%p -> %p", (text, want) => expect(looksComplete(text)).toBe(want));
+});
+
+describe("words a sentence cannot end on", () => {
+  test.each([
+    ["", true], ["  ", true], ["?!", true], ["eh", true], ["buka Safari lalu", true], ["Tolong buka.", true], ["KLIK,", true], ["tekan", true], ["ketik", true],
+    ["cari", true], ["pilih", true], ["isi", true], ["open", true], ["click", true], ["press", true], ["type", true], ["search", true], ["find", true],
+    ["select!", true],
+    ["buka Safari", false], ["buka Safari lalu cari resep soto", false], ["deploy", false], ["pencarian", false], ["mode gelap.", false],
+  ])("%p -> %p", (text, want) => expect(soundsOpen(text)).toBe(want));
 });
 
 describe("the pause that ends the turn", () => {

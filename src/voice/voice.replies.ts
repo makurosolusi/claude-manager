@@ -1,7 +1,8 @@
 import { isDeliveredPrompt } from "../policy/policy.orders.detect.ts";
 import { FORWARDED_LABEL, TELEGRAM_LABEL } from "../telegram/telegram.label.ts";
 import { SAY } from "../speech/speech.listen.ts";
-import { NO_TELEGRAM_WHY, SPEAK_MAX_CHARS, type Explicit, type ReplyStream } from "./voice.explicit.ts";
+import { createChunker } from "./voice.chunks.ts";
+import { NO_TELEGRAM_WHY, SPEAK_MAX_CHARS, type Explicit, type ReplyOptions, type ReplyStream } from "./voice.explicit.ts";
 import { plainLang } from "./voice.plain.ts";
 import { savedModes, saveModes } from "./voice.replies.file.ts";
 import { TurnReader } from "./voice.turn.reader.ts";
@@ -23,6 +24,9 @@ export const FRESH_MS = 15 * 60_000;
 export const REPLIES_IDLE_MS = 6 * 3_600_000;
 /** `speak`: one per manager per this long. */
 export const SPEAK_GAP_MS = 5000;
+/** `voice.quick`: his own message within this long of the sentence does not cut it. */
+export const QUICK_FRESH_MS = 15_000;
+export const QUICK_MAX_CHARS = 400;
 const SWEEP_MS = 60_000;
 const NEW_MESSAGE = "he wrote a new message";
 
@@ -59,7 +63,7 @@ export interface RepliesDeps {
   now?: () => number;
 }
 
-type Handlers = { [K in "voice.speak" | "voice.replies" | "voice.samples" | "voice.use"]: (a: VoiceVerbs[K]["args"]) => Promise<VoiceVerbs[K]["result"]> };
+type Handlers = { [K in "voice.speak" | "voice.quick" | "voice.replies" | "voice.samples" | "voice.use"]: (a: VoiceVerbs[K]["args"]) => Promise<VoiceVerbs[K]["result"]> };
 export interface VoiceReplies {
   /**
    * The owner's own message to `managerId` (never agent, peer or forwarded text): opens the window and may flip the mode.
@@ -102,6 +106,8 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   /** The replies of each manager still being made or sent, also of turns that are over. */
   const reading = new Map<string, Set<ReplyStream>>();
   const lastSpeak = new Map<string, number>();
+  /** Each manager's last quick sentence while no full stop came after it; `met`: his message with its words has arrived. */
+  const quick = new Map<string, { reply: ReplyStream; at: number; met: boolean }>();
   let ready = { ready: false, why: SAY.cantHere as string | null };
 
   try {
@@ -162,10 +168,9 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   const logUnread = (managerId: string, chars: number, why: string) => {
     if (web.has(managerId)) d.log(`voice replies: ${managerId} ${chars} characters not read aloud: ${why}`);
   };
-  function openReply(managerId: string, t: Turn): ReplyStream {
+  function openReply(managerId: string, o: ReplyOptions): ReplyStream {
     speaker = d.explicit()!;
-    // ownerAt: his send time, for Response speed. A reply he did not ask for (a worker's report) that cuts an older one short says so first.
-    const reply = speaker.openReply("web", managerId, { ownerAt: t.owner ? fresh(managerId)?.at : undefined, bridge: !t.owner, onUnread: (chars, why) => logUnread(managerId, chars, why) });
+    const reply = speaker.openReply("web", managerId, { ...o, onUnread: (chars, why) => logUnread(managerId, chars, why) });
     const open = reading.get(managerId) ?? new Set();
     reading.set(managerId, open.add(reply));
     void reply.done.then(() => {
@@ -183,7 +188,8 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
         const t = turnOf(managerId);
         silent = silentWhy(managerId, t);
         if (silent !== null) return false;
-        t.reply ??= openReply(managerId, t);
+        // ownerAt: his send time, for Response speed. A reply he did not ask for (a worker's report) that cuts an older one short says so first.
+        t.reply ??= openReply(managerId, { ownerAt: t.owner ? fresh(managerId)?.at : undefined, bridge: !t.owner });
         speaker?.prepare();
         return true;
       },
@@ -203,12 +209,21 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   const readerOf = (managerId: string) => (turnOf(managerId), readers.get(managerId) ?? newReader(managerId));
   /** Everything of this manager still being read stops, also what a tab has and did not play yet. */
   function hush(managerId: string, why: string) {
+    quick.delete(managerId);
     (d.explicit() ?? speaker)?.stopReply(why, managerId);
-    for (const reply of reading.get(managerId) ?? []) reply.cancel(why);
+    drop(managerId, why);
+  }
+  /** Nothing more of the replies is made, except of `keep`; what the tabs already have is left to play. */
+  function drop(managerId: string, why: string, keep?: ReplyStream) {
+    for (const reply of reading.get(managerId) ?? []) if (reply !== keep) reply.cancel(why);
     const t = turns.get(managerId);
     if (t) t.reply = null;
     readers.get(managerId)?.mute();
   }
+  const freshQuick = (managerId: string) => {
+    const q = quick.get(managerId);
+    return q && now() - q.at < QUICK_FRESH_MS ? q : null;
+  };
   /** The turn is over; what was written is still read. */
   function endTurn(managerId: string) {
     readers.get(managerId)?.end();
@@ -232,6 +247,21 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       const turn = turns.get(a.managerId);
       if (turn) turn.spoke = true; // this turn's next messages are not spoken again; what is being read goes on
       return x.speak(text, o.scope, { managerId: a.managerId });
+    },
+    "voice.quick": async (a): Promise<SpeakResult> => {
+      const no = (why: string): SpeakResult => ({ spoken: false, where: null, why });
+      const id = a?.managerId;
+      if (!id || !web.has(id)) return no("voice replies are off for this manager");
+      if (!d.explicit()) return no("the voice is not running");
+      const text = typeof a.text === "string" ? a.text.trim().slice(0, QUICK_MAX_CHARS) : "";
+      if (!text) return no("give the text to speak");
+      hush(id, "a quick sentence took over");
+      const reply = openReply(id, { ownerAt: Number.isFinite(a.ownerAt) ? a.ownerAt : undefined, quick: true });
+      quick.set(id, { reply, at: now(), met: false });
+      const chunker = createChunker();
+      for (const chunk of [...chunker.push(text), ...chunker.flush()]) reply.say(chunk);
+      reply.end();
+      return reply.done;
     },
     "voice.replies": async (a) => {
       if (typeof a?.on !== "boolean") return state();
@@ -267,7 +297,11 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   return {
     ownerText(managerId, text, scope) {
       owner.set(managerId, { at: now(), scope });
-      hush(managerId, NEW_MESSAGE);
+      const q = freshQuick(managerId);
+      if (q && !q.met) {
+        q.met = true; // the message the quick sentence already speaks of
+        drop(managerId, NEW_MESSAGE, q.reply);
+      } else hush(managerId, NEW_MESSAGE);
       if (scope === "telegram") return { flip: null, line: null }; // no replies mode there: his words switch nothing
       const current = modeIn(scope, managerId);
       if (current) current.at = now(); // he is still here: the idle switch-off counts from now
@@ -307,7 +341,9 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
           turnOf(id);
           return prepare(id);
         }
-        hush(id, NEW_MESSAGE); // what it wrote between his sending and now is stale too
+        const q = freshQuick(id);
+        if (q) drop(id, NEW_MESSAGE, q.reply);
+        else hush(id, NEW_MESSAGE); // what it wrote between his sending and now is stale too
         newTurn(id, tg ? "telegram" : "web");
       } else if (ev.type === "delta" && ev.kind === "text" && typeof ev.text === "string") {
         readerOf(id).delta(msgId, ev.text);

@@ -30,6 +30,15 @@ export function looksComplete(text: string): boolean {
   return CLOSE_PHRASES.some((p) => tail.endsWith(` ${p}`));
 }
 
+/** Commands that still need their object: "buka" alone is not an order yet. */
+const NEEDS_OBJECT = new Set(["buka", "klik", "tekan", "ketik", "cari", "pilih", "isi", "open", "click", "press", "type", "search", "find", "select"]);
+
+/** True when the words cannot be the end of a sentence (or there are none), so nothing may be asked about them yet. */
+export function soundsOpen(text: string): boolean {
+  const last = wordsOf(text).at(-1);
+  return !last || OPEN_WORDS.has(last) || NEEDS_OBJECT.has(last);
+}
+
 /** The pause (ms) that ends the turn: short after complete live words that arrived no more than CONV.LIVE_STALE_MS before the speech
  *  ended (`speechEnd`, the last loud frame), else the full pause. `textAt` is when `text` arrived; null when no live words came. */
 export function endSilenceOf(text: string, textAt: number | null, speechEnd: number): number {
