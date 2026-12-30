@@ -16,7 +16,7 @@ final class DeskCamera: Camera {
 /// focused window of its program from the moment it comes, with a number of its own, and its parent lists it as a child a little later.
 /// Both list a default and a cancel button and have no value for either: the buttons are children with an identifier.
 final class PanelDesk {
-  enum Answer { case goes, asks, ignores, putAway }
+  enum Answer { case goes, asks, ignores, putAway, takenOut, otherDesktop }
   /// How the folder sheet gives its Cancel: as a child, as the value of its attribute, or not at all.
   enum Cancel: CaseIterable { case child, value, none }
   enum View: CaseIterable { case columns, list, icons }
@@ -37,6 +37,8 @@ final class PanelDesk {
   var others: Int?
   /// Windows that macOS still lists though they are not on the screen, and whether they have a place on a desktop: one that is closed and kept has none.
   var away: [Win] = [], hasDesktop = true
+  /// Windows on a desktop that is not shown, and the elements macOS knows no more.
+  private var elsewhere: Set<CGWindowID> = [], over: [AXUIElement] = []
   /// macOS does not answer which windows there are, or on which desktop one is.
   var listsNone = false, isMute = false
   /// Keys and actions in their order, what the program was given, and what is to happen once a key of that name went out, or "set" a text.
@@ -73,7 +75,9 @@ final class PanelDesk {
   }
   /// Puts this one on the screen, where only one is at a time.
   func show() {
-    madeUp = mac.screen; world.places = calls
+    let screen = mac.screen
+    madeUp = screen; world.places = calls
+    madeUp!.value = { [weak self] el, name in self?.over.contains { CFEqual($0, el) } == true ? nil : screen.value(el, name) }
     askPanel = { [weak self] el, _, _, _ in
       guard let self, let name, CFEqual(el, name.el) else { return nil }
       return NSAttributedString(string: "h", attributes: [textColor: CGColor(gray: 1, alpha: dimmed ? 0.25 : 0.85)])
@@ -101,6 +105,7 @@ final class PanelDesk {
   /// It comes up, drawn by its own program or by a host.
   func open(by pid: pid_t = MadeUpZones.letter) {
     let app = mac.app(M.letter)
+    away.removeAll { $0.id == 20 }; over.removeAll { CFEqual($0, panel.el) }
     (asSheet ? page : app).kids.append(panel)
     if !asSheet { app.more[kAXWindowsAttribute] = [panel.el, page.el] as CFArray }
     raise(panel, 20)
@@ -182,6 +187,8 @@ final class PanelDesk {
     c.category = { $0 == M.letter ? "public.app-category.productivity" : nil }
     c.all = { [unowned self] in listsNone ? [] : mac.windows + away }
     c.keeps = { [unowned self] id in !isMute && (hasDesktop || mac.windows.contains { $0.id == id }) }
+    let keeps = c.keeps
+    c.isHere = { [unowned self] id in keeps(id) && !elsewhere.contains(id) }
     c.onDisk = PlaceCalls.macOS.onDisk // the folder that is entered is a real one
     c.set = { [unowned self] el, name, value in
       sent.append("set \(name)")
@@ -218,7 +225,19 @@ final class PanelDesk {
       for (i, name) in ["Cancel", "Replace"].enumerated() { _ = mac.add(kAXButtonRole, name, CGRect(x: 310 + i * 80, y: 310, width: 70, height: 20), in: sheet) }
     case .ignores: break
     case .putAway: putAway()
+    case .takenOut:
+      given = now
+      let own = mac.windows.filter { $0.id == 20 }
+      close(); away += own; over.append(panel.el)
+    case .otherDesktop:
+      otherDesktop(); names([]); page.kids.removeAll { $0 === panel }; over.append(panel.el)
     }
+  }
+  /// The program closes its window as AppKit does an Open window: off the screen and out of its names, and held on to. macOS lists it still, with its
+  /// desktop, as measured on macOS 15.6.
+  func takeOut() {
+    away += mac.windows.filter { $0.id == 10 }; mac.windows.removeAll { $0.id == 10 }
+    names([]); over.append(page.el)
   }
   /// The owner goes to another desktop or hides the program: its windows leave the screen and stay in the list of all.
   func putAway() {
@@ -229,7 +248,7 @@ final class PanelDesk {
   func names(_ windows: [MadeUpZones.Node]) { mac.app(M.letter).more[kAXWindowsAttribute] = windows.map(\.el) as CFArray }
   /// Another desktop, on which the program has a window as well.
   func otherDesktop() {
-    putAway()
+    putAway(); elsewhere.formUnion(away.map(\.id))
     mac.windows = [mac.window(88, M.letter, "Second", page.frame!), mac.window(89, M.notes, "Notes", page.frame!)]
   }
   private func key(_ verb: String, _ what: String, _ still: () throws -> Void) throws {
@@ -365,8 +384,13 @@ private func lateWindows(_ out: inout [String: Bool], _ file: String) {
     // He goes to another desktop, and macOS does not say what became of the window: that is no answer, not a closed one.
     let empty = press(desk(), seconds) { $0.otherDesktop(); $0.names([]); $0.listsNone = true }, mute = press(desk(), seconds) { $0.otherDesktop(); $0.names([]); $0.isMute = true }
     let named = press(desk(), seconds) { $0.otherDesktop(); $0.hasDesktop = false }
+    let takenOut = press(desk(), seconds) { $0.takeOut() }
+    out["46 its program closes it after \(seconds) s and holds on to it, and it has its desktop still: \(takenOut)"] = isClosed(takenOut, ms)
     out["37 it leaves the screen after \(seconds) s and the list of all windows is empty: \(empty), no window has a desktop: \(mute), or it has none and its program names it: \(named)"] = isSent(empty) && isSent(mute) && isSent(named)
   }
+
+  let elsewhere = press(desk(), 0.2) { $0.takeOut(); $0.otherDesktop() }, silent = press(desk(), 0.2) { $0.takeOut(); $0.isMute = true }, unsure = press(desk(), 0.2) { $0.takeOut(); $0.names([$0.page]) }
+  out["46 not when that desktop is not shown: \(elsewhere), macOS tells no desktops: \(silent), or the program names it: \(unsure)"] = isSent(elsewhere) && isSent(silent) && isSent(unsure)
 
   // From behind: what was pressed is gone, alone or with its window, which macOS lists still.
   func dies(whole: Bool) -> Told {
@@ -409,6 +433,20 @@ private func lateWindows(_ out: inout [String: Bool], _ file: String) {
     let end = desk.run(file)
     out["31 the owner puts the Open window away while its button is pressed, \(asSheet ? "as a sheet" : "as a window"): it is not told as closed: \(String(describing: end.got?.verdict))"] = end.got?.verdict == .sent && desk.presses == 1
   }
+  // One program opens it again and again: AppKit frees the closed window at times and holds on to it at others.
+  for asSheet in [false, true] {
+    let how = asSheet ? "as a sheet" : "as a window", desk = PanelDesk("open-panel", asSheet: asSheet, there: [file])
+    desk.mac.windows.append(desk.mac.window(90, M.notes, "Notes", CGRect(x: 20, y: 620, width: 60, height: 60)))
+    for (i, answer) in [PanelDesk.Answer.goes, .takenOut, .takenOut].enumerated() {
+      if i > 0 { desk.unchoose(); desk.open() }
+      desk.answer = answer; desk.given = nil
+      let end = desk.run(file)
+      out["47 an Open window closes by its button for time \(i + 1) in one program, \(how): \(String(describing: end.got?.verdict)) \(end.no?.message ?? "")"] = end.got?.verdict == .done(.windowGone) && desk.given == file && desk.presses == i + 1
+    }
+  }
+  let moved = PanelDesk("open-panel", there: [file]); moved.answer = .otherDesktop
+  let end = moved.run(file)
+  out["47 one that goes with its desktop after the press is not closed: \(String(describing: end.got?.verdict))"] = end.got?.verdict == .sent && moved.presses == 1
 }
 
 func panelTest() -> Never {

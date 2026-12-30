@@ -6,6 +6,8 @@ final class MadeUpMac {
   struct Window {
     let id: Int, pid: pid_t, title: String
     var frame: CGRect, layer = 0, minimised = false, elsewhere = false
+    /// Closed, and its program holds on to it: macOS lists it with its desktop still, and knows its element no more.
+    var takenOut = false
     /// What macOS draws as its title, when that differs.
     var drawnTitle: String?
   }
@@ -20,7 +22,7 @@ final class MadeUpMac {
   var frontmost: Set<pid_t> = []
   var disk: [String: OnDisk] = [:]
   /// How the windows take being changed. `asking`: the sheet with the question is there.
-  enum Closes { case atOnce, asks, ignores, never }
+  enum Closes { case atOnce, takenOut, asks, ignores, never }
   var ignoresAll = false, widest: CGFloat = .infinity, full: Set<Int> = [], closes = Closes.atOnce, asking = false
   /// The close button, and the sheet with what lies in it.
   private static let partBase: pid_t = 33_000_000
@@ -31,7 +33,7 @@ final class MadeUpMac {
 
   static func el(_ id: Int) -> AXUIElement { AXUIElementCreateApplication(windowBase + pid_t(id)) }
   private func at(_ el: AXUIElement) -> Int? { windows.firstIndex { $0.id == Int(axPid(el) - Self.windowBase) } }
-  private func isDrawn(_ w: Window) -> Bool { !w.minimised && !w.elsewhere && !hidden.contains(w.pid) }
+  private func isDrawn(_ w: Window) -> Bool { !w.minimised && !w.elsewhere && !w.takenOut && !hidden.contains(w.pid) }
   private func listed(_ some: [Window]) -> [Win] {
     some.compactMap { w in Win([kCGWindowNumber as String: w.id, kCGWindowOwnerPID as String: Int(w.pid), kCGWindowBounds as String: w.frame.dictionaryRepresentation, kCGWindowLayer as String: w.layer,
                                 kCGWindowName as String: w.drawnTitle ?? w.title, kCGWindowOwnerName as String: programs.first { $0.pid == w.pid }?.app ?? ""] as Json) }
@@ -40,7 +42,8 @@ final class MadeUpMac {
 
   var calls: PlaceCalls {
     PlaceCalls(running: { [self] in programs }, program: { [self] pid in programs.first { $0.pid == pid } }, front: { [self] in programs.first { $0.pid == front } },
-      drawn: { [self] in listed(windows.filter(isDrawn)) }, all: { [self] in listed(windows) }, keeps: { _ in true }, never: isNever,
+      drawn: { [self] in listed(windows.filter(isDrawn)) }, all: { [self] in listed(windows) }, keeps: { _ in true }, isHere: { [self] id in windows.contains { $0.id == Int(id) && !$0.elsewhere } },
+      isOver: { [self] el in at(el).map { windows[$0].takenOut || windows[$0].elsewhere } ?? false }, never: isNever, // the worst case: nobody measured an element on another desktop
       value: { [self] el, name in
         let pid = axPid(el)
         if let i = at(el) {
@@ -56,7 +59,7 @@ final class MadeUpMac {
         if let part = Self.parts[pid] { return name == kAXRoleAttribute ? part.role as CFString : name == kAXValueAttribute ? part.text as CFString : nil }
         if name == kAXWindowAttribute { return pid > Self.focusBase ? Self.el(Int(pid - Self.focusBase)) : nil }
         switch name {
-        case kAXWindowsAttribute: return windows.filter { $0.pid == pid && !$0.elsewhere }.map { Self.el($0.id) } as CFArray
+        case kAXWindowsAttribute: return windows.filter { $0.pid == pid && !$0.elsewhere && !$0.takenOut }.map { Self.el($0.id) } as CFArray
         case kAXFocusedWindowAttribute: return focused[pid].map(Self.el)
         case kAXFocusedUIElementAttribute: return keys[pid].map { AXUIElementCreateApplication(Self.focusBase + pid_t($0)) }
         case kAXFrontmostAttribute: return (pid == front || frontmost.contains(pid)) as CFBoolean
@@ -81,6 +84,7 @@ final class MadeUpMac {
         done.append(action)
         if CFEqual(el, Self.closeButton) {
           if closes == .atOnce { windows.removeFirst() }
+          if closes == .takenOut { windows[0].takenOut = true }
           if closes == .asks { asking = true }
         }
         if !refusesRaise, action == kAXRaiseAction, let i = at(el) { focused[windows[i].pid] = windows[i].id; toFront(i) }

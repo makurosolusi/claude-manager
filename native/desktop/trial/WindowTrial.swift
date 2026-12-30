@@ -31,6 +31,15 @@ func windowTest() -> [String: Bool] {
 
   let saved = mac(), gone = try? step(saved).run(.close)
   out["8 a window that closes is gone"] = gone?.verdict == .done(.windowGone) && gone?.asks == nil && saved.windows.map(\.id) == [11] && saved.done == [kAXPressAction]
+  let held3 = mac(); held3.closes = .takenOut
+  out["8 a window that closes is gone, though its program holds on to it"] = (try? step(held3).run(.close).verdict) == .done(.windowGone) && held3.windows.count == 2
+  for (what, change) in [("is minimised", { $0.windows[0].minimised = true }), ("is hidden with its program", { $0.hidden = [MadeUpMac.letter] }), ("goes with its desktop", { $0.windows[0].elsewhere = true })] as [(String, (MadeUpMac) -> Void)] {
+    let mac = mac(); mac.closes = .ignores
+    var calls = mac.calls
+    let press = calls.press
+    calls.press = { change(mac); return press($0, $1) }
+    out["8 a window that \(what) as its button is pressed is not closed"] = (try? WindowStep(MadeUpMac.el(10), id: 10, pid: MadeUpMac.letter, calls, check: {}).run(.close).verdict) == .sent
+  }
   let quiet = mac(); var silent = quiet.calls, asked = 0
   let drawn = silent.drawn
   silent.drawn = { asked += 1; return asked == 1 ? [] : drawn() }

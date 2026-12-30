@@ -78,7 +78,8 @@ key or a choice that has changed nothing at all by then is looked at until 1.1 s
 after about 2.1 s at most, as `sent`. On a slow Mac, where one look takes longer than that time, there are three looks; what the third shows first came too late to be told from what happens by itself, and
 only a window that comes or closes, or a state or the text of a fill that the step names, still counts there.
 
-A window of the step counts as closed only when macOS lists it nowhere any more, or has no desktop for it and its program names it no more, or when what was pressed is gone with it. From behind it is also closed when neither it
+A window of the step counts as closed only when macOS lists it nowhere any more, or has no desktop for it and its program names it no more, or lists it on a desktop that is shown now while it is not drawn, its program names it no more and macOS knows its element no more (AppKit takes an
+Open window off the screen and may hold on to it: such a window keeps its desktop), or when what was pressed is gone with it. From behind it is also closed when neither it
 nor what was pressed answers any more, though macOS lists it still: that can be the owner's doing. What goes away inside a window that lives proves the step, also beside his moving hand. One that is only away,
 since the owner went to another desktop or hid or minimised the program, says nothing, and neither do the windows that are on the screen instead. No answer of macOS says nothing either. A help tag is no new
 window: it comes up under a pointer that only rests.
