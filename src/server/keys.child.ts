@@ -1,15 +1,20 @@
 import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { appDir } from "../app.paths.ts";
 import { configPath, loadConfigSync, type Config } from "../config/config.store.ts";
-import { readBundle } from "../desktop/desktop.bundle.ts";
-import { defaultDesktopDeps } from "../desktop/desktop.install.ts";
 import { isSupervised } from "../service/service.units.ts";
 import { shortcutEntries } from "../shortcuts/shortcuts.config.ts";
 import { OUTSIDE_ACTIONS, outsideKeys, type OutsideAction, type OutsideKey } from "../shortcuts/shortcuts.defaults.ts";
 import type { KeysEvent, KeysLine, KeysSay, OutsideRules } from "./keys.types.ts";
 
-// Runs the Mac's key listener (`helper keys`) beside the installed dashboard and follows the user's settings.
+// Runs the Mac's key listener (its own program, native/keys) beside the installed dashboard and follows the user's settings.
+
+/** Folder the compiled macOS binary embeds the key listener under (scripts/build.ts). */
+export const KEYS_EMBED_DIR = "keys-program";
+export const KEYS_FILES = ["keys", "version"];
+/** The version names a folder, so nothing else is taken. */
+const VERSION = /^[0-9a-f]{12}$/;
 
 const POLL_MS = 2_000;
 const RESTART_MS = 2_000;
@@ -33,9 +38,9 @@ export interface KeysDeps {
   now: () => number;
   /** A one-shot timer; the result cancels it. */
   after: (ms: number, run: () => void) => () => void;
-  /** Holds the helper files. */
+  /** Holds the key listener's files. */
   bundle: string;
-  /** Gets one folder per helper version. */
+  /** Gets one folder per version of the key listener. */
   folder: string;
   log: (line: string) => void;
 }
@@ -54,7 +59,7 @@ const defaultDeps = (): KeysDeps => ({
     const timer = setTimeout(run, ms);
     return () => clearTimeout(timer);
   },
-  bundle: defaultDesktopDeps().bundle,
+  bundle: Bun.isStandaloneExecutable ? join(import.meta.dir, KEYS_EMBED_DIR) : fileURLToPath(new URL("../../native/keys/bin", import.meta.url)),
   folder: join(appDir(), "keys"),
   log: (line) => console.warn(line),
 });
@@ -183,15 +188,16 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
     });
   }
 
-  /** Puts the helper of this version in its folder. */
+  /** Puts the key listener of this version in its folder. */
   async function install() {
-    const { files, version } = await readBundle(d.bundle);
-    const bytes = files.get("helper")!;
+    const bytes = await Bun.file(join(d.bundle, "keys")).bytes();
+    const version = (await Bun.file(join(d.bundle, "version")).text()).trim();
+    if (!VERSION.test(version)) throw new Error(`${join(d.bundle, "version")} does not hold 12 hex digits`);
     const dir = join(d.folder, version);
-    const file = join(dir, "helper");
+    const file = join(dir, "keys");
     if (statSync(file, { throwIfNoEntry: false })?.size !== bytes.length) {
       mkdirSync(dir, { recursive: true });
-      const temp = join(dir, `helper.${process.pid}.tmp`);
+      const temp = join(dir, `keys.${process.pid}.tmp`);
       writeFileSync(temp, bytes);
       chmodSync(temp, 0o755);
       renameSync(temp, file);
@@ -205,7 +211,7 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
         if (name !== version) rmSync(join(d.folder, name), { recursive: true, force: true });
       }
     } catch (err) {
-      d.log(`keys: remove old helper versions in ${d.folder}: ${text(err)}`);
+      d.log(`keys: remove old key listener versions in ${d.folder}: ${text(err)}`);
     }
   }
 
@@ -215,7 +221,7 @@ export function startKeys(rules: OutsideRules, deps: Partial<KeysDeps> = {}) {
     try {
       const { file, version } = await install();
       if (stopped || !on) return;
-      const run: Run = { proc: d.spawn([file, "keys"]), at: d.now() };
+      const run: Run = { proc: d.spawn([file]), at: d.now() };
       child = run;
       run.proc.exited.then(() => exited(run)).catch((err) => d.log(`keys: after the key listener's exit: ${text(err)}`));
       read(run).catch((err) => d.log(`keys: read from the key listener: ${text(err)}`));

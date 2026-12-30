@@ -1,9 +1,9 @@
 import type { OutsideAction, OutsideKey } from "../shortcuts/shortcuts.defaults.ts";
 
-// The Mac's key listener (`helper keys`) and the dashboard talk in JSON lines, one object each. keys.child.ts runs the listener;
+// The Mac's key listener (native/keys) and the dashboard talk in JSON lines, one object each. keys.child.ts runs the listener;
 // voice.outside.ts decides what a key does. Plan: docs/plans/voice-shortcuts-outside-t2496.md.
 
-/** What the menu bar shows. `on`: the microphone is open, with the running time; `note`: words only; `off`: nothing. */
+/** What the sign on the screen shows. `on`: the microphone is open, with the running time; `note`: words only; `off`: nothing. */
 export interface KeySign { kind: "on" | "note" | "off"; text?: string }
 
 /** Dashboard to listener. The listener exits when its input closes. */

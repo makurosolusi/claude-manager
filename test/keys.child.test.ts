@@ -1,11 +1,15 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { embedsHelper, writeKeysProgram } from "../scripts/build.ts";
 import { spawnKeys, startKeys, type KeysDeps, type KeysProc } from "../src/server/keys.child.ts";
 import type { KeysEvent, KeysLine, OutsideRules } from "../src/server/keys.types.ts";
 import { useTempHome } from "./test.home.ts";
 
 const home = useTempHome();
+
+const VERSION = "0123456789ab";
+const OLD_VERSION = "ffffffffffff";
 
 /** Lets file reads and stream reads finish. */
 const settle = () => Bun.sleep(20);
@@ -49,7 +53,7 @@ function world(over: Partial<KeysDeps> = {}) {
   const bundle = join(home.home, "bundle"), folder = join(home.app, "keys"), configFile = join(home.app, "config.json");
   mkdirSync(bundle, { recursive: true });
   mkdirSync(home.app, { recursive: true });
-  for (const [name, data] of [["helper", "fake helper"], ["Info.plist", ""], ["AppIcon.icns", ""], ["version", "7\n"]] as const) writeFileSync(join(bundle, name), data);
+  for (const [name, data] of [["keys", "fake keys"], ["version", `${VERSION}\n`]] as const) writeFileSync(join(bundle, name), data);
   let time = 1_000;
   let timers: { at: number; run: () => void }[] = [];
   const procs: ReturnType<typeof fakeProc>[] = [];
@@ -124,16 +128,16 @@ test("a test run is never taken for the service, even with its marker inherited"
   }
 });
 
-test("starts the helper of this version with four keys and drops older versions", async () => {
+test("starts the key listener of this version with four keys and drops older versions", async () => {
   const w = world();
-  mkdirSync(join(w.folder, "6"), { recursive: true });
+  mkdirSync(join(w.folder, OLD_VERSION), { recursive: true });
   const keys = startKeys(w.rules, w.deps);
   await settle();
-  const file = join(w.folder, "7", "helper");
-  expect(w.spawned).toEqual([[file, "keys"]]);
+  const file = join(w.folder, VERSION, "keys");
+  expect(w.spawned).toEqual([[file]]);
   expect(statSync(file).mode & 0o777).toBe(0o755);
-  expect(readdirSync(w.folder)).toEqual(["7"]);
-  expect(readdirSync(join(w.folder, "7"))).toEqual(["helper"]);
+  expect(readdirSync(w.folder)).toEqual([VERSION]);
+  expect(readdirSync(join(w.folder, VERSION))).toEqual(["keys"]);
   expect(w.procs[0]!.said).toHaveLength(1);
   expect(w.procs[0]!.said[0]!.endsWith("\n")).toBe(true);
   expect(setOf(w.procs[0]!.said[0]!).map((k) => k.id)).toEqual(["dictate", "conversation", "endConversation", "replies"]);
@@ -232,14 +236,50 @@ test("reads lines in pieces and ignores what is not an event", async () => {
   keys.stop();
 });
 
-test("missing helper files log once and nothing starts", async () => {
+test("a copy of the same version and size is not written again", async () => {
   const w = world();
-  const keys = startKeys(w.rules, { ...w.deps, bundle: join(home.home, "none") });
-  await w.pass(10_000);
-  expect(w.spawned).toEqual([]);
-  expect(w.logs).toHaveLength(1);
-  expect(w.logs[0]).toContain("cannot be read");
+  const file = join(w.folder, VERSION, "keys");
+  mkdirSync(join(w.folder, VERSION), { recursive: true });
+  writeFileSync(file, "KEPT KEYS"); // as long as "fake keys"
+  const keys = startKeys(w.rules, w.deps);
+  await settle();
+  expect(w.spawned).toEqual([[file]]);
+  expect(readFileSync(file, "utf8")).toBe("KEPT KEYS");
   keys.stop();
+});
+
+test("a missing file or a version that is no version logs once and writes nothing", async () => {
+  const breaks: ((bundle: string) => void)[] = [
+    (b) => rmSync(join(b, "keys")),
+    (b) => rmSync(join(b, "version")),
+    ...["../x", "", "0123456789abc", "0123456789AB"].map((v) => (b: string) => writeFileSync(join(b, "version"), v)),
+  ];
+  for (const spoil of breaks) {
+    const w = world();
+    spoil(w.bundle);
+    const keys = startKeys(w.rules, w.deps);
+    await w.pass(10_000);
+    expect(w.spawned).toEqual([]);
+    expect(w.logs).toHaveLength(1);
+    expect(w.logs[0]).toContain("keys: start the key listener:");
+    expect(w.logs[0]).toContain(w.bundle);
+    expect(existsSync(w.folder)).toBe(false);
+    expect(existsSync(join(w.folder, "..", "x"))).toBe(false);
+    keys.stop();
+  }
+});
+
+test("only macOS builds take the key listener, and a missing file stops them", async () => {
+  expect(embedsHelper("bun-darwin-x64", "linux")).toBe(true);
+  expect(embedsHelper("bun-linux-x64", "darwin")).toBe(false);
+  expect(embedsHelper("bun-windows-x64", "darwin")).toBe(false);
+  const { bundle } = world();
+  const out = join(home.home, "out");
+  await writeKeysProgram(out, bundle);
+  expect(readdirSync(out).sort()).toEqual(["keys", "version"]);
+  expect(readFileSync(join(out, "keys"), "utf8")).toBe("fake keys");
+  const empty = join(home.home, "none");
+  await expect(writeKeysProgram(out, empty)).rejects.toThrow(`the key listener is missing keys, version in ${empty}; build it on a Mac with "bun run build:keys"`);
 });
 
 test("stop during a start leaves no program and no timer", async () => {

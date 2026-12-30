@@ -7,7 +7,7 @@ import type { TermWs as Ws } from "./managers.term.ts";
 import type { ServerFrame, VoiceFrame } from "./managers.types.ts";
 
 // What a voice key pressed in another app does (docs/plans/voice-shortcuts-outside-t2496.md): one page on this computer gets it,
-// and its microphone stays open only while the menu bar shows a sign.
+// and its microphone stays open only while the sign on the screen shows.
 
 const ANSWER_MS = 1500;
 const SIGN_MS = 1500;

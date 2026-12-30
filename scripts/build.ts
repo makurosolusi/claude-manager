@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { HELPER_EMBED_DIR, HELPER_FILES } from "../src/desktop/desktop.install.ts";
 import { APP_EMBED_DIR, APP_PAGE, buildApp, compress, SUFFIX, type Encoding } from "../src/server/app.assets.ts";
 import { buildMonaco, MONACO_EMBED_DIR } from "../src/server/monaco.assets.ts";
+import { KEYS_EMBED_DIR, KEYS_FILES } from "../src/server/keys.child.ts";
 import { buildNotesEditor, NOTES_EMBED_DIR } from "../src/server/notes.editor.assets.ts";
 import { VAD_EMBED_DIR, vadSources } from "../src/server/vad.assets.ts";
 import { writeWhatsnew } from "../src/whatsnew/whatsnew.embed.ts";
@@ -34,6 +35,9 @@ export const VAD_OUT = join("dist", ".build", VAD_EMBED_DIR);
 // The files of the helper app that is signed on the owner's Mac (src/desktop/desktop.install.ts); macOS binaries only.
 export const HELPER_OUT = join("dist", ".build", HELPER_EMBED_DIR);
 export const HELPER_SRC = join("native", "desktop", "bin");
+// The key listener for voice shortcuts (src/server/keys.child.ts); macOS binaries only, as the helper.
+export const KEYS_OUT = join("dist", ".build", KEYS_EMBED_DIR);
+export const KEYS_SRC = join("native", "keys", "bin");
 
 export const embedsHelper = (target?: Target, platform: string = process.platform) => (target ? target.includes("darwin") : platform === "darwin");
 
@@ -44,6 +48,15 @@ export async function writeDesktopHelper(dir: string, src: string = HELPER_SRC):
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
   for (const name of HELPER_FILES) await Bun.write(join(dir, name), Bun.file(join(src, name)));
+}
+
+/** Copies the committed key listener to `dir`; a build without it would ship voice shortcuts that never work outside the page. */
+export async function writeKeysProgram(dir: string, src: string = KEYS_SRC): Promise<void> {
+  const missing = KEYS_FILES.filter((name) => !existsSync(join(src, name)));
+  if (missing.length) throw new Error(`the key listener is missing ${missing.join(", ")} in ${src}; build it on a Mac with "bun run build:keys"`);
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  for (const name of KEYS_FILES) await Bun.write(join(dir, name), Bun.file(join(src, name)));
 }
 
 /** Writes the Monaco bundle to `dir` so the binary can embed it (the binary has no node_modules to build it from). */
@@ -83,7 +96,10 @@ export async function writeVad(dir: string): Promise<void> {
 /** Compiles the CLI, the prebuilt dashboard and Monaco bundles and the release notes into one executable. */
 export async function buildBinary(outfile: string, target?: Target): Promise<void> {
   const helper = embedsHelper(target);
-  if (helper) await writeDesktopHelper(HELPER_OUT);
+  if (helper) {
+    await writeDesktopHelper(HELPER_OUT);
+    await writeKeysProgram(KEYS_OUT);
+  }
   await writeApp(APP_OUT);
   await writeMonaco(MONACO_OUT);
   await writeNotesEditor(NOTES_EDITOR_OUT);
@@ -99,7 +115,7 @@ export async function buildBinary(outfile: string, target?: Target): Promise<voi
     compile: {
       outfile,
       ...(target ? { target } : {}),
-      assets: [APP_OUT, MONACO_OUT,NOTES_EDITOR_OUT, WHATSNEW_OUT, VAD_OUT, ...(helper ? [HELPER_OUT] : [])],
+      assets: [APP_OUT, MONACO_OUT,NOTES_EDITOR_OUT, WHATSNEW_OUT, VAD_OUT, ...(helper ? [HELPER_OUT, KEYS_OUT] : [])],
       // Without these the binary would load .env/bunfig.toml from the user's cwd (RND/03 §1). The other two are off by
       // default in 1.4.2; stated so a Bun upgrade can't turn them on. BUN_BE_BUN and BUN_OPTIONS have no switch (hook.command.form.ts).
       autoloadDotenv: false,
