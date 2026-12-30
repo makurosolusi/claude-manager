@@ -211,7 +211,15 @@ process.exit(0);`;
       expect(readFileSync(at("out.log"), "utf8")).toContain("hello log");
     } finally {
       if (pids) signalGroup(pids.outside, "SIGKILL");
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); // the killed child may hold a file briefly
+      // The killed child and its wrapper hold the folder and the log until Windows has cleared them away.
+      for (const end = Date.now() + 20_000; ; await Bun.sleep(250)) {
+        try {
+          rmSync(dir, { recursive: true, force: true });
+          break;
+        } catch (err) {
+          if (Date.now() > end) throw err;
+        }
+      }
     }
   }, 90_000);
 });

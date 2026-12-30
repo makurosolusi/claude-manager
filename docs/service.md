@@ -116,9 +116,11 @@ the new task definition in place (it applies from the next start) and then
 restarts, and uninstall deletes the task and then stops it.
 
 The dashboard's Update button runs a detached helper that outlives the
-dashboard's exit with 75. On Windows this is not verified: the helper may be
-ended with the task, in which case a failed update is not rolled back by itself;
-run `claude-manager update` again from a terminal. On Linux, an update, a going
+dashboard's exit with 75. On Windows, WMI starts that helper outside the task's
+job object, so it goes on while the task is ended. If WMI or PowerShell is
+blocked, the log says so and the helper starts the usual way; it may then end
+with the task, and a failed update is not rolled back by itself: run
+`claude-manager update` again from a terminal. On Linux, an update, a going
 back and a rollback run `systemctl --user reset-failed` first, so systemd's
 start limit does not refuse the restart. On every system: when the old version
 is back and no dashboard answers within 60 s, the helper restarts the service
