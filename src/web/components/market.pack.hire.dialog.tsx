@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/managers.dialog.tsx";
 import { PlanBody } from "@/components/market.pack.plan.tsx";
 import { Toast } from "@/components/toaster.tsx";
-import { Button } from "@/components/ui/button.tsx";
+import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import type { PackHirePlanView } from "../../server/market.types.ts";
 import { toFailure } from "@/lib/agent.write.ts";
 import { hireFailure, hirePack, previewPackHire, singleFlight } from "@/lib/market.packs.ts";
@@ -87,7 +87,7 @@ export function PackHiredNotice({ hired, onClose }: { hired: PackHired | null; o
     <Toast tone={hired.warning ? "warning" : "success"} onClose={onClose} autoDismissMs={TOAST_MS}>
         <p className="font-medium">{SAY().hired(hired.name, hired.hired, hired.reused)}</p>
         {hired.warning && <p className="text-xs">{hired.warning}</p>}
-        <a className="mt-1 inline-flex min-h-9 items-center underline underline-offset-2 max-sm:min-h-11" href={`#/divisions/${encodeURIComponent(hired.divisionId)}`}>{SAY().openDivision}</a>
+        <div className="mt-2 flex flex-wrap gap-2"><a className={buttonVariants({ size: "xs", variant: "outline" })} href={`#/divisions/${encodeURIComponent(hired.divisionId)}`}>{SAY().openDivision}</a></div>
     </Toast>
   );
 }

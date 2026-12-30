@@ -4,6 +4,7 @@ import { fmtUsd } from "@/lib/format.ts";
 import type { JobDone } from "@/components/job.form.tsx";
 import { hostState } from "@/lib/system.status.ts";
 import { Toast } from "@/components/toaster.tsx";
+import { buttonVariants } from "@/components/ui/button.tsx";
 import { getJson } from "@/lib/api.client.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { browserTimeZone, fmtRun } from "@/lib/job.schedule.ts";
@@ -96,7 +97,7 @@ export function JobToast({ done, onClose, link = true }: { done: JobDone | null;
         <p className="font-medium">{done.said ?? (pending ? t.requested(jobTitle(done.job)) : t.job(jobTitle(done.job), wait ? t.wait[wait] : t.title[done.how]))}</p>
         <p className="text-xs break-words">{done.name ?? (pending ? t.checking : doneText(done, wait))}</p>
         {done.warning && <p className="mt-1 text-xs">{done.warning}</p>}
-        {link && <a className="mt-1 inline-flex min-h-9 items-center underline underline-offset-2 max-sm:min-h-11" href={hashHref(`/jobs/${done.job.id}`)}>{t.open}</a>}
+        {link && <div className="mt-2 flex flex-wrap gap-2"><a className={buttonVariants({ size: "xs", variant: "outline" })} href={hashHref(`/jobs/${done.job.id}`)}>{t.open}</a></div>}
     </Toast>
   );
 }

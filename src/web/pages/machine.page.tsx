@@ -158,10 +158,10 @@ export function MachinePage() {
     <div className="@container flex flex-col gap-4">
       <PageHeader title="Machine" icon={HardDrive} description={t.subtitle} />
       {readOnly && <p className="text-xs text-muted-foreground">{t.readOnly}</p>}
-      {notice && <Toast wide tone={notice.tone} onClose={closeNotice}>{notice.text}</Toast>}
-      {close.notice && <Toast wide tone={close.notice.tone} onClose={close.dismissNotice}>{close.notice.text}</Toast>}
+      {notice && <Toast tone={notice.tone} onClose={closeNotice}>{notice.text}</Toast>}
+      {close.notice && <Toast tone={close.notice.tone} onClose={close.dismissNotice}>{close.notice.text}</Toast>}
       {tidied && (
-        <Toast wide tone={tidied.moved ? "success" : tidied.left.length ? "danger" : "info"} onClose={closeTidied}
+        <Toast tone={tidied.moved ? "success" : tidied.left.length ? "danger" : "info"} onClose={closeTidied}
           action={tidied.batches.length ? { label: h.undo, onClick: () => void act(async () => { const r = await undoTidy(tidied.batches); return { tone: r.kept ? "danger" : "success", text: restoreSummary(r) }; }) } : undefined}>
           {[tidied.moved ? `${h.moved(fmtBytes(tidied.bytes))} ${h.freeLater(trash.data?.retentionDays ?? TRASH_DAYS)}` : h.nothingTidied, tidied.left.length ? h.leftOut(tidied.left.join(", ")) : ""].join(" ").trim()}
         </Toast>

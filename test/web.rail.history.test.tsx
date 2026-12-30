@@ -87,7 +87,8 @@ test("\"Archive older chats…\" with the panel closed shows the dialog, then th
   await clickHolding(box, "Not used for 7 days");
   await tick();
   const html = markupOf(box);
-  expect(html).toContain("Undo");
+  expect(markupOf(document.body)).toContain(">Undo</>"); // the toast floats, outside the list
+  expect(html).not.toContain("px-2 pb-2"); // and leaves no empty padded box behind
   expect(html).not.toContain("Search chats");
   root.unmount();
 });

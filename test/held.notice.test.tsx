@@ -16,7 +16,7 @@ import * as managers from "../src/web/lib/managers.list.store.ts";
 const WORDS = "besok saja";
 const g = globalThis as unknown as Record<string, unknown>;
 const PAGE = { innerWidth: 1280, innerHeight: 800, addEventListener() {}, removeEventListener() {} };
-type Records = { target: { nodeName: string; open?: boolean } }[];
+type Records = { type?: "attributes"; target:{ nodeName: string; open?: boolean } }[];
 
 let now = 0;
 let timers: { f: () => void; at: number }[] = [];
@@ -284,9 +284,7 @@ describe("the notice", () => {
     start("min");
     hold();
     expect(raised).toBe(1);
-    flushSync(() => changed([{ target: { nodeName: "DETAILS", open: true } }, { target: { nodeName: "DIALOG", open: false } }]));
-    expect(raised).toBe(1);
-    flushSync(() => changed([{ target: { nodeName: "DIALOG", open: true } }]));
+    flushSync(() => changed([{ type: "attributes", target: { nodeName: "DIALOG", open: true } }]));
     expect(raised).toBe(2);
   });
 });

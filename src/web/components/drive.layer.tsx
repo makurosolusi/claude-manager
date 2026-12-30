@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DriveEvent, DriveResult } from "../../host/drive.types.ts";
 import { ShowOfferToast } from "@/components/show.toast.tsx";
 import { Toast, ACTION_TOAST_MS } from "@/components/toaster.tsx";
-import { Button } from "@/components/ui/button.tsx";
+import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { DrivePlanCard, type PlanAsk } from "@/components/drive.plan.tsx";
 import { OwnerPointer } from "@/components/drive.pointer.tsx";
 import { trackFocus } from "@/lib/companion.focus.ts";
@@ -138,8 +138,8 @@ export function DriveLayer() {
       {note && <Toast key={note.key} tone={note.tone} autoDismissMs={ACTION_TOAST_MS} onClose={close}>
         <p>{note.text}</p>
         {note.stopped
-          ? <p className="mt-1"><a className="underline" href={SETTINGS_HREF}>Turn it back on in Settings › General</a></p>
-          : <div className="mt-2 flex gap-2">
+          ? <div className="mt-2 flex flex-wrap gap-2"><a className={buttonVariants({ size: "xs", variant: "outline", className: "h-auto min-h-6 whitespace-normal" })} href={SETTINGS_HREF}>Turn it back on in Settings › General</a></div>
+          : <div className="mt-2 flex flex-wrap gap-2">
               {note.undo && <Button size="xs" variant="outline" onClick={() => { undo(); close(); }}>Undo</Button>}
               <Button size="xs" variant="outline" onClick={stop}>Stop</Button>
             </div>}

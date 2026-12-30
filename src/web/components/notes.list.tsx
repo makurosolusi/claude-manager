@@ -231,7 +231,7 @@ export function useNoteQuickActions(onChanged: () => void): { actions: NoteQuick
   };
   const undo = notice?.undo;
   const toast = notice && (
-    <Toast tone={notice.tone} onClose={close} wide
+    <Toast tone={notice.tone} onClose={close}
       action={undo ? { label: SAY().undo, onClick: () => void restoreNote(undo).then(onChanged,(e: unknown) => fail(SAY().restoreWhat, e)) } : undefined}>
       {notice.text}
     </Toast>

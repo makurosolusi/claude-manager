@@ -170,5 +170,14 @@ export function UndoDeleteBar() {
 export function UndoDeleteToast() {
   const u = useUndoOffer();
   if (!u.offer || u.hosts > 0) return null;
-  return <Toast tone={u.error ? "danger" : "success"} wide onClose={u.close}><UndoLine u={u} offer={u.offer} /></Toast>;
+  const offer = u.offer;
+  // Not the toast's `action`: the toast stays until the restore answers, and tells a failure.
+  return (
+    <Toast tone={u.error ? "danger" : "success"} onClose={u.close}>
+      {u.error ?? offer.text}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button type="button" size="xs" variant="outline" disabled={u.busy} onClick={() => u.undo(offer)}>{SAY().undo}</Button>
+      </div>
+    </Toast>
+  );
 }

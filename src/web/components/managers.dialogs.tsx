@@ -55,7 +55,8 @@ export function RowNoticeBar({ notice: n, onClose }: { notice: RowNotice; onClos
   return (
     <Toast tone={n.tone} onClose={onClose}>
       {n.text}
-      {n.action && <> · <button type="button" onClick={() => { onClose(); n.action!.run(); }} className="font-medium underline underline-offset-2 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">{n.action.label}</button></>}
+      {/* Not the toast's `action`: closed before it runs, so a notice the action sets is kept. */}
+      {n.action && <div className="mt-2 flex flex-wrap gap-2"><Button type="button" size="xs" variant="outline" onClick={() => { onClose(); n.action!.run(); }}>{n.action.label}</Button></div>}
     </Toast>
   );
 }

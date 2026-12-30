@@ -5,6 +5,7 @@ import { pausableTimer } from "../src/web/components/notice.bar.tsx";
 import { Panel } from "../src/web/components/panel.tsx";
 import { ACTION_TOAST_MS, placeRegion, raiseRegion, SLOT_CLASSES, Toast, TOASTER_REGION } from "../src/web/components/toaster.tsx";
 import { armUpdateToast, UPDATE_TOAST_MS } from "../src/web/components/whatsnew.toast.tsx";
+import { PanelToast } from "../src/web/components/workspace.panel.ui.tsx";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
 
@@ -166,6 +167,22 @@ describe("update toast", () => {
     } finally { jest.useRealTimers(); }
     const source = await Bun.file(new URL("../src/web/components/whatsnew.toast.tsx", import.meta.url)).text();
     expect(source).not.toContain("markAllSeen");
+  });
+});
+
+describe("buttons in a floating notice", () => {
+  const one = { label: "Undo", onClick: noop };
+
+  test("two actions stand in one wrapping row, none underlined", () => {
+    const out = html(<PanelToast text="Moved" action={one} also={{ label: "Open", onClick: noop }} onClose={noop} />);
+    expect(out).toMatch(/<div class="mt-2 flex flex-wrap gap-2"><button[^>]*>Undo<\/button><button[^>]*>Open<\/button><\/div>/);
+    expect(out).not.toContain("underline");
+  });
+
+  test("one action is the toast's own, and a problem still stays until closed", () => {
+    const toast = PanelToast({ text: "Failed", tone: "danger", action: one, onClose: noop }) as ReactElement<{ action?: unknown; autoDismissMs?: number }>;
+    expect(toast.props.action).toBe(one);
+    expect(toast.props.autoDismissMs).toBe(0);
   });
 });
 

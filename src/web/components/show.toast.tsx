@@ -13,8 +13,8 @@ export function ShowOfferToast({ offer, onClose, onShow = goTo }: { offer: ShowO
   return (
     <Toast tone="info" autoDismissMs={SHOW_TOAST_MS} onClose={onClose}>
       <p>{SAY().wants(offer.by)} <strong>{offer.label}</strong></p>
-      <div className="mt-2 flex gap-2">
-        <Button size="xs" onClick={() => { onShow(offer); onClose(); }}>{SAY().show}</Button>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button size="xs" variant="outline" onClick={() => { onShow(offer); onClose(); }}>{SAY().show}</Button>
         <Button size="xs" variant="outline" onClick={onClose}>{SAY().dismiss}</Button>
       </div>
     </Toast>

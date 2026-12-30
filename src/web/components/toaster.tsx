@@ -118,8 +118,6 @@ export interface ToastProps {
   action?: ToastAction;
   /** Title line first, then at most a line and a link. */
   children: ReactNode;
-  /** Kept for callers with longer text; every notice has the one width. */
-  wide?: boolean;
 }
 
 /** Classes of the toast's own box. */

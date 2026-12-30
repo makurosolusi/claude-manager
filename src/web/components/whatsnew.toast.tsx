@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { words } from "../../lang/lang.ts";
 import type { WhatsnewView } from "../../whatsnew/whatsnew.types.ts";
 import { Toast } from "@/components/toaster.tsx";
+import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { GoBackConfirm } from "@/components/update.back.tsx";
 import { useUpdate } from "@/components/update.card.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
@@ -28,9 +29,12 @@ const SAY = words({ view: "View", goBack: (v: string) => `Go back to ${v}` }, { 
 export function UpdateToast({ view, onClose, goBack }: { view: Pick<WhatsnewView, "version" | "unread">; onClose: () => void; goBack?: { to: string; onClick: () => void } }) {
   useEffect(() => armUpdateToast(onClose, document), [onClose]);
   return (
-    <Toast tone="info" autoDismissMs={0} action={goBack && { label: SAY().goBack(goBack.to), onClick: goBack.onClick }} onClose={onClose}>
-      <span className="font-medium">{toastText(view)}</span>{" "}
-      <a href={hashHref(WHATSNEW_PATH)} onClick={onClose} className="font-medium underline underline-offset-2">{SAY().view}</a>
+    <Toast tone="info" autoDismissMs={0} onClose={onClose}>
+      <span className="font-medium">{toastText(view)}</span>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <a href={hashHref(WHATSNEW_PATH)} onClick={onClose} className={buttonVariants({ size: "xs", variant: "outline" })}>{SAY().view}</a>
+        {goBack && <Button type="button" size="xs" variant="outline" onClick={() => { goBack.onClick(); onClose(); }}>{SAY().goBack(goBack.to)}</Button>}
+      </div>
     </Toast>
   );
 }

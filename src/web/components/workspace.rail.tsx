@@ -265,7 +265,8 @@ export function ChatsNav({ root, chatId, recents, onNavigate, onChanged, view, p
         {outcome}
       </div>}
       {/* A closed panel takes no room, but what an action from "…" leaves is still told, with its Undo. */}
-      {!shown && (clean.toast || failure) && <div ref={reveal} className="px-2 pb-2">{outcome}</div>}
+      {/* The toast floats elsewhere: only a failure line needs a box here. */}
+      {!shown && (clean.toast || failure) && <div ref={reveal} className={failure ? "px-2 pb-2" : "contents"}>{outcome}</div>}
       <ConfirmDialog open={ask !== null} destructive title={t.askTitle(ask?.length ?? 0)} body={`${deleteSummary(ask ?? [])} ${forGoodNote()}`} confirmLabel={t.del} cancelLabel={t.cancel} onCancel={() => setAsk(null)}
         onConfirm={() => { const picks = ask; setAsk(null); if (picks) clean.del(picks); }} />
       <ArchiveOlderDialog open={older} root={root?.id} projectName={root?.name} names={names} onClose={() => setOlder(false)} onArchive={clean.archiveOlder} />

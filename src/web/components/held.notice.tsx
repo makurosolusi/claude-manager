@@ -8,21 +8,19 @@ import { setHeld, type HeldRow } from "@/lib/held.client.ts";
 
 const drop = () => setHeld(null);
 
-/** Keeps the toast region over a dialog or a full-screen view that opens after the notice. */
-function useStayOnTop(): void {
+/** Keeps the toast region over a full-screen view that opens after the notice (the toast itself sees to dialogs). */
+function useOverFullscreen(): void {
   useEffect(() => {
     const raise = () => { const el = document.getElementById(TOASTER_ID); if (el) raiseRegion(el); };
-    const watch = new MutationObserver((all) => { if (all.some((m) => m.target.nodeName === "DIALOG" && (m.target as HTMLDialogElement).open)) raise(); });
-    watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["open"] });
     document.addEventListener("fullscreenchange", raise);
-    return () => { watch.disconnect(); document.removeEventListener("fullscreenchange", raise); };
+    return () => document.removeEventListener("fullscreenchange", raise);
   }, []);
 }
 
 /** The notice itself. Its cross drops the words; the row's own clock ends it, so the toast has none. */
 function Notice({ row }: { row: HeldRow }) {
   const keep = useKeepHeld();
-  useStayOnTop();
+  useOverFullscreen();
   return ( // the toast lands in the shared region, but its events still come up here, the cross included
     <div className="contents" {...keep}>
       <Toast tone="info" autoDismissMs={0} onClose={drop}>

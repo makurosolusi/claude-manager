@@ -96,8 +96,8 @@ export function MemoryDetail({ brainKey, row, readOnly, params, refresh, onListC
         )}
       </header>
       {d.notice && (
-        <Toast tone="success" onClose={d.closeNotice} wide>
-          <span className="inline-flex flex-wrap items-center gap-2">{d.notice.text}{d.notice.undo && <Button size="xs" variant="outline" onClick={() => { d.notice?.undo?.(); d.closeNotice(); }}>{t.undo}</Button>}</span>
+        <Toast tone="success" onClose={d.closeNotice} action={d.notice.undo && { label: t.undo, onClick: d.notice.undo }}>
+          {d.notice.text}
         </Toast>
       )}
       {d.stale && (

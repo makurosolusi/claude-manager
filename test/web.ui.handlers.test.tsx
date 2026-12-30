@@ -34,10 +34,6 @@ describe("Toast portal", () => {
     expect((appended[0]!.kids as { attrs: object }[]).map((k) => k.attrs)).toMatchObject([{ "data-slot": "messages" }, { "data-slot": "toasts", "aria-live": "polite" }]);
     expect(first.containerInfo).toMatchObject({ attrs: { "data-slot": "toasts" } });
   });
-  test("wide no longer changes the width", () => {
-    const of = (wide: boolean) => renderToStaticMarkup(<Toast tone="info" onClose={() => {}} wide={wide}>x</Toast>);
-    expect(of(true)).toBe(of(false));
-  });
 });
 
 describe("useUrlPref.set", () => {

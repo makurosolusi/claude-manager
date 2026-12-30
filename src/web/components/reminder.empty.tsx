@@ -56,11 +56,8 @@ export function AllDone({ filtered }: { filtered: boolean }) {
 export function ReminderToastBar({ toast, onClose }: { toast: ReminderToast | null; onClose: () => void }) {
   if (!toast) return null;
   return (
-    <Toast tone="success" onClose={onClose}>
-      <div className="flex items-center gap-2">
-        <p className="min-w-0 flex-1 truncate">{toast.text}</p>
-        {toast.undo && <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => { toast.undo!(); onClose(); }}>{SAY().undo}</Button>}
-      </div>
+    <Toast tone="success" onClose={onClose} action={toast.undo && { label: SAY().undo, onClick: toast.undo }}>
+      <p className="truncate">{toast.text}</p>
     </Toast>
   );
 }

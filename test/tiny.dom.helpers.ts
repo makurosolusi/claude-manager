@@ -17,6 +17,7 @@ class TinyNode {
   get textContent(): string { return this.nodeValue ?? this.childNodes.map((c) => c.textContent).join(""); }
   set textContent(v: string) { if (this.nodeType === 3) this.nodeValue = v; else { this.childNodes = []; if (v) this.appendChild(new TinyNode(3, "#text", v)); } }
   appendChild(n: TinyNode): TinyNode { return this.insertBefore(n, null); }
+  append(n: TinyNode): void { this.appendChild(n); }
   insertBefore(n: TinyNode, before: TinyNode | null): TinyNode {
     n.parentNode?.removeChild(n);
     this.childNodes.splice(before ? this.childNodes.indexOf(before) : this.childNodes.length, 0, n);
