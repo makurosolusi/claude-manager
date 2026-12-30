@@ -1,1 +1,1 @@
-A file you open in the Workspace panel can be read at once, also from another computer: its text shows while the editor is still loading.
+**A file opens at once in the Workspace panel.** Over a slow connection its text can be read in a fraction of a second instead of several: it shows while the editor is still loading, and the editor is no longer downloaded again on every visit.
