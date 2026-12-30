@@ -47,3 +47,24 @@ export interface QuickOut {
   /** steps: not over yet; ask again with "more". */
   more?: boolean;
 }
+
+/** An ended order as his chat shows it later. It is kept exactly when no message with his words went to the manager, so the chat
+ *  never shows the same words twice. GET /api/quick?manager=<id> answers { orders: QuickPast[] }, oldest first. */
+export interface QuickPast {
+  /** With `turn`: the page's own row of it, while that still stands. */
+  page: string;
+  turn: number;
+  /** When he said it, ISO. */
+  at: string;
+  words: string;
+  mac: string;
+  /** done: all of it. stopped: he stopped it. handed: the manager was told to go on. */
+  end: "done" | "stopped" | "handed";
+  /** As in QuickOut, with typed text left out: `type "…"`, `fill "Name" "…"`. */
+  did: string[];
+  unsure: string[];
+  /** handed: as in QuickOut. */
+  why?: QuickWhy | QuickHalt;
+  who?: string;
+  about?: string;
+}
