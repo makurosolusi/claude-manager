@@ -16,6 +16,7 @@ late answer never makes it longer. The server gives the voice to another page on
 - `ms` is 3000 when another page that can speak is connected, else 15000 (one page only: a short break in the line is not heard).
 - Lease over with no answer: the page holds where it is. Yes: it goes on. No: it drops that reply without telling the host.
 - `vbye`, sent on `pagehide` and when the owner's voice is switched off here: the lease ends at once, the reply moves at once.
+  After `pagehide` the page asks and reports nothing; shown again (`pageshow`, back/forward) it says itself once, as on a new line.
 - A closed line says nothing about the page: only `vbye` or `until` counts, whatever the close code.
 - After a server start nobody gets a yes or a clip for 15500 ms, except a page whose first `vpage` says that its lease is still fresh.
 - That first `vpage` also carries `have` (the clips it still holds) and `done` (those it read), so a new server knows what is left.
@@ -56,7 +57,11 @@ the text, and it gets at most 15.5 seconds ahead. Nobody else speaks before that
 - With two pages and a dead line the voice pauses after 3 seconds; with a server restart longer than that, until 15.5 seconds after the start.
 - The server restarts, and then the only page that held the sentences dies: those older than 60 seconds are lost (random day 6538),
   as are older ones that no page had at the restart. The host no longer has their clips. No second voice is heard.
+  The same when voice is switched off in that page before its line is back (random days 621, 2608 and 2748 of 5,500).
 - Voice off in the only page: its reply waits 60 seconds for a page with voice on, then it is dropped.
 - A page that paused and is gone longer than its lease loses the reply to another page.
 - An earlier build: clips sent on its dead line are lost, and one sentence longer than about 15.5 seconds, given just before a
   server restart, may overlap with the next page.
+- Voice switched off beside a conversation ends what the tab player was reading for another manager; no other device gets it.
+- The host's clock is set back between a reply's first clip and his stop: that stop cuts nothing of it.
+- A single page whose lease ran out before its line was back after a server restart waits until 15.5 seconds after the start.

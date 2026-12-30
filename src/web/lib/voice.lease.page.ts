@@ -33,6 +33,8 @@ export class PageLease {
   private asking: ReturnType<typeof setInterval> | null = null;
   private beat: ReturnType<typeof setInterval> | null = null;
   private silence: ReturnType<typeof setTimeout> | null = null;
+  /** The page closes, or rests in the browser's back/forward memory: it asks for nothing until it is shown again. */
+  gone = false;
   constructor(private readonly d: PageLeaseDeps) {}
 
   fresh(): boolean { return clock() < silentAt(this.end, document.visibilityState === "hidden"); }
@@ -40,7 +42,7 @@ export class PageLease {
   /** Something changed here: a clip came, he paused or went on, the reply is over, the page was hidden. */
   check(): void {
     const holds = this.d.holds();
-    if (!holds || pausedByOwner()) {
+    if (!holds || this.gone || pausedByOwner()) {
       this.giveUp();
       return holdForLine(holds); // going on after his pause needs a new yes
     }
@@ -77,10 +79,10 @@ export class PageLease {
     this.asking = this.beat = this.silence = null;
   }
 
-  /** The page closes: silent, and no more questions. */
+  /** The page closes: silent, and no more questions, whoever calls `check` or `ask`. */
   leave(): void {
-    this.giveUp();
-    holdForLine(this.d.holds());
+    this.gone = true;
+    this.check();
   }
 
   private gate(): void {

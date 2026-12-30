@@ -40,7 +40,7 @@ export function tellPage(input = false): void {
   report(input);
 }
 function report(input: boolean, newLine = false): void {
-  if (!line || !lease) return;
+  if (!line || !lease || lease.gone) return;
   const off = !soundOn() && givenClips("tab").length > 0; // voice was switched off here
   if (off) lose();
   const fresh = lease.fresh();
@@ -63,15 +63,24 @@ function speechTold(): void {
 export function listenVoice(socket: VoiceLine, toast: (t: { id: string; text: string }) => void, askMs?: number): () => void {
   line = socket;
   const mine = (lease = new PageLease({ ask: (n) => socket.sendVoice({ type: "vask", n }), holds, lose, askMs }));
-  onClipState((f) => socket.sendVoice(f));
+  onClipState((f) => mine.gone || socket.sendVoice(f));
   const back = () => { report(inputAt !== null, true); mine.ask(); };
-  const bye = () => { mine.leave(); socket.sendVoice({ type: "vbye" }); };
+  // Browsers fire visibilitychange after pagehide, and a conversation ends then: nothing of that may reach the server after the goodbye.
+  let gaveBack = false; // the goodbye went over the line there is now
+  const bye = () => { mine.leave(); gaveBack = socket.sendVoice({ type: "vbye" }); };
+  const shown = () => {
+    if (!mine.gone) return; // a page that just loaded
+    if (gaveBack) lose(); // the server has it; the one on a new line may not, so there the page says what it still has
+    mine.gone = false;
+    report(inputAt !== null, true); // as `back`; what it still has starts the asking anew
+  };
   const win = window;
   win.addEventListener?.("pagehide", bye);
+  win.addEventListener?.("pageshow", shown);
   const offs = [
     onSpeechChange(speechTold),
     onGoOn(() => { if (!holds()) return; goOn = true; tellPage(true); }),
-    () => win.removeEventListener?.("pagehide", bye),
+    () => { win.removeEventListener?.("pagehide", bye); win.removeEventListener?.("pageshow", shown); },
     socket.on("voice", (ev: VoiceEvent) => {
       const given = !ev.elsewhere && !ev.end && soundOn(); // switched off here a moment ago: the server takes it back as it hears so
       if (given && ev.turn !== undefined) {
@@ -87,9 +96,9 @@ export function listenVoice(socket: VoiceLine, toast: (t: { id: string; text: st
       mine.check();
     }),
     socket.on("vmay", (f: { n: number; ms: number }) => mine.answer(f.n, f.ms)),
-    socket.on("vdrop", () => { lose(); mine.giveUp(); socket.sendVoice({ type: "vbye" }); }),
+    socket.on("vdrop", () => { lose(); mine.giveUp(); if (!mine.gone) socket.sendVoice({ type: "vbye" }); }),
     socket.on("vplaying", (f: { on: boolean }) => setSpeechElsewhere(f.on)),
-    socket.on("connection", (f: { up: boolean }) => (f.up ? back() : setSpeechElsewhere(false))),
+    socket.on("connection", (f: { up: boolean }) => { gaveBack = false; if (f.up) back(); else setSpeechElsewhere(false); }),
   ];
   if (socket.up) back();
   return () => { for (const off of offs) off(); forgetClips(); turns.clear(); reads = false; mine.check(); line = lease = null; };

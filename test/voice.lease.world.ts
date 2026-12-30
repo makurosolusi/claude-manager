@@ -200,7 +200,8 @@ export class Tab {
   readonly socket: InstanceType<PageCode["ManagersSocket"]>;
   /** When it fell silent and began to sound, for what is said to be heard without a pause. */
   readonly quiet: number[] = [];
-  private readonly win = new EventTarget();
+  readonly win = new EventTarget();
+  private readonly stored = new Map<string, string>();
   private readonly doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
   private gesture = false;
   private readonly sounds = new Set<{ now: string | null; at: number }>();
@@ -218,6 +219,7 @@ export class Tab {
     this.v = module.exports;
     this.win.addEventListener(this.v.PREF_EVENT, () => this.v.tellPage()); // as use.voice.seen.ts does
     this.doc.addEventListener("visibilitychange", () => this.v.tellPage());
+    this.win.addEventListener("storage", (e) => this.v.onStorage(e as StorageEvent));
     w.pages.push(this);
     if (o.clicked !== false) this.click();
     this.socket = new this.v.ManagersSocket({ url: "ws://x", getToken: async () => "t", createSocket: () => (this.conn = w.connect(this)) as never,
@@ -245,7 +247,7 @@ export class Tab {
       return id;
     };
     const clear = (id: number) => { const j = jobs.get(id); if (j) j.dead = true; jobs.delete(id); };
-    const stored = new Map<string, string>();
+    const stored = this.stored;
     const ids = new WeakMap<object, string>();
     class Sound {
       onended: (() => void) | null = null;
@@ -333,12 +335,23 @@ export class Tab {
   pause() { if (this.v.pauseSpeech()) this.w.note(`${this.name} pause`); }
   goOn() { if (this.v.resumeSpeech()) this.w.note(`${this.name} go on`); }
   voice(on: boolean) { this.w.note(`${this.name} voice ${on ? "on" : "off"}`); this.on = on; this.v.setBrowserVoice(on); }
+  /** He switches voice in another tab of this browser. */
+  voiceBeside(on: boolean) {
+    this.w.note(`${this.name} hears voice ${on ? "on" : "off"}`);
+    this.on = on;
+    this.stored.set("cm.voice.browser", on ? "on" : "off");
+    this.win.dispatchEvent(Object.assign(new Event("storage"), { key: "cm.voice.browser" }));
+  }
+  /** As browsers do when he leaves the page: the goodbye, and only then hidden. */
+  leave() { this.w.note(`${this.name} leaves`); this.win.dispatchEvent(new Event("pagehide")); this.show(false); }
+  /** Back to it from the browser's memory. */
+  comeBack() { this.show(true); this.win.dispatchEvent(new Event("pageshow")); }
   /** The line dies without a word; the page and the server notice later. */
   cut(pageMs: number, serverMs = pageMs) { this.w.note(`${this.name} line dead, seen after ${pageMs} / ${serverMs}`); this.conn?.end(pageMs, serverMs); }
   /** `kind`: closed as it should be, or gone without a word (a crash, the lid). */
   close(kind: "closed" | "gone", code = 1001, serverMs = 5) {
     this.w.note(`${this.name} ${kind}`);
-    if (kind === "closed") this.win.dispatchEvent(new Event("pagehide"));
+    if (kind === "closed") this.leave();
     this.alive = false;
     if (kind === "closed") this.w.after(5, () => this.conn?.end(0, serverMs, code)); // what it said last still gets out
     else this.conn?.end(0, serverMs, code);

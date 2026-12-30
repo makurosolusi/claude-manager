@@ -39,6 +39,10 @@ const safe = <T>(fn: () => T, otherwise: T): T => { try { return fn(); } catch {
 export const browserVoiceOn = (): boolean => safe(() => localStorage.getItem(BROWSER_VOICE_KEY) !== "off", true);
 export function setBrowserVoice(on: boolean): void {
   safe(() => localStorage.setItem(BROWSER_VOICE_KEY, on ? "on" : "off"), undefined);
+  voiceSwitched(on);
+}
+/** The switch was turned, here or in another tab of this browser. */
+export function voiceSwitched(on = browserVoiceOn()): void {
   tellPage(); // first: another page may read on what this one drops
   if (!on) { dropHeld(); shared?.stop(); } // also beside a conversation, which goes on
   if (typeof window !== "undefined") window.dispatchEvent(new Event(PREF_EVENT));

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { audioReady, BROWSER_VOICE_KEY, noteInput, PREF_EVENT, tellPage } from "@/lib/voice.browser.ts";
+import { audioReady, BROWSER_VOICE_KEY, noteInput, PREF_EVENT, tellPage, voiceSwitched } from "@/lib/voice.browser.ts";
 import { markVoiceSeen, type SeenBody } from "@/lib/voice.client.ts";
 import { openTabAudio } from "@/lib/voice.unlock.ts";
 
@@ -13,6 +13,8 @@ const OPEN_EVENTS = ["pointerdown", "click", "keydown", "touchend"] as const;
 
 /** Whether a click or key should be reported now: the first one (it unlocks sound), then at most once a minute. */
 export const inputDue = (first: boolean, last: number, now: number): boolean => first || now - last >= SEEN_EVERY_MS;
+/** Voice was switched on or off in another tab of this browser. */
+export const onStorage = (e: Pick<StorageEvent, "key">): void => { if (e.key === BROWSER_VOICE_KEY) voiceSwitched(); };
 
 /** Tells the host this tab is open: `visible`, whether sound can play here (the switch is on and the page was clicked) and `input`.
  *  A heartbeat (load, every 60 s while visible, a visibility or switch change) sends `input: false`, so an idle open tab never counts as the owner being active.
@@ -37,7 +39,6 @@ export function useVoiceSeen(send: (body: SeenBody) => Promise<unknown> = markVo
       lastInput = t;
       ping(true);
     };
-    const onStorage = (e: StorageEvent) => { if (e.key === BROWSER_VOICE_KEY) heartbeat(); }; // switched in another tab of this browser
     const onInput = () => report(noteInput());
     const onWheel = () => report(false); // he reads; a wheel does not unlock sound
     const timer = setInterval(() => { if (visible()) heartbeat(); }, SEEN_EVERY_MS);

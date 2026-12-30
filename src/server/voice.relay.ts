@@ -176,7 +176,7 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
 
   function onPage(p: Page, f: Extract<VoiceFrame, { type: "vpage" }>) {
     if ([f.audio, f.visible, f.input, f.talk].some((v) => typeof v !== "boolean")) return;
-    const first = !p.told, opened = p.opened;
+    const first = !p.told || f.have !== undefined, opened = p.opened; // `have` on the same line: it said goodbye and is shown again
     const starts = f.hand === true || (f.talk && !p.talk);
     if (f.visible || (f.on !== false) !== p.on) p.away = false;
     Object.assign(p, { told: true, opened: false, old: f.asks !== true, audio: f.audio, visible: f.visible, talk: f.talk, on: f.on !== false, paused: f.paused === true, reading: f.reading === true });
