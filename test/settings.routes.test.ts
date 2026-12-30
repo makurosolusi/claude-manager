@@ -12,7 +12,7 @@ import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 
 // The managers socket (behind the nav badge) reads `location` when first created during render.
 const g = globalThis as { location?: unknown };
-const hadLocation = "location" in g;
+const hadLocation = g.location !== undefined; // another test file may leave the name behind without a value
 beforeAll(() => { if (!hadLocation) g.location = { protocol: "http:", host: "127.0.0.1:5755", hostname: "127.0.0.1", port: "5755", hash: "" }; });
 afterEach(closeManagersSocket);
 afterAll(() => { if (!hadLocation) delete g.location; });
