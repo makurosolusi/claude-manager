@@ -7,8 +7,14 @@ const CALL_MS = 15_000;
 const HELD_LABEL = "Terdengar, tidak dikirim", BAR_LABEL = "Subtitel";
 const START = 'button[aria-label="Percakapan"]', END = 'button[aria-label="Akhiri percakapan"]';
 
+/** What is told of an answer of the speech engine; `j` is null when it could not be read. Runs in the page too. */
+export function speechEvent(path: string, j: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (path === "/api/speech/voice") return { ev: "print", ok: Array.isArray(j?.print) && j.print.length > 0 };
+  return j && { ev: "words", by: "clip", text: String(j.text ?? ""), error: j.error ?? null };
+}
+
 /** Runs in the page: it must not use anything from outside. */
-function hook(heldLabel: string, endSelector: string, companion: string, barLabel: string, headerEnd: string): void {
+function hook(heldLabel: string, endSelector: string, companion: string, barLabel: string, headerEnd: string, eventOf: typeof speechEvent): void {
   const w = window as unknown as Record<string, unknown> & { talkEvent(s: string): void };
   if (w.talkOpen) return;
   const tell = (e: Record<string, unknown>) => w.talkEvent(JSON.stringify({ t: Date.now(), ...e }));
@@ -127,9 +133,10 @@ function hook(heldLabel: string, endSelector: string, companion: string, barLabe
     }
     if (post && (path === "/api/quick" || path.startsWith("/api/speech/"))) {
       const call = path === "/api/quick" ? (JSON.parse(body) as { do?: string; text?: string }) : null;
-      void res.clone().json().then((j: Record<string, unknown>) => (call
-        ? tell({ ev: "judge", do: call.do, text: call.text ?? "", kind: String(j.kind ?? j.error ?? res.status), late: j.late === true, ms: Date.now() - asked })
-        : tell({ ev: "words", by: "clip", text: String(j.text ?? ""), error: j.error ?? null }))).catch(() => undefined);
+      void res.clone().json().catch(() => null).then((j: Record<string, unknown> | null) => {
+        const e = !call ? eventOf(path, j) : j && { ev: "judge", do: call.do, text: call.text ?? "", kind: String(j.kind ?? j.error ?? res.status), late: j.late === true, ms: Date.now() - asked };
+        if (e) tell(e);
+      });
     }
     return res;
   }, { preconnect: () => undefined }) as typeof window.fetch;
@@ -235,7 +242,7 @@ export async function openPage(o: PageOptions): Promise<TalkPage> {
   await call("Page.enable");
   await call("Runtime.enable");
   await call("Runtime.addBinding", { name: "talkEvent" });
-  await call("Page.addScriptToEvaluateOnNewDocument", { source: `(${hook.toString()})(${[HELD_LABEL, END, o.companion, BAR_LABEL, SELECTORS.headerEnd].map((s) => JSON.stringify(s)).join(", ")});` });
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: `(${hook.toString()})(${[HELD_LABEL, END, o.companion, BAR_LABEL, SELECTORS.headerEnd].map((s) => JSON.stringify(s)).join(", ")}, ${speechEvent.toString()});` });
   await size(WIDE.width, WIDE.height);
   await call("Page.navigate", { url });
 

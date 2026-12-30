@@ -1,10 +1,14 @@
 // The pure parts of scripts/voice.talk.check.ts: when a sound is laid, what the microphone file holds, and what a case's events say.
 import { describe, expect, test } from "bun:test";
-import { CASES, lay, overReply, sceneOf } from "../scripts/voice.talk/cases.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CASES, casesOf, lay, overReply, sceneOf, type Case, type Step } from "../scripts/voice.talk/cases.ts";
 import { askedWords, kindOf, promptsOf, QUICK_BEGIN, quickAnswer, readLog, shimText } from "../scripts/voice.talk/claude.ts";
 import { publicEnv } from "../scripts/voice.talk/home.ts";
-import { alike, heardSounds, judge, lastIsWhole, ownWords, REPLY, replyAt, turnsOf, type PageEvent, type Played } from "../scripts/voice.talk/judge.ts";
-import { level, RATE, readWav, render, wavOf } from "../scripts/voice.talk/sounds.ts";
+import { alike, heardSounds, judge, lastIsWhole, ownWords, REPLY, replyAt, replyCell, turnsOf, type PageEvent, type Played } from "../scripts/voice.talk/judge.ts";
+import { speechEvent } from "../scripts/voice.talk/page.ts";
+import { isSpeech, level, RATE, readWav, recordings, render, shape, wavOf } from "../scripts/voice.talk/sounds.ts";
 import { toneResult } from "../scripts/voice.talk/tones.ts";
 import { QUICK_SYSTEM } from "../src/voice/quick.words.ts";
 
@@ -279,6 +283,127 @@ describe("what stands on the screen: the right thing passes, a wrong one fails",
     expect(why("14c", shown)).toEqual(["End in the header was not pressed"]);
     for (const events of [[press, header(40_050, null)], [press, listening(40_060, false)], [press, header(40_050, null), listening(40_060, false), { t: 43_000, ev: "mic", id: 9, over: false } as PageEvent]])
       expect(why("14c", [...shown, ...events])).toEqual(["End in the header did not end the talk"]);
+  });
+});
+
+describe("the television", () => {
+  const SCRIPT = join(import.meta.dir, "../scripts/voice.talk.check.ts");
+  const withFolder = <T>(files: string[], work: (dir: string) => T): T => {
+    const dir = mkdtempSync(join(tmpdir(), "talk-tv-"));
+    try {
+      for (const f of files) writeFileSync(join(dir, f), "");
+      return work(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const stepsOf = (cases: readonly Case[], id: string) => cases.find((c) => c.id === id)!.steps;
+  const tvOf = (steps: readonly Step[]) => steps.filter((s) => s.name.startsWith("news"));
+
+  test("recordings are taken by name, in turn, 0.4 s apart", () => withFolder(["3.mp3", "1.wav", "2.M4A", "4.flac", "notes.txt", "._1.wav"], (dir) => {
+    const cases = casesOf(recordings(dir)), steps = stepsOf(cases, "16");
+    const names = ["1.wav", "2.M4A", "3.mp3", "4.flac"].map((n) => join(dir, n));
+    expect(tvOf(steps).map((s) => ("file" in s.sound ? s.sound.file : ""))).toEqual([...names, ...names]);
+    const slots = lay(steps, { listen: 0, over: 10_000, mics: [0] }, () => 6000).slice(1);
+    expect(slots.map((s) => s.from)).toEqual(Array.from({ length: 8 }, (_, i) => 10_500 + i * 6400));
+    expect(tvOf(stepsOf(cases, "5"))).toHaveLength(3);
+    // Nothing else changes.
+    const rest = (all: readonly Case[]) => all.filter((c) => !["5", "16", "19"].includes(c.id));
+    expect(rest(cases)).toEqual(rest(CASES));
+  }));
+  test("without a folder the made voices sound as before, and also in 19", () => {
+    const made = (id: string) => tvOf(stepsOf(CASES, id)).map((s) => [isSpeech(s.sound) && `${s.sound.voice} ${s.sound.text.split(" ")[0]}`, s.after, s.gap, s.sound.db]);
+    const [a, b, c] = ["M3 Selamat", "F4 Petugas", "M3 Belanja"];
+    expect(made("5")).toEqual([[a, "replied", 1500, undefined], [b, "previous", 400, undefined], [c, "previous", 400, undefined]]);
+    expect(made("16")).toEqual([a, b, c, a, b, c, a, b].map((it, i) => [it, i ? "previous" : "over", i ? 400 : 500, undefined]));
+    expect(made("19")).toEqual(made("16").map(([it, after, gap]) => [it, after, gap, -12]));
+  });
+  test.each([["missing", (dir: string) => join(dir, "none")], ["empty", (dir: string) => dir], ["not named", () => ""]])("a folder that is %s is told in one line, and nothing starts", (_, of) =>
+    withFolder(["notes.txt"], (dir) => {
+      const run = Bun.spawnSync([process.execPath, SCRIPT, "--tv", of(dir)], { timeout: 20_000 });
+      expect(run.exitCode).toBe(1);
+      expect(run.stdout.toString()).toBe("");
+      expect(run.stderr.toString()).toMatch(/^--tv: the folder "[^\n]*" (?:can't be read \(ENOENT\)|holds no wav, m4a, mp3 or flac file)\n$/);
+    }), 30_000);
+  test("a long recording is cut at 8 s, and what comes after it does not count for its level", () => withFolder(["1.wav"], (dir) => {
+    const [sound] = recordings(dir), long = tone(10, 0.01);
+    long.fill(0.9, 8 * RATE);
+    const x = shape(sound!, long);
+    expect(x.length).toBe(8 * RATE);
+    expect(20 * Math.log10(rms(x))).toBeCloseTo(-20, 0);
+    expect(shape(sound!, tone(6)).length).toBe(6 * RATE);
+  }));
+  test("a softer sound differs only in its level", () => {
+    const loud = shape({ voice: "M3", text: "a" }, tone(1)), soft = shape({ voice: "M3", text: "a", db: -12 }, tone(1));
+    expect(soft.length).toBe(loud.length);
+    const gain = 10 ** (-12 / 20);
+    expect(loud.every((y, i) => Math.abs(soft[i]! - y * gain) < 1e-6)).toBe(true);
+  });
+  test("two sounds at once add up, and are never cut off", () => {
+    const at = (amps: number[], shift = 0) => render(amps.map((a, i) => ({ at: i * shift, samples: tone(1, a) })), 0, 2);
+    const near = (x: Float32Array, a: number) => tone(1, a).every((y, i) => Math.abs(x[i]! - y) < 0.01);
+    expect(near(at([0.3, 0.4]), 0.7)).toBe(true);
+    const high = at([0.9, 0.9]);
+    expect(high.reduce((m, y) => Math.max(m, Math.abs(y)), 0)).toBeLessThanOrEqual(1);
+    expect(near(high, 1)).toBe(true); // the same wave, only softer
+    // One after the other nothing is touched.
+    expect(at([1, 1], 1000).subarray(0, RATE)).toEqual(at([1]).subarray(0, RATE));
+  });
+
+  describe("19: he speaks while it goes on", () => {
+    const it = CASES.find((c) => c.id === "19")!;
+    const HIS = it.expect.sent[1]!, NEWS_1 = "Selamat malam pemirsa. Hujan deras mengguyur ibu kota sejak sore tadi, dan beberapa ruas jalan tergenang air.";
+    const cut: PageEvent[] = [{ t: 600, ev: "post", text: order }, clip(1000, 1), stop(4000, 1), clip(4010, 2), stop(5010, 2)];
+    const sounds = [played({}), played({ name: "his words", from: 10_500, to: 15_000, text: HIS, over: true }), played({ name: "news 1", from: 2000, to: 7600, text: NEWS_1, over: true })];
+    const why = (sent: string[], events = cut, more: Played[] = []) => judge(it.expect, events, [...sounds, ...more], [order, ...sent].map((text) => ({ at: 0, text })), true).why;
+
+    test("he begins 9 s after the microphone opened, and the television is the last to end", () => {
+      const slots = lay(it.steps, { listen: 0, over: 10_000, mics: [0] }, () => 5000);
+      expect(slots.slice(1, 4).map((s) => [s.step.name, s.from])).toEqual([["his words", 19_000], ["news 1", 10_500], ["news 2", 15_900]]);
+      expect(slots.at(-1)!.to).toBe(Math.max(...slots.map((s) => s.to)));
+      expect(it.steps.every((s) => s.name === "order" || overReply(it.steps, s))).toBe(true);
+    });
+    test("his sentence passes alone and with the television around it", () => {
+      expect(why([HIS])).toEqual([]);
+      expect(why([`${NEWS_1} ${HIS} Petugas masih mengatur lalu lintas.`])).toEqual([]);
+    });
+    test("without his sentence, with anything more, or with a reply that went on it fails", () => {
+      expect(why([])).toEqual([`not sent: "${HIS}"`]);
+      expect(why([NEWS_1])).toEqual([`not sent: "${HIS}"`, `sent, and must not be: "${NEWS_1}"`]);
+      expect(why(["Amel, berhenti dulu."])).toContain(`not sent: "${HIS}"`);
+      expect(why([HIS, NEWS_1])).toEqual([`sent, and must not be: "${NEWS_1}"`]);
+      expect(why([HIS, HIS])).toEqual([`sent, and must not be: "${HIS}"`]);
+      expect(why([HIS], [...cut.slice(0, 1), ...REPLY_EVENTS])).toEqual(["the reply went on"]);
+    });
+    test("only what sounds before he has spoken must be heard", () => {
+      const deaf = (from: number) => [played({ name: "news 5", from, to: from + 5000, text: NEWS_1, over: true, heard: false })];
+      expect(why([HIS], cut, deaf(16_000))).toEqual([]);
+      expect(why([HIS], cut, deaf(8000))).toEqual(['the page did not hear "news 5"']);
+    });
+    test("the stand-in lets his sentence through amid the television, and nothing else of it", () => {
+      const scene = sceneOf(it);
+      expect([HIS, `${NEWS_1} ${HIS}`, NEWS_1].map((w) => quickAnswer(w, scene))).toEqual(["PASS", "PASS", "HOLD"]);
+      expect(CASES.filter((c) => sceneOf(c).amid).map((c) => c.id)).toEqual(["19"]);
+    });
+  });
+});
+
+describe("what the trial tells", () => {
+  test("a print is told as made or not, never with its numbers", () => {
+    const told = (j: Record<string, unknown> | null) => JSON.stringify(speechEvent("/api/speech/voice", j));
+    expect(told({ print: null })).toBe('{"ev":"print","ok":false}');
+    expect(told({ print: [0.123, -0.5], seconds: 3.2 })).toBe('{"ev":"print","ok":true}');
+    expect([told({ error: "no" }), told(null)]).toEqual(['{"ev":"print","ok":false}', '{"ev":"print","ok":false}']);
+    expect(speechEvent("/api/speech/transcribe", { text: "halo" })).toEqual({ ev: "words", by: "clip", text: "halo", error: null });
+    expect(speechEvent("/api/speech/transcribe", null)).toBeNull();
+    // It is given to the page as text, so it must not need anything of its file.
+    const alone = new Function(`return (${speechEvent.toString()})`)() as typeof speechEvent;
+    expect(alone("/api/speech/voice", { print: [1] })).toEqual({ ev: "print", ok: true });
+  });
+  test("the table says how long each reply was silent, also when it never was", () => {
+    expect(replyCell(replyAt(REPLY_EVENTS, 3000))).toBe("went on, silent 0.0 s in all, longest 0.0 s");
+    expect(replyCell({ how: "paused", pausedMs: 3000, longestMs: 2000, quietMs: 210, slow: null })).toBe("paused, silent 3.0 s in all, longest 2.0 s (quiet after 0.2 s)");
+    expect(replyCell(replyAt([], 0))).toBe("none");
   });
 });
 

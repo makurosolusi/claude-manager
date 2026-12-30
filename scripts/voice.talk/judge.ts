@@ -20,6 +20,7 @@ export type PageEvent = { t: number } & (
   | { ev: "clipOver"; clip: number }
   | { ev: "voice"; p: number }
   | { ev: "clipMade"; ms: number }
+  | { ev: "print"; /** The voice of a sound was made into a print; never its numbers. */ ok: boolean }
   | { ev: "volume"; low: boolean }
   | { ev: "post"; text: string }
   | { ev: "judge"; do?: string; text: string; kind: string; late: boolean; ms: number }
@@ -39,6 +40,8 @@ export interface Prompt { at: number; text: string }
 export interface Expect {
   /** The sentences that must reach the manager, each once and in this order; nothing else may. */
   sent: readonly string[];
+  /** This one of `sent` may have words of the television around it. What sounds after it need not be heard: the microphone closes to send it. */
+  amid?: string;
   /** The line "Terdengar, tidak dikirim" must have shown one of these sentences. */
   held?: readonly string[];
   /** Where it must stand; the row in the chat unless something else is said. */
@@ -203,6 +206,11 @@ export function replyAt(events: readonly PageEvent[], at: number, spans: readonl
   return describe(replies(events).find((r) => r.some((s) => s.from <= at + GAP_MS && s.to >= at)) ?? [], at, spans);
 }
 
+export const seconds = (ms: number | null): string => (ms === null ? "-" : `${(ms / 1000).toFixed(1)} s`);
+/** A reply in the table: how long it was silent in all and at the longest, also when it never was. */
+export const replyCell = (r: Reply): string =>
+  r.how === "none" ? r.how : `${r.how}, silent ${seconds(r.pausedMs)} in all, longest ${seconds(r.longestMs)}${r.quietMs === null ? "" : ` (quiet after ${seconds(r.quietMs)})`}`;
+
 /** What is wrong with his pause: from the press on Jeda to the press on Lanjutkan nothing sounds, then the reply goes on from where it was. */
 function pauseFaults(events: readonly PageEvent[]): string[] {
   const press = (what: "pause" | "go on") => events.find((e) => e.ev === "press" && e.what === what)?.t;
@@ -269,13 +277,14 @@ export function judge(expect: Expect, events: readonly PageEvent[], played: read
   const pause = { from: press("pause"), to: press("go on") };
   // While he pauses the reply the app may close the microphone; an open one tells its level all the time.
   const micOff = (p: Played) => p.from >= pause.from && p.to <= pause.to && !events.some((e) => e.ev === "level" && e.t >= p.from && e.t <= p.to);
-  for (const p of played) if (!p.heard && !(expect.paused && micOff(p))) why.push(`the page did not hear "${p.name}"`);
+  const his = played.find((p) => expect.amid && p.text === expect.amid)?.to ?? Infinity;
+  for (const p of played) if (!p.heard && p.from < his && !(expect.paused && micOff(p))) why.push(`the page did not hear "${p.name}"`);
   const sent= prompts.map((p) => p.text);
   const rest = [...sent];
   let last = -1;
   // "Send it" and "don't send it" are nearly the same words: a prompt belongs to the sentence it is most like.
   const all = [...expect.sent, ...played.flatMap((p) => p.text ?? [])];
-  const isIt = (want: string, got: string) => alike(want, got) >= SAME && all.every((s) => alike(s, got) <= alike(want, got));
+  const isIt = (want: string, got: string) => want === expect.amid ? within(want, got) >= SAME : alike(want, got) >= SAME && all.every((s) => alike(s, got) <= alike(want, got));
   for (const want of expect.sent) {
     const at = rest.findIndex((got) => isIt(want, got));
     if (at < 0) { why.push(`not sent: "${want}"`); continue; }

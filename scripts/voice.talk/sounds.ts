@@ -1,6 +1,6 @@
 // The sounds of the trial: voices made once by this computer's own engine, ringtones of macOS, and the timeline they are laid on.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 export const RATE = 48_000;
 /** The level of what is said, and of the room, in dB below full scale. */
@@ -79,7 +79,11 @@ export function render(placed: readonly Placed[], from: number, seconds: number)
     const shift = Math.round(((at - from) / 1000) * RATE);
     for (let i = Math.max(0, -shift); i < samples.length && i + shift < out.length; i++) out[i + shift]! += samples[i]!;
   }
-  return out;
+  const endOf = (p: Placed) => p.at + (p.samples.length / RATE) * 1000;
+  if (!placed.some((a, i) => placed.slice(i + 1).some((b) => a.at < endOf(b) && b.at < endOf(a)))) return out;
+  // Two sounds at once may be louder than a file can hold: then all of it is softer, so nothing is cut off.
+  const top = out.reduce((m, y) => Math.max(m, Math.abs(y)), 0);
+  return top > 1 ? out.map((y) => y / top) : out;
 }
 
 export function wavOf(x: Float32Array): Uint8Array {
@@ -93,11 +97,36 @@ export function wavOf(x: Float32Array): Uint8Array {
   return new Uint8Array(v.buffer);
 }
 
-/** Said by `voice`, or `seconds` of a sound file. */
-export type Sound = { voice: string; text: string } | { file: string; seconds: number };
-export const isSpeech = (s: Sound): s is { voice: string; text: string } => "voice" in s;
+interface Speech { voice: string; text: string }
+/** Said by `voice`, or `seconds` of a sound file; `recorded`: people talk in it. `db`: so much louder than the others, softer below 0. */
+export type Sound = (Speech | { file: string; seconds: number; recorded?: true }) & { db?: number };
+export const isSpeech = (s: Sound): s is Speech & { db?: number } => "voice" in s;
 
-const pathOf = (dir: string, s: Sound): string => join(dir, `${isSpeech(s) ? s.voice : "tone"}-${Bun.hash(JSON.stringify(s)).toString(36)}.wav`);
+/** A recording longer than this is cut. */
+const RECORDED_S = 8;
+const RECORDED = /^[^.].*\.(?:wav|m4a|mp3|flac)$/i;
+
+/** The recordings in `folder`, by name. */
+export function recordings(folder: string): Sound[] {
+  let names: string[];
+  try {
+    names = readdirSync(folder).filter((n) => RECORDED.test(n)).sort();
+  } catch (err) {
+    throw new Error(`the folder "${folder}" can't be read (${(err as NodeJS.ErrnoException).code})`);
+  }
+  if (!names.length) throw new Error(`the folder "${folder}" holds no wav, m4a, mp3 or flac file`);
+  return names.map((n) => ({ file: resolve(folder, n), seconds: RECORDED_S, recorded: true }));
+}
+
+/** What is laid on the timeline of `x`, the samples of the file of `s`. */
+export function shape(s: Sound, x: Float32Array): Float32Array {
+  const cut = (y: Float32Array, seconds: number) => y.subarray(0, Math.round(seconds * RATE));
+  const y = isSpeech(s) ? level(x) : s.recorded ? level(cut(x, s.seconds)) : cut(level(x, true), s.seconds);
+  const gain = amp(s.db ?? 0);
+  return s.db ? y.map((v) => v * gain) : y;
+}
+
+const pathOf = (dir: string, { db: _, ...s }: Sound): string => join(dir, `${isSpeech(s) ? s.voice : "tone"}-${Bun.hash(JSON.stringify(s)).toString(36)}.wav`);
 
 async function convert(file: string, to: string): Promise<void> {
   const proc = Bun.spawn(["afconvert", "-f", "WAVE", "-d", `LEI16@${RATE}`, "-c", "1", file, to], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
@@ -108,7 +137,8 @@ async function convert(file: string, to: string): Promise<void> {
 /** Makes what is missing in `dir` and returns every sound, ready to be laid on a timeline. Speech files are looked up in the app folder of this process. */
 export async function loadSounds(dir: string, sounds: readonly Sound[]): Promise<(s: Sound) => Float32Array> {
   mkdirSync(dir, { recursive: true });
-  const missing = sounds.filter((s) => !existsSync(pathOf(dir, s)));
+  // A recording may have changed under the same name, so it is always read again.
+  const missing = [...new Map(sounds.map((s) => [pathOf(dir, s), s])).entries()].flatMap(([path, s]) => (!existsSync(path) || (!isSpeech(s) && s.recorded) ? [s] : []));
   for (const s of missing) if (!isSpeech(s)) await convert(s.file, pathOf(dir, s));
   const words = missing.filter(isSpeech);
   if (words.length) {
@@ -126,9 +156,9 @@ export async function loadSounds(dir: string, sounds: readonly Sound[]): Promise
   }
   const held = new Map<string, Float32Array>();
   return (s) => {
-    const path = pathOf(dir, s);
-    let x = held.get(path);
-    if (!x) held.set(path, (x = level(readWav(readFileSync(path)), !isSpeech(s))));
-    return isSpeech(s) ? x : x.subarray(0, Math.round(s.seconds * RATE));
+    const key = JSON.stringify(s);
+    let x = held.get(key);
+    if (!x) held.set(key, (x = shape(s, readWav(readFileSync(pathOf(dir, s))))));
+    return x;
   };
 }

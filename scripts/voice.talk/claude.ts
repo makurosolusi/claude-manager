@@ -49,7 +49,7 @@ export const shimText = (o: { log: string; scene: string }): string => [
 ].join("\n");
 
 /** Who says what in the case that runs, and how long the manager thinks; the check writes it before each case. */
-export interface Scene { owner: readonly string[]; others: readonly string[]; thinkMs: number }
+export interface Scene { owner: readonly string[]; others: readonly string[]; thinkMs: number; /** This sentence of his counts also with other people's words around it. */ amid?: string }
 
 /** The words of the last question in a prompt of the quick answer. */
 export const askedWords = (prompt: string): string => [...prompt.matchAll(/<<<([\s\S]*?)>>>/g)].at(-1)?.[1]?.trim() ?? "";
@@ -57,6 +57,7 @@ export const askedWords = (prompt: string): string => [...prompt.matchAll(/<<<([
 /** What the small model should say about `words`: PASS for a sentence of his, also for one that is not finished yet; HOLD for
  *  everybody else's and for what nobody of the case said. */
 export function quickAnswer(words: string, scene: Scene): "PASS" | "HOLD" {
+  if (scene.amid && within(scene.amid, words) >= SAME) return "PASS";
   const near = (all: readonly string[]) => Math.max(0, ...all.map((s) => Math.max(alike(s, words), within(words, s) * PART)));
   const owner = near(scene.owner);
   return owner >= SAME && owner >= near(scene.others) ? "PASS" : "HOLD";

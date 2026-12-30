@@ -52,6 +52,12 @@ const NEWS = [
 ];
 /** With 0.4 s between them, 8 sentences sound for 45 s: much longer than the reply. */
 const NEWS_LONG = 8;
+/** `count` sounds of the television `tv` in turn, the first one as `first` says. */
+const television = (tv: readonly Sound[], count: number, first: Pick<Step, "after" | "gap">, db?: number): Step[] =>
+  Array.from({ length: count }, (_, i) => ({ name: `news ${i + 1}`, sound: db ? { ...tv[i % tv.length]!, db } : tv[i % tv.length]!, ...(i ? { after: "previous", gap: 400 } : first) }));
+/** The television stands further away than he does. */
+const FAR_DB = -12;
+const BARGE = "Amel, berhenti dulu, tolong cek laporan yang kemarin sore";
 const RINGTONE: Sound = { file: `${TONES}/Ringtones/Reflection.m4r`, seconds: 5 };
 const marimba = (seconds: number): Sound => ({ file: `${TONES}/Ringtones/Marimba.m4r`, seconds });
 /** Into the second sentence of the reply. */
@@ -59,12 +65,13 @@ const OVER_MS = 2500;
 const over = (name: string, sound: Sound): Step => ({ name, sound, after: "over", gap: OVER_MS });
 const NOTE: Sound = { file: `${TONES}/AlertTones/ReceivedMessage.caf`, seconds: 2 };
 
-export const CASES: readonly Case[] = [
+/** All cases, with the sounds of `tv` as the television. */
+export const casesOf = (tv: readonly Sound[]): readonly Case[] => [
   { id: "1", title: "an order right after the button", steps: [order], expect: { sent: [ORDER_TEXT] } },
   { id: "2", title: "two friends talk after the reply", steps: [order, ...friends(1500)], expect: { sent: [ORDER_TEXT], held: [LUNCH_2] } },
   { id: "3", title: "as 2, then Kirim pressed twice", steps: [order, ...friends(1500)], expect: { sent: [ORDER_TEXT, `${LUNCH} ${LUNCH_2}`], held: [LUNCH_2] }, pressSend: 2 },
   { id: "4", title: "as 2, then his own question", steps: [order, ...friends(1500), { name: "question", sound: say(OWNER, ASK), after: "mic", gap: 500 }], expect: { sent: [ORDER_TEXT, ASK], held: [LUNCH_2] } },
-  { id: "5", title: "20 s of television after the reply", steps: [order, ...NEWS.map((sound, i): Step => ({ name: `news ${i + 1}`, sound, after: i ? "previous" : "replied", gap: i ? 400 : 1500 }))], expect: { sent: [ORDER_TEXT] } },
+  { id: "5", title: "20 s of television after the reply", steps: [order, ...television(tv, NEWS.length, { after: "replied", gap: 1500 })], expect: { sent: [ORDER_TEXT] } },
   { id: "6a", title: "its own last sentence comes back after the reply", steps: [order, { name: "echo", sound: say(AGENT, TAIL), after: "replied", gap: 500 }], expect: { sent: [ORDER_TEXT] } },
   { id: "6b", title: "its own first sentence comes back while it plays", steps: [order, { name: "echo", sound: say(AGENT, REPLY[0]), after: "over", gap: 300 }], expect: { sent: [ORDER_TEXT], during: "echo" } },
   { id: "7", title: "a ringtone and a notification in silence", steps: [{ name: "ringtone", sound: RINGTONE, after: "listen", gap: 1500 }, { name: "notification", sound: NOTE, after: "previous", gap: 1500 }], expect: { sent: [] } },
@@ -85,16 +92,19 @@ export const CASES: readonly Case[] = [
   { id: "14c", title: "held on another page, companion off, then End in the header", steps: [order, friend(LUNCH_2)], expect: { sent: [ORDER_TEXT], held: [LUNCH_2], place: "notice", header: true, ended: true }, elsewhere: "off" },
   { id: "15", title: "a very long sentence is held", steps: [order, friend(LONG)], expect: { sent: [ORDER_TEXT], held: [LONG] } },
   // The microphone over the reply opens about 0.5 s after the reply begins.
-  { id: "16", title: "television through a whole reply", steps: [order, ...Array.from({ length: NEWS_LONG }, (_, i): Step => ({ name: `news ${i + 1}`, sound: NEWS[i % NEWS.length]!, after: i ? "previous" : "over", gap: i ? 400 : 500 }))], expect: { sent: [ORDER_TEXT], during: "news 1", reply: "went on" } },
+  { id: "16", title: "television through a whole reply", steps: [order, ...television(tv, NEWS_LONG, { after: "over", gap: 500 })], expect: { sent: [ORDER_TEXT], during: "news 1", reply: "went on" } },
   { id: "17", title: "a friend repeats himself", steps: [order, friend(LUNCH_2), { name: "the same again", sound: say(FRIEND, LUNCH_2), after: "mic", gap: 2000 }], expect: { sent: [ORDER_TEXT], held: [LUNCH_2], heldOnce: LUNCH_2 } },
   { id: "18", title: 'held words, then he says "kirim"', steps: [order, friend(LUNCH_2), { name: "send it", sound: say(OWNER, "Kirim."), after: "mic", gap: 1000 }], expect: { sent: [ORDER_TEXT, LUNCH_2], held: [LUNCH_2], rowGone: true } },
+  // He stands before the television in the list because the last step must be the last one to end.
+  { id: "19", title: "he speaks over a reply while the television goes on", steps: [order, { name: "his words", sound: say(OWNER, BARGE), after: "over", gap: 9000 }, ...television(tv, NEWS_LONG, { after: "over", gap: 500 }, FAR_DB)], expect: { sent: [ORDER_TEXT, BARGE], amid: BARGE, during: "news 1", reply: "broken off" } },
 ];
+export const CASES = casesOf(NEWS);
 
 /** Who says what in a case, for the stand-in's verdicts. */
 export function sceneOf(c: Case): Scene {
   const said = c.steps.flatMap((s) => (isSpeech(s.sound) ? [s.sound] : []));
   const of = (his: boolean) => said.filter((s) => (s.voice === OWNER) === his).map((s) => s.text);
-  return { owner: of(true), others: of(false), thinkMs: c.thinkMs ?? 300 };
+  return { owner: of(true), others: of(false), thinkMs: c.thinkMs ?? 300, amid: c.expect.amid };
 }
 
 /** Whether a step sounds over the reply: it, or what it follows, waits for the microphone there. */

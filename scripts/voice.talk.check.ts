@@ -4,6 +4,7 @@
 //   bun scripts/voice.talk.check.ts                          all talks once, about 40 s each
 //   bun scripts/voice.talk.check.ts --only 7,14 --rounds 2   only these cases, twice
 //   bun scripts/voice.talk.check.ts --tones --rounds 10      single tones and short sentences into a silent room
+//   --tv <folder>   the recordings in it (wav, m4a, mp3, flac) are the television of cases 5, 16 and 19: made voices sound too alike
 //   --json <file>   per turn what was heard, asked, answered and sent, and every event
 //   --shots <dir>   pictures of the held words, wide and narrow
 // It needs nothing else: it starts its own copy (port 5897) and its own Chrome (port 9584) under /tmp/claude/talk584 and ends both.
@@ -13,12 +14,12 @@ import { loadavg } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { launchQaChrome, stopQaChrome, type QaChrome } from "./qa.chrome.ts";
-import { CASES, lay, overReply, sceneOf, type Case, type Moments, type Slot } from "./voice.talk/cases.ts";
+import { CASES, casesOf, lay, overReply, sceneOf, type Case, type Moments, type Slot } from "./voice.talk/cases.ts";
 import { promptsOf } from "./voice.talk/claude.ts";
 import { logLines, makeCopy, publicEnv, setScene, startApp, type App, type Copy } from "./voice.talk/home.ts";
-import { heardSounds, judge, lastIsWhole, turnsOf, type Outcome, type PageEvent, type Played, type Turn } from "./voice.talk/judge.ts";
+import { heardSounds, judge, lastIsWhole, replyCell, seconds, turnsOf, type Outcome, type PageEvent, type Played, type Turn } from "./voice.talk/judge.ts";
 import { openPage, SELECTORS, type TalkPage } from "./voice.talk/page.ts";
-import { isSpeech, loadSounds, render, RATE, wavOf, type Sound } from "./voice.talk/sounds.ts";
+import { isSpeech, loadSounds, recordings, render, RATE, wavOf, type Sound } from "./voice.talk/sounds.ts";
 import { TONE_CASES, toneResult, toneTable } from "./voice.talk/tones.ts";
 
 const DIR ="/tmp/claude/talk584";
@@ -44,14 +45,21 @@ let openMs = 300;
 
 interface Result { round: number; id: string; title: string; status: Outcome["result"]; outcome: Outcome | null; played: Played[]; note: string; turns: Turn[]; events: PageEvent[] }
 
-const { values: opt } = parseArgs({ options: { rounds: { type: "string", default: "1" }, only: { type: "string" }, json: { type: "string" }, shots: { type: "string" }, tones: { type: "boolean", default: false }, help: { type: "boolean", short: "h" } } });
+const { values: opt } = parseArgs({ options: { rounds: { type: "string", default: "1" }, only: { type: "string" }, tv: { type: "string" }, json: { type: "string" }, shots: { type: "string" }, tones: { type: "boolean", default: false }, help: { type: "boolean", short: "h" } } });
 if (opt.help) {
-  console.log("Usage: bun scripts/voice.talk.check.ts [--tones] [--rounds <n>] [--only <case,case>] [--json <file>] [--shots <dir>]\n--tones: single tones and short sentences into a silent room, instead of the talks.\nSLOW: all was right, but a reply was silent for more than 2.5 s between two sentences.\nExit code 1: a case failed, was slow or could not run.");
+  console.log("Usage: bun scripts/voice.talk.check.ts [--tones] [--rounds <n>] [--only <case,case>] [--tv <folder>] [--json <file>] [--shots <dir>]\n--tones: single tones and short sentences into a silent room, instead of the talks.\n--tv: the recordings in this folder are the television, instead of made voices.\nSLOW: all was right, but a reply was silent for more than 2.5 s between two sentences.\nExit code 1: a case failed, was slow or could not run.");
   process.exit(0);
+}
+let tv: Sound[] | null = null;
+try {
+  if (opt.tv !== undefined) tv = recordings(opt.tv);
+} catch (err) {
+  console.error(`--tv: ${(err as Error).message}`);
+  process.exit(1);
 }
 const rounds = Number(opt.rounds);
 const only = opt.only?.split(",").map((s) => s.trim());
-const all = opt.tones ? TONE_CASES : CASES;
+const all = opt.tones ? TONE_CASES : tv ? casesOf(tv) : CASES;
 const chosen = all.filter((c) => !only || only.some((o) => c.id === o || c.id.replace(/\D+$/, "") === o));
 if (!Number.isInteger(rounds) || rounds < 1 || !chosen.length) {
   console.error(`--rounds is a whole number from 1; --only names cases of ${all.map((c) => c.id).join(", ")}`);
@@ -177,11 +185,10 @@ async function talk(c: Case, copy: Copy, app: App, mic: string, sound: (s: Sound
   return { outcome, load: outcome.slow ? loads.get(outcome.slow.until) : undefined, played, events, turns: turnsOf(events, log.flatMap((l) => (l.kind === "quick" ? [l] : []))) };
 }
 
-const seconds = (ms: number | null) => (ms === null ? "-" : `${(ms / 1000).toFixed(1)} s`);
 function table(results: readonly Result[]): string {
   const rows = results.map((r) => {
     const o = r.outcome;
-    const reply = !o ? "-" : o.reply.how + (o.reply.pausedMs ? ` ${seconds(o.reply.pausedMs)} in all, longest ${seconds(o.reply.longestMs)}` : "") + (o.reply.quietMs !== null ? ` (quiet after ${seconds(o.reply.quietMs)})` : "");
+    const reply = o ? replyCell(o.reply) : "-";
     return `| ${r.id}.${r.round} | ${r.title} | ${r.status} | ${o ? o.sent.map((s) => `"${s}"`).join("; ") || "nothing" : "-"} | ${o ? o.held.map((s) => `"${s}"`).join("; ") || "no" : "-"} | ${reply} | ${seconds(o?.answerMs ?? null)} | ${r.note} |`;
   });
   return ["| case.round | what | result | sent to the manager | held line | reply | answer after | why |", "|---|---|---|---|---|---|---|---|", ...rows].join("\n");
@@ -203,6 +210,7 @@ const close = () => (closing ??= (async () => {
 })());
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void close().finally(() => process.exit(1)));
 
+say(tv ? `the television is recorded: ${tv.length} files of ${opt.tv}` : "the television is made");
 try {
   const copy = await makeCopy(DIR);
   process.env.CLAUDE_MANAGER_HOME = copy.app;
