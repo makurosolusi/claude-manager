@@ -231,13 +231,16 @@ describe("words that were heard and not sent (T-2469)", () => {
     expect(sent).toEqual(["besok saja"]);
   });
 
-  test("the chat's row on screen: the balloon has the label only; the page hidden or shown again moves the words", () => {
+  test("the chat's row on screen: the balloon only says it listens; the page hidden or shown again moves the words", async () => {
     stage.inChat = true;
     conv = { ...conv, state: "listening" };
     draw();
     hold("besok saja");
+    await Bun.sleep(20); // the status comes in an effect
     expect(html()).toContain('data-balloon="listening"');
-    expect(html()).toContain(">Heard, not sent<");
+    expect(html()).toContain(">Listening<");
+    expect(html()).not.toContain(">Heard, not sent<");
+    expect(said()).toBe("Listening");
     expect(html()).not.toContain('data-balloon="held"');
     expect(sends()).toBe(1);
     stage.keptHidden = true;

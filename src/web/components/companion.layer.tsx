@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import { createPortal } from "react-dom";
 import { MessageSquare, Mic, Minimize2, Pause, PhoneOff, PictureInPicture, PictureInPicture2, Play, Send } from "lucide-react";
 import { CompanionBalloon } from "@/components/companion.balloon.tsx";
+import { HeldNotice, HeldPopOut } from "@/components/held.notice.tsx";
 import { onScreen } from "@/components/keep.tsx";
 import { DRAWER_WIDE } from "@/components/shell.drawer.tsx";
 import { CompanionFace, MOOD_SAY, moodOf } from "@/components/companion.avatar.tsx";
@@ -386,7 +387,7 @@ function Avatar({ conv, size, label, open, onPress, onPointerDown }: { conv: App
   );
 }
 
-/** Mounted once in the app shell: the floating companion, or its pop-out window. */
+/** Mounted once in the app shell: the floating companion, or its pop-out window; with neither, the notice for held words. */
 export function CompanionLayer({ route }: { route: Route }) {
   const mode = useCompanionMode();
   const [greet, setGreet] = useState(false);
@@ -397,7 +398,7 @@ export function CompanionLayer({ route }: { route: Route }) {
     const t = setTimeout(() => setGreet(false), GREET_MS);
     return () => clearTimeout(t);
   }, [greet]);
-  return mode === "off" ? null : <Companion route={route} minimized={mode === "min"} greet={greet} onGreeted={() => setGreet(false)} />;
+  return mode === "off" ? <HeldNotice /> : <Companion route={route} minimized={mode === "min"} greet={greet} onGreeted={() => setGreet(false)} />;
 }
 
 const coarse = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -459,7 +460,7 @@ function Companion({ route, minimized, greet, onGreeted }: { route: Route; minim
 
   if (pip.win) return createPortal(
     <div {...{ [COMPANION_ATTR]: "" }} className="flex h-dvh flex-col items-center justify-end gap-2 bg-background p-3 text-foreground">
-      {said || live ? <SpeechBubble cur={said} live={live} /> : <p className="text-xs text-muted-foreground">{label}</p>}
+      <HeldPopOut>{said || live ? <SpeechBubble cur={said} live={live} /> : <p className="text-xs text-muted-foreground">{label}</p>}</HeldPopOut>
       <CompanionFace mood={moodOf(conv.state)} hearing={conv.hearing} size={SIZE_PX} />
       <div className="flex gap-2">
         <button type="button" onClick={() => (isRunning(conv) ? stopConversation() : startConversation(target))} disabled={!isRunning(conv) && !target}
@@ -469,7 +470,8 @@ function Companion({ route, minimized, greet, onGreeted }: { route: Route; minim
     </div>, pip.win.document.body);
 
   // In the header's managers menu until restored, or away while a picture fills the screen; the conversation stays bound to Central.
-  if (minimized || !host) return null;
+  // Without its balloon, words that were heard and not sent stand in a notice.
+  if (minimized || !host) return <HeldNotice />;
 
   // The bubble and status pill hang off the face (absolute), so the face never moves when they come and go; past the arc while it is open.
   const offset = open ? (touch ? TOUCH_BUTTON_PX : BUTTON_PX) + 2 * GAP_PX : GAP_PX;

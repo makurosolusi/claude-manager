@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { HELD_ROW_ATTR, heldLabel, HeldSend, useKeepHeld } from "@/components/held.row.tsx";
-import { KEPT_HIDDEN, onScreen } from "@/components/keep.tsx";
+import { heldLabel, HeldWords, reduced, useHeldAway, useKeepHeld } from "@/components/held.row.tsx";
+import { onScreen } from "@/components/keep.tsx";
 import { useAppConversation } from "@/lib/conversation.app.ts";
 import { BALLOON, balloonOf, createHold, errorLabel, wakingOf, type BalloonStatus } from "@/lib/companion.status.ts";
-import { useHeld, useHeldAny, type HeldRow } from "@/lib/held.client.ts";
+import type { HeldRow } from "@/lib/held.client.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import { useVoiceOrders } from "@/lib/quick.past.ts";
@@ -93,11 +93,7 @@ export function HeldBalloonView({ row, leaving = false, ...placed }: Placed & { 
   return (
     <BalloonFrame {...placed} {...keep} kind="held" leaving={leaving} inert={leaving} role="group" aria-label={heldLabel()}
       className={`${leaving ? "pointer-events-none" : "pointer-events-auto"} max-w-[min(18rem,78vw)] flex-col gap-1 py-2`}>
-      <p className="relative line-clamp-2 whitespace-normal break-words font-semibold" title={row.text}>{row.text}</p>
-      <div className="relative flex items-center justify-between gap-3">
-        <span className="min-w-0 text-xs text-muted-foreground">{heldLabel()}</span>
-        <HeldSend row={row} />
-      </div>
+      <HeldWords row={row} />
     </BalloonFrame>
   );
 }
@@ -117,32 +113,7 @@ export function BalloonView({ status, ...placed }: Placed & { status: BalloonSta
   );
 }
 
-const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const boxOf = (r: DOMRect): Box => ({ x: r.left, y: r.top, w: r.width, h: r.height });
-
-/** The held words while no chat on screen shows them, and for the exit after they were sent or their time was over. */
-function useHeldAway(): { row: HeldRow; leaving: boolean } | null {
-  const held = useHeldAny();
-  const [away, setAway] = useState(false);
-  const [last, setLast] = useState<HeldRow | null>(null);
-  useLayoutEffect(() => { // before the paint, so the words never show twice
-    if (!held) { setAway(false); return; }
-    const look = () => setAway(![...document.querySelectorAll(`[${HELD_ROW_ATTR}]`)].some(onScreen));
-    look();
-    const watch = new MutationObserver(look); // another page, or the chat's page hidden or shown again
-    watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: [KEPT_HIDDEN] });
-    return () => watch.disconnect();
-  }, [held]);
-  const live = away ? held : null;
-  useEffect(() => {
-    if (live) { setLast(live); return; }
-    if (held || reduced()) { setLast(null); return; } // its row in the chat took over: no exit beside it
-    const t = setTimeout(() => setLast(null), EXIT_MS);
-    return () => clearTimeout(t);
-  }, [live, held]);
-  if (live) return { row: live, leaving: false };
-  return last && !held ? { row: last, leaving: true } : null;
-}
 
 /** Mounted inside the companion's avatar box (`size` px square, `fixed`): the balloon for the running conversation. `open`: the radial menu is out (the balloon hides). `greet`: it just opened by itself. */
 export function CompanionBalloon({ size, toward, open, greet = false }: { size: number; toward: "left" | "right"; open: boolean; greet?: boolean }) {
@@ -155,9 +126,7 @@ export function CompanionBalloon({ size, toward, open, greet = false }: { size: 
   // A step that runs on the Mac is what it is doing now (T-2373).
   const step = on && order && !order.end ? order.step : null;
   const now = balloonOf({ state: conv.state, pause: conv.pause, note: conv.note, workers: row?.workers ?? 0, waking: row ? wakingOf(row.status, callNameOf(row)) : null });
-  // Words held back are said where it would only say it listens.
-  const unsent = useHeld(conv.activeId ?? "") && now?.kind === "listening" ? { ...now, label: heldLabel() } : now;
-  const live = step ? { ...BALLOON.thinking, label: step } : unsent ?? (greet && !on ? BALLOON.ready : null);
+  const live = step ? { ...BALLOON.thinking, label: step } : now ?? (greet && !on ? BALLOON.ready : null);
   const [held, setHeld] = useState<BalloonStatus | null>(null);
   const [view, setView] = useState<{ s: BalloonStatus; leaving: boolean } | null>(null);
   const [place, setPlace] = useState<Place>("side");
