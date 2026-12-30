@@ -308,7 +308,7 @@ describe("the television", () => {
     expect(slots.map((s) => s.from)).toEqual(Array.from({ length: 8 }, (_, i) => 10_500 + i * 6400));
     expect(tvOf(stepsOf(cases, "5"))).toHaveLength(3);
     // Nothing else changes.
-    const rest = (all: readonly Case[]) => all.filter((c) => !["5", "16", "19", "20"].includes(c.id));
+    const rest = (all: readonly Case[]) => all.filter((c) => !["5", "16", "19", "20", "21"].includes(c.id));
     expect(rest(cases)).toEqual(rest(CASES));
   }));
   test("without a folder the made voices sound as before, and also in 19", () => {
@@ -428,6 +428,45 @@ describe("the television", () => {
       expect(run({ tv: TV.slice(0, 2) }).why).toEqual(silent);
       expect(run({ tv: [TV[0]!, TV[2]!] }).why).toEqual(silent);
       expect(run({ level: [] }).why).toEqual(silent); // only his own voice was heard
+    });
+  });
+
+  describe("21: the answer comes while it is on", () => {
+    const it = CASES.find((c) => c.id === "21")!;
+    const NEWS_1 = "Selamat malam pemirsa. Hujan deras mengguyur ibu kota sejak sore tadi.";
+    const tvFrom = (from: number, to: number) => [played({ name: "news 1", from, to, text: NEWS_1, heard: false })];
+    /** His order ends at 500; the answer begins `after` ms later. */
+    const run = (after: number | null, o: { more?: string[]; tv?: Played[]; level?: number; expect?: typeof it.expect } = {}) => {
+      const answer = after === null ? [] : REPLY_EVENTS.map((e) => ({ ...e, t: e.t - 1000 + 500 + after }));
+      const events: PageEvent[] = [{ t: 5000, ev: "post", text: order }, { t: 8000, ev: "level", rms: o.level ?? 0.03 }, ...answer];
+      return judge(o.expect ?? it.expect, events, [played({}), ...(o.tv ?? tvFrom(7000, 55_000))], [order, ...(o.more ?? [])].map((text) => ({ at: 0, text })), true);
+    };
+
+    test("the television begins at the microphone after his order, without a gap and as far as in 20", () => {
+      expect(lay(it.steps, { listen: 0, mics: [0] }, () => 6000)).toHaveLength(1);
+      const slots = lay(it.steps, { listen: 0, mics: [0, 10_000] }, () => 6000).slice(1);
+      expect(slots.map((s) => s.from)).toEqual(Array.from({ length: 8 }, (_, i) => 11_500 + i * 6000));
+      expect(slots.map((s) => s.step.sound)).toEqual(tvOf(stepsOf(CASES, "20")).map((s) => s.sound));
+      expect([it.thinkMs, it.expect.answerWithinMs]).toEqual([14_000, 26_000]);
+    });
+    test("an answer in time passes, a late one or none fails", () => {
+      expect(run(20_000)).toMatchObject({ result: "PASS", why: [], answerMs: 20_000 });
+      expect(run(26_000).why).toEqual([]);
+      expect(run(41_000)).toMatchObject({ result: "FAIL", why: ["the answer began 41.0 s after his order"] });
+      expect(run(60_000).why).toEqual(["the answer began 60.0 s after his order"]); // it waited for the end of the television
+      expect(run(null).why).toEqual(["the reply was not spoken"]);
+    });
+    test("words of the television that were sent fail", () => expect(run(20_000, { more: [NEWS_1] }).why).toEqual([`sent, and must not be: "${NEWS_1}"`]));
+    test("it proves nothing when the television was off by then or not heard", () => {
+      const off = ["the television did not sound when the answer was due"];
+      expect(run(20_000, { tv: tvFrom(7000, 19_000) }).why).toEqual(off);
+      expect(run(20_000, { tv: [] }).why).toEqual(off);
+      expect(run(20_000, { level: 0.001 }).why).toEqual(off);
+    });
+    test("without the limit the time of the answer decides nothing", () => {
+      const { answerWithinMs: _, ...expect_ } = it.expect;
+      expect(run(41_000, { expect: expect_, tv: [] })).toMatchObject({ result: "PASS", why: [], answerMs: 41_000 });
+      expect(CASES.filter((c) => c.expect.answerWithinMs).map((c) => c.id)).toEqual(["21"]);
     });
   });
 });

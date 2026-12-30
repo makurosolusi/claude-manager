@@ -4,7 +4,7 @@
 //   bun scripts/voice.talk.check.ts                          all talks once, about 40 s each
 //   bun scripts/voice.talk.check.ts --only 7,14 --rounds 2   only these cases, twice
 //   bun scripts/voice.talk.check.ts --tones --rounds 10      single tones and short sentences into a silent room
-//   --tv <folder>   the recordings in it (wav, m4a, mp3, flac) are the television of cases 5, 16, 19 and 20: made voices sound too alike
+//   --tv <folder>   the recordings in it (wav, m4a, mp3, flac) are the television of cases 5, 16 and 19 to 21: made voices sound too alike
 //   --json <file>   per turn what was heard, asked, answered and sent, and every event
 //   --shots <dir>   pictures of the held words, wide and narrow
 // It needs nothing else: it starts its own copy (port 5897) and its own Chrome (port 9584) under /tmp/claude/talk584 and ends both.

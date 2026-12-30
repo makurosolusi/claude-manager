@@ -61,6 +61,8 @@ const BARGE = "Amel, berhenti dulu, tolong cek laporan yang kemarin sore";
 const SECOND = "Amel, siapkan ringkasan rapat besok pagi untuk semua anggota tim";
 /** His voice is found to be gone 3 to 6 s after his last word (docs/research/voice-trial-t2469.md); writing down and the judge take 2 to 3 s. */
 const SOON_MS = 9_000;
+/** In 21 the television is on for about 9 s when the answer comes. That may take 5 s to send the order and 7 s to find that the voice is not his on top. */
+const THINK_MS = 14_000;
 const RINGTONE: Sound = { file: `${TONES}/Ringtones/Reflection.m4r`, seconds: 5 };
 const marimba = (seconds: number): Sound => ({ file: `${TONES}/Ringtones/Marimba.m4r`, seconds });
 /** Into the second sentence of the reply. */
@@ -101,6 +103,7 @@ export const casesOf = (tv: readonly Sound[]): readonly Case[] => [
   // He stands before the television in the list because the last step must be the last one to end.
   { id: "19", title: "he speaks over a reply while the television goes on", steps: [order, { name: "his words", sound: say(OWNER, BARGE), after: "over", gap: 9000 }, ...television(tv, NEWS_LONG, { after: "over", gap: 500 }, FAR_DB)], expect: { sent: [ORDER_TEXT, BARGE], amid: BARGE, during: "news 1", reply: "broken off" } },
   { id: "20", title: "he gives an order while the television goes on, with no reply", steps: [order, { name: "second order", sound: say(OWNER, SECOND), after: "replied", gap: 1500 + 9000 }, ...television(tv, NEWS_LONG, { after: "replied", gap: 1500 }, FAR_DB, 0)], expect: { sent: [ORDER_TEXT, SECOND], amid: SECOND, soonMs: SOON_MS } },
+  { id: "21", title: "the answer comes while the television is on", steps: [order, ...television(tv, NEWS_LONG, { after: "mic", gap: 1500 }, FAR_DB, 0)], expect: { sent: [ORDER_TEXT], reply: "went on", answerWithinMs: THINK_MS + 12_000 }, thinkMs: THINK_MS },
 ];
 export const CASES = casesOf(NEWS);
 

@@ -44,6 +44,8 @@ export interface Expect {
   amid?: string;
   /** `amid` is sent at most this long after his last word, and the television sounds all the time he speaks. */
   soonMs?: number;
+  /** The first sound of the answer comes at most this long after the end of his order, and the television sounds then. */
+  answerWithinMs?: number;
   /** The line "Terdengar, tidak dikirim" must have shown one of these sentences. */
   held?: readonly string[];
   /** Where it must stand; the row in the chat unless something else is said. */
@@ -262,8 +264,8 @@ function screenFaults(expect: Expect, events: readonly PageEvent[]): string[] {
   return why;
 }
 
-/** Whether `tv` sounded from his first word to his last: laid under all of them, and heard before he began, when no level was his. */
-function soundsUnder(his: Played, tv: readonly Played[], events: readonly PageEvent[]): boolean {
+/** Whether `tv` sounded all the time of `his`, his words or a moment: laid under all of it, and heard before it, when no level was his. */
+function soundsUnder(his: Span, tv: readonly Played[], events: readonly PageEvent[]): boolean {
   let covered = his.from;
   for (const p of [...tv].sort((a, b) => a.from - b.from)) if (p.from <= covered) covered = Math.max(covered, p.to);
   const begin = Math.min(...tv.map((p) => p.from));
@@ -290,8 +292,8 @@ export function judge(expect: Expect, events: readonly PageEvent[], played: read
   // While he pauses the reply the app may close the microphone; an open one tells its level all the time.
   const micOff = (p: Played) => p.from >= pause.from && p.to <= pause.to && !events.some((e) => e.ev === "level" && e.t >= p.from && e.t <= p.to);
   const his = played.find((p) => expect.amid && p.text === expect.amid);
-  // Behind his words the page need not write down what the television says: that it sounded is asked by its level.
-  const tv = expect.soonMs ? played.filter((p) => !p.text || !expect.sent.includes(p.text)) : [];
+  // Behind his words or the answer the page need not write down what the television says: that it sounded is asked by its level.
+  const tv = expect.soonMs || expect.answerWithinMs ? played.filter((p) => !p.text || !expect.sent.includes(p.text)) : [];
   for (const p of played) if (!p.heard && !tv.includes(p) && p.from < (his?.to ?? Infinity) && !(expect.paused && micOff(p))) why.push(`the page did not hear "${p.name}"`);
   if (expect.soonMs && !(his && soundsUnder(his, tv, events))) why.push("the television did not sound all the time he spoke");
   const sent= prompts.map((p) => p.text);
@@ -341,7 +343,15 @@ export function judge(expect: Expect, events: readonly PageEvent[], played: read
   const slow = each.map((r) => describe(r, 0, spans).slow).filter((s) => s !== null).sort((a, b) => b.ms - a.ms)[0] ?? null;
   const order = played.find((p) => p.text && expect.sent[0] && p.text === expect.sent[0]);
   const first = order && events.find((e) => e.ev === "clip" && e.t > order.to);
-  return { result: why.length ? "FAIL" : slow ? "SLOW" : "PASS", why, slow, sent, held, reply, answerMs: order && first ? first.t - order.to : null, sentMs };
+  const answerMs = order && first ? first.t - order.to : null;
+  if (expect.answerWithinMs) {
+    if (answerMs === null) { if (reply.how !== "none") why.push("no answer was spoken"); }
+    else if (answerMs > expect.answerWithinMs) why.push(`the answer began ${seconds(answerMs)} after his order`);
+    // An answer that is late may have waited for the end of the television, so that is asked for no longer than the limit.
+    const at = (order?.to ?? 0) + Math.min(answerMs ?? Infinity, expect.answerWithinMs);
+    if (!soundsUnder({ from: at, to: at + 1 }, tv, events)) why.push("the television did not sound when the answer was due");
+  }
+  return { result: why.length ? "FAIL" : slow ? "SLOW" : "PASS", why, slow, sent, held, reply, answerMs, sentMs };
 }
 
 /** One turn of the microphone: what the page heard, what the small model was asked and said, and what became of it. */
