@@ -22,6 +22,7 @@ import { isUnder, panelSummary, renamedPath, withoutTabs, withTab, type PanelCon
 import { usePanelShortcuts } from "@/lib/workspace.panel.use.ts";
 import { pathProblem, type Mention } from "@/lib/workspace.mention.ts";
 import { useWide } from "@/lib/workspace.use.ts";
+import { warmMonaco } from "@/lib/workspace.monaco.load.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import { useShells } from "@/lib/workspace.shells.ts";
 import { takeEscape } from "@/lib/escape.ts";
@@ -106,6 +107,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
 
   usePanelShortcuts(ctl, () => void shells.create());
   useEffect(() => { if (open) setBuilt(true); }, [open]);
+  useEffect(() => { if (built) warmMonaco(); }, [built]);
   useAgentInputToast(socket, built, setToast);
   useShellCrashToast(shells.state.items, setToast, { restart: (c) => { void shells.create(c); setTab("terminal"); }, show: (id) => { shells.select(id); setTab("terminal"); } });
   // Notice: an open file that changed on disk (or met unsaved edits).

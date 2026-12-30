@@ -4,6 +4,8 @@ import { words } from "../../lang/lang.ts";
 /** The Monaco bundle served by src/server/monaco.assets.ts (MONACO_PREFIX); it is kept out of the dashboard bundle on purpose. */
 const MONACO_JS = "/assets/monaco/workspace.monaco.js";
 const MONACO_CSS = "/assets/monaco/workspace.monaco.css";
+/** Where the browser has no `requestIdleCallback`, the warm-up waits this long instead. */
+const WARM_DELAY_MS = 200;
 
 const SAY = words(
   { failed: "The editor could not be loaded. Check your connection and try again." },
@@ -27,4 +29,13 @@ export function loadMonaco(): Promise<typeof Monaco> {
     });
   }
   return loading;
+}
+
+/** Fetches the editor ahead of the first file, when the page is idle; not on a connection that asks to save data. */
+export function warmMonaco(): void {
+  if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
+  // A failure is not the user's concern here: opening a file loads again and says so.
+  const run = () => void loadMonaco().catch((e: unknown) => console.debug("editor warm-up failed", e));
+  if (window.requestIdleCallback) window.requestIdleCallback(run);
+  else setTimeout(run, WARM_DELAY_MS);
 }

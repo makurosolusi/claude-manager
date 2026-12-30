@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BlobLightbox } from "@/components/chat.lightbox.tsx";
 import { PictureButton } from "@/components/picture.button.tsx";
 import { AtSign, ChevronRight, Download, FileQuestion, Save, TriangleAlert } from "lucide-react";
@@ -10,6 +10,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { IconButton, Skeleton } from "@/components/workspace.panel.ui.tsx";
 import { ConflictBanner } from "@/components/workspace.editor.conflict.tsx";
+import { PlainText } from "@/components/workspace.editor.plain.tsx";
 import { untrackedSaveNote } from "@/lib/workspace.changes.ts";
 import { words } from "../../lang/lang.ts";
 import { deletedNote, useAutosave, type SaveState } from "@/lib/workspace.autosave.ts";
@@ -119,6 +120,8 @@ const WRAPS = /\.(md|mdx|markdown|txt|rst)$/i;
 const isMac = typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform);
 /** Under the editor: Tab indents (Monaco keeps it), so the way out is Esc (workspace.monaco.ts). The English text; on screen it is `SAY().hint`. */
 export const EDITOR_HINT = SAY("en").hint;
+/** The grey bars wait this long: a file that arrives sooner never flashes them. */
+const BARS_AFTER_MS = 150;
 const SEG ="inline-flex h-6 items-center rounded px-2 text-xs font-medium outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-9";
 
 /** The file's folders as a quiet trail and its name with its icon; the full path is the tooltip. */
@@ -148,6 +151,13 @@ function Banner({ tone, children, actions }: { tone: "warning" | "danger" | "inf
   );
 }
 
+/** While the file's own text is on its way. */
+function Opening({ label }: { label: string }) {
+  const [late, setLate] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setLate(true), BARS_AFTER_MS); return () => clearTimeout(timer); }, []);
+  return late ? <Skeleton label={label} rows={10} /> : null;
+}
+
 /** Scroll to `line`; a new `n` scrolls again even to the same line. */
 export interface Reveal { line: number; n: number }
 interface TextProps { reveal?: Reveal; root: string; path: string; initial: { text: string; etag: string }; onDirty: (dirty: boolean) => void; actions: ReactNode; note: string | null; active: boolean }
@@ -162,6 +172,10 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
   const [attempt, setAttempt] = useState(0);
   const [preview, setPreview] = useState<string | null>(null);
   const md = MARKDOWN.test(path);
+  /** Where he scrolled the plain text; `pending` is that place until the editor, on screen, has taken it over. */
+  const plainAt = useRef({ top: 0, left: 0 });
+  const pending = useRef<{ top: number; left: number } | null>(null);
+  const onPlainScroll = useCallback((top: number, left: number) => { plainAt.current = { top, left }; }, []);
   const auto = useAutosave({ root, path, handle, host, initial, ready: state === "ready", active });
   const { state: save, error } = auto;
   const dirty = save !== "saved";
@@ -171,10 +185,17 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
   onEdit.current = auto.onEdit;
 
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
-  useEffect(() => { if (reveal && state === "ready") handle.current?.revealLine(reveal.line); }, [reveal, state]);
+  // A line to show wins over the plain text's scroll position.
+  useEffect(() => { if (reveal && state === "ready") { pending.current = null; handle.current?.revealLine(reveal.line); } }, [reveal, state]);
   // A hidden tab lays Monaco out at ~0 px wide; automaticLayout only catches up a frame after the tab shows again, and a click or
   // keystroke in that frame scrolls the text sideways to "reveal" the cursor in a 5 px viewport. Measure before the first paint instead.
   useLayoutEffect(() => { if (active && state === "ready") handle.current?.relayout(); }, [active, state, preview]);
+  // Before the first paint of the editor, and only once it has a size to scroll in (not while this tab or the Markdown editor is hidden).
+  useLayoutEffect(() => {
+    if (!active || state !== "ready" || preview !== null || !pending.current) return;
+    handle.current?.scrollTo(pending.current.top, pending.current.left);
+    pending.current = null;
+  }, [active, state, preview]);
   useEffect(() => {
     let alive = true;
     let mounted: EditorHandle | undefined;
@@ -185,6 +206,7 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
       mounted.onChange((v) => onEdit.current(v));
       mounted.onSave(() => saveNow.current());
       handle.current = mounted;
+      pending.current = plainAt.current;
       setState("ready");
     }, (e: unknown) => { if (alive) { setLoadError(whyFailed(e)); setState("failed"); } });
     return () => { alive = false; handle.current = null; mounted?.dispose(); };
@@ -199,7 +221,7 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
         {md && (
           <div role="group" aria-label={t.mdView} className="mr-1 flex rounded-md bg-muted p-0.5">
             <button type="button" aria-pressed={preview === null} onClick={() => setPreview(null)} className={`${SEG} ${preview === null ? "bg-tone-info-bg text-tone-info-fg" : "text-muted-foreground hover:text-foreground"}`}>{t.edit}</button>
-            <button type="button" aria-pressed={preview !== null} disabled={state !== "ready"} onClick={() => setPreview(handle.current?.getValue() ?? initial.text)} className={`${SEG} ${preview !== null ? "bg-tone-info-bg text-tone-info-fg" : "text-muted-foreground hover:text-foreground"}`}>{t.preview}</button>
+            <button type="button" aria-pressed={preview !== null} onClick={() => setPreview(handle.current?.getValue() ?? initial.text)} className={`${SEG} ${preview !== null ? "bg-tone-info-bg text-tone-info-fg" : "text-muted-foreground hover:text-foreground"}`}>{t.preview}</button>
           </div>
         )}
         {actions}
@@ -213,14 +235,18 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
       {save === "conflict" && <ConflictBanner path={path} mine={() => handle.current?.getValue() ?? ""} disk={auto.disk} onUseDisk={auto.takeDisk} onKeepMine={auto.keepMine} />}
       {(error ?? note) && <Banner tone="danger">{error ?? note}</Banner>}
       {auto.untracked && !error && save !== "conflict" && <Banner tone="info">{t.saved(untrackedSaveNote())}</Banner>}
-      {state === "loading" && <Skeleton label={t.loading} rows={10} />}
+      {state === "loading" && <p role="status" className="sr-only">{t.loading}</p>}
       {state === "failed" && (
         <div role="alert" className="flex flex-col items-start gap-2 p-4 text-sm">
           <p className="text-tone-danger-fg">{loadError}</p>
           <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>{t.retry}</Button>
         </div>
       )}
-      <div ref={host} hidden={state !== "ready" || preview !== null} className="min-h-0 flex-1" />
+      {/* Until the editor is there it mounts unseen but full size, under the plain text, so it takes the place with no blank frame. */}
+      <div hidden={preview !== null} className="relative flex min-h-0 flex-1 flex-col [&[hidden]]:hidden">
+        <div ref={host} className={state === "ready" ? "min-h-0 flex-1" : "absolute inset-0 [visibility:hidden]"} />
+        {state !== "ready" && <PlainText text={initial.text} wrap={WRAPS.test(path)} reveal={reveal} onScroll={onPlainScroll} />}
+      </div>
       {state === "ready" && preview === null && <p className="flex-none border-t px-3 py-1 text-xs text-muted-foreground max-sm:hidden">{t.hint}</p>}
       {preview !== null && <article aria-label={t.previewOf(baseName(path))} data-select-source="preview" className="min-h-0 flex-1 overflow-auto px-6 py-5 text-sm leading-relaxed break-words [&>*+*]:mt-3 [&_h1]:text-xl [&_h2]:border-b [&_h2]:pb-1 [&_pre]:p-3"><Markdown text={preview} /></article>}
     </div>
@@ -236,7 +262,7 @@ export function EditorPane({ root, path, active, reveal, onDirty, onMention }: {
   const [zoomed, setZoomed] = useState(false);
   const pictures = useMemo(() => (file?.kind === "image" ? [{ key: path, blob: file.blob, label: baseName(path), size: file.blob.size }] : []), [file]);
   const t = SAY();
-  if (!file) return <><Bar path={path}>{null}</Bar><Skeleton label={t.opening(baseName(path))} rows={10} /></>;
+  if (!file) return <><Bar path={path}>{null}</Bar><Opening key={path} label={t.opening(baseName(path))} /></>;
   const downloading = downloads.busy.has(path);
   const download = () => { setNote(null); downloads.start(path); };
   const actions = (

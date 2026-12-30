@@ -75,6 +75,8 @@ export interface EditorHandle {
   /** Swaps the whole text as one edit that Undo can step back over (setValue would clear the undo stack). */
   replaceKeepingUndo(text: string): void;
   revealLine(line: number): void;
+  /** Scrolls to a pixel position, as a scrolled plain view had it. */
+  scrollTo(top: number, left: number): void;
   focus(): void;
   /** Re-measures the host element now (after it was hidden) and scrolls back to the first column when the text fits. */
   relayout(): void;
@@ -120,6 +122,7 @@ export function mountEditor(el: HTMLElement, opts: { value: string; path: string
       model.pushStackElement();
     },
     revealLine: (line) => editor.revealLineInCenter(line),
+    scrollTo: (top, left) => editor.setScrollPosition({ scrollTop: top, scrollLeft: left }),
     focus: () => editor.focus(),
     relayout() {
       editor.layout();
