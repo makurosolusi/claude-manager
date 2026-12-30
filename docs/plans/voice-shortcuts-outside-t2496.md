@@ -8,6 +8,20 @@ Status: designed 31 December 2026, nothing built. Way A is chosen; the trial (se
 - The trial uses a recorded sentence as the microphone, so nobody's voice is recorded. Its page half runs first, because it can kill way A by itself; the key half needs an unlocked screen.
 - P2 rebuilds the helper of Mouse & keyboard, so it waits until that engine's freeze ends. Until then only the trial and P1 may be done.
 
+**Trial, page half: passed (31 December 2026, Chrome on macOS 15.6.1, a made-up tone as the microphone, screen locked)**
+
+| Page | Starts | Microphone open after | First sound after | Timers |
+|---|---|---|---|---|
+| hidden behind another tab | 10 | 17-31 ms | 97-112 ms | 1 per second |
+| the same, hidden for more than 5 minutes | 10 | 25-37 ms | 105-126 ms | 1 per second while recording |
+| hidden, never clicked and without focus (sound allowed by a switch) | 11 | 10-91 ms | 89-135 ms | 1 per second while recording |
+
+- A socket message reached the hidden page in 0-6 ms; a stop took 1-5 ms.
+- A recording of 75 s in a hidden page had 251 slices and no gap over 0.31 s, so slices and an audio worklet are safe clocks; `setInterval` is not (200 ms became 1 s).
+- Still open: a real microphone, and a window covered by another app (the locked screen already counts as hidden).
+
+**Trial, key half: begun.** A small Swift program under the dashboard's own service gets all four keys (⌃⌥V, ⌃⌥⇧V, ⌃⌥⇧E, ⌃⌥⇧S), and a second one asking for them is told `-9878`, so "used by another app" can be shown. Whether press and release arrive needs an unlocked screen.
+
 ## 1. Ways compared
 
 - **A. Mac listener, page records.** Small Swift file plus a host relay. Risk: Chrome's background mic. User: nothing.
