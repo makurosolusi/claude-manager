@@ -88,7 +88,7 @@ describe("runUpdateHelper", () => {
     const { p, states, phases } = recorder();
     const { deps, calls } = fakes({ answers: async () => false });
     expect(await runUpdateHelper(p, { awaitDashboard: true }, deps)).toBe(1);
-    expect(calls).toEqual(["ready", "install", "finish", "reset", "restore", "hold 2.0.0", "start"]);// not offered here again; nothing answered after it, so the service is started
+    expect(calls).toEqual(["ready", "install", "finish", "reset", "restore", "hold 2.0.0", "start"]); // not offered here again; nothing answered after it, so the service is started
     expect(phases()).toEqual(["starting", "checking", "downloading", "restarting", "ready", "rolling-back", "rolled-back"]);
     expect(states.at(-1)?.error).toBe(`2.0.0 did not answer within ${ANSWER_WAIT_MS / 1000} s`);
     expect(states.at(-1)?.step).toBe(`Back on ${FROM}`);
