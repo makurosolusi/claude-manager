@@ -3,6 +3,7 @@ import { Download, ExternalLink } from "lucide-react";
 import { LineMark } from "@/components/settings.mark.tsx";
 import type { ClaudeBinView } from "../../server/claude.bin.api.ts";
 import { SettingBlock } from "@/components/settings.generic.tsx";
+import { UpdateBack } from "@/components/update.back.tsx";
 import { UpdateCard } from "@/components/update.card.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { useUpdateCheck, type UpdateView } from "@/lib/settings.client.ts";
@@ -43,7 +44,7 @@ export function AboutBlock({ entry }: { entry: SettingEntry }) {
   const rows: [string, ReactNode][] = [
     ["claude-manager", update.data?.current ?? "…"],
     ["Claude Code", bin.data ? (bin.data.version ?? (bin.data.found ? SAY().unknownVersion : SAY().notFound)) : bin.error ? SAY().unknown : "…"],
-    [SAY().updates,<span key="u" className="flex flex-col items-start gap-2"><UpdateLine view={update.data} /><UpdateCard showReason /></span>],
+    [SAY().updates,<span key="u" className="flex flex-col items-start gap-2"><UpdateLine view={update.data} /><UpdateCard showReason /><UpdateBack /></span>],
   ];
   return (
     <SettingBlock entry={entry} stack>

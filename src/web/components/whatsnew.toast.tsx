@@ -2,8 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { words } from "../../lang/lang.ts";
 import type { WhatsnewView } from "../../whatsnew/whatsnew.types.ts";
 import { Toast } from "@/components/toaster.tsx";
+import { GoBackConfirm } from "@/components/update.back.tsx";
+import { useUpdate } from "@/components/update.card.tsx";
+import { useWriteMode } from "@/lib/agent.write.ts";
 import { useBuildWatch } from "@/lib/build.watch.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { useDashboardPlace } from "@/lib/remote.only.ts";
+import { mayUpdateHere } from "@/lib/update.dialog.ts";
 import { markToast, toastDue, toastKey, toastText, useWhatsnew, WHATSNEW_PATH } from "@/lib/whatsnew.client.ts";
 
 /** How long the update toast stays before it closes itself. */
@@ -17,13 +22,13 @@ export function armUpdateToast(onClose: () => void, target: Pick<Document, "addE
   return () => { clearTimeout(timer); target.removeEventListener("keydown", onKey); };
 }
 
-const SAY = words({ view: "View" }, { view: "Lihat" });
+const SAY = words({ view: "View", goBack: "Go back" }, { view: "Lihat", goBack: "Kembali" });
 
-/** The toast itself, without data hooks (tests render it): "Updated to <v> · N changes" and View. Esc, X or UPDATE_TOAST_MS closes it. */
-export function UpdateToast({ view, onClose }: { view: Pick<WhatsnewView, "version" | "unread">; onClose: () => void }) {
+/** The toast itself, without data hooks (tests render it): "Updated to <v> · N changes", View and, with `onGoBack`, Go back. Esc, X or UPDATE_TOAST_MS closes it. */
+export function UpdateToast({ view, onClose, onGoBack }: { view: Pick<WhatsnewView, "version" | "unread">; onClose: () => void; onGoBack?: () => void }) {
   useEffect(() => armUpdateToast(onClose, document), [onClose]);
   return (
-    <Toast tone="info" autoDismissMs={0} onClose={onClose}>
+    <Toast tone="info" autoDismissMs={0} action={onGoBack && { label: SAY().goBack, onClick: onGoBack }} onClose={onClose}>
       <span className="font-medium">{toastText(view)}</span>{" "}
       <a href={hashHref(WHATSNEW_PATH)} onClick={onClose} className="font-medium underline underline-offset-2">{SAY().view}</a>
     </Toast>
@@ -44,9 +49,16 @@ export function WhatsnewToast({ dataVersion }: { dataVersion?: number }) {
     markToast(toastKey(view)).catch((e: unknown) => console.warn(`whatsnew: remembering the update toast failed: ${(e as Error).message}`));
   }, [due, view]);
   const close = useCallback(() => setShown(null), []);
+  const update = useUpdate();
+  const mayAct = mayUpdateHere(useDashboardPlace(), useWriteMode());
+  const previous = mayAct ? update.view?.previous?.version : undefined;
+  // Kept apart from the toast, so the question stays when the toast has gone.
+  const [back, setBack] = useState<{ to: string; from: string } | null>(null);
+  const current = update.view?.current;
   return (
     <>
-      {shown && <UpdateToast view={shown} onClose={close} />}
+      {shown && <UpdateToast view={shown} onClose={close} onGoBack={previous && current ? () => setBack({ to: previous, from: current }) : undefined} />}
+      {back && <GoBackConfirm open to={back.to} from={back.from} openShells={update.store.openShells} onClose={() => setBack(null)} />}
       <ReloadBanner />
     </>
   );

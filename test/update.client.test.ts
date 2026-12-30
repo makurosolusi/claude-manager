@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { UpdateRunState } from "../src/update/update.progress.ts";
-import { finalNote, loadRun, mb, phaseText, pump, resetUpdateStore, updateStore, waitForVersion, WAIT_MS, type PumpDeps, type RunAnswer } from "../src/web/lib/update.client.ts";
+import { beginUpdate, dismissUpdate, finalNote, loadRun, mb, phaseText, pump, resetUpdateStore, updateStore, waitForVersion, WAIT_MS, type PumpDeps, type RunAnswer } from "../src/web/lib/update.client.ts";
 
 const run = (o: Partial<UpdateRunState> = {}): UpdateRunState => ({ phase: "downloading", step: "x", done: 0, total: null, from: "3.0.0", to: "3.1.0", pid: 1, supervised: true, ...o });
 const answer = (r: UpdateRunState | null): RunAnswer => ({ run: r, supervised: true, openShells: 2 });
@@ -86,5 +86,45 @@ describe("following a run", () => {
     expect(updateStore().watching).toBe(true);
     expect(calls.reloads).toBe(0);
     await pump(d); // no second loop while nothing runs: returns at once
+  });
+});
+
+describe("pressing Update and Continue", () => {
+  test("a double press sends one POST", async () => {
+    const real = globalThis.fetch;
+    const posts: unknown[] = [];
+    globalThis.fetch = (async (_path: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts.push(JSON.parse(String(init.body)));
+        return Response.json({ run: run({ phase: "rolled-back" }) });
+      }
+      return Response.json({ token: "t", version: "3.0.0" });
+    }) as typeof fetch;
+    try {
+      const { d } = fakes({ get: async () => answer(run({ phase: "rolled-back" })) });
+      await Promise.all([beginUpdate({ to: "previous" }, true, d), beginUpdate({ to: "previous" }, true, d)]);
+      expect(posts).toEqual([{ to: "previous" }]);
+      expect(updateStore().own).toBe(true);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
+  test("a going back by itself is remembered after Continue, like a failed run", async () => {
+    const { d } = fakes({ get: async () => answer(run({ kind: "back", crashed: true, phase: "done", pid: 7 })) });
+    await loadRun(d);
+    expect(updateStore().run?.crashed).toBe(true);
+    dismissUpdate();
+    await loadRun(d);
+    expect(updateStore().run).toBeNull();
+  });
+
+  test("Continue on a run that did not work keeps it away, also when read again", async () => {
+    const { d } = fakes({ get: async () => answer(run({ phase: "rolled-back" })) });
+    await loadRun(d);
+    expect(updateStore().run?.phase).toBe("rolled-back");
+    dismissUpdate();
+    await loadRun(d);
+    expect(updateStore().run).toBeNull();
   });
 });

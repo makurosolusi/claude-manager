@@ -7,6 +7,7 @@ import { Keep } from "@/components/keep.tsx";
 import { OfflineNotice } from "@/components/install.app.tsx";
 import { SleepAmbience } from "@/components/sleep.ambience.tsx";
 import { ShowOffers } from "@/components/show.toast.tsx";
+import { UpdateDialog } from "@/components/update.dialog.tsx";
 import { CompanionLayer } from "@/components/companion.layer.tsx";
 import { lazyPage } from "@/lib/lazy.page.tsx";
 import { SpeechControls } from "@/components/speech.controls.tsx";
@@ -176,6 +177,7 @@ export function App() {
       <SelectionToolbar chat={params.get("chat") ?? undefined} root={params.get("root") ?? readLastRoot()} />
       <SleepAmbience />
       <ShowOffers />
+      <UpdateDialog />
       <PeerNotices />
       <DriveLayer />
       <CompanionLayer route={route} />

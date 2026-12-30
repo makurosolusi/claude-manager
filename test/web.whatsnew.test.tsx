@@ -226,6 +226,12 @@ describe("whatsnew unread dot and toast", () => {
     expect(html).toMatch(/<a href="#\/whatsnew"[^>]*>View<\/a>/);
   });
 
+  test("the toast offers Go back only when there is a version to go back to", () => {
+    const say = (onGoBack?: () => void) => renderToStaticMarkup(<UpdateToast view={{ version: "3.22.0", unread: 1 }} onClose={noop} onGoBack={onGoBack} />);
+    expect(say()).not.toContain("Go back");
+    expect(say(noop)).toMatch(/<button type="button"[^>]*>Go back<\/button>/);
+  });
+
   test("the toast stack is at the bottom, never over a page header, and lifts over a message box it would cover", () => {
     expect(TOASTER_REGION).toContain("top-auto");
     expect(TOASTER_REGION).toContain("bottom-[calc(5rem+var(--status-bar))]"); // phones: above the floating button (the bar is 0 there)

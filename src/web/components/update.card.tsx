@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { currentLang, words } from "../../lang/lang.ts";
 import type { UpdateRunState } from "../../update/update.progress.ts";
-import type { UpdateAnswer } from "../../server/update.api.ts";
 import { ActMark } from "@/components/act.mark.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
@@ -12,18 +11,18 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { UPDATE_CHECK_PATH } from "@/lib/settings.client.ts";
-import { beginUpdate, dismissUpdate, finalNote, isFinal, mb, phaseText, useUpdateStore, type UpdateStore } from "@/lib/update.client.ts";
+import { beginUpdate, dismissUpdate, finalNote, isFinal, mb, offerOf, phaseText, useUpdateStore, type PageUpdate, type UpdateStore } from "@/lib/update.client.ts";
 
 const SAY = words(
   {
     updateTo: (v: string) => `Update to ${v}`, ask: (v: string) => `Update to ${v}?`,
-    update: "Update", updatingTo: (v: string) => `Updating to ${v}`, updating: "Updating", progress: "Update progress", cannot: "This copy can't be updated here.",
+    update: "Update", goingBackTo: (v: string) => `Going back to ${v}`, updatingTo: (v: string) => `Updating to ${v}`, updating: "Updating", progress: "Update progress", cannot: "This copy can't be updated here.",
     fetching: (size: string) => `Downloading ${size} MB`, fetchingUnknown: "Downloading the update…", ready: "Ready: installing only restarts the app",
     notFetched: (why: string) => `Not downloaded ahead yet: ${why}. It will be tried again; Update still works.`,
   },
   {
     updateTo: (v) => `Perbarui ke ${v}`, ask: (v) => `Perbarui ke ${v}?`,
-    update: "Perbarui", updatingTo: (v) => `Memperbarui ke ${v}`, updating: "Memperbarui", progress: "Kemajuan pembaruan", cannot: "Salinan ini tidak bisa diperbarui dari sini.",
+    update: "Perbarui", goingBackTo: (v) => `Kembali ke ${v}`, updatingTo: (v) => `Memperbarui ke ${v}`, updating: "Memperbarui", progress: "Kemajuan pembaruan", cannot: "Salinan ini tidak bisa diperbarui dari sini.",
     fetching: (size) => `Men-download ${size} MB`, fetchingUnknown: "Men-download pembaruan…", ready: "Siap: pemasangan hanya memulai ulang aplikasi",
     notFetched: (why) => `Belum di-download lebih dulu: ${why}. Akan dicoba lagi; tombol Perbarui tetap bisa dipakai.`,
   },
@@ -34,7 +33,7 @@ const DOWNLOADING_POLL_MS = 3_000;
 const WAITING_POLL_MS = 60_000;
 
 /** The line about the download made ahead, when it is of the offered version. */
-function preparedText(view: UpdateAnswer): string | null {
+function preparedText(view: PageUpdate): string | null {
   const p = view.prepared;
   if (!p || p.version !== view.latest) return null;
   const t = SAY();
@@ -74,13 +73,20 @@ export function UpdateButton({ latest, openShells, busy, onStart }: { latest: st
   );
 }
 
+/** The run's headline, for an update or a going back. */
+function runTitle(run: UpdateRunState): string {
+  const t = SAY();
+  if (!run.to) return t.updating;
+  return run.kind === "back" ? t.goingBackTo(run.to) : t.updatingTo(run.to);
+}
+
 /** The running update: step line and a bar (indeterminate before the size is known). */
 export function UpdateProgress({ run }: { run: UpdateRunState }) {
   const pct = percent(run);
   const t = SAY();
   return (
     <div className="flex flex-col gap-1.5 rounded-md bg-foreground/[0.04] px-3 py-2 text-xs">
-      <p className="flex items-center gap-1.5 font-medium text-foreground"><ActMark act="tool" />{run.to ? t.updatingTo(run.to) : t.updating}</p>
+      <p className="flex items-center gap-1.5 font-medium text-foreground"><ActMark act="tool" />{runTitle(run)}</p>
       <div
         role="progressbar" aria-label={t.progress} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}
         className="h-1.5 overflow-hidden rounded-full bg-muted"
@@ -93,7 +99,7 @@ export function UpdateProgress({ run }: { run: UpdateRunState }) {
 }
 
 /** What the Update area shows, from the check and the run; null when there is nothing to say. `showReason` explains a disabled update. */
-export function UpdatePanel({ view, store, showReason, onStart, onDismiss }: { view: UpdateAnswer | undefined; store: UpdateStore; showReason?: boolean; onStart: () => void; onDismiss: () => void }) {
+export function UpdatePanel({ view, store, showReason, onStart, onDismiss }: { view: PageUpdate | undefined; store: UpdateStore; showReason?: boolean; onStart: () => void; onDismiss: () => void }) {
   const { run } = store;
   if (store.watching && run && !isFinal(run)) return <UpdateProgress run={run} />;
   const note = store.watching && run ? finalNote(run) : null;
@@ -101,16 +107,17 @@ export function UpdatePanel({ view, store, showReason, onStart, onDismiss }: { v
   if (store.error) return <NoticeBar tone="danger" onClose={onDismiss}>{store.error}</NoticeBar>;
   if (!view?.newer || !view.latest) return null;
   if (view.install && !view.install.ok) return showReason ? <p className="text-sm text-muted-foreground">{view.install.why ?? SAY().cannot}</p> : null;
+  if (!offerOf(view)) return null;
   const ahead = preparedText(view);
   const button = <UpdateButton latest={view.latest} openShells={store.openShells} busy={store.starting} onStart={onStart} />;
   return ahead ? <div className="flex flex-col items-start gap-1">{button}<p role="status" className="break-words text-xs text-muted-foreground">{view.prepared?.state === "downloading" && <ActMark act="tool" className="mr-1.5 align-middle" />}{ahead}</p></div> : button;
 }
 
 /** The check (asked again while a release downloads or waits) and the shared run store. */
-function useUpdate() {
+export function useUpdate(refresh = 0) {
   const store = useUpdateStore();
   const [tick, setTick] = useState(0);
-  const view = useApi<UpdateAnswer>(UPDATE_CHECK_PATH, {}, tick).data;
+  const view = useApi<PageUpdate>(UPDATE_CHECK_PATH, {}, tick + refresh).data;
   const poll = view?.prepared?.state === "downloading" ? DOWNLOADING_POLL_MS : view?.newer ? WAITING_POLL_MS : null;
   useEffect(() => {
     if (poll === null) return;
@@ -127,14 +134,14 @@ export function UpdateCard({ showReason }: { showReason?: boolean }) {
 }
 
 /** What the status bar's update button reads; null when there is nothing to offer or report. */
-export function chipText(view: UpdateAnswer | undefined, store: UpdateStore): string | null {
+export function chipText(view: PageUpdate | undefined, store: UpdateStore): string | null {
   const { run } = store;
   const t = SAY();
-  if (store.watching && run && !isFinal(run)) return run.to ? t.updatingTo(run.to) : t.updating;
+  if (store.watching && run && !isFinal(run)) return runTitle(run);
   const note = store.watching && run ? finalNote(run) : null;
   if (note) return note.text;
   if (store.error) return store.error;
-  return view?.newer && view.latest && view.install?.ok !== false ? t.updateTo(view.latest) : null;
+  return view?.latest && offerOf(view) && view.install?.ok !== false ? t.updateTo(view.latest) : null;
 }
 
 /** The status bar's update: shown only when there is one; a click opens the Update area above it. */
