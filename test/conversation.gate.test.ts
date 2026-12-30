@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { callsName, gateOf, sameWords, sendsIt, type Judged, type Voice } from "../src/web/lib/conversation.gate.ts";
+import { asksToSend, callsName, gateOf, sameWords, sendsIt, type Judged, type Voice } from "../src/web/lib/conversation.gate.ts";
 
 // T-2469: which spoken words are sent, held back or dropped.
 
 const VOICES: Voice[] = ["his", "other", "agent", "sound", "unsure"];
-const JUDGED: Judged[] = ["pass", "hold", "late", "none"];
+const JUDGED: Judged[] = ["pass", "hold", "late", "busy", "none"];
 const BOOL = [false, true];
 const ALL = VOICES.flatMap((voice) => JUDGED.flatMap((judged) => BOOL.flatMap((named) => BOOL.map((other) => ({ voice, judged, named, other })))));
 
@@ -19,7 +19,7 @@ describe("gateOf", () => {
       const want = i.voice === "agent" || i.voice === "sound" ? "drop"
         : i.voice === "other" ? "hold"
         : i.named ? "send"
-        : i.judged === "hold" || (unjudged && i.other) ? "hold" : "send";
+        : i.judged === "hold" || i.judged === "busy" || (unjudged && i.other) ? "hold" : "send";
       expect({ ...i, out: gateOf({ ...i, pressed: false }) }).toEqual({ ...i, out: want });
     }
   });
@@ -51,6 +51,18 @@ describe("sendsIt", () => {
   });
   test.each(["kirim laporannya ke bos", "send it to Budi", "iya", "yang tadi", "", "jangan kirim", "okekirim"])("%p does not", (text) => {
     expect(sendsIt(text)).toBe(false);
+  });
+});
+
+describe("asksToSend", () => {
+  test.each([
+    ["Tolong cek laporan.", "tolong cek laporan", true],
+    ["Kirim.", "halo", true],
+    ["halo", "halo", false],
+    ["buka safari", "buka safari", false],
+    ["tolong tutup pintu", "tolong cek laporan", false],
+  ] as const)("%p with %p held: %p", (text, held, want) => {
+    expect(asksToSend(text, held)).toBe(want);
   });
 });
 

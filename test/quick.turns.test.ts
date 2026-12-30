@@ -119,6 +119,7 @@ function rig() {
 
 const PASS = { kind: "pass", mac: "Studio" } as const;
 const LATE = { ...PASS, late: true } as const;
+const IN_THE_WAY = { ...PASS, busy: true } as const;
 const HELD = { kind: "hold", mac: "Studio" } as const;
 const hold = <T>() => Promise.withResolvers<T>();
 
@@ -223,7 +224,7 @@ test("2: only the newest hint's answer comes out, also between two pages", async
   await r.call("hint", 2, "buka Safari");
   await r.settle();
   await r.write(SAFARI);
-  expect(await r.call("go", 1, "buka")).toEqual(PASS);
+  expect(await r.call("go", 1, "buka")).toEqual(IN_THE_WAY);
   expect(r.lists).toEqual([]);
   const go = r.call("go", 2, "buka Safari");
   await r.advance(60);
@@ -234,6 +235,27 @@ test("2: only the newest hint's answer comes out, also between two pages", async
   await r.hint(1, "dua", "PASS", "p2");
   expect(await r.call("go", 3, "satu")).toEqual(PASS);
   expect(r.lists.length).toBe(1);
+});
+
+test("a turn another device replaces unjudged says so, before and after its go; a dropped one does not", async () => {
+  const r = rig();
+  await r.call("hint", 1, "mau kopi", "phone");
+  const go = r.call("go", 1, "mau kopi", "phone");
+  await r.settle();
+  await r.call("hint", 1, "mau kopi", "mac");
+  expect(await go).toEqual(IN_THE_WAY);
+  await r.call("hint", 2, "atau teh", "phone");
+  expect(await r.call("go", 1, "mau kopi", "mac")).toEqual(IN_THE_WAY);
+  await r.call("drop", 2, undefined, "phone");
+  await r.call("hint", 2, "halo", "mac");
+  expect(await r.call("go", 2, "atau teh", "phone")).toEqual(PASS);
+});
+
+test("a turn judged as not for the manager and then replaced is not let through", async () => {
+  const r = rig();
+  await r.hint(1, "mau kopi", "HOLD", "phone");
+  await r.call("hint", 1, "mau kopi", "mac");
+  expect(await r.call("go", 1, "mau kopi", "phone")).toEqual(IN_THE_WAY);
 });
 
 test("3: a sentence is spoken only while the manager is busy, and only when he heard it", async () => {
@@ -530,7 +552,7 @@ test("go that gives up behind a running order says so once, and its words never 
   await r.call("hint", 2, "dua");
   const late = r.call("go", 2);
   await r.advance(3_500);
-  expect(await late).toEqual({ ...LATE, note: `An earlier voice order is still running on his Mac (Studio): "${"w".repeat(119)}…". Nothing of these words was done.` });
+  expect(await late).toEqual({ ...IN_THE_WAY, note: `An earlier voice order is still running on his Mac (Studio): "${"w".repeat(119)}…". Nothing of these words was done.` });
   slow.resolve({});
   await r.advance(60_000);
   expect([r.lists, r.asks.length]).toEqual([[[SAFARI]], 1]);

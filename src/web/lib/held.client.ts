@@ -20,8 +20,12 @@ export function setHeldClock(next: HeldClock = REAL): void {
 let row: HeldRow | null = null;
 let until = 0;
 let timer: unknown = null;
-/** What keeps him on the row. It belongs to the element on screen, so a row that replaces another stays kept. */
-const kept = new Set<"pointer" | "focus">();
+/** What keeps the row: he is on it, or he is speaking and may be about to send it. It is not the row's own, so a row that replaces
+ *  another stays kept. */
+type Keeper = "pointer" | "focus" | "speech";
+const kept = new Set<Keeper>();
+/** The row that went out last, until there is another. */
+let sent: { managerId: string; text: string; at: number } | null = null;
 const subs = new Set<() => void>();
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 
@@ -34,14 +38,15 @@ function arm(): void {
 export const getHeld = (): HeldRow | null => row;
 export function setHeld(next: HeldRow | null): void {
   row = next;
+  sent = null;
   if (next) until = next.at + HELD_MS;
   else kept.clear();
   arm();
   subs.forEach((f) => f());
 }
 
-/** The pointer or the focus came onto the row, or left it. */
-export function keepHeld(by: "pointer" | "focus", on: boolean): void {
+/** The pointer or the focus came onto the row, or left it; or he began to speak, or that turn is over. */
+export function keepHeld(by: Keeper, on: boolean): void {
   if (on) kept.add(by);
   else if (!kept.delete(by)) return;
   else if (!kept.size) until = Math.max(until, clock.now() + HELD_LEFT_MS);
@@ -58,8 +63,13 @@ export function sendHeld(managerId: string): void {
   const held = row;
   if (held?.managerId !== managerId) return;
   setHeld(null);
+  sent = { managerId, text: held.text, at: clock.now() };
   held.send();
 }
+
+/** The words of the row that went out after `since`. */
+export const sentSince = (managerId: string, since: number): string | null =>
+  sent?.managerId === managerId && since < sent.at ? sent.text : null;
 
 /** The row of any manager. */
 export const useHeldAny = (): HeldRow | null => useSyncExternalStore(subscribe, getHeld, getHeld);

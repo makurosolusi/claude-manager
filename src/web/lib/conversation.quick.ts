@@ -1,5 +1,5 @@
 import { soundsOpen } from "@/lib/conversation.endpoint.ts";
-import type { Judged } from "@/lib/conversation.gate.ts";
+import { sameWords, type Judged } from "@/lib/conversation.gate.ts";
 import type { QuickCall, QuickOut } from "../../voice/quick.types.ts";
 import { isStopWord } from "../../voice/quick.words.ts";
 
@@ -55,6 +55,8 @@ export function createQuick(d: {
   let passed: string | null = null;
   /** Whether the turn's words are for the manager. Once `answered` nothing lowers it. */
   let judged: Judged = "none";
+  /** The words `judged` is about. */
+  let judgedText = "";
   let lastQuiet = 0;
   let moves = false;
   let stopSent = false;
@@ -81,7 +83,8 @@ export function createQuick(d: {
     } else if (!open.dropped) {
       // Of words he has spoken on after, only the first part was judged: that says nothing about the whole.
       passed = open.key;
-      judged = out.late ? "late" : out.kind;
+      judged = out.busy ? "busy" : out.late ? "late" : out.kind;
+      judgedText = open.text;
     }
     open = null;
     const follows = out.kind === "steps" && out.more === true;
@@ -115,17 +118,18 @@ export function createQuick(d: {
     if (!open) return;
     if (open.goAt === null) return cancel();
     const n = open.turn;
-    await Promise.race([open.answer, wait(Math.max(0, open.goAt + ANSWER_MS - d.now())).then(() => fail(n))]);
+    await Promise.race([open.answer, wait(Math.max(0, open.goAt + ANSWER_MS - d.now())).then(() => slow(n))]);
   }
 
-  /** The turn ends with `text`: words nobody has judged are asked about once, for at most JUDGE_MS. */
+  /** The turn ends with `text`: when nobody has judged that sentence it is asked about once, for at most JUDGE_MS. */
   async function judge(text: string): Promise<void> {
     if (open && open.goAt !== null) await settle();
-    if (judged !== "none") return cancel();
+    const other = (judged === "pass" || judged === "hold") && !sameWords(judgedText, text);
+    if (answered || (judged !== "none" && !other)) return cancel();
     const key = keyOf(text);
     const asked = open?.key === key ? open : hint(text, key);
     go(asked, text);
-    await Promise.race([asked.answer, wait(JUDGE_MS).then(() => fail(asked.turn))]);
+    await Promise.race([asked.answer, wait(JUDGE_MS).then(() => slow(asked.turn))]);
   }
 
   /** Asks for the movement to stop. */
@@ -170,14 +174,17 @@ export function createQuick(d: {
   const begin = (): void => void call("start", turn).catch(() => {});
 
   /** No answer to go: today's path takes over, so what began under the turn is cancelled. */
-  function fail(n: number): void {
+  function fail(n: number, as: Judged = "late"): void {
     if (open?.turn !== n) return;
     leave(n);
     take(n, { kind: "pass", mac: "" });
     // The lost go may have moved something: asking again in this turn could run the order twice.
     answered = true;
-    judged = "late";
+    judged = as;
   }
+
+  /** No answer in time. While an order of his moves, that is what the question waits for. */
+  const slow = (n: number): void => fail(n, moves ? "busy" : "late");
 
   function hint(text: string, key: string): Open {
     judged = "none";
@@ -195,7 +202,7 @@ export function createQuick(d: {
   }
 
   function beat(i: { text: string; textAt: number | null; quietMs: number }): void {
-    if (open?.goAt != null && d.now() - open.goAt >= ANSWER_MS) fail(open.turn);
+    if (open?.goAt != null && d.now() - open.goAt >= ANSWER_MS) slow(open.turn);
     // Less quiet than last time: he spoke between two slow beats.
     const spoke = i.quietMs < HINT_MS || i.quietMs < lastQuiet;
     lastQuiet = i.quietMs;

@@ -54,22 +54,33 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
   let offIdle = () => {};
   /** Turns whose answer came whole: past the deadline they are slow to be spoken, not unjudged. */
   const judged = new WeakSet<Turn>();
+  /** Keys of turns a newer one replaced before they were judged: their go may still come. */
+  const replaced = new Set<string>();
 
   const pass = (): QuickOut => ({ kind: "pass", mac: d.mac() });
   const latePass = (): QuickOut => ({ ...pass(), late: true });
+  const busyPass = (): QuickOut => ({ ...pass(), busy: true });
   const settle = (t: Turn, out: QuickOut | OrderRun): void => (t.offDeadline(), t.answer.resolve(out));
 
   /** A turn whose steps have begun is not undone by this. */
-  function kill(t: Turn | null): void {
+  function kill(t: Turn | null, out = pass()): void {
     if (!t || t.dead || t.order) return;
     t.dead = true;
     if (!running) d.session.interrupt(); // else the question in the session is the running order's
     t.opened.resolve();
-    settle(t, pass());
+    settle(t, out);
+  }
+
+  /** A newer turn takes the place of the newest one. */
+  function replace(t: Turn | null): void {
+    if (!t || t.dead || t.order || judged.has(t)) return kill(t);
+    replaced.add(t.key);
+    kill(t, busyPass());
   }
 
   function open(call: QuickCall, key: string): Turn {
-    kill(newest);
+    replace(newest);
+    replaced.delete(key); // asked again with other words
     const t: Turn = {
       key, managerId: call.managerId, page: call.page, turn: call.turn, text: call.text ?? "", goAt: null, dead: false, held: [], order: null,
       opened: Promise.withResolvers(), answer: Promise.withResolvers(), offDeadline: () => {},
@@ -91,7 +102,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     t.goAt = d.now();
     t.offDeadline = d.after(GO_MAX_MS, () => {
       // It waited for the order before it: the manager is to know why nothing happened.
-      if (!t.dead) settle(t, { ...(judged.has(t) ? pass() : latePass()), ...(running ? { note: waitingText(d.mac(), running.words) } : {}) });
+      if (!t.dead) settle(t, { ...(judged.has(t) ? pass() : running ? busyPass() : latePass()), ...(running ? { note: waitingText(d.mac(), running.words) } : {}) });
       kill(t);
     });
     for (const line of t.held) step(t, line);
@@ -121,7 +132,8 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     const [facts, screen] = await ahead.read(t.managerId);
     if (t.dead) return;
     const end = await ask(t, quickPrompt(facts, screen, t.text, otherMs));
-    if (end.kind !== "failed") judged.add(t);
+    // A hold is left out: replaced before its go, the turn must not come out as a pass.
+    if (end.kind !== "failed" && end.kind !== "hold") judged.add(t);
     // Not one clean answer, and nothing has moved yet: the manager gets it whole, or on hold nobody does.
     if (!t.order && (end.kind === "pass" || end.kind === "hold" || end.kind === "failed")) t.held = [];
     await t.opened.promise;
@@ -206,7 +218,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
 
   async function go(call: QuickCall, key: string, known: boolean, gone?: AbortSignal): Promise<QuickOut> {
     let t = newest?.key === key ? newest : null;
-    if (!t && known) return pass(); // an older turn
+    if (!t && known) return replaced.has(key) ? busyPass() : pass(); // an older turn
     if (!t || (t.goAt === null && !t.dead && call.text && wordsOf(call.text) !== wordsOf(t.text))) {
       if (!call.text) return pass();
       t = open(call, key);
@@ -248,6 +260,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     ahead.forget();
     highest.clear();
     lost.clear();
+    replaced.clear();
     for (const o of orders.values()) o.untold();
     orders.clear();
     await d.session.stop();

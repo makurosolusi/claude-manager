@@ -1,7 +1,8 @@
 // Whether spoken words are sent, held back on the screen, or dropped (T-2469). Pure, so every rule is tested without a microphone.
 
 export type Voice = "his" | "other" | "agent" | "sound" | "unsure";
-export type Judged = "pass" | "hold" | "late" | "none";
+/** busy: another order or another device's turn stood in the way; late: the helper was too slow or missing. */
+export type Judged = "pass" | "hold" | "late" | "busy" | "none";
 
 /** The order of these lines is the rule: the first that matches wins. */
 export function gateOf(i: { pressed: boolean; voice: Voice; judged: Judged; named: boolean; other: boolean }): "send" | "hold" | "drop" {
@@ -9,7 +10,7 @@ export function gateOf(i: { pressed: boolean; voice: Voice; judged: Judged; name
   if (i.voice === "agent" || i.voice === "sound") return "drop";
   if (i.voice === "other") return "hold";
   if (i.named) return "send";
-  if (i.judged === "hold") return "hold";
+  if (i.judged === "hold" || i.judged === "busy") return "hold";
   // Nobody judged these words: hold them only when someone else was heard nearby.
   if (i.judged === "late" || i.judged === "none") return i.other ? "hold" : "send";
   return "send";
@@ -59,3 +60,7 @@ export function sameWords(a: string, b: string): boolean {
   }
   return shared >= SHARED_MIN * Math.max(x.length, y.length);
 }
+
+/** Whether `text` asks for the `held` words to go out. A word or two is said again by chance ("halo"), so that is judged instead. */
+export const asksToSend = (text: string, held: string): boolean =>
+  sendsIt(text) || (wordsOf(text).length >= FUZZY_MIN_WORDS && sameWords(text, held));

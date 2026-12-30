@@ -1,0 +1,1 @@
+**In a voice conversation your words are sent once, and only when they are meant for the manager.** Words "Heard, not sent" no longer go out twice when you repeat them and tap Send, stay while you are still speaking, and are kept back when another voice order or your other device was in the way; if a late Send fails, you now see why.

@@ -34,6 +34,8 @@ export interface QuickOut {
   kind: "say" | "steps" | "pass" | "hold";
   /** pass: nobody judged the words in time, or the answer failed; unlike a pass that was decided. */
   late?: true;
+  /** pass: nobody judged the words because another order or another device's turn stood in the way. */
+  busy?: true;
   /** For the manager, in English; the page shows it nowhere but behind the message's chip. */
   note?: string;
   /** say: the sentence. steps: the step that runs now, as written; absent once it is over. */
