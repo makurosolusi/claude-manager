@@ -72,6 +72,18 @@ describe("the cases", () => {
     expect([heard(w, "t"), w.overlaps]).toEqual([["t0", "t1", "t2"], []]);
   });
 
+  test("a report of 300 sentences: the page dies after the 100th, another one goes on with the 101st to the end", async () => {
+    const { w, tabs: [, a] } = await world({}, {});
+    for (let i = 0; i < 300; i++) w.say(`t${i}`, "t", i, 1000);
+    w.endTurn("t", 300);
+    while (!w.heard.has("t99")) await w.run(100);
+    await w.act(() => a!.close("gone"));
+    expect(heard(w, "t")).toHaveLength(100);
+    await w.run(400_000);
+    const all = Array.from({ length: 300 }, (_, i) => `t${i}`);
+    expect([said(w, "B"), heard(w, "t"), w.overlaps]).toEqual([all.slice(100), all.toSorted(), []]);
+  });
+
   test("4. the server restarts and B is back first: silent until A is back or 15.5 s; sentences made meanwhile are heard", async () => {
     for (const back of [true, false]) {
       const { w, tabs: [b, a] } = await world({}, {});

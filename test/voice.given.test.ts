@@ -10,7 +10,7 @@ beforeEach(() => {
   told = [];
   onClipState((f: VoiceFrame) => void told.push(`${(f as { id: string }).id} ${(f as { state: string }).state}`));
 });
-const queued = (id: string, turn: string, follows?: boolean) => (takeClip(id), clipQueued({ id, turn, seq: 0, follows }, "tab"));
+const queued = (id: string, turn: string, follows?: boolean) => (takeClip({ type: "voice", id, text: "", at: 1, turn, seq: 0 }), clipQueued({ id, turn, seq: 0, follows }, "tab"));
 
 test("a newer turn that waits behind the older one leaves its clips with this page; one that replaces it is done with them (T-2345)", () => {
   queued("a0", "t1");

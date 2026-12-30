@@ -17,7 +17,9 @@ late answer never makes it longer. The server gives the voice to another page on
 - Lease over with no answer: the page holds where it is. Yes: it goes on. No: it drops that reply without telling the host.
 - `vbye`, sent on `pagehide` and when the owner's voice is switched off here: the lease ends at once, the reply moves at once.
 - A closed line says nothing about the page: only `vbye` or `until` counts, whatever the close code.
-- After a server start nobody gets a yes for 15500 ms, except a page that says in its first `vpage` that it is reading.
+- After a server start nobody gets a yes or a clip for 15500 ms, except a page whose first `vpage` says that its lease is still fresh.
+- That first `vpage` also carries `have` (the clips it still holds) and `done` (those it read), so a new server knows what is left.
+- A hidden page falls silent 1 second sooner, for its timers may be late. Going on after a pause needs a fresh yes.
 
 ## Which page
 
@@ -26,8 +28,8 @@ late answer never makes it longer. The server gives the voice to another page on
 2. Else the page that holds the reply.
 3. Else, for a new reply, the order `choose` has today (conversation, last input, visible).
 
-A page that never asks (an earlier build) gets a reply only when no page that asks is connected, and it keeps that reply to the end:
-nothing is moved away from it, and nobody else speaks until its line is closed and its clips would be over.
+A page that never asks (an earlier build) gets a reply only when no page that asks is connected. How long it speaks is estimated from
+the text, and it gets at most 15.5 seconds ahead. Nobody else speaks before that time is over; then the older page is stopped.
 
 ## Nothing is lost
 
@@ -40,8 +42,16 @@ nothing is moved away from it, and nobody else speaks until its line is closed a
   them when a dashboard is back; `takeClip` keeps a page from playing one twice.
 - Voice switched off in a page: what plays there stops at once.
 - "Go on" pressed while the line is down: remembered; it goes on with the next yes.
+- A turn keeps every sentence until it was heard (a report has up to 400). Over 150 MB in all, the oldest finished turn goes first.
+- Turns that wait go to the reader one at a time; one whose end never comes blocks the next for at most 10 seconds.
 
 ## Known and accepted
 
 - After a move up to one sentence is heard again.
-- With two pages and a dead line the voice pauses after 3 seconds.
+- With two pages and a dead line the voice pauses after 3 seconds; with a server restart longer than that, until 15.5 seconds after the start.
+- The server restarts, and then the only page that held the sentences dies: those older than 60 seconds are lost (random day 6538),
+  as are older ones that no page had at the restart. The host no longer has their clips. No second voice is heard.
+- Voice off in the only page: its reply waits 60 seconds for a page with voice on, then it is dropped.
+- A page that paused and is gone longer than its lease loses the reply to another page.
+- An earlier build: clips sent on its dead line are lost, and one sentence longer than about 15.5 seconds, given just before a
+  server restart, may overlap with the next page.

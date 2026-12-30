@@ -141,9 +141,9 @@ describe("browser voice", () => {
     return out;
   };
 
-  test("a visible tab shows the toast and plays; a hidden one plays only after a click", () => {
+  test("a visible tab shows the toast and plays; a hidden one, also never clicked, keeps the clip without a toast", () => {
     expect(run(true)).toEqual({ queued: ["c1"], toasts: ["Rina is done"] });
-    expect(run(false)).toEqual({ queued: [], toasts: [] });
+    expect(run(false)).toEqual({ queued: ["c1"], toasts: [] });
     expect(noteInput()).toBe(true);
     expect(noteInput()).toBe(false);
     expect(run(false)).toEqual({ queued: ["c1"], toasts: [] });

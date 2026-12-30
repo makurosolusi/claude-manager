@@ -154,10 +154,13 @@ describe("the voice verbs and the browser event", () => {
       return { frames, data: { deviceId: null, hello, subs: new Set<string>(), helloTimer: null }, readyState: 1, send: (f: string) => frames.push(f), getBufferedAmount: () => 0, close: () => {} };
     };
     const [a, b, early] = [tab(true), tab(true), tab(false)];
+    let t = 0;
     const feeds = createFeeds({
       subscribe: ((_id: string, onEvent: (e: HostEvent) => void) => (emitters.push(onEvent), () => {})) as typeof hostSubscribe,
       voiceTo: () => [a, b, early] as unknown as Ws[],
+      voice: { now: () => t },
     });
+    t = 20_000; // a server that just started gives the voice to nobody yet
     feeds.watchVoice(a as unknown as Ws);
     feeds.watchVoice(b as unknown as Ws);
     feeds.join("m-1", a as unknown as Ws); // b watches no manager at all

@@ -1,3 +1,4 @@
+import { CLIP_MAX_BYTES } from "../voice/voice.clips.ts";
 import type { BrowserClip } from "../voice/voice.types.ts";
 import type { Ws } from "./managers.hub.ts";
 
@@ -5,8 +6,12 @@ import type { Ws } from "./managers.hub.ts";
 
 export type VoiceEvent = { type: "voice"; base?: number } & BrowserClip;
 
-/** A turn may still be a reply of 20,000 characters: one clip per sentence. */
-const KEPT_MAX = 512;
+/** What waits is bounded by its size, as the clips themselves are. A report can be 400 clips, and a few reports can wait in a row. */
+const KEPT_BYTES = CLIP_MAX_BYTES;
+/** A clip's ids and numbers, beside its text. */
+const CLIP_BYTES = 300;
+/** Clips a page may say it has. */
+const HAVE_MAX = 4096;
 const TURNS_MAX = 32;
 const CLIP_ID = /^[\w-]{1,64}$/;
 
@@ -71,11 +76,6 @@ export function pick(pages: Iterable<Page>, not?: Page): Page | null {
 
 export const newTurn = (key: string, over: boolean, at: number): Turn => ({ key, page: null, kept: [], end: null, over, at, name: null, base: 0, sent: false, started: false, cut: false });
 
-export function keep(t: Turn, ev: VoiceEvent): void {
-  t.kept.push(ev);
-  if (t.kept.length > KEPT_MAX) t.kept.shift();
-}
-
 /** `t` is now read by `p`, from its first clip that is left. */
 export function hand(t: Turn, p: Page): void {
   const from = t.kept[0]?.seq ?? 0;
@@ -92,14 +92,14 @@ export function named(t: Turn, ev: VoiceEvent, again: boolean): VoiceEvent & { a
 /** Clips a page says it has, as turns under their own names; not those `known` (another page has them, or they were heard). */
 export function claimed(have: unknown, known: (id: string) => boolean, at: number): Turn[] {
   const out = new Map<string, Turn>();
-  for (const c of Array.isArray(have) ? (have.slice(0, KEPT_MAX) as (Partial<VoiceEvent> | null)[]) : []) {
+  for (const c of Array.isArray(have) ? (have.slice(0, HAVE_MAX) as (Partial<VoiceEvent> | null)[]) : []) {
     if (typeof c?.id !== "string" || !CLIP_ID.test(c.id) || typeof c.text !== "string" || known(c.id)) continue;
     const turn = typeof c.turn === "string" && Number.isInteger(c.seq) ? c.turn : undefined;
     const base = Number.isInteger(c.base) ? c.base! : 0;
     const key = turn?.split("~")[0] ?? c.id;
     const t = out.get(turn ?? c.id) ?? { ...newTurn(key, turn === undefined, at), sent: true, started: true, name: turn === undefined || turn === key ? null : turn, base };
     out.set(turn ?? c.id, t);
-    keep(t, { type: "voice", id: c.id, text: c.text, at: Number(c.at) || 0, ...(typeof c.managerId === "string" ? { managerId: c.managerId } : {}), ...(turn === undefined ? {} : { turn: key, seq: c.seq! + base }) });
+    t.kept.push({ type: "voice", id: c.id, text: c.text, at: Number(c.at) || 0, ...(typeof c.managerId === "string" ? { managerId: c.managerId } : {}), ...(turn === undefined ? {} : { turn: key, seq: c.seq! + base }) });
   }
   return [...out.values()];
 }
@@ -118,8 +118,17 @@ export function join(turns: Map<string, Turn>, t: Turn): boolean {
   return fits;
 }
 
-/** Forgets what is done with; a cut turn stays a while, so its late clips go nowhere. */
-export function tidy(turns: Map<string, Turn>, open: (t: Turn) => boolean): void {
+/** Forgets what is done with; a cut turn stays a while, so its late clips go nowhere. What waits goes only when there is too much of it:
+ *  the oldest finished turn first. */
+export function tidy(turns: Map<string, Turn>, open: (t: Turn) => boolean, maxBytes = KEPT_BYTES): void {
   for (const [key, t] of turns) if (!t.cut && t.kept.length === 0 && !open(t)) turns.delete(key);
-  while (turns.size > TURNS_MAX) turns.delete([...turns].find(([, t]) => t.kept.length === 0)?.[0] ?? turns.keys().next().value!);
+  for (const [key, t] of turns) if (turns.size > TURNS_MAX && t.kept.length === 0) turns.delete(key);
+  let bytes = 0;
+  for (const t of turns.values()) for (const k of t.kept) bytes += sizeOf(k);
+  while (bytes > maxBytes) {
+    const [key, t] = [...turns].find(([, x]) => x.over && x.kept.length > 0) ?? [...turns].find(([, x]) => x.kept.length > 0)!;
+    for (const k of t.kept) bytes -= sizeOf(k);
+    turns.delete(key);
+  }
 }
+const sizeOf = (ev: VoiceEvent) => CLIP_BYTES + 2 * ev.text.length;

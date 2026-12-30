@@ -135,10 +135,12 @@ describe("the hub", () => {
   const rig = (tabs: ReturnType<typeof tab>[]) => {
     const emit = new Map<string, (e: HostEvent) => void>();
     const closed = new Map<string, () => void>();
+    let t = 0;
     const feeds = createFeeds({
       subscribe: ((id: string, onEvent: (e: HostEvent) => void, o: { onClose(): void }) => (emit.set(id, onEvent), closed.set(id, o.onClose), () => {})) as unknown as typeof hostSubscribe,
-      voiceTo: () => tabs as unknown as Ws[], resubscribeMs: 60_000,
+      voiceTo: () => tabs as unknown as Ws[], resubscribeMs: 60_000, voice: { now: () => t },
     });
+    t = 20_000; // a server that just started gives the voice to nobody yet
     return { feeds, emit, closed };
   };
   const work = (n: number): HostEvent => ({ type: "work", id: `w${n}`, managerIds: ["m-1"] });

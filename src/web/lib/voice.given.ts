@@ -10,7 +10,7 @@ type Given = Extract<ServerFrame, { type: "voice" }>;
 const given = new Map<string, { ev: Given; road: Road | null; turn?: string; started: boolean }>();
 /** Done lately: when the line dropped before the server heard so, it gives them again. */
 const ended = new Set<string>();
-const GIVEN_MAX = 512; // the sentences of a long report, waiting
+const GIVEN_MAX = 4096; // the sentences of several long reports, waiting: one forgotten here is never reported as done
 const DONE_TOLD = 128; // more than a minute of sentences
 let send: (f: VoiceFrame) => unknown = () => undefined;
 

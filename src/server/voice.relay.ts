@@ -2,7 +2,7 @@ import type { Ws } from "./managers.hub.ts";
 import type { ServerFrame, VoiceFrame } from "./managers.types.ts";
 import { type Hold, heldUntil, LEASE, type LeaseTimes, mayHave, oldUntil, startUntil } from "./voice.lease.ts";
 import { comeBack } from "./voice.back.ts";
-import { hand, keep, named, newPage, newTurn, type Page, pick, RANK, rank, tidy, type Turn, type VoiceEvent } from "./voice.turns.ts";
+import { hand, named, newPage, newTurn, type Page, pick, RANK, rank, tidy, type Turn, type VoiceEvent } from "./voice.turns.ts";
 
 // One dashboard page reads a spoken reply aloud, however many are open (docs/plans/one-voice-lease-t2345.md). Only the reader's socket gets
 // the clips; the others get them marked `elsewhere` (a toast, no sound). A page speaks only with a lease (voice.lease.ts), so who gets the
@@ -13,7 +13,7 @@ const PAGE_ID = /^[\w-]{1,64}$/;
 const HOLD_MS = 10_000;
 /** With no page connected that has voice on, a clip waits this long. */
 const KEEP_MS = 60_000;
-const SEEN_MAX = 2048;
+const SEEN_MAX = 8192;
 const PAGES_MAX = 32;
 
 export interface VoiceRelayDeps {
@@ -277,7 +277,7 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
       if (t?.cut) return;
       if (!t || (!ev.end && of(t.page).length === 0)) { // a new turn, or one that was silent for long: he may sit at another page by now
         const best = next();
-        if (best && (!reader || !busy(reader) || (reader.old && !best.old))) reader = best;
+        if (best && (!reader || (reader.old ? !best.old : !busy(reader)))) reader = best;
         else if (best && reader?.paused && best.inputAt > reader.inputAt && rank(best) < RANK.off) reader = best;
         if (t && t.page !== reader) t.page = null;
       }
@@ -285,7 +285,7 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
       if (!t) turns.set(key, (t = { ...newTurn(key, ev.turn === undefined, now()), early: voice.by === null && now() < voice.until }));
       t.at = now();
       if (ev.end) { t.end = ev; t.over = true; }
-      else keep(t, ev);
+      else t.kept.push(ev);
       if (t.page) deliver(t, ev, t.name !== null);
       else if (isNew && !ev.end && reader && !reader.old && canTake(reader, now()) && !of(null).some((o) => o !== t && o.kept.length > 0)) give(t, reader);
       step();

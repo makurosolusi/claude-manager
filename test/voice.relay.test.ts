@@ -5,6 +5,7 @@ import { allowlists } from "../src/server/access.guard.ts";
 import type { Ws } from "../src/server/managers.hub.ts";
 import { createManagersHub, type ManagersHub, type WsData } from "../src/server/managers.ws.ts";
 import { createVoiceRelay } from "../src/server/voice.relay.ts";
+import { newTurn, tidy, type Turn } from "../src/server/voice.turns.ts";
 import { listenVoice } from "../src/web/lib/voice.browser.ts";
 import { fx, LOUD, advance, M, setup, speak, useConversationFakes } from "./conversation.harness.ts";
 import { useTempHome } from "./test.home.ts";
@@ -704,12 +705,13 @@ describe("the relay", () => {
     expect([timers(), b.mine()]).toEqual([0, []]);
   });
 
-  test("what is kept stays bounded, and a reply of 500 sentences fits", () => {
-    const { r, add } = relay();
-    const a = add("a");
-    for (let i = 0; i < 600; i++) r.announce(clip(`s${i}`, "t", i));
-    a.close();
-    expect(add("b").mine()).toHaveLength(512);
+  test("what waits is bounded by its size: the oldest finished turn goes first, and nothing goes for its number", () => {
+    const turn = (key: string, over: boolean, clips: number): Turn => ({ ...newTurn(key, over, 0), kept: Array.from({ length: clips }, (_, i) => clip(`${key}${i}`, key, i)) });
+    const turns = new Map([turn("goes-on", false, 400), turn("old", true, 400), turn("new", true, 400), ...Array.from({ length: 40 }, (_, i) => turn(`n${i}`, true, 1))].map((t) => [t.key, t]));
+    tidy(turns, () => true);
+    expect(turns.size).toBe(43);
+    tidy(turns, () => true, 300_000);
+    expect([turns.size, turns.has("old"), turns.has("goes-on")]).toEqual([42, false, true]);
   });
 });
 

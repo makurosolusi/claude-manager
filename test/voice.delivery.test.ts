@@ -32,8 +32,10 @@ describe("voice reaches a tab on any page", () => {
       push = onEvent;
       return () => void open--;
     }) as never;
-    const feeds = createFeeds({ subscribe, voiceTo: () => [a.ws, b.ws] });
+    let t = 0;
+    const feeds = createFeeds({ subscribe, voiceTo: () => [a.ws, b.ws], voice: { now: () => t } });
     const [a, b] = [fakeWs(), fakeWs()];
+    t = 20_000; // a server that just started gives the voice to nobody yet
     expect(open).toBe(0);
     feeds.watchVoice(a.ws);
     feeds.watchVoice(b.ws);

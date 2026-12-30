@@ -1,1 +1,1 @@
-**Spoken replies are heard in Safari.** Replies that arrive while you wait now play, and one your browser holds back after a reload plays at your next click. With several pages open, a reply is read aloud once. [Open Voice](#/settings/voice)
+**Spoken replies are heard in Safari.** Replies that arrive while you wait now play, and one your browser holds back after a reload plays at your next click. With several pages open, a reply is read aloud once, and when that page closes or loses its connection another open page goes on with the rest. [Open Voice](#/settings/voice)
