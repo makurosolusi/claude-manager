@@ -42,6 +42,8 @@ export interface QuickOut {
   why?: QuickWhy | QuickHalt;
   /** Who uses the Mac, when `why` is "busy" and it is known. */
   who?: string;
+  /** The step that failed, as written, when `why` is about a thing: not-found, ambiguous, covered or disabled. */
+  about?: string;
   /** steps: not over yet; ask again with "more". */
   more?: boolean;
 }

@@ -10,8 +10,8 @@ import { errorText } from "./desktop.deps.ts";
 // Step lines of a spoken order, run through the desktop broker as they arrive: the first at once, later ones gathered into one
 // list. The broker decides everything about the Mac; this only sends, waits and tells what was done.
 
-/** did, unsure, left: step texts. unsure: sent, or begun, and nothing shows that it worked. */
-export interface QuickRound { did: string[]; unsure: string[]; left: string[]; why: QuickWhy | null; who: string | null; screen: QuickScreen | null }
+/** Step texts. unsure: sent, or begun, with nothing to show it worked. failed: the one that stopped the order, begun or not; or null. */
+export interface QuickRound { did: string[]; unsure: string[]; left: string[]; failed: string | null; why: QuickWhy | null; who: string | null; screen: QuickScreen | null }
 export interface QuickOrder {
   add(line: string): void;
   rest(): Promise<QuickRound>;
@@ -75,8 +75,8 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
     const queue: string[] = [];
     let did: string[] = [], unsure: string[] = [], left: string[] = [];
     let why: QuickWhy | null = null, who: string | null = null, screen: QuickScreen | null = null;
-    let used = false, released = false, started = false;
-    let closed = false, ended = false;
+    let failed: string | null = null, at: string | null = null; // at: where the list under way last stopped
+    let used = false, released = false, started = false, closed = false, ended = false;
     let running = false, idle: Promise<void> = Promise.resolve();
     let inflight: Promise<unknown> | null = null;
     let settling: Promise<QuickRound> | null = null, final: Promise<QuickRound> | null = null;
@@ -158,10 +158,10 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
             continue;
           }
           screen = run.snap ? screenOf(run.snap) : null;
+          at = run.stop ? (todo.get(run.stop.line) ?? null) : null;
           if (run.stop && "refused" in run.stop.why && run.stop.why.began) {
             // It may have happened, so it is not one to send again.
-            const text = todo.get(run.stop.line);
-            if (text !== undefined) unsure.push(text);
+            if (at !== null) unsure.push(at);
             todo.delete(run.stop.line);
             return run.stop.why.refused;
           }
@@ -226,6 +226,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
           }
           const todo = new Map(parsed.steps.map((s) => [s.line, s.text]));
           let stop: QuickWhy | null;
+          at = null;
           try {
             stop = await drive(parsed.steps, todo);
           } catch (err) {
@@ -234,6 +235,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
           }
           if (stop) {
             fail(stop);
+            if (stop !== "cancelled") failed = at;
             left.push(...todo.values());
           }
         }
@@ -253,10 +255,11 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
     function settle(): Promise<QuickRound> {
       return (settling ??= idle.then(() => {
         settling = null;
-        const round = { did, unsure, left, why, who, screen };
+        const round = { did, unsure, left, failed, why, who, screen };
         did = [];
         unsure = [];
         left = [];
+        failed = null;
         return round;
       }));
     }

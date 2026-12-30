@@ -212,12 +212,12 @@ describe("the row in Indonesian", () => {
   });
 
   test.each([
-    ["locked" as const, "Manager melanjutkan: Mac terkunci<"],
-    ["manager" as const, "Manager melanjutkan perintah ini<"],
-    [undefined, "Manager melanjutkan perintah ini<"],
+    ["locked" as const, "Mac terkunci, belum ada yang dijalankan. Manager melanjutkan.<"],
+    ["manager" as const, "Belum ada yang dijalankan. Manager melanjutkan.<"],
+    [undefined, "Belum ada yang dijalankan. Manager melanjutkan.<"],
   ])("handed over, why %p", async (why, line) => {
     const h = await talk();
-    answers = [steps(), over({ note: "The Mac is locked.", why })];
+    answers = [steps(), over({ note: "The Mac is locked.", why, did: [] })];
     await h.say("buka Safari");
     await advance(5_000);
     expect(html()).toContain(line);
@@ -286,7 +286,7 @@ test("settle keeps a quick sentence whose end came before its last clip", () => 
 });
 
 test("the row shows Stop only while it runs", () => {
-  const row = { managerId: M, heard: "buka Safari", mac: "Studio", step: "Open Safari", did: ["Press ⌘T"], unsure: [], end: null, stop: () => {} };
+  const row = { managerId: M, turn: 1, heard: "buka Safari", mac: "Studio", step: "Open Safari", did: ["Press ⌘T"], unsure: [], end: null, stop: () => {} };
   const running = renderToStaticMarkup(createElement(QuickRowView, { row }));
   expect(running).toContain("Stop");
   expect(running).toContain("Studio");

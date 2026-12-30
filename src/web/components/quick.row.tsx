@@ -7,15 +7,19 @@ import { words } from "../../lang/lang.ts";
 // What a voice order does on the Mac (T-2373), where the live words stand: what was heard, the steps, the Mac, and Stop while it runs.
 
 const SAY = words(
-  { label: "Voice order", on: (mac: string) => `On ${mac}`, stop: "Stop", done: "Done", stopped: "Stopped", lost: "Lost contact, so I can't tell whether it finished.", notDone: (why: string) => (why ? `The manager takes over: ${why}` : "The manager takes over"), unsure: "sent, not sure it worked", looking: "Looking at the screen", earlier: (n: number) => (n === 1 ? "1 earlier step" : `${n} earlier steps`) },
-  { label: "Perintah suara", on: (mac) => `Di ${mac}`, stop: "Hentikan", done: "Selesai", stopped: "Dihentikan", lost: "Sambungan putus, jadi belum pasti apakah selesai.", notDone: (why) => (why ? `Manager melanjutkan: ${why}` : "Manager melanjutkan perintah ini"), unsure: "terkirim, belum pasti berhasil", looking: "Melihat layar", earlier: (n) => `${n} langkah sebelumnya` },
+  { label: "Voice order", on: (mac: string) => `On ${mac}`, stop: "Stop", done: "Done", stopped: "Stopped", lost: "Lost contact, so I can't tell whether it finished.", manager: "The manager", nothingDone: (why: string, who: string) => (why ? `${why}, so nothing was done yet. ${who} carries on.` : `Nothing was done yet. ${who} carries on.`), rest: (why: string, who: string) => (why ? `${why}. ${who} does the rest.` : `${who} does the rest.`), unsure: "sent, not sure it worked", looking: "Looking at the screen", earlier: (n: number) => (n === 1 ? "1 earlier step" : `${n} earlier steps`) },
+  { label: "Perintah suara", on: (mac) => `Di ${mac}`, stop: "Hentikan", done: "Selesai", stopped: "Dihentikan", lost: "Sambungan putus, jadi belum pasti apakah selesai.", manager: "Manager", nothingDone: (why, who) => (why ? `${why}, belum ada yang dijalankan. ${who} melanjutkan.` : `Belum ada yang dijalankan. ${who} melanjutkan.`), rest: (why, who) => (why ? `${why}. ${who} melanjutkan sisanya.` : `${who} melanjutkan sisanya.`), unsure: "terkirim, belum pasti berhasil", looking: "Melihat layar", earlier: (n) => `${n} langkah sebelumnya` },
 );
 
 const END_ICON = { done: Check, stopped: Square, "not-done": ArrowRight, lost: CircleAlert };
 
-const endLine = (end: NonNullable<QuickRowState["end"]>): string => {
+/** A sentence's first letter; a quote and "macOS" stay as they are. */
+const capital = (s: string): string => (s.startsWith("macOS") ? s : s.charAt(0).toUpperCase() + s.slice(1));
+
+const endLine = (end: NonNullable<QuickRowState["end"]>, moved: boolean, name?: string): string => {
   const t = SAY();
-  return end.how === "not-done" ? t.notDone(end.why) : t[end.how];
+  if (end.how !== "not-done") return t[end.how];
+  return (moved ? t.rest : t.nothingDone)(capital(end.why), name || t.manager);
 };
 
 /** More done steps than this are folded to the last FOLDED_STEPS. */
@@ -55,7 +59,7 @@ function Steps({ did, unsure }: { did: string[]; unsure: string[] }) {
   );
 }
 
-export function QuickRowView({ row }: { row: QuickRowState }) {
+export function QuickRowView({ row, name }: { row: QuickRowState; name?: string }) {
   const t = SAY();
   // The step under way at a stop was sent: whether it worked is not known.
   const unsure = row.end?.how === "stopped" && row.step ? [...row.unsure, row.step] : row.unsure;
@@ -63,7 +67,7 @@ export function QuickRowView({ row }: { row: QuickRowState }) {
   return (
     <section aria-label={t.label} className="flex min-w-0 flex-col gap-1 px-4 pt-3 text-xs text-muted-foreground">
       <div className="flex min-w-0 items-start gap-2">
-        <p className="min-w-0 flex-1 text-sm break-words text-foreground line-clamp-2">{row.heard}</p>
+        <p className="min-w-0 flex-1 text-sm break-words text-foreground max-h-32 overflow-y-auto">{row.heard}</p>
         {!row.end && (
           <Button type="button" variant="outline" size="sm" onClick={row.stop} className="text-foreground max-sm:h-11">
             <Square aria-hidden className="size-3 fill-current" />{t.stop}
@@ -71,17 +75,17 @@ export function QuickRowView({ row }: { row: QuickRowState }) {
         )}
       </div>
       {row.mac && <p className="min-w-0 truncate">{t.on(row.mac)}</p>}
-      {row.did.length + unsure.length > 0 && <Steps key={row.heard} did={row.did} unsure={unsure} />}
+      {row.did.length + unsure.length > 0 && <Steps key={row.turn} did={row.did} unsure={unsure} />}
       <p role="status" aria-live="polite" className="flex min-w-0 items-start gap-1.5">
         {!row.end && <><LoaderCircle aria-hidden className="mt-0.5 size-3 flex-none animate-spin motion-reduce:animate-none" /><span className="min-w-0 break-words text-foreground">{row.step ?? t.looking}</span></>}
-        {row.end && EndIcon && <><EndIcon aria-hidden className="mt-0.5 size-3 flex-none text-foreground" /><span className="min-w-0 break-words text-foreground">{endLine(row.end)}</span></>}
+        {row.end && EndIcon && <><EndIcon aria-hidden className={`mt-0.5 size-3 flex-none text-foreground ${row.end.how === "stopped" ? "fill-current" : ""}`} /><span className="min-w-0 break-words text-foreground">{endLine(row.end, row.did.length + unsure.length > 0, name)}</span></>}
       </p>
     </section>
   );
 }
 
 /** The row of `managerId`'s chat; nothing while no voice order was given. */
-export function QuickRow({ managerId }: { managerId: string }) {
+export function QuickRow({ managerId, name }: { managerId: string; name?: string }) {
   const row = useQuickRow();
-  return row?.managerId === managerId ? <QuickRowView row={row} /> : null;
+  return row?.managerId === managerId ? <QuickRowView row={row} name={name} /> : null;
 }

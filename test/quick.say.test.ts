@@ -84,6 +84,27 @@ test("reasons in plain words, or nothing", () => {
   expect(whySay("disabled")).toBe("what was asked for is switched off");
 });
 
+test.each([
+  ["ambiguous", 'click "Arsip"', 'ada lebih dari satu "Arsip"', 'there is more than one "Arsip"'],
+  ["not-found", "wait gone button Arsip", '"Arsip" tidak ada di jendela itu', '"Arsip" is not in that window'],
+  ["covered", "click --hold 1s link #2 Arsip", '"Arsip" tertutup sesuatu', 'something lies over "Arsip"'],
+  ["disabled", 'fill "Arsip" "isi"', '"Arsip" sedang tidak bisa dipakai', '"Arsip" is switched off'],
+  ["not-found", 'menu "Arsip" "Buka"', '"Arsip" tidak ada di jendela itu', '"Arsip" is not in that window'],
+  ["not-found", "app Arsip", '"Arsip" tidak ada di jendela itu', '"Arsip" is not in that window'],
+] as const)("%s names the thing of %p", (why, line, id, en) => {
+  expect(whySay(why, undefined, line)).toBe(id);
+  setCurrentLang("en");
+  expect(whySay(why, undefined, line)).toBe(en);
+  setCurrentLang("id");
+});
+
+test("without a readable name the reason stays as it is", () => {
+  for (const line of [undefined, "", "click 40,60", 'fill "rahasia"', 'type "rahasia"', "key cmd+s", 'click "open', "jump Arsip"]) {
+    expect(whySay("not-found", undefined, line)).toBe("yang dicari tidak ada di jendela itu");
+  }
+  expect(whySay("locked", undefined, 'click "Arsip"')).toBe("Mac terkunci");
+});
+
 const both = (line: string, before: string[] = []) => {
   const id = stepSay(line, before);
   setCurrentLang("en");

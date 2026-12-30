@@ -1,4 +1,4 @@
-import { echoOf } from "@/lib/conversation.bargein.ts";
+import { echoOf, INTERRUPT_MARK } from "@/lib/conversation.bargein.ts";
 import { pauseWords } from "@/lib/conversation.pause.ts";
 import { createQuick, type Answered } from "@/lib/conversation.quick.ts";
 import { CONV, endWords } from "@/lib/conversation.vad.ts";
@@ -100,12 +100,12 @@ export function createQuickTurns(d: {
   function progress(out: QuickOut, turn: number, heard: string): void {
     if (turn < shown) return;
     shown = turn;
-    const before = row?.heard === heard ? row : null;
-    real = out.more ? null : out.kind === "steps" && !out.note ? { how: "done" } : { how: "not-done", why: whySay(out.why, out.who) };
+    const before = row?.turn === turn ? row : null;
+    real = out.more ? null : out.kind === "steps" && !out.note ? { how: "done" } : { how: "not-done", why: whySay(out.why, out.who, out.about) };
     // A shortcut reads by the app opened ahead of it.
     const did = out.did ?? [], unsure = out.unsure ?? [];
     show({
-      managerId: d.managerId, heard, mac: out.mac || before?.mac || "", end: before?.end?.how === "stopped" ? before.end : real, stop: stopRow,
+      managerId: d.managerId, turn, heard: before?.heard ?? heard, mac: out.mac || before?.mac || "", end: before?.end?.how === "stopped" ? before.end : real, stop: stopRow,
       step: out.more && out.line ? stepSay(out.line, [...did, ...unsure]) : null,
       did: out.did?.map((line, i) => stepSay(line, did.slice(0, i))) ?? before?.did ?? [],
       unsure: out.kind === "steps" ? unsure.map((line, i) => stepSay(line, [...did, ...unsure.slice(0, i)])) : before?.unsure ?? [],
@@ -195,6 +195,12 @@ export function createQuickTurns(d: {
     /** The turn of order `turn` ended: its words wait for the outcome. */
     hold(turn: number, words: Promise<string | null>): void {
       mine = {};
+      const g = session;
+      // The row then says what his message says.
+      void words.then((text) => {
+        const heard = text?.replace(INTERRUPT_MARK, "").trim();
+        if (heard && g === session && row?.turn === turn) show({ ...row, heard });
+      });
       const run = runs.get(turn);
       if (!run) return;
       run.words = words;

@@ -145,7 +145,7 @@ test("1: go answers at the first step, more tells the rest, one alert and no not
 
 /** The row's list after a Stop that came with `out` on screen. */
 const stoppedList = (out: QuickOut) => {
-  const row = { managerId: "m1", heard: "buka", mac: out.mac, step: out.line ?? null, did: out.did ?? [], unsure: [], end: { how: "stopped" as const }, stop: () => {} };
+  const row = { managerId: "m1", turn: 1, heard: "buka",mac: out.mac, step: out.line ?? null, did: out.did ?? [], unsure: [], end: { how: "stopped" as const }, stop: () => {} };
   return renderToStaticMarkup(createElement(QuickRowView, { row }));
 };
 
@@ -258,8 +258,43 @@ test("a first step refused after go was answered: more is a pass with a note, so
   slow.resolve({ stopAt: 0, why: "not-found" });
   let out = await r.call("more", 1);
   if (out.more) out = await r.call("more", 1); // the refused step leaving the line is news of its own
-  expect(out).toEqual({ kind: "pass", mac: "Studio", did: [], why: "not-found", more: false, note: out.note! });
+  expect(out).toEqual({ kind: "pass", mac: "Studio", did: [], why: "not-found", about: SAFARI, more: false, note: out.note! });
   expect(out.note).toContain("Nothing was done.");
+});
+
+test("the failed step is named after an unsure one, when begun, and before lines never sent", async () => {
+  const [finder, arsip, a, b, c] = ['app "Finder"', 'click "Arsip"', 'click "A"', 'click "B"', 'click "C"'];
+  for (const [lines, first, then, want] of [
+    [[finder, arsip], { unsure: true }, { stopAt: 0, why: "ambiguous" }, { about: arsip, unsure: [finder], left: undefined }],
+    [[finder, arsip], {}, { stopAt: 0, why: "covered", began: true }, { about: arsip, unsure: [arsip], left: undefined }],
+    [[a, b, c], {}, { stopAt: 0, why: "not-found" }, { about: b, unsure: undefined, left: `${b}; ${c}` }],
+  ] as const) {
+    const r = rig();
+    r.onRun = async (texts) => (texts[0] === lines[0] ? first : then);
+    await r.hint(1, "buka arsip", lines.join("\n"));
+    const go = r.call("go", 1);
+    await r.advance(60);
+    let out = await go;
+    if (out.more) out = await r.call("more", 1);
+    expect([out.about, out.unsure]).toEqual([want.about, want.unsure && [...want.unsure]]);
+    if (want.left) expect(out.note).toContain(`Not done: ${want.left}.`);
+  }
+});
+
+test("the failed step is told only when the reason is about a thing, and never typed text", async () => {
+  for (const [why, line, about] of [
+    ["ambiguous", 'click "Arsip"', 'click "Arsip"'], ["covered", 'click "Arsip"', 'click "Arsip"'], ["disabled", 'click "Arsip"', 'click "Arsip"'],
+    ["changed", 'click "Arsip"', undefined], ["not-found", 'type "rahasia"', undefined], ["disabled", 'type "rahasia"', undefined],
+  ] as const) {
+    const r = rig();
+    r.onRun = async (texts) => (texts[0] === SAFARI ? {} : { stopAt: 0, why });
+    await r.hint(1, "buka Safari lalu arsip", `${SAFARI}\n${line}`);
+    const go = r.call("go", 1);
+    await r.advance(60);
+    let out = await go;
+    if (out.more) out = await r.call("more", 1);
+    expect([out.why, out.about]).toEqual([why, about]);
+  }
 });
 
 test("5: a failed or doubtful step ends with a note that names what is done and what is left; the alert does not repeat it", async () => {
@@ -271,7 +306,8 @@ test("5: a failed or doubtful step ends with a note that names what is done and 
     await r.advance(60);
     let out = await go;
     if (out.more) out = await r.call("more", 1);
-    expect(out).toEqual({ kind: "steps", mac: "Studio", more: false, why: "not-found", note: out.note!, did: [SAFARI], ...(began ? { unsure: [TAB] } : {}) });
+    // A step that had begun is in `unsure`, and is still the one named.
+    expect(out).toEqual({ kind: "steps", mac: "Studio", more: false, why: "not-found", about: TAB, note: out.note!, did: [SAFARI], ...(began ? { unsure: [TAB] } : {}) });
     expect(out.note).toContain(`Done: ${SAFARI}. ${began ? `Sent, not sure it worked: ${TAB}. Not done: ${NEXT}.` : `Not done: ${TAB}; ${NEXT}.`} Why: nothing with that name`);
     expect((await r.call("more", 1)).note).toBe(out.note!); // the answer got lost on its way: asked again
     await r.call("told", 1);
@@ -421,7 +457,7 @@ test("one step done, one unsure, then covered: both lists and the reason", async
   await r.advance(60);
   let out = await go;
   if (out.more) out = await r.call("more", 1);
-  expect(out).toEqual({ kind: "steps", mac: "Studio", did: [SAFARI], unsure: [TAB], why: "covered", more: false, note: out.note! });
+  expect(out).toEqual({ kind: "steps", mac: "Studio", did: [SAFARI], unsure: [TAB], why: "covered", about: TAB, more: false, note: out.note! });
 });
 
 test("another agent takes the Mac after one step: busy, with its name", async () => {

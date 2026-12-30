@@ -55,7 +55,7 @@ function quick(r: Rig = makeRig(), over: Partial<QuickStepsDeps["broker"]> = {})
 
 const pressed = (r: Rig) => r.rig.count("act");
 const free = (r: Rig) => expect(r.broker.view()).toMatchObject({ state: "ready", user: null });
-const empty: QuickRound = { did: [], unsure: [], left: [], why: null, who: null, screen: null };
+const empty: QuickRound = { did: [], unsure: [], left: [], failed: null, why: null, who: null, screen: null };
 
 test("1: the first line is sent at once, as a list of one", async () => {
   const q = quick();
@@ -106,7 +106,7 @@ test("4: a held step goes on after the owner's Yes, and all of it is done", asyn
   await q.run(Promise.resolve());
   expect(q.r.broker.view().state).toBe("asking");
   q.r.broker.answer(q.r.broker.view().ask!.id, true);
-  expect(await q.run(round)).toMatchObject({ did: ['click "Send"', 'click "Close"'], left: [], why: null });
+  expect(await q.run(round)).toMatchObject({ did: ['click "Send"', 'click "Close"'], left: [], failed: null, why: null });
   expect(q.sent("rest")).toHaveLength(1);
   await q.run(order.end());
   free(q.r);
@@ -119,7 +119,7 @@ test("4: after No the order ends as denied and the rest is left", async () => {
   const round = order.end();
   await q.run(Promise.resolve());
   q.r.broker.answer(q.r.broker.view().ask!.id, false);
-  expect(await q.run(round)).toMatchObject({ did: ['click "Name"'], left: ['click "Send"', 'click "Close"'], why: "denied" });
+  expect(await q.run(round)).toMatchObject({ did: ['click "Name"'], left: ['click "Send"', 'click "Close"'], failed: 'click "Send"', why: "denied" });
   expect(pressed(q.r)).toBe(1);
   expect(q.sent("release")).toHaveLength(1);
   free(q.r);

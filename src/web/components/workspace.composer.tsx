@@ -140,6 +140,8 @@ export interface OutsideSend { send: RefObject<(() => boolean) | null>; onState:
 interface Props {
   /** The manager of this chat: its feedback reports come first in the `#` menu. */
   managerId?: string;
+  /** The manager's name, as the reply box says it. */
+  name?: string;
   /** Sends the text (files already named in it) with the staged image ids. */
   /** `dictated`: the mic wrote into this message (it does not change spoken replies). */
   /** `landed`: call it if a send that resolved false gets through later, so the saved draft goes. */
@@ -199,7 +201,7 @@ export const escapeDoes = (s: { list: boolean; working: boolean; waiting: boolea
 
 const NO_HANDLERS: Handlers = {};
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, one row of controls (+, camera, Options, voice, Send / Stop). */
-export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, options, placeholder, blockedReason: blocks, starting = false, onBrowse, onDraft, allowQuestion = false, outside, onAside, above, beside, commands: can = NO_HANDLERS, openPicker = openOption }: Props) {
+export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, options, placeholder, blockedReason: blocks, starting = false, onBrowse, onDraft, allowQuestion = false, outside, onAside, above, beside, commands: can = NO_HANDLERS, openPicker = openOption }: Props) {
   const short = useShortWindow();
   const readOnly = useWriteMode() === false;
   /** Set while the chat stands still and an item is at the box: a quick question then goes on the side, also from a stopped chat. */
@@ -388,7 +390,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />
         {/* A quick question leaves the draft and the attachments in the box, and is filed as a question, not as a new request. */}
-        {managerId && <QuickRow managerId={managerId} />}
+        {managerId && <QuickRow managerId={managerId} name={name} />}
         {managerId && <PointingChip chat={managerId} onRemoved={focusComposer} onAsk={starting || (blocks && !quickAside) || readOnly ? undefined : (q) => { if (quickAside) quickAside(q); else void onSend(q, [], true); focusComposer(); }} />}
         {managerId && (
           <div className="flex flex-col gap-2 px-3 pt-3 empty:hidden">

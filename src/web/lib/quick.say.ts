@@ -127,13 +127,41 @@ function shortcutSay(combo: string, before: string[]): string | null {
   return STEP().shortcut[is as Shortcut];
 }
 
-function read(line: string, before: string[]): string | null {
+/** A line's verb and its words without the flags; null when it cannot be read. */
+function parts(line: string): { verb: Verb; rest: Word[] } | null {
   const all = split(line);
   if (!all?.length) return null;
   const [head, ...tail] = all as [Word, ...Word[]];
   const rest = tail.filter((w, i) => !(!w.quoted && FLAGS.has(w.v)) && !(tail[i - 1] && !tail[i - 1]!.quoted && FLAGS.has(tail[i - 1]!.v)));
+  return { verb: head.v as Verb, rest };
+}
+
+/** The thing on the screen a line is after; null when it has no name that may be shown. */
+function thing(line: string): string | null {
+  const got = parts(line);
+  if (!got) return null;
+  const { verb, rest } = got;
+  switch (verb) {
+    case "app": case "menu": return rest[0]?.v || null;
+    case "click": case "double": case "right": case "hover": case "check": case "uncheck": case "scroll": return target(rest)?.name ?? null;
+    case "wait": return target(rest[0]?.v === "gone" && !rest[0].quoted ? rest.slice(1) : rest)?.name ?? null;
+    // Without a second word the first may be the text itself.
+    case "fill": case "set": {
+      const at = target(rest);
+      return at?.after.length ? at.name : null;
+    }
+    case "type": case "key": case "window": return null;
+    default:
+      verb satisfies never;
+      return null;
+  }
+}
+
+function read(line: string, before: string[]): string | null {
+  const got = parts(line);
+  if (!got) return null;
+  const { verb, rest } = got;
   const t = STEP();
-  const verb = head.v as Verb;
   switch (verb) {
     case "type": return rest.length ? t.verb.type() : null;
     case "key": return rest[0]?.v ? (shortcutSay(rest[0].v, before) ?? t.verb.key(keysSay(rest[0].v))) : null;
@@ -193,9 +221,25 @@ const WHY = words(
   },
 );
 
-/** Why an order was not carried out whole, in a few plain words; "" when there is nothing worth saying. */
-export function whySay(why: QuickWhy | QuickHalt | undefined, who?: string): string {
+type Named = "not-found" | "ambiguous" | "covered" | "disabled";
+const WHY_NAMED = words(
+  {
+    "not-found": (n: string) => `${q(n)} is not in that window`, ambiguous: (n: string) => `there is more than one ${q(n)}`,
+    covered: (n: string) => `something lies over ${q(n)}`, disabled: (n: string) => `${q(n)} is switched off`,
+  } satisfies Record<Named, unknown>,
+  {
+    "not-found": (n) => `${q(n)} tidak ada di jendela itu`, ambiguous: (n) => `ada lebih dari satu ${q(n)}`,
+    covered: (n) => `${q(n)} tertutup sesuatu`, disabled: (n) => `${q(n)} sedang tidak bisa dipakai`,
+  },
+);
+
+/** Why an order was not carried out whole, in a few plain words; "" when there is nothing worth saying.
+ *  `about`: the failed step's line, whose thing is then named. */
+export function whySay(why: QuickWhy | QuickHalt | undefined, who?: string, about?: string): string {
   if (!why) return "";
   const t = WHY();
+  const named = WHY_NAMED();
+  const name = about && why in named ? thing(about) : null;
+  if (name) return named[why as Named](name);
   return why === "busy" ? t.busy(who ?? "") : (t[why] ?? "");
 }

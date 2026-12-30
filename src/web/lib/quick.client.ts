@@ -33,6 +33,8 @@ export function withNote(chat: string, text: string, context: string | undefined
 
 export interface QuickRowState {
   managerId: string;
+  /** The order's turn: the same row while it holds, whatever its words become. */
+  turn: number;
   heard: string;
   mac: string;
   /** The step that runs now. step, did, unsure and why are already in the owner's words (quick.say.ts). */

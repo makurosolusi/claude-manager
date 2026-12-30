@@ -11,7 +11,7 @@ import type { QuickRowState } from "../src/web/lib/quick.client.ts";
 
 afterEach(() => setCurrentLang("en"));
 
-const ROW: QuickRowState = { managerId: "m1", heard: "buka tab baru", mac: "Studio", step: null, did: [], unsure: [], end: null, stop: () => {} };
+const ROW: QuickRowState = { managerId: "m1", turn: 1, heard: "buka tab baru", mac: "Studio", step: null, did: [], unsure: [], end: null, stop: () => {} };
 const html = (over: Partial<QuickRowState>) => renderToStaticMarkup(<QuickRowView row={{ ...ROW, ...over }} />);
 /** The list of steps, without the status line. */
 const list = (out: string) => /<ul[^>]*>.*<\/ul>/.exec(out)?.[0] ?? "";
@@ -80,7 +80,7 @@ describe("a long order", () => {
     const out = html({ did: steps(5) });
     expect(shown(out)).toEqual(steps(5));
     expect(out).not.toContain("aria-expanded");
-    expect(out).not.toContain("overflow-y-auto");
+    expect(list(out)).not.toContain("overflow-y-auto");
   });
 
   test("six done steps: the last four under one button line", () => {
@@ -92,7 +92,7 @@ describe("a long order", () => {
     expect(button).toContain("lucide-chevron-down");
     for (const name of ["focus-ring", "hover:underline", "max-sm:min-h-11"]) expect(button).toContain(name);
     expect(out.indexOf("Open Finder")).toBeGreaterThan(out.indexOf("Step 6."));
-    expect(out).not.toContain("overflow-y-auto");
+    expect(list(out)).not.toContain("overflow-y-auto");
     setCurrentLang("id");
     expect(html({ did: steps(7) })).toContain("3 langkah sebelumnya");
   });
@@ -129,7 +129,11 @@ describe("a long order", () => {
       expect(shown(markupOf(box))).toEqual(steps(7));
       expect(list.scrollTop).toBe(500);
 
-      draw({ heard: "another order", did: steps(6) });
+      // New words for the same order leave the list unfolded.
+      draw({ heard: "the final words", did: steps(7) });
+      expect(shown(markupOf(box))).toEqual(steps(7));
+
+      draw({ turn: 2, heard: "another order", did: steps(6) });
       expect(shown(markupOf(box))).toEqual(steps(6).slice(2));
     } finally {
       flushSync(() => root.unmount());
@@ -158,14 +162,43 @@ test.each([
   expect(line).toContain("text-foreground");
 });
 
+const said = (why: string, over: Partial<QuickRowState> = {}, name?: string) =>
+  status(renderToStaticMarkup(<QuickRowView row={{ ...ROW, ...over, end: { how: "not-done", why } }} name={name} />)).replaceAll("&quot;", '"');
+
 test.each([
-  ["en", "the Mac is locked", "The manager takes over: the Mac is locked<"],
-  ["en", "", "The manager takes over<"],
-  ["id", "Mac terkunci", "Manager melanjutkan: Mac terkunci<"],
-  ["id", "", "Manager melanjutkan perintah ini<"],
-] as const)("not done (%s, why %p)", (lang, why, line) => {
+  ["en", "the Mac is locked", false, "The Mac is locked, so nothing was done yet. Otter carries on.<"],
+  ["en", "", false, "Nothing was done yet. Otter carries on.<"],
+  ["en", 'there is more than one "Arsip"', true, 'There is more than one "Arsip". Otter does the rest.<'],
+  ["en", "", true, "Otter does the rest.<"],
+  ["en", "macOS has not allowed it yet", true, "macOS has not allowed it yet. Otter does the rest.<"],
+  ["id", "Mac terkunci", false, "Mac terkunci, belum ada yang dijalankan. Otter melanjutkan.<"],
+  ["id", "", false, "Belum ada yang dijalankan. Otter melanjutkan.<"],
+  ["id", 'ada lebih dari satu "Arsip"', true, 'Ada lebih dari satu "Arsip". Otter melanjutkan sisanya.<'],
+  ["id", '"Arsip" tertutup sesuatu', true, '"Arsip" tertutup sesuatu. Otter melanjutkan sisanya.<'],
+  ["id", "", true, "Otter melanjutkan sisanya.<"],
+] as const)("not done (%s, why %p, moved %p)", (lang, why, moved, line) => {
   setCurrentLang(lang);
-  expect(status(html({ end: { how: "not-done", why } }))).toContain(line);
+  const out = said(why, moved ? { did: ["Open Safari"] } : {}, "Otter");
+  expect(out).toContain(`>${line}`);
+});
+
+test("an unsure step counts as moved; without a name it is the manager", () => {
+  expect(said("", { unsure: ["Open Finder"] })).toContain(">The manager does the rest.<");
+  setCurrentLang("id");
+  expect(said("")).toContain(">Belum ada yang dijalankan. Manager melanjutkan.<");
+});
+
+test("the heard words are shown whole, scrolling when very long", () => {
+  const heard = `${"kata ".repeat(200)}akhir`;
+  const p = /<p class="[^"]*text-sm[^"]*">/.exec(html({ heard }))![0];
+  expect(p).toContain("max-h-32 overflow-y-auto");
+  expect(p).not.toContain("line-clamp");
+  expect(html({ heard })).toContain(heard);
+});
+
+test("only Stopped has a filled icon", () => {
+  expect(status(html({ end: { how: "stopped" } }))).toContain("fill-current");
+  expect(status(html({ end: { how: "done" } }))).not.toContain("fill-current");
 });
 
 test("a step of 300 characters wraps", () => {

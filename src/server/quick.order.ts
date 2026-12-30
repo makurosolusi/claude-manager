@@ -9,6 +9,8 @@ import type { QuickOrder, QuickRound } from "./quick.steps.ts";
 const MORE_MAX_MS = 20_000, UNFETCHED_MS = 30_000;
 /** A page that has the note says within this whether it went out with his words. */
 const UNTOLD_MS = 2 * 60_000;
+/** The reasons that are about one thing on the screen, so the page may name it. */
+const ABOUT_A_THING = new Set<QuickOut["why"]>(["not-found", "ambiguous", "covered", "disabled"]);
 
 export interface OrderRunDeps {
   q: QuickOrder;
@@ -27,7 +29,7 @@ export function createOrderRun(d: OrderRunDeps) {
   const seen = new Set<QuickRound>();
   const waiters = new Set<() => void>();
   const ended = Promise.withResolvers<void>();
-  let why: QuickWhy | null = null, who: string | null = null, halt: Halt | null = null;
+  let why: QuickWhy | null = null, who: string | null = null, halt: Halt | null = null, failed: string | null = null;
   let screen: QuickScreen | null = null;
   let stopped = false, over = false, cut = false;
   let finishing: Promise<void> | null = null;
@@ -53,6 +55,7 @@ export function createOrderRun(d: OrderRunDeps) {
     left.push(...r.left);
     why ??= r.why;
     who ??= r.who;
+    failed ??= r.failed;
     if (r.did.length + r.unsure.length) screen = r.screen;
     poke();
   }
@@ -96,9 +99,10 @@ export function createOrderRun(d: OrderRunDeps) {
   /** The steps as written: the page words what is not sure. */
   const steps = () => ({ did: [...did], ...(unsure.length ? { unsure: [...unsure] } : {}) });
 
-  function reason(): Pick<QuickOut, "why" | "who"> {
+  function reason(): Pick<QuickOut, "why" | "who" | "about"> {
     const code = halt && (!why || why === "cancelled") ? halt.code : why;
-    return { ...(code ? { why: code } : {}), ...(code === "busy" && who ? { who } : {}) };
+    const about = ABOUT_A_THING.has(code ?? undefined) && failed && !/^type(\s|$)/.test(failed) ? failed : undefined;
+    return { ...(code ? { why: code } : {}), ...(code === "busy" && who ? { who } : {}), ...(about ? { about } : {}) };
   }
 
   function view(gone?: AbortSignal): QuickOut {

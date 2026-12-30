@@ -163,6 +163,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           onDraft={draft.type}
           outside={box}
           managerId={id}
+          name={central ? CENTRAL_NAME : speakerName(f.speaker)}
           draftKey={chatDraftKey(id)}
           allowQuestion
           onSend={(t, images, question, dictated, landed) => { setStopped(false); leaving();return sendWithReply(id, t, (sent) => out.send(sent, images, false, question, dictated, landed, uuidFor(unsent, t), named(t)), typed, () => out.hold(t, images.length)); }}

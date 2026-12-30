@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { INTERRUPT_MARK } from "../src/web/lib/conversation.bargein.ts";
 import { createConversation } from "../src/web/lib/conversation.loop.ts";
 import { CONV } from "../src/web/lib/conversation.vad.ts";
 import { LIVE_FALLBACK } from "../src/web/lib/live.fallback.ts";
@@ -173,6 +174,72 @@ describe("no longer waited for", () => {
     await advance(100);
     expect(count("leave")).toBe(1);
     expect(count("drop")).toBe(0);
+  });
+});
+
+describe("the row's words", () => {
+  const early = "Buka catatan dan tulis rapat";
+  const final = "Buka catatan dan tulis rapat jam 10 besok";
+
+  /** The order's turn is ended, its words still being written down. */
+  async function ordered(answer: Promise<QuickOut>[]) {
+    const h = await talk();
+    answers = answer;
+    await h.say(early);
+    let written!: () => void;
+    fx.transcribeGate = new Promise<void>((r) => { written = r; });
+    await advance(3_000);
+    return { ...h, written: async (text: string) => { fx.transcript = text; written(); await advance(1_000); } };
+  }
+
+  test("become the final ones, also for a finished order, and a later answer keeps them", async () => {
+    const more = later();
+    const h = await ordered([running(), more.promise]);
+    expect(getQuickRow()!.heard).toBe(early);
+    // The mark that goes with his message is not part of what he said.
+    await h.written(`${final}\n\n${INTERRUPT_MARK}`);
+    expect(getQuickRow()!.heard).toBe(final);
+    more.answer({ kind: "steps", mac: "Studio", did: ['app "Safari"'], more: false });
+    await advance(1_000);
+    expect(getQuickRow()).toMatchObject({ heard: final, end: { how: "done" } });
+    h.c.stop(null);
+  });
+
+  test("an order already over gets them too", async () => {
+    const h = await ordered([running(), Promise.resolve(failed)]);
+    await h.written(final);
+    expect(getQuickRow()).toMatchObject({ heard: final, end: { how: "not-done" } });
+    expect(h.sent).toEqual([final]);
+    h.c.stop(null);
+  });
+
+  test("the failed thing is named, the step as written is not", async () => {
+    const h = await talk();
+    answers = [running(), Promise.resolve({ ...failed, why: "ambiguous", about: 'click "Arsip"' })];
+    await h.say(early);
+    await advance(5_000);
+    expect(getQuickRow()!.end).toEqual({ how: "not-done", why: 'there is more than one "Arsip"' });
+    h.c.stop(null);
+  });
+
+  test("stay when nothing was written down", async () => {
+    const h = await ordered([running(), Promise.resolve(failed)]);
+    await h.written("");
+    expect(getQuickRow()!.heard).toBe(early);
+    h.c.stop(null);
+  });
+
+  test("of an older order do not touch the newer one's row", async () => {
+    const h = await ordered([running(), later().promise, running()]);
+    const gate = fx.transcribeGate;
+    fx.transcribeGate = null;
+    await h.say("buka Notes");
+    await advance(1_000);
+    expect(getQuickRow()!.heard).toBe("buka Notes");
+    fx.transcribeGate = gate;
+    await h.written(final);
+    expect(getQuickRow()!.heard).toBe("buka Notes");
+    h.c.stop(null);
   });
 });
 
