@@ -416,15 +416,22 @@ private func blindCases() {
   check("55 a picture that changes late on a slow Mac proves nothing", [("\(clocked)", clocked.verdict == .sent && clocked.why.ended == .proof)])
 
   // The same where everything had stood long before the step, so that one look at a change is enough.
-  func drawnAt(_ at: Int, _ want: Want = .press, from: @escaping (inout Witness) -> Void = { _ in }, _ change: @escaping (inout Witness) -> Void) -> Told {
+  func drawnAt(_ at: Int, _ want: Want = .press, takes: (Int) -> Int = { _ in 500 }, from: @escaping (inout Witness) -> Void = { _ in }, _ change: @escaping (inout Witness) -> Void) -> Told {
     var row = Row.proven()
-    return row.step(want, takes: { _ in 500 }) { ms in witness { from(&$0); if ms >= at { change(&$0) } } }
+    return row.step(want, takes: takes) { ms in witness { from(&$0); if ms >= at { change(&$0) } } }
   }
   let tile: (inout Witness) -> Void = { $0.tiles = tiles([count: 1]) }, inTime = drawnAt(150, .press, tile), turned = drawnAt(150, from: { $0.on = 0 }) { $0.on = 1 }
   let alone: [(String, Told)] = [("a tile", drawnAt(1_000, .press, tile)), ("the title", drawnAt(1_000) { $0.title = "x" }), ("the target goes", drawnAt(1_000, .press, gone)), ("the keys", drawnAt(1_000, .key, from: { $0.keys = "a" }) { $0.keys = "b" }),
     ("its state", drawnAt(1_000, from: { $0.on = 0 }) { $0.on = 1 })]
-  check("56 on a slow Mac only what was seen in time or in the second look counts", alone.map { ("\($0) by itself after 1 s: \($1)", $1.verdict == .sent) } + [("an effect in the second look: \(inTime)", inTime.verdict == .done(.picture) && inTime.why.looks == 2),
+  // The third look begins after 420 ms and is short, so that two more would confirm the state it shows.
+  let soon = drawnAt(410, takes: { [0: 190, 190: 230, 420: 10][$0] ?? 300 }, from: { $0.on = 0 }) { $0.on = 1 }
+  check("56 on a slow Mac only what was seen in time or in the second look counts", alone.map { ("\($0) by itself after 1 s: \($1)", $1.verdict == .sent) } + [("its state by itself just before the third look: \(soon)", soon.verdict == .sent && soon.why.looks > 2), ("an effect in the second look: \(inTime)", inTime.verdict == .done(.picture) && inTime.why.looks == 2),
     ("a state in the second look: \(turned)", turned.verdict == .done(.state)), ("a window counts later too", drawnAt(1_000) { $0.windows = [7, 9] }.verdict == .done(.newWindow))])
+
+  // The field gives no text before the third look.
+  func inThird(_ want: Want, _ text: String) -> Told { drawnAt(1_000, want, from: { $0.text = nil }) { $0.text = text } }
+  let filled = inThird(.fill("abc"), "abc"), wrong = inThird(.fill("abc"), "abd"), typed = drawnAt(1_000, .type("abc"), from: { $0.text = "x" }) { $0.text = "xabc" }
+  check("57 on a slow Mac the text of a fill counts whenever it is seen", [("first in the third look: \(filled)", filled.verdict == .done(.text) && filled.why.looks == 3), ("another text: \(wrong)", wrong.verdict == .other), ("what was typed is not the whole text: \(typed)", typed.verdict == .sent)])
 
   struct Stopped: Error {}
   var ledger = Stillness(), why = Why(pictured: true), now = ns(1_000), n = 0, stopped = false

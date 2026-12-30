@@ -545,7 +545,7 @@ private extension Want {
 /// what has to be reached is not. A look without a picture ends no such wait. When none of them had one, there is one more look. The ledger must have seen
 /// `before` and been told of the step. `late`: only the windows. A program can open one after the time in which anything else counts, so a step that can do
 /// that and has shown nothing at all is given until `stillNs` for it. On a slow Mac, where `effectNs` is over before `looksLeast` looks, both go on for longer.
-/// But a change first seen in one of those longer looks came by itself: only a window, or a state that the step names, still tells there.
+/// But a change first seen in one of those longer looks came by itself: only a window, or a state or the text of a fill that the step names, still tells there.
 func watched(_ want: Want, _ before: Witness, left: Bool, _ ledger: inout Stillness, _ why: inout Why, now: () -> UInt64, sleep: (UInt64) throws -> Void, look: () throws -> Witness, late: () throws -> Witness) rethrows -> Verdict {
   guard left else { return .failed }
   let stepped = now(), end = stepped + Stillness.effectNs
@@ -571,6 +571,7 @@ func watched(_ want: Want, _ before: Witness, left: Bool, _ ledger: inout Stilln
       switch proof {
       case .windowGone, .newWindow: return true
       case .state, .goal: return isHeld
+      case .text: if case .fill = want { return true } else { return false }
       default: return false
       }
     }

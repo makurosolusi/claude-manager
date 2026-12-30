@@ -12,6 +12,8 @@ final class Program {
   var onHand: ((Hand) -> Void)?, onRead: () -> Void = {}
   /// `gone`: made anew meanwhile, so nothing can be written to it.
   var noFocus: Set<AXUIElement> = [], gone: Set<AXUIElement> = []
+  /// Never say that they have the keyboard, though their program does.
+  var mute: Set<AXUIElement> = []
   var menus: () -> [AXUIElement] = { [] }
   var hit: (CGPoint) -> AXUIElement? = { _ in nil }
 
@@ -38,7 +40,7 @@ final class Program {
         if name == kAXFocusedAttribute { self.focused = boolean(value) == false ? nil : el } else if let onSet = self.onSet { onSet(el, name, value) } else { self.show(el, name, value) }
         return .success // also when it did nothing
       },
-      read: { el, name in self.reads += 1; self.onRead(); return name == kAXFocusedAttribute ? (self.focused == el) as CFBoolean : self.has[el]?[name] as AnyObject? },
+      read: { el, name in self.reads += 1; self.onRead(); return name == kAXFocusedAttribute ? (self.focused == el && !self.mute.contains(el)) as CFBoolean : self.has[el]?[name] as AnyObject? },
       frame: { self.frames[$0] }, inDocument: { _ in false },
       post: { e, _ in
         guard e.type == .keyDown else { return }
@@ -214,6 +216,55 @@ private func dateField(_ kinds: [DatePart]) -> (mac: Program, el: AXUIElement, n
     if let n = Double(typed) { mac.show(at, kAXValueAttribute, n) }
   }
   return (mac, el, { parts.map(mac.number) })
+}
+
+/// Digits that show late or change nothing, and parts that take the keyboard only from a click.
+private func digitCases() {
+  /// Each digit arrives after so many seconds. `leaves`: instead of the first one's showing, the keyboard goes on to the next field.
+  func after(_ seconds: Double, leaves: Bool = false) -> (now: [Double], keys: Int, stray: String, ms: UInt64, verdict: Verdict?, r: Refused?) {
+    let f = dateField([.year, .month, .day]), next = f.mac.add(kAXTextFieldRole), keys = f.mac.onKey
+    var stray = ""
+    f.mac.onKey = { s, code in
+      if f.mac.focused == next { stray += s; return }
+      TrialClock.after(seconds) { if leaves { f.mac.focused = next } else { keys(s, code) } }
+    }
+    let began = nowNs(), end = f.mac.run(set("2026-12-31"), on: f.el), ms = (nowNs() - began) / 1_000_000
+    usleep(1_000_000) // whatever is on its way arrives
+    return (f.now(), f.mac.sent.filter { $0 == "key" }.count, stray, ms, end.verdict, end.r)
+  }
+  let soon = after(0.05), late = after(0.3), never = after(60), left = after(0.2, leaves: true)
+  check("C8 a digit that shows late is waited for, and one that never does is the last one", [("50 ms: \(soon)", soon.verdict == reached && soon.now == [2026, 12, 31] && soon.ms < 800), ("300 ms: \(late)", late.verdict == reached && late.now == [2026, 12, 31] && late.keys == 8),
+    ("never: \(never)", never.keys == 1 && never.now == [2025, 1, 5] && never.r == nil && never.verdict == .sent), ("the keyboard leaves: \(left)", left.keys == 1 && left.stray.isEmpty && left.verdict == .sent),
+    ("given up after 400 ms, where the keyboard left after 200", (190...230).contains(Int(never.ms) - Int(left.ms)))])
+
+  /// `keepsZero`: a leading zero leaves what the part showed.
+  func typed(_ date: String, day: Double, keepsZero: Bool) -> (now: [Double], verdict: Verdict?) {
+    let f = dateField([.month, .day, .year]), keys = f.mac.onKey
+    f.mac.show(axElements(f.mac.has[f.el]?[kAXChildrenAttribute] as AnyObject?)[1], kAXValueAttribute, day)
+    f.mac.onKey = { s, code in
+      guard let at = f.mac.focused else { return }
+      let old = f.mac.number(at)
+      keys(s, code)
+      if keepsZero, f.mac.number(at) == 0 { f.mac.show(at, kAXValueAttribute, old) }
+    }
+    let got = f.mac.run(set(date), on: f.el)
+    return (f.now(), got.verdict)
+  }
+  let same = [true, false].map { typed("2026-11-10", day: 1, keepsZero: $0) }, zero = [true, false].map { typed("2026-11-01", day: 5, keepsZero: $0) }
+  check("C8 a digit that changes nothing by itself", [("11 over 1 and 10 over 1: \(same)", same.allSatisfy { $0.verdict == reached && $0.now == [11, 10, 2026] }), ("01: \(zero)", zero.allSatisfy { $0.verdict == reached && $0.now == [11, 1, 2026] })])
+
+  /// In front, where no part takes the focus. `lands`: whether the click gives the part the keyboard, or another field.
+  func clicked(lands: Bool) -> (now: [Double], keys: Int, verdict: Verdict?, r: Refused?) {
+    let f = dateField([.month, .day, .year]), parts = axElements(f.mac.has[f.el]?[kAXChildrenAttribute] as AnyObject?), other = f.mac.add(kAXTextFieldRole)
+    for (i, part) in parts.enumerated() { f.mac.frames[part] = CGRect(x: 100 + i * 50, y: 100, width: 40, height: 20) }
+    f.mac.noFocus = Set(parts); f.mac.mute = Set(parts)
+    f.mac.onHand = { if case let .clicks(at) = $0 { f.mac.focused = lands ? parts.first { f.mac.frames[$0]!.contains(at[0]) } : other } }
+    let got = f.mac.run(set("2026-12-31"), on: f.el)
+    return (f.now(), f.mac.sent.filter { $0 == "key" }.count, got.verdict, got.r)
+  }
+  let there = clicked(lands: true), elsewhere = clicked(lands: false)
+  check("C8 a part that takes the keyboard only from a click", [("all digits: \(there)", there.verdict == reached && there.now == [12, 31, 2026] && there.keys == 8),
+    ("the keyboard is elsewhere: \(elsewhere)", elsewhere.r?.message == "The parts of this date do not take the keyboard." && elsewhere.keys == 0 && elsewhere.now == [1, 5, 2025])])
 }
 
 private func dateCases() {
@@ -458,7 +509,7 @@ private func wireCases() {
 
 /// Whether all went well.
 func controlCases() -> Bool {
-  textCases(); numberCases(); amountCases(); dateCases(); rowCases(); clickedRowCases(); moreCases(); popUpCases(); menuCases(); wireCases()
+  textCases(); numberCases(); amountCases(); dateCases(); digitCases(); rowCases(); clickedRowCases(); moreCases(); popUpCases(); menuCases(); wireCases()
   let told = ["Rina", "Ada", "Cid", "Row 29", "Green", "Gree", "Blue", "letter", "Export", "Picture", "Twin"].filter { word in messages.contains { $0.contains(word) } }
   check("C16 no refusal quotes a text or a name", [("\(told)", told.isEmpty && messages.count > 15)])
   return !failed
