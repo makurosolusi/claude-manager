@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { dockWidth, dodgeRect, MIN_H, noteHeading, notesShortcutLabel, quoteForChat, SEND_MAX_CHARS, type Rect } from "../src/web/lib/notes.float.ts";
+import { dockWidth, dodgeRect, MIN_H, noteHeading, quoteForChat, SEND_MAX_CHARS, type Rect } from "../src/web/lib/notes.float.ts";
+import { keyLabel } from "../src/web/lib/shortcuts.keys.ts";
 import { fadeMask, scrollEdges } from "../src/web/lib/scroll.fade.ts";
 import { clipSourceLine, clippingBody } from "../src/web/lib/selection.actions.ts";
 
@@ -36,8 +37,8 @@ describe("docked width and header", () => {
     expect(noteHeading(null)).toBe("Note");
   });
   test("the tooltip label follows the platform", () => {
-    expect(notesShortcutLabel(true)).toBe("⌥⇧N");
-    expect(notesShortcutLabel(false)).toBe("Alt+Shift+N");
+    expect(keyLabel("notes", true)).toBe("⌥⇧N");
+    expect(keyLabel("notes", false)).toBe("Alt+Shift+N");
   });
 });
 

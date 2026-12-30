@@ -11,7 +11,6 @@ import { chatTitle } from "./workspace.use.ts";
 
 /** localStorage key of the minimized chats (this browser): a JSON list of entries, newest first. */
 export const TRAY_KEY = "cm-chat-tray";
-export const TRAY_SHORTCUT = "⌥M";
 /** Items shown side by side; the rest wait in the "+N" menu. */
 export const TRAY_VISIBLE = 3;
 /** Most chats remembered. */

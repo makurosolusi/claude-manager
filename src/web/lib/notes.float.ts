@@ -2,7 +2,7 @@
 import { words } from "../../lang/lang.ts";
 import type { NoteMeta } from "../../notes/notes.types.ts";
 import { hashHref } from "./hash.route.ts";
-import { hears, keyLabel } from "./shortcuts.keys.ts";
+import { hears } from "./shortcuts.keys.ts";
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface PanelPref { rect: Rect; docked: boolean }
@@ -71,9 +71,6 @@ export function writePref(pref: PanelPref, store?: Pick<Storage, "setItem">): vo
  * built-in browser shortcut in Chrome, Firefox or Safari (Alt+Shift+letter is only a page access key).
  */
 export const isNotesShortcut = (e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">): boolean => hears("notes", e);
-
-/** The shortcut as shown in the tooltip. */
-export const notesShortcutLabel = (mac: boolean): string => keyLabel("notes", mac);
 
 /** Gap kept between the panel and the composer it steps away from. */
 const DODGE_GAP_PX = 8;

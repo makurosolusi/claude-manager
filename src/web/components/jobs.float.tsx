@@ -15,7 +15,7 @@ import { hashHref } from "@/lib/hash.route.ts";
 import type { JobForm } from "@/lib/job.form.model.ts";
 import { jobAction, jobTitle, runNowDone, runNowLabel, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
-import { altShiftLabel, FLOAT_LABEL, jobsMark, jobsWords } from "@/lib/workspace.floats.ts";
+import { FLOAT_LABEL, jobsMark, jobsWords } from "@/lib/workspace.floats.ts";
 import { useFloatOpen, type FloatBadges, type JobsData } from "@/lib/workspace.floats.use.ts";
 
 const JobsFloatList = lazyPage("JobsFloatList", () => import("@/components/jobs.float.list.tsx").then((m) => m.JobsFloatList), { fallback: (_, problem) => problem ?? <JobsLoading /> });
@@ -23,8 +23,6 @@ const JobSheet = lazyPage("JobSheet", () => import("@/components/job.form.tsx").
 const JobToast = lazyPage("JobToast", () => import("@/components/job.toast.tsx").then((m) => m.JobToast), { quiet: true });
 const TRIGGER_ID = "jobs-float-toggle";
 const PANEL_ID = "jobs-float";
-export const JOBS_SHORTCUT = altShiftLabel("J", typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
-
 const SAY = words(
   { pause: (name: string) => `pause job ${name}`, resume: (name: string) => `resume job ${name}`, save: (name: string) => `save job ${name}`, run: (verb: string, name: string) => `${verb} job ${name}` },
   { pause: (name) => `menjeda jadwal ${name}`, resume: (name) => `melanjutkan jadwal ${name}`, save: (name) => `menyimpan jadwal ${name}`, run: (verb, name) => `${verb} jadwal ${name}` },
@@ -40,7 +38,7 @@ export function JobsFloat({ badge, data, refresh }: { badge: FloatBadges["jobs"]
   const start: StartJob = (initial) => { close(); setSheet(initial); }; // the form takes the screen; the panel steps aside
   return (
     <>
-      <IconButton id={TRIGGER_ID} label={jobsWords(badge)} kbd={JOBS_SHORTCUT} pressed={open} aria-expanded={open} aria-controls={PANEL_ID} onClick={toggle} className="relative max-sm:hidden">
+      <IconButton id={TRIGGER_ID} label={jobsWords(badge)} keyId="jobs" pressed={open} aria-expanded={open} aria-controls={PANEL_ID} onClick={toggle} className="relative max-sm:hidden">
         <Timer aria-hidden className="size-4" />{badge.running > 0 && <ActMark act="think" size={12} className="absolute top-0 left-0" />}<HeaderBadge mark={jobsMark(badge)} />
       </IconButton>
       {open && createPortal(<JobsPanel data={data} changed={refresh} close={close} onStart={canWrite ? start : undefined} />, document.body)}

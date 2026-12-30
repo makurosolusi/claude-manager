@@ -22,6 +22,8 @@ import { hasNativeBridge } from "@/lib/native.bridge.ts";
 import { filterCount, NO_FILTERS, type AttentionItem, type Filters, type SortMode, type StatusFilter } from "@/lib/workspace.sidebar.model.ts";
 import type { SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 import { STATE_SAY } from "@/lib/workspace.sidebar.words.ts";
+import { KeyHint } from "@/components/ui/key.hint.tsx";
+import { ariaKeys, useKeyLabel, type ActionId } from "@/lib/shortcuts.keys.ts";
 
 const SAY = words(
   {
@@ -62,10 +64,11 @@ const FILTER_BUTTON_ID = "workspace-sidebar-filter-button";
 function Inbox({ items, onOpen, onLeave }: { items: AttentionItem[]; onOpen: (a: AttentionItem) => void; onLeave: () => void }) {
   const { count, allClear } = useNeeds();
   const finished = items.filter((a) => a.kind !== "needs");
+  useKeyLabel("nextNeeds"); // draws the bell again when the key changes
   const t = SAY();
   return (
     <Popover label={t.attention} align="end" trigger={(p) => (
-      <button type="button" {...p} aria-label={t.bell(count, finished.length)}aria-keyshortcuts="Alt+N" className={cn(ICON_BTN, "relative")}>
+      <button type="button" {...p} aria-label={t.bell(count, finished.length)}aria-keyshortcuts={ariaKeys("nextNeeds")} className={cn(ICON_BTN, "relative")}>
         <NEEDS_ICON aria-hidden className="size-4" />
         <NeedsBadge className="absolute -top-0.5 -right-0.5" />
       </button>
@@ -154,10 +157,11 @@ export interface HeaderProps {
 const openFilter = () => document.getElementById(FILTER_ID)?.click();
 
 /** One icon of the row above the column; its entry in More does the same. */
-function Tool({ id, icon: Icon, name, kbd, pressed, popup, onClick }: { id?: string; icon: LucideIcon; name: string; kbd?: string; pressed?: boolean; popup?: boolean; onClick: () => void }) {
+function Tool({ id, icon: Icon, name, keyId, pressed, popup, onClick }: { id?: string; icon: LucideIcon; name: string; keyId?: ActionId; pressed?: boolean; popup?: boolean; onClick: () => void }) {
+  useKeyLabel(keyId); // draws the button again when the key changes
   return (
-    <Tooltip side="bottom" content={<span className="flex items-center gap-2">{name}{kbd && <kbd className="font-sans text-muted-foreground">{kbd}</kbd>}</span>}>
-      <button type="button" id={id} aria-label={name} aria-haspopup={popup ? "dialog" : undefined} onClick={onClick} className={cn(ICON_BTN, pressed && "bg-tone-info-bg text-tone-info-fg")}><Icon aria-hidden className="size-4" /></button>
+    <Tooltip side="bottom" content={<span className="flex items-center gap-2">{name}<KeyHint id={keyId} /></span>}>
+      <button type="button" id={id} aria-label={name} aria-keyshortcuts={keyId && ariaKeys(keyId)} aria-haspopup={popup ? "dialog" : undefined} onClick={onClick} className={cn(ICON_BTN, pressed && "bg-tone-info-bg text-tone-info-fg")}><Icon aria-hidden className="size-4" /></button>
     </Tooltip>
   );
 }
@@ -175,6 +179,7 @@ export function ChatsEntries({ onArchived, onOlder, olderOff }: Pick<HeaderProps
 
 export function ProjectsHeader(p: HeaderProps) {
   const n = filterCount(p.filters);
+  useKeyLabel("collapse");
   const t = SAY();
   const on = n ? t.filtersOn(n) : "";
   const label = on ? t.moreWith(on) : t.more;
@@ -183,8 +188,8 @@ export function ProjectsHeader(p: HeaderProps) {
     // A narrow column puts the second half on a line of its own.
     <div className="relative flex min-h-11 flex-none flex-wrap items-center px-2 py-1 max-lg:min-h-14 max-lg:pr-14">
       {p.onCollapse && (
-        <Tooltip side="bottom" content={<span className="flex items-center gap-2">{t.collapse}<kbd className="font-sans text-muted-foreground">⌘⇧\</kbd></span>}>
-          <button type="button" onClick={p.onCollapse} aria-label={t.collapse} aria-keyshortcuts="Meta+Shift+\" className={ICON_BTN}><ChevronsLeft aria-hidden className="size-4" /></button>
+        <Tooltip side="bottom" content={<span className="flex items-center gap-2">{t.collapse}<KeyHint id="collapse" /></span>}>
+          <button type="button" onClick={p.onCollapse} aria-label={t.collapse} aria-keyshortcuts={ariaKeys("collapse")} className={ICON_BTN}><ChevronsLeft aria-hidden className="size-4" /></button>
         </Tooltip>
       )}
       {/* On a phone these are entries of More only: there is no room for five touch targets. */}
@@ -192,7 +197,7 @@ export function ProjectsHeader(p: HeaderProps) {
         <Tool id={FILTER_BUTTON_ID} icon={ListFilter} name={[t.filter, on].filter(Boolean).join(": ")} pressed={n > 0} popup onClick={openFilter} />
         {p.onFolder && (hasNativeBridge()
           ? <OpenFolderButton onDone={p.onNavigate} className={ICON_BTN}><FolderOpen aria-hidden className="size-4" /><span className="sr-only">{t.openFolder}</span></OpenFolderButton>
-          : <Tool icon={FolderOpen} name={t.openFolder} kbd="⌘O" popup onClick={folder("open")} />)}
+          : <Tool icon={FolderOpen} name={t.openFolder} keyId="openFolder" popup onClick={folder("open")} />)}
         {p.onFolder && <Tool icon={FolderPlus} name={t.newProject} popup onClick={folder("new")} />}
         {p.editable && <Tool icon={Tags} name={t.newGroup} onClick={p.onNewGroup} />}
         {p.onBoard && <Tool icon={LayoutGrid} name={t.board} popup onClick={p.onBoard} />}
@@ -213,7 +218,7 @@ export function ProjectsHeader(p: HeaderProps) {
             <MoreEntry id="filter" icon={ListFilter} name={t.filter} state={[sorts().find((s) => s.id === p.sort)!.label, on].filter(Boolean).join(", ")} popup="dialog" onSelect={openFilter} />
             {p.onFolder && (hasNativeBridge()
               ? <OpenFolderButton onDone={p.onNavigate} role="menuitem" className={MENU_ITEM}><FolderOpen aria-hidden className="size-4 flex-none text-muted-foreground" />{t.openFolder}</OpenFolderButton>
-              : <MoreEntry id="open" icon={FolderOpen} name={t.openFolder} kbd="⌘O" popup="dialog" onSelect={folder("open")} />)}
+              : <MoreEntry id="open" icon={FolderOpen} name={t.openFolder} keyId="openFolder" popup="dialog" onSelect={folder("open")} />)}
             {p.onFolder && <MoreEntry id="new-project" icon={FolderPlus} name={t.newProject} popup="dialog" onSelect={folder("new")} />}
             {p.editable && <MoreEntry id="new-group" icon={Tags} name={t.newGroup} onSelect={p.onNewGroup} />}
             {p.onBoard && <MoreEntry id="workspace-board" icon={LayoutGrid} name={t.board} popup="dialog" onSelect={p.onBoard} />}

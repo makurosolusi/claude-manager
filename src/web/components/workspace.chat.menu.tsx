@@ -6,7 +6,7 @@ import { ROW_MORE, ROW_MORE_SHOWN } from "@/components/workspace.recents.parts.t
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
 import { forGoodNote } from "@/lib/workspace.chats.clean.ts";
-import { TRAY_SHORTCUT } from "@/lib/workspace.tray.ts";
+import { useKeyLabel } from "@/lib/shortcuts.keys.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -47,16 +47,17 @@ export interface ChatActions {
 /** The entries, for inside a `role="menu"`; `onDelete` only asks, so the caller draws DeleteChatDialog outside the popover. */
 export function ChatMenuItems({ chat: c }: { chat: ChatActions }) {
   const t = SAY();
+  const minimizeKey = useKeyLabel("minimize");
   const item = (id: string, label: string, Icon: LucideIcon, run: () => void, hint?: string) => (
     <button type="button" role="menuitem" data-more={id} className={MENU_ITEM} onClick={(e) => closeMenu(e, run)}>
       <Icon aria-hidden className="size-4 flex-none text-muted-foreground" /><span className="flex-1">{label}</span>
-      {hint && <kbd className="font-sans text-xs text-muted-foreground max-sm:hidden">{hint}</kbd>}
+      {hint && <kbd className="font-sans text-xs text-muted-foreground max-sm:hidden [@media(pointer:coarse)]:hidden">{hint}</kbd>}
     </button>
   );
   return (
     <div role="group" aria-label={t.group} data-chat-menu="" className="py-1 empty:hidden">
       {c.onMine && item("mine", t.mine, MessageSquareText, c.onMine)}
-      {c.onMinimize && item("minimize", t.minimize, Minimize2, c.onMinimize, TRAY_SHORTCUT)}
+      {c.onMinimize && item("minimize", t.minimize, Minimize2, c.onMinimize, minimizeKey)}
       {c.onRename && item("rename", t.rename, Pencil, c.onRename)}
       {c.onPin && item("pin", c.pinned ? t.unpin : t.pin, c.pinned ? PinOff : Pin, c.onPin)}
       {c.onMark && item("mark", c.unread ? t.read : t.unread, c.unread ? MailOpen : Mail, c.onMark)}

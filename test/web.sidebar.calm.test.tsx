@@ -109,7 +109,7 @@ describe("D7 New chat", () => {
     for (const html of [rail([]), rail([mgr("a", "/p/api")])]) {
       const button = html.slice(html.indexOf("data-new-chat"));
       expect(html).toContain("data-new-chat");
-      expect(button.slice(0, 600)).toMatch(/href="#\/workspace\?root=%2Fp%2Fapi"[^>]*aria-keyshortcuts="Meta\+Shift\+O"/);
+      expect(button.slice(0, 600)).toMatch(/href="#\/workspace\?root=%2Fp%2Fapi"[^>]*aria-keyshortcuts="Meta\+Shift\+O Control\+Shift\+O"/);
       expect(text(button.slice(0, 900))).toContain("New chat");
     }
   });

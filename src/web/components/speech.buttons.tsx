@@ -3,10 +3,10 @@ import { useSyncExternalStore, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { isRunning, useAppConversation } from "@/lib/conversation.app.ts";
-import { isSpeechPauseKey, SPEECH_PAUSE_KEY } from "@/lib/shortcuts.ts";
+import { isSpeechPauseKey } from "@/lib/shortcuts.ts";
 import { putReplies, useVoiceReplies } from "@/lib/voice.replies.ts";
 import { getSpeech, pauseSpeech, resumeSpeech, stopAllSpeech, useSpeech } from "@/lib/voice.stop.ts";
-import { altShiftLabel } from "@/lib/workspace.floats.ts";
+import { ariaKeys, useKeyLabel } from "@/lib/shortcuts.keys.ts";
 import { words } from "../../lang/lang.ts";
 
 // Pause, Go on, Stop and Turn voice off for a voice that speaks (T-1141). They sit in the subtitle bar while that is on screen
@@ -29,8 +29,6 @@ function shared<T>(first: T) {
 export const dockedBar = shared<HTMLElement | null>(null);
 /** The answer to Turn voice off, for the message with its Undo. */
 export const offAnswer = shared<{ managerId: string; ok: boolean } | null>(null);
-
-const isMac = (): boolean => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform ?? "");
 
 /** Pauses what speaks, or goes on with what is paused. False when nothing speaks. */
 const togglePause = (): boolean => (getSpeech().state === "paused" ? resumeSpeech() : pauseSpeech());
@@ -58,6 +56,7 @@ export function SpeechButtons({ hear }: { hear?: string }) {
   const { state, managerId } = useSpeech();
   const conv = useAppConversation();
   const replies = useVoiceReplies(managerId).view;
+  const key = useKeyLabel("speech");
   if (state === "idle") return null;
   const t = SAY();
   const paused = state === "paused";
@@ -70,7 +69,7 @@ export function SpeechButtons({ hear }: { hear?: string }) {
         // never ends as a click on Pause, which takes its place.
         <Button key="hear" size="sm" className="max-w-56 min-w-0 max-sm:max-w-40 sm:h-7"><Play aria-hidden /><span className="truncate">{hear}</span></Button>
       ) : (
-        <Button key="pause" size="sm" variant="ghost" className="min-w-28 sm:h-7" onClick={() => void togglePause()} title={altShiftLabel(SPEECH_PAUSE_KEY, isMac())} aria-keyshortcuts={altShiftLabel(SPEECH_PAUSE_KEY, false)}>
+        <Button key="pause" size="sm" variant="ghost" className="min-w-28 sm:h-7" onClick={() => void togglePause()} title={key || undefined} aria-keyshortcuts={ariaKeys("speech")}>
           {paused ? <Play aria-hidden /> : <Pause aria-hidden className="fill-current" />}{paused ? t.goOn : t.pause}
         </Button>
       )}

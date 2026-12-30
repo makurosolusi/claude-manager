@@ -16,7 +16,8 @@ import { NavLiveBadge } from "../src/web/components/nav.live.badge.tsx";
 import { WorkingList } from "../src/web/components/presence.menu.tsx";
 import { callNameOf } from "../src/web/lib/manager.callname.ts";
 import { navLive } from "../src/web/lib/nav.live.ts";
-import { isRunning, isWorkingShortcut, workingShortcutLabel, workingTree } from "../src/web/lib/presence.menu.ts";
+import { isRunning, isWorkingShortcut, workingTree } from "../src/web/lib/presence.menu.ts";
+import { keyLabel } from "../src/web/lib/shortcuts.keys.ts";
 import { isNotesShortcut } from "../src/web/lib/notes.float.ts";
 
 const NOW = Date.parse("2026-12-18T10:10:00.000Z");
@@ -94,8 +95,8 @@ describe("working menu", () => {
     expect(isWorkingShortcut(e)).toBe(true);
     expect(isNotesShortcut(e)).toBe(false);
     expect(isWorkingShortcut({ ...e, shiftKey: false })).toBe(false);
-    expect(workingShortcutLabel(true)).toBe("⌥⇧W");
-    expect(workingShortcutLabel(false)).toBe("Alt+Shift+W");
+    expect(keyLabel("working", true)).toBe("⌥⇧W");
+    expect(keyLabel("working", false)).toBe("Alt+Shift+W");
   });
 });
 

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readWhen, ReminderAddForm, RemindersFloatList } from "../src/web/components/reminders.float.list.tsx";
 import { quickBody } from "../src/web/lib/reminder.form.model.ts";
 import { HeaderBadge } from "../src/web/components/workspace.float.shell.tsx";
-import { altShiftLabel, badgeText, changedSince, notesMark, notesWords, remindersMark, remindersWords, isAltShift, markSeen, readSeen, remindersInOrder } from "../src/web/lib/workspace.floats.ts";
+import { badgeText, changedSince, notesMark, notesWords, remindersMark, remindersWords, isAltShift, markSeen, readSeen, remindersInOrder } from "../src/web/lib/workspace.floats.ts";
 import { NEXT_SESSION, type Reminder } from "../src/reminders/reminder.types.ts";
 
 const NOW = Date.parse("2026-12-19T10:00:00Z"); // test-only clock
@@ -120,7 +120,5 @@ describe("shortcuts", () => {
     expect(isAltShift(k({ ctrlKey: true }), "R")).toBe(false);
     expect(isAltShift(k({ code: "", key: "r" }), "R")).toBe(true);
     expect(isAltShift(k({}), "J")).toBe(false);
-    expect(altShiftLabel("R", true)).toBe("⌥⇧R");
-    expect(altShiftLabel("R", false)).toBe("Alt+Shift+R");
   });
 });

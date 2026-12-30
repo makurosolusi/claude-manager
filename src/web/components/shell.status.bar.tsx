@@ -3,7 +3,6 @@ import { History, KeyRound } from "lucide-react";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
 import { words } from "../../lang/lang.ts";
 import { ActMark } from "@/components/act.mark.tsx";
-import { isMac } from "@/components/command.palette.tsx";
 import { SystemCard } from "@/components/shell.system.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
@@ -19,6 +18,7 @@ import { lazyPage } from "@/lib/lazy.page.tsx";
 import { DOCK_VAR } from "@/lib/notes.float.use.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { CHATS_PANEL_ID, pressHistory, useHistoryOnScreen } from "@/lib/workspace.chats.panel.ts";
+import { useKeyLabel } from "@/lib/shortcuts.keys.ts";
 
 const SignInSheet = lazyPage("SignInSheet", () => import("@/components/workspace.signin.tsx").then((m) => m.SignInSheet), { quiet: true });
 
@@ -53,8 +53,9 @@ export function Connection({ auth }: { auth: ReturnType<typeof useAuth> }) {
 export function ChatHistory() {
   const open = useHistoryOnScreen();
   const label = SAY().history;
+  const key = useKeyLabel("chats");
   return (
-    <Tooltip side="top" className="h-full min-w-0" content={`${label} (${isMac() ? "⌥H" : "Alt+H"})`}>
+    <Tooltip side="top" className="h-full min-w-0" content={key ? `${label} (${key})` : label}>
       <button type="button" aria-expanded={open} aria-controls={CHATS_PANEL_ID} data-chats-toggle="" onClick={pressHistory} className="status-item aria-expanded:text-foreground">
         <History aria-hidden className="size-3.5 flex-none" />
         <span className="truncate">{label}</span>

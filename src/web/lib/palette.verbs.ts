@@ -15,8 +15,7 @@ import { quickBody } from "./reminder.form.model.ts";
 import { fetchReminders, fmtDueExact, isLive, REMINDERS_PATH, writeReminder, type Reminder } from "./reminders.client.ts";
 import { snoozeReminderTo } from "./reminders.actions.ts";
 import { settingsHref } from "./settings.routes.ts";
-import { altShiftLabel } from "./workspace.floats.ts";
-import { notesShortcutLabel } from "./notes.float.ts";
+import { keyLabel } from "./shortcuts.keys.ts";
 
 export interface VerbToast { tone: "success" | "danger"; text: string }
 /** What the verbs call; injected so tests run without a server. */
@@ -80,23 +79,23 @@ export function verbItems(query: string, ctx: VerbCtx): PaletteItem[] {
     const what = p.text.trim();
     if (!what || what.length > REMINDER_TEXT_MAX) return [];
     const due = p.due ?? NEXT_SESSION;
-    return [row(ctx, "remind", Bell, `Remind me: ${clip(what)}`, fmtDueExact(due), altShiftLabel("R", ctx.mac), async () => { await api.remind(what, due); return `Reminder set · ${fmtDueExact(due)}`; })];
+    return [row(ctx, "remind", Bell, `Remind me: ${clip(what)}`, fmtDueExact(due), keyLabel("reminders", ctx.mac), async () => { await api.remind(what, due); return `Reminder set · ${fmtDueExact(due)}`; })];
   }
   if (verb === "note" || verb === "new note") {
-    return [row(ctx, "note", StickyNote, arg ? `New note: ${clip(arg)}` : "New note", "Notes", notesShortcutLabel(ctx.mac), async () => { await api.note(arg); return "Note created."; })];
+    return [row(ctx, "note", StickyNote, arg ? `New note: ${clip(arg)}` : "New note", "Notes", keyLabel("notes", ctx.mac), async () => { await api.note(arg); return "Note created."; })];
   }
   if (verb === "run" || verb === "send") {
     const telegram = verb === "send";
     const rest = arg.replace(/^(job|now)\b\s*/i, "").replace(/^now\b\s*/i, "");
     const live = ctx.jobs.filter((j) => (j.status === "active" || j.status === "paused") && !draftOf(j) && (j.type === "telegram") === telegram);
     return pick(live, rest, (j) => `${j.id} ${jobSubject(j)} ${j.brief} ${j.project}`).map((j) =>
-      row(ctx, `job:${j.id}`, telegram ? Send : Play, `${telegram ? "Send now" : "Run now"}: ${clip(telegram ? j.brief : j.type === "ask" ? jobTitle(j) : `${jobTitle(j)} · ${j.brief}`)}`, `Job ${j.id}`, altShiftLabel("J", ctx.mac), () => api.runJob(j.id)));
+      row(ctx, `job:${j.id}`, telegram ? Send : Play, `${telegram ? "Send now" : "Run now"}: ${clip(telegram ? j.brief : j.type === "ask" ? jobTitle(j) : `${jobTitle(j)} · ${j.brief}`)}`, `Job ${j.id}`, keyLabel("jobs", ctx.mac), () => api.runJob(j.id)));
   }
   if (verb === "snooze") {
     const p = splitQuickAdd(arg, ctx.now);
     const at = p.due && p.due !== NEXT_SESSION ? p.due : new Date(ctx.now.getTime() + SNOOZE_DEFAULT_MS).toISOString();
     return pick(ctx.reminders.filter(isLive), p.due ? p.text : arg, (r) => r.text).map((r) =>
-      row(ctx, `snooze:${r.id}`, AlarmClock, `Snooze: ${clip(r.text)}`, `until ${fmtDueExact(at)}`, altShiftLabel("R", ctx.mac), async () => { await api.snooze(r, at); return `Snoozed · until ${fmtDueExact(at)}`; }));
+      row(ctx, `snooze:${r.id}`, AlarmClock, `Snooze: ${clip(r.text)}`, `until ${fmtDueExact(at)}`, keyLabel("reminders", ctx.mac), async () => { await api.snooze(r, at); return `Snoozed · until ${fmtDueExact(at)}`; }));
   }
   if (verb === "sleep" || verb === "wake") {
     const s = ctx.sleep;

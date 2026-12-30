@@ -9,10 +9,10 @@ import { BreakButton } from "@/components/break.button.tsx";
 import { ToneSign } from "@/components/workspace.composer.menu.tsx";
 import { COMPANION_DOCK_ATTR, setCompanionMinimized, useCompanionMode } from "@/components/companion.layer.tsx";
 import { InstallEntry } from "@/components/install.app.tsx";
-import { JOBS_SHORTCUT, JobsFloat } from "@/components/jobs.float.tsx";
+import { JobsFloat } from "@/components/jobs.float.tsx";
 import { LiveDot, type LiveTone } from "@/components/live.dot.tsx";
 import { NotesFloat } from "@/components/notes.float.tsx";
-import { CHAT_SHORTCUT, ChatFloat } from "@/components/people.float.tsx";
+import { ChatFloat } from "@/components/people.float.tsx";
 import { WorkingMenu } from "@/components/presence.menu.tsx";
 import { presenceSummary } from "@/components/presence.pill.tsx";
 import { RemindersFloat } from "@/components/reminders.float.tsx";
@@ -34,11 +34,12 @@ import { words } from "../../lang/lang.ts";
 import { useManagerRows, useManagersUnread } from "@/lib/managers.list.store.ts";
 import { usePhone } from "@/lib/phone.use.ts";
 import { isAsleep } from "@/lib/policy.status.ts";
-import { isRunning, WORKING_TRIGGER_ATTR, workingShortcutLabel } from "@/lib/presence.menu.ts";
+import { isRunning, WORKING_TRIGGER_ATTR } from "@/lib/presence.menu.ts";
 import { useSleep } from "@/lib/sleep.live.ts";
 import { watchWidth } from "@/lib/workspace.layout.ts";
 import { badgeText, chatWords, FLOAT_LABEL, FLOAT_STATE_EVENT, jobsWords, notesWords, remindersWords, type FloatName, type FloatState } from "@/lib/workspace.floats.ts";
 import { toggleFloat, useFloatBadges, type FloatBadges } from "@/lib/workspace.floats.use.ts";
+import { ariaKeys, useKeyLabel, type ActionId } from "@/lib/shortcuts.keys.ts";
 
 const SAY = words(
   {
@@ -59,8 +60,6 @@ const SAY = words(
 
 /** The name of the side panel and of its button. */
 export const filesName = (): string => SAY().files;
-const FILES_KEY = "⌘B";
-const WORKING_KEY = workingShortcutLabel(typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
 const MORE_ID = "workspace-more";
 const WORKING_ID = "workspace-working-toggle";
 const SLEEP_ID = "workspace-sleep-toggle";
@@ -115,7 +114,7 @@ export const moreLabel = (marks: readonly MoreMark[]): string => (marks.length ?
 const TONE_ORDER: LiveTone[] = ["danger", "warning", "info"];
 const worstTone = (marks: readonly MoreMark[]): LiveTone => TONE_ORDER.find((t) => marks.some((m) => m.tone === t)) ?? "neutral";
 
-interface EntryProps { id: string; icon: LucideIcon; name: string; /** The state in words; read out with the name, and shown when `quiet` is not set. */ state?: string; quiet?: boolean; mark?: LiveTone; kbd?: string; popup?: "dialog"; /** A view that is on or off: ticked while it shows. */ checked?: boolean; disabled?: boolean; onSelect: () => void }
+interface EntryProps { id: string; icon: LucideIcon; name: string; /** The state in words; read out with the name, and shown when `quiet` is not set. */ state?: string; quiet?: boolean; mark?: LiveTone; /** The action the entry does: its cap shows the key that works now. */ keyId?: ActionId; popup?: "dialog"; /** A view that is on or off: ticked while it shows. */ checked?: boolean; disabled?: boolean; onSelect: () => void }
 /** The entries whose news in the info tone is work going on. */
 const AT_WORK: ReadonlySet<string> = new Set(["overview", "working", "jobs"]);
 /** The picture of an entry's news: work going on moves, a due reminder is a time, the rest follow their tone. */
@@ -125,16 +124,17 @@ function entrySign(id: string, tone: LiveTone): ReactNode {
   return <ToneSign tone={tone} />;
 }
 /** One entry of the More menu: icon, name, its state in words, a mark when it has news, its shortcut. */
-export function MoreEntry({ id, icon: Icon, name, state, quiet, mark, kbd, popup, checked, disabled, onSelect }: EntryProps) {
+export function MoreEntry({ id, icon: Icon, name, state, quiet, mark, keyId, popup, checked, disabled, onSelect }: EntryProps) {
+  const key = useKeyLabel(keyId);
   return (
-    <button type="button" role={checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={checked} disabled={disabled} data-more={id} aria-haspopup={popup} aria-label={state ? `${name}: ${state}` : name} aria-keyshortcuts={kbd?.replace("⌘", "Meta+").replace("⌥", "Alt+").replace("⇧", "Shift+")}
+    <button type="button" role={checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={checked} disabled={disabled} data-more={id} aria-haspopup={popup} aria-label={state ? `${name}: ${state}` : name} aria-keyshortcuts={keyId && ariaKeys(keyId)}
       className={cn(MENU_ITEM, "disabled:opacity-50")} onClick={(e) => closeMenu(e, onSelect)}>
       <Icon aria-hidden className="size-4 flex-none text-muted-foreground" />
       <span className="flex-none">{name}</span>
       <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">{quiet ? "" : state}</span>
       {mark && <span data-more-dot="entry" className="flex flex-none">{entrySign(id, mark)}</span>}
       {checked && <Check aria-hidden className="size-4 flex-none" />}
-      {kbd && <kbd className="flex-none font-sans text-xs text-muted-foreground max-sm:hidden">{kbd}</kbd>}
+      {key && <kbd className="flex-none font-sans text-xs text-muted-foreground max-sm:hidden [@media(pointer:coarse)]:hidden">{key}</kbd>}
     </button>
   );
 }
@@ -194,9 +194,9 @@ export function MoreMenu({ facts, overview, openBoard, chat, panel }: MoreProps)
             {phone && panel && <MoreEntry id="files" icon={PanelRight} name={t.files} state={panel.open ? t.panel : undefined} onSelect={panel.toggle} />}
             {!icons && <>
             {overview && <MoreEntry id="overview" icon={Activity} name={t.overview} state={overview.open ? t.shown : t.hidden} mark={mark("overview")} popup={overview.docked ? undefined : "dialog"} onSelect={overview.toggle} />}
-            <MoreEntry id="working" icon={Users} name={t.working} state={facts.presence} mark={mark("working")} kbd={WORKING_KEY} popup="dialog" onSelect={() => press(WORKING_ID)} />
-            <MoreEntry id="messages" icon={MessagesSquare} name={FLOAT_LABEL.chat} state={stateOf(chatWords(b.chat))} quiet={!mark("messages")} mark={mark("messages")} kbd={CHAT_SHORTCUT} onSelect={open("chat")} />
-            <MoreEntry id="jobs" icon={Timer} name={FLOAT_LABEL.jobs} state={stateOf(jobsWords(b.jobs))} quiet={!mark("jobs")} mark={mark("jobs")} kbd={JOBS_SHORTCUT} onSelect={open("jobs")} />
+            <MoreEntry id="working" icon={Users} name={t.working} state={facts.presence} mark={mark("working")} keyId="working" popup="dialog" onSelect={() => press(WORKING_ID)} />
+            <MoreEntry id="messages" icon={MessagesSquare} name={FLOAT_LABEL.chat} state={stateOf(chatWords(b.chat))} quiet={!mark("messages")} mark={mark("messages")} keyId="messages" onSelect={open("chat")} />
+            <MoreEntry id="jobs" icon={Timer} name={FLOAT_LABEL.jobs} state={stateOf(jobsWords(b.jobs))} quiet={!mark("jobs")} mark={mark("jobs")} keyId="jobs" onSelect={open("jobs")} />
             </>}
             <BesideChat />
           </Group>
@@ -221,7 +221,7 @@ export function HeaderIcons({ facts, overview, messages, jobs, working, sleep }:
     <div data-header-icons="" className="contents">
       {overview && <IconButton label={`${t.overview}: ${overview.open ? t.shown : t.hidden}`} pressed={overview.open} onClick={overview.toggle} className="relative"><Activity aria-hidden className="size-4" />{facts.live && <><ActMark act="think" size={10} className="absolute top-0.5 right-0.5" /><span className="sr-only">{t.chatWorks}</span></>}</IconButton>}
       <span className="relative inline-flex">
-        <IconButton id={WORKING_ICON_ID} label={`${t.working}: ${facts.presence}`} kbd={WORKING_KEY} aria-haspopup="dialog" onClick={() => press(WORKING_ID)} className="relative"><Users aria-hidden className="size-4" /><HeaderBadge mark={facts.atWork > 0 ? { text: badgeText(facts.atWork), tone: "neutral" } : null} /></IconButton>
+        <IconButton id={WORKING_ICON_ID} label={`${t.working}: ${facts.presence}`} keyId="working" aria-haspopup="dialog" onClick={() => press(WORKING_ID)} className="relative"><Users aria-hidden className="size-4" /><HeaderBadge mark={facts.atWork > 0 ? { text: badgeText(facts.atWork), tone: "neutral" } : null} /></IconButton>
         {working}
       </span>
       {messages}
@@ -302,7 +302,7 @@ export function HeaderTools({ live, ...menu }: Omit<MoreProps, "facts"> & { live
       <div className={`${WORDED} ${SAY().remindersWord}`}><RemindersFloat badge={badges} tick={tick} refresh={refresh} /></div>
       <BreakButton />
       {panel && !phone && (
-        <IconButton id={PANEL_TOGGLE_ID} label={filesName()} kbd={FILES_KEY} pressed={panel.open} aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle} className="@4xl:w-auto @4xl:gap-1.5 @4xl:px-2.5 @4xl:text-sm">
+        <IconButton id={PANEL_TOGGLE_ID} label={filesName()} keyId="files" pressed={panel.open} aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle} className="@4xl:w-auto @4xl:gap-1.5 @4xl:px-2.5 @4xl:text-sm">
           <PanelRight aria-hidden className="size-4" /><span aria-hidden className="hidden @4xl:inline">{filesName()}</span>
         </IconButton>
       )}

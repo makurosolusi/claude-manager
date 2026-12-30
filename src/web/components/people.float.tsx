@@ -9,7 +9,7 @@ import { parseHash } from "@/lib/hash.route.ts";
 import { CODE_HREF, INVITE_HREF, personHref } from "@/lib/inbox.conversations.ts";
 import { usePeopleChat } from "@/lib/people.use.ts";
 import { INBOX_PATH } from "@/lib/shell.routes.ts";
-import { altShiftLabel, chatMark, chatWords, FLOAT_LABEL } from "@/lib/workspace.floats.ts";
+import { chatMark, chatWords, FLOAT_LABEL } from "@/lib/workspace.floats.ts";
 import { useFloatOpen } from "@/lib/workspace.floats.use.ts";
 
 // Seen only once the panel is open: downloaded right after first paint (lazy.page.tsx).
@@ -17,8 +17,6 @@ const PeopleView = lazyPage("PeopleView", () => import("@/components/people.view
 
 const TRIGGER_ID = "chat-float-toggle";
 const PANEL_ID = "chat-float";
-export const CHAT_SHORTCUT = altShiftLabel("C", typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
-
 /** Window event: open the panel on the chat with `detail.device`. */
 const CHAT_PANEL_EVENT = "cm:chat-panel";
 interface PanelRequest { device: string; handled?: boolean }
@@ -49,7 +47,7 @@ export function ChatFloat({ always = false }: { always?: boolean }) {
   }, [setOpen]);
   return (
     <>
-      <IconButton id={TRIGGER_ID} label={chatWords(unread)} kbd={CHAT_SHORTCUT} pressed={open} aria-expanded={open} aria-controls={PANEL_ID} onClick={toggle} className={cn("relative", always ? "max-sm:[&>[data-badge]]:top-0.5 max-sm:[&>[data-badge]]:right-0.5" : "max-sm:hidden")}>
+      <IconButton id={TRIGGER_ID} label={chatWords(unread)} keyId="messages" pressed={open} aria-expanded={open} aria-controls={PANEL_ID} onClick={toggle} className={cn("relative", always ? "max-sm:[&>[data-badge]]:top-0.5 max-sm:[&>[data-badge]]:right-0.5" : "max-sm:hidden")}>
         <MessagesSquare aria-hidden className="size-4" /><HeaderBadge mark={chatMark(unread)} />
       </IconButton>
       {open && createPortal(

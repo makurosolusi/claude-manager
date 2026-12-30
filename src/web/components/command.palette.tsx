@@ -10,6 +10,7 @@ import { lazyPage } from "@/lib/lazy.page.tsx";
 import type { PaletteAction, PaletteState } from "@/lib/palette.state.ts";
 import { useFocusFromUrl } from "@/lib/spotlight.ts";
 import { words } from "../../lang/lang.ts";
+import { ariaKeys, useKeyLabel } from "@/lib/shortcuts.keys.ts";
 
 // Shown only once the palette opens: downloaded right after first paint (lazy.page.tsx).
 const PaletteBody = lazyPage("PaletteBody", () => import("@/components/command.palette.body.tsx").then((m) => m.PaletteBody), { fallback: waiting });
@@ -52,17 +53,18 @@ export const SAY = words(
   },
 );
 
-/** True on Apple platforms, where the shortcut is written ⌘K. */
+/** True on Apple platforms, where shortcuts are written with ⌘. */
 export const isMac = (): boolean => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** Top-bar "Search" button: icon only below sm, then the label and the shortcut hint. */
 export function SearchButton({ onClick }: { onClick: () => void }) {
   const t = SAY();
+  const key = useKeyLabel("search");
   return (
-    <button type="button" aria-label={t.search} aria-keyshortcuts="Control+K Meta+K" onClick={onClick} className={cn("inline-flex h-8 items-center gap-2 rounded-md border px-2 text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground max-sm:size-11 max-sm:justify-center max-sm:border-0 max-sm:px-0", FOCUS)}>
+    <button type="button" aria-label={t.search} aria-keyshortcuts={ariaKeys("search")} onClick={onClick} className={cn("inline-flex h-8 items-center gap-2 rounded-md border px-2 text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground max-sm:size-11 max-sm:justify-center max-sm:border-0 max-sm:px-0", FOCUS)}>
       <UI_ICON.search aria-hidden className="size-4 shrink-0" />
       <span className="max-sm:hidden">{t.search}</span>
-      <kbd className="rounded-sm bg-muted px-1 font-mono text-[11px] max-sm:hidden">{isMac() ? "⌘K" : "Ctrl K"}</kbd>
+      {key && <kbd className="rounded-sm bg-muted px-1 font-mono text-[11px] max-sm:hidden [@media(pointer:coarse)]:hidden">{key}</kbd>}
     </button>
   );
 }

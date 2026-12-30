@@ -221,7 +221,7 @@ export function ChatsNav({ root, chatId, recents, onNavigate, onChanged, view, p
     <nav aria-label={t.chats} className={cn("flex w-full flex-col text-foreground", shown ? "h-full min-h-0" : "flex-none")}>
       {shown && <div className="flex h-10 flex-none items-center gap-1 px-2 pt-1 max-sm:h-12">
         {!column && (
-          <IconButton label={t.close} kbd="⌥H" aria-expanded aria-controls={CHATS_PANEL_ID} className="size-8 max-sm:size-11"
+          <IconButton label={t.close} keyId="chats" aria-expanded aria-controls={CHATS_PANEL_ID} className="size-8 max-sm:size-11"
             onClick={(e) => { panel.toggle(); if (e.detail === 0) focusChatsToggle(); }}><X aria-hidden className="size-4" /></IconButton>
         )}
         <h2 className="flex min-w-0 flex-1 px-1 text-xs font-medium text-fg-subtle" title={root?.path_display}>{root ? <><span className="sr-only">{t.chatsIn}</span><ProjectName name={root.name} title={root.path_display} className="text-sm font-semibold text-foreground" /></> : <span className="truncate">{t.chats}</span>}</h2>

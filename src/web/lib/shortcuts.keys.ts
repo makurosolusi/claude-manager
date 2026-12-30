@@ -97,23 +97,23 @@ export function ariaKeys(id: ActionId): string | undefined {
 const onMac = (): boolean => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform ?? "");
 const subscribe = (f: () => void) => { listeners.add(f); return () => void listeners.delete(f); };
 /** `keyLabel` for this computer; the component is drawn again when the key changes. */
-export function useKeyLabel(id: ActionId): string {
-  const label = () => keyLabel(id, onMac());
+export function useKeyLabel(id: ActionId | undefined): string {
+  const label = () => (id ? keyLabel(id, onMac()) : "");
   return useSyncExternalStore(subscribe, label, label);
 }
 
 /** True when the user's own key for `id` is another than the default. */
 export const isChanged = (id: ActionId): boolean => !sameKey(chordOf(id), DEFAULTS[id]);
 
-/** Keys the browser or text editing owns with Cmd/Ctrl, with Alt (menus, word moves) and with Alt+Shift (Edge). */
-const TAKEN = { mod: "wtqcvxaznrlf", alt: "def", altShift: "bit" };
+/** Keys the browser or text editing owns with Cmd/Ctrl, with Cmd/Ctrl+Shift (they never reach the page), with Alt (menus, word moves) and with Alt+Shift (Edge). */
+const TAKEN = { mod: "wtqcvxaznrlf", modShift: "ntw", alt: "def", altShift: "bit" };
 /** Why no action can have this key; null when one can. */
 function unusable(c: Chord): "bare" | "browser" | null {
   if (!c.mod && !c.alt) return "bare";
   if (c.mod && c.alt) return "browser"; // AltGr on Windows
   // Cmd/Ctrl with a digit is a browser tab, Alt with one types a character on a Mac; the page's own 1–9 rows use both.
   if (!c.shift && /^Digit[1-9]$/.test(c.code)) return "browser";
-  const letters = c.alt ? (c.shift ? TAKEN.altShift : TAKEN.alt) : c.shift ? "" : TAKEN.mod;
+  const letters = c.alt ? (c.shift ? TAKEN.altShift : TAKEN.alt) : c.shift ? TAKEN.modShift : TAKEN.mod;
   return c.code.startsWith("Key") && letters.includes(signOf(c.code)!) ? "browser" : null;
 }
 

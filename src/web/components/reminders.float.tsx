@@ -15,7 +15,7 @@ import { quickBody } from "@/lib/reminder.form.model.ts";
 import { useReminderActions } from "@/lib/reminders.actions.ts";
 import { REMINDERS_PATH, writeReminder, type ReminderList } from "@/lib/reminders.client.ts";
 import { useTelegram } from "@/lib/telegram.client.ts";
-import { altShiftLabel, remindersInOrder, remindersMark, remindersWords } from "@/lib/workspace.floats.ts";
+import { remindersInOrder, remindersMark, remindersWords } from "@/lib/workspace.floats.ts";
 import { useFloatOpen } from "@/lib/workspace.floats.use.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -31,8 +31,6 @@ const SAY = words(
 );
 const TRIGGER_ID ="reminders-float-toggle";
 const PANEL_ID = "reminders-float";
-export const REMINDERS_SHORTCUT = altShiftLabel("R", typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
-
 /** A half-typed reminder outlives its window on this page: closing it, or opening another one, loses nothing. */
 const typed = { current: { text: "", when: "" } };
 
@@ -41,7 +39,7 @@ export function RemindersFloat({ badge, tick, refresh }: { badge: { open: number
   const { open, toggle, close } = useFloatOpen("reminders", "R", TRIGGER_ID);
   return (
     <>
-      <IconButton id={TRIGGER_ID} label={remindersWords(badge)} kbd={REMINDERS_SHORTCUT} pressed={open} aria-expanded={open} aria-controls={PANEL_ID} onClick={toggle} className="relative max-sm:hidden">
+      <IconButton id={TRIGGER_ID} label={remindersWords(badge)} keyId="reminders" pressed={open} aria-expanded={open} aria-controls={PANEL_ID} onClick={toggle} className="relative max-sm:hidden">
         <BellRing aria-hidden className="size-4" /><HeaderBadge mark={remindersMark(badge)} />
       </IconButton>
       {open && createPortal(<RemindersPanel tick={tick} changed={refresh} close={close} />, document.body)}

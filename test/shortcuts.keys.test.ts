@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { formatChord, parseChord } from "../src/shortcuts/shortcuts.chord.ts";
-import { isNotesShortcut, notesShortcutLabel } from "../src/web/lib/notes.float.ts";
-import { screenshotKeyLabel } from "../src/web/lib/screenshot.keys.ts";
+import { isNotesShortcut } from "../src/web/lib/notes.float.ts";
 import { ariaKeys, DEFAULTS, hears, isChanged, keyLabel, loadShortcuts, pressOf, problemOf, setOverrides, setRecording, type ActionId, type KeyLike } from "../src/web/lib/shortcuts.keys.ts";
 import { keysOf, MORE_SHORTCUTS, TOP_SHORTCUTS, topShortcuts } from "../src/web/lib/shortcuts.list.ts";
 import { isNewChatKey, isSearchKey } from "../src/web/lib/shortcuts.ts";
-import { altShiftLabel, isAltShift } from "../src/web/lib/workspace.floats.ts";
+import { isAltShift } from "../src/web/lib/workspace.floats.ts";
 
 const IDS = Object.keys(DEFAULTS) as ActionId[];
 const ROWS = [...TOP_SHORTCUTS, ...MORE_SHORTCUTS].filter((r) => r.id);
@@ -39,9 +38,9 @@ describe("the key table", () => {
   test("his own key takes the place of the default in the rule, the row and the labels", () => {
     setOverrides(["notes=Alt+Shift+KeyX", "reminders=Mod+KeyJ", "screenshot=Alt+Shift+KeyG"]);
     expect([isNotesShortcut(altShift("X")), isNotesShortcut(altShift("N"))]).toEqual([true, false]);
-    expect([keysOf(row("notes"), true), notesShortcutLabel(false), ariaKeys("notes")]).toEqual([["⌥", "⇧", "X"], "Alt+Shift+X", "Alt+Shift+X"]);
-    expect([isAltShift(altShift("R"), "R"), isAltShift(press({ key: "j", code: "KeyJ", metaKey: true }), "R"), altShiftLabel("R", true)]).toEqual([false, true, "⌘J"]);
-    expect([screenshotKeyLabel("Win32"), ariaKeys("reminders")]).toEqual(["Alt+Shift+G", "Meta+J Control+J"]);
+    expect([keysOf(row("notes"), true), keyLabel("notes", false), ariaKeys("notes")]).toEqual([["⌥", "⇧", "X"], "Alt+Shift+X", "Alt+Shift+X"]);
+    expect([isAltShift(altShift("R"), "R"), isAltShift(press({ key: "j", code: "KeyJ", metaKey: true }), "R"), keyLabel("reminders", true)]).toEqual([false, true, "⌘J"]);
+    expect([keyLabel("screenshot", false), ariaKeys("reminders")]).toEqual(["Alt+Shift+G", "Meta+J Control+J"]);
     for (const mac of [true, false]) expect(ROWS.filter((r) => !r.heard(r.press(mac), mac)).map((r) => r.id)).toEqual([]);
     expect([isChanged("notes"), isChanged("jobs")]).toEqual([true, false]);
   });
@@ -97,7 +96,7 @@ describe("whether an action can have a key", () => {
   test("says why not", () => {
     expect([of("notes", "Alt+Shift+KeyX"), of("notes", "Alt+Shift+KeyN"), of("notes", "Alt+Shift+KeyR")]).toEqual([null, null, { why: "used", by: "reminders" }]);
     for (const chord of ["KeyX", "Shift+KeyX"]) expect(of("notes", chord)).toEqual({ why: "bare" });
-    const browser = [..."WTQCVXAZNRLF"].map((l) => `Mod+Key${l}`).concat([..."DEF"].map((l) => `Alt+Key${l}`), [..."BIT"].map((l) => `Alt+Shift+Key${l}`), ["Mod+Alt+KeyX", "Mod+Digit1", "Alt+Digit1"]);
+    const browser = [..."WTQCVXAZNRLF"].map((l) => `Mod+Key${l}`).concat([..."DEF"].map((l) => `Alt+Key${l}`), [..."BIT"].map((l) => `Alt+Shift+Key${l}`), ["Mod+Alt+KeyX", "Mod+Digit1", "Alt+Digit1"], [..."NTW"].map((l) => `Mod+Shift+Key${l}`));
     for (const chord of browser) expect([chord, of("notes", chord)]).toEqual([chord, { why: "browser" }]);
   });
   test("a key he freed can be used, and no default has a problem of its own", () => {

@@ -5,6 +5,8 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ChatsRailContext } from "@/lib/workspace.chats.rail.ts";
 import { initials } from "@/lib/workspace.sidebar.model.ts";
 import { words } from "../../lang/lang.ts";
+import { KeyHint } from "@/components/ui/key.hint.tsx";
+import { ariaKeys, useKeyLabel } from "@/lib/shortcuts.keys.ts";
 
 const SAY = words(
   { compact: "Compact chats", show: "Show chats", chats: "Chats", chatsIn: (name: string) => `Chats in ${name}`, newChat: "New chat", archived: "Archived chats" },
@@ -28,7 +30,7 @@ interface Props {
 /** In the wide chats column beside the collapsed strip: the button that makes the column compact. Absent while the projects pane is open. */
 export function CompactToggle() {
   const { collapsed, toggle } = useContext(ChatsRailContext);
-  return collapsed ? <IconButton label={SAY().compact} kbd="⌥L" aria-expanded onClick={toggle} className="size-8 max-sm:size-11"><PanelLeftClose aria-hidden className="size-4" /></IconButton> : null;
+  return collapsed ? <IconButton label={SAY().compact} keyId="rail" aria-expanded onClick={toggle} className="size-8 max-sm:size-11"><PanelLeftClose aria-hidden className="size-4" /></IconButton> : null;
 }
 
 /**
@@ -38,16 +40,17 @@ export function CompactToggle() {
 export function CompactChats({ project, newChatHref, archived, onArchived, onNavigate }: Props) {
   const { toggle } = useContext(ChatsRailContext);
   const t = SAY();
+  useKeyLabel("newChat"); // draws the link again when the key changes
   return (
     <nav aria-label={t.chats} className="flex h-full min-h-0 w-full flex-col items-center gap-1 py-2 text-foreground">
-      <IconButton label={t.show} kbd="⌥L" side="right" aria-expanded={false} onClick={toggle}><PanelLeftOpen aria-hidden className="size-4" /></IconButton>
+      <IconButton label={t.show} keyId="rail" side="right" aria-expanded={false} onClick={toggle}><PanelLeftOpen aria-hidden className="size-4" /></IconButton>
       <Tooltip side="right" content={project ? <span className="flex flex-col"><span>{t.chatsIn(project.name)}</span>{project.path && <span className="text-muted-foreground">{project.path}</span>}</span> : t.chats}>
         <a href={newChatHref} onClick={onNavigate} aria-label={project ? t.chatsIn(project.name) : t.chats} className={`${COMPACT_ENTRY} bg-muted text-[11px] font-semibold text-muted-foreground`}>
           {project ? initials(project.name) : <MessagesSquare aria-hidden className="size-4" />}
         </a>
       </Tooltip>
-      <Tooltip side="right" content={<span className="flex items-center gap-2">{t.newChat}<kbd className="font-sans text-muted-foreground">⌘⇧O</kbd></span>}>
-        <a data-new-chat="" href={newChatHref} onClick={onNavigate} aria-label={t.newChat} aria-keyshortcuts="Meta+Shift+O" className={`${COMPACT_ENTRY} text-muted-foreground hover:text-foreground`}><SquarePen aria-hidden className="size-4" /></a>
+      <Tooltip side="right" content={<span className="flex items-center gap-2">{t.newChat}<KeyHint id="newChat" /></span>}>
+        <a data-new-chat="" href={newChatHref} onClick={onNavigate} aria-label={t.newChat} aria-keyshortcuts={ariaKeys("newChat")} className={`${COMPACT_ENTRY} text-muted-foreground hover:text-foreground`}><SquarePen aria-hidden className="size-4" /></a>
       </Tooltip>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-end gap-1">
         <Tooltip side="right" content={t.archived}>

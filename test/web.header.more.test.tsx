@@ -57,7 +57,7 @@ describe("without that room the header keeps four things beside the title", () =
   });
   test("every shortcut is still on the page", () => {
     const html = frame();
-    for (const k of ["Alt+Shift+C", "Alt+Shift+N", "Alt+Shift+R", "Alt+Shift+J", "Alt+Shift+W", "Meta+B"]) expect(html).toContain(`aria-keyshortcuts="${k}"`);
+    for (const k of ["Alt+Shift+C", "Alt+Shift+N", "Alt+Shift+R", "Alt+Shift+J", "Alt+Shift+W", "Meta+B Control+B"]) expect(html).toContain(`aria-keyshortcuts="${k}"`);
   });
 });
 

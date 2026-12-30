@@ -47,6 +47,8 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import { words } from "../../lang/lang.ts";
+import { KeyHint } from "@/components/ui/key.hint.tsx";
+import { ariaKeys, useKeyLabel } from "@/lib/shortcuts.keys.ts";
 
 const SAY = words(
   {
@@ -65,9 +67,10 @@ const SAY = words(
 
 /** The one New chat button: at the end of the "Projects" heading line, or in the chats header while the projects are a strip. */
 export function NewChatLink({ root, onNavigate, className }: { root: WorkspaceRoot | undefined; onNavigate: () => void; className: string }) {
+  useKeyLabel("newChat"); // draws the link again when the key changes
   return (
-    <Tooltip side="bottom" content={<span className="flex items-center gap-2">{SAY().newIn(root?.name)}<kbd className="font-sans text-muted-foreground">⌘⇧O</kbd></span>}>
-      <a data-new-chat="" href={hashHref("/workspace", { root: root?.id })} onClick={onNavigate} aria-keyshortcuts="Meta+Shift+O" className={`inline-flex flex-none items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium text-foreground hover:bg-accent ${FOCUS} ${className}`}><SquarePen aria-hidden className="size-3.5" />{SAY().newChat}</a>
+    <Tooltip side="bottom" content={<span className="flex items-center gap-2">{SAY().newIn(root?.name)}<KeyHint id="newChat" /></span>}>
+      <a data-new-chat="" href={hashHref("/workspace", { root: root?.id })} onClick={onNavigate} aria-keyshortcuts={ariaKeys("newChat")} className={`inline-flex flex-none items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium text-foreground hover:bg-accent ${FOCUS} ${className}`}><SquarePen aria-hidden className="size-3.5" />{SAY().newChat}</a>
     </Tooltip>
   );
 }

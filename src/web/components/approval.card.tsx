@@ -16,7 +16,7 @@ import { cn } from "@/lib/cn.ts";
 import { PLAN_SAY } from "@/lib/overview.suggest.ts";
 import { answerApproval } from "@/lib/managers.client.ts";
 import { needAnchor } from "@/lib/needs.jump.ts";
-import { altShiftLabel } from "@/lib/workspace.floats.ts";
+import { ariaKeys, useKeyLabel } from "@/lib/shortcuts.keys.ts";
 
 interface Props {
   approval: Approval;
@@ -36,7 +36,6 @@ interface Props {
 }
 
 type Body = Parameters<typeof answerApproval>[1];
-const ANSWER_KEY = altShiftLabel("A", typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
 
 const SAY = words(
   {
@@ -58,6 +57,7 @@ const SAY = words(
 /** A pending tool, question or plan approval with its buttons; collapses to "Allowed from <device> · 4s" once answered anywhere. */
 export function ApprovalCard({ approval, deviceNames, onAnswered, compact = false, readOnly, gone = false, planId, cwd, checking }: Props) {
   const mode = useWriteMode();
+  const answerKey = useKeyLabel("approval");
   const ro = readOnly ?? mode === false;
   const [done, setDone] = useState<{ text: string; at?: string } | null>(null);
   const { busy, error, send } = useAnswer((e) => (setDone({ text: alreadyAnswered(e.serverMessage, deviceNames) }), true));
@@ -86,7 +86,7 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
   const twice = !!words?.twice;
   return (
     // The ring stands whenever Y and N work, however the focus got here.
-    <article ref={ref} id={needAnchor(`approval:${approval.id}`)} aria-label={t.label(approval.tool)} tabIndex={keys ? -1 : undefined} {...(keys ? { "aria-keyshortcuts": "Alt+Shift+A" } : {})}
+    <article ref={ref} id={needAnchor(`approval:${approval.id}`)} aria-label={t.label(approval.tool)} tabIndex={keys ? -1 : undefined} aria-keyshortcuts={keys ? ariaKeys("approval") : undefined}
       onKeyDown={keys && !checking ? (e) => { if (pressAnswer(e.nativeEvent, e.target, e.currentTarget)) e.preventDefault(); } : undefined}
       className={cn("flex min-w-0 flex-col rounded-lg", NEEDS_YOU_BG, keys && "outline-hidden focus:ring-2 focus:ring-ring focus:ring-inset", compact ? "gap-2 p-3" : "gap-3 p-4")}>
       <header className="flex flex-wrap items-center gap-2">
@@ -111,7 +111,7 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
           {/* What "Always" remembers can be long (rules, folders, modes): it wraps here, never inside the button. */}
           {choice && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{t.remembers(choice.button, choice.items.join(" · "))}</p>}
           {choice && <AlwaysUndoLine undo={alwaysUndo(suggestions)} cwd={cwd} />}
-          {newest && <p className="hidden text-xs text-muted-foreground [@media(pointer:fine)]:block"><kbd className="font-sans">{ANSWER_KEY}</kbd>{t.then} <kbd className="font-sans">Y</kbd>{twice ? t.twice : ""} {t.toAllow} <kbd className="font-sans">N</kbd> {t.toRefuse}</p>}
+          {newest && <p className="hidden text-xs text-muted-foreground [@media(pointer:fine)]:block">{answerKey && <><kbd className="font-sans">{answerKey}</kbd>{t.then} </>}<kbd className="font-sans">Y</kbd>{twice ? t.twice : ""} {t.toAllow} <kbd className="font-sans">N</kbd> {t.toRefuse}</p>}
         </div>
       )}
       <EndsLine expiresAt={approval.expiresAt} what={words ? t.refused : t.closes} />

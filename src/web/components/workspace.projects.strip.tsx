@@ -9,6 +9,8 @@ import { NEEDS_ICON } from "@/lib/icon.map.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { anyOf, familyOf, initials, type ProjectNode, type SidebarModel } from "@/lib/workspace.sidebar.model.ts";
 import { words } from "../../lang/lang.ts";
+import { KeyHint } from "@/components/ui/key.hint.tsx";
+import { ariaKeys, useKeyLabel } from "@/lib/shortcuts.keys.ts";
 
 const SAY = words(
   { unread: ", unread", projects: "Projects", expand: "Expand projects", attention: "Needs your attention", needs: (count: number) => `Needs you: ${count || "nothing"}` },
@@ -39,11 +41,12 @@ function Tile({ p, color, selected, onOpen, n }: { p: ProjectNode; color?: strin
 
 export function ProjectsStrip({ model, projects, selected, onOpen, onExpand, onInbox }: { model: SidebarModel; /** In the order of the tree; ones left alone for long come last. */ projects: readonly ProjectNode[]; selected: string | undefined; onOpen: (root: string) => void; onExpand: () => void; onInbox: () => void }) {
   const { count } = useNeeds();
+  useKeyLabel("collapse"); // draws the button again when the key changes
   const colorOf = new Map(model.groups.flatMap((g) => g.projects.map((p) => [p.root.id, g.group ? SWATCH[g.group.color] : undefined] as const)));
   return (
     <nav aria-label={SAY().projects} className="flex h-full w-[52px] flex-none flex-col items-center gap-1 border-r py-2">
-      <Tooltip side="right" content={<span className="flex items-center gap-2">{SAY().expand}<kbd className="font-sans text-muted-foreground">⌘⇧\</kbd></span>}>
-        <button type="button" onClick={onExpand} aria-label={SAY().expand} aria-keyshortcuts="Meta+Shift+\" className={cn(TILE, "text-muted-foreground")}><ChevronsRight aria-hidden className="size-4" /></button>
+      <Tooltip side="right" content={<span className="flex items-center gap-2">{SAY().expand}<KeyHint id="collapse" /></span>}>
+        <button type="button" onClick={onExpand} aria-label={SAY().expand} aria-keyshortcuts={ariaKeys("collapse")} className={cn(TILE, "text-muted-foreground")}><ChevronsRight aria-hidden className="size-4" /></button>
       </Tooltip>
       <Tooltip side="right" content={SAY().attention}>
         <button type="button" onClick={onInbox} aria-label={SAY().needs(count)} className={cn(TILE, "text-muted-foreground")}>

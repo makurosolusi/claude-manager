@@ -6,7 +6,7 @@ import { NEXT_SESSION } from "../../reminders/reminder.types.ts";
 import { words } from "../../lang/lang.ts";
 import { formatChord } from "../../shortcuts/shortcuts.chord.ts";
 import { fmtInt } from "./format.ts";
-import { DEFAULTS, hears, keyLabel, type ActionId } from "./shortcuts.keys.ts";
+import { DEFAULTS, hears, type ActionId } from "./shortcuts.keys.ts";
 
 export type FloatName = "chat" | "notes" | "reminders" | "jobs";
 /** Window event: panel `detail.name` opened or closed; on an open the others close, since they share one place on screen (and one dock). */
@@ -51,10 +51,6 @@ const byLetter = (letter: string): ActionId | undefined =>
 export const isAltShift = (e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">, letter: string): boolean => {
   const id = byLetter(letter);
   return !!id && hears(id, e);
-};
-export const altShiftLabel = (letter: string, mac: boolean): string => {
-  const id = byLetter(letter);
-  return id ? keyLabel(id, mac) : "";
 };
 
 /** Highest count a header badge spells out; past it the badge reads "9+" so it stays one small pill. */

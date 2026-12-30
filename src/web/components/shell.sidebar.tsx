@@ -1,5 +1,4 @@
 import { useId } from "react";
-import { isMac } from "@/components/command.palette.tsx";
 import { NeedsBadge } from "@/components/needs.badge.tsx";
 import { DueBadge } from "@/components/reminders.badge.tsx";
 import { NavLiveBadge, navLiveText } from "@/components/nav.live.badge.tsx";
@@ -24,6 +23,7 @@ import { workspaceNavHref } from "@/lib/workspace.restore.ts";
 import { activeNav, NAV_GROUPS, SETTINGS_NAV, type NavItem } from "@/lib/shell.routes.ts";
 import { Z } from "@/lib/layers.ts";
 import { words } from "../../lang/lang.ts";
+import { ariaKeys, useKeyLabel, type ActionId } from "@/lib/shortcuts.keys.ts";
 
 const FOCUS = "focus-ring-inset";
 
@@ -43,13 +43,14 @@ function CentralBadge({ className }: { className: string }) {
   );
 }
 
-function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0, live }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean; dense?: boolean; hint?: string; tick?: number; live?: NavLive }) {
+function NavLink({ item, active, range, rail, tall, dense, keyId, tick = 0, live }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean; dense?: boolean; keyId?: ActionId; tick?: number; live?: NavLive }) {
+  const hint = useKeyLabel(keyId);
   const badge = rail ? "absolute top-1 right-1.5" : "ml-auto";
   const link = (
     <a
       href={item.path === "/workspace" ? (active ? location.hash : workspaceNavHref({ range: rangeParam(range) })) : hashHref(item.path,{ range: rangeParam(range) })}
       aria-current={active ? "page" : undefined}
-      aria-keyshortcuts={hint ? "Meta+, Control+," : undefined}
+      aria-keyshortcuts={keyId && ariaKeys(keyId)}
       className={cn(
         "relative flex w-full items-center gap-2.5 text-[13px]", tall ? "min-h-11" : dense && !rail ? "h-8 rounded-md" : "h-9", rail ? "justify-center" : "px-3", FOCUS,
         active ? "bg-foreground/10 font-semibold text-foreground" : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
@@ -57,7 +58,7 @@ function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0, live 
     >
       <item.icon aria-hidden className="size-4 shrink-0" />
       <span className={rail ? "sr-only" : "truncate"}>{item.label}</span>
-      {hint && !rail && <kbd aria-hidden className={cn("ml-auto max-lg:hidden font-sans text-[11px]", active ? "text-muted-foreground" : "text-fg-subtle")}>{hint}</kbd>}
+      {hint && !rail && <kbd aria-hidden className={cn("ml-auto max-lg:hidden font-sans text-[11px] [@media(pointer:coarse)]:hidden", active ? "text-muted-foreground" : "text-fg-subtle")}>{hint}</kbd>}
       {live && <NavLiveBadge live={live} rail={rail} className={rail ? "absolute right-1.5 bottom-1.5" : "ml-auto"} />}
       {item.badge === "needs" &&<NeedsBadge className={badge} />}
       {item.badge === "reminders" && <DueBadge tick={tick} className={badge} />}
@@ -96,22 +97,23 @@ export function NavGroups({ path, range, rail, tall, tick }: { path: string; ran
   );
 }
 
-/** The pinned Settings link with its ⌘, / Ctrl+, hint, for the sidebar and drawer footers (32px rows; 44px with `tall`). */
+/** The pinned Settings link with its key hint, for the sidebar and drawer footers (32px rows; 44px with `tall`). */
 export const SettingsLink = ({ path, range, rail, tall }: { path: string; range: Range; rail?: boolean; tall?: boolean }) =>
-  <NavLink item={SETTINGS_NAV} active={activeNav(path) === SETTINGS_NAV.path} range={range} rail={rail} tall={tall} dense={!tall} hint={isMac() ? "⌘," : "Ctrl+,"} />;
+  <NavLink item={SETTINGS_NAV} active={activeNav(path) === SETTINGS_NAV.path} range={range} rail={rail} tall={tall} dense={!tall} keyId="settings" />;
 
 /** The way to everything else: opens the palette (⌘K). Icon only in the rail, where the label is a tooltip; 44px rows in the drawer. */
 export function SearchRow({ onSearch, rail, tall }: { onSearch: () => void; rail?: boolean; tall?: boolean }) {
   const t = SAY();
+  const key = useKeyLabel("search");
   const button = (
-    <button type="button" aria-label={t.search} aria-keyshortcuts="Control+K Meta+K" onClick={onSearch}
+    <button type="button" aria-label={t.search} aria-keyshortcuts={ariaKeys("search")} onClick={onSearch}
       className={cn("flex w-full items-center gap-2.5 rounded-md border text-[13px] text-muted-foreground hover:bg-surface-hover hover:text-foreground", tall ? "min-h-11" : "h-8", rail ? "justify-center" : "px-2.5", FOCUS)}>
       <UI_ICON.search aria-hidden className="size-4 shrink-0" />
       {!rail && <span className="truncate">{t.search}</span>}
-      {!rail && <kbd aria-hidden className="ml-auto font-sans text-[11px] text-fg-subtle">{isMac() ? "⌘K" : "Ctrl K"}</kbd>}
+      {!rail && key && <kbd aria-hidden className="ml-auto font-sans text-[11px] text-fg-subtle [@media(pointer:coarse)]:hidden">{key}</kbd>}
     </button>
   );
-  return <div className={cn("shrink-0 pt-2", rail ? "px-2" : "px-3")}>{rail ? <Tooltip side="right" className="w-full" content={`${t.search} (${isMac() ? "⌘K" : "Ctrl K"})`}>{button}</Tooltip> : button}</div>;
+  return <div className={cn("shrink-0 pt-2", rail ? "px-2" : "px-3")}>{rail ? <Tooltip side="right" className="w-full" content={key ? `${t.search} (${key})` : t.search}>{button}</Tooltip> : button}</div>;
 }
 
 interface Props { path: string; range: Range; rail: boolean; canToggle: boolean; onToggle: () => void; meta: SyncMeta | undefined; onSearch: () => void }
@@ -120,10 +122,11 @@ interface Props { path: string; range: Range; rail: boolean; canToggle: boolean;
 function CollapseButton({ rail, onToggle }: { rail: boolean; onToggle: () => void }) {
   const Icon = rail ? SHELL_ICON.expand : SHELL_ICON.collapse;
   const label = rail ? SAY().expand : SAY().collapse;
+  const key = useKeyLabel("menu");
   return (
-    <Tooltip side={rail ? "right" : "bottom"} content={`${label} (${isMac() ? "⌘\\" : "Ctrl+\\"})`}>
+    <Tooltip side={rail ? "right" : "bottom"} content={key ? `${label} (${key})` : label}>
       <button
-        type="button" aria-label={label} aria-expanded={!rail} aria-keyshortcuts="Meta+\ Control+\" onClick={onToggle}
+        type="button" aria-label={label} aria-expanded={!rail} aria-keyshortcuts={ariaKeys("menu")} onClick={onToggle}
         className={cn("inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground", FOCUS)}
       >
         <Icon aria-hidden className="size-4" />

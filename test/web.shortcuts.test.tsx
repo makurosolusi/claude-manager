@@ -1,16 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { JOBS_SHORTCUT } from "../src/web/components/jobs.float.tsx";
 import { ShortcutsList } from "../src/web/components/shortcuts.list.tsx";
 import { mergeItems } from "../src/web/lib/palette.sources.ts";
 import { PAGE_WORDS, SETTING_WORDS } from "../src/web/lib/palette.words.ts";
 import { SECTIONS } from "../src/web/lib/settings.registry.ts";
 import { NAV_PAGES, OFF_NAV_PAGES, SETTINGS_NAV } from "../src/web/lib/shell.routes.ts";
 import { keysOf, MORE_SHORTCUTS, TOP_SHORTCUTS, topShortcuts } from "../src/web/lib/shortcuts.list.ts";
-import { setOverrides } from "../src/web/lib/shortcuts.keys.ts";
+import { keyLabel, setOverrides } from "../src/web/lib/shortcuts.keys.ts";
 import { isHelpKey, isNewChatKey } from "../src/web/lib/shortcuts.ts";
-import { notesShortcutLabel } from "../src/web/lib/notes.float.ts";
-import { altShiftLabel } from "../src/web/lib/workspace.floats.ts";
 
 const noop = () => undefined;
 const ALL = [...TOP_SHORTCUTS, ...MORE_SHORTCUTS];
@@ -25,10 +22,9 @@ describe("F21: one sheet with the shortcuts", () => {
   });
   test("the keys read as the buttons write them", () => {
     const of = (what: string, mac: boolean) => keysOf(ALL.find((s) => s.what === what)!, mac);
-    expect(of("Notes", true).join("")).toBe(notesShortcutLabel(true));
-    expect(of("Notes", false).join("+")).toBe(notesShortcutLabel(false));
-    expect(of("Schedule", false).join("+")).toBe(altShiftLabel("J", false));
-    expect(JOBS_SHORTCUT).toContain("J");
+    expect(of("Notes", true).join("")).toBe(keyLabel("notes", true));
+    expect(of("Notes", false).join("+")).toBe(keyLabel("notes", false));
+    expect(of("Schedule", false).join("+")).toBe(keyLabel("jobs", false));
     expect([of("New chat", true), of("New chat", false), of("This list", true)]).toEqual([["⌘", "⇧", "O"], ["Ctrl", "Shift", "O"], ["?"]]);
   });
   test("Cmd+N is New chat in an app window only: in a tab it stays the browser's", () => {
