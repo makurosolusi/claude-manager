@@ -94,7 +94,8 @@ export function useAutosave({ root, path, handle, host, initial, ready, active }
       } else {
         const why = describeSaveFailure(e);
         if (why.deleted) etag.current = "*";
-        setDeleted(why.deleted);
+        // Still `*` after a later failure of another kind: the file is as deleted as before.
+        setDeleted(etag.current === "*");
         setError(why.message);
         send({ type: "failed" });
       }
@@ -106,6 +107,8 @@ export function useAutosave({ root, path, handle, host, initial, ready, active }
   /** `retry`: the owner asked (Save, Cmd/Ctrl+S, ×), so a failed save goes again. Nothing automatic or on the way out sets it: text he discarded must not reach the disk. */
   const flush = useCallback((keepalive = false, retry = false) => {
     clearTimeout(timer.current);
+    // `*` overwrites whatever is on disk now, so a deleted file is only recreated when he asks.
+    if (etag.current === "*" && !retry) return;
     if (st.current === "unsaved" || (retry && st.current === "error")) void save(etag.current, keepalive);
   }, [save]);
   const schedule = () => { clearTimeout(timer.current); timer.current = setTimeout(() => flush(), AUTOSAVE_MS); };
@@ -117,6 +120,7 @@ export function useAutosave({ root, path, handle, host, initial, ready, active }
     try { const r = await readText(root, path); d = { text: r.text, etag: r.etag }; } catch { return; /* deleted or unreadable: the next save reports it */ }
     if (d.etag === etag.current) return;
     if (st.current === "saved") {
+      setDeleted(false);
       etag.current = d.etag;
       saved.current = d.text;
       handle.current?.replaceKeepingUndo(d.text);
@@ -128,7 +132,18 @@ export function useAutosave({ root, path, handle, host, initial, ready, active }
     setDiskBoth(d);
   }, [root, path, handle, send]);
 
-  useFsEvents(root, (paths) => { if (ready && (paths === null || paths.includes(path))) void check(); });
+  /** A change that came while the editor was still loading: looked at once it is ready. */
+  const missed = useRef(false);
+  useFsEvents(root, (paths) => {
+    if (paths !== null && !paths.includes(path)) return;
+    if (ready) void check();
+    else missed.current = true;
+  });
+  useEffect(() => {
+    if (!ready || !missed.current) return;
+    missed.current = false;
+    void check();
+  }, [ready, check]);
 
   /** Call on every content change of the editor. */
   const onEdit = useCallback((value: string) => {
@@ -143,13 +158,15 @@ export function useAutosave({ root, path, handle, host, initial, ready, active }
     saved.current = d.text;
     handle.current?.replaceKeepingUndo(d.text);
     setDiskBoth(null);
+    setDeleted(false);
     send({ type: "resolved", dirty: false });
   };
   const keepMine = () => {
     etag.current = diskRef.current?.etag ?? "*";
     setDiskBoth(null);
+    setDeleted(false);
     send({ type: "resolved", dirty: true });
-    flush();
+    flush(false, true);
   };
 
   useEffect(() => { publishSave(root, path, state); }, [root, path, state]);

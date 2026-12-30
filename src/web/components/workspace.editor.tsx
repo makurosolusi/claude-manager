@@ -187,11 +187,12 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
   // The tab was asked to close: save through the same save as ever, then say whether the text is on disk.
   // A save that already failed gets one more try per ×; `tried` keeps it from going round.
+  // Not when the file was deleted: that try would recreate or overwrite it, so he is asked instead.
   const tried = useRef(false);
   useEffect(() => {
     if (!closing) { tried.current = false; return; }
     if (save === "saving") tried.current = true;
-    else if (save === "unsaved" || (save === "error" && !tried.current)) { tried.current = true; saveNow.current(); }
+    else if (!auto.deleted && (save === "unsaved" || (save === "error" && !tried.current))) { tried.current = true; saveNow.current(); }
     else onClosing?.(save === "saved");
   }, [closing, save]);
   const flush = useRef(auto.flush);

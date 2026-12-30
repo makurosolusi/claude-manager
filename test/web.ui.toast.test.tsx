@@ -21,12 +21,17 @@ describe("Toast action", () => {
     const out = html(<Toast tone="success" onClose={noop} action={{ label: "Undo", onClick: noop }}>Deleted</Toast>);
     expect(out).toMatch(/Deleted<button [^>]*data-variant="outline" data-size="xs"[^>]*>Undo<\/button>/);
   });
-  test("clicking it runs the action, then closes the toast", () => {
-    const calls: string[] = [];
-    const t = Toast({ tone: "info", onClose: () => calls.push("close"), action: { label: "Undo", onClick: () => calls.push("undo") }, children: "Moved" });
-    const button = (bar(t).props.children as El[])[1]!;
-    button.props.onClick!();
-    expect(calls).toEqual(["undo", "close"]);
+  test("clicking it closes the toast, then runs the action: a notice the action shows stays", () => {
+    /** One notice slot, as the callers keep it: returns what is in it after the click. */
+    const click = (action: (show: (text: string) => void) => void) => {
+      let slot: string | null = "Moved";
+      const show = (text: string | null) => { slot = text; };
+      const t = Toast({ tone: "info", onClose: () => show(null), action: { label: "Undo", onClick: () => action(show) }, children: slot });
+      (bar(t).props.children as El[])[1]!.props.onClick!();
+      return slot as string | null;
+    };
+    expect(click((show) => show("Undone"))).toBe("Undone");
+    expect(click(() => {})).toBeNull();
   });
   test("a toast with an action lasts ACTION_TOAST_MS (8 s) unless told otherwise; one without keeps its tone default", () => {
     expect(ACTION_TOAST_MS).toBe(8000);

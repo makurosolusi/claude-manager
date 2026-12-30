@@ -3,11 +3,13 @@ import { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { WorkspacePanel } from "../src/web/components/workspace.panel.tsx";
+import * as fs from "../src/web/lib/workspace.fs.ts";
 import * as loader from "../src/web/lib/workspace.monaco.load.ts";
 import type { PanelController } from "../src/web/lib/workspace.panel.ts";
 import { installTinyDom, press, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
 
 const realLoader = { ...loader };
+const realFs = { ...fs };
 const realFetch = globalThis.fetch;
 const realSocket = globalThis.WebSocket;
 const roots: Root[] = [];
@@ -18,6 +20,13 @@ let editors: Record<string, { edit(v: string): void; cmdS(): void }> = {};
 /** Every write asked of the server; each waits for the test to answer it. */
 let puts: { path: string; text: string; answer(status: number): void }[] = [];
 let setPanelOpen: (open: boolean) => void;
+/** Set while the editor is still on its way; resolving it delivers the editor. */
+let loading: Promise<unknown> | null = null;
+/** Text put into an editor from disk, by file. */
+let shown: Record<string, string> = {};
+let disk = { text: "old", etag: "e1" };
+let reads = 0;
+let fsChanged: ((paths: readonly string[] | null) => void)[] = [];
 
 const fakeMonaco = {
   mountEditor: (_el: unknown, o: { value: string; path: string }) => {
@@ -25,7 +34,7 @@ const fakeMonaco = {
     let changed = (_v: string) => {};
     let save = () => {};
     editors[o.path] = { edit: (v) => { value = v; changed(v); }, cmdS: () => save() };
-    return { getValue: () => value, setValue() {}, onChange: (f: (v: string) => void) => { changed = f; }, onSave: (f: () => void) => { save = f; },replaceKeepingUndo() {}, focus() {}, revealLine() {}, relayout() {}, scrollTo() {}, dispose() {} };
+    return { getValue: () => value, setValue() {}, onChange: (f: (v: string) => void) => { changed = f; }, onSave: (f: () => void) => { save = f; },replaceKeepingUndo(v: string) { value = v; shown[o.path] = v; },focus() {}, revealLine() {}, relayout() {}, scrollTo() {}, dispose() {} };
   },
 };
 
@@ -34,19 +43,26 @@ beforeAll(() => {
   unstub = stubDialog();
   // The conflict notice is a toast, which puts its region on the body.
   (document.body as unknown as { append: () => void }).append = () => {};
-  void mock.module("../src/web/lib/workspace.monaco.load.ts", () => ({ ...realLoader, loadMonaco: () => Promise.resolve(fakeMonaco), loadedMonaco: () => fakeMonaco, warmMonaco() {} }));
+  void mock.module("../src/web/lib/workspace.monaco.load.ts", () => ({ ...realLoader, loadMonaco: () => loading ?? Promise.resolve(fakeMonaco), loadedMonaco: () => (loading ? null : fakeMonaco), warmMonaco() {} }));
+  void mock.module("../src/web/lib/workspace.fs.ts", () => ({ ...realFs, useFsEvents: (_root: string, cb: (paths: readonly string[] | null) => void) => { fsChanged.push(cb); } }));
   globalThis.WebSocket = class { send() {} close() {} addEventListener() {} removeEventListener() {} } as unknown as typeof WebSocket;
 });
 afterEach(() => {
   for (const r of roots.splice(0)) flushSync(() => r.unmount());
   editors = {};
   puts = [];
+  loading = null;
+  shown = {};
+  disk = { text: "old", etag: "e1" };
+  reads = 0;
+  fsChanged = [];
   globalThis.fetch = realFetch;
 });
 afterAll(async () => {
   await new Promise((r) => setTimeout(r, 50)); // React's last scheduled work still wants the page
   Reflect.deleteProperty(document.body, "append");
   void mock.module("../src/web/lib/workspace.monaco.load.ts", () => realLoader);
+  void mock.module("../src/web/lib/workspace.fs.ts", () => realFs);
   globalThis.WebSocket = realSocket;
   unstub();
   restore();
@@ -84,7 +100,8 @@ async function openPanel() {
       });
     }
     const path = u.searchParams.get("path") ?? "";
-    return path.endsWith(".ts") ? Response.json({ text: "old", etag: "e1", path }) : Response.json({ error: "none" }, { status: 404 });
+    if (path.endsWith(".ts")) { reads++; return Response.json({ ...disk, path }); }
+    return Response.json({ error: "none" }, { status: 404 });
   }) as unknown as typeof fetch;
   const box = tinyBox();
   const root = createRoot(box);
@@ -240,4 +257,85 @@ test("closing the hidden one of two unsaved tabs saves and closes that one only"
   expect(tabs(box)).toEqual(["b.ts"]);
   expect(questions(box)).toEqual([]);
   expect(puts).toHaveLength(1);
+});
+
+/** Types in a.ts and lets the autosave find the file gone. */
+async function deletedOnDisk() {
+  const box = await openPanel();
+  type("a.ts", "new");
+  await tick(900);
+  puts[0]!.answer(404);
+  await tick();
+  return box;
+}
+
+test("x after the file was deleted asks and writes nothing, even when it was written again; Save still recreates it", async () => {
+  const box = await deletedOnDisk();
+  disk = { text: "theirs", etag: "e9" }; // another program, before its change event lands
+  close(box, "a.ts");
+  await tick(0); // two clicks are two events: React renders between them
+  close(box, "a.ts");
+  await tick();
+  expect(puts).toHaveLength(1);
+  expect(questions(box)).toHaveLength(1);
+  flushSync(() => press(box, "Keep editing"));
+  expect(questions(box)).toEqual([]);
+  flushSync(() => press(box, "Save"));
+  await tick();
+  expect(puts).toHaveLength(2);
+  puts[1]!.answer(200);
+  await tick();
+  close(box, "a.ts");
+  expect(tabs(box)).toEqual([]);
+});
+
+test("typing after the file was deleted recreates nothing by itself, also not after another failure", async () => {
+  const box = await deletedOnDisk();
+  type("a.ts", "newer");
+  await tick(900);
+  expect(puts).toHaveLength(1);
+  flushSync(() => editors["a.ts"]!.cmdS());
+  await tick();
+  puts[1]!.answer(500);
+  await tick();
+  close(box, "a.ts");
+  await tick();
+  expect(questions(box)).toHaveLength(1);
+  flushSync(() => press(box, "Close without saving"));
+  await tick(900);
+  expect(tabs(box)).toEqual([]);
+  expect(puts).toHaveLength(2);
+});
+
+test("two saves that end together close both tabs", async () => {
+  const box = await openPanel();
+  type("a.ts", "first");
+  flushSync(() => press(box, "show b"));
+  await tick();
+  type("b.ts", "second");
+  close(box, "a.ts");
+  close(box, "b.ts");
+  await tick();
+  expect(puts).toHaveLength(2);
+  puts[0]!.answer(200);
+  puts[1]!.answer(200);
+  await tick();
+  expect(tabs(box)).toEqual([]);
+  expect(questions(box)).toEqual([]);
+});
+
+test.each([true, false])("a change while the editor loads (%p) is read once it is ready", async (changed) => {
+  let ready!: () => void;
+  loading = new Promise((done) => { ready = () => done(fakeMonaco); });
+  const box = await openPanel();
+  if (changed) {
+    disk = { text: "theirs", etag: "e9" };
+    flushSync(() => fsChanged.at(-1)!(["a.ts"]));
+  }
+  const before = reads;
+  ready();
+  await tick();
+  expect(reads - before).toBe(changed ? 1 : 0);
+  expect(shown["a.ts"]).toBe(changed ? "theirs" : undefined);
+  expect(questions(box)).toEqual([]);
 });

@@ -178,14 +178,19 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
     setToast({ tone: "danger", text: SAY().previewError(m.text.slice(0, 160)), action: f && line ? { label: SAY().openLine(f, line), onClick: () => showLine(f, line) } : undefined });
   };
   const mentionItems = (items: Mention[]) => { onMentionItems(items); if (!wide) setOpen(false); };
+  /** The tabs and the shown file as they are now: two saves can end before the next render. */
+  const tabsNow = useRef({ files, active: file });
+  tabsNow.current = { files, active: file };
   /** Drops the tabs at or under `path` without asking (closed with ×, or the file was deleted). */
   const dropTabs = (path: string) => {
-    const next = withoutTabs(files, file, path);
-    setFiles((f) => withoutTabs(f, file, path).files);
+    const shown = tabsNow.current.active;
+    const next = withoutTabs(tabsNow.current.files, shown, path);
+    tabsNow.current = next;
+    setFiles((f) => withoutTabs(f, shown, path).files);
     setLeaving((l) => l.filter((p) => !isUnder(p, path)));
     setAsking((a) => a.filter((p) => !isUnder(p, path)));
     setDirtyMap((m) => Object.fromEntries(Object.entries(m).filter(([p]) => !isUnder(p, path))));
-    if (next.active !== file) setFile(next.active);
+    if (next.active !== shown) setFile(next.active);
   };
   /** ×: a tab with unsaved text saves first (its editor does it) and closes when that worked. */
   const askClose = (path: string) => {
@@ -195,7 +200,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
   const onClosing = (path: string, saved: boolean) => {
     setLeaving((l) => l.filter((p) => p !== path));
     if (saved) dropTabs(path);
-    else setAsking((a) => [...a, path]);
+    else setAsking((a) => (a.includes(path) ? a : [...a, path]));
   };
   const onRenamed = (from: string, to: string) => {
     setLeaving((l) => l.filter((p) => !isUnder(p, from)));

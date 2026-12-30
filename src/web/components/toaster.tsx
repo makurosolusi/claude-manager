@@ -104,7 +104,7 @@ export function inToaster(slot: ToasterSlotName, children: ReactElement, raise?:
 /** How long a toast with an action (Undo) stays when `autoDismissMs` is not set: long enough to read it and reach the button. */
 export const ACTION_TOAST_MS = 8000;
 
-/** A button in a toast (Undo). Runs `onClick`, then closes the toast. */
+/** A button in a toast (Undo). Closes the toast, then runs `onClick`, so a notice it shows stays. */
 export interface ToastAction { label: string; onClick: () => void }
 
 /** Props of one toast. */
@@ -130,7 +130,7 @@ export function Toast({ tone, onClose, autoDismissMs, action, children }: ToastP
       <NoticeBar floating tone={tone} onClose={onClose} autoDismissMs={autoDismissMs ?? (action ? ACTION_TOAST_MS : undefined)}>
         {children}
         {action && (
-          <Button type="button" size="xs" variant="outline" className="mt-2 flex w-fit" onClick={() => { action.onClick(); onClose(); }}>{action.label}</Button>
+          <Button type="button" size="xs" variant="outline" className="mt-2 flex w-fit" onClick={() => { onClose(); action.onClick(); }}>{action.label}</Button>
         )}
       </NoticeBar>
     </div>
