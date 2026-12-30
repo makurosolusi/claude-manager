@@ -17,7 +17,7 @@ export function DesktopSetup({ status, view, run }: { status: DesktopStatus; vie
   const dead = status.hint === "dead" ? deadPermission(status, view.opened) : null;
   return (
     <div className="flex flex-col gap-3">
-      <ul className="flex flex-col divide-y">
+      <ul className="flex flex-col">
         {rows.map((which) => {
           const name = t.permission[which];
           // A lost permission is off, whatever the last grant read said.

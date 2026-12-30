@@ -34,7 +34,8 @@ beforeEach(() => {
     return inner(url, init);
   }) as typeof fetch;
 });
-afterEach(() => { warn.mockRestore(); delete g.localStorage; });
+// The store is the app's, not this file's: a note left in it shows in the chat box of the files that run after.
+afterEach(() => { resetAppConversation(); warn.mockRestore(); delete g.localStorage; });
 
 const draftOf = () => loadDraft(chatDraftKey(M))?.text;
 

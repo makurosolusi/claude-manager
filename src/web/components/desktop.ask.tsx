@@ -19,7 +19,7 @@ export function DesktopAsk({ ask, canAnswer, view, run }: { ask: Ask; canAnswer:
   const question = askLine(ask.verb, ask.name, ask.app);
   const busy = view.pending.has("answer");
   return (
-    <div role="group" aria-label={question} className="flex flex-col gap-2 rounded-lg border border-tone-warning-border bg-tone-warning-bg/40 p-3">
+    <div role="group" aria-label={question} className="flex flex-col gap-2 rounded-lg bg-tone-warning-bg p-3">
       {/* The picture sits beside the words on a wide screen, so what is below starts higher. */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -30,7 +30,7 @@ export function DesktopAsk({ ask, canAnswer, view, run }: { ask: Ask; canAnswer:
           {ask.detail && <p className="whitespace-pre-wrap break-words text-sm leading-5">{t.detailLine(ask.detail)}</p>}
         </div>
         {ask.crop && broken !== ask.id && (
-          <PictureButton name={t.crop(ask.name)} onOpen={enlarge} pinned className="w-full rounded-md border sm:w-auto sm:max-w-[45%] sm:shrink-0">
+          <PictureButton name={t.crop(ask.name)} onOpen={enlarge} pinned className="w-full rounded-md sm:w-auto sm:max-w-[45%] sm:shrink-0">
             <img src={cropSrc(ask.crop)} alt={t.crop(ask.name)} onError={() => setBroken(ask.id)} className="max-h-[60vh] w-full min-w-0 object-contain sm:max-h-56 sm:w-auto sm:max-w-full" />
           </PictureButton>
         )}
