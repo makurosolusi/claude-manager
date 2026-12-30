@@ -1,7 +1,16 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AlertTriangle, AudioLines, Cpu, FileSearch, Mic, MicOff, PenLine, Power, Send, Users, Volume2 } from "lucide-react";
-import { BALLOON_CSS, BalloonView, pickPlace } from "../src/web/components/companion.balloon.tsx";
+import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
+import { BALLOON_CSS, BalloonView, CompanionBalloon, HeldBalloonView, pickPlace, slideOf } from "../src/web/components/companion.balloon.tsx";
+import { HeldRow } from "../src/web/components/held.row.tsx";
+import * as app from "../src/web/lib/conversation.app.ts";
+import type { AppConversation } from "../src/web/lib/conversation.app.ts";
+import { setHeld, setHeldClock } from "../src/web/lib/held.client.ts";
+import * as managers from "../src/web/lib/managers.list.store.ts";
+import { setQuickRow } from "../src/web/lib/quick.client.ts";
 import { BALLOON, balloonOf, createHold, DONE_MS, ERROR_MS, SEARCH_TOOLS, wakingOf, type BalloonInput, type BalloonStatus } from "../src/web/lib/companion.status.ts";
 import { CONV_SAY } from "../src/web/lib/conversation.vad.ts";
 
@@ -148,4 +157,172 @@ describe("placement", () => {
   test("below when side and above are both covered or off screen", () => {
     expect(pickPlace({ x: 900, y: 10, w: 84, h: 84 }, ball, "left", { x: 500, y: 0, w: 300, h: 200 }, 1200, 800)).toBe("below");
   });
+  test("the wide words balloon above a composer slides onto a phone's screen; at the right edge it needs no slide", () => {
+    const wide = { w: 288, h: 110 }, stack = { x: 0, y: 700, w: 390, h: 144 }, left = { x: 8, y: 628, w: 60, h: 60 };
+    expect(slideOf({ ...left, x: 322 }, wide.w)).toBe(0);
+    const by = slideOf(left, wide.w);
+    expect(left.x + left.w - wide.w + by).toBe(8);
+    expect(pickPlace(left, wide, "right", stack, 390, 844, by)).toBe("above");
+  });
 });
+
+describe("words that were heard and not sent (T-2469)", () => {
+  const long = "kata ".repeat(60).trim();
+  let sent: string[] = [];
+  let box: HTMLElement, root: Root, restore: () => void, stage: { inChat: boolean; keptHidden: boolean }, changed: () => void;
+  let conv: AppConversation;
+  const spies: { mockRestore(): void }[] = [];
+  const hold = (text: string) => flushSync(() => setHeld({ managerId: "m1", text, at: Date.now(), send: () => { sent.push(text); } }));
+  const draw = (open = false) => flushSync(() => root.render(<><CompanionBalloon size={84} toward="left" open={open} />{stage.inChat && <HeldRow managerId="m1" />}</>));
+  /** The balloon's own part of the page, and the chat's row. */
+  const html = () => markupOf(box);
+  const sends = () => html().match(/>Send</g)?.length ?? 0;
+  const said = () => /data-balloon-say=""[^>]*>([^<]*)</.exec(html())![1];
+
+  beforeEach(() => {
+    sent = [];
+    stage = { inChat: false, keptHidden: false };
+    changed = () => {};
+    conv = { boundId: "m1", centralId: null, activeId: "m1", state: "off", hearing: false, live: "", note: null, pause: null, popOut: false };
+    restore = installTinyDom();
+    spies.push(
+      spyOn(app, "useAppConversation").mockImplementation(() => conv),
+      spyOn(managers, "useManagerRows").mockImplementation(() => null),
+      spyOn(document, "querySelectorAll").mockImplementation(((q: string) => {
+        const row = q === "[data-held-row]" && html().includes("data-held-row");
+        return row ? [{ closest: () => (stage.keptHidden ? {} : null) }] : [];
+      }) as never),
+    );
+    (globalThis as Record<string, unknown>).MutationObserver = class { constructor(f: () => void) { changed = f; } observe() {} disconnect() { changed = () => {}; } };
+    box = tinyBox();
+    root = createRoot(box);
+  });
+  afterEach(async () => {
+    flushSync(() => root.unmount());
+    setHeld(null);
+    setQuickRow(null);
+    await Bun.sleep(20); // React's scheduler still reads window
+    for (const s of spies.splice(0)) s.mockRestore();
+    delete (globalThis as Record<string, unknown>).MutationObserver;
+    restore();
+  });
+
+  test("another page open: the balloon has the words, the label and Send, and says the label once", () => {
+    draw();
+    hold("besok saja");
+    expect(html()).toContain('data-balloon="held"');
+    expect(html()).toContain("besok saja");
+    expect(html()).toContain(">Heard, not sent<");
+    expect(sends()).toBe(1);
+    expect(said()).toBe("Heard, not sent");
+    expect(html()).toContain("pointer-events-auto");
+    expect(html()).not.toContain("aria-hidden");
+  });
+
+  test("Send in the balloon sends once and the balloon goes away", async () => {
+    draw();
+    hold("besok saja");
+    flushSync(() => press(box, "Send"));
+    expect(sent).toEqual(["besok saja"]);
+    expect(html()).toContain("inert");
+    expect(html()).not.toContain("pointer-events-auto");
+    await Bun.sleep(250);
+    expect(html()).not.toContain("data-balloon=");
+    expect(sent).toEqual(["besok saja"]);
+  });
+
+  test("the chat's row on screen: the balloon has the label only; the page hidden or shown again moves the words", () => {
+    stage.inChat = true;
+    conv = { ...conv, state: "listening" };
+    draw();
+    hold("besok saja");
+    expect(html()).toContain('data-balloon="listening"');
+    expect(html()).toContain(">Heard, not sent<");
+    expect(html()).not.toContain('data-balloon="held"');
+    expect(sends()).toBe(1);
+    stage.keptHidden = true;
+    flushSync(() => changed());
+    expect(html()).toContain('data-balloon="held"');
+    stage.keptHidden = false;
+    flushSync(() => changed());
+    expect(html()).not.toContain('data-balloon="held"');
+    expect(sends()).toBe(1);
+  });
+
+  test.each(["off", "paused"] as const)("conversation %s: the words stay until their time is over", async (state) => {
+    let end = () => {};
+    setHeldClock({ now: () => Date.now(), set: (f) => { end = f; return 1; }, clear: () => { end = () => {}; } });
+    try {
+      conv = { ...conv, state: "listening" };
+      draw();
+      hold("besok saja");
+      conv = { ...conv, state };
+      draw();
+      expect(html()).toContain('data-balloon="held"');
+      expect(sends()).toBe(1);
+      flushSync(() => end());
+      await Bun.sleep(250);
+      expect(html()).not.toContain("besok saja");
+    } finally { setHeldClock(); }
+  });
+
+  test("over a running step; not while the menu is open", () => {
+    conv = { ...conv, state: "thinking" };
+    setQuickRow({ managerId: "m1", turn: 1, page: "p1", heard: "buka", mac: "", step: "Opening Notes", did: [], unsure: [], end: null, stop() {} });
+    draw();
+    expect(html()).toContain("Opening Notes");
+    hold("besok saja");
+    expect(html()).toContain('data-balloon="held"');
+    expect(html()).not.toContain("Opening Notes");
+    draw(true);
+    expect(html()).not.toContain("data-balloon=");
+    draw();
+    expect(sends()).toBe(1);
+  });
+
+  test("300 characters are two cut lines with the whole text in title; the button keeps its phone height", () => {
+    const out = renderToStaticMarkup(<HeldBalloonView row={{ managerId: "m1", text: long, at: 0, send() {} }} place="above" toward="left" />);
+    expect(long.length).toBeGreaterThanOrEqual(299);
+    expect(out).toContain(`title="${long}"`);
+    for (const name of ["line-clamp-2", "whitespace-normal", "max-w-[min(18rem,78vw)]", "max-sm:h-11", "flex-none"]) expect(out).toContain(name);
+  });
+
+  test("the pointer on it keeps the words; going away lets them go", () => {
+    let armed = false;
+    setHeldClock({ now: () => Date.now(), set: () => { armed = true; return 1; }, clear: () => { armed = false; } });
+    try {
+      draw();
+      hold("besok saja");
+      expect(armed).toBe(true);
+      flushSync(() => handlerOf(box, "onPointerEnter")());
+      expect(armed).toBe(false);
+      draw(true);
+      expect(armed).toBe(true);
+    } finally { setHeldClock(); }
+  });
+
+  test("no held row: the status balloon takes no pointer and stays hidden from assistive tech", async () => {
+    conv = { ...conv, state: "listening" };
+    draw();
+    await Bun.sleep(20); // the status comes in an effect
+    expect(html()).toContain('data-balloon="listening"');
+    expect(html()).toContain("pointer-events-none");
+    expect(html()).toContain('aria-hidden="true"');
+    expect(html()).not.toContain("pointer-events-auto");
+    expect(sends()).toBe(0);
+    expect(said()).toBe("Listening");
+  });
+});
+
+/** The first `name` handler in the box, through the props React keeps on its element. */
+function handlerOf(box: Node, name: string): () => void {
+  const find = (n: Node): (() => void) | null => {
+    const props = Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] as Record<string, () => void> | undefined;
+    if (props?.[name]) return props[name];
+    for (const c of n.childNodes) { const hit = find(c); if (hit) return hit; }
+    return null;
+  };
+  const hit = find(box);
+  if (!hit) throw new Error(`nothing has ${name}`);
+  return hit;
+}

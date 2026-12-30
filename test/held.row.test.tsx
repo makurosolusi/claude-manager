@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { HeldRow, HeldRowView } from "../src/web/components/held.row.tsx";
+import { QuickRow } from "../src/web/components/quick.row.tsx";
 import { getHeld, keepHeld, sendHeld, setHeld, setHeldClock } from "../src/web/lib/held.client.ts";
 import { setQuickRow } from "../src/web/lib/quick.client.ts";
 
@@ -109,21 +110,22 @@ describe("the row", () => {
     expect(view()).toContain(">Kirim</button>");
   });
 
-  test("is drawn for its chat only, not beside a running order, sends once and fades out", async () => {
+  test("is drawn for its chat only, above a running order's row, sends once and fades out", async () => {
     const restore = installTinyDom();
     const box = tinyBox();
     const root = createRoot(box);
     const draw = () => markupOf(box);
     const order = { managerId: "m1", turn: 1, page: "p1", heard: "buka", mac: "", step: null, did: [], unsure: [], stop() {} };
     try {
-      flushSync(() => root.render(<HeldRow managerId="m1" />));
+      flushSync(() => root.render(<><HeldRow managerId="m1" /><QuickRow managerId="m1" /></>));
       flushSync(() => { hold("untuk orang lain", "m2"); });
       expect(draw()).toBe("");
       flushSync(() => { hold("halo"); });
       expect(draw()).toContain("halo");
       flushSync(() => setQuickRow({ ...order, end: null }));
-      expect(draw()).toBe("");
-      flushSync(() => setQuickRow({ ...order, end: { how: "done" } }));
+      expect(draw()).toMatch(/data-held-row[^]*halo[^]*>Send<[^]*buka/);
+      expect(draw()).not.toContain("inert");
+      flushSync(() => setQuickRow(null));
       expect(draw()).toContain("halo");
       flushSync(() => press(box, "Send"));
       expect(sent).toEqual(["halo"]);

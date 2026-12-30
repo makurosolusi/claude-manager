@@ -60,3 +60,6 @@ export function sendHeld(managerId: string): void {
   setHeld(null);
   held.send();
 }
+
+/** The row of any manager. */
+export const useHeldAny = (): HeldRow | null => useSyncExternalStore(subscribe, getHeld, getHeld);
