@@ -589,7 +589,7 @@ class Eyes {
         let mayBeOwn = said["own"] != nil || (said["button"] as? String == "" && main?.role == kAXButtonRole)
         return (said, try panel.aims(act, on: main, mayBeOwn: mayBeOwn, focus: focus?.el, world.places))
       }
-      json["panel"] = aims.folders.isEmpty ? said : said.merging(["folders": aims.folders]) { $1 }
+      json["panel"] = said.merging(aims.folders) { $1 }
       if let category = world.places.category(front.pid) { json["category"] = clean(category) }
       if let opens = aims.opens { json["opens"] = opens }
       if !aims.paths.isEmpty { json["paths"] = aims.paths }
@@ -741,7 +741,7 @@ class Eyes {
     if act.verb == .drag, let far = judged.far, far.across, let drop = judged.drop, let start = target {
       crossing = try CrossingWatch(start: start, in: front.id, end: far.front, drop: drop, at: far.point ?? .zero, calls: calls, check: check)
     }
-    return try Watched(Want(act), of: Subject(pid: host, window: front.id, el: act.verb == .choose ? nil : target, web: web, behind: behind, entered: entered?.window == front.id ? entered?.el : nil, choosesRow: !behind && act.isPlainClick), calls: calls, ledgers: ledgers, crossing: crossing, check: check)
+    return try Watched(Want(act), of: Subject(pid: host, window: front.id, el: act.verb == .choose ? nil : target, web: web, behind: behind, entered: entered?.window == front.id ? entered?.el : nil, choosesRow: !behind && act.isPlainClick, frame: front.window), calls: calls, ledgers: ledgers, crossing: crossing, check: check)
   }
 
   // MARK: fill

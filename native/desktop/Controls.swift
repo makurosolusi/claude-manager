@@ -36,6 +36,8 @@ private let dateStepsMax = 3_000, roundsMax = 3
 private let yearsAtOnce = 100
 /// How long a typed digit may take to show, or to send the keyboard on to the next part.
 private let digitNs: UInt64 = 120_000_000
+/// The same in all, for a digit that should show and has not by then.
+private let lateDigitNs: UInt64 = 400_000_000
 /// The last day that every month has.
 private let everyMonthHas = 28
 /// A day that never was: while a date shows it, the page holds the field for empty.
@@ -610,36 +612,45 @@ extension BehindEngine {
   private func keyed(_ year: Int, into part: Control.Part, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Keyed {
     let to = Aim(pid: aim.pid, window: aim.window, role: aim.role, web: aim.web, el: part.el)
     guard hasKeys(to) else { return .none }
-    guard try digits(String(format: "%04d", year), into: part, aim, deadlineNs, before: still, hasKeys: { hasKeys(to) }) else { return .left }
+    guard try digits(String(format: "%04d", year), into: part, aim, deadlineNs, before: still, hasKeys: { hasKeys(to) }) != .left else { return .left }
     return try comes(deadlineNs) { number(calls.read(part.el, kAXValueAttribute)) == Double(year) } ? .taken : .none
   }
   /// One digit after the other. A part that is full can give the keyboard on by itself, and a digit more would land in the next one: so each but the first
-  /// waits until the one before shows, and goes out only while the keyboard is there still. False: it went elsewhere.
-  private func digits(_ text: String, into part: Control.Part, _ aim: Aim, _ deadlineNs: UInt64, before: () throws -> Void = {}, hasKeys: () -> Bool) throws -> Bool {
-    let control = Control(el: part.el, read: calls.read)
-    for (i, digit) in text.utf16.enumerated() {
-      if i > 0, !hasKeys() { return false }
+  /// waits until the one before shows, and goes out only while the keyboard is there still. A part that is late may give it on just as late, so nothing follows
+  /// a digit that should show and does not (`none`). One that changes nothing by itself is a leading zero, or makes the number that is there already.
+  private func digits(_ text: String, into part: Control.Part, _ aim: Aim, _ deadlineNs: UInt64, before: () throws -> Void = {}, hasKeys: () -> Bool) throws -> Keyed {
+    let control = Control(el: part.el, read: calls.read), all = Array(text.utf16)
+    for (i, digit) in all.enumerated() {
+      if i > 0, !hasKeys() { return .left }
       try before()
       let old = control.amount()?.now
       try key(0, [], aim.pid, deadlineNs, text: [digit])
       try pause(10, deadlineNs)
-      _ = try comes(deadlineNs, within: digitNs) { control.amount()?.now != old || !hasKeys() }
+      let shows = { control.amount()?.now != old || !hasKeys() }, due = Double(String(decoding: all[...i], as: UTF16.self))
+      if try comes(deadlineNs, within: digitNs, shows) || i + 1 == all.count || due == 0 || due == old { continue }
+      guard try comes(deadlineNs, within: lateDigitNs - digitNs, shows) else { return .none }
     }
-    return true
+    return .taken
   }
-  /// False: the keyboard went elsewhere on the way, so nothing more is to be typed.
+  /// False: the keyboard went elsewhere on the way or a digit did not show, so nothing more is to be typed.
   private func type(_ want: Moment, into part: Control.Part, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
     guard let to = shows(want, part), part.now != Double(to) else { return true }
     let control = Control(el: part.el, read: calls.read)
     try still()
     _ = try out(deadlineNs) { calls.set(part.el, kAXFocusedAttribute, kCFBooleanTrue) }
-    if try !comes(deadlineNs, { boolean(calls.read(part.el, kAXFocusedAttribute)) == true }) {
-      guard aim.hand != nil, let f = calls.frame(part.el) else { throw Refused(.notFound, "The parts of this date do not take the keyboard.") }
+    var takes = { [calls] in boolean(calls.read(part.el, kAXFocusedAttribute)) == true }
+    if try !comes(deadlineNs, takes) {
+      let deaf = Refused(.notFound, "The parts of this date do not take the keyboard.")
+      guard aim.hand != nil, let f = calls.frame(part.el) else { throw deaf }
       try byHand(.clicks([CGPoint(x: f.midX, y: f.midY)]), aim)
+      // It does not say so itself, so its program has to.
+      let to = Aim(pid: aim.pid, window: aim.window, role: aim.role, web: aim.web, el: part.el)
+      takes = { [self] in hasKeys(to) }
+      guard try comes(deadlineNs, takes) else { throw deaf }
     }
     try still()
     if part.kind == .half { try key(CGKeyCode(kVK_UpArrow), [.maskNumericPad, .maskSecondaryFn], aim.pid, deadlineNs) } else {
-      guard try digits(String(format: part.kind == .year ? "%04d" : "%02d", to), into: part, aim, deadlineNs, hasKeys: { boolean(calls.read(part.el, kAXFocusedAttribute)) == true }) else { return false }
+      guard try digits(String(format: part.kind == .year ? "%04d" : "%02d", to), into: part, aim, deadlineNs, hasKeys: takes) == .taken else { return false }
     }
     _ = try comes(deadlineNs) { control.amount()?.now == Double(to) }
     return true

@@ -8,7 +8,7 @@ private typealias M = MadeUpZones
 final class DeskCamera: Camera {
   var changed = false
   override func glance() -> (CGWindowID, Double) throws -> Tiles {
-    { [unowned self] _, _ in Tiles(width: 160, height: 100, parts: (0..<40 * Tiles.count(100)).map { Tiles.Part(repeating: $0 == 0 && changed ? 200 : 100) }) }
+    { [self] _, _ in Tiles(width: 160, height: 100, parts: (0..<40 * Tiles.count(100)).map { Tiles.Part(repeating: $0 == 0 && changed ? 200 : 100) }) }
   }
 }
 
@@ -347,6 +347,19 @@ private func lateWindows(_ out: inout [String: Bool], _ file: String) {
     out["37 it leaves the screen after \(seconds) s and the list of all windows is empty: \(empty), no window has a desktop: \(mute), or it has none and its program names it: \(named)"] = isSent(empty) && isSent(mute) && isSent(named)
   }
 
+  // From behind: what was pressed is gone, alone or with its window, which macOS lists still.
+  func dies(whole: Bool) -> Told {
+    let desk = desk()
+    desk.eyes.pin = Pin(pid: M.letter, windowId: 10)
+    return press(desk, 0.2) { desk in
+      let screen = madeUp!, gone = [desk.page.kids.last!.el] + (whole ? [desk.page.el] : [])
+      madeUp!.value = { el, name in gone.contains { CFEqual($0, el) } ? nil : screen.value(el, name) }
+    }
+  }
+  let withIt = dies(whole: true), alone = dies(whole: false)
+  out["41 from behind the target is gone with its window: that window is gone: \(withIt)"] = isClosed(withIt, 200)
+  out["41 it is gone and its window stays: the target is: \(alone)"] = alone.verdict == .done(.targetGone)
+
   // A help tag comes up under a pointer that only rests. A menu that opens is what was pressed for.
   let tag = press(desk(), 0.3, draw(M.letter, layer: Int(CGWindowLevelForKey(.helpWindow)))), opens = press(desk(), 0.3, draw(M.letter, layer: Int(CGWindowLevelForKey(.popUpMenuWindow))))
   out["38 a help tag after 0.3 s proves nothing: \(tag)"] = isSent(tag)
@@ -573,6 +586,33 @@ func panelTest() -> Never {
     out["40 nor does the name of the asked one do then: \(view), \(String(describing: named.no?.message))"] = refuses(named, unsure)
     out["40 its address does: \(view)"] = gives(asked)
   }
+  /// The folder is asked, and the slow part lies between its column and the next one, where a file in it is chosen still for so many seconds.
+  func inner(_ seconds: Double) -> (got: WindowResult?, no: Refused?, desk: PanelDesk, ms: UInt64) {
+    open(.columns, tells: true, there: folder) { desk in
+      desk.column(folder)
+      let slow = desk.mac.add(kAXGroupRole, "", CGRect(x: 220, y: 450, width: 80, height: 20), in: desk.panel).el, screen = madeUp!
+      desk.choose(folder + "/hidden-old.png"); isOn(desk); desk.keeps = seconds
+      var isSlow = false
+      madeUp!.value = { el, name in
+        if isSlow, name == kAXRoleAttribute, CFEqual(el, slow) { usleep(900_000) }
+        return screen.value(el, name)
+      }
+      desk.after = { if $0 == "enter" { isSlow = true; TrialClock.after(seconds) { isSlow = false } } }
+    }
+  }
+  let held = inner(60), freed = inner(1.5)
+  out["42 a folder is asked and the look does not reach the file in it that is chosen still: \(String(describing: held.no?.message))"] = refuses(held, unsure)
+  out["42 once a whole look says so its button is pressed, after \(freed.ms) ms"] = gives(freed) && freed.ms >= 1_500
+  // Another file is chosen, and its name comes after more parts than are read of one thing.
+  let deep = open(.icons, tells: false) { desk in
+    desk.lands = "/Users/x/hidden-other.png"
+    desk.after = { [unowned desk] in
+      guard $0 == "enter", let item = desk.panel.kids.last?.kids.first else { return }
+      for _ in 0..<25 { _ = desk.mac.add(kAXGroupRole, "", item.frame, in: item) }
+      item.kids.reverse()
+    }
+  }
+  out["43 the name of what is chosen is not reached: \(String(describing: deep.no?.message))"] = refuses(deep, unsure)
   do { try FileManager.default.removeItem(at: real) } catch { log("the folder of the trial stays") }
   // The panel or its folder sheet is still arriving: what is drawn moves, and the keyboard is with another window for a moment.
   for asSheet in [false, true] {

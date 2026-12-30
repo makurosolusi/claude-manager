@@ -55,25 +55,26 @@ struct FilePanel {
     return own.map { own in e.map { CFEqual(own, $0.el) } == true } == true ? said.merging(["own": true]) { $1 } : said
   }
   /// What this step chooses or gives the program: of a press on a thing that thing, of a key or the panel's own button what is chosen by then. `opens` for
-  /// one thing that is known only, `folders` for a Save window. Of any other step nothing, so that it costs nothing.
-  func aims(_ act: Act, on e: Element?, mayBeOwn: Bool, focus: AXUIElement?, _ calls: PlaceCalls) throws -> (opens: Json?, paths: [String], folders: [String]) {
+  /// one thing that is known only, `folders` what `Probe.panel` says of a Save window's. Of any other step nothing, so that it costs nothing.
+  func aims(_ act: Act, on e: Element?, mayBeOwn: Bool, focus: AXUIElement?, _ calls: PlaceCalls) throws -> (opens: Json?, paths: [String], folders: Json) {
     let isPress = act.verb == .click && act.button == .left && !act.opensMenu
     if isPress, !mayBeOwn {
-      guard let url = e.flatMap({ itemURL($0.el, calls) }), url.isFileURL else { return (nil, [], []) }
-      return (act.count > 1 ? try opens(url, calls) : nil, [url.path], [])
+      guard let url = e.flatMap({ itemURL($0.el, calls) }), url.isFileURL else { return (nil, [], [:]) }
+      return (act.count > 1 ? try opens(url, calls) : nil, [url.path], [:])
     }
-    guard isPress || act.pressesEnter || act.opensByKey else { return (nil, [], []) }
+    guard isPress || act.pressesEnter || act.opensByKey else { return (nil, [], [:]) }
     let found = selection(in: [el], focus: [focus].compactMap { $0 }, calls), only = found.whole && found.urls.count == 1 ? found.urls.first : nil
-    return (try only.map { try opens($0, calls) }, found.urls.map(\.path).sorted(), kind == .save ? popUps(calls) : [])
+    return (try only.map { try opens($0, calls) }, found.urls.map(\.path).sorted(), kind == .save ? popUps(calls) : [:])
   }
   /// The values of its pop-ups. One is "Where", the folder it saves into; macOS gives that one no identifier we know, so a file format comes along.
-  private func popUps(_ calls: PlaceCalls) -> [String] {
+  /// `foldersCut`: not all of the window was read, so "Where" can be missing.
+  private func popUps(_ calls: PlaceCalls) -> Json {
     var values: [String] = []
-    walk([el], limit: 1_000, ms: 800, listing: Listing(.inView, calls.tree)) { e in
+    let isWhole = walk([el], limit: 1_000, ms: 800, listing: Listing(.inView, calls.tree)) { e in
       if e.role == kAXPopUpButtonRole, let value = calls.value(e.el, kAXValueAttribute) as? String { values.append(clean(value)) }
       return true
     }
-    return values
+    return (values.isEmpty ? [:] : ["folders": values]).merging(isWhole ? [:] : ["foldersCut": true]) { $1 }
   }
 }
 
@@ -158,11 +159,12 @@ final class PanelStep {
     if let was {
       var now: Choice = ([], false), said = Says.nothing, since: UInt64?
       /// Only the asked file says yes at once. Where nothing is said for a while, a button that came on did so for the path; one that was on before can be on
-      /// for what was chosen then. A look that was cut short may have missed another file, so there only the address of the asked one counts.
+      /// for what was chosen then. A look that was cut short may have missed another file, so there only the address of the asked one counts, and not
+      /// that of a folder: a file in it can be chosen still, in a column that was not reached.
       func isForIt() -> Bool {
         now = chosen(); said = says(now.items, since: was, of: path)
         since = said == .nothing && now.whole && (!wasOn || isEntered(path, from: was, to: now)) ? since ?? nowNs() : nil
-        return said == .asked || said == .named && now.whole || since.map { nowNs() - $0 >= absentNs } == true
+        return said == .asked && (now.whole || !isFolder(path)) || said == .named && now.whole || since.map { nowNs() - $0 >= absentNs } == true
       }
       if !isForIt() {
         guard try comes(turnsOnNs + absentNs, isForIt) else {
@@ -291,8 +293,9 @@ final class PanelStep {
       if all.count > chosenMax { isWhole = false }
       let isFiles = e.role == kAXListRole || !all.isEmpty && axElements(calls.value(e.el, kAXColumnsAttribute)).count > 1
       for item in all.prefix(chosenMax) {
-        let address = itemAddress(item, calls)
-        items.append(Chosen(item: item, list: e.el, isAmongFiles: isFiles, address: address, name: address == nil ? name(of: item) : nil))
+        let address = itemAddress(item, calls), named = address == nil ? name(of: item) : (name: nil, whole: true)
+        if !named.whole { isWhole = false }
+        items.append(Chosen(item: item, list: e.el, isAmongFiles: isFiles, address: address, name: named.name))
       }
       return true
     }
@@ -325,8 +328,10 @@ final class PanelStep {
   /// A folder that was entered: what was chosen is not chosen any more, and nothing else is.
   private func isEntered(_ path: String, from was: Choice, to now: Choice) -> Bool {
     guard now.whole, now.items.isEmpty || now.items.count < was.items.count && now.items.allSatisfy({ c in was.items.contains { CFEqual($0.item, c.item) } }) else { return false }
-    return calls.onDisk(URL(fileURLWithPath: (path as NSString).expandingTildeInPath).resolvingSymlinksInPath()).folder
+    return isFolder(path)
   }
+  /// One that can be entered, so no program.
+  private func isFolder(_ path: String) -> Bool { calls.onDisk(URL(fileURLWithPath: (path as NSString).expandingTildeInPath).resolvingSymlinksInPath()).folder }
   private func plain(_ url: URL) -> String { folded(url.standardizedFileURL.path) }
   /// Either may have been given by way of a link.
   private func isSame(_ a: URL, _ b: URL) -> Bool {
@@ -342,14 +347,15 @@ final class PanelStep {
     return fits(folderAndName(path).name.replacingOccurrences(of: ":", with: "/")) || fits(shownName((path as NSString).expandingTildeInPath))
   }
   private func folded(_ s: String) -> String { s.precomposedStringWithCanonicalMapping.lowercased() }
-  private func name(of item: AXUIElement) -> String? {
+  /// `whole`: false when none was found and a part of the item was not read.
+  private func name(of item: AXUIElement) -> (name: String?, whole: Bool) {
     var name: String?
-    walk([item], limit: 20, ms: 200, listing: Listing(.inView, calls.tree)) { e in
+    let isRead = walk([item], limit: 20, ms: 200, listing: Listing(.inView, calls.tree)) { e in
       guard e.isText || e.role == kAXTextFieldRole else { return true }
       name = [kAXValueAttribute, kAXTitleAttribute].lazy.compactMap { [calls] in calls.value(e.el, $0) as? String }.first { !$0.isEmpty }
       return name == nil
     }
-    return name
+    return (name, isRead || name != nil)
   }
 
   /// The folder sheet also chooses a file that the panel is not there for, and turns its button on. Only how it is drawn tells it.

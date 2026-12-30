@@ -104,7 +104,7 @@ export function panelRule(act: Act, p: Probe): Verdict | null {
   if (!panel) return null;
   const given = answers(act, p);
   if (given && panel.kind === "open" && fileMayLeave(p)) return { ask: "send", name: p.app };
-  if (given && panel.kind === "save" && foldersOf(p).some(isStartFolder)) return { ask: "protected-app", name: p.app };
+  if (given && panel.kind === "save" && (foldersOf(p).some(isStartFolder) || panel.foldersCut)) return { ask: "protected-app", name: p.app };
   const names = act.verb === "choose" ? act.path.slice(-1) : act.verb === "pick" ? act.rows
     : (act.verb === "click" && !isMenuClick(act)) || given ? [nameOf(t), ...(t.row ?? [])] : [];
   // A path that goes without a question may lie in ~/Library, as iCloud Drive does.

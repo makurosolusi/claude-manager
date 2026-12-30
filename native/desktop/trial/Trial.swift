@@ -256,7 +256,7 @@ private final class FakeEyes: Eyes {
   /// The real reader and judge, of a pretended window.
   override func watch(_ act: Act, check: @escaping () throws -> Void) throws -> Watched {
     inOrder(folder, "watch")
-    return try Watched(Want(act), of: Subject(pid: 4242, window: 7, el: AXUIElementCreateApplication(4242), behind: pin != nil), calls: field.witness(act) { [folder] in
+    return try Watched(Want(act), of: Subject(pid: 4242, window: 7, el: AXUIElementCreateApplication(4242), behind: pin != nil, frame: FakeField.frame), calls: field.witness(act) { [folder] in
       FileManager.default.createFile(atPath: folder.appendingPathComponent("read").path, contents: nil)
     }, ledgers: ledgers, check: check)
   }
