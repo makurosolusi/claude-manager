@@ -27,6 +27,9 @@ export interface ClaudeStatus {
   installs: ClaudeInstallFact[];
 }
 
+/** How long `claude.status` waits for the host's first check before answering without it. */
+const FIRST_CHECK_WAIT_MS = 5000;
+
 export interface ClaudeVersionDeps {
   facts: HostFacts;
   claudeBin: string[];
@@ -37,6 +40,8 @@ export interface ClaudeVersionDeps {
   /** test-only: the other installs to scan (default: PATH and the install folders, only for the default `claude`). */
   installs?: () => string[];
   refreshMs?: number;
+  /** test-only: replaces FIRST_CHECK_WAIT_MS. */
+  firstCheckWaitMs?: number;
   /** Called after every check (the host pushes fresh health); `before` is the version known until now. */
   onChange: (before: string | null) => void;
   log: (line: string) => void;
@@ -78,11 +83,12 @@ export class HostClaudeVersion {
   /** Bumped by each check and each update result: a check that started earlier never overwrites a later one. */
   private gen = 0;
   private timer: ReturnType<typeof setInterval> | undefined;
+  private first: Promise<void> | undefined;
 
   constructor(private readonly d: ClaudeVersionDeps) {}
 
   start(): void {
-    void this.refresh();
+    this.first = this.refresh();
     this.timer = setInterval(() => void this.refresh(), this.d.refreshMs ?? CLAUDE_VERSION_REFRESH_MS);
   }
 
@@ -168,6 +174,16 @@ export class HostClaudeVersion {
     };
   }
 
+  /** `status()`, after the first check when it still runs, so a call right after start does not answer "nothing found". */
+  private async statusAfterFirstCheck(): Promise<ClaudeStatus> {
+    if (!this.d.facts.claudeCheckedAt && this.first) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const limit = new Promise<void>((done) => (timer = setTimeout(done, this.d.firstCheckWaitMs ?? FIRST_CHECK_WAIT_MS)));
+      await Promise.race([this.first, limit]).finally(() => clearTimeout(timer));
+    }
+    return this.status();
+  }
+
   /** The `claude.recheck` verb (Re-check button): a fresh check now, answered with the new status. */
   async recheck(): Promise<ClaudeStatus> {
     if (this.closed) throw new CliError("the host is shutting down", 1, "conflict");
@@ -199,7 +215,7 @@ export class HostClaudeVersion {
 
   /** Host verbs: `claude.update`, `claude.recheck`, `claude.status`, `claude.newest.undo`. */
   handlers() {
-    return { "claude.newest.undo": () => this.undoNewest(), "claude.update": () => this.update(), "claude.recheck": () => this.recheck(), "claude.status": async () => this.status() };
+    return { "claude.newest.undo": () => this.undoNewest(), "claude.update": () => this.update(), "claude.recheck": () => this.recheck(), "claude.status": () => this.statusAfterFirstCheck() };
   }
 
   /** Host shutdown: stops the timer, kills an update in flight and ignores any read that lands later. */

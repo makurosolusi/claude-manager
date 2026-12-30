@@ -11,6 +11,7 @@ import { type DoctorCheck, fixRun } from "./doctor.types.ts";
 /** The host's binary against the one this shell resolves; null when they agree (the Claude Code section shows the version). */
 export function compareHostClaude(host: Pick<ClaudeStatus, "path" | "version" | "error" | "checkedAt">, own: string | null): DoctorCheck | null {
   if (host.error) return { ok: "warn", label: `the host could not read its Claude Code version (${host.error}); press Re-check in Settings › Claude` };
+  if (!host.checkedAt) return { ok: "warn", label: "the host is still checking its Claude Code; run doctor again in a moment" };
   if (!host.path) return { ok: false, label: `the host finds no Claude Code. ${fixRun("claude-manager config set claudePath <path>")}` };
   const path = own; // named so the guide's example check reads the hint as `config set claudePath <path>`
   if (path && realOf(path) !== realOf(host.path)) {

@@ -70,6 +70,8 @@ describe.skipIf(process.platform === "win32")("compiled install, doctor, uninsta
         CLAUDE_CONFIG_DIR: claude,
         CLAUDE_MANAGER_HOME: join(home, ".claude-manager"),
         PATH: `${stubDir}:${process.env.PATH ?? ""}`,
+        // A newer real Claude Code on this machine would be picked over the stub, and it is not signed in under this HOME.
+        CLAUDE_MANAGER_CLAUDE_BIN: stub,
       };
       const run = (...args: string[]) => Bun.spawnSync([bin, ...args], { env, cwd: home, timeout: 30_000 });
 

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
@@ -231,6 +231,47 @@ posix.describe("HostClaudeVersion", () => {
     expect(changes()).toBeGreaterThanOrEqual(1);
     for (let i = 0; i < 50 && reads === 0; i++) await Bun.sleep(10);
     expect(reads).toBe(1);
+  });
+
+  describe("claude.status while the first check runs", () => {
+    const started = (over: Partial<ConstructorParameters<typeof HostClaudeVersion>[0]> = {}) => {
+      let reads = 0;
+      const made = make({ claudeBin: [fakeClaude("2.1.335").bin], read: async () => (reads++, await Bun.sleep(200), "2.1.335"), ...over });
+      made.facts.claudeVersion = null;
+      made.v.start();
+      return { ...made, status: made.v.handlers()["claude.status"], reads: () => reads };
+    };
+
+    test("waits for it, and afterwards answers at once without another check", async () => {
+      const { v, status, reads } = started();
+      expect(await status()).toMatchObject({ path: expect.stringContaining("claude"), version: "2.1.335", checkedAt: expect.any(String) });
+      const t0 = Date.now();
+      expect((await status()).version).toBe("2.1.335");
+      expect(Date.now() - t0).toBeLessThan(100);
+      expect(reads()).toBe(1);
+      v.dispose();
+    });
+
+    test("answers without it once the limit passes", async () => {
+      const { v, status } = started({ firstCheckWaitMs: 20 });
+      const t0 = Date.now();
+      expect((await status()).checkedAt).toBeNull();
+      expect(Date.now() - t0).toBeLessThan(150);
+      v.dispose();
+    });
+
+    test("dispose during the wait still answers", async () => {
+      const { v, status } = started();
+      const pending = status();
+      v.dispose();
+      expect(await pending).toMatchObject({ checkedAt: null });
+    });
+  });
+
+  test("doctor: a host still checking is a warning; a finished check that found no claude is a failure", () => {
+    const none = { path: null, version: null, error: null };
+    expect(compareHostClaude({ ...none, checkedAt: null }, "/x/claude")).toEqual({ ok: "warn", label: "the host is still checking its Claude Code; run doctor again in a moment" });
+    expect(compareHostClaude({ ...none, checkedAt: "2026-12-30T00:00:00.000Z" }, null)).toMatchObject({ ok: false, label: expect.stringContaining("the host finds no Claude Code") });
   });
 
   test("shutdown kills an update in flight and ignores a version read that lands later", async () => {
