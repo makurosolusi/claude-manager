@@ -99,6 +99,7 @@ extension Stage {
     }
     let other = box("second", whole ? besideSize : NSSize(width: 240, height: 160))
     if whole { other.titlePosition = .noTitle }
+    makeRoom(s)
     openBeside(s, "Second", whole ? other : column(other))
     return column(card, box("main", NSSize(width: 240, height: 160)))
   }

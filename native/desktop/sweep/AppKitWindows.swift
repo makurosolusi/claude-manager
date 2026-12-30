@@ -26,6 +26,11 @@ func freePlace(beside main: NSRect, _ taken: [NSRect], in screen: NSRect) -> NSR
   return places.first { place in screen.contains(place) && !(taken + [main]).contains { $0.intersects(place) } }
     ?? NSRect(origin: NSPoint(x: screen.maxX - size.width, y: screen.minY), size: size)
 }
+/// Makes the main window small, its top left corner stays: then a second one lies free beside it on GitHub's small display (1024x768) too.
+@MainActor func makeRoom(_ s: Stage) {
+  let old = s.window.frame, size = NSSize(width: besideSize.width, height: 320)
+  s.window.setFrame(NSRect(origin: NSPoint(x: old.minX, y: old.maxY - size.height), size: size), display: false)
+}
 
 enum Habit { case plain, dead, slow, asks }
 
