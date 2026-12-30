@@ -1,45 +1,51 @@
-import { Check, LoaderCircle, Square } from "lucide-react";
+import { ArrowRight, Check, CircleAlert, LoaderCircle, Square } from "lucide-react";
+import { Button } from "@/components/ui/button.tsx";
 import { useQuickRow, type QuickRowState } from "@/lib/quick.client.ts";
 import { words } from "../../lang/lang.ts";
 
 // What a voice order does on the Mac (T-2373), where the live words stand: what was heard, the steps, the Mac, and Stop while it runs.
 
 const SAY = words(
-  { label: "Voice order", on: (mac: string) => `On ${mac}`, stop: "Stop", done: "Done", stopped: "Stopped", lost: "Lost contact, so I can't tell whether it finished.", notDone: "Handed to the manager", unsure: "sent, not sure it worked" },
-  { label: "Perintah suara", on: (mac) => `Di ${mac}`, stop: "Hentikan", done: "Selesai", stopped: "Dihentikan", lost: "Sambungan putus, jadi belum pasti apakah selesai.", notDone: "Diteruskan ke manager", unsure: "terkirim, belum pasti berhasil" },
+  { label: "Voice order", on: (mac: string) => `On ${mac}`, stop: "Stop", done: "Done", stopped: "Stopped", lost: "Lost contact, so I can't tell whether it finished.", notDone: (why: string) => (why ? `The manager takes over: ${why}` : "The manager takes over"), unsure: "sent, not sure it worked", looking: "Looking at the screen" },
+  { label: "Perintah suara", on: (mac) => `Di ${mac}`, stop: "Hentikan", done: "Selesai", stopped: "Dihentikan", lost: "Sambungan putus, jadi belum pasti apakah selesai.", notDone: (why) => (why ? `Manager melanjutkan: ${why}` : "Manager melanjutkan perintah ini"), unsure: "terkirim, belum pasti berhasil", looking: "Melihat layar" },
 );
+
+const END_ICON = { done: Check, stopped: Square, "not-done": ArrowRight, lost: CircleAlert };
 
 const endLine = (end: NonNullable<QuickRowState["end"]>): string => {
   const t = SAY();
-  return end.how === "not-done" ? (end.why ? `${t.notDone}: ${end.why}` : t.notDone) : t[end.how];
+  return end.how === "not-done" ? t.notDone(end.why) : t[end.how];
 };
 
 export function QuickRowView({ row }: { row: QuickRowState }) {
   const t = SAY();
+  // The step under way at a stop was sent: whether it worked is not known.
+  const unsure = row.end?.how === "stopped" && row.step ? [...row.unsure, row.step] : row.unsure;
+  const EndIcon = row.end && END_ICON[row.end.how];
   return (
     <section aria-label={t.label} className="flex min-w-0 flex-col gap-1 px-4 pt-3 text-xs text-muted-foreground">
       <div className="flex min-w-0 items-start gap-2">
         <p className="min-w-0 flex-1 text-sm break-words text-foreground line-clamp-2">{row.heard}</p>
         {!row.end && (
-          <button type="button" onClick={row.stop} className="inline-flex h-7 flex-none items-center gap-1.5 rounded-md px-2 hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11">
+          <Button type="button" variant="outline" size="sm" onClick={row.stop} className="text-foreground max-sm:h-11">
             <Square aria-hidden className="size-3 fill-current" />{t.stop}
-          </button>
+          </Button>
         )}
       </div>
       {row.mac && <p className="min-w-0 truncate">{t.on(row.mac)}</p>}
-      {row.did.length + row.unsure.length > 0 && (
+      {row.did.length + unsure.length > 0 && (
         <ul className="max-h-24 overflow-y-auto">
           {row.did.map((step, i) => (
             <li key={i} className="flex min-w-0 items-start gap-1.5"><Check aria-hidden className="mt-0.5 size-3 flex-none" /><span className="min-w-0 break-words">{step}</span></li>
           ))}
-          {row.unsure.map((step, i) => (
+          {unsure.map((step, i) => (
             <li key={`unsure-${i}`} className="min-w-0 pl-[1.125rem] break-words">{step} <span className="opacity-70">· {t.unsure}</span></li>
           ))}
         </ul>
       )}
       <p role="status" aria-live="polite" className="flex min-w-0 items-start gap-1.5">
-        {!row.end && row.step && <><LoaderCircle aria-hidden className="mt-0.5 size-3 flex-none animate-spin motion-reduce:animate-none" /><span className="min-w-0 break-words text-foreground">{row.step}</span></>}
-        {row.end && <span className="min-w-0 break-words">{endLine(row.end)}</span>}
+        {!row.end && <><LoaderCircle aria-hidden className="mt-0.5 size-3 flex-none animate-spin motion-reduce:animate-none" /><span className="min-w-0 break-words text-foreground">{row.step ?? t.looking}</span></>}
+        {row.end && EndIcon && <><EndIcon aria-hidden className="mt-0.5 size-3 flex-none text-foreground" /><span className="min-w-0 break-words text-foreground">{endLine(row.end)}</span></>}
       </p>
     </section>
   );

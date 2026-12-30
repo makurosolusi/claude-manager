@@ -19,6 +19,7 @@ import { SilentLine } from "@/components/workspace.silent.tsx";
 import { ReplyStrip } from "@/components/workspace.reply.to.tsx";
 import { sendWithReply } from "@/lib/chat.reply.ts";
 import { planMessageId } from "@/lib/approval.summary.ts";
+import { stopQuickRow } from "@/lib/quick.client.ts";
 import { wentOnLine } from "@/lib/budget.stop.ts";
 import { lazyPage } from "@/lib/lazy.page.tsx";
 import { modelFailed } from "@/lib/smart.client.ts";
@@ -170,7 +171,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           working={f.working}
           waiting={waiting > 0}
           // A turn held from before the last read may be over: Stop (and Escape) do nothing until the chat is read.
-          onStop={() => { if (!s.fresh) return; setStopped(true); act.actions.interrupt(); }}
+          onStop={() => { stopQuickRow(id); if (!s.fresh) return; setStopped(true); act.actions.interrupt(); }}
           onNewChat={() => { location.hash = workspaceHref(root?.id); }}
           meta={meta}
           attach={attach}

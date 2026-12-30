@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QuickRowView } from "../src/web/components/quick.row.tsx";
 import type { ActResult, AgentCall, Reason, Snap } from "../src/desktop/desktop.types.ts";
 import type { QuickOutcome } from "../src/server/quick.session.ts";
 import { createQuickSteps } from "../src/server/quick.steps.ts";
@@ -140,6 +143,37 @@ test("1: go answers at the first step, more tells the rest, one alert and no not
   expect(r.asks.length).toBe(1);
 });
 
+/** The row's list after a Stop that came with `out` on screen. */
+const stoppedList = (out: QuickOut) => {
+  const row = { managerId: "m1", heard: "buka", mac: out.mac, step: out.line ?? null, did: out.did ?? [], unsure: [], end: { how: "stopped" as const }, stop: () => {} };
+  return renderToStaticMarkup(createElement(QuickRowView, { row }));
+};
+
+test("between two steps no line is sent, and each change wakes the waiting page", async () => {
+  const r = rig();
+  const first = hold<Ran>(), second = hold<Ran>();
+  r.onRun = (texts) => (texts[0] === SAFARI ? first.promise : second.promise);
+  await r.call("hint", 1, "buka tab baru di Safari");
+  await r.settle();
+  await r.write(`${SAFARI}\n`, { open: true });
+  const go = r.call("go", 1);
+  await r.advance(60);
+  await go;
+
+  let woken = undefined as QuickOut | undefined;
+  void r.call("more", 1).then((out) => (woken = out));
+  first.resolve({});
+  await r.settle();
+  expect(stoppedList(woken!)).not.toContain("sent, not sure");
+  expect(woken).toEqual({ kind: "steps", mac: "Studio", did: [SAFARI], more: true });
+
+  woken = undefined as QuickOut | undefined;
+  void r.call("more", 1).then((out) => (woken = out));
+  await r.write(`${TAB}\n`, { open: true });
+  expect(woken).toEqual({ kind: "steps", mac: "Studio", did: [SAFARI], line: TAB, more: true });
+  expect(stoppedList(woken!)).toContain("sent, not sure");
+});
+
 test("2: only the newest hint's answer comes out, also between two pages", async () => {
   const r = rig();
   await r.call("hint", 1, "buka");
@@ -222,7 +256,8 @@ test("a first step refused after go was answered: more is a pass with a note, so
   await r.advance(60);
   expect((await go).more).toBe(true);
   slow.resolve({ stopAt: 0, why: "not-found" });
-  const out = await r.call("more", 1);
+  let out = await r.call("more", 1);
+  if (out.more) out = await r.call("more", 1); // the refused step leaving the line is news of its own
   expect(out).toEqual({ kind: "pass", mac: "Studio", did: [], why: "not-found", more: false, note: out.note! });
   expect(out.note).toContain("Nothing was done.");
 });

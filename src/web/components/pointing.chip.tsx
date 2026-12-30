@@ -19,7 +19,7 @@ import { splitReply, type Reply as ReplyQuote } from "../../tasks/reply.line.ts"
 
 const SAY = words(
   {
-    byVoice: "With what was already said or done",
+    byVoice: "Includes what is already done",
     pointing: "Pointing at", maybe: "May be pointing at", about: "About", remove: "Remove what you point at",
     quoted: (quote: string) => `Go to what you quoted: ${quote}`,
     ownMessage: "Your message", managerMessage: "The manager's message", toMessage: (start: string) => `Go to that message: ${start}`,
@@ -28,7 +28,7 @@ const SAY = words(
     quickNeed: ["Explain simply", "What do you advise?", "What if I wait?"],
   },
   {
-    byVoice: "Disertai yang sudah dijawab atau dikerjakan",
+    byVoice: "Termasuk yang sudah selesai",
     pointing: "Menunjuk", maybe: "Mungkin menunjuk", about: "Tentang", remove: "Hapus yang Anda tunjuk",
     quoted: (quote) => `Buka bagian yang Anda kutip: ${quote}`,
     ownMessage: "Pesan Anda", managerMessage: "Pesan manager", toMessage: (start) => `Ke pesan itu: ${start}`,

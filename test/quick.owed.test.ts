@@ -175,7 +175,9 @@ test("leave after the order ended: an owed note becomes the cut-off alert only w
   still.how = () => refused.promise;
   await still.order(1, ONE);
   refused.resolve("not-found");
-  expect((await still.call("more", 1)).note).toContain("Nothing was done.");
+  let out = await still.call("more", 1);
+  if (out.more) out = await still.call("more", 1); // the refused step leaving the line is news of its own
+  expect(out.note).toContain("Nothing was done.");
   await still.call("leave", 1);
   await still.advance(600_000);
   expect(still.alerts).toEqual([]);

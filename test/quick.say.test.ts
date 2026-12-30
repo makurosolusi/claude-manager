@@ -72,9 +72,54 @@ test("reasons in plain words, or nothing", () => {
   expect(whySay("busy", "Rani")).toBe("Rani sedang memakai Mac");
   expect(whySay("busy")).toBe("agent lain sedang memakai Mac");
   expect(whySay("paused")).toBe("mouse sedang Anda pakai");
-  expect(whySay("not-found")).toBe("tidak ada di jendela itu");
+  expect(whySay("not-found")).toBe("yang dicari tidak ada di jendela itu");
+  expect(whySay("covered")).toBe("yang dicari tertutup sesuatu");
+  expect(whySay("disabled")).toBe("yang dicari sedang tidak bisa dipakai");
   for (const why of ["manager", "error", undefined] as const) expect(whySay(why)).toBe("");
   setCurrentLang("en");
   expect(whySay("locked")).toBe("the Mac is locked");
   expect(whySay("busy", "Rani")).toBe("Rani is using the Mac");
+  expect(whySay("not-found")).toBe("what was asked for is not in that window");
+  expect(whySay("covered")).toBe("something lies over what was asked for");
+  expect(whySay("disabled")).toBe("what was asked for is switched off");
+});
+
+const both = (line: string, before: string[] = []) => {
+  const id = stepSay(line, before);
+  setCurrentLang("en");
+  const en = stepSay(line, before);
+  setCurrentLang("id");
+  return [en, id];
+};
+
+test.each([
+  ["cmd+c", "Copy", "Salin"], ["cmd+x", "Cut", "Potong"], ["cmd+v", "Paste", "Tempel"], ["cmd+z", "Undo", "Batalkan"],
+  ["cmd+shift+z", "Redo", "Ulangi"], ["cmd+a", "Select all", "Pilih semua"], ["cmd+s", "Save", "Simpan"], ["cmd+f", "Find", "Cari"],
+  ["cmd+p", "Print", "Cetak"], ["cmd+n", "New", "Buat baru"], ["cmd+q", "Quit the app", "Tutup aplikasi"],
+])("%s is in words in any app", (keys, en, id) => {
+  expect(both(`key ${keys}`)).toEqual([en, id]);
+  expect(both(`key ${keys}`, ['app "Notes"'])).toEqual([en, id]);
+});
+
+test.each([
+  ["cmd+t", "Open a new tab", "Buka tab baru", "⌘T"], ["cmd+w", "Close the tab", "Tutup tab", "⌘W"],
+  ["cmd+shift+t", "Reopen the closed tab", "Buka lagi tab yang ditutup", "⌘⇧T"], ["cmd+r", "Reload the page", "Muat ulang halaman", "⌘R"],
+  ["cmd+l", "Go to the address box", "Ke kotak alamat", "⌘L"],
+])("%s is in words only in a browser", (keys, en, id, glyphs) => {
+  expect(both(`key ${keys}`, ['app "Safari"'])).toEqual([en, id]);
+  for (const before of [[], ['app "Notes"'], ['app "Safari"', 'app "Notes"']]) {
+    expect(both(`key ${keys}`, before)).toEqual([`Press ${glyphs}`, `Tekan ${glyphs}`]);
+  }
+});
+
+test("every browser is one, in any case, and the last app counts", () => {
+  for (const app of ["Safari", "Google Chrome", "chrome", "FIREFOX", "Brave Browser", "Brave", "Microsoft Edge", "Edge", "Arc", "Opera", "Vivaldi"]) {
+    expect(stepSay("key cmd+t", ['app "Notes"', `app "${app}"`, 'click "Save"'])).toBe("Buka tab baru");
+  }
+});
+
+test("modifier order and a repeat do not matter; other keys stay keys", () => {
+  expect(stepSay("key shift+cmd+t", ['app "Safari"'])).toBe("Buka lagi tab yang ditutup");
+  expect(stepSay("key cmd+c x3")).toBe("Salin");
+  for (const keys of ["c", "ctrl+c", "cmd+alt+c", "cmd+shift+c", "cmd++"]) expect(stepSay(`key ${keys}`)).toStartWith("Tekan ");
 });

@@ -39,7 +39,8 @@ export function createOrderRun(d: OrderRunDeps) {
 
   const moved = () => did.length + unsure.length > 0;
   const counted = () => did.length + unsure.length + left.length;
-  const lineNow = () => sent[counted()] ?? sent.at(-1) ?? "";
+  /** The step under way; undefined between steps. */
+  const lineNow = () => sent[counted()];
   const state = () => JSON.stringify([over, did.length + unsure.length, lineNow()]);
   const poke = (): void => { for (const wake of [...waiters]) wake(); };
   const facts = (): OrderFacts => ({ mac: d.mac(), words: d.words, did, unsure, left, why, who, halt });
@@ -105,7 +106,8 @@ export function createOrderRun(d: OrderRunDeps) {
     // Nobody reads this answer: the ending stays for the alert.
     if (gone?.aborted) return { kind: "steps", ...at, more: true };
     shown = state();
-    if (!over) return { kind: "steps", ...at, line: lineNow(), more: true };
+    const line = lineNow();
+    if (!over) return { kind: "steps", ...at, ...(line ? { line } : {}), more: true };
     if (note) {
       offUntold();
       offUntold = d.after(UNTOLD_MS, untold);

@@ -7,6 +7,13 @@ import type { QUICK_STEPS } from "../../voice/quick.words.ts";
 type Verb = (typeof QUICK_STEPS)[number];
 type WindowOp = "left" | "right" | "fill" | "min" | "full" | "close" | "front" | "move" | "size";
 
+// Keys with the modifiers in MODS order.
+const ANY_APP = ["cmd+c", "cmd+x", "cmd+v", "cmd+z", "cmd+shift+z", "cmd+a", "cmd+s", "cmd+f", "cmd+p", "cmd+n", "cmd+q"] as const;
+const IN_BROWSER = ["cmd+t", "cmd+w", "cmd+shift+t", "cmd+r", "cmd+l"] as const;
+type Shortcut = (typeof ANY_APP)[number] | (typeof IN_BROWSER)[number];
+// A regex, not a list: these are app names, not words to translate.
+const BROWSER = /^(safari|(google )?chrome|firefox|brave( browser)?|(microsoft )?edge|arc|opera|vivaldi)$/i;
+
 const q = (name: string) => `"${name}"`;
 
 const STEP = words(
@@ -24,6 +31,12 @@ const STEP = words(
         move: "Move the window", size: "Resize the window",
       } satisfies Record<WindowOp, string>,
     } satisfies Record<Verb, unknown>,
+    shortcut: {
+      "cmd+c": "Copy", "cmd+x": "Cut", "cmd+v": "Paste", "cmd+z": "Undo", "cmd+shift+z": "Redo", "cmd+a": "Select all",
+      "cmd+s": "Save", "cmd+f": "Find", "cmd+p": "Print", "cmd+n": "New", "cmd+q": "Quit the app",
+      "cmd+t": "Open a new tab", "cmd+w": "Close the tab", "cmd+shift+t": "Reopen the closed tab", "cmd+r": "Reload the page",
+      "cmd+l": "Go to the address box",
+    } satisfies Record<Shortcut, string>,
     pause: "Wait a moment",
     gone: (n: string) => `Wait until ${q(n)} is gone`,
   },
@@ -40,6 +53,12 @@ const STEP = words(
         min: "Ciutkan jendela", full: "Jadikan jendela layar penuh", close: "Tutup jendela", front: "Bawa jendela ke depan",
         move: "Pindahkan jendela", size: "Ubah ukuran jendela",
       },
+    },
+    shortcut: {
+      "cmd+c": "Salin", "cmd+x": "Potong", "cmd+v": "Tempel", "cmd+z": "Batalkan", "cmd+shift+z": "Ulangi", "cmd+a": "Pilih semua",
+      "cmd+s": "Simpan", "cmd+f": "Cari", "cmd+p": "Cetak", "cmd+n": "Buat baru", "cmd+q": "Tutup aplikasi",
+      "cmd+t": "Buka tab baru", "cmd+w": "Tutup tab", "cmd+shift+t": "Buka lagi tab yang ditutup", "cmd+r": "Muat ulang halaman",
+      "cmd+l": "Ke kotak alamat",
     },
     pause: "Tunggu sebentar",
     gone: (n) => `Tunggu sampai ${q(n)} hilang`,
@@ -89,7 +108,26 @@ function target(rest: Word[]): { name: string; after: Word[] } | null {
   return { name: word.v, after: rest.slice(i + 1).filter((w) => w.quoted || !/^#\d+$/.test(w.v)) };
 }
 
-function read(line: string): string | null {
+/** The app the last `app` line of `lines` opened. */
+function appIn(lines: string[]): string | undefined {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const [head, name] = split(lines[i]!) ?? [];
+    if (head?.v === "app" && name?.v) return name.v;
+  }
+}
+
+/** The shortcut in words; null when it has none where it is pressed. */
+function shortcutSay(combo: string, before: string[]): string | null {
+  const parts = combo.toLowerCase().split(/\+(?!$)/);
+  const key = parts.pop()!;
+  if (parts.some((p) => !(p in MODS))) return null;
+  const is = [...Object.keys(MODS).filter((m) => parts.includes(m)), key].join("+");
+  const known = (list: readonly string[]) => list.includes(is);
+  if (!known(ANY_APP) && !(known(IN_BROWSER) && BROWSER.test(appIn(before) ?? ""))) return null;
+  return STEP().shortcut[is as Shortcut];
+}
+
+function read(line: string, before: string[]): string | null {
   const all = split(line);
   if (!all?.length) return null;
   const [head, ...tail] = all as [Word, ...Word[]];
@@ -98,7 +136,7 @@ function read(line: string): string | null {
   const verb = head.v as Verb;
   switch (verb) {
     case "type": return rest.length ? t.verb.type() : null;
-    case "key": return rest[0]?.v ? t.verb.key(keysSay(rest[0].v)) : null;
+    case "key": return rest[0]?.v ? (shortcutSay(rest[0].v, before) ?? t.verb.key(keysSay(rest[0].v))) : null;
     case "app": case "menu": return rest[0]?.v ? t.verb[verb](rest[0].v) : null;
     case "window": {
       const op = rest.find((w) => !w.quoted && OPS.has(w.v));
@@ -129,8 +167,8 @@ function read(line: string): string | null {
   }
 }
 
-/** A step line in words; one that cannot be read is never shown as written. */
-export const stepSay = (line: string): string => read(line) ?? STEP().one;
+/** A step line in words, `before` being the lines ahead of it; one that cannot be read is never shown as written. */
+export const stepSay = (line: string, before: string[] = []): string => read(line, before) ?? STEP().one;
 
 const WHY = words(
   {
@@ -138,8 +176,8 @@ const WHY = words(
     locked: "the Mac is locked", busy: (who: string) => `${who || "another agent"} is using the Mac`, paused: "you have the mouse",
     asking: "a question is waiting for your answer", stopped: "Stop was pressed", "see-first": "", changed: "the screen changed",
     secure: "that is a password box", never: "that window may not be touched", denied: "you said no", helper: "", "bad-input": "",
-    "not-found": "it is not in the window", ambiguous: "more than one thing has that name", covered: "something else lies over it",
-    disabled: "it is switched off", "not-as-typed": "it shows something else than was asked", "other-app": "another app came to the front",
+    "not-found": "what was asked for is not in that window", ambiguous: "more than one thing has that name", covered: "something lies over what was asked for",
+    disabled: "what was asked for is switched off", "not-as-typed": "it shows something else than was asked", "other-app": "another app came to the front",
     away: "its window is out of sight", cancelled: "it was cancelled", "bad-line": "", manager: "", "broke-off": "",
     "too-long": "it took too long", "no-screen": "the screen could not be seen", unsaid: "", closing: "the dashboard was closed", error: "",
   } satisfies Record<Exclude<QuickWhy | QuickHalt, "busy">, string> & { busy: (who: string) => string },
@@ -148,8 +186,8 @@ const WHY = words(
     locked: "Mac terkunci", busy: (who) => `${who || "agent lain"} sedang memakai Mac`, paused: "mouse sedang Anda pakai",
     asking: "ada pertanyaan yang menunggu jawaban Anda", stopped: "Hentikan sudah ditekan", "see-first": "", changed: "layarnya berubah",
     secure: "itu kotak password", never: "jendela itu tidak boleh disentuh", denied: "Anda menjawab tidak", helper: "", "bad-input": "",
-    "not-found": "tidak ada di jendela itu", ambiguous: "ada lebih dari satu dengan nama itu", covered: "tertutup sesuatu",
-    disabled: "sedang tidak bisa dipakai", "not-as-typed": "isinya tidak sama dengan yang diminta", "other-app": "aplikasi lain muncul di depan",
+    "not-found": "yang dicari tidak ada di jendela itu", ambiguous: "ada lebih dari satu dengan nama itu", covered: "yang dicari tertutup sesuatu",
+    disabled: "yang dicari sedang tidak bisa dipakai", "not-as-typed": "isinya tidak sama dengan yang diminta", "other-app": "aplikasi lain muncul di depan",
     away: "jendelanya tidak terlihat", cancelled: "dibatalkan", "bad-line": "", manager: "", "broke-off": "",
     "too-long": "terlalu lama", "no-screen": "layarnya tidak bisa dilihat", unsaid: "", closing: "dashboard ditutup", error: "",
   },

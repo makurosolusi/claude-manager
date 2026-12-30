@@ -1,13 +1,14 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SentText } from "../src/web/components/pointing.chip.tsx";
-import { stashNote, withNote } from "../src/web/lib/quick.client.ts";
+import * as client from "../src/web/lib/quick.client.ts";
+import { setQuickRow, stashNote, withNote } from "../src/web/lib/quick.client.ts";
 import { splitPointing, stripPointing } from "../src/tasks/pointing.line.ts";
 import { refLine, stripRef } from "../src/tasks/reply.line.ts";
 
 // T-2373: a quick answer's note travels with his words in one form, and nothing shows or keeps it as something he said.
 
-const CHIP = "With what was already said or done";
+const CHIP = "Includes what is already done";
 const POINTING = 'Owner is pointing at: button "Save" on /workspace (ref button:Save)';
 const bubble = (text: string) => renderToStaticMarkup(<SentText text={text}>{(said) => <p>{said}</p>}</SentText>);
 /** A message as sendWorkspaceMessage builds it. */
@@ -16,6 +17,22 @@ const sent = (words: string, note: string, pointing?: string) => {
   stashNote("chip", words, note);
   return `${words}\n\n[${withNote("chip", words, pointing)}]`;
 };
+
+test("stopQuickRow stops only that chat's running row", () => {
+  let stops = 0;
+  const row = { managerId: "m1", heard: "buka Safari", mac: "Studio", step: null, did: [], unsure: [], end: null, stop: () => { stops++; } };
+  setQuickRow(null);
+  client.stopQuickRow("m1");
+  setQuickRow(row);
+  client.stopQuickRow("m2");
+  setQuickRow({ ...row, end: { how: "done" } });
+  client.stopQuickRow("m1");
+  expect(stops).toBe(0);
+  setQuickRow(row);
+  client.stopQuickRow("m1");
+  expect(stops).toBe(1);
+  setQuickRow(null);
+});
 
 test("words and note: his words and the chip, no bracket; the note is the chip's title", () => {
   const text = sent("buka Safari", "Safari is open");

@@ -102,11 +102,13 @@ export function createQuickTurns(d: {
     shown = turn;
     const before = row?.heard === heard ? row : null;
     real = out.more ? null : out.kind === "steps" && !out.note ? { how: "done" } : { how: "not-done", why: whySay(out.why, out.who) };
+    // A shortcut reads by the app opened ahead of it.
+    const did = out.did ?? [], unsure = out.unsure ?? [];
     show({
       managerId: d.managerId, heard, mac: out.mac || before?.mac || "", end: before?.end?.how === "stopped" ? before.end : real, stop: stopRow,
-      step: out.more && out.line ? stepSay(out.line) : null,
-      did: out.did?.map(stepSay) ?? before?.did ?? [],
-      unsure: out.kind === "steps" ? (out.unsure ?? []).map(stepSay) : before?.unsure ?? [],
+      step: out.more && out.line ? stepSay(out.line, [...did, ...unsure]) : null,
+      did: out.did?.map((line, i) => stepSay(line, did.slice(0, i))) ?? before?.did ?? [],
+      unsure: out.kind === "steps" ? unsure.map((line, i) => stepSay(line, [...did, ...unsure.slice(0, i)])) : before?.unsure ?? [],
     });
   }
 

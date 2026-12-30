@@ -95,7 +95,7 @@ describe("an order", () => {
     await h.say("buka Safari");
     await advance(5_000);
     expect(h.sent).toEqual(["buka Safari\n\n[By voice: Stopped at the second step]"]);
-    expect(getQuickRow()!.end).toEqual({ how: "not-done", why: "it is not in the window" });
+    expect(getQuickRow()!.end).toEqual({ how: "not-done", why: "what was asked for is not in that window" });
     h.c.stop(null);
   });
 
@@ -203,7 +203,8 @@ describe("the row in Indonesian", () => {
     expect(html()).toContain("animate-spin");
     more.answer(over({ did: ['app "Safari"', 'type "rahasia saya"'], unsure: ['fill "Nama" "Budi"'] }));
     await advance(5_000);
-    expect(html().match(/lucide-check/g)).toHaveLength(2);
+    // Two done steps and the end line's mark.
+    expect(html().match(/lucide-check/g)).toHaveLength(3);
     expect(html().match(/belum pasti/g)).toHaveLength(1);
     expect(html()).toContain("Selesai");
     expect(html()).not.toMatch(/rahasia|Budi|app &quot;/);
@@ -211,9 +212,9 @@ describe("the row in Indonesian", () => {
   });
 
   test.each([
-    ["locked" as const, "Diteruskan ke manager: Mac terkunci<"],
-    ["manager" as const, "Diteruskan ke manager<"],
-    [undefined, "Diteruskan ke manager<"],
+    ["locked" as const, "Manager melanjutkan: Mac terkunci<"],
+    ["manager" as const, "Manager melanjutkan perintah ini<"],
+    [undefined, "Manager melanjutkan perintah ini<"],
   ])("handed over, why %p", async (why, line) => {
     const h = await talk();
     answers = [steps(), over({ note: "The Mac is locked.", why })];

@@ -50,6 +50,10 @@ const subs = new Set<() => void>();
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 export const getQuickRow = (): QuickRowState | null => row;
 export const useQuickRow = (): QuickRowState | null => useSyncExternalStore(subscribe, getQuickRow, getQuickRow);
+/** Stops the order of `managerId`'s chat, when one still runs. */
+export function stopQuickRow(managerId: string): void {
+  if (row?.managerId === managerId && !row.end) row.stop();
+}
 export function setQuickRow(next: QuickRowState | null): void {
   row = next;
   subs.forEach((f) => f());
