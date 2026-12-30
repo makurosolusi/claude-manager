@@ -112,23 +112,38 @@ describe("one lit voice control at a time", () => {
     }
   });
 
-  test("8: no conversation possible here: no waveform; at most one lit", () => {
-    for (const [c, count] of [[{}, 0], [{ view: on }, 1], [{ view: { ...on, ready: false } }, 0], [{ view: on, mic: "recording" }, 1]] as const) {
+  test("8: no conversation possible here: no waveform; no arrow once the speaker shows; at most one lit", () => {
+    for (const [c, count, shown] of [[{}, 0, 3], [{ view: on }, 1, 2], [{ view: { ...on, ready: false } }, 0, 3], [{ view: on, mic: "recording" }, 1, 3]] as const) {
       const html = render({ ...c, canConverse: false });
       expect(button(html, "Conversation")).toBeUndefined();
-      expect(buttons(html)).toHaveLength(3);
+      expect(buttons(html)).toHaveLength(shown);
+      expect(html.includes("aria-haspopup")).toBe(shown === 3);
       expect(lit(html)).toHaveLength(count);
     }
   });
 
   test("9: on a phone mic, the speaker only while replies are on, and the arrow; End alone in a conversation", () => {
     const idle = render({ view: on });
-    expect(phone(idle).map(label)).toEqual(["Talk", "Voice replies: on, answers are read aloud", "More ways to use your voice. Voice replies are on"]);
+    expect(phone(idle).map(label)).toEqual(["Talk", "Voice replies: on, answers are read aloud", "More ways to use your voice"]);
     expect(lit(phone(idle).join(""))).toHaveLength(1);
+    expect(idle).not.toContain('aria-label="Voice replies: on, answers are read aloud" role="menuitem"');
+    expect(idle.match(/role="menuitem"/g)).toHaveLength(1);
+    // Dictating hides the speaker, so the menu and the arrow's name say it instead.
+    const dictating = render({ view: on, mic: "recording" });
+    expect(button(dictating, "More ways")).toContain('aria-label="More ways to use your voice. Voice replies are on"');
+    expect(dictating.match(/role="menuitem"/g)).toHaveLength(2);
     expect(phone(render()).map(label)).toEqual(["Talk", "More ways to use your voice"]);
     const talking = render({ view: on, conv: { state: "speaking" } });
     expect(phone(talking).map(label)).toEqual(["End conversation"]);
     expect(lit(phone(talking).join(""))).toHaveLength(1);
+  });
+
+  test("the arrow is for a phone only; conversation and speaker stay on a wide screen", () => {
+    for (const view of [off, on, { ...on, ready: false }]) {
+      const html = render({ view });
+      expect(button(html, "More ways")).toMatch(/(?<![\w:-])sm:hidden/);
+      for (const name of ["Talk", "Conversation", "Voice replies"]) expect(button(html, name)).not.toMatch(/(?<![\w:-])sm:hidden/);
+    }
   });
 
   test("10: a host without voice replies has no speaker and no menu row", () => {

@@ -5,7 +5,8 @@ import { VoiceButton, VoiceMenu, VoiceNote, VoiceToggles } from "../src/web/comp
 import { applyFrame, REPLIES_SAY, viewOf,VOICE_KEY_HREF, type RepliesState, type RepliesView } from "../src/web/lib/voice.replies.ts";
 
 const noop = () => {};
-const render = (view: RepliesView | null, setUp?: string) => renderToStaticMarkup(createElement(VoiceMenu, { replies: { view, turnOn: noop, turnOff: noop }, setUp }));
+/** While dictating no speaker stands beside the mic, so the menu has the entry in every state. */
+const render = (view: RepliesView | null, setUp?: string, dictating = true) => renderToStaticMarkup(createElement(VoiceMenu, { replies: { view, turnOn: noop, turnOff: noop }, setUp, dictating }));
 const on: RepliesView = { on: true, ready: true, why: null, idle: false };
 const frame = (o: Record<string, unknown>) => ({ type: "voiceMode", id: "e1", managerId: "m1", scope: "web", on: true, ready: true, at: 1, ...o });
 
@@ -34,13 +35,19 @@ describe("voice replies in the voice menu", () => {
   test("the entry turns it on when off and off when on", () => {
     const calls: string[] = [];
     const press = (view: RepliesView) => {
-      const menu = VoiceMenu({ replies: { view, turnOn: () => calls.push("on"), turnOff: () => calls.push("off") } }) as unknown as { props: { children: ({ props: { name?: string; onSelect: () => void } } | false | undefined)[] } };
+      const menu = VoiceMenu({ replies: { view, turnOn: () => calls.push("on"), turnOff: () => calls.push("off") }, dictating: true }) as unknown as { props: { children: ({ props: { name?: string; onSelect: () => void } } | false | undefined)[] } };
       const entry = menu.props.children.find((c) => c && c.props.name === "Voice replies");
       if (entry) entry.props.onSelect();
     };
     press({ ...on, on: false });
     press(on);
     expect(calls).toEqual(["on", "off"]);
+  });
+
+  test("no entry while the speaker stands beside the mic; off or not set up keeps it", () => {
+    expect(render(on, undefined, false)).not.toContain("Voice replies");
+    expect(render({ ...on, on: false }, undefined, false)).toContain('aria-label="Voice replies: off"');
+    expect(render({ ...on, ready: false }, undefined, false)).toContain('aria-label="Voice replies: on, once voice is set up"');
   });
 
   test("a quiet-stretch switch-off says so in plain words, until it is closed", () => {

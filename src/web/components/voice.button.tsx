@@ -55,16 +55,20 @@ interface MenuProps {
   replies: Pick<ReturnType<typeof useVoiceReplies>, "view" | "turnOn" | "turnOff">;
   /** Where voice is set up; only while it is not. */
   setUp?: string;
+  dictating?: boolean;
 }
 
-/** What the voice button does besides dictating. A host that does not know voice replies has no entry for them. */
-export function VoiceMenu({ conversation: c, replies: { view, turnOn, turnOff }, setUp }: MenuProps) {
+/** A phone has the speaker beside the mic only then. */
+const speakerShown = (view: MenuProps["replies"]["view"], dictating?: boolean): boolean => !!view?.on && view.ready && !dictating;
+
+/** What has no button of its own on a phone. A host that does not know voice replies has no entry for them. */
+export function VoiceMenu({ conversation: c, replies: { view, turnOn, turnOff }, setUp, dictating }: MenuProps) {
   const t = SAY();
   return (
     <div role="menu" aria-label={t.voice} className="w-80 max-w-full py-1">
       {c && <ComposerEntry icon={AudioLines} name={t.conv} state={t.talk} disabled={c.busy} onSelect={c.start} />}
       {c && <p className="px-3 pb-2 text-xs text-muted-foreground">{CONV_BUTTON_SAY().tip}</p>}
-      {view && <ComposerEntry icon={Volume2} name={t.replies} state={!view.on ? t.off : view.ready ? t.aloud : t.onceSetUp} mark={view.on && view.ready ? "info" : undefined} onSelect={view.on ? turnOff : turnOn} />}
+      {view && !speakerShown(view, dictating) && <ComposerEntry icon={Volume2} name={t.replies} state={!view.on ? t.off : view.ready ? t.aloud : t.onceSetUp} mark={view.on && view.ready ? "info" : undefined} onSelect={view.on ? turnOff : turnOn} />}
       {setUp && <p className="border-t px-3 py-2 text-xs text-muted-foreground"><SetUp href={setUp} /></p>}
     </div>
   );
@@ -78,8 +82,9 @@ const WAITING = "disabled:opacity-50 disabled:hover:bg-transparent disabled:hove
  * the speaker while replies are read aloud; the rest stays in the menu below sm. While dictating a phone shows neither, so the
  * recording button has the room. Replies switched on before voice works look off, and a click opens the voice settings.
  */
-export function VoiceToggles({ conversation: c, replies: { view, turnOn, turnOff }, dictating }: Pick<MenuProps, "conversation" | "replies"> & { dictating?: boolean }) {
+export function VoiceToggles({ conversation: c, replies: { view, turnOn, turnOff }, dictating }: Pick<MenuProps, "conversation" | "replies" | "dictating">) {
   const t = SAY();
+  const shown = speakerShown(view, dictating);
   const state = view && `${t.replies}: ${!view.on ? t.off : view.ready ? t.aloud : t.onceSetUp}`;
   const heard = !!view?.on && view.ready;
   const Speaker = heard ? Volume2 : VolumeX;
@@ -94,7 +99,7 @@ export function VoiceToggles({ conversation: c, replies: { view, turnOn, turnOff
       {view && state && (
         <Tooltip side="top" content={state}>
           <button type="button" data-focus-skip="" aria-label={state} aria-pressed={heard} disabled={dictating} onClick={press}
-            className={cn(VOICE_BTN, WAITING, (!heard || dictating) && "max-sm:hidden", heard && !dictating && "bg-tone-info-bg text-tone-info-fg hover:bg-tone-info-bg hover:text-tone-info-fg")}>
+            className={cn(VOICE_BTN, WAITING, !shown && "max-sm:hidden", shown && "bg-tone-info-bg text-tone-info-fg hover:bg-tone-info-bg hover:text-tone-info-fg")}>
             <Speaker aria-hidden className="size-4" />
           </button>
         </Tooltip>
@@ -114,7 +119,7 @@ interface Props extends TalkProps {
   send: ConvDeps["send"];
 }
 
-/** The message box's voice buttons: the mic dictates, conversation and voice replies sit beside it (and in its menu). While a conversation runs, the button that ends it stands there alone. */
+/** The message box's voice buttons: the mic dictates, conversation and voice replies sit beside it. While a conversation runs, the button that ends it stands there alone. */
 export function VoiceButton({ managerId, canConverse, canSwitch, working, send, onText, onLive }: Props) {
   const talk = useTalk({ onText, onLive });
   const conv = useConversation({ managerId: canConverse ? managerId : undefined, send, working, onLive });
@@ -158,7 +163,9 @@ export function VoiceControls({ talk, conv, replies, managed, canConverse, micBu
   const on = conv.state !== "off";
   const dictating = talk.mic.state !== "idle";
   const { view } = replies;
-  const speaks = view?.on ? (view.ready ? t.repliesOn : REPLIES_SAY().setupText) : null;
+  const shown = speakerShown(view, dictating);
+  // A shown speaker says by itself that replies are on.
+  const speaks = view?.on ? (!view.ready ? REPLIES_SAY().setupText : shown ? null : t.repliesOn) : null;
   const more = speaks ? t.moreAnd(speaks) : t.more;
   const paused = conv.state === "paused";
   const conversation = canConverse ? { busy: micBusy, start: conv.start } : undefined;
@@ -186,16 +193,16 @@ export function VoiceControls({ talk, conv, replies, managed, canConverse, micBu
         ) : <TalkButton talk={talk} tip={t.talkTip} />}
         {/* A running conversation takes their place, menu included: answers are always spoken in it. */}
         {!on && managed && <VoiceToggles conversation={conversation} replies={replies} dictating={dictating} />}
-        {!on && managed && (canConverse || view) && (
+        {!on && managed && (conversation || (view && !shown)) && (
           <Popover align="end" label={t.voice} trigger={(p) => (
             <Tooltip side="top" content={more} suppressed={p["aria-expanded"]}>
               <button type="button" aria-haspopup="menu" aria-label={more} {...p} onClick={onMenu}
-                className={cn(VOICE_BTN, "min-w-6 aria-expanded:bg-accent")}>
+                className={cn(VOICE_BTN, "min-w-6 aria-expanded:bg-accent sm:hidden")}>
                 <ChevronDown aria-hidden className="size-3" />
               </button>
             </Tooltip>
           )}>
-            <VoiceMenu conversation={conversation} replies={replies} setUp={setUp} />
+            <VoiceMenu conversation={conversation} replies={replies} setUp={setUp} dictating={dictating} />
           </Popover>
         )}
       </span>
