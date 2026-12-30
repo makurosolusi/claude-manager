@@ -8,13 +8,15 @@ const HELD_LABEL = "Terdengar, tidak dikirim";
 const START = 'button[aria-label="Percakapan"]', END = 'button[aria-label="Akhiri percakapan"]';
 
 /** Runs in the page: it must not use anything from outside. */
-function hook(heldLabel: string, endSelector: string): void {
+function hook(heldLabel: string, endSelector: string, companion: string): void {
   const w = window as unknown as Record<string, unknown> & { talkEvent(s: string): void };
   if (w.talkOpen) return;
   const tell = (e: Record<string, unknown>) => w.talkEvent(JSON.stringify({ t: Date.now(), ...e }));
   try {
     localStorage.setItem("cm-theme", "dark");
     localStorage.setItem("cm-lang", "id");
+    localStorage.setItem("cm.voice.companion", companion);
+    localStorage.setItem("cm.voice.companion.v2", "1");
   } catch { return; } // about:blank has no storage and no app
   // The microphone.
   const opens = new Map<number, () => void>();
@@ -52,6 +54,22 @@ function hook(heldLabel: string, endSelector: string): void {
     since = Date.now();
     top = 0;
   };
+  // What the speech detector makes of each piece of sound. The app imports the same module by the same address.
+  type Session = { run(...a: unknown[]): Promise<{ output?: { data: ArrayLike<number> } }> };
+  type Ort = { InferenceSession: { create(...a: unknown[]): Promise<Session> } };
+  void import(`${location.origin}/assets/vad/ort.wasm.bundle.min.mjs`).then((ort: Ort) => {
+    const create = ort.InferenceSession.create.bind(ort.InferenceSession);
+    ort.InferenceSession.create = async (...a) => {
+      const s = await create(...a);
+      const run = s.run.bind(s);
+      s.run = async (...b) => { const out = await run(...b); tell({ ev: "voice", p: Number(out.output?.data[0] ?? 0) }); return out; };
+      return s;
+    };
+  }).catch((err: unknown) => console.error("the speech detector is not watched", err));
+  const record = MediaRecorder.prototype.start, done = MediaRecorder.prototype.stop;
+  const since2 = new WeakMap<MediaRecorder, number>();
+  MediaRecorder.prototype.start = function (ms?: number) { since2.set(this, Date.now()); return record.call(this, ms); };
+  MediaRecorder.prototype.stop = function () { tell({ ev: "clipMade", ms: Date.now() - (since2.get(this) ?? Date.now()) }); return done.call(this); };
   // The reply: only clips that were fetched, not the tones.
   const clips = new WeakMap<object, number>();
   let made = 0;
@@ -111,9 +129,13 @@ function hook(heldLabel: string, endSelector: string): void {
   // What stands on the screen.
   let held: string | null = null, state: string | null = null;
   setInterval(() => {
-    const row = document.querySelector(`section[aria-label="${heldLabel}"]:not([inert])`);
-    const text = row?.querySelector("p")?.textContent ?? null;
-    if (text !== held) tell({ ev: "held", text: (held = text) });
+    const rows = [...document.querySelectorAll(`[aria-label="${heldLabel}"]:not([inert])`)].filter((e) => e.checkVisibility());
+    const text = rows[0]?.querySelector("p")?.textContent ?? null;
+    const places = rows.map((e) => (e.matches("[data-held-row]") ? "row" : e.closest("[data-balloon]") ? "balloon" : "notice"));
+    if (`${text}${places}` !== held) {
+      held = `${text}${places}`;
+      tell({ ev: "held", text, places, send: rows.some((e) => [...e.querySelectorAll("button")].some((b) => b.textContent === "Kirim")) });
+    }
     const now = document.querySelector(endSelector) ? "on" : "off";
     if (now !== state) tell({ ev: "state", text: (state = now) });
   }, 25);
@@ -127,6 +149,8 @@ export interface TalkPage {
   waitFor(selector: string, ms: number): Promise<void>;
   /** The microphone `id` may open now. */
   letOpen(id: number): Promise<void>;
+  /** To the Home page, where no chat is on screen. */
+  goHome(): Promise<void>;
   picture(path: string, width: number, height: number): Promise<void>;
   close(): Promise<void>;
 }
@@ -134,7 +158,10 @@ export const SELECTORS = { start: START, end: END, send: `section[aria-label="${
 const WIDE = { width: 1440, height: 900 };
 const PHONE_MAX = 640;
 
-export async function openPage(port: number, url: string, on: (e: PageEvent) => void, say: (line: string) => void): Promise<TalkPage> {
+export interface PageOptions { port: number; url: string; companion: "on" | "min"; on(e: PageEvent): void; say(line: string): void }
+
+export async function openPage(o: PageOptions): Promise<TalkPage> {
+  const { port, url, on, say } = o;
   const made = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" });
   if (!made.ok) throw new Error(`Chrome made no page: ${made.status}`);
   const target = (await made.json()) as { id: string; webSocketDebuggerUrl: string };
@@ -163,7 +190,7 @@ export async function openPage(port: number, url: string, on: (e: PageEvent) => 
   await call("Page.enable");
   await call("Runtime.enable");
   await call("Runtime.addBinding", { name: "talkEvent" });
-  await call("Page.addScriptToEvaluateOnNewDocument", { source: `(${hook.toString()})(${JSON.stringify(HELD_LABEL)}, ${JSON.stringify(END)});` });
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: `(${hook.toString()})(${JSON.stringify(HELD_LABEL)}, ${JSON.stringify(END)}, ${JSON.stringify(o.companion)});` });
   await size(WIDE.width, WIDE.height);
   await call("Page.navigate", { url });
 
@@ -181,6 +208,7 @@ export async function openPage(port: number, url: string, on: (e: PageEvent) => 
       for (let i = 0; i < times; i++) for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: i + 1 });
     },
     letOpen: (id) => evaluate(`window.talkOpen(${id})`),
+    goHome: () => evaluate(`void (location.hash = "#/")`),
     async picture(path, width, height) {
       await size(width, height);
       await Bun.sleep(400); // the layout for this width

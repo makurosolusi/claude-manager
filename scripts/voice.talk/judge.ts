@@ -1,5 +1,8 @@
 // What a case expects, and what its events say about it. No side effects, so it is tested without a browser.
 
+/** Where the held words stand: above the composer, in the companion's balloon, or in a notice. */
+export type Place = "row" | "balloon" | "notice";
+
 /** What the page tells; `t` is the time of day in ms. */
 export type PageEvent = { t: number } & (
   | { ev: "mic"; id: number; over: boolean }
@@ -7,11 +10,13 @@ export type PageEvent = { t: number } & (
   | { ev: "level"; rms: number }
   | { ev: "clip"; clip: number; from: number; seconds: number }
   | { ev: "clipOver"; clip: number }
+  | { ev: "voice"; p: number }
+  | { ev: "clipMade"; ms: number }
   | { ev: "volume"; low: boolean }
   | { ev: "post"; text: string }
   | { ev: "judge"; do?: string; text: string; kind: string; late: boolean; ms: number }
   | { ev: "words"; by: "live" | "final" | "clip"; text: string; error: unknown }
-  | { ev: "held"; text: string | null }
+  | { ev: "held"; text: string | null; places: Place[]; send: boolean }
   | { ev: "state"; text: string }
 );
 
@@ -24,10 +29,14 @@ export interface Expect {
   sent: readonly string[];
   /** The line "Terdengar, tidak dikirim" must have shown one of these sentences. */
   held?: readonly string[];
+  /** Where it must stand; the row in the chat unless something else is said. */
+  place?: Place;
   /** What must have happened to the reply under the sound named `during`. */
   reply?: "went on" | "broken off";
   /** The sound that falls into the reply. */
   during?: string;
+  /** The trial ends when the message is out, before any reply. */
+  endsSent?: boolean;
 }
 
 export interface Reply { how: "none" | "went on" | "paused" | "broken off"; pausedMs: number; /** From the sound's begin to the silence. */ quietMs: number | null }
@@ -56,7 +65,7 @@ export function within(want: string, got: string): number {
 }
 
 /** Speech recognition writes a sentence a little differently each time. */
-const SAME = 0.6;
+export const SAME = 0.6;
 const HEARD = 0.4;
 /** A clip that ends this close to its length was played to its end. */
 const FULL_S = 0.3;
@@ -137,8 +146,11 @@ export function judge(expect: Expect, events: readonly PageEvent[], played: read
   const sent = prompts.map((p) => p.text);
   const rest = [...sent];
   let last = -1;
+  // "Send it" and "don't send it" are nearly the same words: a prompt belongs to the sentence it is most like.
+  const all = [...expect.sent, ...played.flatMap((p) => p.text ?? [])];
+  const isIt = (want: string, got: string) => alike(want, got) >= SAME && all.every((s) => alike(s, got) <= alike(want, got));
   for (const want of expect.sent) {
-    const at = rest.findIndex((got) => alike(want, got) >= SAME);
+    const at = rest.findIndex((got) => isIt(want, got));
     if (at < 0) { why.push(`not sent: "${want}"`); continue; }
     if (at < last) why.push(`sent out of order: "${want}"`);
     last = at;
@@ -146,16 +158,43 @@ export function judge(expect: Expect, events: readonly PageEvent[], played: read
   }
   for (const got of rest) if (got) why.push(`sent, and must not be: "${got}"`);
   const held = events.flatMap((e) => (e.ev === "held" && e.text ? [e.text] : []));
-  for (const want of expect.held ?? []) if (!held.some((h) => within(want, h) >= HEARD)) why.push(`the line "Terdengar, tidak dikirim" did not show "${want}"`);
+  const shown = events.flatMap((e) => (e.ev === "held" && e.text ? [e] : []));
+  const place = expect.place ?? "row";
+  for (const want of expect.held ?? []) {
+    const it = shown.filter((h) => within(want, h.text!) >= HEARD);
+    if (!it.length) why.push(`"Terdengar, tidak dikirim" did not show "${want}"`);
+    else if (!it.some((h) => h.places.includes(place))) why.push(`the held words stood in the ${it[0]!.places.join(" and ")}, not in the ${place}`);
+    else if (!it.some((h) => h.send)) why.push("the held words had no Kirim");
+  }
+  if (shown.some((h) => h.places.length > 1)) why.push("the held words stood in two places at once");
   const during = played.find((p) => p.name === expect.during);
   const reply = during ? replyAt(events, during.from) : lastReply(events);
   if (expect.during && reply.how === "none") why.push("no reply played under the sound");
   else if (expect.reply && reply.how !== expect.reply && !(expect.reply === "went on" && reply.how === "paused")) why.push(`the reply ${reply.how === "went on" ? reply.how : `was ${reply.how}`}`);
   // Nothing sounds over the first reply here, so it is spoken to its end.
-  else if (!expect.during && expect.sent.length && reply.how !== "went on") why.push(reply.how === "none" ? "the reply was not spoken" : `the first reply was ${reply.how}, with nothing sounding over it`);
+  else if (!expect.during && !expect.endsSent && expect.sent.length && reply.how !== "went on") why.push(reply.how === "none" ? "the reply was not spoken" : `the first reply was ${reply.how}, with nothing sounding over it`);
   const order = played.find((p) => p.text && expect.sent[0] && p.text === expect.sent[0]);
   const first = order && events.find((e) => e.ev === "clip" && e.t > order.to);
   return { pass: !why.length, why, sent, held, reply, answerMs: order && first ? first.t - order.to : null };
+}
+
+/** One turn of the microphone: what the page heard, what the small model was asked and said, and what became of it. */
+export interface Turn { from: number; live: string[]; final: string | null; asked: { text: string; answer: string }[]; sent: string[]; held: string[] }
+
+export function turnsOf(events: readonly PageEvent[], quick: readonly { at: number; asked: string; answer: string }[]): Turn[] {
+  const starts = events.flatMap((e) => (e.ev === "mic" ? [e.t] : []));
+  return starts.map((from, i): Turn => {
+    const inside = (t: number) => t >= from && t < (starts[i + 1] ?? Infinity);
+    const own = events.filter((e) => inside(e.t));
+    return {
+      from,
+      live: own.flatMap((e) => (e.ev === "words" && e.by === "live" && e.text ? [e.text] : [])),
+      final: own.flatMap((e) => (e.ev === "words" && e.by !== "live" && e.text ? [e.text] : [])).at(-1) ?? null,
+      asked: quick.filter((q) => inside(q.at)).map((q) => ({ text: q.asked, answer: q.answer })),
+      sent: own.flatMap((e) => (e.ev === "post" ? [ownWords(e.text)] : [])),
+      held: own.flatMap((e) => (e.ev === "held" && e.text ? [e.text] : [])),
+    };
+  }).filter((t) => t.live.length || t.final || t.asked.length || t.sent.length || t.held.length);
 }
 
 function lastReply(events: readonly PageEvent[]): Reply {

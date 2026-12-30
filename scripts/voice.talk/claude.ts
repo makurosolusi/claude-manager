@@ -1,7 +1,9 @@
-// The `claude` of the trial (scripts/voice.talk.check.ts). The quick answer goes to the real `claude`, so that the real small
-// model judges what is meant for the manager. Every other session is this stand-in: it writes each prompt it gets, with the time,
-// into the log and answers one fixed text of about 12 s when spoken. It never sees a login.
-import { appendFileSync } from "node:fs";
+// The `claude` of the trial (scripts/voice.talk.check.ts). For the manager's session it writes each prompt it gets, with the time,
+// into the log and answers one fixed text of about 12 s when spoken. For the quick answer it judges what is meant for the manager
+// by who says it in the case: the real small model needs a login, and the app takes none over from outside. So the trial shows what
+// the app does with a right verdict, not whether the verdict is right; every question stands in the log for the real model.
+import { appendFileSync, readFileSync } from "node:fs";
+import { alike, SAME, within } from "./judge.ts";
 
 /** What the manager answers, in sentences as the voice cuts them. */
 export const REPLY = [
@@ -16,9 +18,13 @@ export const PROBE = "talk-log-probe";
 const PROBE_ANSWER = "Tercatat.";
 const VERSION = "2.1.345";
 const MODEL = "claude-stand-in";
-const THINK_MS = 300;
+/** The real small model takes this long. */
+const QUICK_MS = 1_200;
+/** How the system prompt of the quick answer begins (src/voice/quick.words.ts). */
+export const QUICK_BEGIN = "You answer a person who speaks to a manager";
 
-export type LogLine = { at: number; kind: "start" } | { at: number; kind: "prompt"; text: string };
+export type LogLine = { at: number; kind: "start" } | { at: number; kind: "prompt"; text: string }
+  | { at: number; kind: "quick"; asked: string; answer: "PASS" | "HOLD" | "cut" };
 
 /** The lines of a log; one that is cut in the middle of its writing is left out. */
 export function readLog(text: string): LogLine[] {
@@ -33,23 +39,29 @@ export function readLog(text: string): LogLine[] {
 
 const quoted = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
-export interface ShimOptions { marker: string; realClaude: string; realHome: string; log: string; bun?: string }
+/** The shell file the app starts as `claude`. */
+export const shimText = (o: { log: string; scene: string }): string => [
+  "#!/bin/sh",
+  `TALK_LOG=${quoted(o.log)}; TALK_SCENE=${quoted(o.scene)}; export TALK_LOG TALK_SCENE`,
+  `exec ${quoted(process.execPath)} ${quoted(import.meta.path)} "$@"`,
+  "",
+].join("\n");
 
-/** The shell file the app starts as `claude`. `marker` is a piece of the quick answer's system prompt. */
-export function shimText(o: ShimOptions): string {
-  if (!/^[\w ()]+$/.test(o.marker)) throw new Error(`the marker must be plain words: ${o.marker}`);
-  return [
-    "#!/bin/sh",
-    `case "$*" in *"${o.marker}"*)`,
-    "  unset CLAUDE_CONFIG_DIR",
-    `  HOME=${quoted(o.realHome)}; export HOME`,
-    `  exec ${quoted(o.realClaude)} "$@";;`,
-    "esac",
-    `TALK_LOG=${quoted(o.log)}; export TALK_LOG`,
-    `exec ${quoted(o.bun ?? process.execPath)} ${quoted(import.meta.path)} "$@"`,
-    "",
-  ].join("\n");
+/** Who says what in the case that runs, and how long the manager thinks; the check writes it before each case. */
+export interface Scene { owner: readonly string[]; others: readonly string[]; thinkMs: number }
+
+/** The words of the last question in a prompt of the quick answer. */
+export const askedWords = (prompt: string): string => [...prompt.matchAll(/<<<([\s\S]*?)>>>/g)].at(-1)?.[1]?.trim() ?? "";
+
+/** What the small model should say about `words`: PASS for a sentence of his, also for one that is not finished yet; HOLD for
+ *  everybody else's and for what nobody of the case said. */
+export function quickAnswer(words: string, scene: Scene): "PASS" | "HOLD" {
+  const near = (all: readonly string[]) => Math.max(0, ...all.map((s) => Math.max(alike(s, words), within(words, s) * PART)));
+  const owner = near(scene.owner);
+  return owner >= SAME && owner >= near(scene.others) ? "PASS" : "HOLD";
 }
+/** Words that all stand in a sentence are a part of it, which counts a little less than the whole sentence. */
+const PART = 0.9;
 
 interface Line { type?: string; uuid?: string; request_id?: string; request?: { subtype?: string }; message?: { content?: string | { type: string; text?: string }[] } }
 
@@ -90,7 +102,11 @@ async function main(argv: string[]): Promise<void> {
   const write = (out: object) => process.stdout.write(`${JSON.stringify(out)}\n`);
   note({ at: Date.now(), kind: "start" });
   const session = argv[argv.indexOf("--session-id") + 1] ?? crypto.randomUUID();
+  const quick = argv.some((a) => a.startsWith(QUICK_BEGIN));
+  const scene = (): Scene => JSON.parse(readFileSync(process.env.TALK_SCENE!, "utf8")) as Scene;
   let turn = 0;
+  /** Ends the question that waits for its answer. */
+  let cut = (): void => {};
   for await (const text of console) {
     if (!text.trim()) continue;
     const line = JSON.parse(text) as Line;
@@ -99,11 +115,22 @@ async function main(argv: string[]): Promise<void> {
         ? { subtype: "success", request_id: line.request_id, response: { still_queued: [] } }
         : { subtype: "error", request_id: line.request_id, error: `the stand-in does not know ${line.request?.subtype}` };
       write({ type: "control_response", response });
+      if (line.request?.subtype === "interrupt") cut();
+    } else if (line.type === "user" && quick) {
+      const asked = askedWords(textOf(line)), n = ++turn;
+      const answer = (kind: "PASS" | "HOLD" | "cut") => {
+        clearTimeout(timer);
+        cut = () => {};
+        note({ at: Date.now(), kind: "quick", asked, answer: kind });
+        for (const out of turnLines(line, session, n, kind === "cut" ? "" : kind)) write(out);
+      };
+      const timer = setTimeout(() => answer(quickAnswer(asked, scene())), QUICK_MS);
+      cut = () => answer("cut");
     } else if (line.type === "user") {
       const said = textOf(line);
       note({ at: Date.now(), kind: "prompt", text: said });
       if (argv.includes("--replay-user-messages")) write({ ...line, isReplay: true, session_id: session, parent_tool_use_id: null });
-      await Bun.sleep(THINK_MS);
+      await Bun.sleep(said.includes(PROBE) ? 0 : scene().thinkMs);
       for (const out of turnLines(line, session, ++turn, said.includes(PROBE) ? PROBE_ANSWER : REPLY.join(" "))) write(out);
     }
   }

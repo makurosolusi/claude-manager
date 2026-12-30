@@ -1,10 +1,11 @@
 // The pure parts of scripts/voice.talk.check.ts: when a sound is laid, what the microphone file holds, and what a case's events say.
 import { describe, expect, test } from "bun:test";
 import { CASES, lay } from "../scripts/voice.talk/cases.ts";
-import { readLog, REPLY, shimText } from "../scripts/voice.talk/claude.ts";
+import { askedWords, QUICK_BEGIN, quickAnswer, readLog, REPLY, shimText } from "../scripts/voice.talk/claude.ts";
 import { publicEnv } from "../scripts/voice.talk/home.ts";
-import { alike, heardSounds, judge, ownWords, replyAt, type PageEvent, type Played } from "../scripts/voice.talk/judge.ts";
+import { alike, heardSounds, judge, ownWords, replyAt, turnsOf, type PageEvent, type Played } from "../scripts/voice.talk/judge.ts";
 import { level, RATE, readWav, render, wavOf } from "../scripts/voice.talk/sounds.ts";
+import { toneResult } from "../scripts/voice.talk/tones.ts";
 import { QUICK_SYSTEM } from "../src/voice/quick.words.ts";
 
 const rms = (x: Float32Array) => Math.sqrt(x.reduce((s, y) => s + y * y, 0) / x.length);
@@ -99,6 +100,28 @@ describe("the verdict", () => {
   test("a missing held line and a first reply that broke off by itself fail", () => {
     expect(verdict({ expect: { sent: [order], held: ["makan siang di mana"] } }).pass).toBe(false);
     expect(verdict({ events: REPLY_EVENTS.slice(0, 2) }).why).toEqual(["the first reply was broken off, with nothing sounding over it"]);
+    expect(verdict({ expect: { sent: [order], endsSent: true }, events: [] }).why).toEqual([]);
+  });
+  test("held words must stand in the place asked for, in one place, with Kirim", () => {
+    const why = (places: ("row" | "balloon" | "notice")[], send = true) => verdict({ expect: { sent: [order], held: ["makan siang di mana"], place: "balloon" }, events: [...REPLY_EVENTS, { t: 20_000, ev: "held", text: "Makan siang di mana?", places, send }] }).why;
+    expect(why(["balloon"])).toEqual([]);
+    expect(why(["row"])).toEqual(["the held words stood in the row, not in the balloon"]);
+    expect(why(["balloon"], false)).toEqual(["the held words had no Kirim"]);
+    expect(why(["balloon", "notice"])).toEqual(["the held words stood in two places at once"]);
+  });
+  test('"kirim" does not pass for "jangan kirim"', () => {
+    const no = "Jangan kirim laporan ke Budi", yes = "Kirim laporan ke Budi";
+    const said = [played({ text: no }), played({ text: yes })];
+    expect(verdict({ expect: { sent: [no] }, played: said, sent: [yes] }).pass).toBe(false);
+    expect(verdict({ expect: { sent: [no] }, played: said, sent: [no] }).pass).toBe(true);
+  });
+  test("each turn tells what was heard, asked, answered and sent", () => {
+    const turns = turnsOf([{ t: 1, ev: "mic", id: 1, over: false }, { t: 2, ev: "words", by: "live", text: "hal", error: null }, { t: 3, ev: "words", by: "final", text: "halo", error: null }, { t: 9, ev: "mic", id: 2, over: false }, { t: 12, ev: "post", text: "halo" }], [{ at: 5, asked: "halo", answer: "PASS" }]);
+    expect(turns).toEqual([{ from: 1, live: ["hal"], final: "halo", asked: [{ text: "halo", answer: "PASS" }], sent: [], held: [] }, { from: 9, live: [], final: null, asked: [], sent: ["halo"], held: [] }]);
+  });
+  test("a tone's result: its words, its recording, and what the detector took for speech until the message went out", () => {
+    const events: PageEvent[] = [{ t: 0, ev: "voice", p: 0.4 }, { t: 32, ev: "voice", p: 0.6 }, { t: 64, ev: "voice", p: 0.4 }, { t: 96, ev: "voice", p: 0.1 }, { t: 100, ev: "words", by: "live", text: "Terima kasih.", error: null }, { t: 200, ev: "clipMade", ms: 4000 }, { t: 300, ev: "post", text: "Terima kasih." }, { t: 400, ev: "voice", p: 0.9 }];
+    expect(toneResult(events, [])).toEqual({ live: ["Terima kasih."], final: [], sent: [], clipMs: 4000, speechMs: 64, spanMs: 64, topProb: 0.6 });
   });
   test("words are heard as words, a tone and a word over a reply by their level", () => {
     const loud: PageEvent[] = [{ t: 100, ev: "level", rms: 0.1 }];
@@ -119,12 +142,17 @@ describe("the verdict", () => {
 describe("the stand-in", () => {
   test("a line that is still being written is left out", () => expect(readLog('{"at":1,"kind":"start"}\n{"at":2,"ki')).toEqual([{ at: 1, kind: "start" }]));
 
-  test("only the quick answer goes to the real claude, with the real home", async () => {
-    const marker = QUICK_SYSTEM.split(" ").slice(0, 9).join(" ");
-    const shim = shimText({ marker, realClaude: "/bin/echo", realHome: "/it's", log: "/log", bun: "/usr/bin/false" });
-    const run = (arg: string) => Bun.spawnSync(["/bin/sh", "-c", shim, "claude", arg]);
-    expect(run(QUICK_SYSTEM).stdout.toString()).toContain(marker);
-    expect(run("You are Amel").exitCode).toBe(1);
+  test("it starts from a folder with a quote in its name, and knows the app's quick answer by its first words", () => {
+    const run = Bun.spawnSync(["/bin/sh", "-c", shimText({ log: "/it's", scene: "/it's" }), "claude", "--version"]);
+    expect(run.stdout.toString()).toContain("(Claude Code)");
+    expect(QUICK_SYSTEM.startsWith(QUICK_BEGIN)).toBe(true);
+  });
+
+  test("it lets his sentences through, whole or begun, and holds a friend's and what nobody said", () => {
+    const scene = { owner: [order, "Jangan kirim laporan ke Budi"], others: ["Kirim laporan ke Budi"], thinkMs: 0 };
+    expect(["Cek pengujian yang gagal", "Jangan kirim laporan ke Budi.", "Kirim laporan ke Budi", "Terima kasih.", ""].map((w) => quickAnswer(w, scene)))
+      .toEqual(["PASS", "PASS", "HOLD", "HOLD", "HOLD"]);
+    expect(askedWords("<<<satu>>> lalu <<<dua\ntiga>>>")).toBe("dua\ntiga");
   });
 
   test("no login of the session that starts the trial reaches the copy", () =>

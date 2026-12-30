@@ -49,8 +49,8 @@ export function resample(x: Float32Array, from: number): Float32Array {
   });
 }
 
-/** `x` as loud as SOUND_DB where it sounds, without the silence before and after it. */
-export function level(x: Float32Array, db = SOUND_DB): Float32Array {
+/** `x` as loud as SOUND_DB where it sounds, without the silence before and after it; `whole` keeps the end of a tone that fades out. */
+export function level(x: Float32Array, whole = false): Float32Array {
   const frames: number[] = [];
   for (let i = 0; i < x.length; i += FRAME) {
     const f = x.subarray(i, i + FRAME);
@@ -61,8 +61,8 @@ export function level(x: Float32Array, db = SOUND_DB): Float32Array {
   const loud = frames.filter((r) => r > top * ACTIVE);
   const rms = Math.sqrt(loud.reduce((s, r) => s + r * r, 0) / loud.length);
   const first = frames.findIndex((r) => r > top * ACTIVE), last = frames.findLastIndex((r) => r > top * ACTIVE);
-  const gain = amp(db) / rms;
-  return x.slice(first * FRAME, (last + 1) * FRAME).map((y) => Math.max(-1, Math.min(1, y * gain)));
+  const gain = amp(SOUND_DB) / rms;
+  return x.slice(first * FRAME, whole ? undefined : (last + 1) * FRAME).map((y) => Math.max(-1, Math.min(1, y * gain)));
 }
 
 export interface Placed { at: number; samples: Float32Array }
@@ -128,7 +128,7 @@ export async function loadSounds(dir: string, sounds: readonly Sound[]): Promise
   return (s) => {
     const path = pathOf(dir, s);
     let x = held.get(path);
-    if (!x) held.set(path, (x = level(readWav(readFileSync(path)))));
+    if (!x) held.set(path, (x = level(readWav(readFileSync(path)), !isSpeech(s))));
     return isSpeech(s) ? x : x.subarray(0, Math.round(s.seconds * RATE));
   };
 }
