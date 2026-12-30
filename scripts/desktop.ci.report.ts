@@ -16,7 +16,9 @@ export const JOBS: Record<string, { sweep: readonly string[] | null; times: numb
 
 /** One run of a case of the voice job. `first`, `end`: ms from `go` to the first answer and to the end. */
 export interface VoiceRow { case: number; round: number; passed: boolean; first: number | null; end: number | null; reason?: string }
-const NAMES = Object.keys(JOBS).join(", ");
+/** Not one of this sweep: the workflow's own job for install.ci.ts, on three systems. It runs only when it is named. */
+const INSTALL = "install";
+const KNOWN = [...Object.keys(JOBS), INSTALL], NAMES = KNOWN.join(", ");
 
 const splitUp = (name: string): string[] => {
   const { times } = JOBS[name]!;
@@ -30,15 +32,15 @@ export function jobOf(id: string): (typeof JOBS)[string] {
   return JOBS[name]!;
 }
 
-/** The jobs a commit asks for with `Desktop-Jobs: panels web`; all of them without that line. */
-export function planned(message: string): string[] {
+/** What a commit asks for with `Desktop-Jobs: panels web install`: jobs of the sweep, all of them without that line, and whether the install trial runs. */
+export function planned(message: string): { jobs: string[]; install: boolean } {
   const lines = [...message.matchAll(/^Desktop-Jobs:(.*)$/gim)];
-  if (!lines.length) return Object.keys(JOBS).flatMap(splitUp);
+  if (!lines.length) return { jobs: Object.keys(JOBS).flatMap(splitUp), install: false };
   const asked = lines.flatMap((l) => l[1]!.split(/[\s,]+/).filter(Boolean));
-  const unknown = asked.filter((n) => !Object.hasOwn(JOBS, n));
+  const unknown = asked.filter((n) => !KNOWN.includes(n));
   if (unknown.length) throw new Error(`Desktop-Jobs names no job "${unknown.join('", "')}"; the jobs are ${NAMES}.`);
   if (!asked.length) throw new Error(`Desktop-Jobs names no job at all; the jobs are ${NAMES}.`);
-  return Object.keys(JOBS).filter((n) => asked.includes(n)).flatMap(splitUp);
+  return { jobs: Object.keys(JOBS).filter((n) => asked.includes(n)).flatMap(splitUp), install: asked.includes(INSTALL) };
 }
 
 const kitsOf = (results: readonly Result[]): Kit[] => KITS.filter((k) => results.some((r) => r.kit === k));
@@ -51,7 +53,7 @@ export function unmeasured(results: readonly Result[]): string | null {
 }
 
 /** A backtick or a line break in what a program said would break out of its place. */
-const code = (s: string) => `\`${s.replaceAll("`", "'").replace(/\s+/g, " ").trim()}\``;
+export const code = (s: string) => `\`${s.replaceAll("`", "'").replace(/\s+/g, " ").trim()}\``;
 
 const voiceTable = (rows: readonly VoiceRow[]): string[] => [
   "The model is a stand-in: the times are without its own.", "",

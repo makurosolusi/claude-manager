@@ -1,4 +1,5 @@
 import { win32 } from "node:path";
+import { windowsPowerShellEnv } from "../machine/powershell.env.ts";
 
 // Windows has no ~/.local/bin and a symlink needs Developer Mode, so the live binary's folder goes on the user PATH
 // (HKCU\Environment\Path) instead. The value is read and written raw: [Environment]::GetEnvironmentVariable expands
@@ -82,7 +83,7 @@ export function mergeUserPath(raw: string | null | undefined, dir: string, op: "
 }
 
 async function runPowerShell(run: PowerShellRun, what: string): Promise<string> {
-  const proc = Bun.spawn(run.cmd, { env: { ...process.env, ...run.env }, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true, timeout: POWERSHELL_TIMEOUT_MS });
+  const proc = Bun.spawn(run.cmd, { env: { ...windowsPowerShellEnv(), ...run.env }, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true, timeout: POWERSHELL_TIMEOUT_MS });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) throw new Error(`${what}: powershell exited ${code}: ${err.trim().slice(0, 300)}`);
   return out;

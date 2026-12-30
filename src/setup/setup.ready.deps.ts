@@ -4,6 +4,7 @@ import { browse, startDashboard } from "../commands/open.command.ts";
 import { installClaudeSetup } from "../commands/install.command.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { runningDashboard } from "../control/control.call.ts";
+import { windowsPowerShellEnv } from "../machine/powershell.env.ts";
 import { isCompiledBinary } from "../update/compiled.binary.ts";
 import { portFree } from "../nodes/remotes.forwards.ts";
 import { assertAwake } from "../policy/policy.service.ts";
@@ -102,7 +103,7 @@ export function defaultReadyDeps(json: boolean): ReadyDeps {
     claudeSetupOk: async () => (await setupStatus({ findClaude: async () => undefined })).claudeSetup.state === "ok",
     installSetup: async (binary) => ({ dashboardLine: (await installClaudeSetup({ binary })).live?.dashboardLine ?? null }),
     findClaude: () => findClaude(),
-    runInstaller: (argv, toStderr) => Bun.spawn(argv, { stdio: ["inherit", toStderr ? 2 : "inherit", "inherit"] }).exited,
+    runInstaller: (argv, toStderr) => Bun.spawn(argv, { env: windowsPowerShellEnv(), stdio: ["inherit", toStderr ? 2 : "inherit", "inherit"] }).exited,
     service: defaultDeps(),
     dashboards: listDashboards,
     alive: pidAlive,

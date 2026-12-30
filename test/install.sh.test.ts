@@ -381,6 +381,40 @@ unix.describe("an existing claude-manager at the destination", () => {
     expect(readlinkSync(r.bin)).toBe(live);
   });
 
+  const DAMAGED = "#!/bin/sh\nexit 1\n"; // test-only: a program that no longer says its version
+  for (const [name, content, env] of [["damaged", DAMAGED, undefined], ["missing", null, undefined], ["damaged, in a folder of the owner's choice", DAMAGED, "data"]] as const) {
+    test(`our own link to a program that is ${name}: downloaded again`, async () => {
+      serveOk();
+      const home = join(dir, env ?? ".claude-manager"), live = join(home, "bin", "claude-manager");
+      mkdirSync(join(home, "bin"), { recursive: true });
+      if (content !== null) writeFileSync(live, content, { mode: 0o755 });
+      mkdirSync(bindir);
+      symlinkSync(live, join(bindir, "claude-manager"));
+      const r = await install(env ? { env: { CLAUDE_MANAGER_HOME: home } } : {});
+      expect([r.code, r.err.includes("error:")]).toEqual([0, false]);
+      expect(r.out).toContain("damaged or missing: it is downloaded again");
+      expect(got(`/${REPO}/releases/download/v1.2.3/${asset}`)).toBe(true);
+      expect(readFileSync(r.bin, "utf8")).toBe(BIN);
+    });
+  }
+
+  test("a link to somewhere else is refused, whether its target is there or not, and nothing is touched", async () => {
+    serveOk();
+    mkdirSync(bindir);
+    const other = join(dir, "other-tool"), link = join(bindir, "claude-manager");
+    symlinkSync(other, link);
+    for (const content of [null, DAMAGED]) {
+      if (content !== null) writeFileSync(other, content, { mode: 0o755 });
+      const r = await install();
+      expect(r.code).not.toBe(0);
+      expect(r.err).toContain("does not look like claude-manager");
+      expect(readlinkSync(link)).toBe(other);
+      expect(existsSync(other) ? readFileSync(other, "utf8") : null).toBe(content);
+    }
+    expect(readdirSync(bindir)).toEqual(["claude-manager"]);
+    expect(seen.some((p) => p.includes(asset))).toBe(false);
+  });
+
   test("a file that is not claude-manager is refused without --force, replaced with it", async () => {
     serveOk();
     const foreign = "#!/bin/sh\necho not ours\n"; // test-only

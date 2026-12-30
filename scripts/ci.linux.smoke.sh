@@ -11,6 +11,7 @@ set -eu
 
 SMOKE_USER_NAME=vps
 PORT="${SMOKE_PORT:-5890}"
+DEFAULT_PORT=5757 # DEFAULT_DASHBOARD_PORT in src/server/dashboard.api.ts
 
 say() { printf '\n[smoke] %s\n' "$*"; }
 die() { printf '\n[smoke] FAIL: %s\n' "$*" >&2; exit 1; }
@@ -21,13 +22,18 @@ as_user() {
   say "user $(id -un) (uid $(id -u)), HOME=$HOME"
   case "$HOME" in /home/*|/root) ;; *) die "unexpected HOME $HOME" ;; esac
 
+  # A fake Claude Code: claude-manager only needs a binary that answers --version. First, or install.sh installs the real one.
+  mkdir -p "$HOME/.local/bin"
+  printf '#!/bin/sh\necho "2.1.0 (Claude Code)"\n' > "$HOME/.local/bin/claude"
+  chmod 755 "$HOME/.local/bin/claude"
+
   say "install.sh"
   curl -fsSL "$BASE/$REPO/releases/latest/download/install.sh" | CLAUDE_MANAGER_RELEASE_DOWNLOAD="$BASE" sh
   command -v claude-manager >/dev/null || die "claude-manager is not on PATH after install.sh"
 
-  # A fake Claude Code: claude-manager only needs a binary that answers --version.
-  printf '#!/bin/sh\necho "2.1.0 (Claude Code)"\n' > "$HOME/.local/bin/claude"
-  chmod 755 "$HOME/.local/bin/claude"
+  # That one command is all a person runs: it waited for the dashboard itself, also where there is no systemd.
+  say "the dashboard after install.sh alone"
+  curl -fsS -o /dev/null "http://127.0.0.1:$DEFAULT_PORT/api/session" || die "no dashboard answers on port $DEFAULT_PORT after install.sh"
 
   say "claude-manager install"
   claude-manager install

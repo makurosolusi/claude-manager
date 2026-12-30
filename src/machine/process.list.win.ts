@@ -1,6 +1,7 @@
 // The Windows process table (there is no `ps`): pid, parent pid, command line and creation time from Win32_Process, as
 // JSON. One PowerShell run lists every process; a listing is shared for WIN_PROC_CACHE_MS, so a tick or check that asks
 // about several pids starts PowerShell once.
+import { windowsPowerShellEnv } from "./powershell.env.ts";
 
 /** `createdMs` is the creation time in epoch ms, null when Windows did not report it. */
 export interface WinProc { pid: number; ppid: number; command: string; createdMs: number | null }
@@ -42,7 +43,7 @@ export function parseWinProcs(json: string): WinProc[] {
 }
 
 const runSync: WinProcRun = (argv) => {
-  const r = Bun.spawnSync(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true, timeout: WIN_PROC_TIMEOUT_MS });
+  const r = Bun.spawnSync(argv, { env: windowsPowerShellEnv(), stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true, timeout: WIN_PROC_TIMEOUT_MS });
   return { exitCode: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
 };
 
