@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createBargeIn } from "../src/web/lib/conversation.bargein.ts";
 import { CONV, createVad, endWords, labelOf, rmsOf, speechWindows, thresholdOf, wavOf, type ConvState, type VadResult } from "../src/web/lib/conversation.vad.ts";
 
 const LOUD = 0.2;
@@ -117,6 +118,20 @@ describe("trimming a clip to its speech (T-882)", () => {
   test("speech at the clip's very edges stops at its ends", () => {
     expect(speechWindows([{ from: REC_AT + 100, to: REC_AT + 1950 }], REC_AT, 2000)).toEqual([{ from: 0, to: 2000 }]);
     expect(speechWindows([{ from: REC_AT - 400, to: REC_AT + 900 }], REC_AT, 2000)).toEqual([{ from: 0, to: 900 + PAD }]); // talked over a reply
+  });
+
+  test("a sentence over a reply is one window from its first sound, without a hole: alone, and joined by the word before it", () => {
+    const d = createBargeIn();
+    let cut = 1_000; // his first sound
+    while (d.feed({ rms: 0.2, prob: 0.97 }, 0, null, cut) !== "cut") cut += CONV.TICK_MS;
+    const { from } = d.decision()!;
+    expect(from).toBe(1_000);
+    for (const [began, paused] of [[from, cut], [330, 980]] as const) {
+      const vad = createVad(0, null, began);
+      const end = paused + 500;
+      for (let t = paused; t <= end; t += CONV.TICK_MS) vad.feed({ rms: 0.2, prob: 0.97 }, t);
+      expect(speechWindows(vad.segments(), 0, 5_000)).toEqual([{ from: began - CONV.TRIM_PAD_MS, to: end + CONV.TRIM_PAD_MS }]);
+    }
   });
 
   test("a trimmed clip is 16-bit mono WAV", async () => {

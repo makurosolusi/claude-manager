@@ -26,6 +26,20 @@ test.each<[string, number | null, Outcome, Outcome]>([
   expect(outcomeOf({ text, clear, said: REPLY, brief: false })).toBe(long);
 });
 
+test.each<[string, number | null, Outcome, Outcome]>([
+  // the text of a brief sound, its clear voice, what it does with no row there, and with one
+  ["Oke.", CLEAR, "on+row", "on"], // a row that waits is never replaced
+  ["Jangan.", CLEAR, "stop+row", "stop"],
+  ["Stop.", CLEAR, "stop", "stop"],
+  ["Kirim.", CLEAR, "on+row", "send"],
+  ["Kirim.", CLEAR - 1, "on", "on"], // too little clear voice to send anything by it
+  ["Manager jeda.", CLEAR, "pause", "pause"],
+  ["Manager jeda.", null, "on", "on"],
+])("brief %p with %p ms of clear voice and the row", (text, clear, without, beside) => {
+  expect(outcomeOf({ text, clear, said: REPLY, brief: true, row: false })).toBe(without);
+  expect(outcomeOf({ text, clear, said: REPLY, brief: true, row: true })).toBe(beside);
+});
+
 test("a brief stop word the reply says now is the reply; one that kept its level through the duck is his", () => {
   const said = ["one", "now stop the server"];
   expect(outcomeOf({ text: "Stop.", clear: CLEAR, said, brief: true })).toBe("on");

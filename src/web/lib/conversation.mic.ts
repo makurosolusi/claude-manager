@@ -82,19 +82,20 @@ export const WRITE_MIN_MS = 15_000;
 const WRITE_TIMES = 1.5;
 
 /** Writes `clip` down through the listening provider, with this tab's session: only its speech, so edge silence can't turn into
- *  invented words (T-882); a clip with no speech segment is never sent (T-886). It always ends: a reply may be waiting for it. */
-export async function transcribe(clip: Clip): Promise<MicResult> {
+ *  invented words (T-882); a clip with no speech segment is never sent (T-886). `limited`: a reply waits for it, so it ends in time. */
+export async function transcribe(clip: Clip, limited = false): Promise<MicResult> {
   if (!clip.speech.length) return { error: MIC_SAY.quiet, notice: null, code: "silence" };
   const stop = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<MicResult>((resolve) => {
-    timer = setTimeout(() => { resolve({ error: CONV_SAY.slow, notice: null }); stop.abort(); }, Math.max(WRITE_MIN_MS, clip.ms * WRITE_TIMES));
-  });
   const write = async (): Promise<MicResult> => {
     const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
     const a = await trimClip(clip.blob, clip.speech, clip.ms);
     return sendAudio(a.blob, a.seconds, token, ((url, init) => fetch(url, { ...init, signal: stop.signal })) as typeof fetch);
   };
+  if (!limited) return write();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<MicResult>((resolve) => {
+    timer = setTimeout(() => { resolve({ error: CONV_SAY.slow, notice: null }); stop.abort(); }, Math.max(WRITE_MIN_MS, clip.ms * WRITE_TIMES));
+  });
   return Promise.race([write(), late]).finally(() => clearTimeout(timer));
 }
 

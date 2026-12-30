@@ -42,13 +42,13 @@ export const BARGE = {
   NO_WORDS_QUIET_MS: 1200,
   /** The same while the sound goes on (a ringtone, music): live words come about 1.5 s after speech begins, so this is late enough. */
   NO_WORDS_MS: 4000,
-  /** A turn that paused a reply ends after this long, whatever is still heard: a TV must not keep the reply silent. */
+  /** Each time a turn that paused a reply gets this much longer its words so far are judged: a TV must not keep the reply silent. */
   HOLD_MAX_MS: 20_000,
   /** The sound that paused a reply and still went on when it resumed pauses it again only after this much quiet: then it is a new one.
    *  One step for each time this reply was paused for nothing; the last one stays. */
-  AGAIN_QUIET_MS: [1000, 3000, 8000],
+  AGAIN_QUIET_MS: [1000, 3000, 5000],
   /** The longest that sound is kept from pausing again, so his own voice over a TV gets through. */
-  AGAIN_MAX_MS: [10_000, 30_000, 60_000],
+  AGAIN_MAX_MS: [10_000, 20_000, 30_000],
   /** Speech this long that ended before it ducked the reply may be a short "Stop." (measured: 130 ms). Needs the neural model. */
   SHORT_MS: 90,
   /** The reply stays ducked at most this long while a brief sound is written down, to see whether it was "stop". */

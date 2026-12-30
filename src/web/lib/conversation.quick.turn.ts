@@ -62,6 +62,8 @@ export function createQuickTurns(d: {
   }
 
   let mine: Taken = {};
+  /** His words so far are being judged while he speaks on (soFar). */
+  let asking = false;
   /** The turn whose steps run while his spoken turn goes on. */
   let tail: number | null = null;
   const runs = new Map<number, Run>();
@@ -164,7 +166,8 @@ export function createQuickTurns(d: {
     if (row && turn === shown) show({ ...row, step: null, end: { how: "lost" } });
   }
 
-  const quick = createQuick({ managerId: d.managerId, call: postQuick, now: () => Date.now(), onOut, onLost, onStop });
+  const quick = createQuick({ managerId: d.managerId, call: postQuick, now: () => Date.now(), onLost, onStop,
+    onOut: (out, of) => onOut(out, asking ? { ...of, spokeOn: true } : of) });
 
   return {
     send,
@@ -185,6 +188,7 @@ export function createQuickTurns(d: {
     },
     /** The live words and the pause so far; not for words that steer the conversation or echo the reply he talks over. */
     beat({ heard, heardAt, quiet, echo }: { heard: string; heardAt: number | null; quiet: number | null; echo: string | null }): void {
+      if (asking) return; // his next word would throw the question away
       if (endWords(heard) || pauseWords(heard) || (this.moving() && isStopWord(heard)) || (echo && echoOf(heard, echo))) return;
       // Words older than the speech they stand for are only its first part: nothing is asked about them.
       const fresh = heardAt !== null && Date.now() - (quiet ?? 0) - heardAt <= CONV.LIVE_STALE_MS;
@@ -202,6 +206,13 @@ export function createQuickTurns(d: {
       mine = {};
       tail = null;
       return got;
+    },
+    /** The verdict on his words so far; his turn goes on, and carries what they already set off. */
+    async soFar(text: string): Promise<Judged> {
+      asking = true;
+      await quick.judge(text);
+      asking = false;
+      return quick.judged();
     },
     /** The turn of order `turn` ended: its words wait for the outcome. */
     hold(turn: number, words: Promise<string | null>): void {

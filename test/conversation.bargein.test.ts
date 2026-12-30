@@ -145,12 +145,22 @@ describe("duck-and-see detector", () => {
   });
 
   test("the same unbroken sound only ducks, until AGAIN_MAX_MS", () => {
-    const max = BARGE.AGAIN_MAX_MS[0];
-    const d = createBargeIn(1);
-    const steps = run(d, 0, max, LOUD);
-    expect(steps.map((s) => s.step)).not.toContain("cut");
-    expect(d.decision()).toMatchObject({ step: "restore", reason: "same sound: it paused the reply before", brief: false });
-    expect(run(d, max, 1500, LOUD).map((s) => s.step)).toContain("cut");
+    BARGE.AGAIN_MAX_MS.forEach((max, i) => {
+      const d = createBargeIn(i + 1);
+      const steps = run(d, 0, max, LOUD);
+      expect(steps.map((s) => s.step)).not.toContain("cut");
+      expect(d.decision()).toMatchObject({ step: "restore", reason: "same sound: it paused the reply before", brief: false });
+      expect(run(d, max, 1500, LOUD).map((s) => s.step)).toContain("cut");
+    });
+  });
+
+  test("his own sentence gets through a barred sound after 30 s at most, or 5 s of quiet", () => {
+    const barred = run(createBargeIn(BARGE.AGAIN_MAX_MS.length), 0, 32_000, LOUD);
+    expect(barred.map((s) => s.step)).toContain("cut");
+    const d = createBargeIn(BARGE.AGAIN_QUIET_MS.length);
+    run(d, 0, 500, LOUD);
+    run(d, 500, 5_000, QUIET);
+    expect(run(d, 5_500, 700, LOUD).map((s) => s.step)).toContain("cut");
   });
 
   test("after AGAIN_QUIET_MS of quiet a sound is a new one and cuts; a shorter gap is still the same sound", () => {

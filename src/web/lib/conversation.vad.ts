@@ -171,6 +171,7 @@ export function createVad(t0: number, floor: number | null = null, speechAt: num
     feed(level, t, endMs = CONV.END_SILENCE_MS) {
       const h = hearOf(level);
       const loud = (was = isSpeech(h, noise, was));
+      if (last === null && segs[0]) segs[0].to = t; // known speech goes on up to the first reading, or the clip would miss a part
       if (started === null && run === null) clear = 0; // counted from the start of a stretch
       clear = addClear(clear, h, last === null ? 0 : t - last);
       last = t;
