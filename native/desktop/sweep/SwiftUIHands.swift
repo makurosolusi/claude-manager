@@ -93,6 +93,7 @@ private struct Across: View {
   "scroll-bottom": list(.last), "scroll-top": list(.first),
   "scroll-to": list(.item(120)), "scroll-to-up": list(.item(120), atEnd: true), "scroll-to-none": list(.item(999)),
   "drag-across": { s in
+    makeRoom(s)
     openBeside(s, "Second", ui { Across(s: $0, value: "second") }(s))
     return ui { Across(s: $0, value: "main", card: true) }(s)
   },
