@@ -1,7 +1,7 @@
 import { keepStream, MIC_SAY, micError, SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
 import { claimClips, isClipId, noteInput, type VoiceEvent } from "@/lib/voice.browser.ts";
 import { putReplies } from "@/lib/voice.replies.ts";
-import { CONV, CONV_SAY, countdownOf, endWords, phantomThanks, type ConvState } from "@/lib/conversation.vad.ts";
+import { CONV, CONV_SAY, countdownOf, endWords, phantomThanks, type ConvState, type Span } from "@/lib/conversation.vad.ts";
 import { hear, levelOf, record as recordOn, releaseMic, transcribe, type Clip, type Mic } from "@/lib/conversation.mic.ts";
 import { BARGE, INTERRUPT_MARK } from "@/lib/conversation.bargein.ts";
 import { outcomeOf } from "@/lib/conversation.outcome.ts";
@@ -109,8 +109,7 @@ export function createConversation(d: ConvDeps) {
   let spokeAt = 0; // when the turn being spoken began
   let pausedAt = 0; // since when a reply may wait for it
   let holdAt = 0; // when its words so far are judged next, while a reply waits for them
-  let opened = false; // he spoke for a while before his voice was known, so its live words lack their beginning
-  let half: HeldRow | null = null; // the row with the first half of his sentence, which two wrong looks cut off
+  let opened = false; // it began before it paused the reply, so its live words lack their beginning
   let waits: { row: HeldRow; voice: TurnVoice | null } | null = null; // the row this conversation made last, and whose words it has
 
   let hushed = false; // the owner paused the voice (voice.stop.ts): no reply starts until he goes on
@@ -143,18 +142,17 @@ export function createConversation(d: ConvDeps) {
     record, closeMic, restart, listen, startPreview, think, row: holdBack, rowed: () => rowText() !== null,
     sendRow: () => sendHeld(d.managerId), pause: () => paused.pause(), plays: voices.plays,
     atBar: voices.atBar,
-    hearing: (now, byVoice) => {
-      const first = byVoice && waits && waits.row === getHeld() && waits.voice === whose && whose.chopped() ? waits : null;
+    hearing: (now, underBar, his) => {
       began();
-      if (first) { half = first.row; first.voice!.takeBack(); }
-      if (byVoice) { opened = true; pausedAt = now; holdAt = now + BARGE.HOLD_MAX_MS; }
+      if (underBar) { opened = true; pausedAt = now; holdAt = now + BARGE.HOLD_MAX_MS; }
+      if (his) whose.hear(his);
       quick.speech(); replyDue = false; quietSince = now; heard = shown = ""; heardAt = null; d.onNote(null, null); go("hearing");
     },
   });
   const r = b.r;
 
-  /** Releases the mic; with `keep`, resolves to what was recorded. */
-  function closeMic(keep: boolean): Promise<Clip | null> {
+  /** Releases the mic; with `keep`, resolves to what was recorded; `only`: cut to this speech. */
+  function closeMic(keep: boolean, only: Span[] | null = null): Promise<Clip | null> {
     turn++;
     countdown(null);
     liveWords = preview?.stop() ?? "";
@@ -165,7 +163,7 @@ export function createConversation(d: ConvDeps) {
     mic = null;
     if (!m) return Promise.resolve(null);
     floor = m.vad.floor();
-    return releaseMic(m, keep);
+    return releaseMic(m, keep, only ?? undefined);
   }
 
   /** Opens the mic for the owner's turn; `sound` plays a cue first: "turn" when the turn really changed (start, or the reply is over; not
@@ -225,7 +223,6 @@ export function createConversation(d: ConvDeps) {
   function began(): void {
     const from = spokeAt = pausedAt = mic?.vad.segments()[0]?.from ?? Date.now();
     opened = false;
-    half = null;
     pressed = press !== null && press.until !== null && from <= press.until;
     tapped = false;
     holdAt = from + BARGE.HOLD_MAX_MS;
@@ -282,13 +279,16 @@ export function createConversation(d: ConvDeps) {
     voice.who() === "other" && rowText() !== null && !(w?.row === getHeld() && w.voice?.who() === "other");
 
   async function finishTurn(): Promise<void> {
-    const g = gen, last = tail, since = spokeAt, byHand = tapped, voice = whose, before = half, waited = waits, late = opened;
+    const g = gen, last = tail, since = spokeAt, byHand = tapped, voice = whose, waited = waits;
     go("transcribing");
     const echo = r.cutText; // this turn began by talking over a reply: its words may be that reply's echo
     r.cutText = null;
     r.quiet = mic?.vad.quiet(Date.now()) ?? Infinity;
     const clear = r.clear = mic?.vad.clear() ?? null;
-    const clip = await closeMic(true); // null: the mic was lost, and only the live words are left
+    const only = voice.his(mic?.vad.segments() ?? []); // without the TV before and after him
+    const partly = opened || only !== null; // the live words are not just his, or not all of his
+    const clip = await closeMic(true, only); // null: the mic was lost, and only the live words are left
+    const final = partly ? null : liveFinal;
     const words = liveWords; // what the browser heard while the clip was recorded (a preview; the server's text wins)
     if (stale(g)) return;
     // Nothing of his own: a reply paused by a voice over it plays on (once he goes on, if he paused all voices), else the turn listens again.
@@ -313,14 +313,13 @@ export function createConversation(d: ConvDeps) {
       voice.sent();
       const tone = cue("sent");
       b.confirmCut(); // steps run already: listen again at once, the words are written down meanwhile in case they must go out
-      const final = liveFinal;
       quick.hold(order, (async () => { const s = await final; const text = finalWords(s ? { text: s } : await written(), words); return text && forOrder(text, since); })()
         .catch((err: unknown) => { warn(`writing down an order to ${d.managerId} failed`)(err); return words || null; }));
       d.onLive?.("");
       await tone;
       return stale(g) ? undefined : listen();
     }
-    const spoken = await liveFinal; // all of it from OpenAI's live words, or null: then the clip is written down (live.words.ts)
+    const spoken = await final; // all of it from OpenAI's live words, or null: then the clip is written down (live.words.ts)
     const out = spoken ? { text: spoken } : await written();
     if (stale(g)) return;
     go("sending"); // written down (or failed): from here the words go out, or the turn listens again
@@ -337,7 +336,7 @@ export function createConversation(d: ConvDeps) {
     } else errors = 0;
     let text = finalWords(out, words) ?? "";
     // A thanks nobody said is no words at all, and leaves the press for his own. Other live words that it replaced still count.
-    if (phantomThanks(text, clear)) text = phantomThanks(words, clear) || text.toLowerCase().startsWith(words.trim().toLowerCase()) ? "" : words.trim();
+    if (phantomThanks(text, clear)) text = partly || phantomThanks(words, clear) || text.toLowerCase().startsWith(words.trim().toLowerCase()) ? "" : words.trim();
     text ||= sure;
     if (!text) { d.onLive?.(""); return again(); }
     d.onLive?.("");
@@ -350,19 +349,14 @@ export function createConversation(d: ConvDeps) {
     if (quick.heard(text) === "stop") { b.confirmCut(); return listen(); } // it stops the movement and the reply, not the conversation
     if (endWords(text)) return end(CONV_SAY.words);
     if (pauseWords(text)) { b.confirmCut(); return paused.pause(); } // never sent
-    // Only he can tell: the manager's own voice, or he repeats it on purpose; or only live words without their beginning (`opened`).
-    const own = (last !== null && repeatsTail(text, last)) || (late && "error" in out);
+    // Only he can tell: the manager's own voice, or he repeats it on purpose; or live words that are not just what he said.
+    const own = (last !== null && repeatsTail(text, last)) || (partly && "error" in out);
     const sends = sendsRow(text);
-    const second = text;
-    /** Both halves of his sentence, for as long as the first one waits in the row. */
-    const whole = () => (before && before === getHeld() && !sends ? `${before.text} ${second}` : second);
-    text = whole();
     const calls = callsName(text, d.name?.() ?? null);
     const heardVoice = voice.who(), notHim = heardVoice === "other" || heardVoice === "agent"; // the gate holds or drops it whatever the verdict
     // "Kirim" needs no verdict, but a question already let out is waited for: it may have become an order.
     const got = await quick.take(byPress || own || calls || sends || notHim || alreadyOut(text, since) ? null : text);
-    text = whole(); // Send may have been tapped meanwhile
-    const gone = alreadyOut(text, since);
+    const gone = alreadyOut(text, since); // asked again: Send may have been tapped meanwhile
     // He ended the talk before the verdict: neither sent nor lost. The row stays when it says it all.
     const row = rowText();
     if (stale(g)) return gone || (row !== null && addsNothing(text, row)) || keepsRow(voice, waited) ? undefined : holdBack(text, g);
@@ -455,14 +449,16 @@ export function createConversation(d: ConvDeps) {
     const since = spokeAt;
     holdAt += BARGE.HOLD_MAX_MS;
     const his = outcomeOf({ text: words, clear: mic?.vad.clear() ?? null, said: [r.cutText ?? ""], brief: false }) === "turn"
-      && (pressed || callsName(words, d.name?.() ?? null) || sendsRow(words) || (!opened && (await quick.soFar(words)) === "pass"));
+      && (pressed || callsName(words, d.name?.() ?? null) || sendsRow(words) || (opened ? whose.speaking() : (await quick.soFar(words)) === "pass"));
     if (!his && since === spokeAt) endTurn();
   }
 
-  /** A reply waits for the turn being spoken: another voice than his ends it, so the reply plays on. */
+  /** Another voice than his keeps the turn being spoken open after his last word, or keeps a reply waiting: then the turn ends. In a room
+   *  where nobody else was heard nothing is looked at. */
   function lookWhose(m: Mic): void {
     const v = whose;
-    v.look(m, () => v !== whose || state !== "hearing" || !b.r.held || pressed || callsName(liveNow(), d.name?.() ?? null), endTurn);
+    v.look(m, () => v === whose && state === "hearing" && (b.r.held !== null || v.heard() || voices.recent()),
+      () => !b.r.held || pressed || callsName(liveNow(), d.name?.() ?? null), endTurn);
   }
 
   /** He sends the turn now instead of waiting out the pause: these words are his, and meant. */
@@ -636,7 +632,7 @@ export function createConversation(d: ConvDeps) {
     quick.end();
     voices.end();
     whose = voices.begin(false); // with the row's voice, the last way to a print of the ended talk
-    waits = half = null;
+    waits = null;
     r.ahead = null;
     r.out?.close();
     r.out = null;

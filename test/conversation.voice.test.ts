@@ -481,7 +481,7 @@ describe("in a conversation", () => {
       expect(playing()).toBe(0);
       await quiet();
       expect(h.sent).toHaveLength(1);
-      expect(h.sent[0]).toEndWith(`tunda rilis sampai besok pagi\n\n${INTERRUPT_MARK}`);
+      expect(h.sent[0]).toBe(`tunda rilis sampai besok pagi\n\n${INTERRUPT_MARK}`);
       // The last one is the turn; those before are the live words.
       expect(asked.findLast((a) => a.path === "/api/speech/transcribe")!.seconds).toBeGreaterThanOrEqual(4);
       h.c.stop(null);
@@ -502,8 +502,7 @@ describe("in a conversation", () => {
     speaks = () => ({ print: HIS, seconds: 2 });
     late.resolve({ print: HIS, seconds: 2 });
     await quiet();
-    expect(h.sent).toHaveLength(1);
-    expect(h.sent[0]).toContain("tunda rilis sampai besok");
+    expect(h.sent).toEqual([`tunda rilis sampai besok\n\n${INTERRUPT_MARK}`]);
     h.c.stop(null);
   });
 
@@ -522,10 +521,8 @@ describe("in a conversation", () => {
     expect(opens(h)).toBe(true);
     said.resolve();
     await quiet();
-    expect(h.sent).toHaveLength(1);
-    expect(h.sent[0]).toContain("jangan hapus laporan itu");
-    expect(h.sent[0]!.match(/jangan/g)).toHaveLength(1);
-    expect(row()).toBeNull();
+    expect(h.sent).toEqual([`jangan hapus laporan itu\n\n${INTERRUPT_MARK}`]);
+    expect(row()).toBe("berita malam ini"); // the TV's, from before
     h.c.stop(null);
   });
 
@@ -607,9 +604,10 @@ describe("in a conversation", () => {
     h.c.stop(null);
   });
 
-  test("a voice that opened the bar and was not his opens it no second time during that reply", async () => {
+  test("his voice, held by the judge, opens the bar no second time during that reply", async () => {
     const h = await speaking();
     await barred(h);
+    answer = HOLD;
     is(HIS);
     await voice("dan sekarang cuaca", 8_000, () => { if (opens(h)) is(TV); return !(opens(h) && h.state() === "speaking" && playing()); });
     expect(opens(h)).toBe(true);
@@ -623,42 +621,176 @@ describe("in a conversation", () => {
     h.c.stop(null);
   });
 
-  /** Two wrong looks cut his sentence off, he talks on, and his voice opens the bar. */
-  async function chopped() {
-    const h = await speaking();
-    await barred(h, "tunda rilis");
-    calls.length = 0;
-    is(HIS);
-    await voice("sampai besok pagi", 3_000);
-    expect(opens(h)).toBe(true);
-    return h;
+  /** A TV for `before` ms, his `text` for `ms`, and the TV again, all without a gap, until his words are out (at most 12 s more). Gives
+   *  back how long after his last word his turn was over. */
+  async function amid(h: { sent: string[]; states: ConvState[] }, before: number, text: string, ms: number): Promise<number> {
+    const began = fx.now, end = began + before + ms, n = h.sent.length;
+    speaks = () => ({ print: fx.now - began <= before || fx.now > end ? TV : HIS, seconds: 3 });
+    let over = Infinity;
+    await voice(text, before + ms + 12_000, () => {
+      if (fx.now > end && over === Infinity && h.states.at(-1) !== "hearing") over = fx.now - end;
+      return h.sent.length === n;
+    });
+    return over;
   }
-  test("his sentence cut in two by wrong looks goes out as one, and no other voice was heard", async () => {
-    const h = await chopped();
-    await quiet();
-    expect(h.sent).toEqual([`tunda rilis sampai besok pagi\n\n${INTERRUPT_MARK}`]);
-    expect(row()).toBeNull();
-    expect(judged().map((c) => c.text)).toEqual(["tunda rilis sampai besok pagi", "tunda rilis sampai besok pagi"]);
-    expect(judged().some((c) => "otherMs" in c)).toBe(false);
+  const written = (asked: { path: string; seconds: number }[]) => asked.findLast((a) => a.path === "/api/speech/transcribe")!.seconds;
+
+  test("his sentence over a TV and a reply is sent, just his words, soon after his last one", async () => {
+    const h = await speaking();
+    await barred(h);
+    expect(playing()).toBe(1);
+    expect(await amid(h, 0, "tolong cek laporan yang kemarin sore", 3_200)).toBeLessThanOrEqual(4_300);
+    expect(h.sent).toEqual([`tolong cek laporan yang kemarin sore\n\n${INTERRUPT_MARK}`]);
+    expect(playing()).toBe(0);
+    expect(row()).toBe("berita malam ini");
     h.c.stop(null);
   });
-  test("the two halves wait as one when they are held", async () => {
-    const h = await chopped();
+
+  test("the TV before and after him is cut from what is written down", async () => {
+    try {
+      const h = await speaking();
+      await barred(h);
+      const asked = cuttable();
+      await amid(h, 8_000, "tolong cek laporan", 3_000);
+      expect(h.sent).toEqual([`tolong cek laporan\n\n${INTERRUPT_MARK}`]);
+      expect(written(asked)).toBeGreaterThanOrEqual(3);
+      expect(written(asked)).toBeLessThanOrEqual(7.6); // 5 s before the look that heard him, and at most 2 s after it, with the 250 ms on both sides
+      h.c.stop(null);
+    } finally { delete g.OfflineAudioContext; }
+  });
+
+  test("the name in his words does not keep his turn open while a TV goes on after him", async () => {
+    const h = await speaking(HIS, "Amel");
+    await barred(h);
+    expect(await amid(h, 0, "Amel, tolong cek laporan", 3_000)).toBeLessThanOrEqual(4_300);
+    expect(h.sent).toEqual([`Amel, tolong cek laporan\n\n${INTERRUPT_MARK}`]);
+    h.c.stop(null);
+  });
+
+  test("he talks on for 40 s over a paused reply: his turn is not ended, and goes out whole", async () => {
+    try {
+      const h = await speaking();
+      await barred(h);
+      const asked = cuttable();
+      is(HIS, 3);
+      await voice("cerita yang panjang sekali", 40_000);
+      expect(h.states).toEqual(["speaking", "hearing"]);
+      await quiet();
+      expect(h.sent).toEqual([`cerita yang panjang sekali\n\n${INTERRUPT_MARK}`]);
+      expect(written(asked)).toBeGreaterThanOrEqual(40);
+      h.c.stop(null);
+    } finally { delete g.OfflineAudioContext; }
+  });
+
+  test("every second look misses him: his turn goes on", async () => {
+    const h = await speaking();
+    await barred(h);
+    speaks = () => ({ print: looked % 2 ? HIS : TV, seconds: 3 });
+    await voice("tunda rilis sampai besok pagi", 9_000);
+    expect(looked).toBeGreaterThanOrEqual(7);
+    expect(h.states).toEqual(["speaking", "hearing"]);
+    h.c.stop(null);
+  });
+
+  test("a quiet room costs no look: one print for the whole turn", async () => {
+    const h = await talk();
+    await voice("buka laporan yang kemarin", 8_000);
+    expect(looked).toBe(0);
+    await quiet();
+    expect(looked).toBe(1);
+    expect(h.sent).toEqual(["buka laporan yang kemarin"]);
+    h.c.stop(null);
+  });
+
+  test("with no reply, a TV heard a while ago does not keep his order waiting either", async () => {
+    const h = await talk();
+    is(TV);
+    await say("berita malam ini");
+    await advance(10_000);
+    expect(await amid(h, 3_000, "buka kalender", 3_000)).toBeLessThanOrEqual(4_300);
+    expect(h.sent).toEqual(["buka kalender"]);
+    h.c.stop(null);
+  });
+
+  test("with no reply, a TV alone is not ended by the looks", async () => {
+    const h = await talk();
+    is(TV);
+    await say("berita malam ini");
+    looked = 0;
+    await voice("cuaca besok cerah", 8_000);
+    expect(looked).toBeGreaterThanOrEqual(5);
+    expect(h.state()).toBe("hearing");
+    h.c.stop(null);
+  });
+
+  test("the bar runs out while he speaks: his turn begins where the speech did, and no order runs from its live words", async () => {
+    try {
+      const h = await speaking();
+      await barred(h);
+      const asked = cuttable();
+      speaks = () => new Promise(() => {});
+      calls.length = 0;
+      await voice("jangan hapus semua laporan", 13_000);
+      await quiet(750);
+      expect(h.states).toEqual(["speaking", "hearing"]);
+      expect(judged()).toEqual([]);
+      await quiet();
+      expect(h.sent).toEqual([`jangan hapus semua laporan\n\n${INTERRUPT_MARK}`]);
+      expect(written(asked)).toBeGreaterThanOrEqual(13);
+      h.c.stop(null);
+    } finally { delete g.OfflineAudioContext; }
+  });
+
+  // A word that is an order by itself ("jangan"), written down in that time, already stops the reply.
+  test("a first word, 1.2 s of thought and the rest are one turn", async () => {
+    try {
+      const h = await speaking();
+      await barred(h);
+      const asked = cuttable();
+      is(HIS, 3);
+      await voice("begini", 600);
+      await quiet(1_200);
+      expect(h.states).toEqual(["speaking"]);
+      await voice("begini hapus laporan itu", 3_000);
+      await quiet();
+      expect(h.sent).toEqual([`begini hapus laporan itu\n\n${INTERRUPT_MARK}`]);
+      expect(written(asked)).toBeGreaterThanOrEqual(4);
+      h.c.stop(null);
+    } finally { delete g.OfflineAudioContext; }
+  });
+
+  test.each<[string, () => unknown]>([["fails", () => 500], ["never answers", () => new Promise(() => {})]])("the voice check %s after a TV was heard: his turn goes as without it", async (_, says) => {
+    const warned = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const h = await talk();
+      is(TV);
+      await say("berita malam ini");
+      speaks = says;
+      await voice("buka kalender", 6_000);
+      expect(h.state()).toBe("hearing");
+      await quiet();
+      expect(h.sent).toEqual(["buka kalender"]);
+      h.c.stop(null);
+    } finally { warned.mockRestore(); }
+  });
+
+  test("a friend over a reply is held as before: the reply plays on and his own waiting words stay", async () => {
+    const h = await talk();
     answer = HOLD;
-    await quiet();
+    await say("kamu sudah makan belum");
+    answer = PASS;
+    deliver({ ...clip("c0", M), text: "the report is open now" });
+    await advance(500);
+    looked = 0;
+    is(TV);
+    await voice("besok kita ke pasar", 6_000, () => looked < 2);
+    expect(h.state()).toBe("speaking");
+    expect(playing()).toBe(1);
     expect(h.sent).toEqual([]);
-    expect(row()).toBe("tunda rilis sampai besok pagi");
+    expect(row()).toBe("kamu sudah makan belum");
     h.c.stop(null);
   });
-  test("the first half sent by hand meanwhile does not go out twice", async () => {
-    const h = await chopped();
-    sendHeld(M);
-    await quiet();
-    expect(h.sent).toEqual(["tunda rilis"]);
-    // His Send made the first half's print the sample, and the made-up one is far from the rest: that waits, alone.
-    expect(row()).toBe("sampai besok pagi");
-    h.c.stop(null);
-  });
+
   test("a sentence after a pause of the TV is one of its own", async () => {
     const h = await speaking();
     await barred(h);

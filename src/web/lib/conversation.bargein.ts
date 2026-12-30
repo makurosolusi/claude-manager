@@ -49,8 +49,8 @@ export const BARGE = {
   AGAIN_QUIET_MS: [1000, 3000, 5000],
   /** The longest that sound is kept from pausing again, so his own voice over a TV gets through. */
   AGAIN_MAX_MS: [10_000, 20_000, 30_000],
-  /** While that sound is kept from pausing, speech after less quiet than this belongs to the speech before it. */
-  STRETCH_GAP_MS: 1000,
+  /** While that sound is kept from pausing, speech after less quiet than this belongs to the speech before it ("Jangan", then the rest). */
+  STRETCH_GAP_MS: 1500,
   /** Speech this long that ended before it ducked the reply may be a short "Stop." (measured: 130 ms). Needs the neural model. */
   SHORT_MS: 90,
   /** The reply stays ducked at most this long while a brief sound is written down, to see whether it was "stop". */

@@ -30,11 +30,15 @@ export const VOICE = {
   LOOK_EVERY_MS: 1_000,
   /** A look prints only the last speech: a print that grows from the start hides who came in later. */
   LOOK_MS: 3_000,
-  /** So many looks in a row must find somebody else: one bad look must not chop his sentence. */
+  /** So many looks in a row must find somebody else, or miss him: one bad look must not chop his sentence. */
   LOOKS: 2,
-  /** So near is a voice that may pause a reply its sound was kept from pausing. Higher than the bands: they give him the benefit of the
-   *  doubt, but here a mistake lets the TV pause the reply once more. */
+  /** A look this near heard him. Higher than the bands: they give him the benefit of the doubt, but here a mistake lets the TV pause the
+   *  reply once more, or makes its words his. */
   OPEN_NEAR: 0.45,
+  /** Below this share of the turn's best look his voice is gone from it. */
+  GONE_SHARE: 0.5,
+  /** So much speech before the look that first heard him may be his too. */
+  LEAD_MS: 5_000,
   /** Another voice was heard "nearby" for this long. */
   OTHER_MS: 60_000,
   /** A shorter reply clip has too little of the manager's voice in it. */
@@ -121,11 +125,22 @@ const fresh = () => ({
   warned: false,
 });
 
-/** The voice of one turn of his, or of whoever spoke. */
+/** A look that heard him: its print, how near it was, and where his words may begin. */
+export interface Heard { print: Print; near: number; from: number }
+
+/** The voices of one turn: his, somebody else's, or his with a TV before and after it. */
 export interface TurnVoice {
-  /** Looks at the open recording `m` when that is due, and calls `end` once it is surely not him. `goesOn`: the turn is his whatever it
-   *  sounds like, or nothing waits for it any more. */
-  look(m: Mic, goesOn: () => boolean, end: () => void): void;
+  /** Looks at the open recording `m` when that is `due`, and calls `end` once he was heard and is gone, or once it is surely not him. That
+   *  last one not when `spared`: then the turn is his whatever it sounds like, or nothing waits for it. */
+  look(m: Mic, due: () => boolean, spared: () => boolean, end: () => void): void;
+  /** A look heard him. */
+  hear(h: Heard): void;
+  /** He was heard in this turn, so it is his, whoever else is in it. */
+  heard(): boolean;
+  /** The last look heard him. */
+  speaking(): boolean;
+  /** The part of the turn's `speech` that may be his; null when that is all of it. */
+  his(speech: readonly Span[]): Span[] | null;
   /** The turn is over and recorded in `clip`; `pressed`: he pressed to speak, so it is no other voice. */
   over(clip: Clip, pressed: boolean): void;
   /** What is known now. */
@@ -134,16 +149,12 @@ export interface TurnVoice {
   sent(): void;
   /** He sends its words, which waited in the row. */
   claimed(): void;
-  /** The looks ended it, so it may be the first half of a sentence. */
-  chopped(): boolean;
-  /** It was his after all: no other voice was heard in it. */
-  takeBack(): void;
 }
 
 /** Listens for his voice in a sound that is kept from pausing the reply. */
 export interface BarVoice {
-  /** Looks at the speech `vad` found in the open recording `m` when that is due, and calls `his` when it is surely his. */
-  look(m: Mic, vad: Vad, his: () => void): void;
+  /** Looks at the speech `vad` found in the open recording `m` when that is due, and calls `his` when he is heard in it. */
+  look(m: Mic, vad: Vad, his: (h: Heard) => void): void;
   /** A look is on its way. */
   busy(): boolean;
 }
@@ -168,28 +179,34 @@ export function createVoices() {
     let next: number = VOICE.LOOK_FIRST_MS, busy = false;
     return {
       busy: () => busy,
-      look(m: Mic, vad: Vad, got: (p: Print | null) => void): void {
+      look(m: Mic, vad: Vad, got: (p: Print | null, speech: Span[]) => void): void {
         if (busy || !t.sample || t.sample.seconds < VOICE.SAMPLE_MIN_S || m.rec.state === "inactive") return;
         const speech = vad.segments(), ms = lengthOf(speech);
         if (ms < next) return;
         while (next <= ms) next += VOICE.LOOK_EVERY_MS;
         busy = true;
-        void askClip(t, openClip(m, lastOf(speech, VOICE.LOOK_MS), vad.heard(), vad.clear())).then((p) => { busy = false; got(p); });
+        void askClip(t, openClip(m, lastOf(speech, VOICE.LOOK_MS), vad.heard(), vad.clear())).then((p) => { busy = false; got(p, speech); });
       },
     };
   }
 
+  /** How near a print from microphone number `mics` is to him; NaN when nobody can tell. */
+  function nearHim(t: typeof talk, mics: number, p: Print | null): number {
+    if (!p || p.seconds < VOICE.MIN_S || !t.sample || t.sample.seconds < VOICE.SAMPLE_MIN_S || mics !== t.mics) return NaN;
+    return nearness(p.print, t.sample.print);
+  }
+
+  /** What a look at `speech` heard of him; null when it did not. */
+  function heardIn(t: typeof talk, mics: number, p: Print | null, speech: readonly Span[]): Heard | null {
+    const near = nearHim(t, mics, p);
+    // Nearer to the manager than to him: the reply's own echo.
+    if (!p || !(near >= VOICE.OPEN_NEAR) || (t.agent && nearness(p.print, t.agent.print) > near)) return null;
+    return { print: p, near, from: lastOf(speech, VOICE.LEAD_MS)[0]!.from };
+  }
+
   function atBar(): BarVoice {
     const t = talk, { mics } = t, { look, busy } = looks(t);
-    return {
-      busy,
-      look: (m, vad, his) => look(m, vad, (p) => {
-        if (!p || !t.sample || mics !== t.mics) return;
-        const n = nearness(p.print, t.sample.print);
-        // Nearer to the manager than to him: the reply's own echo.
-        if (n >= VOICE.OPEN_NEAR && voiceOf(n, p.seconds) === "his" && !(t.agent && nearness(p.print, t.agent.print) > n)) his();
-      }),
-    };
+    return { busy, look: (m, vad, his) => look(m, vad, (p, speech) => { const h = heardIn(t, mics, p, speech); if (h) his(h); }) };
   }
 
   /** A turn begins; `near`: a reply sounds, or did a moment ago, so it may be the reply itself. */
@@ -198,12 +215,13 @@ export function createVoices() {
     let print: Print | null = null, who: Who = "unsure";
     let pressed = false, sent = false, grown = false, over = false;
     const looking = looks(t);
-    let others = 0, chopped = false;
-    let at = 0, maybeBefore: number | null = null, otherBefore: number | null = null;
+    let others = 0; // looks in a row that found somebody else, or missed him
+    let best: Heard | null = null, speaking = false, from = 0; // the nearest look that heard him; where his words may begin
+    let missed = Infinity, to = Infinity; // up to where they may go, by the first look that missed him, and once the second did too
+    let at = 0, maybeBefore: number | null = null;
 
     const judge = (p: Print): Who => {
-      if (!t.sample || t.sample.seconds < VOICE.SAMPLE_MIN_S || mics !== t.mics) return "unsure";
-      const n = nearness(p.print, t.sample.print), v = voiceOf(n, p.seconds);
+      const n = nearHim(t, mics, p), v = voiceOf(n, p.seconds);
       if (!near || !t.agent || v === "his" || v === "unsure" || p.seconds < VOICE.AGENT_SURE_S) return v;
       // Its words leave no row, so it must sound like the manager itself; to be only nearer to it than to him also goes for half of the friends.
       const a = nearness(p.print, t.agent.print);
@@ -214,7 +232,7 @@ export function createVoices() {
       print = p;
       who = judge(p);
       // An answer that comes late must not take back what was heard after it.
-      if (!pressed && who === "other") { otherBefore = t.otherAt; t.otherAt = Math.max(at, t.otherAt ?? at); }
+      if (!pressed && who === "other") t.otherAt = Math.max(at, t.otherAt ?? at);
       if (!sent && !pressed && who === "maybe" && at >= (t.maybeAt ?? at)) { maybeBefore = t.maybeAt; t.maybeAt = at; }
       grow();
     }
@@ -228,26 +246,49 @@ export function createVoices() {
       t.sample = s ? { print: b.map((y, i) => (s.print[i]! * s.seconds + y * seconds) / all), seconds: all } : print;
     }
 
+    /** From now on the turn is his, and the best look is its print: the whole turn may hold the TV too. */
+    function hear(h: Heard): void {
+      if (!best) from = h.from;
+      if (!best || h.near > best.near) { best = h; print = h.print; }
+      who = "his";
+      speaking = true;
+      others = 0;
+    }
+
     return {
-      look(m, goesOn, end) {
-        if (over || goesOn()) return;
-        looking.look(m, m.vad, (p) => {
-          if (over || goesOn()) return;
+      look(m, due, spared, end) {
+        if (over || !due()) return;
+        looking.look(m, m.vad, (p, speech) => {
+          if (over || !due()) return;
+          const h = heardIn(t, mics, p, speech);
+          if (h) return hear(h);
+          speaking = false;
           const v = p ? judge(p) : "unsure";
-          others = v === "other" || v === "agent" ? others + 1 : 0;
+          const not = best ? nearHim(t, mics, p) < best.near * VOICE.GONE_SHARE : !spared() && (v === "other" || v === "agent");
+          others = not ? others + 1 : 0;
+          if (best && others === 1) missed = lastOf(speech, VOICE.LOOK_MS / 2)[0]!.from; // most of what it looked at is not him
           if (others < VOICE.LOOKS) return;
-          over = chopped = true; // this is the turn's voice: it is not asked for again
           at = Date.now();
-          known(p!);
+          if (best) { to = missed; t.otherAt = at; }
+          else { over = true; known(p!); } // this is the turn's voice: it is not asked for again
           end();
         });
+      },
+      hear,
+      heard: () => best !== null,
+      speaking: () => speaking,
+      his(speech) {
+        if (!best) return null;
+        const until = (end: number) => speech.map((s) => ({ from: Math.max(s.from, from), to: Math.min(s.to, end) })).filter((s) => s.to > s.from);
+        const cut = until(to), him = lengthOf(cut) >= VOICE.MIN_S * 1000 ? cut : until(Infinity); // he was heard, so there is more of him
+        return lengthOf(him) < lengthOf(speech) ? him : null;
       },
       over(clip, byPress) {
         pressed = byPress;
         if (over) return;
         over = true;
         at = Date.now();
-        void askClip(t, clip).then((p) => { if (p) known(p); });
+        if (!best) void askClip(t, clip).then((p) => { if (p) known(p); });
       },
       who: () => who,
       sent() {
@@ -263,14 +304,21 @@ export function createVoices() {
         t.sample = print;
         t.otherAt = t.maybeAt = null;
       },
-      chopped: () => chopped,
-      takeBack() { if (who === "other" && t.otherAt === at) t.otherAt = otherBefore; },
     };
+  }
+
+  /** Ms since a voice was heard that is, or may be, another one; undefined when none was. */
+  function otherMs(): number | undefined {
+    const at = Math.max(talk.otherAt ?? -Infinity, talk.maybeAt ?? -Infinity);
+    return at === -Infinity ? undefined : Date.now() - at;
   }
 
   return {
     begin,
     atBar,
+    otherMs,
+    /** That was a short while ago. */
+    recent: (): boolean => (otherMs() ?? Infinity) <= VOICE.OTHER_MS,
     /** The microphone that is open now. */
     mic(stream: MediaStream): void {
       const track = stream.getAudioTracks()[0];
@@ -292,11 +340,6 @@ export function createVoices() {
     },
     /** Another voice was heard a short while ago. */
     nearby: (): boolean => talk.otherAt !== null && Date.now() - talk.otherAt <= VOICE.OTHER_MS,
-    /** Ms since a voice was heard that is, or may be, another one; undefined when none was. */
-    otherMs(): number | undefined {
-      const at = Math.max(talk.otherAt ?? -Infinity, talk.maybeAt ?? -Infinity);
-      return at === -Infinity ? undefined : Date.now() - at;
-    },
     /** The conversation is over: nothing of it is kept. */
     end(): void { talk = fresh(); },
   };

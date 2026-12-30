@@ -118,8 +118,8 @@ export async function transcribe(clip: Clip, limited = false): Promise<MicResult
   return Promise.race([write(), late]).finally(() => clearTimeout(timer));
 }
 
-/** Releases `m`; with `keep`, resolves to what was recorded. */
-export function releaseMic(m: Mic, keep: boolean): Promise<Clip | null> {
+/** Releases `m`; with `keep`, resolves to what was recorded, with `speech` in it (absolute times). */
+export function releaseMic(m: Mic, keep: boolean, speech: readonly Span[] = m.vad.segments()): Promise<Clip | null> {
   m.probe.close();
   m.source.disconnect();
   const r = m.rec;
@@ -127,7 +127,7 @@ export function releaseMic(m: Mic, keep: boolean): Promise<Clip | null> {
     if (!keep || r.state === "inactive") return resolve(null);
     r.onstop = () => {
       const ms = Date.now() - m.recAt;
-      resolve({ blob: new Blob(m.chunks, { type: r.mimeType }), ms, heard: m.vad.heard(), clear: m.vad.clear(), speech: speechWindows(m.vad.segments(), m.recAt, ms) });
+      resolve({ blob: new Blob(m.chunks, { type: r.mimeType }), ms, heard: m.vad.heard(), clear: m.vad.clear(), speech: speechWindows(speech, m.recAt, ms) });
     };
   });
   if (r.state !== "inactive") r.stop();
