@@ -99,11 +99,16 @@ export interface OneshotInput {
  * verified by asking the model). Still loaded: managed (policy) settings and the `claude` binary's own defaults. With
  * an API key `--bare` also skips hooks, auto-memory and keychain reads.
  */
-export const oneshotArgs = (o: { model: string; systemPrompt: string; schema: object; budgetUsd: number; bare: boolean; tools?: OneshotInput["tools"] }): string[] => {
+export const oneshotArgs = (o: { model: string; systemPrompt: string; schema: object; budgetUsd: number; bare: boolean; tools?: OneshotInput["tools"] }): string[] => [
+  "-p", "--model", o.model, "--output-format", "json", "--json-schema", JSON.stringify(o.schema),
+  "--max-budget-usd", String(o.budgetUsd), ...isolationArgs(o),
+];
+
+/** The isolation flags described above, for every `claude -p` that must stay apart from the user's setup. */
+export const isolationArgs = (o: { systemPrompt: string; bare: boolean; tools?: OneshotInput["tools"] }): string[] => {
   const tools = o.tools?.join(",") ?? "";
   return [
-    "-p", "--model", o.model, "--output-format", "json", "--json-schema", JSON.stringify(o.schema),
-    "--no-session-persistence", "--permission-prompts", "none", "--max-budget-usd", String(o.budgetUsd),
+    "--no-session-persistence", "--permission-prompts", "none",
     "--system-prompt", o.systemPrompt, "--tools", tools, ...(tools ? ["--allowedTools", tools] : []),
     "--strict-mcp-config", "--setting-sources", "",
     ...(o.bare ? ["--bare"] : []),
