@@ -75,12 +75,12 @@ const SAY = words(
   {
     ask: "Talk: your browser will ask to use the microphone", stopWrite: "Stop and write it down", writing: "Writing it down…", talk: "Talk",
     stopTip: "Stop and write it down (Esc discards)", noting: "A note is being recorded. Pause that recording to talk here.",
-    openVoice: "Open Settings › Voice", dismiss: "Dismiss", cancel: "Cancel",
+    openVoice: "Open Settings › Voice", dismiss: "Dismiss", cancel: "Cancel", hold: "Tap, or hold while you talk",
   },
   {
     ask: "Bicara: browser akan meminta izin memakai mikrofon", stopWrite: "Hentikan dan tuliskan", writing: "Menuliskan…", talk: "Bicara",
     stopTip: "Hentikan dan tuliskan (Esc membuang)", noting: "Catatan sedang direkam. Jeda rekaman itu untuk bicara di sini.",
-    openVoice: "Buka Settings › Voice", dismiss: "Tutup", cancel: "Batal",
+    openVoice: "Buka Settings › Voice", dismiss: "Tutup", cancel: "Batal", hold: "Tekan sebentar, atau tahan sambil bicara",
   },
 );
 
@@ -93,7 +93,7 @@ export function TalkButton({ talk: { mic, noting, talking, at, press }, tip: idl
   const label = recording ? t.stopWrite : asking ? t.cancel : sending ? t.writing : t.talk;
   const tip = recording ? t.stopTip : asking ? t.cancel : noting ? t.noting : idleTip ?? t.ask;
   return (
-    <Tooltip side="top" content={press ? <>{tip} <kbd className="font-sans text-muted-foreground [@media(pointer:coarse)]:hidden">{press}</kbd></> : tip}>
+    <Tooltip side="top" content={press ? <>{tip} <kbd className="font-sans text-muted-foreground [@media(pointer:coarse)]:hidden">{press}</kbd>{tip === idleTip && <span className="mt-1 block text-muted-foreground [@media(pointer:coarse)]:hidden">{t.hold}</span>}</> : tip}>
       <button ref={at} type="button" data-focus-skip="" aria-keyshortcuts={press ? ariaKeys("dictate") : undefined} data-talk={recording ? "on" : sending ? "sending" : "idle"} aria-label={label} aria-pressed={recording} aria-busy={asking || sending || undefined} disabled={sending || ((talking || noting) && !recording && !asking)} onClick={mic.toggle}
         // In a narrow message box the time goes under the stop icon, so recording takes no more width than the mic.
         className={`${VOICE_BTN} gap-1 ${recording ? "bg-tone-danger-bg px-2 text-tone-danger-fg @max-[22rem]/box:flex-col @max-[22rem]/box:gap-0 @max-[22rem]/box:px-0" : ""}`}>
