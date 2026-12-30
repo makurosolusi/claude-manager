@@ -11,8 +11,9 @@ import { micTap } from "@/lib/companion.mouth.ts";
 // reply clip fetched for playing.
 
 export interface Mic { stream: MediaStream; source: MediaStreamAudioSourceNode; analyser: AnalyserNode; buf: Float32Array<ArrayBuffer>; probe: Probe; rec: MediaRecorder; chunks: Blob[]; vad: Vad; recAt: number }
-/** `speech`: the parts with the owner's voice and a little pad (speechWindows), empty when nothing was said. */
-export interface Clip { blob: Blob; ms: number; heard: number; speech: Span[] }
+/** `clear`: its clear voice (Vad.clear); `speech`: the parts with the owner's voice and a little pad (speechWindows), empty when nothing
+ *  was said. */
+export interface Clip { blob: Blob; ms: number; heard: number; clear: number | null; speech: Span[] }
 
 /** One reading of `m`: its level (the companion's ring and the echo gate use it too) and the speech probability since the last one. */
 export function hear(m: Pick<Mic, "analyser" | "buf" | "probe">): Hear {
@@ -94,7 +95,7 @@ export function releaseMic(m: Mic, keep: boolean): Promise<Clip | null> {
     if (!keep || r.state === "inactive") return resolve(null);
     r.onstop = () => {
       const ms = Date.now() - m.recAt;
-      resolve({ blob: new Blob(m.chunks, { type: r.mimeType }), ms, heard: m.vad.heard(), speech: speechWindows(m.vad.segments(), m.recAt, ms) });
+      resolve({ blob: new Blob(m.chunks, { type: r.mimeType }), ms, heard: m.vad.heard(), clear: m.vad.clear(), speech: speechWindows(m.vad.segments(), m.recAt, ms) });
     };
   });
   if (r.state !== "inactive") r.stop();

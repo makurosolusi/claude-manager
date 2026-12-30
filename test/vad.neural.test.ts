@@ -35,7 +35,7 @@ describe("turns from speech probability", () => {
 
   test("a click shorter than SPEECH_START_MS does not start a turn", () => {
     const vad = createVad(0);
-    let r = run(vad, 0, 150, hearing(0.95));
+    let r = run(vad, 0, 150, hearing(0.9));
     r = run(vad, r.t, 1000, hearing(0.05));
     expect(r.out.every((x) => x === "quiet")).toBe(true);
   });

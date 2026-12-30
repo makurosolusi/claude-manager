@@ -28,6 +28,12 @@ const TAIL_FILLER = new RegExp(`(?<![\\p{L}\\p{N}])[\\s,…-]*(?:${FILLERS.join(
 /** Lower case, letters, digits and single spaces only. */
 const bare = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
 
+/** Nothing but thanks, or thanks with short answers ("Terima kasih ya."): what a recogniser also writes for a tone. */
+export function onlyThanks(text: string): boolean {
+  const said = bare(text);
+  return ALONE_WITH_THANKS.test(said) && !ALONE.test(said);
+}
+
 /** Sentences and Whisper's segments (it joins them with two spaces). */
 const segmentsOf = (text: string): string[] => text.split(/(?<=[.!?…])\s+|\s{2,}/u).map((s) => s.trim()).filter((s) => bare(s));
 

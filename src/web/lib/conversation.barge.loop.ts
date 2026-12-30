@@ -221,7 +221,7 @@ export function createBarge(e: BargeEnv) {
     const clip = new Promise<Clip>((resolve) => {
       rec.onstop = () => {
         const ms = Date.now() - recAt;
-        resolve({ blob: new Blob(chunks, { type: rec.mimeType }), ms, heard: d.to - d.from, speech: speechWindows([d], recAt, ms) });
+        resolve({ blob: new Blob(chunks, { type: rec.mimeType }), ms, heard: d.to - d.from, clear: d.clear, speech: speechWindows([d], recAt, ms) });
       };
     });
     rec.stop();
@@ -256,14 +256,14 @@ export function createBarge(e: BargeEnv) {
       else if (d?.brief && r.check?.det !== r.det) void stopCheck(m, d); // one at a time
       volume();
     }
-    else if (step === "cut") cutIn(m, h, now, d?.from ?? now);
+    else if (step === "cut") cutIn(m, h, now, d?.from ?? now, d?.clear ?? null);
     else if (r.det.idle() && now - m.recAt >= BARGE.ROLL_MS) e.restart(m); // keeps the pre-roll before his first word short
   }
 
   /** A voice over the reply: the reply pauses now, with no wait for the words; what is queued behind it stays, and the host is not told.
-   *  The open mic (with what it recorded since `from`, when the voice began) is his turn, already hearing. When that turn is over,
-   *  confirmCut or resumeReply decides. */
-  function cutIn(m: Mic, h: Hear, now: number, from: number): void {
+   *  The open mic (with what it recorded since `from`, when the voice began, `clear` ms of it clear) is his turn, already hearing. When
+   *  that turn is over, confirmCut or resumeReply decides. */
+  function cutIn(m: Mic, h: Hear, now: number, from: number, clear: number | null): void {
     r.cutText = r.saying.join(" ");
     reach("pause");
     r.cuts++;
@@ -275,7 +275,7 @@ export function createBarge(e: BargeEnv) {
     r.playing = false;
     r.det = null;
     r.vol = 1;
-    m.vad = createVad(m.recAt, m.vad.floor(), Math.max(m.recAt, from));
+    m.vad = createVad(m.recAt, m.vad.floor(), Math.max(m.recAt, from), clear);
     m.vad.feed(h, now); // this frame was his voice: the speech so far counts toward the turn
     e.hearing(now);
     void e.startPreview(e.turn());

@@ -4,6 +4,7 @@
 
 import { PAUSE_SAY } from "@/lib/conversation.pause.ts";
 import { words } from "../../lang/lang.ts";
+import { onlyThanks } from "../../speech/speech.clean.ts";
 
 /** "adding": the mic is open while the manager works on what was sent, so the owner can add more before its reply plays.
  *  "paused": the owner said "manager jeda"; only a short resume phrase is listened for (conversation.pause.ts).
@@ -51,6 +52,12 @@ export const CONV = {
   /** Speech probability (neural VAD) that starts speech, and the lower one that keeps it going (hysteresis). */
   PROB_ON: 0.5,
   PROB_OFF: 0.35,
+  /** A probability only a voice close by reaches: ringtones and notification tones stayed below it (T-584's trial, best 0.93). */
+  CLEAR_PROB: 0.95,
+  /** This much clear voice is somebody speaking to this microphone, however short the word ("Ya." has about 225). */
+  CLEAR_MS: 100,
+  /** A thanks with less clear voice than this was not said: a spoken one has about 575, a tone none. */
+  THANKS_CLEAR_MS: 250,
   /** A quiet gap longer than this splits the speech into two segments (only segments are sent). */
   SEGMENT_GAP_MS: 300,
 } as const;
@@ -59,6 +66,13 @@ export const CONV = {
  *  running (still loading, or it failed: vad.silero.ts), then the level decides. A bare number is a level with no probability. */
 export interface Hear { rms: number; prob: number | null }
 export const hearOf = (h: number | Hear): Hear => (typeof h === "number" ? { rms: h, prob: null } : h);
+
+/** The clear voice (ms) after reading `h`, which stands for the last `dt` ms; null once the model did not run: then nobody knows. */
+export const addClear = (clear: number | null, h: Hear, dt: number): number | null =>
+  clear === null || h.prob === null ? null : clear + (h.prob >= CONV.CLEAR_PROB ? Math.min(dt, 2 * CONV.TICK_MS) : 0);
+
+/** A thanks nobody said: the recogniser wrote it for a tone. Never true while the clear voice is unknown. */
+export const phantomThanks = (text: string, clear: number | null): boolean => clear !== null && clear < CONV.THANKS_CLEAR_MS && onlyThanks(text);
 
 /** A stretch of time in ms (absolute times, or offsets into a clip). */
 export interface Span { from: number; to: number }
@@ -127,6 +141,8 @@ export interface Vad {
   feed(h: number | Hear, t: number, endMs?: number): VadResult;
   /** Milliseconds of speech so far (first to last speech frame). */
   heard(): number;
+  /** Milliseconds of clear voice since the speech began (addClear); null when the model did not run all that time. */
+  clear(): number | null;
   /** Milliseconds since the last speech frame once speech started; null before it. */
   quiet(t: number): number | null;
   floor(): number | null;
@@ -135,13 +151,16 @@ export interface Vad {
 }
 
 /** A detector for one recording that started at `t0`; `floor` carries the room's noise over from the last one. `speechAt`: speech is
- *  already known to have started then (the owner talked over a reply, T-877), so a short pause after it ends the turn. */
-export function createVad(t0: number, floor: number | null = null, speechAt: number | null = null): Vad {
+ *  already known to have started then (the owner talked over a reply, T-877), so a short pause after it ends the turn; `clearSoFar`: its
+ *  clear voice up to now. */
+export function createVad(t0: number, floor: number | null = null, speechAt: number | null = null, clearSoFar: number | null = null): Vad {
   let noise = floor;
   let run: number | null = null; // start of the current speech stretch, before speech is confirmed
   let started: number | null = speechAt;
   let lastLoud = speechAt ?? t0;
   let was = false; // the last reading was speech (the probability's hysteresis)
+  let clear = clearSoFar;
+  let last: number | null = null; // the previous reading
   const segs: Span[] = speechAt === null ? [] : [{ from: speechAt, to: speechAt }];
   const extend = (from: number, t: number) => {
     const last = segs.at(-1);
@@ -152,12 +171,15 @@ export function createVad(t0: number, floor: number | null = null, speechAt: num
     feed(level, t, endMs = CONV.END_SILENCE_MS) {
       const h = hearOf(level);
       const loud = (was = isSpeech(h, noise, was));
+      if (started === null && run === null) clear = 0; // counted from the start of a stretch
+      clear = addClear(clear, h, last === null ? 0 : t - last);
+      last = t;
       if (!loud) noise = noise === null ? h.rms : noise * (1 - CONV.FLOOR_WEIGHT) + h.rms * CONV.FLOOR_WEIGHT;
       if (started === null) {
         if (!loud) run = null;
         else {
           run ??= t;
-          if (t - run >= CONV.SPEECH_START_MS) { started = run; lastLoud = t; extend(run, t); return "speech"; }
+          if (t - run >= CONV.SPEECH_START_MS || (clear ?? 0) >= CONV.CLEAR_MS) { started = run; lastLoud = t; extend(run, t); return "speech"; }
         }
         return t - t0 >= CONV.IDLE_RESTART_MS ? "idle" : "quiet";
       }
@@ -166,6 +188,7 @@ export function createVad(t0: number, floor: number | null = null, speechAt: num
       return t - lastLoud >= endMs ? "end" : "speech";
     },
     heard: () => (started === null ? 0 : lastLoud - started),
+    clear: () => clear,
     quiet: (t) => (started === null ? null : t - lastLoud),
     floor: () => noise,
     segments: () => segs.map((s) => ({ ...s })),

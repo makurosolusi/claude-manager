@@ -109,6 +109,17 @@ and "amel tolong dong", because the prompt does not know the manager's name. Fro
 | E. Screen | the conversation bar | "Heard, not sent" with Send; states as the known products show them |
 | F. Detector | Silero v5 to v6 | fewer sounds taken for speech |
 
+## Clear voice: a tone is no "Terima kasih." and a short word is not lost
+The recogniser writes "Terima kasih." for a ringtone, and "Ya." was too short to count as speech. The page's own detector tells them
+apart: most frames of a spoken word score 0.95 or more (about 225 ms of "Ya.", 575 ms of "Terima kasih."), while no frame of the two
+macOS tones measured, Reflection and Submarine, does (the highest was 0.93). The measured series, two runs of each sound, are in `test/voice.series.fixture.json`. *Clear voice* is the time a stretch of speech spent at `CONV.CLEAR_PROB` or above.
+
+- Speech begins after 250 ms, or once it holds `CLEAR_MS` (100 ms) of clear voice.
+- Under 400 ms is dropped only without that much clear voice and without live words.
+- Only a thanks, with less than `THANKS_CLEAR_MS` (250 ms) of clear voice, is no words at all: not shown, not sent, no row.
+- The button counts for a turn with `CLEAR_MS` of clear voice; other words after it are judged like any others.
+- When the detector does not run, clear voice is unknown and all of this is as it was before.
+
 ## Privacy
 A voice print is personal data. It exists only in the open page, for as long as the conversation runs: no file, no log, no sync.
 Recordings are not kept.

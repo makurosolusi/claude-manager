@@ -1,6 +1,6 @@
 import { getJson } from "@/lib/api.client.ts";
 import { CONFIG_PATH, type ConfigView } from "@/lib/settings.client.ts";
-import { CONV, hearOf, thresholdOf, type Hear } from "@/lib/conversation.vad.ts";
+import { addClear, CONV, hearOf, thresholdOf, type Hear } from "@/lib/conversation.vad.ts";
 
 // Talking over a spoken reply (T-877, docs/plans/barge-in-root-t877.md section 2). While a reply plays the mic stays open with the
 // browser's echo cancellation, and the reply is its far-end reference (conversation.out.ts). A stricter speech check finds a voice;
@@ -89,8 +89,9 @@ const sustained = (h: Hear, floor: number | null): boolean =>
   h.prob !== null ? h.prob >= BARGE.SUSTAIN_PROB : h.rms >= thresholdOf(floor) * BARGE.LEVEL_TIMES;
 
 /** What one duck came to, for the `[barge] decision` line: his speech after the duck (ms), its mean probability (null without the
- *  model), the mean level of that speech over the level before the duck, the step and why. `from` and `to`: when his speech began, and its last loud reading. `brief`: a restore of too little speech. */
-export interface BargeDecision { speechMs: number; meanProb: number | null; drop: number | null; step: "cut" | "restore"; reason: string; from: number; to: number; brief: boolean }
+ *  model), the mean level of that speech over the level before the duck, the step and why. `from` and `to`: when his speech began, and its last loud reading; `clear`: its clear voice
+ *  since `from` (addClear). `brief`: a restore of too little speech. */
+export interface BargeDecision { speechMs: number; meanProb: number | null; drop: number | null; step: "cut" | "restore"; reason: string; from: number; to: number; clear: number | null; brief: boolean }
 
 /** The duck-and-see detector for one playing reply. `feed` gets each tick's mic reading, the reply's level (kept for the callers'
  *  traces; the duck is the echo check), the room's noise floor and the time (ms). After a "cut" or "restore", `decision()` says why.
@@ -101,6 +102,7 @@ export function createBargeIn(sameSound = false) {
   let voiceAt = 0; // the last reading with that sound in it
   let run: number | null = null; // start of the current stretch of speech
   let lastLoud = 0;
+  let clear: number | null = 0; // the clear voice over that stretch and the duck after it
   let sum = 0, n = 0; // the mic level over that stretch: the "before" of duck-and-see
   let duckAt: number | null = null;
   let before = 0;
@@ -110,7 +112,7 @@ export function createBargeIn(sameSound = false) {
   const reset = () => { duckAt = run = null; sum = n = 0; };
   const decide = (step: "cut" | "restore", reason: string): BargeStep => {
     decided = { speechMs, meanProb: probN ? Number((probSum / probN).toFixed(2)) : null, drop: rmsN && before ? Number((rmsSum / rmsN / before).toFixed(2)) : null,
-      step, reason, from: run ?? duckAt ?? last, to: lastLoud, brief: step === "restore" && speechMs < BARGE.CONFIRM_MS };
+      step, reason, from: run ?? duckAt ?? last, to: lastLoud, clear, brief: step === "restore" && speechMs < BARGE.CONFIRM_MS };
     reset();
     return step;
   };
@@ -119,6 +121,8 @@ export function createBargeIn(sameSound = false) {
       const h = hearOf(mic);
       const dt = Math.min(t - last, 2 * CONV.TICK_MS); // a late tick stands for at most two
       last = t;
+      if (run === null && duckAt === null) clear = 0;
+      clear = addClear(clear, h, dt);
       if (barred) {
         if (barredAt === null) barredAt = voiceAt = t;
         if (sustained(h, floor)) voiceAt = t;
