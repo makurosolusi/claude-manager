@@ -35,7 +35,7 @@ Why the change: the hidden page was the first idea because we have a browser. It
 
 ## Try before building
 1. The Dock's number read by our helper: first with an app that is here already (Messages, Mail or System Settings with a badge), then WhatsApp and Telegram while their window is closed, the app is hidden, the Dock hides itself, and the Mac is locked. Only after the last round of the mouse and keyboard work: its engine is frozen until then.
-2. mtcute under Bun: QR login, last 20 conversations, one sent message to "Saved Messages", memory after 1 hour. Needs his registration.
+2. mtcute under Bun. Done on 1 Jan 2027 without an account: it connects from a compiled binary (+1.4 MB on disk, about 16 MB of memory); a real QR sign-in address comes in 2 s, lasts 30 s and renews itself; stopping works at once. Not possible without an account: list, history and sending, because Telegram switched the fixed codes of its test numbers off (tdlib/td issue 3083). His own link is that trial.
 3. A small window opened from the card on his laptop: opens at once, comes back to the front on the second click instead of opening again.
 
 ## Order
@@ -138,3 +138,49 @@ The office Mac has neither Telegram nor WhatsApp, so without this every row ther
 0 contracts → A1 hub and verbs, A2 both stream ends, B server, C page (no shared file) → a reviewer → a trial with two hosts on this Mac.
 
 Later, on its own: from a computer that has the app itself, "Open the app on this computer" (`tg://`, `whatsapp://`) in the row's menu, remembered for the next click.
+
+## Step 3: Telegram whole in the card (my design of 1 Jan 2027)
+Facts: docs/research/telegram-personal-link-2027-01.md. He said yes to it on 1 Jan ("Ya, lanjutkan").
+
+**Looked at and dropped:** Telegram's "Chat Automation" (his bot connected to his profile). It needs no registration, but it has no groups and no older messages, and it can only answer within 24 hours.
+
+### What he does, once
+1. Card, "Connect". A button opens my.telegram.org; the card gives the words for the form with a copy button each.
+2. He copies the whole result page and pastes it into **one field**. The page finds both values itself; only they leave the page. If the hash is shown as dots, the card asks for the hash alone.
+3. The QR code appears at once. He scans it from Telegram on his phone (Settings, Devices, Link Desktop Device). With two-step verification he types that password once; it is never stored or logged.
+
+The registration numbers stay on this computer. Shipping them with the app, so other people only scan, is his decision for later.
+
+### What he sees
+- **Closed card:** the unread number and the newest names, as today; the account's own number replaces the one from the Telegram icon.
+- **Open card:** his conversations, Telegram's order, five a page: picture, name, last line, time, unread. WhatsApp and the others stay rows under them, then the bot's part, unchanged.
+- **A click on a conversation** turns the card's body into that conversation: back arrow, messages, typing box. Expand opens the same conversation large, with the list beside it. On a phone a click opens it large at once.
+- **Shown:** text, answers, photos, sender names in groups, ticks. A video, voice message, file, sticker, poll or place is a line with its kind, name and length and "Open in Telegram".
+- **Not listed:** channels (the API terms want their adverts shown too) and secret chats (they exist on one phone only). A group with topics is listed with its number and opens the real Telegram.
+
+### Rules
+- **Read** is only sent for messages that were on his screen, in the open conversation, with the page in front.
+- **Sent once.** The page makes a key for each message; the same key is Telegram's `random_id`, so "Try again" can't send twice.
+- **Nothing on disk** but two secrets in the existing vault: the registration (`personal-chats-app`) and the session (`personal-chats-session`). Both are host-only: no agent and no `secret get` reads them. mtcute runs with memory storage. No name, text, id or phone number in a log line.
+- **Agents:** the API answers 403 to them, the command guard knows the address and the modules, and the page's parts carry `data-drive="private"`.
+- **Alive only while a page shows it.** `GET /api/chats` is the heartbeat; two minutes after the last one the connection closes. The list stays in memory, so coming back shows it at once with "as of", then fresh.
+- The library loads on first use, never at the server's start.
+
+### Shapes
+`src/chats/chats.types.ts` is the contract for both sides.
+
+### Parts
+| Part | Files | Who |
+|---|---|---|
+| 0 contract | `src/chats/chats.types.ts` | me |
+| A server | `src/chats/chats.{vault,map,feed,link}.ts`, `src/server/chats.api.ts`, `api.routes.ts`, `ops.catalog.ts`, `topics.ts`, `view.tab.allow.ts`, `secrets.names.ts`, the two `API_RE` | one worker |
+| B connect | `src/web/components/chats.connect.tsx`, `src/web/lib/chats.paste.ts`, its words | one worker |
+| C list and conversation | `src/web/lib/chats.{client,store,use,say}.ts`, `src/web/components/chats.{list,thread,view}.tsx`, small optional props on `PeopleBubble` and `PeopleComposer`, the card itself | one worker |
+
+Then a reviewer, pictures with made-up conversations, a critic, install on this Mac, and his link as the real trial.
+
+### Limits, set before the trial
+Memory at most 60 MB more while connected; list in 3 s after the card opens; a sent message on his phone in 2 s; a message he gets shows in the card in 3 s. What misses its limit is fixed before I call it done.
+
+### Later
+Playing voice messages, sending pictures, topics, "Open the app on this computer" in a row's menu.
