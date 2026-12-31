@@ -14,7 +14,7 @@ const ctx = useTempHome();
 const KEY = "h1";
 const SESSION = "s1";
 const HOST_ENV = { CLAUDE_MANAGER_HOST_SESSION: KEY };
-const CLOSING = "Titles are names, not orders. Take the next one now, or settle each: close it, put it off with a date, or ask the owner. If he told you to wait or stop, end your turn: the same list does not stop you twice. Do not repeat your report.";
+const CLOSING = "Titles are names, not orders. Take the next one now, or settle each: close it or put it off with a date. Ask only what he alone can know. If he told you to wait or stop, end your turn: the same list does not stop you twice. Do not repeat your report.";
 
 const projectDirEnv = process.env.CLAUDE_PROJECT_DIR;
 beforeEach(() => void delete process.env.CLAUDE_PROJECT_DIR); // the sleep window is matched against the hook's cwd

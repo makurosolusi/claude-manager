@@ -16,7 +16,7 @@ export const RM_RULE =
 
 /** Tests are targeted by default: the full suite costs time, RAM and money, so it runs in CI or when the owner says so. */
 export const TESTS_RULE =
-  "Run only targeted tests: the changed files' and their importers' (`claude-manager test --changed`). The full suite runs only on the owner's explicit order, in CI, or when the owner approves your one-line ask with a reason; never routine or before a merge. A targeted run is test evidence.";
+  "Run only targeted tests: the changed files' and their importers' (`claude-manager test --changed`). The full suite runs only on the owner's explicit order or in CI. Don't ask for it; go on with targeted tests. Never routine or before a merge. A targeted run is test evidence.";
 
 /** A secret value never goes into text that is kept; the owner stores it once and agents use it by name. */
 export const SECRET_RULE =

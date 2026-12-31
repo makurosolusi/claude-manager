@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DASHBOARD_PORT_DEFAULT } from "../src/browser/browser.dashboard.ts";
 import { answerGate, ASK_MAX, checkGate, cursorOf, GATE_YES_MS, HELD_EXIT, maskedName, parseProbe, probeCall, riskyName } from "../src/browser/browser.gate.ts";
 import { rememberSecrets } from "../src/browser/browser.mask.ts";
 import type { BrowserDeps } from "../src/browser/browser.deps.ts";
@@ -83,6 +84,36 @@ describe("probe and risky names", () => {
     expect(riskyName("fill", { box: null, name: "password field", password: true, host: null }, "@e2")).toBe("password field");
     expect(riskyName("type", null, "@e2", true)).toBe("password field");
     expect(riskyName("fill", info("Email"), "@e1")).toBeNull();
+  });
+});
+
+describe("this computer's own app", () => {
+  const at = (host: string | null, name: string) => ({ box: null, name, password: false, host });
+
+  test("a click on a page on localhost, 127.0.0.1 or [::1] is not held, at any port", () => {
+    for (const url of ["http://localhost:3000/login", "http://127.0.0.1:8080", "http://[::1]:5173", "https://localhost/"]) {
+      const info = parseProbe(probeOut({ text: "Log in", url }))!;
+      expect([url, riskyName("click", info, "@e1")]).toEqual([url, null]);
+    }
+    expect(riskyName("click", at("localhost:3000", "Delete"), "text=Delete")).toBeNull();
+  });
+
+  test("a public page is held, also one that only mentions localhost; so is a page without a readable address", () => {
+    const urls = ["https://example.com", "http://localhost.evil.com", "https://evil.com/?u=localhost", "http://localhost@evil.com/", "http://127.0.0.1.evil.com:3000", "http://app.localhost:3000", "data:text/html,localhost", "file:///localhost/x.html"];
+    for (const url of urls) {
+      for (const text of ["Log in", "Delete"]) expect([url, riskyName("click", parseProbe(probeOut({ text, url })), "@e1")]).toEqual([url, text]);
+    }
+    for (const host of [null, "", "local host"]) expect(riskyName("click", at(host, "Log in"), "@e1")).toBe("Log in");
+  });
+
+  test("the owner's dashboard on this computer stays held", () => {
+    for (const host of [`localhost:${DASHBOARD_PORT_DEFAULT}`, `127.0.0.1:${DASHBOARD_PORT_DEFAULT}`, `[::1]:${DASHBOARD_PORT_DEFAULT}`]) {
+      expect([host, riskyName("click", at(host, "Delete"), "@e1")]).toEqual([host, "Delete"]);
+    }
+  });
+
+  test("typing into a password field is held there too", () => {
+    expect(riskyName("fill", { box: null, name: "password field", password: true, host: "localhost:3000" }, "@e2")).toBe("password field");
   });
 });
 

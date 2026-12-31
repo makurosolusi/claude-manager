@@ -23,8 +23,8 @@ const MAX_DEPTH = 10;
 /** Directory entries read per walk: a huge tree is judged by what was seen. */
 const MAX_ENTRIES = 20_000;
 
-/** Test files under `dir`, as `/`-separated paths relative to it. */
-export function listTestFiles(dir: string): string[] {
+/** Test files under `dir`, as `/`-separated paths relative to it. `onCut` is told when the walk could not see everything. */
+export function listTestFiles(dir: string, onCut?: () => void): string[] {
   const out: string[] = [];
   let seen = 0;
   const walk = (abs: string, rel: string, depth: number) => {
@@ -32,13 +32,16 @@ export function listTestFiles(dir: string): string[] {
     try {
       entries = readdirSync(abs, { withFileTypes: true });
     } catch {
+      onCut?.();
       return; // an unreadable or missing folder holds no test files we could count
     }
     for (const e of entries) {
-      if (++seen > MAX_ENTRIES) return;
+      if (++seen > MAX_ENTRIES) return onCut?.();
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) {
-        if (depth < MAX_DEPTH && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name)) walk(join(abs, e.name), r, depth + 1);
+        if (e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
+        if (depth < MAX_DEPTH) walk(join(abs, e.name), r, depth + 1);
+        else onCut?.();
       } else if (TEST_FILE.test(e.name)) out.push(r);
     }
   };

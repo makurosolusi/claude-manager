@@ -1,7 +1,7 @@
 import { isAbsolute, join, resolve } from "node:path";
 import { inCi } from "../testing/test.full.ts";
 import { baseName, type Call, shellCalls } from "./policy.shell.ts";
-import { listTestFiles, TEST_SCOPE_REASON, TEST_SCOPE_RULE, testScope } from "./policy.testscope.ts";
+import { listTestFiles, MAX_TEST_FILES, TEST_SCOPE_REASON, TEST_SCOPE_RULE, testScope } from "./policy.testscope.ts";
 import type { HookInput, PolicyEnv, PolicyFs, PolicyResult } from "./policy.types.ts";
 
 // The full test suite runs only in CI or on the owner's order (owner rule; `claude-manager test --full` has its own gate,
@@ -10,10 +10,11 @@ import type { HookInput, PolicyEnv, PolicyFs, PolicyResult } from "./policy.type
 // imports, and package.json is read only when a call runs a `test` script. A seat belt: a script file is not followed.
 // A broad run (a whole folder, a catch-all, too many files, the CI shard runner, a no-argument non-bun test script) is
 // denied the same way, under its own rule (policy.testscope.ts).
+// A small project's whole suite is a targeted run (T-2578): with 1 to MAX_TEST_FILES test files a bare run is allowed.
 
 export const FULL_SUITE_RULE = "test:full-suite";
-export const FULL_SUITE_REASON = "Full test suite refused: it runs only in CI or on the owner's order. Run targeted tests " +
-  "(`bun test <files>` or `claude-manager test --changed`), or ask the owner: \"May I run the full suite? Reason: <why>\".";
+export const FULL_SUITE_REASON = "Full test suite refused: it runs only in CI or on the owner's order. Don't ask for it; go on with " +
+  "targeted tests (`bun test <files>` or `claude-manager test --changed`).";
 
 const SHELLS = ["Bash", "Monitor", "PowerShell"];
 /** `bun test` options that take a separate value (the value is not a path filter). */
@@ -50,8 +51,30 @@ function targetsOf(args: string[]): { targets: string[]; named: boolean } {
 const SHARD_RUNNER = "test.shard.ts";
 /** What a test run covers: the whole suite, a broad slice, a narrow one; null when the call runs no test. */
 type Verdict = "full" | "broad" | "narrow" | null;
-/** Each folder's test files, listed once per hook call. */
-type Lists = Map<string, string[]>;
+/** Each folder's test files, listed once per hook call; `cut` when the walk could not see everything. */
+type Lists = Map<string, { files: string[]; cut: boolean }>;
+
+/** `bun` options that move the run elsewhere, so this folder's count says nothing. */
+const MOVES_RUN = /^(?:--cwd|--config|-c)(?:=|$)/;
+/** Folder changes that `verdictOfCalls` does not follow. */
+const UNFOLLOWED_CD = ["pushd", "popd"];
+
+/** A folder's test files, walked once per hook call. */
+function walked(dir: string, lists: Lists): { files: string[]; cut: boolean } {
+  let hit = lists.get(dir);
+  if (!hit) {
+    let cut = false;
+    const files = listTestFiles(dir, () => (cut = true));
+    lists.set(dir, (hit = { files, cut }));
+  }
+  return hit;
+}
+
+/** True when a bare run here is small. A cut walk can't be counted; none found may mean another kind of test. */
+function isSmall(dir: string, lists: Lists): boolean {
+  const { files, cut } = walked(dir, lists);
+  return !cut && files.length > 0 && files.length <= MAX_TEST_FILES;
+}
 
 /** Where the runner word starts: 0, or after a timeout-style wrapper and its numbers; -1 when the call runs no test runner. */
 function runnerAt(argv: string[]): number {
@@ -73,8 +96,8 @@ function testScript(fs: PolicyFs, dir: string): string | null {
   }
 }
 
-/** What one call from `dir` runs. */
-function verdictOf(argv: string[], dir: string, fs: PolicyFs, depth: number, lists: Lists): Verdict {
+/** What one call from `dir` runs. `lost`: an earlier folder change was not followed, so `dir` may not be where it runs. */
+function verdictOf(argv: string[], dir: string, fs: PolicyFs, depth: number, lists: Lists, lost: boolean): Verdict {
   const k = runnerAt(argv);
   if (k < 0) return null;
   const a = argv.slice(k);
@@ -82,11 +105,12 @@ function verdictOf(argv: string[], dir: string, fs: PolicyFs, depth: number, lis
   let n = 1;
   if (name === "bun") while (a[n]?.startsWith("-")) n += a[n] === "--cwd" ? 2 : 1;
   const verb = a[n];
+  const here = !lost && !a.some((w) => MOVES_RUN.test(w));
   if (name === "bun" && baseName((verb === "run" ? a[n + 1] : verb) ?? "") === SHARD_RUNNER) return "broad";
   if (name === "bun" && verb === "test") {
     const { targets, named } = targetsOf(a.slice(n + 1));
-    if (!targets.length && !named) return "full";
-    return testScope(targets, dir, () => lists.get(dir) ?? lists.set(dir, listTestFiles(dir)).get(dir)!);
+    if (!targets.length && !named) return here && isSmall(dir, lists) ? "narrow" : "full";
+    return testScope(targets, dir, () => walked(dir, lists).files);
   }
   const script = verb === "test" || (name === "npm" && verb === "t") ? n + 1 : (verb === "run" || verb === "run-script") && a[n + 1] === "test" ? n + 2 : -1;
   if (script < 0 || depth >= MAX_SCRIPT_DEPTH) return null;
@@ -95,21 +119,28 @@ function verdictOf(argv: string[], dir: string, fs: PolicyFs, depth: number, lis
   // Extra words go to the script's last command, as the runner passes them.
   const words = a.slice(script).filter((w, i) => i > 0 || w !== "--");
   const extra = words.map((w) => `'${w.replaceAll("'", "'\\''")}'`);
+  const calls = shellCalls([text, ...extra].join(" "));
+  const inner = verdictOfCalls(calls, dir, fs, depth + 1, lists, !here);
+  if (inner || words.length) return inner;
   // A test script with no `bun test` in it (another runner or script) and no arguments runs that runner's whole suite.
-  return verdictOfCalls(shellCalls([text, ...extra].join(" ")), dir, fs, depth + 1, lists) ?? (words.length ? null : "broad");
+  const moves = calls.some((c) => c.argv[0] === "cd" || UNFOLLOWED_CD.includes(c.argv[0]!));
+  return here && !moves && isSmall(dir, lists) ? "narrow" : "broad";
 }
 
 /** The widest run of any call; `cd <dir>` moves where the next call's package.json and test files are read. */
-function verdictOfCalls(calls: Call[], dir: string, fs: PolicyFs, depth: number, lists: Lists): Verdict {
+function verdictOfCalls(calls: Call[], dir: string, fs: PolicyFs, depth: number, lists: Lists, lost = false): Verdict {
   let at = dir;
   let cds = 0;
   let narrow = false;
+  let unsure = lost;
   for (const c of calls) {
     if (c.argv[0] === "cd") {
       if (c.argv[1] && !c.argv[1].startsWith("~") && c.argv[1] !== "-" && cds++ < MAX_CDS) at = resolve(at, c.argv[1]);
+      else unsure = true;
       continue;
     }
-    const v = verdictOf(c.argv, at, fs, depth, lists);
+    unsure ||= UNFOLLOWED_CD.includes(c.argv[0]!);
+    const v = verdictOf(c.argv, at, fs, depth, lists, unsure);
     if (v === "full" || v === "broad") return v;
     narrow ||= v === "narrow";
   }

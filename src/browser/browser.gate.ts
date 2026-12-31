@@ -1,4 +1,5 @@
 import { hostPath } from "./browser.audit.ts";
+import { isDashboardAddress } from "./browser.dashboard.ts";
 import { resetLoop } from "./browser.loop.ts";
 import { maskRemembered } from "./browser.mask.ts";
 import type { StoredSession } from "./browser.registry.ts";
@@ -7,7 +8,7 @@ import type { BrowserCursor, BrowserGate } from "./browser.types.ts";
 
 // T-857: before the agent acts on an element, its box and accessible name are read in one `get` batch. The box becomes
 // the manager cursor on the owner's live view; a click on something risky (log in, pay, send, delete…) or plain typing
-// into a password field is held until the owner says yes in the live view. A password field is only ever named
+// into a password field is held until the owner says yes in the live view (clicks on this computer's own app are not). A password field is only ever named
 // "password field"; a secret typed through browser.secret.ts is not held. A probe that fails holds nothing (the action runs
 // as before), so a page where `get box` cannot answer still works; only the name in the selector is then checked.
 
@@ -94,6 +95,21 @@ export async function probeTarget(run: Runner, id: string, sel: string): Promise
   return r.code === 0 ? parseProbe(r.out) : null;
 }
 
+/** This computer's own addresses: the app being built, where a click reaches nobody else. */
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
+/** True for a page on this computer that is not the owner's dashboard; no readable address is not one. */
+function onOwnApp(host: string | null): boolean {
+  if (!host) return false;
+  let name: string;
+  try {
+    name = new URL(`http://${host}`).hostname;
+  } catch {
+    return false; // not an address: the click stays held
+  }
+  return LOCAL_HOSTS.includes(name) && !isDashboardAddress(host);
+}
+
 /**
  * The name the owner is asked about, or null when the action needs no yes. Plain typing into a password field is held
  * (`password`: execVerb's own type check); a secret from browser.secret.ts never reaches this check.
@@ -102,7 +118,8 @@ export function riskyName(verb: string, info: TargetInfo | null, sel: string, pa
   const name = info?.name || sel;
   if (verb === "fill" || verb === "type") return info?.password || password ? PASSWORD_NAME : null;
   if (!GATED_VERBS.includes(verb)) return null;
-  return RISKY_RE.test(info?.name ?? "") || RISKY_RE.test(sel) ? name : null;
+  const risky = RISKY_RE.test(info?.name ?? "") || RISKY_RE.test(sel);
+  return risky && !onOwnApp(info?.host ?? null) ? name : null;
 }
 
 export type GateVerdict = "pass" | "hold" | "no";

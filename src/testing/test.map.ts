@@ -19,8 +19,8 @@ export const DEPTH2_MAX_TEST_FILES = 20;
 
 /** The refusal for a selection above the cap, or null when it is small enough to run. */
 export function breadthProblem(count: number): string | null {
-  return count <= MAX_TEST_FILES ? null : `This change touches shared code (${count} test files, more than ${MAX_TEST_FILES}). Run a narrower set, ` +
-    'or ask the owner: "May I run the full suite? Reason: <why>". Nothing was run.';
+  return count <= MAX_TEST_FILES ? null : `This change touches shared code (${count} test files, more than ${MAX_TEST_FILES}), too many for one run.Run a narrower set. ` +
+    "Don't ask for it; go on with targeted tests. Nothing was run.";
 }
 
 /** What a test file is named after (`foo` for foo.test.ts, foo.api.test.ts, test_foo.py, foo_test.go), or null when it is no test file. */

@@ -8,17 +8,16 @@ const WORKER = "test --full";
 export const inCi = (env: NodeJS.ProcessEnv = process.env): boolean => env.CI === "true" || env.CI === "1";
 
 /**
- * Lets a `--full` run go ahead: in CI, or with `--owner-approved "<reason>"` (the owner said yes to the one-line ask;
- * the reason is recorded in the decision log). Otherwise refuses with the exact question to put to the owner.
+ * Lets a `--full` run go ahead: in CI, or with `--owner-approved "<reason>"` (the owner ordered it; the reason is
+ * recorded in the decision log). Otherwise refuses, and does not send the agent off to ask for it.
  */
 export function allowFull(project: string, approvedReason: string | undefined, env: NodeJS.ProcessEnv = process.env, logPath?: string): "ci" | "owner" {
   if (inCi(env)) return "ci";
   if (approvedReason === undefined) {
     throw new CliError(
-      "test --full is refused: the full suite runs only in CI (CI=true) or when the owner agrees.\n" +
-      'Ask the owner: "May I run the full suite? Reason: <why a targeted run is not enough>".\n' +
-      'If they say yes, run: claude-manager test --full --owner-approved "<that reason>".\n' +
-      "Otherwise run `claude-manager test --changed`.",
+      "test --full is refused: the full suite runs only in CI (CI=true) or on the owner's order.\n" +
+      "Don't ask for it; go on with targeted tests: `claude-manager test --changed`.\n" +
+      'Only if the owner ordered a full run in his own words: claude-manager test --full --owner-approved "<his order>".',
     );
   }
   const why = reasonProblem(approvedReason);

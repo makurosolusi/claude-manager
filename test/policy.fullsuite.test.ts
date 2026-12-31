@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import { FULL_SUITE_REASON, FULL_SUITE_RULE, fullSuiteDeny } from "../src/policy/policy.fullsuite.ts";
@@ -141,6 +142,72 @@ describe("full test suite", () => {
 
     test("CI allows a broad run", () => {
       for (const command of BROAD) expect(run(command, true, { CI: "1" }).rule).not.toBe(TEST_SCOPE_RULE);
+    });
+  });
+
+  describe("a small project's bare run", () => {
+    const BARE = ["bun test", "bun test --bail --timeout 5000", "bun run test", "npm test", "npm t", "pnpm test", "yarn test"];
+    const files = (n: number, dir = ctx.project) => {
+      for (let i = 0; i < n; i++) write(join(dir, "test", `s.${i}.test.ts`), "");
+    };
+    const rules = (commands: string[]) => commands.map((c) => [c, run(c, true).rule ?? null]);
+
+    test.each([12, MAX_TEST_FILES])("with %d test files it is allowed, for bun and another runner", (n) => {
+      files(n);
+      for (const script of ["bun test", "vitest run"]) {
+        pkg(ctx.project, script);
+        for (const command of BARE) {
+          const r = run(command, true);
+          expect([script, command, r.decision === "deny"]).toEqual([script, command, false]);
+        }
+      }
+    });
+
+    test(`with ${MAX_TEST_FILES + 1} it is refused: go on with targeted tests, no question`, () => {
+      files(MAX_TEST_FILES + 1);
+      pkg(ctx.project, "vitest run");
+      expect(rules(["bun test", "npm test"])).toEqual([["bun test", FULL_SUITE_RULE], ["npm test", TEST_SCOPE_RULE]]);
+      expect(run("bun test", true).reason).toContain("go on with targeted tests");
+      expect(run("bun test", true).reason).not.toMatch(/ask the owner|May I run/i);
+    });
+
+    test("no test files, or a folder that is not there, is refused as before", () => {
+      pkg(ctx.project, "vitest run");
+      expect(rules(["bun test", "npm test", "cd nowhere && bun test"])).toEqual(
+        [["bun test", FULL_SUITE_RULE], ["npm test", TEST_SCOPE_RULE], ["cd nowhere && bun test", FULL_SUITE_RULE]]);
+    });
+
+    test.each([
+      ["an unreadable folder", () => {
+        write(join(ctx.project, "locked", "a.test.ts"), "");
+        chmodSync(join(ctx.project, "locked"), 0o000);
+      }],
+      ["a folder deeper than the walk goes", () => write(join(ctx.project, ..."abcdefghijkl", "a.test.ts"), "")],
+      ["more entries than the walk reads", () => {
+        for (let i = 0; i <= 20_000; i++) writeFileSync(join(ctx.project, `f${i}`), "");
+      }],
+    ])("%s means the tests can't be counted: refused as before", (_, make) => {
+      files(3);
+      make();
+      try {
+        expect(run("bun test", true).rule).toBe(FULL_SUITE_RULE);
+      } finally {
+        if (existsSync(join(ctx.project, "locked"))) chmodSync(join(ctx.project, "locked"), 0o700); // so it can be removed
+      }
+    }, 30_000);
+
+    test("a run moved where the folder change is not followed is refused as before", () => {
+      files(3);
+      const moved = ["cd ~ && bun test", "cd && bun test", "cd - && bun test", "cd \"$BIG\" && bun test", "pushd ../big && bun test", "bun --cwd ../big test", "bun test --cwd=../big", "bun test -c other.toml"];
+      expect(rules(moved)).toEqual(moved.map((c) => [c, FULL_SUITE_RULE]));
+      pkg(ctx.project, "cd ../big && vitest run");
+      expect(run("npm test", true).rule).toBe(TEST_SCOPE_RULE);
+    });
+
+    test("the folder the command cds into is the one counted", () => {
+      files(3);
+      files(MAX_TEST_FILES + 1, join(ctx.project, "..", "big"));
+      expect(run("cd ../big && bun test", true).rule).toBe(FULL_SUITE_RULE);
     });
   });
 

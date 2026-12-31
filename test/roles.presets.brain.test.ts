@@ -12,5 +12,5 @@ test("the manager preset tells managers how to reply to the owner", () => {
   const p = PRESET_ROLES.find((r) => r.name === "manager")!.prompt;
   expect(p).toContain("## Talking to the owner");
   expect(p).toContain("- Report: result first,");
-  expect(p).toContain("At most one yes/no question, with your recommendation.");
+  expect(p).toContain("then one yes/no question with your recommendation;");
 });

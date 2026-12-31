@@ -67,11 +67,12 @@ test("a sub-package's tests are picked only when something in that package chang
   expect(mapTests(root, ["sub/src/api.ts"]).tests).toEqual(["sub/test/api.test.ts"]);
 });
 
-test("a selection above the cap is refused with the owner question", () => {
+test("a selection above the cap is refused without sending the agent to ask", () => {
   expect(breadthProblem(MAX_TEST_FILES)).toBeNull();
   const msg = breadthProblem(MAX_TEST_FILES + 1)!;
   expect(msg).toContain(`shared code (${MAX_TEST_FILES + 1} test files`);
-  expect(msg).toContain("May I run the full suite? Reason:");
+  expect(msg).toContain("go on with targeted tests");
+  expect(msg).not.toMatch(/ask the owner|May I run/i);
 });
 
 test("a changed test file maps to itself; a deleted one is skipped", () => {

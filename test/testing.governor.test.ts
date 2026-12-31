@@ -45,10 +45,12 @@ test("the lock is released when the run throws", async () => {
   expect(existsSync(join(dir, "run.lock"))).toBe(false);
 });
 
-test("--full is refused without CI or approval, and the refusal says what to ask", () => {
+test("--full is refused without CI or approval, and the refusal says to go on, not to ask", () => {
   let msg = "";
   try { allowFull("/proj", undefined, {}, join(dir, "d.jsonl")); } catch (e) { msg = (e as Error).message; }
-  expect(msg).toContain("May I run the full suite? Reason:");
+  expect(msg).toContain("go on with targeted tests");
+  expect(msg).toContain("--owner-approved");
+  expect(msg).not.toMatch(/ask the owner|May I run/i);
   expect(existsSync(join(dir, "d.jsonl"))).toBe(false);
 });
 

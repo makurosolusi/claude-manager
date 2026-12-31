@@ -156,7 +156,7 @@ describe("the user's part is checked at each step (T-1152)", () => {
     expect(text).toContain("\n   User's part: <what the user must do, decide, read or remember; \"nothing\" unless unavoidable, then why>\n");
     expect(text.indexOf("Own: <files")).toBeLessThan(text.indexOf("User's part: <"));
     expect(text).toMatch(/6\. Read the changed files[^\n]*User's part/);
-    expect(text).toContain("Ask the owner only about money, what can't be undone, what only he knows or his taste");
+    expect(text).toContain("Ask the owner only about money, what can't be undone, or what only he can know. Taste: choose");
     expect(text).toContain("`because`, `tried`");
   });
 
@@ -296,7 +296,7 @@ describe("manager prompt keeps the owner-approved sections", () => {
     expect(manager()).toContain("entirely in his language (progress notes too)");
     expect(manager()).toContain("`claude-manager guide plain-words`");
     expect(manager()).toContain('one short "Detail teknis" line at the end');
-    expect(manager()).toContain("At most one yes/no question, with your recommendation.");
+    expect(manager()).toContain("Ask nothing unless the rule above allows it, then one yes/no question with your recommendation; never end with an offer or a question out of habit.");
   });
 });
 
@@ -358,8 +358,15 @@ describe("targeted tests by default", () => {
     expect(text).not.toMatch(/rerun after every edit/);
   });
 
-  test("the shared rule names the command and the three cases that allow the full suite", () => {
+  test("the shared rule names the command and the two cases that allow the full suite", () => {
     expect(WORKER_RULES).toContain("claude-manager test --changed");
-    expect(WORKER_RULES).toMatch(/owner's explicit order, in CI, or when the owner approves your one-line ask/);
+    expect(WORKER_RULES).toMatch(/owner's explicit order or in CI\. Don't ask for it; go on with targeted tests\./);
+    expect(role("manager").prompt).not.toMatch(/one-line ask|ask back/);
+  });
+
+  test("the manager asks only about money, what can't be undone, or what only the owner can know", () => {
+    const text = role("manager").prompt;
+    expect(text).toContain("Ask the owner only about money, what can't be undone, or what only he can know. Taste: choose, say what you chose, offer to change it.");
+    expect(text).toContain("discuss. Give your own view and why, disagree when you should. No report form.");
   });
 });
