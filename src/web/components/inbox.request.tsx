@@ -20,16 +20,17 @@ export interface RequestAnswerProps {
   file?: PeerFileView | null;
   /** There is a manager here to do it. */
   able: boolean;
-  /** Something of the message is not on screen yet: Do it comes after "Read it all". */
+  /** Something of the message is not on screen yet: no Do it. */
   unread: boolean;
   /** "Read it all" was pressed: the raw words are shown. */
-  opened: boolean;
+  opened?: boolean;
   busy: boolean;
+  /** "Read it all" in the conversation; on the card, opens the conversation. */
   onRead: () => void;
   onDecide: (action: ReviewAction) => void;
-  /** More buttons after No. */
+  /** More buttons after Decline. */
   children?: ReactNode;
-  /** On the floating card: the small buttons of a toast. */
+  /** On the floating card: the small buttons of a toast, and never more than two. */
   card?: boolean;
 }
 
@@ -45,6 +46,7 @@ export function RequestAnswer(p: RequestAnswerProps) {
     box.current?.parentElement?.scrollIntoView({ block: "nearest" });
   }, [p.opened]);
   const size = p.card ? "xs" : "sm";
+  const doIt = words && !p.unread && p.able && <Button type="button" size={size} className={TAP} disabled={p.busy} onClick={() => p.onDecide("forward")}>{t.doIt}</Button>;
   return (
     <>
       {p.opened && words && (
@@ -53,12 +55,15 @@ export function RequestAnswer(p: RequestAnswerProps) {
         </blockquote>
       )}
       {p.opened && words?.hidden && <p className="text-xs text-tone-warning-fg">{t.hidden}</p>}
-      {p.file && <p className="text-xs [overflow-wrap:anywhere] text-muted-foreground">{t.attached(fileLine(p.file))}</p>}
+      {p.file && (p.card
+        ? <button type="button" onClick={p.onRead} className="focus-ring w-fit max-w-full rounded-sm text-left text-xs [overflow-wrap:anywhere] text-muted-foreground hover:underline max-sm:-my-3.5 max-sm:min-h-11 max-sm:py-3.5">{fileLine(p.file)}</button>
+        : <p className="text-xs [overflow-wrap:anywhere] text-muted-foreground">{t.attached(fileLine(p.file))}</p>)}
       {!words && <p className="text-xs text-muted-foreground">{t.noText}</p>}
       {words && !p.able && <p className="text-xs text-muted-foreground">{t.gone}</p>}
       <div className="flex flex-wrap items-center gap-2">
-        {words && p.unread && <Button type="button" size={size} className={TAP} onClick={p.onRead}>{t.readAll}</Button>}
-        {words && !p.unread && p.able && <Button type="button" size={size} className={TAP} disabled={p.busy} onClick={() => p.onDecide("forward")}>{t.doIt}</Button>}
+        {p.card
+          ? doIt || <Button type="button" size={size} className={TAP} onClick={p.onRead}>{t.open}</Button>
+          : <>{words && p.unread && <Button type="button" size={size} className={TAP} onClick={p.onRead}>{t.readAll}</Button>}{doIt}</>}
         <Button type="button" size={size} variant="outline" className={TAP} disabled={p.busy} onClick={() => p.onDecide("reject")}>{t.no}</Button>
         {p.children}
       </div>
@@ -82,7 +87,7 @@ export interface InboxRequestProps {
   onDecide: (action: ReviewAction, to?: string) => void;
 }
 
-/** Under a friend's message: the request for work with Do it and No, or how it ended. Any other message has nothing here. */
+/** Under a friend's message: the request for work with Do it and Decline, or how it ended. Any other message has nothing here. */
 export function InboxRequest(p: InboxRequestProps) {
   const [opened, setOpened] = useState(false);
   const [picking, setPicking] = useState(false);

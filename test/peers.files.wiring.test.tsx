@@ -239,20 +239,20 @@ describe("the owner's page", () => {
   test("a text file is collapsed and not fetched until the owner opens it", () => {
     const html = renderToStaticMarkup(<PeerFileBlock file={{ name: "n.md", type: "text/markdown", size: 20, sha256: "a".repeat(64) }} />);
     expect(html).toContain("<details");
-    expect(html).toContain("n.md · 1 KiB");
+    expect(html).toContain("n.md · 1 KB");
   });
 
-  test("the request card shows the file's name, type and size before the owner says Yes", () => {
-    expect(fileLine({ name: "plan.md", type: "text/markdown", size: 3000 })).toBe("plan.md · text/markdown · 3 KiB");
+  test("the request shows the file's name and size before the owner says Yes", () => {
+    expect(fileLine({ name: "plan.md", size: 3000 })).toBe("plan.md · 3 KB");
     const html = renderToStaticMarkup(<InboxRequest review={{ id: `${FRIEND}:M1`, state: "waiting", ask: "read the plan", expiresAt: 1 }} from="budi" text="see attached"
       file={{ name: "<b>plan</b>.md", type: "text/markdown", size: 3000, sha256: "a".repeat(64) }} manager={null} choices={[]} busy={false} onDecide={() => {}} />);
-    expect(html).toContain("Attached: &lt;b&gt;plan&lt;/b&gt;.md · text/markdown · 3 KiB");
+    expect(html).toContain("Attached: &lt;b&gt;plan&lt;/b&gt;.md · 3 KB. ");
   });
 
-  test("the picker refuses other kinds and files over 32 KiB before upload", async () => {
+  test("the picker refuses other kinds and files over 32 KB before upload", async () => {
     const f = (name: string, size: number) => ({ name, size, arrayBuffer: async () => new ArrayBuffer(size) });
     await expect(readPeerFile(f("page.html", 10))).rejects.toThrow("only png, jpg, txt, md and json");
-    await expect(readPeerFile(f("big.txt", 40_000))).rejects.toThrow("at most 32 KiB");
+    await expect(readPeerFile(f("big.txt", 40_000))).rejects.toThrow("at most 32 KB");
     expect(await readPeerFile({ name: "a.txt", size: 2, arrayBuffer: async () => enc("hi").buffer as ArrayBuffer })).toEqual({ name: "a.txt", b64: "aGk=" });
   });
 });

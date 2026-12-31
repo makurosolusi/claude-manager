@@ -50,7 +50,7 @@ export async function fetchPeerFile(sha: string): Promise<{ type: string; bytes:
   return { type: (res.headers.get("content-type") ?? "").split(";")[0]!.trim(), bytes };
 }
 
-const sizeText = (n: number) => `${Math.max(1, Math.round(n / 1024))} KiB`;
+const sizeText = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
 
 /** An image file: fetched once, shown through a blob URL only after the check; the URL is revoked when it goes. */
 function PeerImage({ file, head }: { file: PeerFileView; head: string }) {
@@ -90,10 +90,10 @@ function PeerText({ file, head }: { file: PeerFileView; head: string }) {
 /** One file under a message. */
 export function PeerFileBlock({ file }: { file: PeerFileView }) {
   // The sender chose the name: hidden characters in it must not disguise what the file is.
-  const head = `${shown(file.name)} · ${sizeText(file.size)}`;
+  const head = fileLine(file);
   if (file.type === "image/png" || file.type === "image/jpeg") return <PeerImage file={file} head={head} />;
   return <PeerText file={file} head={head} />;
 }
 
-/** "plan.md · text/markdown · 3 KiB": what the owner sees of a file before letting a message through. */
-export const fileLine = (f: Pick<PeerFileView, "name" | "type" | "size">): string => `${shown(f.name)} · ${f.type} · ${sizeText(f.size)}`;
+/** "plan.md · 3 KB": what the owner sees of a file, under a message and before letting one through. */
+export const fileLine = (f: Pick<PeerFileView, "name" | "size">): string => `${shown(f.name)} · ${sizeText(f.size)}`;

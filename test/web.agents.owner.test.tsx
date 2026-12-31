@@ -195,7 +195,7 @@ describe("insight", () => {
   });
   test("a note the brain already had is never removed, and a failure says why", async () => {
     expect((await run(true)).notices[0]!.undo).toBeUndefined();
-    expect((await run(false, true)).notices[0]).toMatchObject({ tone: "danger", text: "Couldn't add the note. disk full. Try again." });
+    expect((await run(false, true)).notices[0]).toMatchObject({ tone: "danger", text: "Couldn't add the note. Disk full. Try again." });
   });
 });
 

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { cardTitle, MessagePopup } from "@/components/message.popup.tsx";
+import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PeopleNotice, usePeopleCards, type PeopleCard } from "@/components/people.notice.tsx";
 import { inToaster } from "@/components/toaster.tsx";
 import { conversationHref } from "@/lib/inbox.conversations.ts";
 import { revealHidden } from "@/lib/inbox.thread.view.ts";
 import { loadDetails } from "@/lib/peer.details.ts";
 import { addKeys, CLOSED_KEY, usePopupCards, type PeerMessage, type PopupCard } from "@/lib/peer.notice.ts";
-import { askPermission, getPrefs, INSECURE_LINE, notifySystem, usePermission, usePrefs, type Permission } from "@/lib/peer.system.ts";
+import { askPermission, getPrefs, INSECURE_LINE, markOffered, notifySystem, OFFER_LINE, useOffered, usePermission, usePrefs, type Permission } from "@/lib/peer.system.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { refreshCounts } from "@/lib/use.nav.live.ts";
 import { words } from "../../lang/lang.ts";
@@ -32,8 +33,8 @@ const onPhoneWidth = (changed: () => void) => {
 const usePhoneWidth = (): boolean => useSyncExternalStore(onPhoneWidth, () => matchMedia(PHONE_QUERY).matches, () => false);
 
 const SAY = words(
-  { more: (n: number) => `${n} more`, moreInInbox: (n: number) => `${n} more in Inbox` },
-  { more: (n) => `${n} lagi`, moreInInbox: (n) => `${n} lagi di Inbox` },
+  { more: (n: number) => `${n} more`, moreInInbox: (n: number) => `${n} more in Inbox`, turnOn: "Turn on" },
+  { more: (n) => `${n} lagi`, moreInInbox: (n) => `${n} lagi di Inbox`, turnOn: "Nyalakan" },
 );
 
 /** A phone shows one card; the others wait behind this. */
@@ -46,9 +47,24 @@ export function FoldedCount({ count, onExpand }: { count: number; onExpand: () =
   );
 }
 
-/** What the first card says about notifications while the tab is behind; null when there is nothing to offer or explain. */
+/** What to say about notifications while the tab is behind; null when there is nothing to offer or explain. */
 export const offerFor = (permission: Permission, system: boolean, onAsk: () => void): { onAsk?: () => void; note?: string } | null =>
   !system ? null : permission === "ask" ? { onAsk } : permission === "insecure" ? { note: INSECURE_LINE } : null;
+
+/** The question about background notifications, once in this browser: a notice of its own under the message cards. */
+export function NotifyOffer({ system }: { system: boolean }) {
+  const permission = usePermission();
+  const offered = useOffered();
+  const offer = offered ? null : offerFor(permission, system, () => { markOffered(); void askPermission(); });
+  if (!offer) return null;
+  return (
+    <div className="pointer-events-auto w-full min-w-0">
+      <NoticeBar floating tone="info" onClose={markOffered} action={offer.onAsk && { label: SAY().turnOn, onClick: offer.onAsk }}>
+        {offer.note ?? OFFER_LINE()}
+      </NoticeBar>
+    </div>
+  );
+}
 
 /** A place in the stack for every card: managers' and people's cards count on their own, so the order they came in is kept here. */
 export function rankCards(ranks: Map<string, { seq: number; rank: number }>, cards: readonly Pick<PopupCard, "thread" | "seq">[]): { thread: string; seq: number }[] {
@@ -63,7 +79,6 @@ const personThread = (c: PeopleCard): string => `p:${c.chat.device}`;
 /** Mounted once in the app shell: the managers' message cards and the people's chat cards, one stack with one limit. */
 export function PeerNotices() {
   const prefs = usePrefs();
-  const permission = usePermission();
   const privacy = usePrivacy();
   const [replying, setReplying] = useState<string | null>(null);
   const showText = prefs.text && privacy === false;
@@ -102,7 +117,6 @@ export function PeerNotices() {
   const rankOf = new Map(stack.map((c) => [c.thread, c.seq]));
   const visible = onScreen(stack, replying, folded ? 1 : CARDS_MAX);
   const top = stack.reduce((a, b) => (b.seq > a.seq ? b : a));
-  const offer = offerFor(permission, prefs.system, () => void askPermission());
   const rest = folded ? <FoldedCount count={count - 1} onExpand={() => setAll(true)} />
     : count > CARDS_MAX ? (
       <a href={conversationHref()} onClick={() => { addKeys(CLOSED_KEY, cards.flatMap((c) => c.keys)); people.cards.forEach(people.close); }}
@@ -121,9 +135,11 @@ export function PeerNotices() {
       })}
       {cards.map((c) => (
         <MessagePopup key={c.thread} card={{ ...c, seq: rankOf.get(c.thread)! }} showText={showText} hidden={!visible.has(c.thread)}
-          replying={replying === c.thread} offer={c.thread === top.thread ? offer : null} onReply={() => setReplying((t) => (t === c.thread ? null : c.thread))}
+          replying={replying === c.thread} onReply={() => setReplying((t) => (t === c.thread ? null : c.thread))}
           onClose={(card) => { setReplying((t) => (t === card.thread ? null : t)); close(card); }} />
       ))}
+      {/* The cards' order is negative, so this stays under them. */}
+      {cards.some((c) => visible.has(c.thread)) && <NotifyOffer system={prefs.system} />}
     </>
   ), top.seq);
   return <>{messages}{rest && inToaster("more", rest)}</>;

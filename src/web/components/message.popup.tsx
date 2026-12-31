@@ -17,7 +17,6 @@ import { CENTRAL_NAME } from "@/lib/central.ts";
 import { addKeys, CLOSED_KEY, needsOwner, type PeerMessage, type PopupCard } from "@/lib/peer.notice.ts";
 import { postToThread } from "@/lib/peers.client.ts";
 import { Stamp } from "@/components/stamp.tsx";
-import { OFFER_LINE } from "@/lib/peer.system.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -30,7 +29,7 @@ const SAY = words(
     textHidden: "Message text is hidden.", newMessages: (n: number) => `${n} new messages`,
     newer: (n: number) => `+${n} newer ${n === 1 ? "message" : "messages"}`,
     onlyRead: (who: string) => `${who} read it. It does not answer.`, closesIn: (s: number) => `Closes in ${s} s`,
-    turnOn: "Turn on", sent: "Sent.", send: "send the message", thatManager: "That manager",
+    sent: "Sent.", send: "send the message", thatManager: "That manager",
   },
   {
     hiddenNote: "Ada karakter tersembunyi. Masing-masing ditampilkan sebagai kodenya, misalnya ⟨U+202E⟩.",
@@ -40,7 +39,7 @@ const SAY = words(
     textHidden: "Isi pesan disembunyikan.", newMessages: (n) => `${n} pesan baru`,
     newer: (n) => `+${n} pesan lebih baru`,
     onlyRead: (who) => `${who} sudah membacanya. Pesan ini tidak dijawab.`, closesIn: (s) => `Tertutup dalam ${s} detik`,
-    turnOn: "Nyalakan", sent: "Terkirim.", send: "mengirim pesan", thatManager: "Manager itu",
+    sent: "Terkirim.", send: "mengirim pesan", thatManager: "Manager itu",
   },
 );
 
@@ -68,13 +67,8 @@ export interface MessagePopupViewProps {
   error: string | null;
   replying: boolean;
   draft: string;
-  /** "Read it all" was pressed: the whole message is shown, also when text is otherwise hidden. */
-  opened: boolean;
-  onReadAll: () => void;
   /** Seconds left before the card closes by itself; null while it stays. */
   left: number | null;
-  /** The line about background notifications, on one card only. */
-  offer?: { onAsk?: () => void; note?: string } | null;
   onDraft: (text: string) => void;
   onReply: () => void;
   onSend: () => void;
@@ -90,18 +84,11 @@ export function MessagePopupView(p: MessagePopupViewProps) {
   const onlyRead = kind === "read" && !asks;
   // Until the message is read here, only the frame knows that something is asked.
   const needs = asks || kind === "unanswered" || (kind === "request" && !d.review);
-  const expanded = p.opened && d.stored;
-  const title = cardTitle(d, p.showText || expanded);
+  const title = cardTitle(d, p.showText);
   const words = revealHidden(d.text);
-  // The words are drawn raw here, so only their length and a file ask for "Read it all".
+  // The words are drawn raw here, so only their length and a file keep the whole message off the card.
   const long = mustRead(d.text, null, "card");
   const newer = d.requestId && d.requestId !== card.latest.id ? card.ids.length - 1 - card.ids.indexOf(d.requestId) : 0;
-  const more = (
-    <>
-      {d.hasThread && <Button type="button" size="xs" variant="outline" aria-expanded={p.replying} onClick={p.onReply}>{SAY().reply}</Button>}
-      <Button type="button" size="xs" variant="outline" onClick={p.onOpen}>{SAY().open}</Button>
-    </>
-  );
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
     e.preventDefault();
@@ -115,24 +102,30 @@ export function MessagePopupView(p: MessagePopupViewProps) {
       </span>
       <div className={cn(COLUMN, "flex flex-col gap-2")}>
         <header>
-          <h2 className="font-medium">{title}</h2>
+          <h2><button type="button" onClick={p.onOpen} className="focus-ring block w-full rounded-sm text-left font-medium [overflow-wrap:anywhere] hover:underline max-sm:-my-3 max-sm:min-h-11 max-sm:py-3">{title}</button></h2>
           <p className="text-xs text-muted-foreground">
             {d.device && d.device !== d.name && <><DeviceName name={d.device} className="max-w-full align-bottom" /> · </>}<Stamp at={new Date(card.latest.at).toISOString()} />{card.ids.length > 1 && !newer ? ` · ${SAY().newMessages(card.ids.length)}` : ""}
           </p>
         </header>
-        {expanded ? null : !p.showText ? <p className="text-muted-foreground">{SAY().textHidden}</p>
+        {!p.showText ? <p className="text-muted-foreground">{SAY().textHidden}</p>
           // A short text is never clamped, so it cannot be cut at any width.
           : words.text && <p className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", long && "line-clamp-3")}>{words.text}</p>}
-        {!expanded && p.showText && words.hidden && <p className="text-xs text-tone-warning-fg">{SAY().hiddenNote}</p>}
+        {p.showText && words.hidden &&<p className="text-xs text-tone-warning-fg">{SAY().hiddenNote}</p>}
         {newer > 0 && <p className="text-xs font-medium">{SAY().newer(newer)}</p>}
         {onlyRead && !p.done && <p className="text-xs font-medium">{SAY().onlyRead(d.manager?.name ?? CENTRAL_NAME)}</p>}
         {p.done ? <p role="status" className="text-muted-foreground">{p.done}</p> : (
           <>
             {asks ? (
-              <RequestAnswer card from={d.name} text={d.stored ? d.text : null} file={p.showText || expanded ? d.file : null} able={d.manager !== null} opened={expanded}
-                unread={!expanded && (!p.showText || long || !!d.file)} busy={p.busy} onRead={p.onReadAll} onDecide={p.onDecide}>{more}</RequestAnswer>
-            ) : <div className="flex flex-wrap gap-2">{more}</div>}
-            {p.replying && d.hasThread && (
+              <RequestAnswer card from={d.name} text={d.stored ? d.text : null} file={p.showText ? d.file : null} able={d.manager !== null}
+                unread={!p.showText || long || !!d.file} busy={p.busy} onRead={p.onOpen} onDecide={p.onDecide} />
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {d.hasThread && <Button type="button" size="xs" variant="outline" aria-expanded={p.replying} onClick={p.onReply}>{SAY().reply}</Button>}
+                <Button type="button" size="xs" variant="outline" onClick={p.onOpen}>{SAY().open}</Button>
+              </div>
+            )}
+            {/* A request is answered in the conversation: its card never grows a third button. */}
+            {!asks && p.replying && d.hasThread && (
               <div className="flex items-center gap-1">
                 <input autoFocus value={p.draft} aria-label={SAY().replyTo(d.name)} placeholder={SAY().writeReply} onChange={(e) => p.onDraft(e.target.value)} onKeyDown={onKey}
                   className="focus-ring h-11 min-w-0 flex-1 rounded-md border border-input bg-transparent px-3 text-base sm:h-9 sm:text-sm" />
@@ -142,12 +135,6 @@ export function MessagePopupView(p: MessagePopupViewProps) {
           </>
         )}
         {p.error && <p role="alert" className="text-xs text-tone-danger-fg">{p.error}</p>}
-        {p.offer && !p.done && (
-          <p className="flex flex-wrap items-center gap-x-2 pt-2 text-xs text-muted-foreground">
-            {p.offer.note ?? OFFER_LINE()}
-            {p.offer.onAsk && <Button type="button" size="xs" variant="outline" onClick={p.offer.onAsk}>{SAY().turnOn}</Button>}
-          </p>
-        )}
         {p.left !== null && !p.done && (
           <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
             <span aria-hidden className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
@@ -171,13 +158,12 @@ export interface MessagePopupProps {
   /** Under "N more in Inbox": kept, but not on screen. */
   hidden: boolean;
   replying: boolean;
-  offer?: MessagePopupViewProps["offer"];
   onReply: () => void;
   onClose: (card: PopupCard) => void;
 }
 
 /** One conversation's card: reads the rest of its story, counts down when nothing is asked, and acts in place. */
-export function MessagePopup({ card, showText, hidden, replying, offer, onReply, onClose }: MessagePopupProps) {
+export function MessagePopup({ card, showText, hidden, replying, onReply, onClose }: MessagePopupProps) {
   const m = card.latest;
   const [loaded, setLoaded] = useState<{ id: string; details: CardDetails } | null>(null);
   const [draft, setDraft] = useState(() => loadDraft(draftKey(card.thread))?.text ?? "");
@@ -190,7 +176,6 @@ export function MessagePopup({ card, showText, hidden, replying, offer, onReply,
   const [once] = useState(oneAtATime);
   const box = useRef<HTMLDivElement>(null);
   const before = useRef<HTMLElement | null>(null);
-  const [opened, setOpened] = useState<string | null>(null);
   // Until this message is read, a request already on the card stays with its own words; else the frame says what it can.
   const details = !loaded ? frameDetails(m) : loaded.id === m.id || loaded.details.review ? loaded.details : { ...loaded.details, text: m.preview, stored: false };
 
@@ -267,7 +252,7 @@ export function MessagePopup({ card, showText, hidden, replying, offer, onReply,
         close();
       }}>
       <MessagePopupView card={card} details={details} showText={showText} busy={busy} done={done} error={error} replying={replying} draft={draft}
-        opened={opened !== null && opened === details.requestId} onReadAll={() => setOpened(details.requestId)} left={counting ? left : null} offer={offer} onDraft={write} onReply={onReply} onSend={send} onDecide={onDecide}
+        left={counting ? left : null} onDraft={write} onReply={onReply} onSend={send} onDecide={onDecide}
         onOpen={() => { location.hash = conversationHref(`${details.hasThread ? "t" : "w"}:${card.thread}`); onClose(card); }} onClose={close} />
     </div>
   );

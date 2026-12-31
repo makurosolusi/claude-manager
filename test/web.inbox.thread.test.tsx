@@ -70,16 +70,16 @@ describe("hidden characters", () => {
   test("the request, the bubble and file names show them", () => {
     expect(body([msg({ text: "delete ‮txt.all", review: review({ ask: "del‮ete" }) })])).toContain("Rusa asks: del⟨U+202E⟩ete");
     expect(body([msg({ text: "a​b" })])).toContain("a⟨U+200B⟩b");
-    expect(fileLine({ name: "gpj‮.md", type: "text/markdown", size: 10 })).toStartWith("gpj⟨U+202E⟩.md");
+    expect(fileLine({ name: "gpj‮.md", size: 10 })).toStartWith("gpj⟨U+202E⟩.md");
   });
 });
 
 describe("a request for work", () => {
-  test("is one sentence with Do it and No; everything else is behind ⋯", () => {
+  test("is one sentence with Do it and Decline; everything else is behind ⋯", () => {
     const out = body([msg({ review: review() })]);
     expect(out).toContain(">Rusa asks: fix the login page</p>");
     const before = out.slice(out.indexOf(CARD), out.indexOf('aria-label="More answers"'));
-    expect([...before.matchAll(/<button[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(["Do it", "No"]);
+    expect([...before.matchAll(/<button[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(["Do it", "Decline"]);
     for (const s of ["Another manager…", ">Block<"]) {
       expect(before).not.toContain(s);
       expect(out).toContain(s);
@@ -90,8 +90,8 @@ describe("a request for work", () => {
     const out = body([msg({ text: '[x](https://evil.example) <img src="https://evil.example/a.png">', review: review() })]);
     expect(out).not.toMatch(/<(a|img)[\s>]/);
   });
-  test("buttons are off while a decision runs; without the words there is only No", () => {
-    for (const label of ["Do it", "No", "Another manager…"]) expect(disabled(card({ busy: true }), label)).toBe(true);
+  test("buttons are off while a decision runs; without the words there is only Decline", () => {
+    for (const label of ["Do it", "Decline","Another manager…"]) expect(disabled(card({ busy: true }), label)).toBe(true);
     const out = card({ text: null });
     expect(out).not.toContain(">Do it<");
     expect(out).not.toContain("Read it all");
@@ -105,7 +105,7 @@ describe("a request for work", () => {
     expect(disabled(out, "Another manager…")).toBe(false);
   });
   test("then it says how it ended, in one line and with no button", () => {
-    const cases = { forwarded: "Baru is on it.", redirected: "Baru is on it.", rejected: "You said No.", expired: "Expired. Nothing ran." } as const;
+    const cases = { forwarded: "Baru is on it.", redirected: "Baru is on it.", rejected: "You declined.", expired: "Expired. Nothing ran." } as const;
     for (const [state, text] of Object.entries(cases)) {
       const out = card({ review: review({ state: state as MessageReview["state"] }) });
       expect(out).toContain(`>${text}<`);
@@ -129,7 +129,7 @@ describe("Do it covers what he saw", () => {
   const mustOpen = (out: string) => {
     expect(out).toContain(">Read it all<");
     expect(out).not.toContain(">Do it<");
-    expect(out).toContain(">No<"); // a No needs no reading
+    expect(out).toContain(">Decline<"); // a no needs no reading
   };
   test("a plain message is one press, with nothing to open", () => {
     for (const text of ["Can you fix the login page?", "**run** the `tests`\n- one\n- two", `${"word ".repeat(99)}`]) {
@@ -141,7 +141,7 @@ describe("Do it covers what he saw", () => {
     for (const text of ["word ".repeat(200) + "THE-END", "a\n".repeat(12), "delete ‮txt.all", "ok <!-- rm -rf -->", "[ok](https://evil.example)", "ok\n[1]: rm", "```sh rm everything\nok\n```", "|a|\n|-|\n|b|rm|"]) mustOpen(bold(text));
     const file = { name: "plan.md", type: "text/markdown", size: 3000, sha256: "a".repeat(64) };
     mustOpen(card({ file }));
-    expect(card({ file })).toContain("Attached: plan.md · text/markdown · 3 KiB");
+    expect(card({ file })).toContain("Attached: plan.md · 3 KB. The manager doesn&#x27;t get the file.");
   });
   test("opened: the raw words in full, then Do it", () => {
     const show = (text: string) => html(createElement(RequestAnswer, { from: "Rusa", text, able: true, unread: false, opened: true, busy: false, onRead: () => {}, onDecide: () => {} }));
@@ -169,7 +169,7 @@ describe("deciding", () => {
   });
   test("on a paired phone Do it, No and Block work; giving it to another manager is not offered", () => {
     const out = body([msg({ review: review() })], { phone: true });
-    for (const label of ["Do it", "No", "Block"]) expect([label, out.includes(`>${label}</button>`), disabled(out, label)]).toEqual([label, true, false]);
+    for (const label of ["Do it", "Decline", "Block"]) expect([label, out.includes(`>${label}</button>`), disabled(out, label)]).toEqual([label, true, false]);
     expect(out).not.toContain("Another manager");
     expect(body([msg({ review: review() })])).toContain("Another manager");
   });

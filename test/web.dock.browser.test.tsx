@@ -140,7 +140,7 @@ describe("Browser widget", () => {
     const refuse = (async (m: string, p: string) => { calls.push(`${m} ${p}`); throw new ManagersApiError(m, p, 409, "refused: the process is not the browser we recorded"); }) as unknown as typeof call;
     const out = await requestStop("b-seen-1", "detected browser (Unknown)", refuse);
     expect(calls).toEqual(["DELETE /api/browser/sessions/b-seen-1"]);
-    expect(out).toBe("Couldn't stop detected browser (Unknown). refused: the process is not the browser we recorded. Try again.");
+    expect(out).toBe("Couldn't stop detected browser (Unknown). Refused: the process is not the browser we recorded. Try again.");
     expect(await requestStop("b-1", "x", (async () => ({})) as unknown as typeof call)).toBeNull();
   });
   test("the feed hands detected browsers and the scan error from a bevent to the widget", async () => {

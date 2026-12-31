@@ -9,7 +9,7 @@ export const PEERS_SAY = words(
     // ways to connect
     connectSomeone: "Connect someone", haveCode: "I have a code", myComputer: "Another computer of mine", connectComputer: "Connect a computer",
     // files in a conversation
-    badKind: "only png, jpg, txt, md and json files can be sent", tooBig: (kib: number) => `a file holds at most ${kib} KiB`,
+    badKind: "only png, jpg, txt, md and json files can be sent", tooBig: (kib: number) => `a file holds at most ${kib} KB`,
     notHash: "not a file hash", goneFile: "no longer stored here", answered: (status: number) => `the dashboard answered ${status}`, tooLarge: "too large",
     cantShow: "can't be shown", loading: "Loading…",
     notLinked: "Not linked yet",
@@ -47,7 +47,7 @@ export const PEERS_SAY = words(
   },
   {
     connectSomeone: "Hubungkan seseorang", haveCode: "Saya punya kode", myComputer: "Komputer saya yang lain", connectComputer: "Hubungkan komputer",
-    badKind: "hanya file png, jpg, txt, md, dan json yang bisa dikirim", tooBig: (kib) => `ukuran file paling besar ${kib} KiB`,
+    badKind: "hanya file png, jpg, txt, md, dan json yang bisa dikirim", tooBig: (kib) => `ukuran file paling besar ${kib} KB`,
     notHash: "bukan hash file", goneFile: "tidak tersimpan lagi di sini", answered: (status) => `dashboard menjawab ${status}`, tooLarge: "terlalu besar",
     cantShow: "tidak bisa ditampilkan", loading: "Memuat…",
     notLinked: "Belum terhubung",

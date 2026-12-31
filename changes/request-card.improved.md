@@ -1,0 +1,1 @@
+**A request from another device is clear at a glance.** Its card has two buttons (Do it or Open, and Decline), shows a file as name and size, and the question about background notifications is asked once, on its own.

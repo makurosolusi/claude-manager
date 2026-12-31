@@ -13,7 +13,7 @@ test("the footer says where the dashboard is reachable in Indonesian", () => {
     setCurrentLang("en");
   }
 });
-import { couldnt, tryAgain } from "../src/web/lib/error.copy.ts";
+import { couldnt, COULDNT, tryAgain } from "../src/web/lib/error.copy.ts";
 import { NotFoundPage } from "../src/web/pages/not-found.page.tsx";
 import { renderPage } from "../src/web/app.routes.tsx";
 
@@ -26,8 +26,18 @@ test("footer shows the address the page was opened on, not a fixed loopback", ()
 
 test("errors follow \"Couldn't <verb>. <reason>. Try again.\" whatever punctuation the reason has", () => {
   expect(couldnt("load devices", "GET /api/devices failed (500)")).toBe("Couldn't load devices. GET /api/devices failed (500). Try again.");
-  expect(couldnt("revoke Pixel", "token expired.")).toBe("Couldn't revoke Pixel. token expired. Try again.");
+  expect(couldnt("revoke Pixel", "token expired.")).toBe("Couldn't revoke Pixel. Token expired. Try again.");
   expect(tryAgain("")).toBe("Try again.");
+});
+
+test("the reason starts a sentence in both languages, unless it starts with a path, a code or a quoted name", () => {
+  expect(COULDNT("id")("menyalin namanya", "browser tidak mengizinkannya")).toBe("Tidak bisa menyalin namanya. Browser tidak mengizinkannya. Coba lagi.");
+  expect(COULDNT("id")("menyalin namanya", "")).toBe("Tidak bisa menyalin namanya. Coba lagi.");
+  expect(couldnt("copy the name", "the browser refused.")).toBe("Couldn't copy the name. The browser refused. Try again.");
+  for (const reason of ["src/a.ts is missing", "package.json is missing", "my_var is unset", "e404 came back", "\"parrot\" is taken", "'parrot' is taken"]) {
+    expect(tryAgain(reason)).toBe(`${reason}. Try again.`);
+    expect(COULDNT("id")("membacanya", reason)).toBe(`Tidak bisa membacanya. ${reason}. Coba lagi.`);
+  }
 });
 
 test("an unknown route renders the 404 with a link back to Workspace", () => {

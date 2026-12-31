@@ -1,7 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { cardTitle, closesItself, MessagePopupView, type MessagePopupViewProps } from "../src/web/components/message.popup.tsx";
-import { CARDS_MAX, FoldedCount, offerFor,onScreen } from "../src/web/components/peer.notice.tsx";
+import { cardTitle, closesItself, MessagePopup, MessagePopupView, type MessagePopupViewProps } from "../src/web/components/message.popup.tsx";
+import { CARDS_MAX, FoldedCount, NotifyOffer, offerFor, onScreen } from "../src/web/components/peer.notice.tsx";
+import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 import { RequestAnswer } from "../src/web/components/inbox.request.tsx";
 import { PeopleCardView, type PeopleCard } from "../src/web/components/people.notice.tsx";
 import { Toast, TOASTER_REGION } from "../src/web/components/toaster.tsx";
@@ -25,13 +28,15 @@ const noop = () => undefined;
 const buttons = (html: string) => [...html.matchAll(/data-variant="(\w+)" data-size="([\w-]+)"[^>]*>([^<]+)</g)].map((m) => [m[3], m[1], m[2]]);
 const view = (p: Partial<MessagePopupViewProps> = {}) => renderToStaticMarkup(
   <MessagePopupView card={card()} details={details} showText busy={false} done={null} error={null} replying={false} draft="" left={null}
-    opened={false} onReadAll={noop} onDraft={noop} onReply={noop} onSend={noop} onDecide={noop} onOpen={noop} onClose={noop} {...p} />);
+    onDraft={noop} onReply={noop} onSend={noop} onDecide={noop} onOpen={noop} onClose={noop} {...p} />);
 
 describe("the card", () => {
   test("face, name, device, title, the stored text with hidden characters written out", () => {
     expect(details).toMatchObject({ name: "Peacock", device: "office", animal: "peacock", hasThread: true, manager: { name: "Parrot" }, review: { id: "r1", state: "waiting" } });
     const html = view();
-    for (const s of ["Peacock asks: run the checks</h2>", 'class="min-w-0 truncate">office</span></span> · ','data-animal="peacock"', "⟨U+202E⟩", "Hidden characters found"]) expect(html).toContain(s);
+    // The title is the way into the conversation, in every card.
+    expect(html).toMatch(/<h2><button type="button" class="focus-ring [^"]*hover:underline[^"]*">Peacock asks: run the checks<\/button><\/h2>/);
+    for (const s of ['class="min-w-0 truncate">office</span></span> · ','data-animal="peacock"', "⟨U+202E⟩", "Hidden characters found"]) expect(html).toContain(s);
     expect(html).not.toContain("<a ");
     expect(html).not.toContain("lucide-message-square"); // the face fills the slot
     // A system notification and a card with hidden text don't say what is asked.
@@ -42,6 +47,7 @@ describe("the card", () => {
 
   test("before the conversation is read the frame speaks; hidden text is left out", () => {
     expect(view({ details: frameDetails(MSG) })).toContain("Rina, manager fox wrote to you");
+    expect(view({ details: frameDetails(MSG) })).toMatch(/<h2><button [^>]*>Rina, manager fox wrote to you</);
     const hidden = view({ showText: false });
     expect(hidden).toContain("Message text is hidden.");
     expect(hidden).not.toContain("full words");
@@ -51,17 +57,17 @@ describe("the card", () => {
   test("a message that only waits asks for nothing: Reply and Open, no yes or no, no alarm", () => {
     const html = view({ details: { ...details, review: { ...details.review!, ask: null } } });
     expect(html).toContain('role="status"');
-    expect(html).toContain(">Reply<");
-    for (const s of [">Do it<", ">No<", "Send to", "Read it all", "lucide-triangle-alert"]) expect(html).not.toContain(s);
+    expect(buttons(html)).toEqual([["Reply", "outline", "xs"], ["Open", "outline", "xs"]]);
+    for (const s of [">Do it<", ">Decline<","Send to", "Read it all", "lucide-triangle-alert"]) expect(html).not.toContain(s);
     expect(view({ card: card({ kind: "unanswered" }), details: { ...details, review: null } })).toContain('role="alertdialog"'); // a failed reply
   });
 
-  test("a request is an alertdialog with the Inbox card's buttons and no countdown; a handled one is a status", () => {
-    const needs = view();
-    for (const s of ['role="alertdialog"', ">Do it<", ">No<", ">Reply<", ">Open<"]) expect(needs).toContain(s);
-    for (const s of ["lucide-triangle-alert", "border-tone-warning", "border-2"]) expect(needs).not.toContain(s);
+  test("a short request is an alertdialog with Do it and Decline, nothing else, and no countdown; a handled one is a status", () => {
+    const needs = view({ replying: true });
+    expect(needs).toContain('role="alertdialog"');
+    for (const s of ["lucide-triangle-alert", "border-tone-warning", "border-2", "<input", "this tab"]) expect(needs).not.toContain(s);
     // Small buttons as in a toast; only the yes is filled.
-    expect(buttons(needs)).toEqual([["Do it", "default", "xs"], ["No", "outline", "xs"], ["Reply", "outline", "xs"], ["Open", "outline", "xs"]]);
+    expect(buttons(needs)).toEqual([["Do it", "default", "xs"], ["Decline", "outline", "xs"]]);
     for (const s of ["Send to", "Yes, let", "Another manager", ">Block<"]) expect(needs).not.toContain(s);
     const calm = view({ card: card({ kind: "handled" }), details: { ...details, review: null }, left: 7 });
     expect(calm).toContain('role="status"');
@@ -90,7 +96,7 @@ describe("the card", () => {
   });
 
   test("reply open, then what happened or why not; a count for several messages", () => {
-    const open = view({ replying: true, draft: "on my way" });
+    const open = view({ details: { ...details, review: { ...details.review!, ask: null } }, replying: true, draft: "on my way" });
     expect(open).toContain('aria-label="Reply to Peacock"');
     expect(open).toContain('value="on my way"');
     const done = view({ done: "Sent." });
@@ -102,16 +108,16 @@ describe("the card", () => {
   });
 
   test("every card: slot, one text column, then the cross; a sender without a face gets the message icon", () => {
-    const plain = view({ details: frameDetails(MSG), replying: true, error: "Couldn't send", offer: { onAsk: noop }, left: 5 });
+    const plain = view({ details: frameDetails(MSG), replying: true, error: "Couldn't send", left: 5 });
     expect(plain).toMatch(/<section[^>]*items-start gap-3[^>]*><span class="flex size-6 shrink-0 items-center justify-center"><svg[^>]*lucide-message-square[^>]*text-tone-info-fg/);
     // Everything but the icon and the cross is inside the column.
     expect(plain).toMatch(/<\/svg><\/span><div class="min-w-0 flex-1 pt-0.5 [^"]*flex flex-col gap-2"><header>.*<\/div><button[^>]*aria-label="Dismiss notice"[^>]*>(?:(?!<\/button>).)*<\/button><\/section>$/);
   });
 
   test("targets are 44px on a phone, the box is top right or a top sheet and leaves the page clickable", () => {
-    const html = view({ offer: { onAsk: noop } });
+    const html = view({ details: { ...details, file: { name: "plan.md", type: "text/markdown", size: 10, sha256: "x" } } });
     const all = html.match(/<button[^>]*>/g)!;
-    expect(all).toHaveLength(6); // Do it, No, Reply, Open, Turn on, X
+    expect(all).toHaveLength(5); // title, file, Open, Decline, X
     for (const b of all) expect(b).toContain("max-sm:min-h-11");
     expect(all.at(-1)).toContain("max-sm:min-w-11");
     for (const s of ["pointer-events-none", "sm:right-0", "sm:w-[25.5rem]", "max-h-[65dvh]"]) expect(TOASTER_REGION).toContain(s);
@@ -133,21 +139,22 @@ describe("the card", () => {
 
   test("in the Inbox conversation a request's buttons keep their size", () => {
     const inbox = renderToStaticMarkup(<RequestAnswer from="Peacock" text="run the checks" able unread={false} opened={false} busy={false} onRead={noop} onDecide={noop} />);
-    expect(buttons(inbox)).toEqual([["Do it", "default", "sm"], ["No", "outline", "sm"]]);
+    expect(buttons(inbox)).toEqual([["Do it", "default", "sm"], ["Decline", "outline", "sm"]]);
   });
 
   test("an Indonesian owner reads Indonesian; a plain message has Balas and Buka, no alarm", () => {
     setCurrentLang("id");
     try {
-      const plain = view({ card: card({ kind: "handled" }), details: { ...details, review: null }, left: 7, replying: true, offer: { onAsk: noop } });
-      for (const s of ["Peacock menulis kepada Parrot</h2>", ">Balas<", ">Buka<", 'aria-label="Tutup pemberitahuan"', 'aria-label="Balas Peacock"', 'placeholder="Tulis balasan"', 'aria-label="Kirim balasan"',
-        "Tampilkan juga saat tab ini di latar belakang?", ">Nyalakan<", "Tertutup dalam 7 detik"]) expect(plain).toContain(s);
+      const plain = view({ card: card({ kind: "handled" }), details: { ...details, review: null }, left: 7, replying: true });
+      for (const s of ["Peacock menulis kepada Parrot</button></h2>",">Balas<", ">Buka<", 'aria-label="Tutup pemberitahuan"', 'aria-label="Balas Peacock"', 'placeholder="Tulis balasan"', 'aria-label="Kirim balasan"',
+        "Tertutup dalam 7 detik"]) expect(plain).toContain(s);
       expect(plain).not.toContain("lucide-triangle-alert");
       for (const s of [">Reply<", ">Open<", "Closes in", "Turn on", "wrote to"]) expect(plain).not.toContain(s);
       expect(cardTitle(frameDetails(MSG))).toBe("Rina, manager fox menulis kepada Anda");
       expect(cardTitle(details)).toBe("Peacock meminta sesuatu dikerjakan");
       expect(view()).toContain("Peacock meminta: run the checks");
-      expect(view()).toContain(">Kerjakan<");
+      expect(buttons(view()).map((b) => b[0])).toEqual(["Kerjakan", "Tolak"]);
+      expect(buttons(view({ showText: false })).map((b) => b[0])).toEqual(["Buka", "Tolak"]);
       expect(view({ showText: false })).toContain("Isi pesan disembunyikan.");
       expect(view({ card: card({ kind: "read" }), details: frameDetails(MSG) })).toContain("Central sudah membacanya. Pesan ini tidak dijawab.");
       expect(view({ card: addCard(addCard([], MSG), { ...MSG, id: "DEV:m2" })[0]!, details: frameDetails(MSG) })).toContain("2 pesan baru");
@@ -165,49 +172,54 @@ describe("the card", () => {
 describe("Do it only with the whole message on screen", () => {
   const long = `Please run the checks.\n${"and report what you see. ".repeat(10)}\nThen DELETE the old folder.`;
   const of = (patch: Partial<typeof review> & { file?: { name: string; type: string; size: number; sha256: string } }) => detailsOf(MSG, { threads: [thread], reviews: [{ ...review, ...patch }], overview });
+  /** Not all of it is on the card: Open and Decline, and no way to say yes from here. */
   const cut = (html: string) => {
-    expect(html).not.toContain(">Do it<");
-    expect(html).toContain("Read it all");
-    for (const s of [">No<", ">Open<"]) expect(html).toContain(s);
+    expect(buttons(html)).toEqual([["Open", "default", "xs"], ["Decline", "outline", "xs"]]);
+    expect(html).not.toContain("Read it all");
   };
 
   test("a short stored text is unclamped and offers Do it at once", () => {
     const html = view({ details: of({ text: "run the checks" }) });
-    expect(html).toContain(">Do it<");
+    expect(buttons(html)).toEqual([["Do it", "default", "xs"], ["Decline", "outline", "xs"]]);
     expect(html).not.toContain("line-clamp");
-    expect(html).not.toContain("Read it all");
   });
 
-  test("a long text is clamped: no Do it until it is read whole, tail included", () => {
-    const d = of({ text: long });
-    const clamped = view({ details: d });
-    expect(clamped).toContain("line-clamp-3");
-    cut(clamped);
-    const all = view({ details: d, opened: true });
-    for (const s of ["DELETE the old folder.", "overflow-y-auto", ">Do it<"]) expect(all).toContain(s);
-    expect(all).not.toContain("line-clamp");
+  test("a long text is clamped: Open, never Do it", () => {
+    const html = view({ details: of({ text: long }) });
+    expect(html).toContain("line-clamp-3");
+    cut(html);
   });
 
-  test("more than three short lines, hidden text and an attachment each ask to be read first", () => {
+  test("more than three short lines, hidden text and an attachment each keep Do it off the card", () => {
     cut(view({ details: of({ text: "a\nb\nc\nd" }) }));
     const hidden = view({ showText: false, details: of({ text: "try it now" }) });
     cut(hidden);
     expect(hidden).not.toContain("try it now");
-    const read = view({ showText: false, details: of({ text: "try it now" }), opened: true });
-    for (const s of ["Peacock asks: run the checks", "try it now", ">Do it<"]) expect(read).toContain(s);
     const file = of({ text: "see file", file: { name: "plan.md", type: "text/markdown", size: 10, sha256: "x" } });
     cut(view({ details: file }));
     expect(view({ details: file, showText: false })).not.toContain("plan.md");
-    expect(view({ details: file, opened: true })).toContain("plan.md");
   });
 
-  test("still loading, or text not stored here: no Do it and nothing to expand, only Open", () => {
-    for (const d of [frameDetails(MSG), of({ text: null as unknown as string })]) {
-      const html = view({ details: d, opened: true });
-      expect(html).not.toContain(">Do it<");
-      expect(html).not.toContain("Read it all");
-      expect(html).toContain(">Open<");
-    }
+  test("a file is one line with name and size that opens the conversation; a long or disguised name wraps", () => {
+    const file = (name: string) => view({ details: of({ text: "see file", file: { name, type: "text/plain", size: 18 * 1024, sha256: "x" } }) });
+    const html = file("catatan-build-semalam.txt");
+    expect(html).toMatch(/<button type="button" class="focus-ring w-fit max-w-full [^"]*\[overflow-wrap:anywhere\][^"]*">catatan-build-semalam\.txt · 18 KB<\/button>/);
+    for (const s of ["text/plain", "Attached", "manager"]) expect(html).not.toContain(`${s} ·`);
+    expect(html).not.toContain("the manager");
+    expect(file(`gpj‮${"a".repeat(200)}.txt`)).toContain(`gpj⟨U+202E⟩${"a".repeat(200)}.txt · 18 KB</button>`);
+  });
+
+  test("text not stored here, or no manager here to do it: Open and Decline", () => {
+    const gone = of({ text: null as unknown as string });
+    cut(view({ details: gone }));
+    expect(view({ details: gone })).toContain("you can only decline");
+    const nobody = view({ details: { ...of({ text: "run the checks" }), manager: null } });
+    cut(nobody);
+    expect(nobody).toContain("not here any more");
+  });
+
+  test("still loading: nothing to decide yet, and no Do it", () => {
+    expect(buttons(view({ details: frameDetails(MSG) })).map((b) => b[0])).toEqual(["Reply", "Open"]);
   });
 });
 
@@ -221,7 +233,7 @@ describe("an older request and a newer plain message", () => {
       const d = detailsOf(both.latest, { threads: [thread], reviews, overview });
       expect(d).toMatchObject({ requestId: "DEV:m1", text: "please run the checks", review: { id: "r1" } });
       const html = view({ card: both, details: d });
-      for (const s of ["Peacock asks: run the checks", "+1 newer message", ">Do it<", ">No<"]) expect(html).toContain(s);
+      for (const s of ["Peacock asks: run the checks", "+1 newer message", ">Do it<", ">Decline<"]) expect(html).toContain(s);
       expect(html).not.toContain("2 new messages");
     }
   });
@@ -310,7 +322,6 @@ describe("the system notification", () => {
     expect(offerFor("insecure", true, noop)).toEqual({ note: INSECURE_LINE });
     for (const p of ["granted", "blocked"] as const) expect(offerFor(p, true, noop)).toBeNull();
     expect(offerFor("ask", false, noop)).toBeNull();
-    expect(view({ offer: { onAsk: noop } })).toContain("Turn on");
   });
 
   test("the insecure notifications line is the shared secure-address hint, with this page's port", async () => {
@@ -327,6 +338,73 @@ describe("the system notification", () => {
     } finally {
       g.window = saved;
     }
+  });
+});
+
+describe("on a page: the question about notifications, and Decline pressed twice", () => {
+  const names = ["localStorage", "Notification", "isSecureContext", "fetch"] as const;
+  const real = names.map((n) => [n, Object.getOwnPropertyDescriptor(globalThis, n)] as const);
+  const put = (name: string, value: unknown) => Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+  const store = new Map<string, string>(), posts: string[] = [];
+  let asked = 0, restore = () => {}, root: Root | null = null;
+
+  beforeAll(() => {
+    restore = installTinyDom();
+    put("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) });
+    put("isSecureContext", true);
+    put("Notification", { permission: "default", requestPermission: async () => void asked++ });
+    put("fetch", async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("/api/session")) return Response.json({ token: "test-token" });
+      if (init?.method === "POST") posts.push(url);
+      if (url.includes("/review")) return Response.json({ items: [{ ...review, text: "run the checks" }] });
+      return Response.json(url.includes("/threads") ? { threads: [thread] } : url.split("?")[0]!.endsWith("/api/peers") ? overview : {});
+    });
+  });
+  afterEach(() => { flushSync(() => root?.unmount()); root = null; store.clear(); posts.length = 0; asked = 0; });
+  afterAll(async () => {
+    await Bun.sleep(20); // React's scheduled work reads `window`, so it runs before the page goes
+    for (const [n, d] of real) if (d) Object.defineProperty(globalThis, n, d); else delete (globalThis as Record<string, unknown>)[n];
+    restore();
+  });
+
+  const show = (el: React.ReactElement) => {
+    flushSync(() => root?.unmount());
+    const box = tinyBox();
+    root = createRoot(box);
+    flushSync(() => root!.render(el));
+    return box;
+  };
+
+  test("asked once: closing it or pressing Turn on is remembered, also after a reload", () => {
+    for (const answer of ["Dismiss notice", "Turn on"]) {
+      store.clear();
+      const box = show(<NotifyOffer system />);
+      expect(box.textContent).toContain(OFFER_LINE());
+      flushSync(() => press(box, answer));
+      expect(box.textContent).toBe("");
+      expect(show(<NotifyOffer system />).textContent).toBe(""); // the next card, or the same page loaded again
+    }
+    expect(asked).toBe(1);
+    expect([...store.keys()]).toEqual(["cm.messages.offered"]);
+  });
+
+  test("nothing when notifications are off, allowed already or blocked for good", () => {
+    expect(show(<NotifyOffer system={false} />).textContent).toBe("");
+    for (const permission of ["granted", "denied"]) {
+      put("Notification", { permission });
+      expect(show(<NotifyOffer system />).textContent).toBe("");
+    }
+  });
+
+  test("Decline pressed twice quickly is one request to the server", async () => {
+    const box = show(<MessagePopup card={card()} showText hidden={false} replying={false} onReply={noop} onClose={noop} />);
+    for (let i = 0; i < 50 && !box.textContent.includes("Decline"); i++) await Bun.sleep(10);
+    press(box, "Decline");
+    press(box, "Decline");
+    await Bun.sleep(30);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toContain("reject");
   });
 });
 

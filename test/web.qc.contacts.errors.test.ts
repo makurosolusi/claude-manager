@@ -51,7 +51,7 @@ describe("Contacts page error text (QC)", () => {
     expect((await join(400, "not an invite link: expected cm-link:XXXX", "bad_request"))!.message).toStartWith("This is not a valid code");
     expect((await join(409, "this link was made on this device", "conflict"))!.message).toStartWith("This code was made on this device");
     const other = await join(500, "relay down", "internal");
-    expect(other!.message).toBe("Couldn't join with this code. relay down. Try again.");
+    expect(other!.message).toBe("Couldn't join with this code. Relay down. Try again.");
     expect(other!.message).not.toMatch(RAW);
   });
 });

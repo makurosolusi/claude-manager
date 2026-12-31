@@ -384,7 +384,7 @@ test("a job deleted meanwhile says why and keeps his text", async () => {
   await click("Save changes");
   patches()[0]!.answer({ error: "no such job: j1" }, 404);
   await settle();
-  expect(text()).toContain("no such job: j1");
+  expect(text()).toContain("No such job: j1");
   expect(textarea().value).toBe("news every morning");
   expect(done).toEqual([]);
 });

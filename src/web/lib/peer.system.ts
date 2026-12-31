@@ -15,6 +15,8 @@ const PREFS_KEY = "cm.messages.notify";
 /** Set by the tab in front, so a tab behind it stays quiet. */
 const FRONT_KEY = "cm.peer.front";
 const NOTIFIED_KEY = "cm.peer.notified";
+/** Set once the question about background notifications was closed or answered: it is asked once. */
+const OFFERED_KEY = "cm.messages.offered";
 /** How long a tab behind waits for the one in front to speak up. */
 export const FRONT_WAIT_MS = 600;
 const ICON_PX = 96;
@@ -54,6 +56,20 @@ function subscribe(l: () => void) {
   return () => { listeners.delete(l); globalThis.removeEventListener?.("storage", l); };
 }
 export const usePrefs = (): MessagePrefs => useSyncExternalStore(subscribe, getPrefs, () => DEFAULT_PREFS);
+
+/** The answer when it could not be stored, so the question still goes away on this page. */
+let offeredUnsaved = false;
+const offered = (): boolean => { try { return offeredUnsaved || localStorage.getItem(OFFERED_KEY) !== null; } catch { return offeredUnsaved; } };
+export function markOffered(): void {
+  try {
+    localStorage.setItem(OFFERED_KEY, "1");
+  } catch (err) {
+    offeredUnsaved = true;
+    console.warn(`messages: could not save that notifications were offered: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  listeners.forEach((l) => l());
+}
+export const useOffered = (): boolean => useSyncExternalStore(subscribe, offered, () => false);
 
 /** "insecure": the browser allows none on this address (plain http that is not this computer). */
 export type Permission = "granted" | "ask" | "blocked" | "insecure" | "unsupported";

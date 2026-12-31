@@ -762,7 +762,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   // Tool names compared with a recorded field, never shown.
   "lib/activity.sentence.ts": ["AskUserQuestion", "ExitPlanMode"],
   // A unit, the same in both languages.
-  "components/peers.chat.file.tsx": ["9 KiB"],
+  "components/peers.chat.file.tsx": ["9 KB"],
   // A scroll margin for the observer, never shown.
   "components/people.file.tsx": ["400px 0px"],
   // A class list, never shown.
