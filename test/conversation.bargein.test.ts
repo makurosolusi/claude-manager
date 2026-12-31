@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { BARGE, bargeInOf, BARGE_KEY, createBargeIn, echoOf, interruptKey, ownerSpeech, type BargeStep } from "../src/web/lib/conversation.bargein.ts";
+import { BARGE, bargeInOf, BARGE_KEY, createBargeIn, echoOf, interruptKey, loadBargeIn, ownerSpeech, resetBargeIn, saveBargeIn, type BargeStep } from "../src/web/lib/conversation.bargein.ts";
 import { CONV, thresholdOf, type Hear } from "../src/web/lib/conversation.vad.ts";
 import { bargeIn, SPEECH_SETTINGS } from "../src/speech/speech.config.ts";
 import { ClipQueue } from "../src/web/lib/voice.queue.ts";
@@ -241,6 +241,46 @@ describe("setting", () => {
     const row = SPEECH_SETTINGS.find((s) => s.key === BARGE_KEY);
     expect(row?.default).toBe(true);
     expect(row?.type).toBe("bool");
+  });
+});
+
+describe("reading the setting", () => {
+  /** Runs `fn` with GET answered by `answer`; the number of requests made. */
+  async function withFetch(answer: () => Promise<Response>, fn: () => Promise<void>): Promise<number> {
+    const real = globalThis.fetch, warn = console.warn;
+    let asked = 0;
+    globalThis.fetch = ((url: string) => {
+      if (url === "/api/session") return Promise.resolve(Response.json({ token: "tok" }));
+      asked++;
+      return answer();
+    }) as typeof fetch;
+    console.warn = () => {};
+    resetBargeIn();
+    try { await fn(); } finally { globalThis.fetch = real; console.warn = warn; resetBargeIn(); }
+    return asked;
+  }
+  const off = () => Response.json({ settings: [{ key: BARGE_KEY, value: false }] });
+
+  test("a saved value is known at once, with no request", async () => {
+    const asked = await withFetch(async () => off(), async () => {
+      saveBargeIn(true);
+      expect(await loadBargeIn()).toBe(true);
+    });
+    expect(asked).toBe(0);
+  });
+  test("an answer that was on its way does not replace a value saved meanwhile", async () => {
+    await withFetch(async () => off(), async () => {
+      const reading = loadBargeIn();
+      saveBargeIn(true);
+      expect(await reading).toBe(true);
+      expect(await loadBargeIn()).toBe(true);
+    });
+  });
+  test("unreadable: the caller's value, else on", async () => {
+    await withFetch(async () => new Response("{}", { status: 500 }), async () => {
+      expect(await loadBargeIn(1000, false)).toBe(false);
+      expect(await loadBargeIn(1000)).toBe(true);
+    });
   });
 });
 

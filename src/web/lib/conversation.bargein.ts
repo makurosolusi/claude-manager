@@ -65,20 +65,26 @@ export const BARGE_KEY = "speech.bargeIn";
 export const bargeInOf = (rows: readonly { key: string; value: unknown }[]): boolean => rows.find((r) => r.key === BARGE_KEY)?.value !== false;
 
 const TTL_MS = 10_000;
-let cached: { at: number; on: boolean } | null = null;
-/** Forget the answer (a test starts, or the switch was just changed). */
+let cached: { at: number; on: boolean | null } | null = null; // on null: it could not be read
+/** Forget the answer (a test starts). */
 export const resetBargeIn = (): void => { cached = null; };
+/** The switch was just saved: the next read needs no request. */
+export const saveBargeIn = (on: boolean, now: number = Date.now()): void => { cached = { at: now, on }; };
 
-/** The saved "Interrupt by talking" switch; on when it can't be read. */
-export async function loadBargeIn(now: number = Date.now()): Promise<boolean> {
-  if (cached && now - cached.at < TTL_MS) return cached.on;
-  try {
-    cached = { at: now, on: bargeInOf((await getJson<ConfigView>(CONFIG_PATH)).settings) };
-  } catch (err) {
-    console.warn(`conversation: the interrupt-by-talking setting could not be read, using on: ${err instanceof Error ? err.message : String(err)}`);
-    cached = { at: now - TTL_MS + 1000, on: true }; // asked again in a second
+/** The saved "Interrupt by talking" switch; `fallback` when it can't be read (on for a conversation that starts). */
+export async function loadBargeIn(now: number = Date.now(), fallback = true): Promise<boolean> {
+  if (!cached || now - cached.at >= TTL_MS) {
+    const before = cached;
+    let read: NonNullable<typeof cached>;
+    try {
+      read = { at: now, on: bargeInOf((await getJson<ConfigView>(CONFIG_PATH)).settings) };
+    } catch (err) {
+      console.warn(`conversation: the interrupt-by-talking setting could not be read: ${err instanceof Error ? err.message : String(err)}`);
+      read = { at: now - TTL_MS + 1000, on: null }; // asked again in a second
+    }
+    if (cached === before) cached = read; // else it was saved meanwhile
   }
-  return cached.on;
+  return cached?.on ?? fallback;
 }
 
 /** One mic reading counts as a voice while a reply plays: a speech probability of at least BARGE.PROB, or, when the neural model is

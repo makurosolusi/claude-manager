@@ -34,8 +34,9 @@ const LAST_WORDS = 20;
 
 const fresh = () => ({ ticks: 0, maxProb: 0, voiced: 0, step: "none" as ReplyStep });
 /** One reply: how often it was paused for nothing, and the bar for the sound that did it last, a tone or not (createBargeIn); `opened`:
- *  a voice like his opened that bar once. If it was not him after all, the next one like it must not pause the reply again. */
-export const newReply = () => ({ paused: 0, bar: 0, tone: false, opened: false });
+ *  a voice like his opened that bar once. If it was not him after all, the next one like it must not pause the reply again. `begun`: its
+ *  first clip was taken up, so "Interrupt by talking" stays as it is until the reply is over. */
+export const newReply = (begun = false) => ({ paused: 0, bar: 0, tone: false, opened: false, begun });
 
 /** The speech that goes on since the bar, and who listens for his voice in it. */
 interface Stretch { vad: Vad; voice: BarVoice }
@@ -63,8 +64,10 @@ export interface BargeEnv {
   /** Starts a new mic turn (any late mic grant for an older one is dropped) and returns its number; `turn` reads it. */
   nextTurn: () => number;
   turn: () => number;
-  /** "Interrupt by talking" is on for this session. */
+  /** "Interrupt by talking" is on for the reply. */
   barge: () => boolean;
+  /** A reply begins: the setting as last read counts from here; true when that changed it. */
+  takeBarge: () => boolean;
   /** Paused by "manager jeda": no talk-over then. */
   paused: () => boolean;
   working: () => boolean;
@@ -154,6 +157,10 @@ export function createBarge(e: BargeEnv) {
     r.playing = true;
     r.cur = next;
     e.go("speaking");
+    if (!r.reply.begun) {
+      r.reply.begun = true;
+      if (e.takeBarge()) useBarge();
+    }
     if (!e.mic()) {
       if (e.barge() && !e.paused()) void openBarge();
       else e.nextTurn(); // a listen() still waiting for its microphone is over
@@ -170,13 +177,27 @@ export function createBarge(e: BargeEnv) {
     r.play.volume(r.vol);
   }
 
-  /** Sends replies through the loopback (the echo canceller's reference) once the audio runs; closed again if the session ended. */
+  let opening: number | null = null; // the session whose loopback is being opened
+  /** Sends replies through the loopback (the echo canceller's reference) once the audio runs; closed again if the session ended or the
+   *  setting was turned off meanwhile. */
   async function openOut(g: number): Promise<void> {
     const c = e.ctx();
-    if (e.stale(g) || !c || typeof Audio !== "function") return;
-    const o = await createReplyOut(c, tabAudio("reply"));
-    if (e.stale(g)) return o.close();
-    r.out = o;
+    if (e.stale(g) || !c || typeof Audio !== "function" || r.out || opening === g) return;
+    opening = g;
+    try {
+      const o = await createReplyOut(c, tabAudio("reply"));
+      if (e.stale(g) || !e.barge()) return o.close();
+      r.out = o;
+    } finally {
+      if (opening === g) opening = null;
+    }
+  }
+
+  /** The loopback follows a changed setting, between two replies. */
+  function useBarge(): void {
+    if (e.barge()) return void openOut(e.gen()).catch(warn("the reply loopback could not open"));
+    r.out?.close();
+    r.out = null;
   }
 
   /** Reads the mic while the reply plays, for talking over it; a refused mic only means no talk-over this time. */

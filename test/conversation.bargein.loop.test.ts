@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { BARGE, INTERRUPT_MARK } from "../src/web/lib/conversation.bargein.ts";
+import { BARGE, INTERRUPT_MARK, resetBargeIn, saveBargeIn } from "../src/web/lib/conversation.bargein.ts";
+import { TAIL_MS } from "../src/web/lib/conversation.loop.ts";
+import { sendHeld } from "../src/web/lib/held.client.ts";
 import { CONV } from "../src/web/lib/conversation.vad.ts";
 import type { VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { onSpeechKey, resetSpeechStop } from "../src/web/lib/voice.stop.ts";
@@ -211,5 +213,199 @@ describe("talking over a reply", () => {
     await advance(2000);
     expect(fx.sources[0]!.stopped).toBe(false);
     expect(h.state()).toBe("speaking");
+  });
+});
+
+/** The switch in Settings was saved (barge.in.setting.tsx). */
+function turn(on: boolean): void {
+  fx.settings = [{ key: "speech.cues.set", value: "soft" }, { key: "speech.bargeIn", value: on }];
+  saveBargeIn(on);
+}
+/** A conversation started with the switch at `on`, listening for his first turn. */
+async function listening(on: boolean) {
+  turn(on);
+  const h = setup();
+  h.c.start();
+  await advance(0);
+  return h;
+}
+/** Reply `t` arrives with two clips; its first one now plays. */
+async function reply(t: string): Promise<void> {
+  deliver({ ...part(`${t}-0`, 0), turn: t } as VoiceEvent);
+  deliver({ ...part(`${t}-1`, 1), turn: t } as VoiceEvent);
+  await advance(0);
+}
+/** The clip playing now ends. */
+async function clipEnds(): Promise<void> {
+  fx.sources.at(-1)!.onended!();
+  await advance(0);
+}
+/** Reply `t`, its two clips playing, ends; the owner's turn begins. */
+async function replyEnds(t: string, wait = 1000): Promise<void> {
+  await clipEnds();
+  deliver({ type: "voice", id: `${t}-e`, text: "", at: 1, managerId: M, turn: t, seq: 2, end: true });
+  await clipEnds();
+  await advance(wait);
+}
+const openPeers = () => fx.peers.filter((p) => !p.closed).length;
+/** Requests for the settings so far. */
+const reads = () => fx.fetched.filter((u) => u === "/api/config").length;
+/** Answers GET /api/config with `answer` from now on. */
+function onConfig(answer: () => Promise<Response>): void {
+  const real = globalThis.fetch;
+  globalThis.fetch = ((input: string, init?: RequestInit) => {
+    if (input !== "/api/config") return real(input, init);
+    fx.fetched.push(input);
+    return answer();
+  }) as typeof fetch;
+}
+const config = (on: boolean) => Response.json({ settings: [{ key: "speech.bargeIn", value: on }] });
+
+describe("the setting changed during a conversation", () => {
+  test("turned on while listening: the next reply keeps the open mic and plays through the loopback", async () => {
+    const h = await listening(false);
+    expect(fx.peers).toHaveLength(0);
+    turn(true);
+    await speak();
+    const mics = fx.streams.length;
+    await reply("t1");
+    expect(openPeers()).toBe(2);
+    expect(openMic()).not.toBeNull();
+    expect(fx.streams).toHaveLength(mics);
+    await talkOver(h);
+    expect(fx.sources[0]!.stopped).toBe(true);
+    h.c.stop();
+    expect(openPeers()).toBe(0);
+  });
+
+  test("turned off while listening: the next reply has no talk-over, no loopback and no open mic", async () => {
+    const h = await listening(true);
+    expect(openPeers()).toBe(2);
+    turn(false);
+    await speak();
+    await reply("t1");
+    expect(openPeers()).toBe(0);
+    expect(openMic()).toBeNull();
+    fx.level = LOUD;
+    await advance(2000);
+    expect(fx.sources[0]!.stopped).toBe(false);
+    expect(h.state()).toBe("speaking");
+  });
+
+  test("changed while a reply plays: it stays as it began, and the one after it follows", async () => {
+    const h = await listening(true);
+    await speak();
+    await reply("t1");
+    turn(false);
+    await clipEnds(); // the second clip of the same reply
+    expect(openPeers()).toBe(2);
+    expect(openMic()).not.toBeNull();
+    deliver({ type: "voice", id: "t1-e", text: "", at: 1, managerId: M, turn: "t1", seq: 2, end: true });
+    await clipEnds();
+    await advance(1000);
+    expect(h.state()).toBe("listening");
+    await speak();
+    await reply("t2");
+    expect(openPeers()).toBe(0);
+    expect(openMic()).toBeNull();
+  });
+
+  test("his held words sent from the row while a reply plays: that reply stays as it began", async () => {
+    const h = await listening(true);
+    await speak();
+    await reply("t1");
+    await replyEnds("t1", 500);
+    fx.transcript = "the release is ready"; // the reply's own last words, at once: held, not sent
+    await speak();
+    expect(h.sent).toHaveLength(1);
+    await reply("t2");
+    expect(h.state()).toBe("speaking");
+    turn(false);
+    sendHeld(M);
+    await advance(0);
+    expect(h.sent).toHaveLength(2);
+    await clipEnds();
+    expect(openPeers()).toBe(2);
+    expect(openMic()).not.toBeNull();
+  });
+
+  test("changed several times before the next reply: the last value counts, with one loopback", async () => {
+    await listening(false);
+    turn(true);
+    await speak();
+    turn(false);
+    await speak();
+    turn(true);
+    await speak();
+    await reply("t1");
+    expect(fx.peers).toHaveLength(2);
+    expect(openPeers()).toBe(2);
+    expect(openMic()).not.toBeNull();
+  });
+
+  test("changed on another device and then unreadable: one warning, the value stays and the talk goes on", async () => {
+    const h = await listening(false);
+    turn(true);
+    await speak();
+    await reply("t1");
+    await replyEnds("t1");
+    let asked = 0;
+    onConfig(async () => { asked++; return new Response("{}", { status: 500 }); });
+    resetBargeIn();
+    const warn = console.warn, warned: string[] = [];
+    console.warn = (line: string) => { warned.push(line); };
+    try {
+      await advance(TAIL_MS);
+      await speak();
+      await reply("t2");
+    } finally {
+      console.warn = warn;
+    }
+    expect(asked).toBe(1);
+    expect(warned.filter((line) => line.includes("interrupt-by-talking"))).toHaveLength(1);
+    expect(h.sent).toHaveLength(2);
+    expect(h.state()).toBe("speaking");
+    expect(openPeers()).toBe(2);
+    expect(openMic()).not.toBeNull();
+  });
+
+  test("the conversation ends while the read is on its way: nothing opens, and the next one keeps its own value", async () => {
+    const h = await listening(false);
+    let release = () => {};
+    const held = new Promise<void>((res) => { release = res; });
+    let asked = 0;
+    onConfig(async () => {
+      if (++asked > 1) return config(false);
+      await held;
+      return config(true);
+    });
+    resetBargeIn();
+    await speak();
+    expect(asked).toBe(1);
+    h.c.stop();
+    resetBargeIn();
+    h.c.start(); // off
+    await advance(0);
+    resetBargeIn(); // the late answer is the newest the page has
+    release();
+    await advance(0);
+    await reply("t1"); // a reply with no turn of his before it: nothing reads the setting again
+    expect(fx.peers).toHaveLength(0);
+    expect(openMic()).toBeNull();
+  });
+
+  test("nothing changed: read once for a sent turn, with the same mic and the one loopback", async () => {
+    const h = await listening(true);
+    await advance(10_000); // the answer of the start is old
+    const before = reads();
+    await speak();
+    await reply("t1");
+    await replyEnds("t1");
+    expect(reads()).toBe(before + 1);
+    expect(fx.streams).toHaveLength(1);
+    expect(fx.peers).toHaveLength(2);
+    expect(openPeers()).toBe(2);
+    h.c.stop();
+    expect(openPeers()).toBe(0);
   });
 });

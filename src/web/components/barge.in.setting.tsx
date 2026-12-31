@@ -3,7 +3,7 @@ import { Hand } from "lucide-react";
 import { SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import { words } from "../../lang/lang.ts";
-import { BARGE_KEY, bargeInOf, resetBargeIn } from "@/lib/conversation.bargein.ts";
+import { BARGE_KEY, bargeInOf, saveBargeIn } from "@/lib/conversation.bargein.ts";
 import { ENTRIES } from "@/lib/settings.registry.ts";
 import { putSetting, type ConfigView } from "@/lib/settings.client.ts";
 
@@ -25,7 +25,7 @@ export function BargeInSetting({ view, disabled }: { view: ConfigView | undefine
     setError(null);
     setBusy(true);
     putSetting(BARGE_KEY, { value: next }, etag).then(
-      (v) => { resetBargeIn(); setMine({ on: bargeInOf(v.settings), etag: v.etag }); },
+      (v) => { const saved = bargeInOf(v.settings); saveBargeIn(saved); setMine({ on: saved, etag: v.etag }); },
       (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
     ).finally(() => setBusy(false));
   };
