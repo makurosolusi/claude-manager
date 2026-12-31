@@ -27,7 +27,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   POST /api/desktop/open, /repair { which: "ax"|"screen" }        -> DesktopStatus
 //   POST /api/desktop/answer { id, yes }                            -> DesktopStatus; a Yes only from a paired device elsewhere
 //   POST /api/desktop/allow                                         -> DesktopStatus, or 202 { card: true } on this Mac
-//   POST /api/desktop/choose { ask: "risky"|"unknown"|"nothing" }   -> DesktopStatus; what he wants to be asked before
+//   POST /api/desktop/choose { ask: "risky"|"unknown"|"nothing" }   -> DesktopStatus; what he wants to be asked before; "nothing" on this Mac: 202 { card: true }
 //   POST /api/desktop/agent AgentCall                               -> ActResult, always 200
 // An agent, or anything else in this process, may only ask (agent), stop, turn off and say No.
 
@@ -183,6 +183,22 @@ function seenResponse(): Response {
   return new Response(Buffer.from(seen.image, "base64"), { headers: { "content-type": "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 }
 
+/** On this Mac an agent can press the page's "Nothing" too: it is stored only after a real click on the helper's card. */
+async function nothingHere(req: Request): Promise<Response> {
+  const { broker, asks, choose } = desktopApiDeps;
+  if (broker.enabled() && asks() === "nothing") return Response.json(statusFor(req, broker.view()));
+  switch (await broker.chooseNothing(() => choose("nothing"))) {
+    case "card":
+      return Response.json({ card: true }, { status: ACCEPTED });
+    case "off":
+      return fail(STATUS.conflict, "Turn on Mouse & keyboard first.", "off");
+    case "asking":
+      return fail(STATUS.conflict, "Another question is open on this Mac. Answer it first, then choose again.", "question-open");
+    case "closed":
+      return fail(STATUS.conflict, "The card on this Mac was closed before it was answered. Choose again.", "card-closed");
+  }
+}
+
 async function run(action: Exclude<Action, "agent">, body: unknown, req: Request): Promise<Response> {
   const { broker, elsewhere } = desktopApiDeps;
   const input = isRecord(body) ? body : {};
@@ -209,6 +225,8 @@ async function run(action: Exclude<Action, "agent">, body: unknown, req: Request
     case "choose": {
       const ask = ASK_CHOICES.find((c) => c === input.ask);
       if (!ask) return fail(STATUS.badRequest, "ask: expected risky, unknown or nothing");
+      if (ask === "nothing" && !elsewhere(req)) return nothingHere(req);
+      broker.dropChoice(); // a late Yes on it must not undo this choice
       await desktopApiDeps.choose(ask);
       break;
     }

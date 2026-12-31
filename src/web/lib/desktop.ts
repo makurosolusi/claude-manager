@@ -24,8 +24,11 @@ const HTTP_NOT_FOUND = 404, HTTP_CONFLICT = 409;
 export type DesktopAction = "enable" | "disable" | "open" | "repair" | "stop" | "answer" | "allow" | "choose" | "setup";
 export type Run = (action: DesktopAction, body?: { which: Which } | { id: string; yes: boolean } | { ask: AskChoice }) => void;
 
+/** `choosing`: the card for "nothing" is open on the Mac (DesktopView in src/server/desktop.broker.ts). */
+export type PageStatus = DesktopStatus & { choosing?: boolean };
+
 export interface DesktopView {
-  status: DesktopStatus | null;
+  status: PageStatus | null;
   /** The last read failed: what is shown may be old. */
   stale: boolean;
   /** The server has no Desktop route yet. */
@@ -34,7 +37,7 @@ export interface DesktopView {
   /** The permission he last asked to set up. */
   opened: Which | null;
   /** The action that did not work, or what he has to do now. */
-  note: "failed" | "stop-failed" | "gone" | "card" | null;
+  note: "failed" | "stop-failed" | "gone" | "card" | "other-card" | null;
   /** Why "Set it up" did not work, in the background service's own words. */
   setupError: string | null;
 }
@@ -134,6 +137,7 @@ export const SAY = words(
       "stop-failed": "Stop did not work. Press Stop again, or press Esc on the Mac.",
       gone: "That question is already closed. Nothing more to do.",
       card: "Now click Yes on the card that appeared on this Mac.",
+      "other-card": "Another question is open on this Mac. Answer it first, then choose again.",
     },
   },
   {
@@ -191,6 +195,7 @@ export const SAY = words(
       "stop-failed": "Belum berhasil berhenti. Tekan Hentikan lagi, atau tekan Esc di Mac.",
       gone: "Pertanyaan itu sudah ditutup. Tidak ada yang perlu dilakukan.",
       card: "Sekarang klik Ya di kartu yang muncul di layar Mac ini.",
+      "other-card": "Ada pertanyaan lain yang terbuka di Mac ini. Jawab dulu, lalu pilih lagi.",
     },
   },
 );
@@ -287,8 +292,8 @@ export function queueLine(names: readonly string[]): string {
 
 export const agoShort = (ms: number): string => (ms < 60_000 ? SAY().secondsAgo(Math.max(0, Math.floor(ms / 1000))) : SAY().minutesAgo(Math.floor(ms / 60_000)));
 
-export const pollMs = (s: DesktopStatus | null): number =>
-  s && (s.state === "needs-grant" || s.state === "working" || s.state === "asking" || s.state === "paused") ? FAST_MS : SLOW_MS;
+export const pollMs = (s: PageStatus | null): number =>
+  s && (s.choosing || s.state === "needs-grant" || s.state === "working" || s.state === "asking" || s.state === "paused") ? FAST_MS : SLOW_MS;
 
 /** The page's state outside React: one read at a time, one request per action, and no old read over a newer answer. */
 export function createDesktopStore(request: typeof call = pageRequest, install: () => Promise<void> = installService, stopWaitMs = STOP_WAIT_MS) {
@@ -356,7 +361,7 @@ export function createDesktopStore(request: typeof call = pageRequest, install: 
       const conflict = e instanceof ManagersApiError && e.status === HTTP_CONFLICT;
       console.warn(`desktop ${action} failed: ${e instanceof Error ? e.message : String(e)}`);
       // A 409 on enable is told by the status's own hint.
-      note = action === "stop" ? "stop-failed" : conflict && action === "answer" ? "gone" : conflict && action === "enable" ? null : "failed";
+      note = action === "stop" ? "stop-failed" : conflict && action === "answer" ? "gone" : conflict && action === "enable" ? null : conflict && action === "choose" && e.code === "question-open" ? "other-card" : "failed";
     }
     epoch++;
     const pending = new Set(view.pending);
@@ -366,8 +371,8 @@ export function createDesktopStore(request: typeof call = pageRequest, install: 
     if (note === "stop-failed") return refresh();
     if (answer?.state) take(answer as DesktopStatus);
     else {
-      // `allow` on this Mac answers `{card:true}`, not a status.
-      if (answer) note = "card";
+      // `allow` on this Mac answers `{card:true}`, not a status. So does `choose`: its line comes with the status (`choosing`).
+      if (answer && action !== "choose") note = "card";
       await refresh();
     }
     if (note) set({ note });
