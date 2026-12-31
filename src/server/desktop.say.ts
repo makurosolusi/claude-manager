@@ -1,4 +1,5 @@
 import { cut, NAME_CUT } from "../desktop/desktop.look.ts";
+import { leadTitle } from "../desktop/desktop.titles.ts";
 import type { Act, ActResult, Ask, AskDetail, Count, Reason } from "../desktop/desktop.types.ts";
 import { nearText, refusalText, type RefusalValues, tidy } from "../desktop/desktop.words.ts";
 import { type Lang, words } from "../lang/lang.ts";
@@ -15,6 +16,7 @@ const CARD = words(
     nameless: (verb: string, app: string) => `${verb} in ${app}?`,
     detail: { text: "Text", keys: "How", to: "To", value: "Choice" } satisfies Record<AskDetail["kind"], string>,
     allow: "Let agents use this Mac again?",
+    nothing: "Let agents do everything without asking?",
   },
   {
     verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", set: "Atur", select: "Pilih teks di", pick: "Pilih di", choose: "Pilih", window: "Tutup jendela", file: "Pakai file di" },
@@ -23,6 +25,7 @@ const CARD = words(
     nameless: (verb, app) => `${verb} di ${app}?`,
     detail: { text: "Teks", keys: "Cara", to: "Ke", value: "Pilihan" },
     allow: "Izinkan agent memakai Mac ini lagi?",
+    nothing: "Biarkan agent mengerjakan semuanya tanpa bertanya?",
   },
 );
 
@@ -34,13 +37,17 @@ export function detailLine(detail: AskDetail, lang: Lang): string {
 }
 
 /** A name that is empty or only repeats the app's is left out, so the app is not said twice. */
-export function askTitle({ verb, name, app }: Pick<Ask, "verb" | "name" | "app">, lang: Lang): string {
+export function askTitle({ verb, name, app, leads }: Pick<Ask, "verb" | "name" | "app" | "leads">, lang: Lang): string {
+  const led = leadTitle(leads, name, app, lang);
+  if (led) return led;
   const say = CARD(lang);
   const own = name.trim().toLowerCase();
   if (own && own !== app.trim().toLowerCase()) return say.question(say.verb[verb], name, app);
   return say.nameless(say.bare[verb] ?? say.verb[verb], app);
 }
 export const allowTitle = (lang: Lang): string => CARD(lang).allow;
+/** The card before "nothing" is stored as what he wants to be asked before. */
+export const nothingTitle = (lang: Lang): string => CARD(lang).nothing;
 
 /** For the refusals whose shared text does not say what to do now. */
 const NEXT: Partial<Record<Reason, string>> = {

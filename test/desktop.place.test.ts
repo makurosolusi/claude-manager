@@ -239,7 +239,7 @@ describe("window", () => {
     expect(ruled(close, terminal)).toEqual({ ask: "protected-app", name: "Terminal" });
     expect(ruled(close, terminal, new Set([askKey(A, close, terminal)]))).toEqual({ go: true });
     expect(ruled(close, { ...terminal, spot: "another window" }, new Set([askKey(A, close, terminal)]))).toHaveProperty("ask");
-    expect(ruled(close, probeOf("", { app: "Safari", bundleId: "com.apple.Safari", title: "claude-manager" }))).toEqual({ ask: "protected-app", name: "Safari" });
+    expect(ruled(close, probeOf("", { app: "Safari", bundleId: "com.apple.Safari", title: "claude-manager" }))).toEqual({ ask: "protected-app", name: "Safari", ours: true });
     expect(ruled(close, probeOf("", { app: EDIT.app, bundleId: EDIT.bundleId }))).toEqual({ go: true });
     const others: Act[] = [{ verb: "window", snap: "s", op: "move", x: 0, y: 40 }, { verb: "window", snap: "s", op: "size", w: 900, h: 700 }, ...(["fill", "left", "right", "min", "full"] as const).map((op): Act => ({ verb: "window", snap: "s", op }))];
     for (const act of others) expect([act, ruled(act, terminal)]).toEqual([act, { go: true }]);
@@ -360,7 +360,8 @@ describe("keys that belong to a panel", () => {
     expect(enter(opens("Notes", "com.apple.Notes"))).toEqual({ go: true });
     expect(enter({ kind: "folder" })).toEqual({ go: true });
     expect(enter({ kind: "file" })).toEqual({ go: true });
-    for (const o of [{ kind: "file" as const, app: "a.sh", runs: true as const }, { kind: "other" as const }, { kind: "program" as const }, undefined]) expect([o, enter(o)]).toEqual([o, expect.objectContaining({ ask: "enter" })]);
+    expect(enter({ kind: "file", app: "a.sh", runs: true })).toMatchObject({ ask: "enter" });
+    for (const o of [{ kind: "other" as const }, { kind: "program" as const }, undefined]) expect([o, enter(o)]).toEqual([o, { unknown: "enter", name: "" }]);
     expect(enter(opens(GUARD.app, GUARD.bundleId))).toEqual({ refuse: "never" });
   });
 
@@ -377,8 +378,8 @@ describe("keys that belong to a panel", () => {
     const calm = { app: "Notes", bundleId: "com.apple.Notes" }, terminal = { app: "Terminal", bundleId: "com.apple.Terminal" }, never = { app: GUARD.app, bundleId: GUARD.bundleId };
     expect(over(calm, never)).toEqual({ refuse: "never" });
     expect(over(never, calm)).toEqual({ refuse: "never" });
-    expect(over(terminal, calm)).toMatchObject({ ask: "protected-app" });
-    expect(over(calm, terminal)).toMatchObject({ ask: "protected-app" });
+    expect(over(terminal, calm)).toMatchObject({ unknown: "protected-app" });
+    expect(over(calm, terminal)).toMatchObject({ unknown: "protected-app" });
     expect(over(calm, SPOTLIGHT)).toEqual({ go: true });
   });
 

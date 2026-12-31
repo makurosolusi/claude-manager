@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { type Helper, HelperError, type HelperMethod, lookNumbers } from "../desktop/desktop.client.ts";
 import { isNewAct, needsNew, OLD_HELPER, withoutNeeds } from "../desktop/desktop.controls.ts";
-import { askKey, detailOf, differing, judge, leansOnAround, missesField, nameOf } from "../desktop/desktop.gate.ts";
+import type { DesktopAudit } from "../desktop/desktop.audit.ts";
+import { isConsequence } from "../desktop/desktop.claim.ts";
+import { askKey, detailOf, differing, judge, type Judged, leansOnAround, missesField, nameOf, tooLong, warnings } from "../desktop/desktop.gate.ts";
 import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
 import { createLock } from "../desktop/desktop.lock.ts";
-import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type Box, type Count, type DesktopStatus, IDLE_MS, type On, type Probe, QUIET_MS, type Reason, type Risk, type ScreenView, type Snap, SPEAKS, type State, type Target, type Verdict, type Which } from "../desktop/desktop.types.ts";
+import { type Act, type ActResult, type Agent, type AgentCall, ASK_CHOICES, ASK_MS, type Ask, type AskChoice, type Box, type Consequence, type Count, type DesktopStatus, IDLE_MS, type On, type Probe, QUIET_MS, type Reason, type ScreenView, type Snap, SPEAKS, type State, type Target, type Which } from "../desktop/desktop.types.ts";
 import { isVague, UNDER_OTHER_TEXT } from "../desktop/desktop.words.ts";
 import { createAsks } from "./desktop.asks.ts";
 import { createAway, ended } from "./desktop.away.ts";
@@ -13,11 +15,12 @@ import { createLink } from "./desktop.link.ts";
 import { createLive, type Works } from "./desktop.live.ts";
 import { actedIn, askedText, comesAfter, isNeverWindow, located, mayQuote, shownName, visible } from "./desktop.place.ts";
 import { ANSWER_MS, createRuns } from "./desktop.runs.ts";
-import { allowTitle, askTitle, detailLine, counted, countOf, halfDone, lookBehind, refusal, type Refusal, tooOld } from "./desktop.say.ts";
+import { allowTitle, askTitle, detailLine, nothingTitle, counted, countOf, halfDone, lookBehind, refusal, type Refusal, tooOld } from "./desktop.say.ts";
 import { createSetup } from "./desktop.setup.ts";
 import { actLimitMs, type Acted, type ActOptions, type Mark, pinned, type Turn } from "./desktop.step.ts";
 import { createTidy, newReport } from "./desktop.tidy.ts";
 import { createWatch } from "./desktop.watch.ts";
+import { pressOf, settle as settled, type Settled } from "./desktop.witness.ts";
 
 // Decides whether an agent may use this Mac's mouse and keyboard right now (docs/plans/desktop-build-t2081.md, section 10).
 // Everything is in memory except the Stop. A doubt refuses: nothing here ever lets an action go because a check failed.
@@ -29,6 +32,8 @@ const RECONNECT_MS = 10_000;
 const DETAIL_MAX = 600;
 /** Cutting a picture out for the question takes longer than a plain look. */
 const CROP_TIMEOUT_MS = 5_000;
+/** How long the card of the choice "nothing" waits. Short: he has just pressed it, and while a card is open the helper refuses every action. */
+const CHOICE_MS = 60_000;
 /** How long an action is tried again while its target changes, and the wait before every try after the second. */
 const AGAIN_MS = 2_000;
 const AGAIN_GAP_MS = 60;
@@ -37,7 +42,7 @@ const FIELD_MS = 2_000;
 const FIELD_GAP_MS = 100;
 /** The longest a release keeps the Mac to close what its agent opened. */
 const TIDY_MS = 8_000;
-/** How many times a question is prepared while its target changes. */
+/** How many times a question is prepared while its target changes, and how many second looks one action may take. */
 const ASK_ROUNDS = 3;
 const NO_STATE = "This is no checkbox or switch, so it cannot be checked or unchecked. Use click.";
 const RADIO_OFF = "A radio button cannot be unchecked. Choose another one of its group.";
@@ -47,7 +52,10 @@ const MAYBE_DONE = "Part of this step may already have happened: check before yo
 const CUT = new HelperError("stopped", "stopped");
 
 /** What the page shows; who may answer and watch depends on the request (desktop.api.ts). */
-export type DesktopView = Omit<DesktopStatus, "canAnswer" | "canWatch">;
+export type DesktopView = Omit<DesktopStatus, "canAnswer" | "canWatch"> & {
+  /** The card that asks whether agents may do everything without asking is open on this Mac. */
+  choosing?: true;
+};
 
 export function createDesktopBroker(deps: BrokerDeps) {
   const asks = createAsks(deps.now);
@@ -69,8 +77,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
   let found: { id: string; behind: boolean; on?: On } | null = null;
   let seen: { image: string; app: string; at: number } | null = null;
   let action: DesktopStatus["action"] = null;
-  /** The open question of [Allow again]; `drawn` is its card on the connection `on`. */
-  let allowCard: { id: string; until: number; on?: Helper; drawn?: Promise<unknown> } | null = null;
+  /** The open question of [Allow again], or with `choose` the one before nothing is asked any more; `drawn` is its card on the connection `on`. */
+  let allowCard: { id: string; until: number; choose?: () => Promise<void>; on?: Helper; drawn?: Promise<unknown> } | null = null;
   /** Until when his hand pauses calls in front, and calls behind: those only after the helper refused one. */
   let pausedUntil = 0, pausedBehind = 0;
   /** The agents whose last call was for behind. */
@@ -103,6 +111,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
   let running: Turn | null = null;
   /** Whose `act` the helper has not answered yet. */
   let acting: Turn | null = null;
+  /** The second look that runs, for whom, and what ends it. */
+  let looking: { turn: Turn; end: AbortController } | null = null;
   /** Counts every Stop: work begun before one never goes on after it. */
   let epoch = 0;
   /** Counts whatever else ends all work: a locked screen, a lost connection, another holder, a step behind refused for the owner's hand. */
@@ -122,14 +132,14 @@ export function createDesktopBroker(deps: BrokerDeps) {
     said.set(what, message);
   }
 
-  function settings(): { enabled: boolean; lang: "en" | "id"; broken: boolean } {
+  function settings(): { enabled: boolean; lang: "en" | "id"; asks: AskChoice; broken: boolean } {
     try {
       const s = deps.config();
       logOnce("read the settings", null);
-      return { ...s, broken: false };
+      return { ...s, asks: ASK_CHOICES.find((c) => c === s.asks) ?? "risky", broken: false };
     } catch (err) {
       logOnce("read the settings", err);
-      return { enabled: false, lang: "en", broken: true };
+      return { enabled: false, lang: "en", asks: "risky", broken: true };
     }
   }
   const on = () => deps.supported() && !disabling && settings().enabled;
@@ -190,6 +200,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       syncNote();
     },
     over() {
+      dropChoice();
       asks.voidYes();
       forget();
       away.clear();
@@ -233,6 +244,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   function interrupt(reason: Reason) {
     breaks++;
     broken = reason;
+    looking?.end.abort();
     nudge();
   }
   /** Whatever waits looks at once whether it may still go on. */
@@ -260,6 +272,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     lockedHeard = locked;
     forget();
     if (!locked) return;
+    dropChoice();
     runs.drop();
     away.clear(); // without its rest the agent has nothing to wait for
     interrupt("locked");
@@ -329,6 +342,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   function holderChanged() {
     const id = lock.holder()?.id ?? null;
     if (id === lastHolder) return;
+    if (lastHolder !== null) deps.second.rest().catch((err) => console.error(`desktop: end the second look: ${errorText(err)}`));
     lastHolder = id;
     forget();
     action = null;
@@ -359,7 +373,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     noteKey = key;
     try {
       if (lost) deps.note.write({ kind: "grant", id: key, agent: null, verb: null, name: lost, app: "", at: deps.now() });
-      else if (q) deps.note.write({ kind: "ask", id: q.id, agent: q.agent, verb: q.verb, name: q.name, app: q.app, at: q.at });
+      else if (q) deps.note.write({ kind: "ask", id: q.id, agent: q.agent, verb: q.verb, ...(q.leads ? { leads: q.leads } : {}), name: q.name, app: q.app, at: q.at });
       else deps.note.clear();
       logOnce("write the note", null);
     } catch (err) {
@@ -387,6 +401,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     resumeDue = false;
     const helper = link.live();
     if (helper) stopSent = tell(helper, "stop"); // it closes its card too
+    looking?.end.abort();
     for (const cut of [...cuts]) cut(CUT);
     cuts.clear();
     holderChanged();
@@ -460,7 +475,13 @@ export function createDesktopBroker(deps: BrokerDeps) {
       resume();
       return "done";
     }
-    const card = (allowCard = { id: randomUUID(), until: deps.now() + ASK_MS });
+    dropChoice();
+    await raise((allowCard = { id: randomUUID(), until: deps.now() + ASK_MS }));
+    return "card";
+  }
+
+  /** Connects and draws this card. Throws when it cannot be drawn: then it is gone. */
+  async function raise(card: NonNullable<typeof allowCard>): Promise<void> {
     try {
       await link.ensure();
       if (allowCard === card) await drawAllow();
@@ -468,12 +489,35 @@ export function createDesktopBroker(deps: BrokerDeps) {
       if (allowCard === card) allowCard = null;
       throw new Error(`show the card on this Mac: ${errorText(err)}`, { cause: err });
     }
-    return "card";
+  }
+
+  /**
+   * The choice "nothing", made on this Mac: an agent can press the page's button too, so `store` runs only after a Yes on the card.
+   * "asking": another question to the owner goes first. "closed": the card could not stay open, as on a locked Mac.
+   */
+  async function chooseNothing(store: () => Promise<void>): Promise<"card" | "off" | "asking" | "closed"> {
+    sync();
+    if (!on()) return "off";
+    if (asks.open() || (allowCard && !allowCard.choose)) return "asking";
+    wake();
+    const card = (allowCard ??= { id: randomUUID(), until: deps.now() + CHOICE_MS, choose: store });
+    await raise(card);
+    if (allowCard === card && card.on) return "card";
+    if (allowCard === card) dropChoice();
+    return asks.open() || allowCard ? "asking" : "closed";
+  }
+
+  /** Takes the card for "nothing" away; the choice stays as it is. */
+  function dropChoice() {
+    const card = allowCard;
+    if (!card?.choose) return;
+    allowCard = null;
+    if (card.on && card.on === link.live()) closeCard(card.id); // while it is open the helper refuses every action
   }
 
   // ---- the owner's answer ----
 
-  /** The card of [Allow again], once per connection; undefined when it cannot be drawn now. */
+  /** The card of [Allow again] or of "nothing", once per connection; undefined when it cannot be drawn now. */
   function drawAllow(): Promise<unknown> | undefined {
     const card = allowCard;
     const helper = link.live();
@@ -481,7 +525,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (card.on === helper) return card.drawn;
     card.on = helper;
     const { lang } = settings();
-    card.drawn = helper.call("card", { ask: card.id, kind: "allow", title: allowTitle(lang), lang, agent: "", app: "", name: "", until: card.until });
+    card.drawn = helper.call("card", { ask: card.id, kind: "allow", title: card.choose ? nothingTitle(lang) : allowTitle(lang), lang, agent: "", app: "", name: "", until: card.until });
     card.drawn.then(
       () => logOnce("draw the card", null),
       (err) => {
@@ -495,8 +539,9 @@ export function createDesktopBroker(deps: BrokerDeps) {
 
   /** Draws what waits for his answer. After a Stop that is only [Allow again]. */
   function drawCard() {
-    void drawAllow();
     const q = asks.open();
+    if (q) dropChoice(); // an agent's question goes first
+    void drawAllow();
     const helper = link.live();
     if (!q || !helper || drawnOn === helper || isLocked()) return;
     drawnOn = helper;
@@ -529,8 +574,10 @@ export function createDesktopBroker(deps: BrokerDeps) {
   function cardAnswer(id: string, yes: boolean) {
     if (asks.open()?.id === id) return settle(yes, true);
     if (allowCard?.id !== id) return;
+    const { choose } = allowCard;
     allowCard = null;
     if (!yes) return;
+    if (choose) return void choose().catch((err) => console.error(`desktop: store the choice "nothing": ${errorText(err)}`));
     try {
       resume();
     } catch (err) {
@@ -715,13 +762,13 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return shown(agent, look.snap, true, look.on);
   }
 
-  /** What lies at the action's place now, for this turn only. */
-  async function probed(turn: Turn, a: Act, crop = false): Promise<{ probe: Probe } | { no: Refusal }> {
+  /** What lies at the action's place now, for this turn only. crop: with the picture for a question; view: with those for the second look. */
+  async function probed(turn: Turn, a: Act, picture?: "crop" | "view"): Promise<{ probe: Probe } | { no: Refusal }> {
     const stale = () => a.snap !== foundFor(turn) && !lookOf(turn, a.snap);
     if (stale()) return { no: refusal("see-first") };
     let probe: Probe;
     try {
-      probe = located(turn, (await request<{ probe: Probe }>("probe", { act: a, ...(crop ? { crop } : {}), ...pinned(turn) }, crop ? CROP_TIMEOUT_MS : undefined)).probe);
+      probe = located(turn, (await request<{ probe: Probe }>("probe", { act: a, ...(picture ? { [picture]: true } : {}), ...pinned(turn) }, picture ? CROP_TIMEOUT_MS : undefined)).probe);
     } catch (err) {
       return { no: failed("probe", err, turn, a) };
     }
@@ -735,6 +782,23 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return other ? { no: refusal("changed") } : { probe };
   }
 
+  /** The second look's word on a press; null when it has none, and the owner is asked. Whatever ends the work ends it too. */
+  async function secondWord(turn: Turn, a: Act, probe: Probe): Promise<Consequence | null> {
+    const question = pressOf(a, probe);
+    if (!question) return null;
+    const mine = (looking = { turn, end: new AbortController() }), { signal } = mine.end;
+    try {
+      const ended = new Promise<null>((resolve) => signal.addEventListener("abort", () => resolve(null)));
+      const word: unknown = await Promise.race([deps.second.ask(question, signal), ended]);
+      return isConsequence(word) ? word : null;
+    } catch (err) {
+      console.error(`desktop: second look: ${errorText(err)}`);
+      return null;
+    } finally {
+      if (looking === mine) looking = null;
+    }
+  }
+
   /** One action, alone or as a step of a list. The agent must look again only when its target would not hold still. */
   async function act(turn: Turn, given: Act, options: ActOptions = {}): Promise<Acted> {
     const differed = new Set<string>();
@@ -745,7 +809,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   /** Probed, checked, judged, sent; all of it again while the target changes and nothing went out. `differed` gets the names of what did. */
-  async function tried(turn: Turn, given: Act, { set, relook, send, unique, first: seen = {}, tidy: tidying }: ActOptions, differed: Set<string>): Promise<Acted> {
+  async function tried(turn: Turn, given: Act, { claim, set, relook, send, unique, first: seen = {}, tidy: tidying }: ActOptions, differed: Set<string>): Promise<Acted> {
     const { agent, was } = turn;
     let whole = given;
     /** What goes out in one message: all of it, or a part of a drawing. */
@@ -787,11 +851,20 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const aimed = () => (seen.meant ??= traits(probe)) === traits(probe) && probe.spot === aim.spot;
     /** The title he saw, once a part of a drawing went out with his Yes. */
     let yesTitle: string | undefined;
-    /** Every rule on `probe`. `lean`: it may go only while what is around the target stays the same too. `lost`: not what was meant. */
-    const weigh = (): { end: { ok: true; note: string } | Refusal } | { key: string; ask: Risk; name: string } | { lean: boolean; yes: boolean } | { lost: true } => {
+    /** The second look's last word, and what it was about: the place with its title, and the warnings around it. */
+    let word: { place: string; warned: string[]; leads: Consequence | null } | undefined;
+    /** A part of the drawing went out: it changes the title and what lies under the next part. */
+    let drawn = false;
+    /** How many second looks there were, and how long they took: that is not the target's changing. */
+    let looks = 0, lookedMs = 0;
+    const about = () => ({ place: JSON.stringify([probe.hash, probe.title]), warned: [probe.target, probe.to].flatMap((t) => (t ? warnings(t.context, !drawn) : [])) });
+    /** Its word holds while nothing new is said around the same place. A clock that changes around a button costs no new look. */
+    const holds = (w: NonNullable<typeof word>, now = about()) => (drawn || w.place === now.place) && now.warned.every((s) => w.warned.includes(s));
+    /** Every rule on `probe`, then the witnesses. `lean`: it may go only while what is around the target stays the same too. `lost`: not what was meant. `look`: the second look is to be asked. */
+    const weigh = (): { end: { ok: true; note: string } | Refusal } | ({ key: string } & Extract<Settled, { ask: unknown }>) | { look: true } | { lean: boolean; yes: boolean; said: Pick<DesktopAudit, "leads" | "by"> } | { lost: true } => {
       let key: string;
       let yes = good;
-      let verdict: Verdict;
+      let verdict: Judged;
       try {
         if (!aimed() && !probe.target.secure) return { lost: true }; // a password field ends it at once
         key = askKey(agent, whole, probe);
@@ -810,25 +883,44 @@ export function createDesktopBroker(deps: BrokerDeps) {
         if (probe.on === set) return { end: { ok: true, note: "already so" } };
       }
       // The one exception to "ask before text is lost": `release --close` drops what this agent typed in the very window it opened, once all of that is proven. Closing never asks the owner anything else.
-      if (tidying && "ask" in verdict) {
-        const own = tidying === "discard" && whole.verb === "click" && verdict.ask === "delete" && tidy.mayDiscard(turn, nameOf(probe.target));
-        return own ? { lean: true, yes: false } : { end: no("denied") };
+      if (tidying && !("go" in verdict)) {
+        const own = tidying === "discard" && whole.verb === "click" && "ask" in verdict && verdict.ask === "delete" && tidy.mayDiscard(turn, nameOf(probe.target));
+        return own ? { lean: true, yes: false, said: {} } : { end: no("denied") };
       }
-      return "ask" in verdict ? { key, ...verdict } : { lean: leansOnAround(whole, probe, yes, agent), yes: yes.has(key) };
+      const r = settled(verdict, { act: whole, probe, claim, yes: yes.has(key), choice: settings().asks, seen: word && holds(word) ? word.leads : undefined });
+      if ("refuse" in r) return { end: no(r.refuse, r.what) };
+      if ("look" in r) return r;
+      if ("go" in r) return { lean: r.lean ?? leansOnAround(whole, probe, yes, agent), yes: yes.has(key), said: r.by ? { leads: r.leads, by: r.by } : {} };
+      const long = tooLong(whole, probe);
+      return long ? { end: no("bad-input", long) } : { key, ...r };
     };
     const differ = (before: Probe) => differing(before, probe).forEach((name) => differed.add(name));
-    /** The same, and a question goes to the owner: always about the probe whose picture he sees. */
-    const decide = async (): Promise<{ end: Acted } | { lean: boolean; yes: boolean } | { lost: true }> => {
+    /** Asks the second look about `probe` and keeps its word. While it thinks anything may happen: what ends the action comes back. */
+    const looked = async (): Promise<Refusal | null> => {
+      if (looks++ === ASK_ROUNDS) return no("changed");
+      const asked = about(), since = deps.now();
+      const leads = await secondWord(turn, whole, probe);
+      lookedMs += deps.now() - since;
+      word = { ...asked, leads };
+      return recheck(turn) ?? (turn.gone() ? nobodyWaits() : null);
+    };
+    /** The same, and what the rules cannot tell goes to the second look, a question to the owner: always about the probe whose picture is shown. */
+    const decide = async (): Promise<{ end: Acted } | Exclude<ReturnType<typeof weigh>, { end: unknown } | { ask: unknown } | { look: unknown }>> => {
       let verdict = weigh();
-      for (let round = 0; "ask" in verdict; round++) {
-        if (round === ASK_ROUNDS) return { end: no("changed") };
-        const again = await probed(turn, part(0), true); // the card's picture is cut out only now
+      for (let round = 0; "ask" in verdict || "look" in verdict; ) {
+        const second = "look" in verdict;
+        if (!second && round++ === ASK_ROUNDS) return { end: no("changed") };
+        const again = await probed(turn, part(0), second ? "view" : "crop"); // the pictures are taken only now
         if ("no" in again) return { end: again.no };
         const before = probe;
         probe = again.probe;
         verdict = weigh();
-        if ("ask" in verdict && probe.hash === before.hash) return { end: { ok: false, held: openQuestion(turn, whole, verdict.key, verdict.ask, verdict.name, probe) } };
-        differ(before);
+        if (second && "look" in verdict) {
+          const end = await looked();
+          if (end) return { end };
+          verdict = weigh();
+        } else if (!second && "ask" in verdict && probe.hash === before.hash) return { end: { ok: false, held: openQuestion(turn, whole, verdict, probe) } };
+        if (!second || probe.hash !== before.hash) differ(before);
       }
       return verdict;
     };
@@ -836,7 +928,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     let goes = await decide();
     if ("end" in goes) return goes.end;
     asks.voidYes(); // this one is spent, any other was for the screen before it
-    const log = (typed?: number, note?: Reason) => deps.audit({ verb: whole.verb, decision: "allow", agent, app: actedIn(probe), ...place, ...(typed === undefined ? {} : { typed }), ...(note ? { note } : {}) });
+    const log = (typed?: number, note?: Reason) => deps.audit({ verb: whole.verb, decision: "allow", agent, app: actedIn(probe), ...place, ...("said" in goes ? goes.said : {}), ...(typed === undefined ? {} : { typed }), ...(note ? { note } : {}) });
     let count: Count = {};
     /** `unseen`: of any part that went out. The rest is of the last one; `other` ends the action at once. */
     let unconfirmed = false, unseen = false, other = false;
@@ -855,7 +947,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       const rejudge = async (next: Probe): Promise<Acted | null> => {
         probe = next;
         const verdict = i > 0 ? weigh() : await decide();
-        if ("ask" in verdict) return over(refusal("changed")); // no question in the middle of a drawing
+        if ("ask" in verdict || "look" in verdict) return over(refusal("changed")); // no question in the middle of a drawing
         if ("end" in verdict) return i > 0 && "refused" in verdict.end ? over(verdict.end) : verdict.end;
         goes = verdict;
         return null;
@@ -866,7 +958,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
         if (end) return end;
         if ("lost" in goes) return over(refusal("changed"));
       }
-      const until = deps.now() + AGAIN_MS;
+      const until = deps.now() + AGAIN_MS - lookedMs;
       for (let tries = 0; ; ) {
         if (!("lost" in goes)) {
           show(turn, whole.verb, shownName(whole, probe), actedIn(probe));
@@ -909,7 +1001,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
         let next: Awaited<ReturnType<typeof probed>>;
         do {
           if (tries++ > 0) await nap(AGAIN_GAP_MS);
-          const end = recheck(turn) ?? (turn.gone() ? nobodyWaits() : deps.now() >= until ? refusal("changed") : null);
+          const end = recheck(turn) ?? (turn.gone() ? nobodyWaits() : deps.now() >= until + lookedMs ? refusal("changed") : null);
           if (end) return over(end);
           next = await probed(turn, part(i));
           if ("no" in next && next.no.refused !== "changed") return over(next.no);
@@ -920,6 +1012,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
         differ(before);
         if (end) return end;
       }
+      drawn = true;
       if (i === 0 && "yes" in goes && goes.yes) yesTitle = probe.title;
       sync();
       if (epoch !== was.epoch) {
@@ -943,6 +1036,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
 
   /** Ends what the helper does for this turn right now and lets go of the button. Not a Stop: the next request works. */
   function cancel(turn: Turn) {
+    if (looking?.turn === turn) looking.end.abort();
     if (acting !== turn) return;
     acting = null; // once is enough
     link.live()?.call("cancel").catch((err) => console.error(`desktop: cancel: ${errorText(err)}`));
@@ -955,12 +1049,12 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   /** Asks the owner; what the agent gets back has no picture and no detail. */
-  function openQuestion({ agent, on: place }: Turn, a: Act, key: string, risk: Risk, name: string, probe: Probe): Ask {
+  function openQuestion({ agent, on: place }: Turn, a: Act, { key, ask: risk, name, leads, by }: { key: string } & Extract<Settled, { ask: unknown }>, probe: Probe): Ask {
     const told = detailOf(a, probe);
     const app = actedIn(probe);
-    const { crop, detail, ...held } = asks.ask({ key, agent, verb: a.verb, risk, name, app, ...(told ? { detail: told } : {}), ...(probe.crop ? { crop: probe.crop } : {}) });
+    const { crop, detail, ...held } = asks.ask({ key, agent, verb: a.verb, risk, ...(leads ? { leads } : {}), name, app, ...(told ? { detail: told } : {}), ...(probe.crop ? { crop: probe.crop } : {}) });
     drawnOn = null;
-    deps.audit({ verb: a.verb, decision: "ask", agent, app, ...(place ? { place: place.at } : {}), note: risk });
+    deps.audit({ verb: a.verb, decision: "ask", agent, app, ...(place ? { place: place.at } : {}), note: risk, ...(by ? { leads, by } : {}) });
     syncNote();
     drawCard();
     return held;
@@ -1107,6 +1201,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (refused) return told(refused);
     const isNew = call.do === "look" || (call.do === "run" ? needsNew(call.steps) : call.do === "act" && isNewAct(call.act));
     if (isNew && link.speaks() < SPEAKS) return tooOld("helper", OLD_HELPER);
+    if ((call.do === "run" || call.do === "act") && settings().asks === "risky") deps.second.warm(); // with another choice nothing asks it
     if (call.do === "run") return runs.start(agent, { ...call, steps: withoutNeeds(call.steps) }, by, signal);
     if (call.do === "rest") return runs.rest(agent, by, signal);
     const work = async (): Promise<ActResult> => {
@@ -1120,10 +1215,10 @@ export function createDesktopBroker(deps: BrokerDeps) {
       if (call.do === "look") return call.what === "screen" ? screen(turn) : (await runs.openPlace(turn, call.what, by)) ?? see(turn, call.image);
       const left = () => cancel(turn);
       signal?.addEventListener("abort", left);
-      const { act: only } = call as Extract<AgentCall, { do: "act" }>; // the only one left; TypeScript cannot rule out "release" | "wait"
+      const { act: only, claim } = call as Extract<AgentCall, { do: "act" }>; // the only one left; TypeScript cannot rule out "release" | "wait"
       turn.on = lookedOn(turn, only.snap);
       try {
-        const r = await act(turn, only);
+        const r = await act(turn, only, { claim });
         if (!r.ok) return r;
         const { comes: _comes, ...rest } = r; // for a list only
         return rest;
@@ -1240,7 +1335,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return {
       state: now, away: now === "paused" ? awayFrom() : null, grants: setup.grants() ?? { ax: false, screen: false }, lost: setup.lost(), hint: hint(),
       user: lock.holder(), since, queue: lock.queue(), action, ask: asks.open(), notDone: asks.notDone(),
-      seen: seen && { at: seen.at, app: seen.app }, halted, behind: worksBehind(),
+      seen: seen && { at: seen.at, app: seen.app }, halted, behind: worksBehind(), asks: settings().asks,
+      ...(allowCard?.choose ? { choosing: true as const } : {}),
     };
   }
 
@@ -1274,7 +1370,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   return {
-    view, status, enable, disable, stop, allow, answer, badges,
+    view, status, enable, disable, stop, allow, chooseNothing, dropChoice, answer, badges,
     agent: agentCall,
     open: (which: Which) => (wake(), setup.open(which)),
     repair: (which: Which) => (wake(), setup.repair(which)),

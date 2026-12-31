@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { type HelperEvent, type HelperMethod } from "../src/desktop/desktop.client.ts";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { HelperError, type HelperEvent, type HelperMethod } from "../src/desktop/desktop.client.ts";
 import type { EnableResult } from "../src/desktop/desktop.install.ts";
-import type { Probe } from "../src/desktop/desktop.types.ts";
+import type { AskChoice, Probe } from "../src/desktop/desktop.types.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { API_MODULES, isWriteRoute } from "../src/server/api.routes.ts";
 import { desktopApiDeps, desktopModule } from "../src/server/desktop.api.ts";
@@ -54,11 +54,11 @@ beforeEach(() => {
     async connect(onEvent) {
       connects++;
       emit = onEvent;
-      return { call: async <T>(m: HelperMethod) => (calls.push(m), (typeof replies[m] === "function" ? replies[m]() : (replies[m] ?? {})) as T), close() {} };
+      return { call: async <T>(m: HelperMethod, fields?: Record<string, unknown>) => (calls.push(m), (typeof replies[m] === "function" ? replies[m](fields) : (replies[m] ?? {})) as T), close() {} };
     },
     enable: async () => enableResult,
     disable: async () => ((enabled = false), { ok: true }),
-    dropPictures: () => void (pictures = false), resetGrant: async (which) => (resets.push(which), true), resetLeft: () => false, oldRowOn: () => false, openPane: async () => {}, audit() {}, note: { write() {}, clear() {} },
+    dropPictures: () => void (pictures = false), resetGrant: async (which) => (resets.push(which), true), resetLeft: () => false, oldRowOn: () => false, openPane: async () => {}, audit() {}, note: { write() {}, clear() {} }, second: { warm() {}, ask: async () => null, rest: async () => {} },
     stopped: { read: () => stopped, write: () => void (stopped = true), clear: () => void (stopped = false) },
   };
   desktopApiDeps.broker = createDesktopBroker(deps);
@@ -163,6 +163,92 @@ test("Allow again: a card on this Mac, at once from elsewhere", async () => {
   elsewhere = true;
   expect(await post("allow")).toMatchObject({ status: 200, body: { state: "ready" } });
   expect(stopped).toBe(false);
+});
+
+describe('the choice "nothing"', () => {
+  let stored: AskChoice;
+  let card: Record<string, unknown> | null;
+  const answer = async (yes: boolean, ask = card!.ask as string) => {
+    emit({ ev: "card", ask, yes });
+    await Promise.resolve();
+  };
+  const read = async () => (await (await get("/api/desktop")).json()) as Record<string, unknown>;
+  beforeEach(() => {
+    stored = "risky";
+    card = null;
+    desktopApiDeps.asks = () => stored;
+    desktopApiDeps.choose = async (ask) => void (stored = ask);
+    replies.card = (fields: Record<string, unknown>) => ((card = fields), {});
+  });
+
+  test("on this Mac: a card, and only a Yes on it stores the choice", async () => {
+    expect(await post("choose", { ask: "nothing" })).toEqual({ status: 202, body: { card: true } });
+    expect(card).toMatchObject({ kind: "allow", title: "Let agents do everything without asking?", lang: "en" });
+    expect(await read()).toMatchObject({ state: "ready", asks: "risky", choosing: true });
+    await answer(true);
+    expect(stored).toBe("nothing");
+    const after = await read();
+    expect([after.asks, after.choosing]).toEqual(["nothing", undefined]);
+  });
+
+  test("No on the card changes nothing, and a later try works", async () => {
+    await post("choose", { ask: "nothing" });
+    await answer(false);
+    const after = await read();
+    expect([after.asks, after.choosing]).toEqual(["risky", undefined]);
+    expect((await post("choose", { ask: "nothing" })).status).toBe(202);
+    await answer(true);
+    expect(stored).toBe("nothing");
+  });
+
+  test("a paired device stores it at once, without a card", async () => {
+    elsewhere = true;
+    expect(await post("choose", { ask: "nothing" })).toMatchObject({ status: 200, body: { asks: "nothing" } });
+    expect(card).toBeNull();
+  });
+
+  test.each(["risky", "unknown"])("%s while the card is open is stored, closes it, and a late Yes does nothing", async (ask) => {
+    await post("choose", { ask: "nothing" });
+    const late = card!.ask as string;
+    expect(await post("choose", { ask })).toMatchObject({ status: 200, body: { asks: ask } });
+    expect(calls.filter((m) => m === "card-close")).toHaveLength(1);
+    expect((await read()).choosing).toBeUndefined();
+    await answer(true, late);
+    expect(stored).toBe(ask as AskChoice);
+  });
+
+  test("when it is already so: 200 and no card", async () => {
+    stored = "nothing";
+    expect(await post("choose", { ask: "nothing" })).toMatchObject({ status: 200, body: { asks: "nothing" } });
+    expect(card).toBeNull();
+  });
+
+  test("an agent gets 403, and while it is off everybody on this Mac 409", async () => {
+    expect((await post("choose", { ask: "nothing" }, { by: "manager:abcdef123456" })).status).toBe(403);
+    enabled = false;
+    expect(await post("choose", { ask: "nothing" })).toEqual({ status: 409, body: { error: "Turn on Mouse & keyboard first.", code: "off" } });
+    expect([card, stored]).toEqual([null, "risky"]);
+  });
+
+  test("a card that cannot be drawn is an error, nothing changes, and the next try works", async () => {
+    replies.card = () => { throw new HelperError("permission", "Accessibility is off"); };
+    expect(await post("choose", { ask: "nothing" })).toMatchObject({ status: 500, body: { error: expect.stringContaining("Accessibility is off") } });
+    const after = await read();
+    expect([after.asks, after.choosing]).toEqual(["risky", undefined]);
+    replies.card = () => ({});
+    expect((await post("choose", { ask: "nothing" })).status).toBe(202);
+  });
+
+  test("a question to the owner, or the card of Allow again, goes first", async () => {
+    const refused = { status: 409, body: { error: "Another question is open on this Mac. Answer it first, then choose again.", code: "question-open" } };
+    await openQuestion();
+    expect(await post("choose", { ask: "nothing" })).toEqual(refused);
+    await post("stop");
+    await post("allow");
+    expect(await post("choose", { ask: "nothing" })).toEqual(refused);
+    await answer(true);
+    expect([stopped, stored]).toEqual([false, "risky"]);
+  });
 });
 
 test("turning on: 409 without the service, a plain status on Linux, the installer's reason otherwise", async () => {

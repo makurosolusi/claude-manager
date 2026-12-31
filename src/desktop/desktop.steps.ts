@@ -1,8 +1,9 @@
 // The lines of `claude-manager desktop do` as checked steps, or the first bad line. Pure.
+import { readClaim } from "./desktop.claim.ts";
 import { EDGES, menuPath } from "./desktop.controls.ts";
-import { BAD_FROM, badSteps, BEHIND_ONLY, PLACELESS, READ_PIXEL } from "./desktop.gate.ts";
+import { BAD_FROM, badSteps, BEHIND_ONLY, CLAIMLESS, PLACELESS, READ_PIXEL } from "./desktop.gate.ts";
 import { pathToStrokes, svgToPath } from "./desktop.path.ts";
-import { READ_FROM_MAX, type Box, type Edge, type Hold, type Kind, type Middle, type Named, type Place, type Spot, type Step, type StepAct, type WindowOp, type Zone } from "./desktop.types.ts";
+import { READ_FROM_MAX, type Box, type Claim, type Edge, type Hold, type Kind, type Middle, type Named, type Place, type Spot, type Step, type StepAct, type WindowOp, type Zone } from "./desktop.types.ts";
 
 const TEXT_CUT = 160;
 const WAIT_MS = 10_000, WAIT_MAX_MS = 60_000, PAUSE_MAX_MS = 5_000, HELD_MAX_MS = 10_000;
@@ -30,6 +31,7 @@ const WINDOW_WORDS = new Set([...PLAIN_OPS, "front", "move", "size"]);
 const WINDOW_FORM = `window takes front, move 0,40, size 900x700, fill, left, right, min, full or close. Another window than the one at work goes first, in quotes: ${FORMS.window}`;
 const PLACE_FORM = `After in comes a window's title in quotes, menubar, dock, desktop or notifications: click "Save" in "Letter"`;
 const DROP_FORM = `To drop in the middle of a window, give its title in quotes: drag "a" in "Plans" to window "Letter"`;
+const AS_FORM = `as goes last, once, with its words in quotes: click 412,96 as "send: to Rina: 7 am works". A name or text that is the word as needs quotes.`;
 const FLAGS: Record<string, string> = { "--hold": "--hold shift", "--for": "--for 30s", "--pause": "--pause 1s", "--from": "--from 20000" };
 const TIME = /^(\d+(?:\.\d+)?)(ms|s)$/;
 // The dot and what follows it are one group: two runs of digits side by side take quadratic time on a long word.
@@ -72,6 +74,10 @@ function reader(all: Word[], o: Options) {
     if (flags.has(word.v)) throw new Error(`${word.v} is there twice.`);
     flags.set(word.v, value.v);
   }
+  // Taken before the verb reads its words: pick takes as many as there are.
+  const isAs = (word?: Word) => word?.v === "as" && !word.quoted;
+  const claim: Claim | undefined = isAs(rest.at(-2)) && rest.at(-1)!.quoted ? readClaim(rest.splice(-2)[1]!.v) : undefined;
+  if (rest.some(isAs)) throw new Error(AS_FORM);
   let used = 0;
   const verb = all[0]!.v as Verb;
   const form = `${verb} needs more: ${FORMS[verb]}`;
@@ -100,7 +106,7 @@ function reader(all: Word[], o: Options) {
     const where = TAKES[verb] ? `: ${verb} takes ${TAKES[verb]}` : ` after "${all[all.indexOf(peek()!) - 1]!.v}"`;
     throw new Error(`Too much on this line${where}. Put a text with spaces in quotes.`);
   };
-  return { verb, form, snap: o.snap, behind: o.behind, readSvg: o.readSvg, peek, next, bare, flag, end };
+  return { verb, form, claim, snap: o.snap, behind: o.behind, readSvg: o.readSvg, peek, next, bare, flag, end };
 }
 type Reader = ReturnType<typeof reader>;
 
@@ -148,6 +154,7 @@ export function readPlace(text: string): Place {
     const r = reader(words(`in ${written}`), { readSvg: () => "" });
     const place = placeAfter(r);
     r.end();
+    if (r.claim) throw new Error(CLAIMLESS);
     return place;
   }
   const [, title, nth] = /^(.*?)(?: #(\d+))?$/s.exec(written)!;
@@ -400,9 +407,10 @@ function parseLine(line: string, o: Options): Parsed {
   const parsed = step(r);
   const place = r.bare("in") ? placeAfter(r) : undefined;
   r.end();
-  if (!place) return parsed;
+  const claim = r.claim && { claim: r.claim };
+  if (!place) return { ...parsed, ...claim };
   if (parsed.do === "app" || parsed.do === "pause" || verb === "menu" || verb === "window") throw new Error(PLACELESS);
-  return { ...parsed, place };
+  return { ...parsed, place, ...claim };
 }
 
 export function parseSteps(input: string, o: Options): { ok: true; steps: Step[] } | { ok: false; line: number; error: string } {

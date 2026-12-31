@@ -16,7 +16,7 @@ export function DesktopAsk({ ask, canAnswer, view, run }: { ask: Ask; canAnswer:
   const [viewed, setViewed] = useState<LightboxImage | null>(null);
   const seen = view.status?.seen;
   const enlarge = () => setViewed(seenPicture(seen ? `${SEEN_URL}?at=${seen.at}` : cropSrc(ask.crop!), t.crop(ask.name)));
-  const question = askLine(ask.verb, ask.name, ask.app);
+  const question = askLine(ask.verb, ask.name, ask.app, ask.leads);
   const busy = view.pending.has("answer");
   return (
     <div role="group" aria-label={question} className="flex flex-col gap-2 rounded-lg bg-tone-warning-bg p-3">

@@ -213,11 +213,11 @@ test("the words of the command become the broker's answer", () => {
   expect(refusalOf("")).toBeNull();
 });
 
-test("the orders: 11 for the release, 6 new ones", () => {
+test("the orders: 17 for the release, 10 new ones", () => {
   const ids = (asked: string[]) => (pickTasks(asked) as { id: string }[]).map((t) => t.id);
-  expect(ids([])).toHaveLength(11);
+  expect(ids([])).toHaveLength(17);
   expect(ids(["all"])).toEqual(ids([]));
-  expect(ids(["new"])).toEqual(["stickies", "contacts", "maps", "calendar", "freeform", "voice"]);
+  expect(ids(["new"])).toEqual(["colorsync", "console", "podcasts", "tips", "capture", "print", "store", "script", "automator", "settings", "quotes", "shortcuts", "terminal", "weather", "disk"]);
   expect(ids(["calc", "voice,calc"])).toEqual(["calc", "voice"]);
   expect(TASKS.every((t) => [t.a, ...(t.b ? [t.b] : [])].every((o) => !!o.said !== !!o.shown))).toBe(true);
 });

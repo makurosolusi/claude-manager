@@ -2,10 +2,11 @@ import type { DesktopAudit } from "../src/desktop/desktop.audit.ts";
 import { type Helper, HelperError, type HelperEvent, type HelperMethod } from "../src/desktop/desktop.client.ts";
 import type { DisableResult, EnableResult } from "../src/desktop/desktop.install.ts";
 import type { WindowId } from "../src/desktop/desktop.windows.ts";
-import { type Act, type ActResult, type Agent, type DesktopNote, type Grants, type Node, type Probe, type Reason, SPEAKS, type Target } from "../src/desktop/desktop.types.ts";
+import { type Act, type ActResult, type Agent, type Claim, type Consequence, type DesktopNote, type Grants, type Node, type Probe, type Reason, SPEAKS, type Target } from "../src/desktop/desktop.types.ts";
 import type { FoundApp } from "../src/server/desktop.apps.ts";
 import { createDesktopBroker } from "../src/server/desktop.broker.ts";
 import type { BrokerDeps } from "../src/server/desktop.deps.ts";
+import type { PressQuestion } from "../src/server/desktop.second.ts";
 import type { Front } from "../src/server/desktop.step.ts";
 
 // The broker with a fake helper, clock and Mac, for the tests of desktop.broker.ts and desktop.runs.ts.
@@ -15,6 +16,10 @@ export const B: Agent = { id: "agent-b", name: "Beta" };
 export const C: Agent = { id: "agent-c", name: "Gamma" };
 export const NEVER = new Promise<never>(() => {});
 export const MIN = 60_000;
+/** The pictures of a probe with `view: true`. */
+export const VIEW: NonNullable<Probe["view"]> = { image: "d2luZG93", size: [800, 600], px: [412, 96], crop: "YnV0dG9u" };
+/** The agent's word that nothing comes of it. */
+export const NONE: Claim = { leads: "none", what: "opens the panel" };
 
 export const target = (name: string, over: Partial<Target> = {}): Target => ({ role: "AXButton", subrole: "", name, help: "", row: [], context: [], secure: false, trash: false, ...over });
 export const probeOf = (name: string, over: Partial<Probe> = {}): Probe => ({ hash: `h-${name}`, around: `a-${name}`, spot: `s-${name}`, pid: 1, app: "Mail", bundleId: "com.apple.mail", title: "Inbox", target: target(name), crop: "Y3JvcA==", ...over });
@@ -85,7 +90,9 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
     grants: { ax: true, screen: true } as Grants,
     helperVersion: "1",
     refuseConnect: false,
-    config: { enabled: true, lang: "en" as "en" | "id" },
+    config: { enabled: true, lang: "en" } as ReturnType<BrokerDeps["config"]>,
+    /** The second look: its next answer, and what it was asked. `answer` replaces it. */
+    second: { word: null as Consequence | null, asked: [] as PressQuestion[], signals: [] as AbortSignal[], warms: 0, rests: 0, answer: null as (() => Promise<Consequence | null>) | null },
     configBroken: false,
     probe: probeOf("Reload"),
     disableResult: { ok: true } as DisableResult,
@@ -133,7 +140,7 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
     hello: () => ({ version: rig.helperVersion, grants: { ...rig.grants } }),
     grants: () => ({ ...rig.grants }),
     see: () => ({ snap: { id: `snap-${++snaps}`, app: "Mail", bundleId: "com.apple.mail", windowId: 1, title: "Inbox", display: {}, nodes: [node(1), node(2)], view: { frame: { x: 0, y: 0, w: 1200, h: 800 }, px: [600, 400] }, image: "cGlj" } }),
-    probe: () => ({ probe: rig.probe }),
+    probe: ({ view }) => ({ probe: view ? { ...rig.probe, view: VIEW } : rig.probe }),
     act: () => ({}),
     frame: () => ({ data: "ZnJhbWU=", w: 10, h: 5 }),
     "ask-grant": () => ({}), card: () => ({}), "card-close": () => ({}), stop: () => ({}), resume: () => ({}), quit: () => ({}),
@@ -207,6 +214,15 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
       rig.panes.push(which);
     },
     audit: (line) => void rig.audits.push(line),
+    second: {
+      ask(q, signal) {
+        rig.second.asked.push(q);
+        if (signal) rig.second.signals.push(signal);
+        return rig.second.answer ? rig.second.answer() : Promise.resolve(rig.second.word);
+      },
+      warm: () => void rig.second.warms++,
+      rest: async () => void rig.second.rests++,
+    },
     note: { write: (n) => void (rig.note = n), clear: () => ((rig.note = null), void rig.noteClears++) },
     stopped: { read: () => rig.stoppedFile, write: () => void (rig.stoppedFile = true), clear: () => void (rig.stoppedFile = false) },
     dropPictures: () => ((rig.pictures = false), void rig.drops++),
@@ -356,7 +372,7 @@ export const see = async (r: Rig, agent = A) => {
   if (!got.ok || !got.snap) throw new Error(`see was refused: ${JSON.stringify(got)}`);
   return got.snap.id;
 };
-export const act = (r: Rig, a: Act, agent = A) => r.broker.agent({ agent, do: "act", act: a });
+export const act = (r: Rig, a: Act, agent = A, claim?: Claim) => r.broker.agent({ agent, do: "act", act: a, ...(claim ? { claim } : {}) });
 export const wait = (r: Rig, agent = A) => r.broker.agent({ agent, do: "wait" });
 /** An open question for "Send". */
 export async function ask(r: Rig, agent = A) {

@@ -1058,6 +1058,16 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       expect(await h.cost(click)).toBe(1);
     });
 
+    test("a probe has a view only when asked, with the same hash, and none when no picture can be taken", async () => {
+      const h = await open(), bare = { hash: "h1", around: "a1" }, view = { image: "BBBB", size: [1280, 800] };
+      expect(await h.call<any>("probe", { act: click.act, view: true })).toEqual({ probe: { ...bare, view } });
+      expect(await h.call<any>("probe", { act: click.act, view: true, crop: true })).toEqual({ probe: { ...bare, crop: "AAAA", view } });
+      for (const off of [false, 1, "true"]) expect(await h.call<any>("probe", { act: click.act, view: off })).toEqual({ probe: bare });
+      expect(await h.cost(click)).toBe(1);
+      flag("no-picture");
+      expect(await h.call<any>("probe", { act: click.act, view: true })).toEqual({ probe: bare });
+    });
+
     test("cancel ends a drag at its start, and the next act works", async () => {
       const h = await open(), dragging = h.code("act", drag);
       await until("a drag under way", () => types().filter((t) => t === 6).length > 3);
@@ -2077,7 +2087,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-files`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
-    for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
+    for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
   }, 65_000);
 
   test("the helper and the rules know the same programs and endings", () => {

@@ -31,10 +31,10 @@ const PROGRAMS = {
 
 const on = (program: Partial<Probe>, name: string, over: Partial<Probe> = {}, t: Partial<Target> = {}): Probe => probeOf(name, { ...program, target: target(name, t), ...over });
 const verdict = (a: Act, p: Probe) => judge(a, p, new Set(), A);
-/** "go", the risk asked, or the refusal. */
+/** "go", the risk asked, why nobody knows what it does, or the refusal. */
 const said = (a: Act, p: Probe): string => {
   const v = verdict(a, p);
-  return "go" in v ? "go" : "ask" in v ? v.ask : v.refuse;
+  return "go" in v ? "go" : "ask" in v ? v.ask : "unknown" in v ? v.unknown : v.refuse;
 };
 const click = (count: 1 | 2 | 3 = 1, over: object = {}): Act => ({ verb: "click", snap: "s", at: { ref: 1 }, count, ...over });
 const key = (keys: string): Act => ({ verb: "key", snap: "s", keys });

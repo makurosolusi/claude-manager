@@ -107,11 +107,11 @@ describe("questions", () => {
   test("no Yes on this Mac; both answers elsewhere; gone once answered", () => {
     setCurrentLang("en");
     const here = draw(view(status({ state: "asking", ask })));
-    expect(here).not.toContain("Yes");
-    expect(here).toContain("Answer on the card on this Mac.");
+    expect(buttons(here)).toEqual(["Stop", "No"]);
+    expect(here).toContain("To agree, click Yes on the card that appeared on this Mac.");
     expect(here).toContain("data:image/jpeg;base64,AAAA");
     expect(buttons(draw(view(status({ state: "asking", ask, canAnswer: true }))))).toEqual(["Stop", "Yes, this once", "No"]);
-    expect(draw(view(status({ state: "working", ...held })))).not.toContain("card on this Mac");
+    expect(draw(view(status({ state: "working", ...held })))).not.toContain("card that appeared on this Mac");
   });
 });
 

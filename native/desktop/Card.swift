@@ -13,7 +13,8 @@ struct Question {
     guard let until = number(v["until"]), until > Date().timeIntervalSince1970 * 1000 else { throw bad("The question has no end, or it has passed.") }
     self.ask = ask; self.title = title; untilMs = until
     detail = (v["detail"] as? String).map { clean($0, max: 600) }.flatMap { $0.isEmpty ? nil : $0 }
-    (yes, no) = lang == "id" ? ("Ya, sekali ini", "Tidak") : ("Yes, this once", "No")
+    let once = kind == "ask" // the Yes of an allow card lasts
+    (yes, no) = lang == "id" ? (once ? "Ya, sekali ini" : "Ya", "Tidak") : (once ? "Yes, this once" : "Yes", "No")
     crop = (v["crop"] as? String).flatMap { Data(base64Encoded: $0) }.flatMap { NSImage(data: $0) }
   }
 }

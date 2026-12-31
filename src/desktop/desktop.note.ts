@@ -2,7 +2,7 @@ import { readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { writePrivateFile } from "../mod/mod.state.ts";
-import type { DesktopNote } from "./desktop.types.ts";
+import { CONSEQUENCES, type DesktopNote } from "./desktop.types.ts";
 
 // The open question or lost permission of Desktop, as a file: the host builds "Needs you" and cannot see the dashboard's
 // memory (docs/plans/desktop-build-t2081.md section 8). For display only: nothing is ever answered from it.
@@ -10,6 +10,7 @@ import type { DesktopNote } from "./desktop.types.ts";
 /** A real note is a few hundred bytes; anything this big is not ours. */
 const NOTE_MAX_BYTES = 64 * 1024;
 const VERBS: ReadonlySet<unknown> = new Set<NonNullable<DesktopNote["verb"]>>(["click", "drag", "scroll", "type", "key", "fill", "hover", "draw", "set", "select", "pick", "choose", "window", "file"]);
+const LEADS: ReadonlySet<unknown> = new Set(CONSEQUENCES);
 
 const notePath = () => join(appDir(), "desktop", "note.json");
 
@@ -27,6 +28,7 @@ const strings = (o: Record<string, unknown>, ...keys: string[]) => keys.every((k
 function isNote(v: unknown): v is DesktopNote {
   if (!isObject(v) || (v.kind !== "ask" && v.kind !== "grant") || !strings(v, "id", "name", "app")) return false;
   if (v.agent !== null && !(isObject(v.agent) && strings(v.agent, "id", "name"))) return false;
+  if (v.leads !== undefined && !LEADS.has(v.leads)) return false;
   return (v.verb === null || VERBS.has(v.verb)) && Number.isFinite(v.at);
 }
 

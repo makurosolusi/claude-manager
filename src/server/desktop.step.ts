@@ -4,7 +4,7 @@ import { cut, kindOf } from "../desktop/desktop.look.ts";
 import { orderStrokes } from "../desktop/desktop.order.ts";
 import { pathToStrokes } from "../desktop/desktop.path.ts";
 import { writeRead } from "../desktop/desktop.steps.ts";
-import type { Act, ActResult, Agent, Count, DesktopStatus, DoneStep, For, Front, Kind, LookNumbers, Middle, Named, NearBy, Node, On, Opens, Place, Point, Probe, ReadAnswer, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
+import type { Act, ActResult, Agent, Claim, Count, DesktopStatus, DoneStep, For, Front, Kind, LookNumbers, Middle, Named, NearBy, Node, On, Opens, Place, Point, Probe, ReadAnswer, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
 import { plainText, STAYED_TEXT, tidy, unsureText } from "../desktop/desktop.words.ts";
 import { FINDER_ID, SPOTLIGHT_ID } from "../desktop/desktop.zones.ts";
 import { type FoundApp, plainName } from "./desktop.apps.ts";
@@ -40,6 +40,8 @@ export interface Turn {
 /** What every request says besides about the window or place; nothing for the window in front. */
 export const pinned = ({ behind, on }: Turn): { behind?: Turn["behind"]; on?: On } => ({ ...(behind === undefined ? {} : { behind }), ...(on ? { on } : {}) });
 export interface ActOptions {
+  /** The agent's own word on what it leads to. */
+  claim?: Claim;
   /** Press only when the checkbox is not already so. */
   set?: boolean;
   /** For keys: when the window is another one by now, look once more by itself. */
@@ -333,11 +335,11 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
       const no = await panelComes(job, a);
       return no ? { why: no } : act(job, { ...a, snap: host.newest(job.turn) ?? "" }, { relook: true, ...again });
     }
-    if (at === undefined) return act(job, { ...a, snap: host.newest(job.turn) ?? "" } as Act, { relook: true });
+    if (at === undefined) return act(job, { ...a, snap: host.newest(job.turn) ?? "" } as Act, { relook: true, claim: again.claim });
     if (to !== undefined && !isMiddle(to) && isNamed(at) !== isNamed(to)) return bad(MIXED_DRAG);
     if (!isNamed(at)) {
       const no = await settle(job);
-      return no ? { why: no } : act(job, { ...a, snap: job.snap ?? "" } as Act, { set });
+      return no ? { why: no } : act(job, { ...a, snap: job.snap ?? "" } as Act, { set, claim: again.claim });
     }
     const { turn, end } = job;
     // Two places that turn out to be one window: a drag as any other.
@@ -471,8 +473,8 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
   const untouched = (r: Stepped): boolean => "why" in r && "refused" in r.why && r.why.refused === "changed" && !r.why.began;
 
   /** What has a name of its own may lie elsewhere by now: found and acted on once more. So is an Open or Save window. A number or pixel belongs to the agent's own look. */
-  async function twice(job: Job, unique: boolean, go: (again: ActOptions) => Promise<Stepped>): Promise<Stepped> {
-    const again: ActOptions = { unique, first: {} };
+  async function twice(job: Job, { claim }: Step, unique: boolean, go: (again: ActOptions) => Promise<Stepped>): Promise<Stepped> {
+    const again: ActOptions = { unique, first: {}, claim };
     const r = await go(again);
     return unique && untouched(r) && !ended(job) ? go(again) : r;
   }
@@ -687,8 +689,8 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
   async function doStep(job: Job, step: Exclude<Step, { do: "app" | "front" }>): Promise<Stepped> {
     switch (step.do) {
       case "read": return reading(job, step);
-      case "act": return twice(job, step.act.verb === "file" || ("at" in step.act && isUnique(step.act.at, ...("to" in step.act ? [step.act.to] : []))), (again) => acting(job, step, again));
-      case "draw": return twice(job, isUnique(step.in), (again) => drawing(job, step, again));
+      case "act": return twice(job, step, step.act.verb === "file" || ("at" in step.act && isUnique(step.act.at, ...("to" in step.act ? [step.act.to] : []))), (again) => acting(job, step, again));
+      case "draw": return twice(job, step, isUnique(step.in), (again) => drawing(job, step, again));
       case "pause": return pause(job, step.ms);
       case "wait": {
         host.show(job.turn, "wait", job.turn.on?.at === "notifications" ? "" : step.for.name, job.turn.app ?? "");

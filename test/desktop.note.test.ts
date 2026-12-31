@@ -54,10 +54,19 @@ describe("the note file", () => {
     expect(readDesktopNote()).toEqual({ ...ask, verb });
   });
 
+  test("what a press leads to is read back, and Needs you asks by it", async () => {
+    writeDesktopNote({ ...ask, name: "", app: "Telegram", leads: "send" });
+    expect(readDesktopNote()?.leads).toBe("send");
+    const [item] = await rig().list();
+    expect(item!.detail).toBe("Send in Telegram?");
+    expect(item!.say!.facts).toMatchObject({ leads: "send" });
+    expect(NEED_SAY("id")["desktop-click"]!(item!.say!.facts as never)).toMatchObject({ detail: "Kirim di Telegram?" });
+  });
+
   test("empty, half-written, foreign or oversized is no note", () => {
     const bad = [
       "", "{", JSON.stringify(ask).slice(0, 30), "null", "[]", '"ask"', "{}",
-      ...[{ kind: "other" }, { id: 1 }, { name: null }, { app: undefined }, { agent: "Max" }, { agent: { id: "s1" } }, { verb: "shout" }, { verb: undefined }, { at: "now" }]
+      ...[{ kind: "other" }, { id: 1 }, { name: null }, { app: undefined }, { agent: "Max" }, { agent: { id: "s1" } }, { verb: "shout" }, { verb: undefined }, { at: "now" }, { leads: "boom" }, { leads: null }]
         .map((o) => JSON.stringify({ ...ask, ...o })),
       JSON.stringify({ ...ask, name: "x".repeat(70_000) }),
     ];

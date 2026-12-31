@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { State } from "../../desktop/desktop.types.ts";
 import { DesktopAsk } from "@/components/desktop.ask.tsx";
+import { DesktopChoice } from "@/components/desktop.choice.tsx";
 import { DesktopSetup, setupRows } from "@/components/desktop.setup.tsx";
 import { DesktopPicture, DesktopWho } from "@/components/desktop.stage.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -60,7 +61,7 @@ export function DesktopScreen({ view, run, now, lineLost = false, privacy }: { v
       {view.old && <NoticeBar tone="warning">{t.old}</NoticeBar>}
       {escOnly && <NoticeBar tone="warning">{t.lineLost}</NoticeBar>}
       {!view.old && view.stale && !escOnly && <NoticeBar tone="warning">{t.stale}</NoticeBar>}
-      {!view.old && view.note && <NoticeBar tone={view.note === "card" || view.note === "gone" ? "info" : "danger"}>{t.note[view.note]}</NoticeBar>}
+      {!view.old && view.note && <NoticeBar tone={view.note === "card" || view.note === "gone" || view.note === "other-card" ? "info" : "danger"}>{t.note[view.note]}</NoticeBar>}
       {s?.hint === "no-service" && view.setupError && <NoticeBar tone="danger">{view.setupError}</NoticeBar>}
       {!s && !view.old && !view.stale && <Skeleton label={t.loading} rows={3} className="rounded-lg bg-card" />}
       {s && !(s.state === "off" && s.hint) && (
@@ -78,6 +79,7 @@ export function DesktopScreen({ view, run, now, lineLost = false, privacy }: { v
           </CardContent>
         </Card>
       )}
+      {!idle && <DesktopChoice asks={s.asks ?? "risky"} busy={view.pending.has("choose")} here={!s.canAnswer} choosing={s.choosing === true} onChoose={(ask) => run("choose", { ask })} />}
       <ConfirmDialog open={askOff} title={t.offTitle} body={t.offBody} confirmLabel={t.turnOff} destructive
         onConfirm={() => { setAskOff(false); run("disable"); }} onCancel={() => setAskOff(false)} />
     </div>

@@ -30,12 +30,20 @@ func spotOf(window: CGWindowID, _ inside: CGRect, role: String, subrole: String,
   return SHA256.hash(data: Data(all.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
 }
 
+/// What is seen of a frame of `e`: a long text, list or page is as tall as all it holds, and grows by itself inside of what it scrolls in, as a terminal's text
+/// and the processes do. So its place is the part that shows.
+private func shown(_ e: Element) -> (CGRect) -> CGRect {
+  guard let over = axElement(axValue(e.el, kAXParentAttribute)).flatMap(Element.init), over.role == kAXScrollAreaRole, let area = over.frame else { return { $0 } }
+  return { let part = $0.intersection(area); return part.isEmpty ? $0 : part }
+}
+private func shownFrame(_ e: Element) -> CGRect? { e.frame.map(shown(e)) }
+
 /// `Probe.hash`: the target itself with the words of its row and, in `place`, where it was judged. `Probe.around`: the window's title and
-/// `context`, which often change by themselves. The crop is only a picture, and a browser goes on completing an address by itself: both are in neither.
+/// `context`, which often change by themselves. The crop and the view are only pictures, and a browser goes on completing an address by itself: all are in neither.
 func hashesOf(_ probe: Json, _ place: Json) throws -> (hash: String, around: String) {
   let title = probe["title"] as? String ?? ""
   var seen = probe, around: Json = ["title": title]
-  seen["crop"] = nil; seen["title"] = nil
+  seen["crop"] = nil; seen["view"] = nil; seen["title"] = nil
   seen["ours"] = title.lowercased().contains("claude-manager") // the rules ask about every action in such a window
   if let field = probe["enterIn"] as? Json { seen["enterIn"] = ["web": field["web"]] }
   for end in ["target", "to"] {
@@ -408,7 +416,7 @@ class Eyes {
       guard let (part, under) = try middle(front, start: end.across ? nil : snap.nodes[0].frame), near(part, n.frame), let e = Element(front.window) else { throw changed }
       return (front, e, CGPoint(x: part.midX, y: part.midY), under.secure, Called())
     }
-    guard let e = front.reading().read(n.el), let f = e.frame, e.role == n.role, front.isAt(f, n.frame, role: e.role, snap.displays), n.called.stands(e) else { throw changed }
+    guard let e = front.reading().read(n.el), case let part = shown(e), let f = e.frame.map(part), e.role == n.role, front.isAt(f, part(n.frame), role: e.role, snap.displays), n.called.stands(e) else { throw changed }
     if front.isHidden(f, role: e.role, snap.displays) { return (front, e, nil, e.secure, n.called) }
     guard let point = try reach(n.el, f, top: { try endTop($0, front) }), let under = try endTop(point, front).flatMap(Element.init) else { throw changed }
     return (front, e, point, e.secure || under.secure, n.called)
@@ -553,7 +561,7 @@ class Eyes {
       }
       json["target"] = try focus.map { try target($0, front, secure: secure) }
         ?? ["role": "", "subrole": "", "name": "", "help": "", "row": [], "context": [front.title], "secure": secure, "trash": false]
-      places.append(rect(focus?.frame ?? .zero))
+      places.append(rect(focus.flatMap(shownFrame) ?? .zero))
     }
     let up = main.map { rolesUp($0.el).map(\.role) } ?? []
     // The keys of a `fill` go to its field, which has no focus yet.
@@ -618,14 +626,34 @@ class Eyes {
 
     let (hash, around) = try hashesOf(json, ["snap": snap.id, "act": act.raw, "places": places, "window": Int(front.id)])
     json["hash"] = hash; json["around"] = around
-    func frame(_ e: Element?, _ front: Front) -> CGRect? { e.flatMap { e in e.frame.map { front.hides(e.role) ? front.along($0) : $0 } } }
+    func frame(_ e: Element?, _ front: Front) -> CGRect? { e.flatMap { e in shownFrame(e).map { front.hides(e.role) ? front.along($0) : $0 } } }
     var spot = spotOf(window: front.id, front.frame, role: main?.role ?? "", subrole: main?.subrole ?? "", frame: frame(main, front))
     if let far = judged.far, far.across, let e = judged.drop { spot += spotOf(window: far.front.id, far.front.frame, role: e.role, subrole: e.subrole, frame: frame(e, far.front)) }
     json["spot"] = spot
     return Look(hash: hash, around: around, json: json, secure: secure, at: at, to: to, lines: lines)
   }
+  /// `Probe.view` of what `look` has just judged, from a picture taken anew. Nil: none could be taken, or it is a place of macOS, which no one window shows.
+  func view(_ act: Act, _ look: Look) -> Json? {
+    guard let front = judgedIn, front.zone == nil, let display = Display.of(front.frame, in: Display.all()) else { return nil }
+    let focus = act.goesToKeys ? judged.keyed.flatMap { Element($0.el) }?.frame : nil
+    let scene = { [pin] in try Scene(of: front, on: display.frame, all: windows(), behind: pin != nil) }
+    do {
+      let area = try scene().area, middle = viewMiddle(keys: act.goesToKeys, focus: focus, press: look.at, in: area)
+      let piece = middle.flatMap { area.contains($0) ? pieceArea(of: area, around: .null, point: $0, size: CGSize(width: 300, height: 200)) : nil }
+      let shots = try camera.window(front.id, on: display.id, part: piece, wait: 0.5, scene: scene, black: { secrets(front, $0) })
+      guard near(try Front(pin, on).frame, front.frame) else { return nil } // else the pixel would point elsewhere
+      let whole = shots.whole.image
+      var out: Json = ["image": try jpeg(whole, quality: 0.7).base64EncodedString(), "size": [whole.width, whole.height]]
+      if let middle, let px = pixelOf(middle, picture: CGSize(width: whole.width, height: whole.height), of: shots.whole.scene.area) {
+        out["px"] = px
+        if let part = shots.part { out["crop"] = try jpeg(part.image, quality: 0.7).base64EncodedString() }
+      }
+      return out
+    } catch { return nil } // the probe answers without it
+  }
+
   /// Where it lies, for the hash. Nothing for an icon of a place that hides, which may come out between two looks: `find` holds it against the snap.
-  private func place(of e: Element, _ front: Front) -> [Json] { front.hides(e.role) ? [] : [rect(e.frame ?? .zero)] }
+  private func place(of e: Element, _ front: Front) -> [Json] { front.hides(e.role) ? [] : [rect(shownFrame(e) ?? .zero)] }
 
   /// Changes the window that the last look judged.
   func windowStep(check: @escaping () throws -> Void) throws -> WindowStep {
@@ -684,7 +712,7 @@ class Eyes {
       return
     }
     // The same element can get another name or place, as a button that turns from "Cancel" into "Delete".
-    guard let was = judged.e, let e = front.reading().read(was.el), front.isAt(e.frame ?? .zero, was.frame ?? .zero, role: e.role, snap.displays), judged.called.unchanged(e, since: was) else { throw changed }
+    guard let was = judged.e, let e = front.reading().read(was.el), case let part = shown(e), front.isAt(part(e.frame ?? .zero), part(was.frame ?? .zero), role: e.role, snap.displays), judged.called.unchanged(e, since: was) else { throw changed }
     if let start, act.goal != nil {
       try noneOver(start, snap)
       let below = try hit(start)
@@ -705,7 +733,7 @@ class Eyes {
 
   /// Whether the end of a drag is still where it was judged, while the drag waits over it.
   func waits() throws {
-    guard let was = judged.drop, let e = Element(was.el), near(e.frame ?? .zero, was.frame ?? .zero) else { throw changed }
+    guard let was = judged.drop, let e = Element(was.el), case let part = shown(e), near(part(e.frame ?? .zero), part(was.frame ?? .zero)) else { throw changed }
   }
 
   /// Reads anew each time what `settle` compares, in so many seconds; nil while there is no window in front. The trial gives a made-up one.
@@ -808,7 +836,7 @@ class Eyes {
     let lowest = on?.zone?.layer ?? .min
     for w in all { // front to back
       // In a place of macOS nothing tells that it is there.
-      if w.layer >= lowest, w.frame.contains(p) && isNever(pid: w.pid, owner: w.owner, title: w.title) { throw on?.zone == nil ? neverTouch : changed }
+      if w.layer >= lowest, w.frame.contains(p) && isNever(pid: w.pid, owner: w.owner, title: w.title) { throw on?.zone == nil ? underOther : changed }
       if w.id == snap.windowId { break }
     }
   }
@@ -878,7 +906,7 @@ class Eyes {
       guard i < snap.nodes.count else { throw bad("There is no element \(i) in this picture.") }
       let n = snap.nodes[i]
       let read = front.reading().read
-      guard let e = read(n.el), let f = e.frame, e.role == n.role, front.isAt(f, n.frame, role: e.role, snap.displays), n.called.stands(e) else { throw changed }
+      guard let e = read(n.el), case let part = shown(e), let f = e.frame.map(part), e.role == n.role, front.isAt(f, part(n.frame), role: e.role, snap.displays), n.called.stands(e) else { throw changed }
       if front.isHidden(f, role: e.role, snap.displays) { return (e, nil, nil, e.secure, n.called) }
       guard let place = try reach(n.el, f, snap, front, parts: parts) else {
         // `find` reached it a moment ago: what lies over it now came since, and the step is looked for anew.
@@ -922,8 +950,16 @@ class Eyes {
     let dialogs: Set<String> = [kAXDialogSubrole, kAXSystemDialogSubrole, "AXApplicationDialog", "AXApplicationAlertDialog", "AXApplicationAlert"]
     let dialog = up.indices.first { roles[$0] == kAXSheetRole || dialogs.contains(axValue(up[$0], kAXSubroleAttribute) as? String ?? "") }
     let root = dialog.map { up[$0] } ?? (up.count > 3 ? up[3] : up.last ?? el)
+    // The other rows of a long list say nothing about it and change by themselves, as processes do. In a dialog they may be what it asks about, and a page may lie in rows.
+    let aside = dialog == nil && !roles.contains("AXWebArea")
+    var list: (el: AXUIElement, long: Bool)?
+    func another(_ e: Element) -> Bool {
+      guard aside, e.role == kAXRowRole, !up.contains(where: { CFEqual($0, e.el) }), let of = axElement(axValue(e.el, kAXParentAttribute)) else { return false }
+      if list.map({ CFEqual($0.el, of) }) != true { list = (of, axElements(axValue(of, kAXRowsAttribute)).count > 12) }
+      return list!.long
+    }
     func texts(_ of: AXUIElement, limit: Int, ms: UInt64, _ more: (String) -> Bool) {
-      walk([of], limit: limit, ms: ms) { let s = $0.label; return s.isEmpty || more(s) }
+      walk([of], limit: limit, ms: ms, past: another) { let s = $0.label; return s.isEmpty || more(s) }
     }
     // A dialog inside of a row is what counts, not the row around it.
     let row = ownRow(Array(roles.prefix(dialog ?? roles.count)), own: name) { i in

@@ -173,9 +173,11 @@ final class Helper {
     }
     case "probe": on(work) {
       try self.ready(run)
-      let act = try Act(v["act"]), look = try self.eyes.look(act, crop: boolean(v["crop"]) == true)
-      self.probed = (self.jobs, act, look, nowNs())
-      return ["probe": look.json]
+      let act = try Act(v["act"]), look = try self.eyes.look(act, crop: boolean(v["crop"]) == true), ns = nowNs()
+      var probe = look.json
+      if boolean(v["view"]) == true { probe["view"] = self.eyes.view(act, look) }
+      self.probed = (self.jobs, act, look, ns) // as old as the look: the screen may change while a picture is taken
+      return ["probe": probe]
     }
     case "act": on(work) { defer { self.lookOn(run) }; return try self.act(v, run) }
     case "settle": on(work) {

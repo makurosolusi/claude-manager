@@ -5,7 +5,7 @@ import { HelperError } from "../src/desktop/desktop.client.ts";
 import { orderStrokes } from "../src/desktop/desktop.order.ts";
 import { pathToStrokes } from "../src/desktop/desktop.path.ts";
 import type { ActResult, Point, Probe, RunView, Snap, Step } from "../src/desktop/desktop.types.ts";
-import { A, B, makeRig, NEVER, probeOf, type Rig, see, settle, target, why } from "./desktop.rig.ts";
+import { A, B, makeRig, NEVER, probeOf, type Rig, see, settle, target, VIEW, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
 
 // `draw`: one drawing is judged once and goes out in parts of about 5 s. The canvas is 400 x 200 points.
@@ -57,6 +57,30 @@ test("a drawing of 12 s goes out in parts: all its points in order, each part pr
   for (const p of parts) expect(p.act.strokes.reduce((ms, s) => ms + s.length * 10 + 200, 0)).toBeLessThanOrEqual(5_000);
   expect(parts.map((p) => p.expect)).toEqual(parts.map((_, i) => `h${i + 1}`));
   expect(drawn(r)).toEqual([["allow", undefined]]);
+});
+
+test("a drawing with a stroke as small as a press is looked at once, whatever it changes on the canvas itself", async () => {
+  for (const [said, end] of [["Oval 12", undefined], ["All changes saved just now", undefined], ["Delete all files?", "changed"]] as const) {
+    const r = canvas({ app: "New", bundleId: "com.example.new", target: target("", { role: "AXGroup" }) });
+    r.rig.second.word = "none";
+    let n = 0;
+    r.rig.on.probe = ({ view }) => {
+      const parts = sent(r).length, after = parts ? { title: "Untitled — Edited", target: target("", { role: "AXGroup", context: [said] }) } : {};
+      return { probe: { ...r.rig.probe, ...after, hash: parts ? `h${++n}` : "h", ...(view ? { view: VIEW } : {}) } };
+    };
+    const got = runOf(await list(r, [{ ...draw(`${TWELVE_S}M50 20h1`), claim: { leads: "none", what: "draws lines and a dot" } } as Step]));
+    expect([said, reason(got) ?? undefined, r.rig.second.asked.length]).toEqual([said, end, 1]);
+    expect(sent(r).length > 2).toBe(!end);
+  }
+});
+
+test("in a protected app a dot takes no question from the long stroke next to it", async () => {
+  for (const [path, end] of [["M0 0H100", "held"], ["M0 0H100M50 20h1", "held"], ["M10 10h1M50 20h1", undefined]] as const) {
+    const r = canvas({ app: "Terminal", bundleId: "com.apple.terminal", target: target("", { role: "AXGroup" }) });
+    r.rig.second.word = "none";
+    const got = runOf(await list(r, [{ ...draw(path), claim: { leads: "none", what: "draws there" } } as Step]));
+    expect([path, reason(got) ?? undefined, sent(r).length, r.rig.second.asked.length]).toEqual([path, end, end ? 0 : 1, end ? 0 : 1]);
+  }
 });
 
 test("Stop during part 2: no part 3, the drawing had begun, no rest", async () => {

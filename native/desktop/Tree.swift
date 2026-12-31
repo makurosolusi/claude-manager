@@ -172,7 +172,7 @@ let pressable: Set<String> = [kAXButtonRole, "AXLink", kAXCheckBoxRole, kAXRadio
 /// Visits elements level by level; `visit` returns false to end. True when nothing was left out. `listing` says what to read in long lists and pages.
 /// `inScrolls`: also leaves out what is scrolled away in a scroll area. Not for password fields: one blackened too many does no harm.
 @discardableResult
-func walk(_ roots: [AXUIElement], limit: Int, ms: UInt64, within: CGRect? = nil, listing: Listing? = nil, inScrolls: Bool = false, _ visit: (Element) -> Bool) -> Bool {
+func walk(_ roots: [AXUIElement], limit: Int, ms: UInt64, within: CGRect? = nil, listing: Listing? = nil, inScrolls: Bool = false, past: (Element) -> Bool = { _ in false }, _ visit: (Element) -> Bool) -> Bool {
   var queue = roots.map { (el: $0, clip: within) }, at = 0
   let end = nowNs() + ms * 1_000_000
   while at < queue.count {
@@ -181,7 +181,7 @@ func walk(_ roots: [AXUIElement], limit: Int, ms: UInt64, within: CGRect? = nil,
     guard let e = listing == nil ? Element(next) : listing!.calls.read(next) else { continue }
     // Rows that are scrolled away are not on the screen; menus hang out of their window.
     let away = clip.flatMap { area in e.frame.map { $0.width > 0 && $0.height > 0 && !$0.intersects(area) && e.role != kAXMenuRole } } == true
-    if away && listing?.holds(next) != true { continue }
+    if away && listing?.holds(next) != true || past(e) { continue }
     if !away && !visit(e) { return false }
     if e.role == kAXMenuRole { clip = within } else if inScrolls, e.role == kAXScrollAreaRole, let f = e.frame, f.width > 0, f.height > 0 { clip = clip?.intersection(f) }
     queue += (listing?.kids(e, within: clip ?? .infinite) ?? e.kids).map { ($0, clip) }
@@ -229,6 +229,7 @@ private func isOf(_ id: String, _ known: [String]) -> Bool { known.contains { id
 /// NEVER_IDS and NEVER_APPS of the same file: macOS's permission windows, our own card and password managers. A test compares the lists.
 private let neverIds = [
   "com.makuro.claude-manager.desktop", "com.apple.usernotificationcenter", "com.apple.accessibility.universalaccessauthwarn", "com.apple.securityagent", "com.apple.coreservices.uiagent",
+  "com.apple.corelocationagent", "com.apple.localauthentication",
   "com.1password", "com.agilebits", "com.bitwarden", "com.apple.passwords", "com.apple.keychainaccess", "org.keepassxc", "com.lastpass", "com.dashlane", "me.proton.pass", "in.sinew",
   "com.nordpass", "com.nordsec.nordpass", "com.markmcguill", "com.hicknhacksoftware.macpass",
 ]

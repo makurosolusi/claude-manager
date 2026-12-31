@@ -1,0 +1,1 @@
+**Choose how much agents ask you.** On [Mouse & keyboard](#/desktop), pick whether they ask before risky things only, also before unknown things, or never, and each question now says what the press leads to. Choosing "Nothing" on the Mac itself takes one click on a card there, so no agent can switch the questions off.

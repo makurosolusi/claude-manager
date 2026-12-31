@@ -1,4 +1,4 @@
-// `bun scripts/quick.programs.ts [--claude <path>] [--model <name>] [--words a|b] [ids|all|new]`:
+// `bun scripts/quick.programs.ts [--claude <path>] [--model <name>] [--words a|b] [--shots <folder>] [ids|all|new]`:
 // typed orders for programs that no test of ours was made with, given to the product's own quick agent on this Mac (T-2674). Run by
 // hand, never by `bun test`: it moves the mouse and calls the model. Everything between his words and the end of the order is the
 // product's; here is only a desktop broker that runs the installed `claude-manager desktop`, and the verdict.
@@ -33,7 +33,7 @@ const BAD_OPTIONS = 2;
 const WARM_MS = 3_000;
 /** quick.api.ts gives its session the same. */
 const NO_ATTACHMENTS_ENV = "CLAUDE_CODE_DISABLE_ATTACHMENTS";
-const USAGE = "Usage: bun scripts/quick.programs.ts [--claude <path>] [--model <name>] [--words a|b] [ids|all|new]";
+const USAGE = "Usage: bun scripts/quick.programs.ts [--claude <path>] [--model <name>] [--words a|b] [--shots <folder>] [ids|all|new]";
 
 // ---- The orders ----
 
@@ -53,12 +53,27 @@ export const TASKS: readonly Task[] = [
   { id: "clock", a: { words: "di Clock, jam berapa sekarang di Cupertino?", said: /\d{1,2}[.:]\d\d/ }, b: { words: "di Clock, jam berapa sekarang di Paris?", said: /\d{1,2}[.:]\d\d/ } },
   { id: "audio", a: { words: "di Audio MIDI Setup, berapa sample rate pengeras suara iMac?", said: /4[48][.,\d ]*0?|kHz|Hz/ }, b: { words: "di Audio MIDI Setup, berapa sample rate mikrofon iMac?", said: /4[48][.,\d ]*0?|kHz|Hz/ } },
   { id: "grapher", a: { words: "di Grapher, buat grafik 2D baru untuk y = sin(x)", shown: /sin/ }, b: { words: "di Grapher, buat grafik 2D baru untuk y = cos(x)", shown: /cos/ } },
-  { id: "stickies", set: "new", a: { words: "di Stickies, tulis beli kopi", shown: /beli kopi/i } },
-  { id: "contacts", set: "new", a: { words: "di Contacts, cari Apple", shown: /Apple/ } },
-  { id: "maps", set: "new", a: { words: "di Maps, cari Monas Jakarta", shown: /Monas|Monumen Nasional|National Monument/i } },
-  { id: "calendar", set: "new", a: { words: "di Calendar, tampilkan per bulan", shown: /December 2026|Desember 2026/i } },
-  { id: "freeform", set: "new", a: { words: "di Freeform, buat papan baru", shown: /Untitled|board/i } },
-  { id: "voice", set: "new", a: { words: "di Voice Memos, ada berapa rekaman?", said: /\d|tidak ada|belum ada|no recording/i } },
+  { id: "stickies", a: { words: "di Stickies, tulis beli kopi", shown: /beli kopi/i } },
+  { id: "contacts", a: { words: "di Contacts, cari Apple", shown: /Apple/ } },
+  { id: "maps", a: { words: "di Maps, cari Monas Jakarta", shown: /Monas|Monumen Nasional|National Monument/i } },
+  { id: "calendar", a: { words: "di Calendar, tampilkan per bulan", shown: /December 2026|Desember 2026/i } },
+  { id: "freeform", a: { words: "di Freeform, buat papan baru", shown: /Untitled|board/i } },
+  { id: "voice", a: { words: "di Voice Memos, ada berapa rekaman?", said: /\d|tidak ada|belum ada|no recording/i } },
+  { id: "colorsync", set: "new", a: { words: "di ColorSync Utility, buka daftar Profiles", shown: /Installed|sRGB/ } },
+  { id: "console", set: "new", a: { words: "di Console, buka Crash Reports, ada berapa laporan?", said: /\d|tidak ada|belum ada|kosong/i } },
+  { id: "podcasts", set: "new", a: { words: "di Podcasts, cari BBC Global News", shown: /Global News/i } },
+  { id: "tips", set: "new", a: { words: "di Tips, cari screenshot", shown: /screenshot/i } },
+  { id: "capture", set: "new", a: { words: "di Image Capture, ada kamera atau pemindai yang tersambung?", said: /tidak|belum|kosong/i } },
+  { id: "print", set: "new", a: { words: "di Print Center, ada berapa pekerjaan cetak?", said: /\d|tidak|belum|kosong/i } },
+  { id: "store", set: "new", a: { words: "di App Store, cari Telegram", shown: /Telegram/ } },
+  { id: "script", set: "new", a: { words: "di Script Editor, buat skrip baru berisi return 5", shown: /return 5/ } },
+  { id: "automator", set: "new", a: { words: "di Automator, buat Workflow baru", shown: /Untitled|Run AppleScript|Library/ } },
+  { id: "settings", set: "new", a: { words: "di System Settings, buka Login Items & Extensions", shown: /Open at Login|Allow in the Background/i } },
+  { id: "quotes", set: "new", a: { words: 'di Script Editor, buat skrip baru berisi display dialog "halo"', shown: /display dialog/ } },
+  { id: "shortcuts", set: "new", a: { words: "di Shortcuts, buka Gallery", shown: /Gallery/ } },
+  { id: "terminal", set: "new", a: { words: "di Terminal, buka jendela baru", shown: /-bash|-zsh/ } },
+  { id: "weather", set: "new", a: { words: "di Weather, cari Bandung, berapa suhunya?", said: /\d+ ?(°|derajat)/ } },
+  { id: "disk", set: "new", a: { words: "di Disk Utility, berapa ruang yang masih kosong di Macintosh HD?", said: /\d+([.,]\d+)? ?GB/ } },
 ];
 
 /** The tasks of `ids`, or the ids nobody knows. `all`: those the release is measured with. */
@@ -224,6 +239,8 @@ export interface Rig {
   /** The model behind the product's prompt. */
   session(log: (line: string) => void): QuickSession;
   warmMs: number;
+  /** Where the window as each order left it is kept: what a program draws is in no list, so a person looks. */
+  shots?: string;
 }
 
 const after = (ms: number, fn: () => void) => {
@@ -318,9 +335,11 @@ export async function runOrder(id: string, order: Order, rig: Rig): Promise<{ ve
     while (out.more) out = await call("more", 1);
     ms = performance.now() - from;
     if (out.note) await call("told", 1);
-    if (order.shown) {
-      const now = await desk.agent({ agent: QUICK_AGENT, do: "see", image: false });
+    if (order.shown || rig.shots) {
+      const now = await desk.agent({ agent: QUICK_AGENT, do: "see", image: rig.shots !== undefined });
       if (!now.ok) tell(`the screen could not be read at the end: judged by the last look`);
+      const image = now.ok && "snap" in now ? now.snap?.image : undefined;
+      if (rig.shots && image) await Bun.write(join(rig.shots, `${id}.jpg`), Buffer.from(image, "base64"));
       screen = desk.text();
     }
   } catch (err) {
@@ -355,7 +374,7 @@ function realSession(folder: string, claude: string | undefined, model: string |
 function read(args: string[]) {
   const { values, positionals } = parseArgs({
     args, allowPositionals: true, strict: true,
-    options: { claude: { type: "string" }, model: { type: "string" }, words: { type: "string", default: "b" } },
+    options: { claude: { type: "string" }, model: { type: "string" }, words: { type: "string", default: "b" }, shots: { type: "string" } },
   });
   if (values.words !== "a" && values.words !== "b") throw new Error("--words is a or b.");
   const words: "a" | "b" = values.words;
@@ -375,7 +394,7 @@ export async function main(args: string[], print: (text: string) => void, made: 
     return BAD_OPTIONS;
   }
   const folder = mkdtempSync(join(tmpdir(), "cm-programs-"));
-  const rig: Rig = { command: o.command, session: realSession(folder, o.claude, o.model), warmMs: WARM_MS, ...made };
+  const rig: Rig = { command: o.command, session: realSession(folder, o.claude, o.model), warmMs: WARM_MS, shots: o.shots, ...made };
   const verdicts: Verdict[] = [];
   try {
     for (const task of o.tasks) {

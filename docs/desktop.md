@@ -28,12 +28,27 @@ macOS may later turn a permission off, or ask about Screen Recording again. The 
 ## When it asks
 
 An agent asks before it pays, sends, calls, publishes, deletes, logs in, installs or signs something; before it acts in
-System Settings, a terminal, a code editor, a launcher such as Raycast, Installer, Disk Utility, Activity Monitor or
-this app itself; before it ends a program or process, as with Quit or Force Quit; and when it cannot tell what Enter
-or a shortcut will do. In System Settings, Disk Utility and Activity Monitor looking around goes without a question: choosing a row or tab, scrolling, and clicking or typing in the search field; in Activity Monitor also sorting by a column. In programs it need not ask in, a button that only says Stop goes too, unless it says that it stops a program or process.
+this app itself; and before it ends a program or process, as with Quit or Force Quit.
 
-A button without a name is pressed only in the Mac's own programs, such as Digital Color Meter or Grapher. The agent asks about it in every other program, in web pages, in Safari, Mail, Messages, the App Store and the like, and wherever a risky word or a question stands
-around it. Letters typed where no text field is known follow the same rule, and a text with a space or a line break in it is asked about there. It also asks before it
+In a program that can run commands or change the Mac (System Settings, a terminal, a code editor, Script Editor, a launcher such as Raycast,
+Installer, Disk Utility, Activity Monitor) a second look at the picture says what each step leads to: you are asked when it runs or changes
+something, or when the look cannot tell. Scrolling and marking text go at once. These always ask there: Enter without a button that has a name, a line break in typed text, pasting,
+a middle click, answering an Open or Save window, dropping something into such a program, closing its window and quitting it.
+In System Settings, Disk Utility and Activity Monitor looking around goes without a question: choosing a row or tab, and clicking or typing in the search field; in Activity Monitor also sorting by a column. A row there may have any name, such as Touch ID & Password: it only opens its page. In programs it need not ask in, a button that only says Stop goes too, unless it says that it stops a program or process.
+
+When the screen does not say what a step does (a button without a name, Enter or a shortcut outside a plain text, letters typed where no text
+field is known), the agent must say what it leads to. If it says send, call, delete, pay, post, leave, accept or run, you are asked. If it says that nothing
+follows, a second look at the picture checks that; you are asked only when that look sees something else or cannot tell. A program being new or unknown is never the reason.
+
+You choose what is asked:
+
+| Ask me before | What it does |
+|---|---|
+| Risky things only (default) | As described here |
+| Risky and unknown things | Every step nobody can name is asked too, without a second look |
+| Nothing | Nothing is asked. Password fields and windows no agent may touch stay refused, and claude-manager's own window still asks, because a press there could change this very setting |
+
+An agent also asks before it
 
 - opens a script, an installer or a file nobody can name, by a double click, Open, cmd+O or cmd+down in Finder, "Open with …" in
   Quick Look, a stack in the Dock, Spotlight or a click in a browser's downloads. An ordinary file opens without a question. In your Desktop, Documents, Downloads and Library folders and on other disks only the name is looked at;
@@ -45,9 +60,8 @@ around it. Letters typed where no text field is known follow the same rule, and 
 - puts the Mac to sleep, locks it, logs you out or ends a program by force, from a menu or by a shortcut such as cmd+ctrl+Q.
 
 Enter goes without a question in programs that keep everything on this Mac and can undo it: Finder, TextEdit, Notes, Pages, Numbers,
-Keynote, Preview, Stickies and Freeform. In the Mac's other own programs, such as Contacts or Grapher, it goes when no risky word or
-question stands around the place it goes to, but not in Safari, Mail, Messages, FaceTime, the App Store, Siri and the like. It still asks when
-its button deletes something, in a sheet or window whose button cannot be read, and together with cmd, ctrl or alt.
+Keynote, Preview, Stickies and Freeform. It still asks when its button deletes something. In a sheet or window whose button cannot be read,
+together with cmd, ctrl or alt, and in every other program the agent says what it leads to, as above.
 
 "Accept all" for cookies asks: choose "Reject all" or "Only necessary" instead, which go without a question.
 
@@ -167,7 +181,11 @@ The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `f
 
 - `type "Report"` types where the keyboard is. When no text field has it yet, as just after `menu "File > New Folder"`, it waits up to
   2 seconds for one. If a list, a button or another control that takes no text still has it then, the step is refused and you are not
-  asked; where a program may draw its own editor, it types, and asks you first in a web page, a browser, mail, chat or a program the app does not know.
+  asked; where a program may draw its own editor, the agent first says what typing there leads to.
+- `click 412,96 as "send: to Rina: 7 am works"` or `key enter as "none: opens the first result"` ends a step with what it leads to. Agents always add it to a
+  click in pixels, a number without a name in the list and Enter outside a plain text. The first word is one of `none`, `send`, `call`, `delete`, `pay`, `post`,
+  `leave`, `accept` and `run` (a command, a script or a program starts or ends, or a setting of the Mac changes); `none` only when one more press puts it back. The words after it stand in the question you get, so they say
+  what goes out and to whom, or what is deleted, paid or started. A single command takes `--as "…"`.
 - `read "Notes"` gives the agent the whole text of that element, also what is not in view; `read` alone that of the document, page, table or list at work. One answer holds 20,000 characters (`--from 20000` goes on), one list 60,000. The text is not kept in the audit, on the page or anywhere else.
 
 - `select "Notes" "Monday"` marks a text, `select "Notes" "Dear" to "Regards"` all between two; `#2` takes the second one.

@@ -21,10 +21,10 @@ const on = (program: Partial<Probe>, t: Partial<Target> = {}, over: Partial<Prob
   const p = { ...METER, ...program };
   return { hash: "h", spot: "p", pid: 1, ...p, target: { role: "AXButton", subrole: "", name: "", help: "", context: [p.title], secure: false, trash: false, ...t }, ...over };
 };
-/** "go", the risk asked, or the refusal. */
+/** "go", the risk asked, why nobody knows what it does, or the refusal. */
 const said = (act: Act, p: Probe): string => {
   const v = judge(act, p, new Set(), A);
-  return "go" in v ? "go" : "ask" in v ? v.ask : v.refuse;
+  return "go" in v ? "go" : "ask" in v ? v.ask : "unknown" in v ? v.unknown : v.refuse;
 };
 const click = (over: object = {}): Act => ({ verb: "click", snap: "s", at: { ref: 1 }, ...over });
 const key = (keys: string, over: object = {}): Act => ({ verb: "key", snap: "s", keys, ...over });
@@ -44,16 +44,21 @@ const RISKY: Partial<Target>[] = [
 ];
 
 describe("a control without a name", () => {
-  test("1: goes in a native window with nothing risky around it", () => {
+  test("1: nobody knows what it does, also in a native window with nothing risky around it", () => {
     for (const role of ["AXPopUpButton", "AXMenuButton", "AXDisclosureTriangle", "AXSlider", "AXIncrementor", "AXImage", "AXButton", "AXCheckBox"]) {
-      for (const [how, act] of PRESSES) expect([role, how, said(act, on(METER, { role, context: ["Aperture Size", "R:", "38", "Loading…", METER.title] }))]).toEqual([role, how, "go"]);
+      for (const [how, act] of PRESSES) expect([role, how, said(act, on(METER, { role, context: ["Aperture Size", "R:", "38", "Loading…", METER.title] }))]).toEqual([role, how, "unnamed"]);
     }
-    expect(said(click(), on(METER, {}, { where: "behind" }))).toBe("go");
+    expect(said(click(), on(METER, {}, { where: "behind" }))).toBe("unnamed");
   });
 
-  test("2: asks by every road when a risky word or a question stands around it", () => {
-    // A word in its help names the risk itself.
-    for (const t of RISKY) for (const [how, act] of PRESSES) expect([t, how, judge(act, on(METER, { context: [METER.title], ...t }), new Set(), A)]).toEqual([t, how, { ask: t.help ? expect.any(String) : "unnamed", name: expect.any(String) }]);
+  test("2: never goes by any road when a risky word or a question stands around it", () => {
+    // A word in its help may name the risk itself.
+    for (const t of RISKY) for (const [how, act] of PRESSES) {
+      const verdict = judge(act, on(METER, { context: [METER.title], ...t }), new Set(), A);
+      if (t.help && "ask" in verdict) continue;
+      expect([t, how, verdict]).toEqual([t, how, { unknown: "unnamed", name: "" }]);
+    }
+    expect(said(click(), on(METER, { help: "Send" }))).toBe("send");
     expect(said(pick("Delete"), on(METER, { role: "AXPopUpButton" }))).toBe("delete");
     expect(said(key("space"), on(METER, {}, { effect: "Delete" }))).toBe("delete");
   });
@@ -76,14 +81,13 @@ describe("a control without a name", () => {
     expect(said(choose("File", "x"), on(METER, { role: "AXMenuItem" }))).toBe("unnamed");
   });
 
-  test("goes whatever its kind, by click, space and letters without white space", () => {
+  test("no kind of its own makes it known, by click, space or letters", () => {
     // The last one is no kind of macOS: no list of kinds decides it.
-    for (const role of ["AXUnknown", "AXGroup", "AXImage", "AXScrollArea", "AXCanvasOfItsOwn"]) for (const program of [GRAPHER, METER]) {
-      for (const act of [click(), key("space"), type("sin(x)"), key("a")]) expect([role, act, said(act, on(program, { role }))]).toEqual([role, act, "go"]);
-      expect([role, said(type("a b"), on(program, { role }))]).toEqual([role, "shortcut"]);
-      // A click on a scroll area presses nothing, in every program.
-      if (role !== "AXScrollArea") for (const act of [click(), key("space"), type("abc")]) expect([role, act, said(act, on(program, { role, context: ["Delete"] }))]).not.toEqual([role, act, "go"]);
+    for (const role of ["AXUnknown", "AXGroup", "AXImage", "AXCanvasOfItsOwn"]) for (const program of [GRAPHER, METER]) {
+      for (const act of [click(), key("space"), type("sin(x)"), key("a")]) expect([role, act, said(act, on(program, { role }))]).not.toEqual([role, act, "go"]);
     }
+    // A click on a scroll area presses nothing, in every program.
+    expect([said(click(), on(GRAPHER, { role: "AXScrollArea" })), said(type("a"), on(GRAPHER, { role: "AXScrollArea" }))]).toEqual(["go", "shortcut"]);
   });
 
   test("11: asks when it has no kind, asks something itself, or its surroundings or program are not known", () => {
@@ -92,24 +96,19 @@ describe("a control without a name", () => {
     expect(said(click(), on(METER, { context: undefined }))).toBe("helper");
     expect(said(click(), on(METER, { secure: true }))).toBe("secure");
   });
-
-  test("the verdict stands on what is around it", () => {
-    const leans = (act: Act, p: Probe) => leansOnAround(act, p, new Set(), A);
-    expect([leans(click(), on(METER)), leans(key("space"), on(METER)), leans(type("y"), on(GRAPHER, { role: "AXGroup" }))]).toEqual([true, true, true]);
-    expect(leans(click(), on(METER, { name: "Zoom in" }))).toBe(false);
-  });
 });
 
 describe("letters where no text field is known", () => {
   const FORMULA = "y=x";
 
-  test("5: go in a native program", () => {
-    for (const role of ["AXGroup", "AXImage", "AXWindow", "AXScrollArea"]) for (const act of [type(FORMULA), key("a"), key("shift+a")]) expect([role, act, said(act, on(GRAPHER, { role }))]).toEqual([role, act, "go"]);
+  test("5: nobody knows what they do, also in a native program", () => {
+    for (const role of ["AXGroup", "AXImage", "AXWindow", "AXScrollArea"]) for (const act of [type(FORMULA), key("a"), key("shift+a")]) expect([role, act, said(act, on(GRAPHER, { role }))]).toEqual([role, act, "shortcut"]);
   });
 
-  test("5: a line break stays under the rule for Enter; any other white space asks", () => {
+  test("5: a line break goes back to the agent as a step of its own; other white space changes nothing", () => {
     const at = (effect?: string) => on(GRAPHER, { role: "AXGroup" }, { effect });
-    expect([said(type(`${FORMULA}\n`), at()), said(type(`${FORMULA}\n`), at("Delete"))]).toEqual(["shortcut", "delete"]);
+    expect(judge(type(`${FORMULA}\n`), at(), new Set(), A)).toEqual({ refuse: "bad-input", what: "End the text there and press enter as a step of its own." });
+    expect(said(type(`${FORMULA}\n`), at("Delete"))).toBe("delete");
     for (const text of ["a\t", " ", "del ", " del", "a b", "a b"]) expect([text, said(type(text), at())]).toEqual([text, "shortcut"]);
     expect(said(type("y=x"), on(GRAPHER, { role: "AXGroup", id: "deleteButton" }))).toBe("shortcut");
   });
@@ -145,10 +144,9 @@ describe("Enter where no default button is known", () => {
   const CONTACTS = { app: "Contacts", bundleId: "com.apple.AddressBook", title: "Contacts" };
   const field = (over: Partial<Target> = {}): Partial<Target> => ({ role: "AXTextField", name: "Company", ...over });
 
-  test("goes in the Mac's own programs, as a key and at the end of a text", () => {
-    for (const role of ["AXUnknown", "AXGroup", "AXTextField", "AXTextArea", "AXList", "AXButton"]) expect([role, said(key("enter"), on(GRAPHER, { role }))]).toEqual([role, "go"]);
-    expect([said(key("enter"), on(CONTACTS, field())), said(type("Bali\n"), on(CONTACTS, field())), said(key("enter"), on(CONTACTS, field(), { where: "behind" }))]).toEqual(["go", "go", "go"]);
-    expect(leansOnAround(key("enter"), on(CONTACTS, field()), new Set(), A)).toBe(true);
+  test("nobody knows in the Mac's own programs either, as a key and at the end of a text", () => {
+    for (const role of ["AXUnknown", "AXGroup", "AXTextField", "AXTextArea", "AXList", "AXButton"]) expect([role, said(key("enter"), on(GRAPHER, { role }))]).toEqual([role, "enter"]);
+    expect([said(key("enter"), on(CONTACTS, field())), said(type("Bali\n"), on(CONTACTS, field())), said(key("enter"), on(CONTACTS, field(), { where: "behind" }))]).toEqual(["enter", "enter", "enter"]);
   });
 
   test("asks with a held key, held down, and pressed several times", () => {
@@ -165,7 +163,10 @@ describe("Enter where no default button is known", () => {
   });
 
   test("asks in a page, a browser, mail, chat, Siri and every other maker's program", () => {
-    for (const p of ELSEWHERE) for (const role of ["AXTextField", "AXGroup", "AXUnknown"]) for (const act of [key("enter"), type("abc\n")]) expect([p.app, role, said(act, on(p, { role }))]).toEqual([p.app, role, "enter"]);
+    for (const p of ELSEWHERE) for (const role of ["AXTextField", "AXGroup", "AXUnknown"]) {
+      expect([p.app, role, said(key("enter"), on(p, { role }))]).toEqual([p.app, role, "enter"]);
+      expect([p.app, role, said(type("abc\n"), on(p, { role }))]).toEqual([p.app, role, role === "AXTextField" ? "enter" : "bad-input"]);
+    }
     expect(said(key("enter"), on(GRAPHER, { role: "AXGroup" }, { web: true }))).toBe("enter");
     for (const p of [SETTINGS, { app: "Terminal", bundleId: "com.apple.Terminal" }]) for (const act of [key("enter"), key("space"), click()]) expect([p.app, said(act, on(p, { role: "AXUnknown" }))]).toEqual([p.app, "protected-app"]);
   });
@@ -193,9 +194,8 @@ describe("a program that is not Apple's", () => {
     for (const category of [undefined, ""]) expect(both({ ...BLENDER, category })).toEqual(ASKED);
   });
 
-  test("a page within one of Apple's programs asks", () => {
-    expect(both(METER)).toEqual(["go", "go", "go"]);
-    expect(both(METER, {}, { web: true })).toEqual(ASKED);
+  test("one of Apple's programs is judged as any other, and so is a page within it", () => {
+    expect([both(METER), both(METER, {}, { web: true })]).toEqual([ASKED, ASKED]);
   });
 
   test("the new field is read strictly, and two looks at one target do not differ", () => {
@@ -271,29 +271,31 @@ describe("8: System Settings and Disk Utility", () => {
     for (const place of PLACES) for (const [act, t] of steps) expect([place.app, act, t, said(act, on(place, t))]).toEqual([place.app, act, t, "go"]);
   });
 
-  test("everything else asks", () => {
+  test("everything else asks or is looked at", () => {
     const steps: [Act, Partial<Target>, Partial<Probe>?][] = [
       [click(), { role: "AXCheckBox", name: "Wi-Fi" }, { on: true }], [click(), { role: "AXCheckBox" }, { on: false }], [click(), { role: "AXSwitch", name: "Wi-Fi" }], [click(), row, { on: true }], [click(), row, { on: null }],
-      ...["Erase", "First Aid", "Details…", ""].map((name): [Act, Partial<Target>] => [click(), { name }]), [click(), { role: "AXPopUpButton" }], [click(), { role: "AXSlider" }], [scroll, { role: "AXSlider" }], [set("4"), { role: "AXSlider" }],
+      ...["First Aid", "Details…", ""].map((name): [Act, Partial<Target>] => [click(), { name }]), [click(), { role: "AXPopUpButton" }], [click(), { role: "AXSlider" }], [scroll, { role: "AXSlider" }], [set("4"), { role: "AXSlider" }],
       [click(), { role: "AXMenuItem", name: "Show All" }], [choose("View", "Show All"), { role: "AXMenuItem", name: "Show All" }], [click(), { role: "AXRadioButton", name: "Dark" }], [click(), { role: "AXStaticText", name: "Dark" }],
       [key("enter"), search], [type("sound\n"), search], [type("x"), { role: "AXTextField", name: "Network name" }], [type("x"), { role: "AXGroup" }], [key("space"), row], [key("x"), row], [pick("General"), { role: "AXOutline" }],
       [click(), { role: "AXTextField", name: "Network name" }], [click({ button: "right" }), search], [click({ count: 2 }), row], [click({ button: "right" }), row], [click({ hold: ["cmd"] }), row], [click({ ms: 500 }), row], [drag, row, { to: on(SETTINGS, row).target }],
       [click(), row, { owner: { pid: 2, app: "Terminal", bundleId: "com.apple.Terminal" } }], [click(), row, { title: "claude-manager" }], [click(), { ...row, role: "" }], [scroll, { role: "" }],
     ];
     for (const place of PLACES) for (const [act, t, over] of steps) expect([place.app, act, t, said(act, on(place, t, over))]).toEqual([place.app, act, t, "protected-app"]);
+    for (const place of PLACES) expect(judge(click(), on(place, { name: "Erase" }), new Set(), A)).toEqual({ ask: "delete", name: "Erase" });
   });
 
-  test("a risky word on a row, a password field and a program known only by its name keep their rules", () => {
-    expect(said(click(), on(SETTINGS, { ...row, name: "Sign in, with your Apple Account" }))).toBe("login");
+  test("a risky word on a row (its page only opens), a password field and a program known only by its name keep their rules", () => {
+    expect(said(click(), on(SETTINGS, { ...row, name: "Sign in, with your Apple Account" }))).toBe("go");
     expect(said(type("x"), on(SETTINGS, { ...search, secure: true }))).toBe("secure");
     expect(said(click(), on({ ...SETTINGS, bundleId: "x" }, row))).toBe("protected-app");
   });
 });
 
-test("9: programs that run commands ask at every step, password managers are refused", () => {
+test("9: in programs that run commands only a scroll goes by the rules alone, password managers are refused", () => {
   const row = { role: "AXRow", name: "General", row: ["General"] };
   const asked = [["Terminal", "com.apple.Terminal"], ["iTerm2", "com.googlecode.iterm2"], ["Code", "com.microsoft.VSCode"], ["Script Editor", "com.apple.ScriptEditor2"], ["Automator", "com.apple.Automator"], ["Shortcuts", "com.apple.shortcuts"], ["Installer", "com.apple.installer"], ["claude-manager", "com.makuro.claude-manager"]] as const;
-  const steps: [Act, Partial<Target>][] = [[click(), row], [click(), {}], [scroll, row], [type("ls"), { role: "AXGroup" }], [key("a"), { role: "AXTextField", subrole: "AXSearchField" }], [type("ls"), { role: "AXTextField", subrole: "AXSearchField" }]];
+  const steps: [Act, Partial<Target>][] = [[click(), row], [click(), {}], [scroll, { role: "AXSlider" }], [type("ls"), { role: "AXGroup" }], [key("a"), { role: "AXTextField", subrole: "AXSearchField" }], [type("ls"), { role: "AXTextField", subrole: "AXSearchField" }]];
   for (const [app, bundleId] of asked) for (const [act, t] of steps) expect([app, act, said(act, on({ app, bundleId }, t))]).toEqual([app, act, "protected-app"]);
+  for (const [app, bundleId] of asked) expect([app, said(scroll, on({ app, bundleId }, row))]).toEqual([app, app === "claude-manager" ? "protected-app" : "go"]);
   for (const bundleId of ["com.1password.1password", "com.apple.Passwords", "com.apple.UserNotificationCenter"]) for (const [act, t] of steps) expect([bundleId, act, said(act, on({ app: "x", bundleId }, t))]).toEqual([bundleId, act, "never"]);
 });

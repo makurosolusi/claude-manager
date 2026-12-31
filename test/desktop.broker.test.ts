@@ -13,7 +13,7 @@ import { realBrokerDeps } from "../src/server/desktop.deps.ts";
 import { askTitle, detailLine } from "../src/server/desktop.say.ts";
 import { actLimitMs } from "../src/server/desktop.step.ts";
 import { askLine, SAY } from "../src/web/lib/desktop.ts";
-import { A, act, ask, B, C, click, makeRig, MIN, moving, NEVER, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
+import { A, act, ask, B, C, click, makeRig, MIN, moving, NEVER, NONE, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
 import { expectMode } from "./test.platform.ts";
 
@@ -288,6 +288,116 @@ test("allowed from another device while the Mac is locked, or after the card's e
     await r.broker.allow(true);
     expect([r.rig.count("resume"), r.rig.count("card-close")]).toEqual([1, 0]);
   }
+});
+
+// ---- the card of the choice "nothing" ----
+
+/** The card for "nothing" is open, and how often a Yes stored it. */
+async function choosing(r: Rig) {
+  const seen = { stored: 0, id: "" };
+  expect(await r.broker.chooseNothing(async () => void seen.stored++)).toBe("card");
+  seen.id = r.rig.last("card")!.ask as string;
+  expect(r.broker.view().choosing).toBe(true);
+  return seen;
+}
+
+test("the card for nothing: its words in Indonesian, one card for two presses, one Yes stores once", async () => {
+  const r = makeRig();
+  r.rig.config = { enabled: true, lang: "id" };
+  const c = await choosing(r);
+  expect(r.rig.last("card")).toMatchObject({ kind: "allow", title: "Biarkan agent mengerjakan semuanya tanpa bertanya?" });
+  expect(await r.broker.chooseNothing(async () => void c.stored++)).toBe("card");
+  expect(r.rig.count("card")).toBe(1);
+  r.rig.emit({ ev: "card", ask: c.id, yes: true });
+  r.rig.emit({ ev: "card", ask: c.id, yes: true });
+  expect([c.stored, r.broker.view().choosing, r.rig.count("resume")]).toEqual([1, undefined, 0]);
+});
+
+test("the card for nothing ends after a minute: a late Yes stores nothing, and the next try has a new card", async () => {
+  const r = makeRig();
+  const c = await choosing(r);
+  await r.rig.advance(MIN);
+  expect(r.broker.view().choosing).toBeUndefined();
+  r.rig.emit({ ev: "card", ask: c.id, yes: true });
+  expect(c.stored).toBe(0);
+  expect((await choosing(r)).id).not.toBe(c.id);
+});
+
+test("Stop, turning off, a locked screen or a lost helper takes the card for nothing away; Allow again still works", async () => {
+  const ends: ((r: Rig) => unknown)[] = [
+    (r) => r.broker.stop(), (r) => r.broker.disable(), (r) => r.rig.emit({ ev: "screen", locked: true }), (r) => r.rig.die(),
+    (r) => void (r.rig.config = { ...r.rig.config, enabled: false }),
+  ];
+  for (const end of ends) {
+    const r = makeRig();
+    await see(r);
+    const c = await choosing(r);
+    await end(r);
+    await settle();
+    expect(r.broker.view().choosing).toBeUndefined();
+    r.rig.config = { ...r.rig.config, enabled: true };
+    await r.broker.status();
+    r.rig.emit({ ev: "screen", locked: false });
+    r.rig.emit({ ev: "card", ask: c.id, yes: true });
+    await r.rig.advance(2_000);
+    expect([c.stored, r.rig.count("card")]).toEqual([0, 1]); // never drawn again by itself
+    r.broker.stop();
+    expect(await r.broker.allow(false)).toBe("card");
+    expect(r.rig.last("card")!.title).toBe("Let agents use this Mac again?");
+    r.rig.emit({ ev: "card", ask: r.rig.last("card")!.ask as string, yes: true });
+    expect(r.broker.view().state).toBe("ready");
+  }
+});
+
+test("a Stop while the card for nothing is still being drawn: no card stays, and the page hears that it was closed", async () => {
+  const r = makeRig();
+  let drawn = () => {};
+  r.rig.on.card = () => new Promise((resolve) => (drawn = () => resolve({})));
+  const going = r.broker.chooseNothing(async () => {});
+  await settle();
+  r.broker.stop();
+  drawn();
+  expect(await going).toBe("closed");
+  expect(r.broker.view().choosing).toBeUndefined();
+});
+
+test("on a locked Mac there is no card for nothing", async () => {
+  const r = makeRig();
+  await see(r);
+  r.rig.emit({ ev: "screen", locked: true });
+  expect(await r.broker.chooseNothing(async () => {})).toBe("closed");
+  expect([r.rig.count("card"), r.broker.view().choosing]).toEqual([0, undefined]);
+});
+
+test("Allow again takes the place of the card for nothing, from here and from another device", async () => {
+  for (const elsewhere of [false, true]) {
+    const r = makeRig();
+    const card = cardHelper(r);
+    await see(r);
+    r.broker.stop();
+    const c = await choosing(r);
+    await r.broker.allow(elsewhere);
+    expect(r.rig.calls.filter((x) => x.m === "card-close").map((x) => x.fields)).toEqual([{ ask: c.id }]);
+    if (!elsewhere) card.answer(true);
+    await settle();
+    expect(c.stored).toBe(0);
+    expect(await act(r, click(await see(r)))).toEqual({ ok: true });
+  }
+});
+
+test("an agent's question takes the place of the card for nothing, and his Yes counts as ever", async () => {
+  const r = makeRig();
+  const card = cardHelper(r);
+  r.rig.probe = probeOf("Send");
+  const snap = await see(r);
+  const c = await choosing(r);
+  expect(await act(r, click(snap))).toMatchObject({ held: { name: "Send" } });
+  expect(r.rig.last("card")).toMatchObject({ kind: "ask", name: "Send" });
+  expect(r.broker.view()).toMatchObject({ state: "asking" });
+  expect(r.broker.view().choosing).toBeUndefined();
+  card.answer(true);
+  expect(await act(r, click(snap))).toEqual({ ok: true });
+  expect(c.stored).toBe(0);
 });
 
 // ---- case 4: the owner has the mouse ----
@@ -1576,7 +1686,7 @@ test("the card says what the page says, in both languages", () => {
 const typing = (snap: string, text: string): Act => ({ verb: "type", snap, text });
 /** Types, and lets the time pass in which a text field may still come. */
 async function typed(r: Rig, text: string) {
-  const going = act(r, typing(await see(r), text));
+  const going = act(r, typing(await see(r), text), A, NONE);
   await r.rig.advance(2_500, 100);
   return going;
 }
@@ -1617,7 +1727,7 @@ async function turning(r: Rig, before: Probe, after: Probe | HelperError, ms: nu
   r.rig.on.probe = () => (r.rig.now() < at ? { probe: before } : after instanceof HelperError ? Promise.reject(after) : { probe: after });
   const start = r.rig.now();
   let end = -1;
-  const going = act(r, typing(snap, text)).then((got) => ((end = r.rig.now() - start), got));
+  const going = act(r, typing(snap, text), A, NONE).then((got) => ((end = r.rig.now() - start), got));
   await r.rig.advance(3_000, 100);
   return { got: await going, end };
 }
@@ -1711,10 +1821,14 @@ test("field 6: a password field comes instead: secure, nothing typed", async () 
   expect([why(got), end, r.rig.count("act"), r.rig.count("card")]).toEqual(["secure", 100, 0, 0]);
 });
 
-test("field 7, 13: a protected app asks at once, and fill has its own refusal at once", async () => {
-  const r = makeRig(), list = focused("AXList", "", { app: "Terminal", bundleId: "com.apple.Terminal" });
-  const { got, end } = await turning(r, list, list, 0);
-  expect([(got as { held: { risk: string } }).held.risk, end]).toEqual(["protected-app", 0]);
+test("field 7, 13: Enter in a protected app asks at once, its list takes no text, and fill has its own refusal at once", async () => {
+  const over = { app: "Terminal", bundleId: "com.apple.Terminal" }, list = focused("AXList", "", over);
+  const { got, end } = await turning(makeRig(), list, list, 0);
+  expect([why(got), end]).toEqual(["bad-input", 2_000]);
+  const r = makeRig(), from = r.rig.now();
+  r.rig.probe = focused("AXTextArea", "shell", over);
+  expect(await act(r, { verb: "key", snap: await see(r), keys: "enter" })).toMatchObject({ held: { risk: "protected-app" } });
+  expect(r.rig.now()).toBe(from);
   const f = makeRig();
   f.rig.probe = focused("AXList");
   expect(await act(f, { verb: "fill", snap: await see(f), at: { ref: 1 }, text: "x" })).toMatchObject({ refused: "bad-input", message: expect.stringContaining("This is no text field.") });
@@ -1844,7 +1958,7 @@ test("case 1: the title or the texts around the target change: pressed, once, at
 /** One action while the screen turns into `turns`: what came of it, how much was pressed and how often it was tried. */
 async function during(r: Rig, first: Probe, turns: (Probe | HelperError)[], a: (snap: string) => Act) {
   const pressed = moving(r, first, turns);
-  const going = act(r, a(await see(r)));
+  const going = act(r, a(await see(r)), A, NONE);
   await r.rig.advance(3_000);
   return [why(await going), pressed.length, r.rig.count("act")];
 }

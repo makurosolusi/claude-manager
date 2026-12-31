@@ -245,10 +245,10 @@ func cutOut(_ image: CGImage, _ piece: CGRect, of area: CGRect) -> CGImage? {
 
 /// Which part of a picture's area shows a target, in global points: enough around it to tell what is approved (who gets the mail, about
 /// what). Moved inside at an edge, never smaller than the area allows; nil for a target outside of it.
-func pieceArea(of area: CGRect, around frame: CGRect, point: CGPoint) -> CGRect? {
-  let side: CGFloat = 480, width = min(side, area.width), height = min(side, area.height), none = frame.isNull || frame.isEmpty
+func pieceArea(of area: CGRect, around frame: CGRect, point: CGPoint, size: CGSize = CGSize(width: 480, height: 480)) -> CGRect? {
+  let width = min(size.width, area.width), height = min(size.height, area.height), none = frame.isNull || frame.isEmpty
   // A very large element (a page) says little: show the part around the pointer.
-  let middle = CGPoint(x: none || frame.width > side ? point.x : frame.midX, y: none || frame.height > side ? point.y : frame.midY)
+  let middle = CGPoint(x: none || frame.width > size.width ? point.x : frame.midX, y: none || frame.height > size.height ? point.y : frame.midY)
   guard area.insetBy(dx: -1, dy: -1).contains(middle) else { return nil }
   return CGRect(x: min(max(area.minX, middle.x - width / 2), area.maxX - width), y: min(max(area.minY, middle.y - height / 2), area.maxY - height), width: width, height: height)
 }

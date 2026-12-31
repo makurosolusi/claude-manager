@@ -58,7 +58,7 @@ const MOVE_RE = /^(?:move|pindahkan)\b.*\b(?:here|ke sini)$/iu;
 /** The menu items a step names or presses, and that of its shortcut. */
 const itemsOf = (act: Act, p: Probe): string[] =>
   [...(act.verb === "choose" ? act.path : act.verb === "click" && isMenuItem(p.target) ? [nameOf(p.target)] : []), p.effect ?? ""].map(tidy);
-const pastes = (act: Act, p: Probe): boolean => {
+export const pastes = (act: Act, p: Probe): boolean => {
   const keys = act.verb === "key" ? parseKeys(act.keys) : null;
   return (!!keys && keys.key === "v" && keys.mods.includes("cmd")) || itemsOf(act, p).some((s) => PASTE_RE.test(s));
 };
@@ -78,7 +78,7 @@ const isSearch = ({ role, subrole }: Probe["target"]): boolean => /^(?:ax)?searc
 const isHidden = (name: string): boolean => /^\.[^.]/.test(name) || /^(?:library|perpustakaan|pustaka)$/i.test(name);
 
 /** Whether this gives the program what is chosen there, as `file` does at its end. */
-function answers(act: Act, p: Probe): boolean {
+export function answers(act: Act, p: Probe): boolean {
   const { target: t, panel, opens } = p;
   if (act.verb === "type" || act.verb === "fill") return NEWLINE_RE.test(act.text);
   if (act.verb === "key") {

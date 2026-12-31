@@ -464,6 +464,7 @@ test("the picture box says which window it shows, or why it is empty, in both la
       [{ ...behind, canWatch: true }, "></figcaption>", large], // no picture drawn yet, so no words
       [{ state: "working", user }, t.front, low],
       [{ state: "ready" }, t.here, low],
+      [{ state: "ready", canWatch: true }, "></figcaption>", low], // from another device: nothing comes until an agent works
       [{ ...behind, state: "locked" }, t.here, low],
       [{ ...behind, state: "paused", away: "Safari" }, t.here, low], // no picture comes until the window is back
       [{ ...behind, state: "paused", away: "Safari", canWatch: true }, "></figcaption>", large], // its empty text: the live page test
@@ -509,7 +510,7 @@ test("the page's icon is the mouse pointer, not the theme button's monitor", () 
 
 test("the hint beside No takes the free width, and the picture of the place sits beside the words when wide", () => {
   const html = shown("en", asking());
-  expect(html).toContain('<p class="min-w-0 grow basis-48 text-sm">Answer on the card on this Mac.</p>');
+  expect(html).toContain('<p class="min-w-0 grow basis-48 text-sm">To agree, click Yes on the card that appeared on this Mac.</p>');
   expect(html).toContain('class="flex flex-col gap-2 sm:flex-row sm:items-start"');
   expect(shown("en", { ...asking(), ask: { ...asking().ask, crop: undefined } })).not.toContain("<img");
 });

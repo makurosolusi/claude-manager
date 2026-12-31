@@ -1,5 +1,6 @@
 import type { WorkView } from "../board/work.state.ts";
 import { isPermissionName } from "../browser/browser.permissions.text.ts";
+import { leadTitle } from "../desktop/desktop.titles.ts";
 import type { Act, DesktopNote } from "../desktop/desktop.types.ts";
 import type { Approval } from "../host/approvals.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
@@ -159,7 +160,9 @@ const DESKTOP_BARE: Partial<Record<Act["verb"], string>> = { type: "Type", fill:
 const DESKTOP_GRANT: Record<string, string> = { ax: "Accessibility", screen: "Screen Recording" };
 
 /** A name that is empty or only repeats the app's is left out, as in askTitle (src/server/desktop.say.ts). */
-function desktopQuestion(verb: Act["verb"] | null, name: string, app: string): string {
+function desktopQuestion(verb: Act["verb"] | null, name: string, app: string, leads?: string): string {
+  const led = leadTitle(leads, name, app, "en");
+  if (led) return led;
   const word = verb ? DESKTOP_VERB[verb] : "Use";
   const own = name.trim().toLowerCase();
   if (own && own !== app.trim().toLowerCase()) return `${word} "${name}" in ${app}?`;
@@ -176,8 +179,8 @@ function desktopEntry(n: NonNullable<NeedsSources["desktop"]>): Entry {
   const agent = (n.agent && line(n.agent.name)) || null;
   const app = line(n.app);
   return entry("desktop", {
-    ...base, title: `${agent ?? "An agent"} asks about this Mac`, detail: desktopQuestion(n.verb, name, app),
-    ...say("desktop-click", { agent, verb: n.verb ?? "other", name, app }),
+    ...base, title: `${agent ?? "An agent"} asks about this Mac`, detail: desktopQuestion(n.verb, name, app, n.leads),
+    ...say("desktop-click", { agent, verb: n.verb ?? "other", name, app, ...(n.leads ? { leads: n.leads } : {}) }),
   });
 }
 
