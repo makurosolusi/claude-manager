@@ -90,7 +90,7 @@ The ways:
 | Room noise at -40 and -33 dB, turns with a false voice | 192 | 0 | 0 | **0** | 0 | 0 | 0 |
 | Other sounds at -35 dB taken for a voice | 96 | 5 | 7 | **7** | 11 | 7 | 9 |
 | Other sounds at -20 dB taken for a voice | 96 | 8 | 10 | **14** | 14 | 13 | 14 |
-| Of all 192: 0.4 s or longer, enough to be sent | 192 | 7 | 11 | **14** | 17 | 15 | 16 |
+| Of all 192: 0.4 s or longer, enough to be written down | 192 | 7 | 11 | **14** | 17 | 15 | 16 |
 | The page's own reply, replies 1-6, with a leftover | 88 | 9 | 10 | **10** | - | - | - |
 
 - In the silent turns of the first trial (102 of them) a, b and c take nothing for a voice.
@@ -143,6 +143,49 @@ The level alone on raw sound (no neural detector). Only his turn may use another
 
 Raw sound at 0.006 is about as good as the lifted sound at 0.03 (74.0 against 64.6 % at -35 dB). As the detector reads the lifted sound, 0.03 stays the value to build.
 
+### Do the longer other sounds end as text that is sent? No.
+
+Every other sound of 0.4 s or longer from the table above, taken through the rest of a first turn: the clip the page would send (`speechWindows`, joined), the recogniser, then the code's own `cleanTranscript`, `phantomThanks`, `endWords`, `pauseWords` and `gateOf`. **Sent with c: 0 of 15. Sent with t: 0 of 13.** The recogniser writes "Terima kasih." for 25 of the 28 and nothing for the other 3.
+
+"ms" is from the first to the last reading, as the page counts; * means the stretches alone add up to less than 0.4 s. "Clear" is `Vad.clear()`, the ms with a probability of at least `CONV.CLEAR_PROB` (0.95).
+
+| Sound | Loudness | Way | ms | Clear ms | Text | Result |
+|---|---|---|---|---|---|---|
+| ring-motorcycle | -20 dB | c | 3600 | 0 | Terima kasih. | dropped by `phantomThanks` |
+| ring-reflection | -20 dB | c | 500 | 0 | Terima kasih. | dropped by `phantomThanks` |
+| ring-circuit | -35 dB | c | 1350 | 0 | Terima kasih. | dropped by `phantomThanks` |
+| ring-circuit | -20 dB | c | 1650 | 0 | Terima kasih. | dropped by `phantomThanks` |
+| alert-welcome | -35 dB | c | 750 | 0 | Terima kasih. | dropped by `phantomThanks` |
+| coughing 1-52266 | -20 dB | c | 1350 | 250 | Terima kasih. | dropped by `phantomThanks` |
+| breathing 1-18631 | -20 dB | c | 2000 | 0 | none | dropped, no text |
+| breathing 1-36393 | -35 dB | c | 500 | 200 | Terima kasih. | dropped by `phantomThanks` |
+| breathing 1-36393 | -20 dB | c | 500 | 0 | none | dropped, no text |
+| laughing 1-1791 | -35 dB | c | 800 | 150 | Terima kasih. | dropped by `phantomThanks` |
+| laughing 1-1791 | -20 dB | c | 1950 | 1750 | Terima kasih. | dropped by `phantomThanks` |
+| laughing 1-30043 | -35 dB | c | 1550 | 0 | Terima kasih. | dropped by `phantomThanks` |
+| laughing 1-30043 | -20 dB | c | 900 | 100 | Terima kasih. | dropped by `phantomThanks` |
+| laughing 1-36164 | -20 dB | c | 2450 | 1300 | Terima kasih. | dropped by `phantomThanks` |
+| crying baby 1-187207 | -20 dB | c | 1550* | 50 | Terima kasih. | dropped by `phantomThanks` |
+| ring-chalet | -20 dB | t | 550 | 0 | Terima kasih. | dropped by `phantomThanks` |
+| ring-reflection | -20 dB | t | 450 | 50 | Terima kasih. | dropped by `phantomThanks` |
+| ring-circuit | -35 dB | t | 1050* | 0 | Terima kasih. | dropped by `phantomThanks` |
+| ring-circuit | -20 dB | t | 1300 | 0 | Terima kasih. | dropped by `phantomThanks` |
+| ring-arpeggio | -20 dB | t | 1250* | 0 | none | dropped, no text |
+| alert-welcome | -35 dB | t | 600 | 0 | Terima kasih. | dropped by `phantomThanks` |
+| coughing 1-52266 | -35 dB | t | 950 | 0 | Terima kasih. | dropped by `phantomThanks` |
+| breathing 1-36393 | -35 dB | t | 500 | 0 | Terima kasih. | dropped by `phantomThanks` |
+| breathing 1-36393 | -20 dB | t | 500 | 0 | Terima kasih. | dropped by `phantomThanks` |
+| laughing 1-1791 | -35 dB | t | 1100 | 200 | Terima kasih. | dropped by `phantomThanks` |
+| laughing 1-1791 | -20 dB | t | 1200 | 400 | Terima kasih. | dropped by `phantomThanks` |
+| laughing 1-30043 | -35 dB | t | 1500 | 0 | Terima kasih. | dropped by `phantomThanks` |
+| laughing 1-30043 | -20 dB | t | 3200* | 0 | Terima kasih. | dropped by `phantomThanks` |
+
+- Control: 12 of his -45 dB answers with c, through the same steps, all came out as his sentences and would be sent.
+- **The lifted sound pushes no ringtone over 0.95**: the highest is 0.941. Today's sound does, once: ring-reflection reaches 0.973 for 50 ms, still under `CLEAR_MS` (100).
+- Coughs, breaths and laughs do get clearer: 6 sounds reach `CLEAR_MS` with c, 2 with t. That breaks no check here, because `phantomThanks` drops a lone thanks however clear it is. So no constant has to change for an open-microphone turn.
+- It would matter only while he holds the key (`byHand`): then a lone thanks passes from `THANKS_CLEAR_MS` (250) on, which 3 of these sounds reach with c and 1 with t.
+- No probability limit would separate the sounds from him: the clearest laugh has 1750 ms at 0.95, and 2 of his 96 answers at -45 dB have less than 100 ms (with t: none). At 0.99 the laugh keeps 1350 ms and 10 answers fall below 100.
+
 ### How it was measured
 
 How: 16 rooms of the first trial, conversation B, the kept canceller with gain control off. Each of 96 answers (20 different sentences, engine voices) was put in at all four loudnesses. The sound was brought to 48 kHz, went through the real nodes in a silent `OfflineAudioContext` in Chrome, then to the same detector and recogniser. Words wrong come from the first 50 answers per loudness, the same ones for every way.
@@ -151,11 +194,11 @@ What it does not show:
 
 - A real microphone, a phone, or another browser's compressor. Safari and Firefox were not tried.
 - Whether voice prints made from raw sound still match the lifted sound.
-- Whether the texts of the extra false sounds are stopped by the later checks; only the detector was run on them.
+- For the texts of other sounds: the browser's own live words (taken as empty; other words there would replace a dropped thanks), voice prints (taken as "unsure") and the quick helper's verdict (taken as none). Sounds under 0.4 s were not written down; the page lets one through from 100 ms of clear voice on.
 - The level-only detector with a noise floor carried over from the turn before: here each turn began without one.
 - d, e and f on the page's own reply.
 
-Run again: `level.py`, then `gain.ts --ways a,b,c,d,e,f`, the same with `--only v --text` until nothing is left, then `gain.table.ts`. For g, t and the level alone: `level.py --today`, `gain.ts --more`, `more.table.ts` (all in `/tmp/claude/v2593d`).
+Run again: `level.py`, then `gain.ts --ways a,b,c,d,e,f`, the same with `--only v --text` until nothing is left, then `gain.table.ts`. For g, t and the level alone: `level.py --today`, `gain.ts --more`, `more.table.ts`. For the texts of the other sounds: `gain.ts --more --sounds` (add `--control` for his answers), `sounds.table.ts` (all in `/tmp/claude/v2593d`).
 
 ## Run the first trial again
 
