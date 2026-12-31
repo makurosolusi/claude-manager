@@ -1,0 +1,1 @@
+**It checks its own work on your screen.** After the steps of an order, the quick agent looks at the screen again, compares it with what you asked, and tries another way when something went wrong, before it says it is done.

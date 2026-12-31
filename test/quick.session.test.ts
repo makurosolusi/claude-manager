@@ -12,8 +12,10 @@ class FakeChild implements QuickChild {
   private exits = new Set<(exit: Exit, open: []) => void>();
 
   constructor(readonly argv: string[], readonly env: Record<string, string>) {}
-  send(text: string): void {
+  images: (readonly unknown[])[] = [];
+  send(text: string, _uuid: string, images: readonly unknown[] = []): void {
     this.sent.push(text);
+    this.images.push(images);
   }
   async interrupt() {
     this.interrupts++;
@@ -87,9 +89,9 @@ function harness(opts: { spawnThrows?: boolean } = {}) {
       t.fn();
     }
   };
-  const ask = (prompt = "q") => {
+  const ask = (prompt = "q", picture?: string) => {
     const texts: string[] = [];
-    return { texts, result: session.ask(prompt, (t) => void texts.push(t)) };
+    return { texts, result: session.ask(prompt, (t) => void texts.push(t), picture) };
   };
   return { session, children, logs, records, ends, advance, ask, child: (i = children.length - 1) => children[i]! };
 }
@@ -230,6 +232,25 @@ describe("quick session", () => {
     expect(await a.result).toBe("failed");
     expect(a.texts).toEqual([]);
     expect(h.child().interrupts).toBe(1);
+  });
+
+  test("a question with a picture carries it and has 6 s for its first text; none goes with the others or into a log", async () => {
+    const h = harness();
+    const a = h.ask("q", "UElD");
+    expect(h.child().images).toEqual([[{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: "UElD" } }]]);
+    h.advance(5_900);
+    h.child().delta("DONE");
+    h.child().end();
+    expect(await a.result).toBe("done");
+    const b = h.ask("q", "UElD");
+    h.advance(6_000);
+    expect(await b.result).toBe("failed");
+    h.child().end();
+    const c = h.ask("q");
+    expect(h.child().images.at(-1)).toEqual([]);
+    h.advance(2_500);
+    expect(await c.result).toBe("failed");
+    expect(JSON.stringify([h.logs, h.records])).not.toContain("UElD");
   });
 
   test("the wait for an earlier turn counts, and a turn that never ends gets the child replaced", async () => {

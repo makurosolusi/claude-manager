@@ -4,30 +4,36 @@ import { lookText } from "../desktop/desktop.look.ts";
 import { parseSteps } from "../desktop/desktop.steps.ts";
 import type { ActResult, Agent, AgentCall, Reason, Snap, Step } from "../desktop/desktop.types.ts";
 import type { QuickWhy } from "../voice/quick.types.ts";
-import { QUICK_STEPS, type QuickScreen } from "../voice/quick.words.ts";
+import type { QuickScreen } from "../voice/quick.words.ts";
 import { plainName } from "./desktop.apps.ts";
 import { ended as notRunning } from "./desktop.away.ts";
 import type { DesktopBroker } from "./desktop.broker.ts";
 import { errorText } from "./desktop.deps.ts";
+import { endsOrder, readLines, WAS_BEHIND } from "./quick.lines.ts";
 
 // Step lines of a quick order, run through the desktop broker as they arrive: the first at once, later ones gathered into one
 // list. The broker decides everything about the Mac; this only sends, waits and tells what was done.
 
 /** `behind`: seen in a program that need not be in front. */
 export interface SeenScreen extends QuickScreen { app?: string; behind?: true; browser?: true }
-/** Step texts. unsure: sent, or begun, with nothing to show it worked. failed: the one that stopped the order, begun or not; or null.
+/** Step texts. unsure: sent, or begun, with nothing to show it worked. failed: the one that stopped the list, begun or not; or null.
+ *  why: it ended the order (`endsOrder`), or only this round. because: the same for the session, in more words; it may hold text of the screen.
  *  app: the program of the last steps, when known. gone: the program to work in behind is not running. */
-export interface QuickRound { did: string[]; unsure: string[]; left: string[]; failed: string | null; why: QuickWhy | null; who: string | null; screen: SeenScreen | null; app?: string; gone?: string }
+export interface QuickRound { did: string[]; unsure: string[]; left: string[]; failed: string | null; why: QuickWhy | null; because?: string; who: string | null; screen: SeenScreen | null; app?: string; gone?: string }
+/** What the session is shown after a list. picture: base64, for the session alone. blind: there is no window to read, and `screen` only says so.
+ *  gone: as in QuickRound. */
+export interface QuickSight { screen: SeenScreen; picture?: string; blind?: true; gone?: string }
 /** `behind`: the program a typed order works in while the page he types in stays in front. */
 export interface QuickOrderHow { typed?: true; behind?: string }
 export interface QuickOrder {
+  /** Lines added after one failed are left, until the round is over. */
   add(line: string): void;
   /** `over`: no line of this round follows, so one that is held goes now. */
   rest(over?: boolean): Promise<QuickRound>;
   /** The line added last waits for the next one. */
   holds(): boolean;
-  /** The program the next look belongs to; undefined: what is in front. */
-  behind(): string | undefined;
+  /** The screen after the last list, with a picture: the places of the next lines belong to it. Null: nothing can be seen. */
+  look(): Promise<QuickSight | null>;
   end(): Promise<QuickRound>;
   cancel(): Promise<QuickRound>;
 }
@@ -47,7 +53,7 @@ const NOT_IN_FRONT: ReadonlySet<Reason> = new Set(["off", "unsupported", "permis
 /** How long a cancelled call may still take to answer with what it did. */
 const GRACE_MS = 500;
 const WAITABLE: ReadonlySet<Reason> = new Set(["busy", "paused", "asking", "locked", "away"]);
-const VERBS = new Set<string>(QUICK_STEPS);
+const NO_WINDOW = "(no window can be read there now)";
 
 type NotDone = Exclude<ActResult, { ok: true }>;
 const reasonOf = (no: NotDone): Reason => ("held" in no ? "asking" : no.refused);
@@ -105,6 +111,11 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
     let moved = false;
     let did: string[] = [], unsure: string[] = [], left: string[] = [];
     let why: QuickWhy | null = null, who: string | null = null, screen: SeenScreen | null = null;
+    /** Why this round stopped, while the order can go on. */
+    let stuck: QuickWhy | null = null;
+    let because: string | undefined;
+    /** The look whose picture the session was shown last. */
+    let shown: string | undefined;
     let failed: string | null = null, at: string | null = null; // at: where the list under way last stopped
     let used = false, released = false, started = false, closed = false, ended = false;
     let running = false, idle: Promise<void> = Promise.resolve();
@@ -153,8 +164,8 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
     }
 
     /** One list to its end. `todo` loses what was done; what stays is left. Null: all of it went. "front": refused behind before anything began. */
-    async function drive(steps: Step[], todo: Map<number, string>, inside?: string): Promise<QuickWhy | "front" | null> {
-      let next: AgentCall = { agent: AGENT, do: "run", steps: withNeeds(steps), ...(inside === undefined ? {} : { behind: inside }) };
+    async function drive(steps: Step[], todo: Map<number, string>, inside?: string, snap?: string): Promise<QuickWhy | "front" | null> {
+      let next: AgentCall = { agent: AGENT, do: "run", steps: withNeeds(steps), ...(snap === undefined ? {} : { snap }), ...(inside === undefined ? {} : { behind: inside }) };
       const all = todo.size;
       let got = 0, waited = 0;
       let waitedFor: Reason | null = null;
@@ -196,6 +207,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
             // It may have happened, so it is not one to send again.
             if (at !== null) unsure.push(at);
             todo.delete(run.stop.line);
+            because = run.stop.why.message;
             return run.stop.why.refused;
           }
           if (abort.signal.aborted) return "cancelled";
@@ -208,6 +220,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
           no = r;
         }
         const reason = reasonOf(no);
+        because = "message" in no ? no.message : undefined;
         if (inside !== undefined && todo.size === all && "refused" in no && !no.began && !NOT_IN_FRONT.has(reason)) {
           if (notRunning(no)) gone = inside;
           return "front";
@@ -235,7 +248,8 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
     }
 
     function fail(reason: QuickWhy): void {
-      why ??= reason;
+      if (endsOrder(reason)) why ??= reason;
+      else stuck ??= reason;
       if (reason === "busy") who = otherUser();
     }
 
@@ -249,9 +263,18 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
     const opens = (step: Step | undefined): boolean => behind !== undefined && step?.do === "app" && plainName(step.name) === plainName(behind);
 
     /** One list where it belongs: behind when it can, else in front. Afterwards `todo` holds what is left. */
-    async function runList(steps: Step[], todo: Map<number, string>): Promise<QuickWhy | null> {
+    async function runList(steps: Step[], todo: Map<number, string>, place: string | null): Promise<QuickWhy | null> {
       const inside = behind;
-      if (inside === undefined) return (await drive(steps, todo)) as QuickWhy | null;
+      if (inside === undefined) return (await drive(steps, todo, undefined, place === null ? undefined : shown)) as QuickWhy | null;
+      if (place !== null) {
+        // Only the pointer can use a place, and it needs the window in front, where the picture may look different.
+        behind = undefined;
+        const no = (await drive([{ line: 1, text: `app "${inside}"`, do: "app", name: inside }], new Map())) as QuickWhy | null;
+        if (no) return no;
+        at = place;
+        because = WAS_BEHIND;
+        return "see-first";
+      }
       const opener = opens(steps[0]) ? steps[0]! : null;
       if (opener && steps.length === 1) return (await drive(steps, todo)) as QuickWhy | null;
       const body = opener ? steps.slice(1) : steps;
@@ -283,7 +306,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
 
     async function pump(): Promise<void> {
       try {
-        while (queue.length && !why) {
+        while (queue.length && !why && !stuck) {
           if (!used) {
             const no = closedMac();
             if (no) {
@@ -294,24 +317,28 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
             holding++;
           }
           const lines = queue.splice(0);
-          const parsed = lines.every((line) => VERBS.has(line.split(/\s/, 1)[0]!)) ? parseSteps(lines.join("\n"), { readSvg: () => "" }) : null;
-          if (!parsed?.ok) {
+          const read = readLines(lines, shown);
+          if (!read.ok) {
             left.push(...lines);
             fail("bad-line");
+            failed = read.line;
+            because = read.because;
             break;
           }
-          const todo = new Map(parsed.steps.map((s) => [s.line, s.text]));
+          const todo = new Map(read.steps.map((s) => [s.line, s.text]));
           let stop: QuickWhy | null;
           at = null;
+          because = undefined;
           try {
-            stop = await runList(parsed.steps, todo);
+            stop = await runList(read.steps, todo, read.place);
           } catch (err) {
-            console.error(`quick steps: run a list of ${parsed.steps.length}: ${errorText(err)}`);
+            console.error(`quick steps: run a list of ${read.steps.length}: ${errorText(err)}`);
             stop = "helper";
           }
           if (stop) {
             fail(stop);
-            if (stop !== "cancelled") failed = at;
+            // Refused before the list began, it is the first step that could not be done.
+            if (stop !== "cancelled") failed = at ?? (stuck ? ([...todo.values()][0] ?? null) : null);
             left.push(...todo.values());
           }
         }
@@ -320,10 +347,33 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
         fail("helper");
       } finally {
         running = false; // before any await: a line added now starts its own pump
-        if (why) {
-          left.push(...queue.splice(0));
-          await free();
+        if (why || stuck) left.push(...queue.splice(0));
+        if (why) await free();
+      }
+    }
+
+    async function lookAgain(): Promise<QuickSight | null> {
+      const inside = behind;
+      /** Seen by the last list, without a picture. */
+      const before = screen ? { screen } : null;
+      shown = undefined;
+      try {
+        const got = await call({ agent: AGENT, do: "see", image: true, ...(inside === undefined ? {} : { behind: inside }) });
+        if (!got) return null; // cancelled
+        if (got.ok) {
+          if (!got.snap) return before;
+          const { image: picture, ...snap } = got.snap;
+          screen = screenOf(snap, inside);
+          if (picture) shown = snap.id;
+          return { screen, ...(picture ? { picture } : {}) };
         }
+        if (endsOrder(reasonOf(got))) return before;
+        const lost = inside !== undefined && "message" in got && notRunning(got) ? inside : undefined;
+        // A window he asked to close is not there any more: that is an answer to his words, and no failure.
+        return { screen: { mac: d.mac(), text: lost === undefined ? NO_WINDOW : `(${lost} is not running)` }, blind: true, ...(lost === undefined ? {} : { gone: lost }) };
+      } catch (err) {
+        console.error(`quick steps: look after a list: ${errorText(err)}`);
+        return before;
       }
     }
 
@@ -331,14 +381,20 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
     function settle(): Promise<QuickRound> {
       return (settling ??= idle.then(() => {
         settling = null;
-        const round = { did, unsure, left, failed, why, who, screen, app, gone };
+        const round = { did, unsure, left, failed, why: why ?? stuck, because, who, screen, app, gone };
         gone = undefined;
         did = [];
         unsure = [];
         left = [];
-        failed = null;
         return round;
       }));
+    }
+
+    /** The next lines are another answer, which knows what failed. */
+    function nextRound(): void {
+      leading = true;
+      stuck = failed = null;
+      because = undefined;
     }
 
     function start(): void {
@@ -369,6 +425,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
       add(written) {
         const lines = written.split("\n").map((l) => l.trim()).filter(Boolean);
         if (closed || why || !lines.length) return;
+        if (stuck) return void left.push(...lines);
         queue.push(...lines);
         if (!holds()) start();
       },
@@ -376,10 +433,10 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
         if (final) return final;
         if (!over) return settle();
         start();
-        return settle().then((round) => ((leading = true), round));
+        return settle().then((round) => (nextRound(), round));
       },
       holds,
-      behind: () => behind,
+      look: lookAgain,
       end: finish,
       cancel() {
         if (!ended && !abort.signal.aborted) {

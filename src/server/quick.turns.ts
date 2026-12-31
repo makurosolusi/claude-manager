@@ -1,9 +1,10 @@
 import type { QuickCall, QuickOut } from "../voice/quick.types.ts";
-import { againPrompt, quickPrompt, quickReader, type QuickFacts, type QuickPart } from "../voice/quick.words.ts";
+import { quickPrompt, quickReader, type QuickFacts, type QuickPart } from "../voice/quick.words.ts";
 import { errorText } from "./desktop.deps.ts";
 import { createQuickAhead } from "./quick.ahead.ts";
+import { type Ending, followOrder } from "./quick.follow.ts";
 import { type Closed, type QuickModeStore, saysDone } from "./quick.mode.ts";
-import { LOOKS_MAX, LOST_NOTE, saidNote, waitingText } from "./quick.notes.ts";
+import { LOST_NOTE, saidNote, waitingText } from "./quick.notes.ts";
 import { alertPieces, createOrderRun, type OrderRun, type Turn } from "./quick.order.ts";
 import type { QuickPastStore } from "./quick.past.ts";
 import type { QuickSession } from "./quick.session.ts";
@@ -41,9 +42,6 @@ const CLOSED_MAX_MS = 1_000;
 const TELLS_MODE: ReadonlySet<QuickCall["do"]> = new Set(["go", "more", "on", "off"]);
 
 const talkOf = (call: QuickCall): string => `${call.page} ${call.managerId}`;
-
-/** How the session's answer ended; "end": after its last step. */
-interface Ending { kind: QuickPart["kind"] | "end" | "failed"; text?: string }
 
 /** A late full stop is not a new word. */
 const wordsOf = (text: string) => text.toLowerCase().replace(/[.,!?…;:]+(?=\s|$)/gu, "").replace(/\s+/g, " ").trim();
@@ -117,22 +115,25 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
       kill(t);
     });
     for (const line of t.held) step(t, line);
+    // These words wait for an order that has done all it was asked and only waits to hear that it worked.
+    if (running?.checking() && !running.trouble()) {
+      void running.finish(null);
+      d.session.interrupt();
+    }
     t.opened.resolve();
   }
 
   /** Asks, and hands out the steps as they are written. */
-  async function ask(t: Turn, prompt: string): Promise<Ending> {
+  async function ask(prompt: string, onStep: (line: string) => void, picture?: string): Promise<Ending> {
     const reader = quickReader();
     let end: Ending = { kind: "end" };
     const take = (parts: QuickPart[]) => {
-      if (t.dead) return;
       for (const p of parts) {
-        if (p.kind !== "step") end = p;
-        else if (t.goAt === null) t.held.push(p.line);
-        else step(t, p.line);
+        if (p.kind === "step") onStep(p.line);
+        else end = p;
       }
     };
-    if ((await d.session.ask(prompt, (chunk) => take(reader.push(chunk)))) !== "done") return { kind: "failed" };
+    if ((await d.session.ask(prompt, (chunk) => take(reader.push(chunk)), picture)) !== "done") return { kind: "failed" };
     take(reader.end());
     return end;
   }
@@ -146,7 +147,11 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     if (t.dead) return;
     const works = d.mode.works(t.managerId), screen = seen === "gone" ? null : seen;
     t.more = { ...(t.typed ? { typed: true } : {}), ...(works ? { works } : {}) };
-    const end = await ask(t, quickPrompt(facts, screen, t.text, otherMs, t.more));
+    const end = await ask(quickPrompt(facts, screen, t.text, otherMs, t.more), (line) => {
+      if (t.dead) return;
+      if (t.goAt === null) t.held.push(line);
+      else step(t, line);
+    });
     // A hold is left out: replaced before its go, the turn must not come out as a pass.
     if (end.kind !== "failed" && end.kind !== "hold") judged.add(t);
     // Not one clean answer, and nothing has moved yet: the manager gets it whole, or on hold nobody does.
@@ -165,27 +170,17 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     settle(t, said ? { kind: "say", line: end.text!, mac: d.mac(), note: saidNote(end.text!) } : pass());
   }
 
-  /** The order's first answer ended as `end`: looks and goes on until it is over. */
-  async function follow(t: Turn, o: OrderRun, end: Ending): Promise<void> {
-    for (let looks = 1; end.kind === "look"; looks++) {
-      await o.rest(true);
-      if (o.failed() || o.closing()) break;
-      if (looks > LOOKS_MAX) return o.finish({ code: "too-long" });
-      const app = o.behind();
-      const screen = o.takeScreen() ?? (await d.steps.look(app));
-      if (screen === "gone") d.mode.gone(t.managerId, app!);
-      if (o.closing()) break;
-      if (!screen || screen === "gone") return o.finish({ code: "no-screen" });
-      end = await ask(t, againPrompt(t.text, screen, o.done(), t.more));
-    }
-    if (o.closing()) return o.ended;
-    if (end.kind === "say") {
-      if (!t.typed && !(await speak(t, end.text!))) return o.finish({ code: "unsaid", said: end.text! });
-      o.say(end.text!);
-    }
-    // An order that began is his: what is left of it can't be held back any more.
-    await o.finish(end.kind === "pass" || end.kind === "hold" ? { code: "manager" } : end.kind === "failed" ? { code: "broke-off" } : null);
-  }
+  /** The order's first answer ended as `end`: goes on until it is over. */
+  const follow = (t: Turn, o: OrderRun, end: Ending): Promise<void> =>
+    followOrder({
+      async ask(prompt, picture) {
+        const steps: string[] = [];
+        return { end: await ask(prompt, (line) => void steps.push(line), picture), steps };
+      },
+      speak: (text) => speak(t, text),
+      gone: (app) => d.mode.gone(t.managerId, app),
+      wanted: () => newest !== null && newest !== t && !newest.dead && newest.goAt !== null,
+    }, t, o, end);
 
   async function speak(t: Turn, text: string): Promise<boolean> {
     const heard = await d.say(t.managerId, text, t.goAt!).catch((err) => (d.log(`quick turns: say for ${t.managerId}: ${errorText(err)}`), false));

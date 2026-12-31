@@ -69,6 +69,7 @@ function rig(file = tempFile()) {
   const broker = {
     view: () => ({ state: "ready", grants: { ax: true, screen: true }, user: null }) as never,
     async agent(call: AgentCall, signal?: AbortSignal): Promise<ActResult> {
+      if (call.do === "see") return { ok: true, snap: { id: "s1", app: "Safari", title: "", nodes: [] } } as unknown as ActResult;
       if (call.do !== "run") return { ok: true };
       const steps = [...new Map(call.steps.map((s) => [s.line, s.text])).entries()];
       const cancelled = new Promise<"stopped">((resolve) => signal?.addEventListener("abort", () => resolve("stopped")));
@@ -82,7 +83,13 @@ function rig(file = tempFile()) {
   const turns = createQuickTurns({
     session: {
       start: () => {},
-      ask: (_prompt, onText) => new Promise((resolve) => void r.asks.push({ onText, resolve })),
+      ask: (prompt, onText) => new Promise((resolve) => {
+        r.asks.push({ onText, resolve });
+        if (!prompt.includes("Does the screen show")) return;
+        // The look after the steps: right, unless one of them failed.
+        onText(prompt.includes("\nNot done: ") ? "PASS" : "DONE");
+        resolve("done");
+      }),
       interrupt: () => r.asks.at(-1)?.resolve("dropped"),
       stop: async () => r.asks.at(-1)?.resolve("dropped"),
     },
@@ -255,7 +262,7 @@ test("open: while an order of that chat runs or its note is owed", async () => {
 
 test("an order that moved nothing and went back as a pass is never kept", async () => {
   const r = rig();
-  r.how = () => "not-found";
+  r.how = () => "denied"; // no other way may be tried, so go can still answer pass
   expect((await r.order(ONE)).kind).toBe("pass");
   await r.advance(600_000);
   await r.stop();

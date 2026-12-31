@@ -17,6 +17,9 @@ const IDLE: QuickFacts = { ...BUSY, busy: null };
 const SNAP = { id: "s1", app: "Finder", bundleId: "com.apple.finder", windowId: 1, title: "SECRET-SCREEN", display: { id: 1 }, nodes: [] } as unknown as Snap;
 const SAFARI = 'app "Safari"', TAB = "key cmd+t", NEXT = 'click "Go"';
 
+/** The look after the steps, where a test is not about it: right, unless the question tells of a step that failed. */
+const judged = (prompt: string): string => (prompt.includes("\nNot done: ") ? "PASS" : "DONE");
+
 type Ran = { stopAt?: number; why?: Reason; began?: true; unsure?: true };
 
 function rig() {
@@ -45,6 +48,8 @@ function rig() {
   const r = {
     advance, settle,
     facts: BUSY as QuickFacts | null,
+    /** Answers each question after steps at once; null: the test writes the answers (all of them: quick.follow.test.ts). */
+    later: judged as ((prompt: string) => string) | null,
     heard: true as boolean,
     sayFails: null as Error | null,
     state: "ready",
@@ -101,7 +106,12 @@ function rig() {
       start: () => void r.starts++,
       ask(prompt, onText) {
         r.asks.at(-1)?.resolve("dropped");
-        return new Promise((resolve) => void r.asks.push({ prompt, onText, resolve }));
+        return new Promise((resolve) => {
+          r.asks.push({ prompt, onText, resolve });
+          if (!r.later || !prompt.includes("Does the screen show")) return;
+          onText(r.later(prompt));
+          resolve("done");
+        });
       },
       interrupt: () => (r.interrupts++, r.asks.at(-1)?.resolve("dropped")),
       stop: async () => (r.stops++, r.asks.at(-1)?.resolve("dropped")),
@@ -157,6 +167,7 @@ test("another voice told with a hint is in the question", async () => {
 
 test("HOLD after an order began leaves the rest to the manager", async () => {
   const r = rig();
+  r.later = null;
   await r.hint(1, "x", `${SAFARI}\nLOOK`);
   const go = r.call("go", 1);
   await r.advance(60);
@@ -187,7 +198,7 @@ test("1: go answers at the first step, more tells the rest, one alert and no not
   expect(r.lists).toEqual([[SAFARI], [TAB]]);
   await r.advance(60_000);
   expect(r.alerts).toEqual([`Voice order on his Mac (Studio), "buka tab baru di Safari": carried out, nothing more to do. Done: ${SAFARI}; ${TAB}.`]);
-  expect(r.asks.length).toBe(1);
+  expect(r.asks.length).toBe(2); // the order, and whether it worked
 });
 
 /** The row's list after a Stop that came with `out` on screen. */
@@ -461,7 +472,8 @@ test("more waits for news, 20 s at the latest; of an order nobody knows it warns
 test("LOOK shows the screen again and goes on; a sentence after steps is spoken also for an idle manager", async () => {
   const r = rig();
   r.facts = IDLE;
-  await r.hint(1, "buka Safari", `${SAFARI}\nLOOK`);
+  r.later = null;
+  await r.hint(1, "buka Safari",`${SAFARI}\nLOOK`);
   const go = r.call("go", 1);
   await r.advance(60);
   await go;
@@ -478,16 +490,20 @@ test("after steps, PASS, a broken session, an unheard sentence and endless looks
   for (const [text, code, words, how] of cases) {
     const r = rig();
     r.heard = false;
+    r.later = null;
     await r.hint(1, "x", `${SAFARI}\n${TAB}\nLOOK`);
     const go = r.call("go", 1);
     await r.advance(60);
     await go;
     await r.write(text, how ? { how } : {});
+    if (how) await r.write(text, { how }); // asked once more
     const out = await r.call("more", 1);
     expect([out.why, out.did, out.line]).toEqual([code, [SAFARI, TAB], undefined]);
     expect(out.note).toContain(words);
   }
+  // 13: the seventh answer is the last one.
   const r = rig();
+  r.later = null;
   await r.hint(1, "x", `${SAFARI}\nLOOK`);
   const go = r.call("go", 1);
   await r.advance(60);
@@ -496,7 +512,7 @@ test("after steps, PASS, a broken session, an unheard sentence and endless looks
   expect(r.asks.length).toBe(7);
   const out = await r.call("more", 1);
   expect(out.why).toBe("too-long");
-  expect(out.note).toContain("6 looks");
+  expect(out.note).toContain("it was not over after 7 answers");
 });
 
 test("a screen that cannot be read ends as no-screen", async () => {
@@ -559,7 +575,7 @@ test("go that gives up behind a running order says so once, and its words never 
   expect(await late).toEqual({ ...IN_THE_WAY, note: `An earlier voice order is still running on his Mac (Studio): "${"w".repeat(119)}…". Nothing of these words was done.` });
   slow.resolve({});
   await r.advance(60_000);
-  expect([r.lists, r.asks.length]).toEqual([[[SAFARI]], 1]);
+  expect([r.lists, r.asks.some((a) => a.prompt.includes("<<<dua>>>"))]).toEqual([[[SAFARI]], false]);
   expect(r.alerts.join("")).not.toContain("earlier voice order");
 });
 
@@ -636,8 +652,8 @@ test("a second order waits for the end of the first and does not disturb it; too
   await r.write("");
   slow.resolve({});
   await r.advance(10);
-  expect(r.asks.length).toBe(2);
-  expect(r.asks[1]!.prompt).toContain("<<<tiga>>>");
+  // Without a go the next words don't cut the look short.
+  expect(r.asks.map((a) => a.prompt.match(/<<<(.*)>>>/)![1])).toEqual(["satu", "satu", "tiga"]);
 });
 
 test("start reads ahead at most every 2 s; a hint uses a look of 5 s, waits 0.8 s for a new one, then takes the last", async () => {

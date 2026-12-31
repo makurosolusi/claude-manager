@@ -21,12 +21,13 @@ export interface OrderFacts {
 export type Halt = { code: QuickHalt; said?: string };
 
 const WORDS_MAX = 120;
-export const LOOKS_MAX = 6;
+/** How many answers of the session one order may take, the first one with them. */
+export const ANSWERS_MAX = 7;
 
 const HALT: Record<QuickHalt, (said?: string) => string> = {
   manager: () => "the rest is for the manager",
   "broke-off": () => "the quick answer broke off, so more may be missing",
-  "too-long": () => `it was not over after ${LOOKS_MAX} looks at the screen`,
+  "too-long": () => `it was not over after ${ANSWERS_MAX} answers`,
   "no-screen": () => "the screen could not be read",
   unsaid: (said) => `this could not be said to him aloud: "${said}"`,
   closing: () => "the dashboard was closed",
@@ -60,6 +61,8 @@ const WHY: Record<QuickWhy, string> = {
   cancelled: "it was cancelled",
   "bad-line": "a step could not be read",
 };
+
+export const whyText = (why: QuickWhy): string => WHY[why];
 
 function reasonText(o: Pick<OrderFacts, "why" | "who" | "halt">): string {
   if (o.why === "busy" && o.who) return `${o.who} is using the Mac`;

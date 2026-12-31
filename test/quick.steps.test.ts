@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { HelperError } from "../src/desktop/desktop.client.ts";
 import type { AgentCall, Named } from "../src/desktop/desktop.types.ts";
 import { createQuickSteps, type QuickRound, type QuickStepsDeps } from "../src/server/quick.steps.ts";
 import { A, makeRig, MIN, NEVER, probeOf, type Rig, see, settle } from "./desktop.rig.ts";
@@ -82,7 +83,7 @@ test("2: lines that come while the first runs go together as one next list", asy
 });
 
 for (const bad of ['read "x"', "click 5,5"]) {
-  test(`3: ${bad} is a bad line: its list is not sent, later lines are ignored`, async () => {
+  test(`3: ${bad} is a bad line: its list is not sent, later lines are left too`, async () => {
     const q = quick();
     const order = q.steps.order();
     order.add('click "One"');
@@ -92,7 +93,7 @@ for (const bad of ['read "x"', "click 5,5"]) {
     order.add('click "Three"');
     const round = await q.run(order.end());
     expect(q.lists()).toEqual([['click "One"']]);
-    expect(round).toMatchObject({ did: ['click "One"'], left: ['click "Two"', bad], why: "bad-line" });
+    expect(round).toMatchObject({ did: ['click "One"'], left: ['click "Two"', bad, 'click "Three"'], failed: bad, why: "bad-line" });
     expect(q.sent("release")).toHaveLength(1);
     free(q.r);
   });
@@ -221,6 +222,80 @@ test("8: after rest the order goes on; each round has its own steps and one rele
   expect((await q.run(order.end())).did).toEqual(['click "Two"']);
   expect(q.sent("release")).toHaveLength(1);
   free(q.r);
+});
+
+test("a step that can't be done ends its round only: the next round goes on, and the Mac stays held between them", async () => {
+  const q = quick();
+  const find = q.r.rig.on.find!;
+  q.r.rig.on.find = (fields) => {
+    if ((fields.named as Named).name === "Gone") throw new HelperError("not-found", "No such place.");
+    return find(fields);
+  };
+  const order = q.steps.order();
+  order.add('click "One"\nclick "Gone"\nclick "Two"');
+  expect(await q.run(order.rest(true))).toMatchObject({ did: ['click "One"'], left: ['click "Gone"', 'click "Two"'], failed: 'click "Gone"', why: "not-found" });
+  expect(q.sent("release")).toHaveLength(0);
+  order.add('click "Two"');
+  expect(await q.run(order.end())).toMatchObject({ did: ['click "Two"'], left: [], failed: null, why: null });
+  expect(q.sent("release")).toHaveLength(1);
+});
+
+test("the look after a list brings a picture, and the places of the next list belong to it", async () => {
+  const q = quick();
+  const order = q.steps.order();
+  order.add('click "One"');
+  await q.run(order.rest(true));
+  const sight = await q.run(order.look());
+  expect(sight).toMatchObject({ screen: { mac: "Studio", text: expect.stringContaining("Inbox") }, picture: "cGlj" });
+  expect(sight!.screen).not.toHaveProperty("image");
+  expect(q.sent("release")).toHaveLength(0); // a release would drop the look
+  q.r.rig.on.probe = () => ({ probe: { ...q.r.rig.probe, to: q.r.rig.probe.target } });
+  order.add("click 30,40\ndrag 300,200 to 400,250");
+  expect(await q.run(order.end())).toMatchObject({ did: ["click 30,40", "drag 300,200 to 400,250"], left: [], why: null });
+  expect(q.sent("run").map((c) => (c.do === "run" ? c.snap : null))).toEqual([undefined, expect.stringMatching(/^snap-/)]);
+  free(q.r);
+});
+
+test("9: without a picture in the last look no place is taken, also not one of an earlier picture", async () => {
+  const q = quick();
+  const order = q.steps.order();
+  order.add('click "One"');
+  await q.run(order.rest(true));
+  await q.run(order.look());
+  q.r.rig.on.see = () => ({ snap: { id: "bare", app: "Mail", bundleId: "com.apple.mail", windowId: 1, title: "Inbox", display: {}, nodes: [] } });
+  expect(await q.run(order.look())).not.toHaveProperty("picture");
+  order.add("click 30,40");
+  expect(await q.run(order.end())).toMatchObject({ did: [], left: ["click 30,40"], failed: "click 30,40", why: "bad-line", because: "there was no picture" });
+  expect(q.lists()).toHaveLength(1);
+});
+
+test("a number of the list and a drag between names are refused with their own reason", async () => {
+  for (const [line, because] of [["click 1", "a number of the list"], ['drag "One" to "Two"', "between two places"]] as const) {
+    const q = quick();
+    const order = q.steps.order();
+    order.add('click "One"');
+    await q.run(order.rest(true));
+    await q.run(order.look());
+    order.add(line);
+    expect(await q.run(order.end())).toMatchObject({ failed: line, why: "bad-line", because: expect.stringContaining(because) });
+    expect(q.lists()).toHaveLength(1);
+  }
+});
+
+test("a window that is gone after the steps is an answer, not a failure; a Mac that can't be looked at has none", async () => {
+  for (const [refused, message, want] of [["not-found", "Mail has no window.", { blind: true, screen: { text: "(no window can be read there now)" } }], ["locked", "", null]] as const) {
+    const q = quick(makeRig(), {
+      agent: async (call) =>
+        (call.do === "see" ? { ok: false, refused, message } : call.do === "run" ? { ok: true, run: { id: "r", of: 1, ms: 1, more: false, left: [], done: [{ line: 1 }], snap: null } } : { ok: true }) as never,
+    });
+    const order = q.steps.order();
+    order.add('click "Close"');
+    await order.rest(true);
+    const sight = await order.look();
+    if (want) expect(sight).toMatchObject(want);
+    else expect(sight).toBeNull();
+    await order.end();
+  }
 });
 
 test("9: a broker that throws is 'helper', released, and no step text is logged", async () => {

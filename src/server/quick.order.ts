@@ -1,7 +1,8 @@
 import type { QuickOut, QuickPast, QuickWhy } from "../voice/quick.types.ts";
 import type { QuickMore } from "../voice/quick.words.ts";
-import { CUT_OFF, doneList, type Halt, type OrderFacts, orderText, unfinishedText } from "./quick.notes.ts";
-import type { QuickOrder, QuickRound, SeenScreen } from "./quick.steps.ts";
+import { endsOrder } from "./quick.lines.ts";
+import { CUT_OFF, doneList, type Halt, type OrderFacts, orderText, unfinishedText, whyText } from "./quick.notes.ts";
+import type { QuickOrder, QuickRound, QuickSight, SeenScreen } from "./quick.steps.ts";
 
 // The steps of one quick order from the first to the end: what was done, what the page is told, and who learns how it ended.
 // The ending is told once: as a note through the page, or as an alert. A note is owed until the page says it went out.
@@ -11,6 +12,8 @@ const MORE_MAX_MS = 20_000, UNFETCHED_MS = 30_000;
 const UNTOLD_MS = 2 * 60_000;
 /** The reasons that are about one thing on the screen, so the page may name it. */
 const ABOUT_A_THING = new Set<QuickOut["why"]>(["not-found", "ambiguous", "covered", "disabled"]);
+/** A step that failed so often for one reason is not sent again. */
+const FAILS_MAX = 2;
 /** An alert holds 240 characters; what is longer goes in pieces. */
 const ALERT_MAX = 240;
 
@@ -67,6 +70,13 @@ export function createOrderRun(d: OrderRunDeps) {
   const waiters = new Set<() => void>();
   const ended = Promise.withResolvers<void>();
   let why: QuickWhy | null = null, who: string | null = null, halt: Halt | null = null, failed: string | null = null;
+  /** What the last answer could not do. The next answer finds another way, or the order ends with it. */
+  let trouble: { why: QuickWhy; step: string; because?: string } | null = null;
+  const fails: { why: QuickWhy; step: string; times: number }[] = [];
+  /** Lines of earlier answers that were not done, and need not be any more. */
+  let skipped = 0;
+  /** Nothing is under way but the look and the question about it. */
+  let checking = false;
   let screen: SeenScreen | null = null;
   /** The closing sentence. */
   let said: string | undefined;
@@ -81,13 +91,15 @@ export function createOrderRun(d: OrderRunDeps) {
   let shown = "";
 
   const moved = () => did.length + unsure.length > 0;
-  const counted = () => did.length + unsure.length + left.length;
+  const counted = () => did.length + unsure.length + left.length + skipped;
   /** The step under way; undefined between steps. */
   const lineNow = () => sent[counted()];
   const state = () => JSON.stringify([over, did.length + unsure.length, lineNow()]);
   const sentence = () => (said === undefined ? {} : { said });
   const poke = (): void => { for (const wake of [...waiters]) wake(); };
-  const facts = (): OrderFacts => ({ mac: d.mac(), words: d.words, typed: d.typed, did, unsure, left, why, who, halt });
+  /** The reason the manager is given: what the last answer could not do says more than that the rest is his. */
+  const cause = (): QuickWhy | null => why ?? (halt && halt.code !== "manager" ? null : (trouble?.why ?? null));
+  const facts = (): OrderFacts => ({ mac: d.mac(), words: d.words, typed: d.typed, did, unsure, left, why: cause(), who, halt });
 
   function absorb(r: QuickRound): void {
     if (seen.has(r)) return;
@@ -95,13 +107,38 @@ export function createOrderRun(d: OrderRunDeps) {
     did.push(...r.did);
     unsure.push(...r.unsure);
     left.push(...r.left);
-    why ??= r.why;
-    who ??= r.who;
-    failed ??= r.failed;
+    if (r.why && !endsOrder(r.why)) stumble(r.why, r);
+    else if (r.why) {
+      why ??= r.why;
+      who ??= r.who;
+      failed ??= r.failed;
+    }
     if (r.did.length + r.unsure.length) screen = r.screen;
     d.onRound(r);
     poke();
   }
+
+  /** Several rounds of one answer tell of the same failed step: it counts once. */
+  function stumble(reason: QuickWhy, r: QuickRound): void {
+    if (trouble) return;
+    const step = r.failed ?? r.left[0] ?? "the last step";
+    trouble = { why: reason, step, because: r.because };
+    const before = fails.find((f) => f.why === reason && f.step === step);
+    if (before) before.times++;
+    else fails.push({ why: reason, step, times: 1 });
+  }
+
+  /** What failed before is settled: another answer stands for it, or the screen shows what he wanted. */
+  function settled(): void {
+    skipped += left.length;
+    left.length = 0;
+    trouble = null;
+    checking = false;
+  }
+
+  /** A long step comes back cut. */
+  const isLine = (step: string, line: string): boolean => step === line || (step.endsWith("…") && line.startsWith(step.slice(0, -1)));
+  const wornOut = (line: string): boolean => fails.some((f) => f.times >= FAILS_MAX && isLine(f.step, line.trim()));
 
   function forget(): void {
     offUntold();
@@ -142,7 +179,7 @@ export function createOrderRun(d: OrderRunDeps) {
       else if (stopped) {
         d.alert(orderText(facts(), "he stopped it"));
         keep("stopped");
-      } else if (!why && !halt && !left.length) {
+      } else if (!cause() && !halt && !left.length) {
         d.alert(orderText(facts(), "carried out, nothing more to do"));
         keep("done");
       } else {
@@ -159,8 +196,9 @@ export function createOrderRun(d: OrderRunDeps) {
   const steps = () => ({ did: [...did], ...(unsure.length ? { unsure: [...unsure] } : {}) });
 
   function reason(): Pick<QuickOut, "why" | "who" | "about"> {
-    const code = halt && (!why || why === "cancelled") ? halt.code : why;
-    const about = ABOUT_A_THING.has(code ?? undefined) && failed && !/^type(\s|$)/.test(failed) ? failed : undefined;
+    const from = cause(), step = why ? failed : (trouble?.step ?? null);
+    const code = halt && (!from || from === "cancelled") ? halt.code : from;
+    const about = ABOUT_A_THING.has(code ?? undefined) && step && !/^type(\s|$)/.test(step) ? step : undefined;
     return { ...(code ? { why: code } : {}), ...(code === "busy" && who ? { who } : {}), ...(about ? { about } : {}) };
   }
 
@@ -182,7 +220,14 @@ export function createOrderRun(d: OrderRunDeps) {
     ended: ended.promise,
     /** It ends or has ended: nothing more is taken. */
     closing: () => finishing !== null,
+    /** A step ended the order: no other way may be tried. */
     failed: () => why !== null,
+    /** A step of the last answer could not be done, for the session: `why` may hold text of the screen. */
+    trouble: (): { step: string; why: string } | null => trouble && { step: trouble.step, why: trouble.because || whyText(trouble.why) },
+    /** It waits only to hear whether the screen is right. */
+    checking: () => checking,
+    /** The screen shows what he wanted. */
+    confirm: settled,
     moved,
     done: () => doneList({ did, unsure }),
     words: d.words,
@@ -190,7 +235,6 @@ export function createOrderRun(d: OrderRunDeps) {
     /** Its closing sentence, heard or to be read. */
     say: (text: string): void => { said = text; },
     holds: d.q.holds,
-    behind: d.q.behind,
     reword: d.past.reword,
     /** It still runs, or its note is owed: what his chat lists may still change. */
     open: () => !over || note !== null,
@@ -220,15 +264,27 @@ export function createOrderRun(d: OrderRunDeps) {
       d.q.add(line);
       poke();
     },
+    /** The steps of an answer that knows what failed before. False: one of them failed too often already, and none is sent. */
+    goOn(lines: string[]): boolean {
+      if (finishing) return true;
+      if (lines.some(wornOut)) return false;
+      settled();
+      sent.push(...lines);
+      d.q.add(lines.join("\n"));
+      poke();
+      return true;
+    },
     /** Waits for what is on its way. `over`: nothing follows before a look. */
     async rest(over = false): Promise<void> {
       absorb(await d.q.rest(over));
     },
-    /** The screen after the last steps; once, the next one must be newer. */
-    takeScreen(): SeenScreen | null {
-      const got = screen;
-      screen = null;
-      return got;
+    /** The screen after the last steps, for the session. */
+    async look(): Promise<QuickSight | null> {
+      checking = true;
+      const sight = await d.q.look();
+      // Never the picture: this is what the next words are read with.
+      screen = sight && !sight.blind ? sight.screen : null;
+      return sight;
     },
     /** `byHim`: he said stop or pressed it; else `because` says why. */
     async cancel(byHim: boolean, because: Halt | null = null): Promise<void> {

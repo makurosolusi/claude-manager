@@ -9,6 +9,8 @@ import type { UiEvent } from "../host/chat.events.ts";
 
 /** Later than this, the spoken answer is no quicker than the usual way. */
 const FIRST_TEXT_MS = 2_500;
+/** A picture takes the model longer to read, and by then his first steps have been done. */
+const FIRST_TEXT_PICTURE_MS = 6_000;
 const TURN_MS = 10_000;
 /** The child keeps every turn in its context, which makes each next one slower and dearer. */
 const TURNS_PER_CHILD = 20;
@@ -35,13 +37,15 @@ export interface QuickSessionDeps {
 
 export interface QuickSession {
   start(): void;
-  ask(prompt: string, onText: (chunk: string) => void): Promise<QuickOutcome>;
+  /** `picture`: a JPEG in base64 that goes with the question. */
+  ask(prompt: string, onText: (chunk: string) => void, picture?: string): Promise<QuickOutcome>;
   interrupt(): void;
   stop(): Promise<void>;
 }
 
 interface Job {
   prompt: string;
+  picture?: string;
   onText: (chunk: string) => void;
   resolve: (outcome: QuickOutcome) => void;
   firstText?: unknown;
@@ -165,7 +169,8 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession {
       record: record("voice_command", c.model, TURN_MS),
     };
     try {
-      c.proc.send(sealPrompt(job.prompt), crypto.randomUUID());
+      const { picture } = job;
+      c.proc.send(sealPrompt(job.prompt), crypto.randomUUID(), picture ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: picture } }] : []);
     } catch (err) {
       d.log(`quick: sending to the child failed: ${msg(err)}`);
       retire(c, "other");
@@ -190,15 +195,16 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession {
 
   return {
     start,
-    ask(prompt, onText) {
+    ask(prompt, onText, picture) {
       end("dropped");
       return new Promise((resolve) => {
-        const job: Job = { prompt, onText, resolve };
+        const job: Job = { prompt, picture, onText, resolve };
+        const most = picture ? FIRST_TEXT_PICTURE_MS : FIRST_TEXT_MS;
         job.firstText = setTimer(() => {
-          d.log(`quick: no text within ${FIRST_TEXT_MS} ms`);
+          d.log(`quick: no text within ${most} ms`);
           if (turn?.job === job) turn.late = true;
           end("failed");
-        }, FIRST_TEXT_MS);
+        }, most);
         waiting = job;
         pump();
       });

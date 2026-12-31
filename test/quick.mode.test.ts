@@ -15,6 +15,9 @@ const NO_APP = '"Calculator" is not running.';
 /** How a list goes: done, refused whole, or stopped at its first step. */
 type Went = "done" | { refused: Reason; message?: string; at?: "list" | "step"; began?: true };
 
+/** The look after the steps, where a test is not about it: right, unless the question tells of a step that failed. */
+const judged = (prompt: string): string => (prompt.includes("\nNot done: ") ? "PASS" : "DONE");
+
 function rig() {
   let now = 0, turn = 0;
   let timers: { at: number; fn: () => void }[] = [];
@@ -57,7 +60,7 @@ function rig() {
     alerts: [] as string[],
     kept: [] as Record<string, unknown>[],
     call: (what: QuickCall["do"], more: Partial<QuickCall> = {}): Promise<QuickOut> => turns.handle({ do: what, managerId: "m1", page: "p1", turn, ...more }),
-    /** Go for new words, answered by the session with each of `answers` in turn, to its end. */
+    /** Go for new words, answered by the session with each of `answers` in turn, then as `judged`, to its end. */
     async order(text: string, answers: string[], more: Partial<QuickCall> = {}): Promise<QuickOut> {
       turn++;
       const asked = r.asks.length;
@@ -67,6 +70,12 @@ function rig() {
         const ask = r.asks[asked + i]!;
         ask.onText(answer);
         ask.resolve("done");
+        await settle();
+      }
+      const last = r.asks[asked + answers.length];
+      if (last) {
+        last.onText(judged(last.prompt));
+        last.resolve("done");
         await settle();
       }
       await advance(60);
@@ -128,11 +137,11 @@ async function working() {
 
 test("1: after a spoken order opened a program, typed words are judged with it and done behind his page", async () => {
   const r = rig();
-  expect(await r.order("buka kalkulator", [OPEN])).toEqual({ kind: "steps", mac: "Studio", did: [OPEN], more: false, mode: ON });
+  expect(await r.order("buka kalkulator", [OPEN, "DONE"])).toEqual({ kind: "steps", mac: "Studio", did: [OPEN], more: false, mode: ON });
   expect(r.asks[0]!.prompt).not.toContain("typed these words");
   const out = await r.typed("10 x 9", [`${NINE}\nLOOK`, "SAY 90."]);
-  expect(r.asks[1]!.prompt).toContain(WORKS);
-  expect(r.asks[1]!.prompt).toContain("typed these words");
+  expect(r.asks[2]!.prompt).toContain(WORKS);
+  expect(r.asks[2]!.prompt).toContain("typed these words");
   expect(r.lists).toEqual([{ steps: [OPEN] }, { behind: "Calculator", steps: [NINE] }]);
   expect(out).toEqual({ kind: "steps", mac: "Studio", did: [NINE], more: false, said: "90.", mode: ON });
   expect(r.said).toEqual([]); // read, never heard
@@ -252,6 +261,9 @@ test("a kept order names no program when no mode holds one as it ends", async ()
   await go;
   gone.asks[1]!.onText(NINE);
   gone.asks[1]!.resolve("done");
+  await gone.settle();
+  gone.asks[2]!.onText(judged(gone.asks[2]!.prompt));
+  gone.asks[2]!.resolve("done");
   // Nobody asks for more, so the note goes unfetched and the order is kept as handed.
   await gone.advance(600_000);
   expect(gone.mode()).toBeNull();
@@ -295,7 +307,7 @@ test("typed words open a program without a mode, and in a mode whose program is 
     const out = await r.typed("buka kalkulator", [OPEN]);
     expect(r.asks[0]!.prompt).toContain("The screen was not looked at yet");
     expect(r.asks[0]!.prompt.includes("He works on the screen of Studio.")).toBe(start === "browser");
-    expect([r.looks, r.lists]).toEqual([[], [{ steps: [OPEN] }]]);
+    expect([r.looks, r.lists]).toEqual([[undefined], [{ steps: [OPEN] }]]); // only the one after the steps
     expect([out.kind, out.did, out.mode]).toEqual(["steps", [OPEN], ON]);
   }
 });

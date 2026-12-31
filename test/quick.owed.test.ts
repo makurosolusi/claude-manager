@@ -41,7 +41,7 @@ function rig() {
     how: (_text: string): How | Promise<How> => "done",
     say: async (): Promise<boolean> => true,
     lists: [] as string[][],
-    asks: [] as { onText: (chunk: string) => void; resolve: (o: QuickOutcome) => void }[],
+    asks: [] as { prompt: string; onText: (chunk: string) => void; resolve: (o: QuickOutcome) => void }[],
     said: [] as string[],
     alerts: [] as string[],
     interrupts: 0,
@@ -61,6 +61,7 @@ function rig() {
       await r.write(steps);
       const go = r.call("go", turn);
       await advance(60);
+      if (r.asks.at(-1)!.prompt.includes("\nNot done: ")) await r.write("PASS"); // no other way is known
       return go;
     },
     stop: () => turns.stop(),
@@ -68,6 +69,7 @@ function rig() {
   const broker = {
     view: () => ({ state: "ready", grants: { ax: true, screen: true }, user: null }) as never,
     async agent(call: AgentCall): Promise<ActResult> {
+      if (call.do === "see") return { ok: true, snap: { id: "s1", app: "Safari", title: "", nodes: [] } } as unknown as ActResult;
       if (call.do !== "run") return { ok: true };
       const steps = [...new Map(call.steps.map((s) => [s.line, s.text])).entries()];
       r.lists.push(steps.map(([, text]) => text));
@@ -81,7 +83,7 @@ function rig() {
   const turns = createQuickTurns({
     session: {
       start: () => {},
-      ask: (_prompt, onText) => new Promise((resolve) => void r.asks.push({ onText, resolve })),
+      ask: (prompt, onText) => new Promise((resolve) => void r.asks.push({ prompt, onText, resolve })),
       interrupt: () => (r.interrupts++, r.asks.at(-1)?.resolve("dropped")),
       stop: async () => r.asks.at(-1)?.resolve("dropped"),
     },
@@ -180,6 +182,8 @@ test("leave after the order ended: an owed note becomes the cut-off alert only w
   still.how = () => refused.promise;
   await still.order(1, ONE);
   refused.resolve("not-found");
+  await still.settle();
+  await still.write("PASS");
   let out = await still.call("more", 1);
   if (out.more) out = await still.call("more", 1); // the refused step leaving the line is news of its own
   expect(out.note).toContain("Nothing was done.");

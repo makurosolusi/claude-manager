@@ -33,8 +33,8 @@ export interface QuickMode { managerId: string; app: string | null; mac: string;
 
 /** Why a step was not done: the broker's own refusals, a cancelled order, a line nobody can read. */
 export type QuickWhy = Reason | "cancelled" | "bad-line";
-/** Why an order ended although no step failed. manager: the rest is for the manager. broke-off: the quick answer broke off.
- *  too-long: not over after the last look. unsaid: its closing sentence could not be spoken. closing: the dashboard was closed. */
+/** Why an order ended although no step ended it. manager: the rest is for the manager. broke-off: the quick answer broke off.
+ *  too-long: not over after its last answer. unsaid: its closing sentence could not be spoken. closing: the dashboard was closed. */
 export type QuickHalt = "manager" | "broke-off" | "too-long" | "no-screen" | "unsaid" | "closing" | "error";
 
 /** pass without a note: his words go to the manager as always. A note: they go with it. Neither: nothing is sent.
