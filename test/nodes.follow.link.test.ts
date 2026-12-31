@@ -1,0 +1,103 @@
+import { expect, test } from "bun:test";
+import type { hostCall, StreamOptions, hostStream } from "../src/host/host.client.ts";
+import type { LinkFrame } from "../src/messages/messages.apps.ts";
+import { hostLink, LINK_RETRY_MS } from "../src/nodes/nodes.follow.link.ts";
+
+const flush = () => new Promise<void>((r) => setTimeout(r, 1));
+const app = (badge: string) => ({ id: "a", name: "A", badge });
+
+function rig() {
+  const streams: { args: unknown; opts: StreamOptions; ended: number }[] = [];
+  const calls: { args: unknown; gapRetry?: boolean; done: (err?: Error) => void }[] = [];
+  const timers: { ms: number; fn: () => void; dead: boolean }[] = [];
+  const told: LinkFrame[] = [];
+  const keys: (string | null)[] = [];
+  let key: string | null = "k1";
+  const open = hostLink({
+    stream: ((req, opts) => { const s = { args: req, opts, ended: 0 }; streams.push(s); return () => { s.ended++; s.opts.onClose?.(); }; }) as typeof hostStream,
+    call: ((req, opts) => new Promise((resolve, reject) => { calls.push({ args: req, gapRetry: opts?.gapRetry, done: (err) => (err ? reject(err) : resolve({ ok: true } as never)) }); })) as typeof hostCall,
+    readKey: async () => { keys.push(key); return key; },
+    setTimer: (fn, ms) => { const t = { ms, fn, dead: false }; timers.push(t); return () => { t.dead = true; }; },
+  });
+  const peer = open("p1", (f) => told.push(f));
+  return { peer, streams, calls, timers, told, keys, setKey: (k: string | null) => { key = k; } };
+}
+
+test("follows with the key and principal and passes messages events on", async () => {
+  const r = rig();
+  await flush();
+  expect(r.streams[0]!.args).toEqual({ verb: "messages.follow", args: { key: "k1", principal: "p1" } });
+  r.streams[0]!.opts.onEvent({ type: "messages", watch: true });
+  r.streams[0]!.opts.onEvent({ type: "sound" } as never);
+  expect(r.told).toEqual([{ watch: true, badges: undefined }]);
+  r.peer.close();
+});
+
+test("gives one call at a time, merging what waits, and leaves out wrong values", async () => {
+  const r = rig();
+  r.peer.hear({ watch: "yes", badges: {} });
+  r.peer.hear({});
+  await flush();
+  expect(r.calls).toHaveLength(0);
+  r.peer.hear({ badges: [app("1")], watch: "yes" });
+  await flush();
+  expect(r.calls[0]!.args).toEqual({ verb: "messages.give", args: { key: "k1", principal: "p1", apps: [app("1")] } });
+  expect(r.calls[0]!.gapRetry).toBe(false);
+  r.peer.hear({ badges: [app("2")] });
+  r.peer.hear({ watch: true });
+  r.peer.hear({ badges: [app("3")] });
+  await flush();
+  expect(r.calls).toHaveLength(1);
+  r.calls[0]!.done(new Error("403"));
+  await flush();
+  expect(r.calls[1]!.args).toEqual({ verb: "messages.give", args: { key: "k1", principal: "p1", watch: true, apps: [app("3")] } });
+  r.calls[1]!.done();
+  r.peer.close();
+});
+
+test("an ended or refused stream is tried again after 30 s with the key read afresh", async () => {
+  const r = rig();
+  await flush();
+  r.streams[0]!.opts.onError!(new Error("unknown verb"));
+  r.streams[0]!.opts.onClose!();
+  expect(r.streams[0]!.ended).toBe(1);
+  expect(r.timers.map((t) => t.ms)).toEqual([LINK_RETRY_MS]);
+  r.streams[0]!.opts.onEvent({ type: "messages", watch: true });
+  expect(r.told).toEqual([]);
+  r.setKey(null);
+  r.timers[0]!.fn();
+  await flush();
+  expect(r.streams).toHaveLength(1);
+  expect(r.timers).toHaveLength(2);
+  r.setKey("k2");
+  r.timers[1]!.fn();
+  await flush();
+  expect(r.streams[1]!.args).toEqual({ verb: "messages.follow", args: { key: "k2", principal: "p1" } });
+  r.peer.close();
+});
+
+test("close ends the stream, the timer and further calls", async () => {
+  const r = rig();
+  await flush();
+  r.peer.hear({ watch: true });
+  await flush();
+  r.peer.hear({ watch: false });
+  r.peer.close();
+  r.calls[0]!.done();
+  r.peer.hear({ watch: true });
+  await flush();
+  expect(r.calls).toHaveLength(1);
+  expect(r.streams[0]!.ended).toBe(1);
+  expect(r.timers).toHaveLength(0);
+
+  const waiting = rig();
+  await flush();
+  waiting.streams[0]!.opts.onClose!();
+  waiting.peer.close();
+  expect(waiting.timers[0]!.dead).toBe(true);
+
+  const early = rig();
+  early.peer.close();
+  await flush();
+  expect(early.streams).toHaveLength(0);
+});

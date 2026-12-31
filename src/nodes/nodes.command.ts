@@ -7,6 +7,7 @@ import { callerOf } from "../control/control.caller.ts";
 import { projectRootOf } from "../host/pins.ts";
 import { callerIdentity } from "../host/manager.label.self.ts";
 import { follow } from "./nodes.follow.ts";
+import { hostLink } from "./nodes.follow.link.ts";
 import { LAPTOP_USAGE } from "./nodes.laptop.ts";
 import { openNodesDb } from "./nodes.db.ts";
 import { appendReport, bodyCutNote, readSince } from "./nodes.outbox.ts";
@@ -76,6 +77,7 @@ async function outbox(v: Values): Promise<number> {
       await follow(db, { since, instance: v.instance, principalId: v.principal, role: readRole() }, {
         write: (line) => void process.stdout.write(line, (err) => err && lines.return?.()),
         stdin: { [Symbol.asyncIterator]: () => lines }, now: Date.now, sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+        link: callerOf().agent ? undefined : hostLink(), // an agent must not speak for a laptop
       });
       return 0;
     }

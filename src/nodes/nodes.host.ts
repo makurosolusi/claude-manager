@@ -13,6 +13,7 @@ import type { IngestResult } from "./nodes.inbox.ts";
 import type { OutboxItem } from "./nodes.types.ts";
 import { startWake, type WakeRunner } from "./nodes.wake.ts";
 import type { HostEvent } from "../host/host.types.ts";
+import type { OpenLink } from "../messages/messages.apps.ts";
 import { defaultPeerTarget, goesOnAs, peerInjector, type PeerRegistry } from "../host/peer.inject.ts";
 
 /** How often the host notice is recomputed (it is also recomputed after every ingest). */
@@ -33,6 +34,8 @@ export interface NodesHostDeps {
   spawn?: SupervisorDeps["spawn"];
   /** Told to each node so it leaves its news to this machine's Central; see SupervisorDeps. */
   centralSpeaks?: SupervisorDeps["centralSpeaks"];
+  /** The messages hub; see SupervisorDeps. */
+  link?: OpenLink;
   /**
    * Reports newly stored from a node (the Telegram relay); returns the ids of the handed-over ones it filed. A throw is logged
    * and does not stop the notice refresh.
@@ -144,7 +147,7 @@ export function startNodes(d: NodesHostDeps): NodesHost {
       if (peers && !wake) wake = startWake({ db, inject: peerInjector(peers.reg, peers.paused), defaultTarget: () => defaultPeerTarget(peers.reg.list()),
         known: (id) => peers.reg.list().some((m) => m.id === id), goesOn: (id) => goesOnAs(peers.reg.list(), id), now: Date.now, log: d.log });
       if (!hasNodes(db)) return;
-      supervisor = startSupervisor({ db, log: d.log, spawn: d.spawn, centralSpeaks: d.centralSpeaks, nodes: () => db!.query<{ name: string; alias: string }, []>("SELECT name, alias FROM nodes WHERE alias IS NOT NULL").all(), onIngest, onState: refresh });
+      supervisor = startSupervisor({ db, log: d.log, spawn: d.spawn, centralSpeaks: d.centralSpeaks, link: d.link, nodes: () => db!.query<{ name: string; alias: string }, []>("SELECT name, alias FROM nodes WHERE alias IS NOT NULL").all(), onIngest, onState: refresh });
     }
   }
 

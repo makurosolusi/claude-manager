@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
+import type { LinkFrame, OpenLink } from "../src/messages/messages.apps.ts";
 import { AUTH_RETRY_MS, CONNECT_DEADLINE_MS, SILENCE_MS, startSupervisor, STABLE_MS, TICK_MS, WAKE_GAP_MS, type StreamChild } from "../src/nodes/nodes.supervisor.ts";
 import { TOOK_REPEAT_MS, type Envelope } from "../src/nodes/nodes.types.ts";
 
@@ -381,6 +382,60 @@ test("without centralSpeaks only acks are written, none on a heartbeat", async (
   k.line(env({ items: [item(2)] as never }));
   await flush();
   expect(k.written).toEqual(['{"ack":1}\n', '{"ack":2}\n']);
+});
+
+/** Replaces the supervisor with one that has a hub. */
+function withLink(link: OpenLink) {
+  sup.dispose();
+  sup = startSupervisor({ db, nodes: () => nodeList, now: () => clock, log: (l) => logs.push(l), link, spawn: (a) => { const k = new Fake(a); kids.push(k); return k; }, setTimer: (fn, ms) => { const t = { at: clock + ms, fn, dead: false }; timers.push(t); return () => { t.dead = true; }; } });
+}
+
+test("a link opens after the first answer, carries frames both ways and closes once per connection", async () => {
+  const peers: { who: string; heard: unknown[]; closed: number; tell: (f: LinkFrame) => void }[] = [];
+  withLink((who, tell) => {
+    const p = { who, heard: [] as unknown[], closed: 0, tell };
+    peers.push(p);
+    tell({ watch: true });
+    return { hear: (f) => void p.heard.push(f), close: () => void p.closed++ };
+  });
+  const k = last();
+  await flush();
+  expect(peers).toHaveLength(0);
+  k.line(env());
+  k.line(env());
+  await flush();
+  expect(peers).toHaveLength(1);
+  expect(peers[0]!.who).toBe("n1");
+  expect(peers[0]!.heard).toEqual([]);
+  expect(k.written).toContain('{"watch":true}\n');
+  k.line({ ...env(), watch: "yes", badges: [] });
+  k.line({ ...env({ items: [item(1)] as never }), watch: false });
+  await flush();
+  expect(peers[0]!.heard).toEqual([{ watch: "yes", badges: [] }, { watch: false, badges: undefined }]);
+  await reconnect();
+  expect(peers.map((p) => p.closed)).toEqual([1, 0]);
+  peers[0]!.tell({ watch: false });
+  expect(last().written).not.toContain('{"watch":false}\n');
+  sup.dispose();
+  expect(peers.map((p) => p.closed)).toEqual([1, 1]);
+});
+
+test("a throwing link, hear, close or write never ends the stream, and no value is logged", async () => {
+  const boom = () => { throw new Error("secret-badge"); };
+  let tell!: (f: LinkFrame) => void;
+  for (const link of [boom as OpenLink, ((_w, t) => { tell = t; return { hear: boom, close: boom }; }) as OpenLink]) {
+    withLink(link);
+    const k = last();
+    k.line({ ...env({ items: [item(1)] as never }), watch: true });
+    await flush();
+    expect(state()).toBe("streaming");
+  }
+  last().stdin.write = () => { throw new Error("EPIPE"); };
+  tell({ watch: true });
+  sup.dispose();
+  expect(logs.join("\n")).toContain("link write failed: EPIPE");
+  expect(logs.join("\n")).toContain("link close failed");
+  expect(logs.join("\n")).not.toContain("secret-badge");
 });
 
 test("a failing centralSpeaks is logged and the ack still goes", async () => {

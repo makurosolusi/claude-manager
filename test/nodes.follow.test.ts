@@ -5,7 +5,8 @@ import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import { centralAbove, handOver, overdueNews, setCentral } from "../src/nodes/nodes.news.ts";
 import { appendReport } from "../src/nodes/nodes.outbox.ts";
 import { joinRole } from "../src/nodes/nodes.role.ts";
-import { BATCH_MAX, HEARTBEAT_MS, POLL_MS, TOOK_MAX, type RoleRecord } from "../src/nodes/nodes.types.ts";
+import { BATCH_MAX, HEARTBEAT_MS, LINE_MAX_BYTES, POLL_MS, TOOK_MAX, type RoleRecord } from "../src/nodes/nodes.types.ts";
+import type { LinkFrame, OpenLink } from "../src/messages/messages.apps.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -175,6 +176,112 @@ test("an ack without a central line takes no news and turns central off", async 
   await session(['{"ack":1}']);
   expect(central()).toBe(0);
   expect(tg()).toEqual(["central"]);
+});
+
+/** A hub that records what the follow end does with it. */
+function hub() {
+  const h = { who: [] as string[], heard: [] as unknown[], closed: 0, tell: (_f: LinkFrame) => {} };
+  const link: OpenLink = (who, tell) => {
+    h.who.push(who);
+    h.tell = tell;
+    return { hear: (f) => void h.heard.push(f), close: () => void h.closed++ };
+  };
+  return { h, link };
+}
+const framed = (lines: string[]) => lines.map((l) => JSON.parse(l)).filter((e) => "watch" in e || "badges" in e);
+const apps = [{ id: "a", name: "A", badge: "3" }];
+
+test("a told frame goes out in one empty envelope at once, newest values only", async () => {
+  const { h, link } = hub();
+  let toldAt = 0;
+  const r = rig((tick) => {
+    if (tick === 1) { toldAt = r.time(); h.tell({ watch: true }); h.tell({ watch: false }); h.tell({}); }
+    if (tick === 4) r.close();
+  });
+  let sentAt = 0;
+  const write = r.io.write;
+  r.io.write = (l) => { if (l.includes('"watch"')) sentAt = r.time(); write(l); };
+  await follow(db, { since: 0, principalId: "p1", role }, { ...r.io, link });
+  expect(framed(r.lines)).toEqual([expect.objectContaining({ items: [], watch: false })]);
+  expect(sentAt - toldAt).toBeLessThanOrEqual(POLL_MS);
+  expect(h.who).toEqual(["p1"]);
+  expect(h.closed).toBe(1);
+});
+
+test("a frame told while the loop naps wakes it", async () => {
+  const { h, link } = hub();
+  const r = rig();
+  r.io.sleep = () => new Promise<void>(() => {});
+  const done = follow(db, { since: 0, principalId: "p1", role }, { ...r.io, link });
+  await Bun.sleep(5);
+  h.tell({ watch: true });
+  await Bun.sleep(5);
+  expect(framed(r.lines)).toHaveLength(1);
+  r.close();
+  await done;
+});
+
+test("badges ride with waiting items; every row and the badges arrive once", async () => {
+  for (let i = 0; i < 5; i++) add(`r${i}`);
+  const { link } = hub();
+  const r = rig((tick) => { if (tick === 3) r.close(); });
+  await follow(db, { since: 0, principalId: "p1", role }, { ...r.io, link: (who, tell) => { const p = link(who, tell); tell({ badges: apps }); return p; } });
+  expect(r.envs().flatMap((e) => e.items.map((i: { title: string }) => i.title))).toEqual(["r0", "r1", "r2", "r3", "r4"]);
+  expect(framed(r.lines)).toHaveLength(1);
+  expect(r.envs()[0].badges).toEqual(apps);
+});
+
+test("a frame that would push an envelope over the line limit follows the items", async () => {
+  add("big");
+  const { link } = hub();
+  const huge = [{ id: "a", name: "x".repeat(LINE_MAX_BYTES - 200), badge: null }];
+  const r = rig((tick) => { if (tick === 2) r.close(); });
+  await follow(db, { since: 0, principalId: "p1", role }, { ...r.io, link: (who, tell) => { const p = link(who, tell); tell({ badges: huge }); return p; } });
+  expect(r.lines.every((l) => Buffer.byteLength(l) <= LINE_MAX_BYTES + 1)).toBe(true);
+  expect(r.envs()[0].items).toHaveLength(1);
+  expect(r.envs()[0].badges).toBeUndefined();
+  expect(r.envs()[1]).toMatchObject({ items: [], badges: huge });
+});
+
+test("stdin frames reach the hub beside ack; an oversize badges line loses the badges only", async () => {
+  const a = add("a");
+  const { h, link } = hub();
+  const r = rig();
+  const done = follow(db, { since: 0, principalId: "p1", role }, { ...r.io, link });
+  r.send(JSON.stringify({ badges: apps }));
+  r.send(`{"ack":${a.rowid},"watch":true}`);
+  r.send(JSON.stringify({ badges: ["x".repeat(20_000)] }));
+  r.send('{"watch":"yes","badges":{}}');
+  r.send("{broken");
+  r.send(JSON.stringify({ badges: ["x".repeat(20_000)], watch: false }));
+  r.send('{"other":1}');
+  await Bun.sleep(5);
+  r.close();
+  await done;
+  expect(h.heard).toEqual([
+    { badges: apps, watch: undefined }, { watch: true, badges: undefined }, { watch: "yes", badges: {} }, { watch: false, badges: undefined },
+  ]);
+  expect(db.query("SELECT ackedRowid FROM followers WHERE principalId = 'p1'").get()).toEqual({ ackedRowid: a.rowid });
+});
+
+test("no link for an unlisted principal; a throwing hub leaves the reports alone", async () => {
+  const a = add("a");
+  const { h, link } = hub();
+  const r = rig();
+  r.close();
+  await follow(db, { since: 0, principalId: "stranger", role }, { ...r.io, link });
+  expect(h.who).toEqual([]);
+
+  const boom = () => { throw new Error("boom"); };
+  for (const broken of [boom as OpenLink, (() => ({ hear: boom, close: boom })) as OpenLink]) {
+    const s = rig();
+    const done = follow(db, { since: 0, principalId: "p1", role }, { ...s.io, link: broken });
+    s.send(`{"ack":${a.rowid},"watch":true}`);
+    await Bun.sleep(5);
+    s.close();
+    await done;
+    expect(s.envs()[0].items).toHaveLength(1);
+  }
 });
 
 test("an unlisted sender and malformed lines change nothing", async () => {

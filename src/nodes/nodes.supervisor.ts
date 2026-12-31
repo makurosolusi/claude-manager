@@ -3,6 +3,7 @@ import { sshArgv } from "./nodes.ssh.ts";
 import { childKiller, startTicker, type SetTimer } from "./nodes.child.ts";
 import { filedSince, ingest, markFiled, type IngestResult } from "./nodes.inbox.ts";
 import { principalId } from "./nodes.db.ts";
+import type { LinkPeer, OpenLink } from "../messages/messages.apps.ts";
 import { cleanLine } from "./nodes.text.ts";
 import { BATCH_MAX, LINE_MAX_BYTES, SUPPORTED_PROTOCOLS, TOOK_MAX, TOOK_REPEAT_MS, type Envelope } from "./nodes.types.ts";
 import {
@@ -36,6 +37,8 @@ export interface SupervisorDeps {
   log?: (line: string) => void;
   /** Whether this principal's Central speaks for its nodes (null = Telegram still starting); absent = nodes are not told. */
   centralSpeaks?: () => boolean | null;
+  /** The host's hub: one link per connection that answered, for the LinkFrames of both directions. */
+  link?: OpenLink;
   /** Returns the ids of the handed-over rows it filed here; the node is told it need not send those. */
   onIngest?: (node: string, res: IngestResult) => string[] | void;
   onState?: (node: string, state: StreamState, error: string | null) => void;
@@ -46,6 +49,7 @@ interface Entry {
   child?: StreamChild; cancel: (() => void)[]; streamingAt: number | null; seenWrittenAt: number; envelopes: number;
   /** What this connection was last told about the Central; undefined = nothing yet. */
   central?: boolean | null;
+  peer?: LinkPeer;
 }
 
 /** Keeps one `nodes outbox --follow` ssh stream per node, reconnecting with backoff and after a laptop sleep. */
@@ -73,6 +77,9 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
 
   /** TERM now, KILL after the grace; the KILL timer is dropped once the child exits. */
   function killChild(e: Entry): void {
+    const peer = e.peer;
+    e.peer = undefined;
+    try { peer?.close(); } catch (err) { log(`${e.name}: link close failed: ${(err as Error).name}`); }
     const c = e.child;
     e.child = undefined;
     if (c) killer.kill(c, e.name);
@@ -127,6 +134,28 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
     }
   }
 
+  /** Opens this connection's line to the hub; what it tells goes to this connection's child only. */
+  function openLink(e: Entry): void {
+    const child = e.child;
+    try {
+      e.peer = d.link?.(e.name, (frame) => {
+        try {
+          child?.stdin.write(`${JSON.stringify(frame)}\n`);
+        } catch (err) {
+          log(`${e.name}: link write failed: ${(err as Error).message}`);
+        }
+      });
+    } catch (err) {
+      // Only the error's class: a message could quote the numbers.
+      log(`${e.name}: link open failed: ${(err as Error).name}`);
+    }
+  }
+
+  function hearLink(e: Entry, { watch, badges }: Envelope & { watch?: unknown; badges?: unknown }): void {
+    if (watch === undefined && badges === undefined) return;
+    try { e.peer?.hear({ watch, badges }); } catch (err) { log(`${e.name}: link hear failed: ${(err as Error).name}`); }
+  }
+
   function onEnvelope(e: Entry, gen: number, env: Envelope): void {
     if (Array.isArray(env.items) && env.items.length > BATCH_MAX) return fail(e, gen, `envelope with ${env.items.length} items (max ${BATCH_MAX})`);
     const t = now();
@@ -158,6 +187,8 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
       tellCentral(e);
       try { e.child?.stdin.write(`${JSON.stringify({ ack: res.cursor })}\n`); } catch (err) { log(`${e.name}: ack write failed: ${(err as Error).message}`); }
     }
+    if (first) openLink(e);
+    hearLink(e, env);
     if (e.state === "connecting") { e.streamingAt = t; setState(e, "streaming"); }
     clearTimers(e);
     e.cancel.push(setTimer(() => fail(e, gen, `no data for ${SILENCE_MS / 1000}s`), SILENCE_MS));

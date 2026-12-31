@@ -106,6 +106,20 @@ test("the ids onReports files are receipted to the node", async () => {
   h.dispose();
 });
 
+test("the link option reaches the supervisor, and dispose closes the peer", async () => {
+  addNode();
+  const opened: string[] = [];
+  let closed = 0;
+  const h = startNodes({ notifyCommand: null, log: (l) => logs.push(l), spawn, notice: () => {}, withdraw: () => {},
+    link: (who) => { opened.push(who); return { hear: () => {}, close: () => void closed++ }; } });
+  await flush();
+  kids[0]!.line(env([]));
+  await flush();
+  expect(opened).toEqual(["n1"]);
+  h.dispose();
+  expect(closed).toBe(1);
+});
+
 test("an incompatible node gets a notice with the fix", async () => {
   addNode();
   const h = start();
