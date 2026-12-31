@@ -141,13 +141,13 @@ export function createRecord(host: RecordHost) {
   }
 
   /**
-   * Directly before a step that may change the window at work: is the one its program started with still empty? Looked at once, and what is
+   * Directly before a step that may change the window at work: is one that no step of the agent made still empty? Looked at once, and what is
    * not seen is not proven. A look does not tell the text of a field, so that is read. A list with numbers of an older look gets none: the
    * helper would forget that one.
    */
   async function blank({ book, turn, snap: older }: Job, step: Step): Promise<void> {
     if (!book || older !== undefined || !(step.do === "draw" || (step.do === "act" && !opener(step.act)))) return;
-    const mine = opened.of(turn.agent.id).filter((o) => o.start && readsTrue(o.bundleId) && !touched.has(o.windowId));
+    const mine = opened.of(turn.agent.id).filter((o) => !o.made && o.kind === "window" && readsTrue(o.bundleId) && !touched.has(o.windowId));
     const at = mine.length ? windowOf(turn) : null, e = mine.find((o) => o.windowId === at);
     if (!e) return;
     touched.add(e.windowId);

@@ -272,3 +272,105 @@ test("in a program that ran before, the owner's other windows do not matter, and
   expect(await close(r)).toEqual(CLOSED);
   expect(mac.ids()).toEqual([6, 5]);
 });
+
+/** The program runs without a window, and bringing it to the front makes an empty one (100). */
+function bare(name = "TextEdit", bundleId = "com.apple.TextEdit", pid = 10, made: { title: string; tabs?: string[]; text?: string } = { title: "Untitled" }) {
+  // The window that is there before is of another program.
+  const { r, mac } = start(pid === 1 ? NOTES : MAIL), open = r.deps.openApp!;
+  r.rig.running = [bundleId];
+  r.deps.openApp = async (path) => {
+    if (path === name) mac.open({ pid, ...made });
+    await open(path);
+  };
+  return { r, mac };
+}
+const menuNew = { do: "act", act: { verb: "choose", path: ["File", "New"] } };
+
+test("an empty window that came when a running program was brought to the front is closed with its text", async () => {
+  for (const before of [[menuNew], []]) {
+    const { r, mac } = bare();
+    await list(r, [app("TextEdit"), ...before, type("uji")]);
+    expect(await r.broker.agent({ agent: A, do: "release" })).toEqual({ ok: true, tidied: [HINT] });
+    expect(await close(r)).toEqual(CLOSED);
+    expect(mac.ids()).toEqual([7]);
+    expect(mac.sent).toEqual(["type 100", "close 100", "click 100"]);
+    expect(reads(r)).toBe(1);
+  }
+});
+
+test("such a window stays when it was not seen to be empty", async () => {
+  const cases: Record<string, [made: { title: string; text?: string }, set: (r: Rig) => void]> = {
+    "holds text": [{ title: "Untitled" }, (r) => (r.rig.on.read = () => ({ text: "his" }))],
+    // Its text reads "" here, so only the "Edited" in its title speaks against it.
+    "says Edited": [{ title: "Untitled", text: "his" }, (r) => (r.rig.on.read = () => ({ text: "" }))],
+    partly: [{ title: "Untitled" }, (r) => {
+      const look = r.rig.on.see!;
+      r.rig.on.see = async (f) => ({ ...(await look(f)), partly: true });
+    }],
+    "no look": [{ title: "Untitled" }, (r) => { // the first one only: the step looks too
+      const works = r.rig.on.see!;
+      r.rig.on.see = () => (r.rig.on.see = works, Promise.reject(new HelperError("not-found", "Not there.")));
+    }],
+  };
+  for (const [what, [made, set]] of Object.entries(cases)) {
+    const d = bare("TextEdit", "com.apple.TextEdit", 10, made), { see: look } = d.r.rig.on;
+    set(d.r);
+    await list(d.r, [app("TextEdit"), type("x")]);
+    const calls = d.r.rig.calls.map((c) => c.m);
+    expect([what, calls.slice(0, calls.indexOf("act")).includes("see")]).toEqual([what, true]);
+    d.r.rig.on.see = look;
+    await stays(d);
+  }
+});
+
+test("such a window of another program is not looked at, and stays", async () => {
+  const d = bare("Mail", "com.apple.mail", 1);
+  await list(d.r, [app("Mail"), type("x")]);
+  expect(reads(d.r)).toBe(0);
+  await stays(d, 'Left open: "Untitled" in Mail. It may also hold text of the owner, so nothing in it is dropped.');
+});
+
+test("such a window stays after a new tab, the owner's hand, or another agent", async () => {
+  const tab = bare("TextEdit", "com.apple.TextEdit", 10, { title: "", tabs: ["Untitled"] });
+  tab.mac.asks = true;
+  await list(tab.r, [app("TextEdit"), type("x"), key("cmd+t"), type("y")]);
+  expect(reads(tab.r)).toBe(1);
+  expect(JSON.stringify(await close(tab.r))).toContain("It may also hold text of the owner");
+  expect([tab.mac.ids(), clicks(tab.mac.sent)]).toEqual([[100, 7], []]);
+
+  const used = 'Left open: "Untitled" in TextEdit, the owner or another agent may have used it.';
+  const his = bare();
+  await list(his.r, [app("TextEdit"), type("x")]);
+  his.mac.ownerClicks(100);
+  await his.r.rig.advance(6_000);
+  expect(reads(his.r)).toBe(1);
+  await stays(his, used);
+
+  const other = bare();
+  await list(other.r, [app("TextEdit"), type("x")]);
+  await other.r.rig.advance(121_000); // A is idle, so B gets the Mac
+  await list(other.r, [type("from B")], B);
+  await other.r.broker.agent({ agent: B, do: "release" });
+  expect(reads(other.r)).toBe(1);
+  await stays(other, used);
+});
+
+test("a second text area in such a window when it is closed: the question is taken back", async () => {
+  const d = bare();
+  await list(d.r, [app("TextEdit"), type("x")]);
+  const look = d.r.rig.on.see!;
+  d.r.rig.on.see = async (f) => {
+    const { snap } = (await look(f)) as unknown as { snap: Snap };
+    return { snap: { ...snap, nodes: [...snap.nodes, { ...AREA, ref: 901 }] } };
+  };
+  await stays(d, 'Left open: "Untitled" in TextEdit.');
+  expect(d.mac.sent.at(-1)).toBe("cancel 100");
+});
+
+test("a window of the owner that only came to the front is never closed", async () => {
+  const { r, mac } = start(MAIL, { id: 5, pid: 10, title: "Untitled" });
+  r.rig.running = ["com.apple.TextEdit"];
+  await list(r, [app("TextEdit"), type("x")]);
+  expect(await close(r)).toEqual({ ok: true });
+  expect([mac.ids(), mac.sent, reads(r)]).toEqual([[5, 7], ["type 5"], 0]);
+});

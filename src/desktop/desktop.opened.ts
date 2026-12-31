@@ -5,11 +5,11 @@ import { tidy } from "./desktop.words.ts";
 // What each chat opened itself, and what of it may be closed again. Pure: no clock, no effects.
 
 /**
- * `his`: the owner used it, or somebody else may have. `start`: it came with the start of its program. The last two are proofs, and only
- * with both may text be dropped: `made`, the agent's own step to open a window made it; `sure`, since then the owner's hand was watched
- * without a gap and no other agent worked in it. `young`: an agent's list started its program, which may bring back a draft of the owner
- * late, in the very step that should open a window. Then one window too many turns up, and that takes `made` away. `empty`: the proof of
- * a `start` window in place of `made`: nothing was in it directly before the agent's first step there, and no tab was opened in it.
+ * `his`: the owner used it, or somebody else may have. `start`: it came with the start of its program. Text may be dropped only when the
+ * window is shown to hold nothing of the owner, by `made` (the agent's own step to open a window made it) or by `empty` (however it came:
+ * nothing was in it directly before the agent's first step there, and no tab was opened in it), and `sure`: since then the owner's hand
+ * was watched without a gap and no other agent worked in it. `young`: an agent's list started its program, which may bring back a draft of
+ * the owner late, in the very step that should open a window. Then one window too many turns up, and that takes `made` away.
  */
 export interface Opened { agent: string; kind: "window" | "tab"; pid: number; bundleId: string; app: string;
   windowId: number; title: string; wrote: boolean; his: boolean; start: boolean; told: boolean; made: boolean; sure: boolean; young: boolean; empty: boolean }
@@ -73,7 +73,7 @@ export function siteAhead([address, enter]: Step[]): string | null {
 }
 
 /** Everything speaks for dropping the text in it: a missing proof means no. */
-export const mayDrop = (e: Opened): boolean => e.kind === "window" && e.wrote && (e.start ? e.empty : e.made) && e.sure && !e.his;
+export const mayDrop = (e: Opened): boolean => e.kind === "window" && e.wrote && (e.made || e.empty) && e.sure && !e.his;
 
 /** "discard": close it and drop the text the agent typed there. "close": in the ordinary way; when it asks to save, it stays. */
 export function plan(entry: Opened, now: Now, close: boolean): "close" | "discard" | "keep" {

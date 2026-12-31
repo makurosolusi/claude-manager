@@ -121,20 +121,25 @@ test("a clock that was set back proves no watch", async () => {
   }
 });
 
-test("a window that turned up beside the agent's step is never dropped with text", async () => {
+test("a window that turned up beside the agent's step is dropped with its text only when it was seen to be empty", async () => {
   for (const both of [false, true]) {
-    const { r, mac } = start(NOTES);
-    const press = r.rig.on.act!;
-    // Without a step that opens one, or two at once: nobody can say which is the agent's.
-    r.rig.on.act = (f) => {
-      const got = press(f), a = f.act as { keys?: string };
-      if (a.keys === (both ? "cmd+n" : "cmd+l")) mac.open({ pid: 10, title: "Untitled" });
-      return got;
-    };
-    await list(r, [key(both ? "cmd+n" : "cmd+l"), type("a test")]);
-    await close(r);
-    expect(mac.wins.filter((w) => w.text)).toHaveLength(1);
-    expect(mac.sent.filter((s) => s.startsWith("click"))).toEqual([]);
+    for (const held of [undefined, "catatan pemilik"]) {
+      const { r, mac } = start({ ...NOTES, text: "catatan lain" });
+      const press = r.rig.on.act!, turnedUp = both ? 101 : 100;
+      // Without a step that opens one, or two at once: nobody can say which is the agent's.
+      r.rig.on.act = (f) => {
+        const a = f.act as { verb: string; keys?: string; text?: string }, before = mac.wins[0]!.text ?? "";
+        const got = press(f);
+        if (a.verb === "type") mac.wins[0]!.text = before + a.text; // typed behind what is there, as on a real one
+        if (a.keys === (both ? "cmd+n" : "cmd+l")) mac.open({ pid: 10, title: "Untitled", text: held });
+        return got;
+      };
+      await list(r, [key(both ? "cmd+n" : "cmd+l"), type("a test")]);
+      await close(r);
+      const withText = mac.wins.filter((w) => w.text).map((w) => [w.id, w.text]);
+      expect(withText).toEqual([...(held ? [[turnedUp, `${held}a test`]] : []), [6, "catatan lain"]]);
+      expect(mac.sent.filter((s) => s.startsWith("click"))).toEqual(held ? [] : [`click ${turnedUp}`]);
+    }
   }
 });
 

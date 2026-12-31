@@ -127,7 +127,8 @@ test("what is closed", () => {
 
 test("text is dropped only with every proof; without one the window is closed in the ordinary way", () => {
   expect(plan(entry({ wrote: true }), now({ frontId: 5 }), true)).toBe("discard");
-  for (const over of [{ made: false }, { sure: false }, { start: true }]) expect(plan(entry({ wrote: true, ...over }), now(), true)).toBe("close");
+  for (const over of [{ made: false }, { sure: false }, { start: true, made: false, empty: false }]) expect(plan(entry({ wrote: true, ...over }), now(), true)).toBe("close");
+  expect(plan(entry({ wrote: true, start: true, made: false, empty: true }), now(), true)).toBe("discard");
   expect(plan(entry({ kind: "tab", wrote: true }), now(), true)).toBe("close");
   expect(plan(entry({ wrote: true, his: true }), now(), true)).toBe("keep");
 });
@@ -136,9 +137,9 @@ test("in the window a program started with, `empty` is the proof, and it goes wi
   const first = { start: true, made: false, wrote: true, empty: true };
   expect(plan(entry(first), now({ frontId: 5 }), true)).toBe("discard");
   expect(plan(entry(first), now(), false)).toBe("keep");
-  for (const over of [{ empty: false }, { empty: false, made: true }, { sure: false }]) expect(plan(entry({ ...first, ...over }), now(), true)).toBe("close");
+  for (const over of [{ empty: false }, { start: true, made: false, empty: false }, { sure: false }])expect(plan(entry({ ...first, ...over }), now(), true)).toBe("close");
   expect(plan(entry({ ...first, his: true }), now(), true)).toBe("keep");
-  expect(plan(entry({ made: false, wrote: true, empty: true }), now(), true)).toBe("close"); // no window of the start
+  expect(plan(entry({ made: false, wrote: true, empty: true }), now(), true)).toBe("discard"); // no window of the start, seen to be empty
   const opened = createOpened();
   opened.add(entry(first));
   opened.titled(5, "Untitled — Edited");

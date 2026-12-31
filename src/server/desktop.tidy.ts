@@ -108,12 +108,12 @@ export function createTidy(host: TidyHost) {
 
   /**
    * Only in the question about saving. A look does not say what belongs to it, so the whole window must hold exactly one button of each kind,
-   * and the one a program started with still the one text area that was seen to be empty.
+   * and one that no step of the agent made still the one text area that was seen to be empty.
    */
   async function discard(e: Opened, pin: Turn, asks: string): Promise<boolean> {
     standing.set(e, { asks, asked: null });
     const got = await buttons(pin, asks), button = got?.only(DISCARD);
-    if (!got || !button?.inIt || !got.only(SAVE) || !got.only(CANCEL) || (e.start && got.areas !== 1)) return false;
+    if (!got || !button?.inIt || !got.only(SAVE) || !got.only(CANCEL) || (!e.made && got.areas !== 1)) return false;
     host.found(pin, got.id);
     return (await click(pin, button, "discard")).ok;
   }

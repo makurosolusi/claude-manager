@@ -1,0 +1,1 @@
+**Agents also close their test window when TextEdit was already open.** The empty window that appears when an agent brings a running TextEdit without windows to the front is now closed again with the agent's text.
