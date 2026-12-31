@@ -1,1 +1,1 @@
-**The Telegram card is now Messages.** It shows how many unread messages WhatsApp, Mail and your other chat apps have, and one click opens the app.
+**The Telegram card is now Messages.** It shows how many unread messages WhatsApp, Mail and your other chat apps have, also those on your other Mac when the two are connected, and one click opens the app.
