@@ -17,6 +17,8 @@ const WATCH_MS = 150_000;
 const OWN_FRESH_MS = 30_000;
 /** Another Mac's numbers are gone after this. */
 const KEEP_MS = 30 * 60_000;
+/** A line forgets which icons it was told after this: the other side may have lost them. */
+const ICONS_AGAIN_MS = 5 * 60_000;
 
 const MAX_APPS = 40;
 const APP_ID = /^[\w.-]{1,155}$/;
@@ -73,8 +75,8 @@ interface Line {
   tell: (frame: LinkFrame) => void;
   /** Set while the link watches: cancels the end of its `watch`. */
   unwatch?: Cancel;
-  /** The own list this line got last, and the apps of it whose icon the line has. */
-  sent?: { json: string; at: number; icons: Set<string> };
+  /** The own list this line got last, and the apps of it whose icon it was told, the first of them at `iconsAt`. */
+  sent?: { json: string; at: number; icons: Set<string>; iconsAt?: number };
 }
 
 export function createLinkHub({ now = Date.now, setTimer = unrefTimer }: Clock = {}) {
@@ -105,12 +107,17 @@ export function createLinkHub({ now = Date.now, setTimer = unrefTimer }: Clock =
   const sendOwn = (line: Line, own: NonNullable<typeof mine>) => {
     // An app that left the list is forgotten: the other side dropped its icon with it.
     const icons = new Set<string>();
+    const at = now();
+    const kept = line.sent?.iconsAt !== undefined && at - line.sent.iconsAt < ICONS_AGAIN_MS ? line.sent : undefined;
+    let iconsAt = kept?.iconsAt;
     const badges = own.apps.map(({ icon, ...app }) => {
-      const has = line.sent?.icons.has(app.id);
+      const has = kept?.icons.has(app.id);
       if (has || icon) icons.add(app.id);
-      return icon && !has ? { ...app, icon } : app;
+      if (!icon || has) return app;
+      iconsAt ??= at;
+      return { ...app, icon };
     });
-    line.sent = { json: own.json, at: now(), icons };
+    line.sent = { json: own.json, at, icons, iconsAt };
     line.tell({ badges });
   };
   const stopWatch = (line: Line) => {

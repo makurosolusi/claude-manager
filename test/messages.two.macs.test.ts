@@ -81,10 +81,15 @@ function makeMac(home: string, role: typeof readRole, who: string) {
   const key = writeDashboardKey(keyPath);
   const hubTimers = manualTimers();
   const short = shortTimers();
-  const hub = createLinkHub({ setTimer: hubTimers.set });
+  /** How far this hub's clock is ahead; moving it fires no timer. */
+  const clock = { ahead: 0 };
   const path = sockIn(join(home, "s"), "h.sock");
   const logs: string[] = [];
-  const server = serveHost({ handlers: linkVerbs(hub, key, role), path, log: (l) => logs.push(l) });
+  const startHost = () => {
+    const hub = createLinkHub({ now: () => Date.now() + clock.ahead, setTimer: hubTimers.set });
+    return { hub, server: serveHost({ handlers: linkVerbs(hub, key, role), path, log: (l) => logs.push(l) }) };
+  };
+  let host = startHost();
   const call: typeof hostCall = (req, opts) => hostCall(req, { ...opts, path });
   const stream: typeof hostStream = (req, opts) => hostStream(req, { ...opts, path });
   const readKey = () => readDashboardKey(keyPath);
@@ -127,7 +132,15 @@ function makeMac(home: string, role: typeof readRole, who: string) {
   };
 
   return {
-    icon, hub, hubTimers, short, server, call, stream, readKey, dock, told, logs, stopWatch,
+    icon, hubTimers, clock, short, call, stream, readKey, dock, told, logs, stopWatch,
+    get hub() { return host.hub; },
+    get server() { return host.server; },
+    /** The host goes and a new one, which remembers nothing, takes its socket. */
+    async restartHost() {
+      await host.server.stop();
+      host.hub.dispose();
+      host = startHost();
+    },
     /** The open card asks once. */
     rows: async () => (await answer(card)).apps,
     /** The open card asks until this app's row satisfies `want`. */
@@ -259,6 +272,21 @@ two.test("10: the office card serves the laptop's icon for the app it does not h
   const res = await office.icon(TG);
   expect(res.status).toBe(200);
   expect(new Uint8Array(await res.arrayBuffer())).toEqual(iconOf("laptop", TG));
+});
+
+two.test("12: a restarted office host gets the icon again once 5 minutes are over", async () => {
+  const { office, laptop } = world({ laptop: { [TG]: "2" } });
+  await office.row(TG, "appears with its icon", (a) => a.from?.icon === true);
+  await office.restartHost();
+  // The laptop's line lives on. Its number keeps changing until a list reaches the new host: still without the icon.
+  let badge = 2;
+  const back = await until("Telegram comes back", async () => {
+    laptop.dock.badges[TG] = String(++badge);
+    return (await office.rows()).find((a) => a.id === TG);
+  });
+  expect(back.from?.icon).toBeFalsy();
+  laptop.clock.ahead = 5 * 60_000; // the next list is due, and so are the icons
+  await office.row(TG, "has its icon again", (a) => a.from?.icon === true);
 });
 
 two.test("11: nothing unread on the laptop is no badge on the office card, never an unreadable one", async () => {

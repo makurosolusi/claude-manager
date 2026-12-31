@@ -115,6 +115,25 @@ describe("icons", () => {
     expect(got.slice(2)).toStrictEqual([{ badges: [app()] }]);
   });
 
+  test("after 5 minutes the icons go once more, in the next list made", () => {
+    const { got, peer } = watching();
+    const lists = [drawn("a"), app("1", "plain")];
+    /** Time passes while both sides go on: the watch is repeated, `own` is called every 10 s. */
+    const run = (ms: number) => {
+      for (let t = 0; t < ms; t += 10 * SEC) {
+        clock.pass(10 * SEC);
+        peer.hear({ watch: true });
+        hub.own(lists);
+      }
+    };
+    hub.own(lists);
+    run(5 * MIN - 10 * SEC);
+    const bare = { badges: [app("3", "a"), app("1", "plain")] };
+    expect(got).toStrictEqual([{ badges: lists }, bare, bare, bare, bare]);
+    run(MIN + 10 * SEC);
+    expect(got.slice(5)).toStrictEqual([{ badges: lists }, bare]);
+  });
+
   test("case 5: a new watch and an app that came back get the icon again", () => {
     const { got, peer } = watching();
     hub.own([drawn("a")]);
