@@ -27,6 +27,22 @@ export const ALSO_RUN: AlsoRun[] = [
     files: ["src/host/approvals*.ts", "src/server/approvals.api.ts", "src/web/components/approval.*", "src/web/lib/approval.*"],
     tests: ["test/approvals.test.ts", "test/manager.approvals.test.ts", "test/manager.approvals.identity.test.ts", "test/manager.approvals.grace.test.ts", "test/manager.approvals.unattended.test.ts"],
   },
+  // Rule tests read every file under a folder instead of importing it, so no import ever leads to them. Each takes a second or less.
+  {
+    why: "rules every page keeps: words, frames, icons, buttons, clocks",
+    files: ["src/web/**/*.ts", "src/web/**/*.tsx", "src/web/**/*.css"],
+    tests: ["test/web.calm.surfaces.test.ts", "test/icons.motion.test.ts", "test/web.standard.parts.test.ts", "test/web.card.buttons.test.ts", "test/web.lang.test.ts", "test/web.words.test.ts", "test/web.one.clock.test.ts", "test/web.managers.activity.test.ts", "test/tailwind.run-together.test.ts"],
+  },
+  {
+    why: "rules all code keeps: file access, paths, windows opened, commands named, what the command line can do",
+    files: ["src/**/*.ts", "src/**/*.tsx"],
+    tests: ["test/fs.guard.test.ts", "test/path.real.test.ts", "test/tcc.protected.test.ts", "test/chat.window.spawns.test.ts", "test/cli.hints.test.ts", "test/control.parity.test.ts", "test/host.say.test.ts"],
+  },
+  {
+    why: "links in the release notes open a page",
+    files: ["changes/*.md", "CHANGELOG.md", "src/web/app.routes.tsx", "src/web/lib/settings.*"],
+    tests: ["test/changes.links.test.ts"],
+  },
 ];
 
 /** Whether `file` (relative, `/` separated) matches `pattern`. */
