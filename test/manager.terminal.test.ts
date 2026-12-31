@@ -32,7 +32,7 @@ const home = useTempHome();
 const setup = (o: TermOpts = {}) => termSetup(regs, home.home, o);
 
 describe("terminal children", () => {
-  test("spawn: interactive argv with --permission-mode default and the relay, host session env; input held until the first frame", async () => {
+  test("spawn: interactive argv without a permission mode, with the relay, host session env; input held until the first frame", async () => {
     const s = setup();
     const m = await s.reg.start({ cwd: realpathSync(s.dir) });
     const rec = await s.reg.setMode(m.id, "terminal", "dev1");
@@ -42,7 +42,8 @@ describe("terminal children", () => {
     expect(s.writesBeforeOutput()).toBe(0);
     const cmd = s.ptyCmds[0]!;
     expect(cmd.slice(0, 6)).toEqual(["bun", FAKE_CLAUDE, "--session-id", m.id, "--agent", "manager"]);
-    expect(cmd.slice(6, 10)).toEqual(["--name", `manager ${basename(realpathSync(s.dir))}`, "--permission-mode", "default"]);
+    expect(cmd.slice(6, 8)).toEqual(["--name", `manager ${basename(realpathSync(s.dir))}`]);
+    expect(cmd).not.toContain("--permission-mode"); // no preset: Claude Code's own settings decide
     expect(s.ptyEnvs[0]).toMatchObject({ [SESSION_NAME_ENV]: `manager ${basename(realpathSync(s.dir))}`, [SESSION_NAME_ID_ENV]: m.id }); // for the SessionStart hook
     expect(s.rec(m.id).sessionName).toBe(`manager ${basename(realpathSync(s.dir))}`);
     expect(s.ptyEnvs[0]).toMatchObject({ CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" }); // TaskCreate stays on for a manager's terminal

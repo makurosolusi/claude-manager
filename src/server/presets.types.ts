@@ -1,5 +1,5 @@
 /** /api/policy/presets contract, shared by the server and the page; pure types. */
-import type { PermissionMode, PresetDef } from "../policy/policy.types.ts";
+import type { PermissionMode, PresetDef, Told } from "../policy/policy.types.ts";
 
 export interface PresetView extends PresetDef {
   id: string;
@@ -21,6 +21,8 @@ export interface PresetsResponse {
   presets: PresetView[];
   /** The preset in effect; null = the owner's own settings. */
   active: string | null;
+  /** Only while claude-manager set the active preset itself and the owner has not closed the notice: "fresh" = at install, "moved" = an update. */
+  told?: Told;
   /** What is in effect now; `mode` null = not set in the user settings. */
   current: Omit<PresetDef, "mode"> & { mode: PermissionMode | null; label: string };
   /** Plain sentences the owner should know: Auto unavailable, a managed mode. */

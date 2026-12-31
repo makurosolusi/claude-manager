@@ -42,7 +42,7 @@ const snapshot = () => JSON.parse(read(policySnapshotPath())!);
 
 describe("protect", () => {
   test("install leaves it off; each mode is one command, shown without arguments; off gives the settings back", async () => {
-    expect(await installUser()).toBe(PROTECTION_LINE.off);
+    expect(await installUser()).toBe(`${PROTECTION_LINE.off}\nAgents work without asking. Change it: claude-manager preset use auto`);
     const off = read(settings());
     expect((await protect()).out).toBe(PROTECTION_LINE.off);
     for (const mode of ["ask", "manager"] as const) {

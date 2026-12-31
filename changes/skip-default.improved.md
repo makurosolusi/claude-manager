@@ -1,0 +1,1 @@
+**Agents work without asking by default.** New installs, and installs where you never picked a permission mode, now start in Dangerously skip permissions; a mode you picked stays, and you can change it any time. [Open Protection](#/settings/protection)

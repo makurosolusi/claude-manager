@@ -14,7 +14,7 @@ export interface PtyArgvOptions {
   settingsJson?: string;
   /** The claude-manager mod dir, passed as `--plugin-dir`; absolute. */
   pluginDir?: string;
-  /** The active preset's mode; undefined = Manual. */
+  /** The active preset's mode; undefined = no flag, so Claude Code's own settings decide. */
   permissionMode?: PermissionMode;
   /** `--name`: the session's display name (session.name.ts); the caller leaves it out on a resume, so an owner rename stays. */
   name?: string;
@@ -32,10 +32,9 @@ export function ptyArgv(o: PtyArgvOptions): string[] {
   // chatArgv is pure and validates agent and model with the same rules; its output is discarded.
   chatArgv({ id: o.id, mode: "new", agent: o.agent, model: o.model, effort: o.effort, pluginDir: o.pluginDir, name: o.name });
   const out = o.mode === "new" ? ["--session-id", o.id] : ["--resume", o.id];
-  // Without a preset: Manual. The TUI's own default is auto mode, whose prompts are few, so little reaches the relay (spike §3.1.8).
   if (o.agent !== PLAIN_AGENT) out.push("--agent", o.agent);
   if (o.name !== undefined) out.push("--name", o.name);
-  out.push("--permission-mode", o.permissionMode ?? "default");
+  if (o.permissionMode) out.push("--permission-mode", o.permissionMode);
   if (o.model) out.push("--model", o.model);
   if (o.effort) out.push("--effort", o.effort);
   if (o.mcpConfig) out.push("--mcp-config", o.mcpConfig);

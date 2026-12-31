@@ -2,6 +2,7 @@ import { rmSync } from "node:fs";
 import { claudeArgv, withClaudeDir } from "../claude/claude.bin.ts";
 import { CliError } from "../cli.error.ts";
 import { termSettings } from "../install/term.hooks.ts";
+import { usableMode } from "../policy/preset.facts.ts";
 import { sleepSpawnSettings, withSleepSettings } from "./host.sleep.ts";
 import { BY_TERMINAL } from "./approvals.ts";
 import { emit, type Exit } from "./chat.lines.ts";
@@ -80,7 +81,7 @@ export abstract class TerminalChildren extends RegistryConnection {
     const settings = withSleepSettings(termSettings(process.execPath, rec.agent, { permissionRelay: true, approvalTimeoutMin: this.d.settings.approvalTimeoutMin }), sleep);
     // No --max-budget-usd here (print mode only): the mod's prompt.submit drop gates a terminal child.
     const name = nameSession(rec, mode, []);
-    const argv = ptyArgv({ id: rec.sessionId ?? rec.id, mode, ...(mode === "new" ? { name } : {}), agent: rec.agent, model: rec.model, effort: rec.effort, mcpConfig, addDirs: this.d.addDirs?.(rec), settingsJson: JSON.stringify(settings), pluginDir: mod?.pluginDir, permissionMode: this.d.permissionMode?.(rec) });
+    const argv = ptyArgv({ id: rec.sessionId ?? rec.id, mode, ...(mode === "new" ? { name } : {}), agent: rec.agent, model: rec.model, effort: rec.effort, mcpConfig, addDirs: this.d.addDirs?.(rec), settingsJson: JSON.stringify(settings), pluginDir: mod?.pluginDir, permissionMode: usableMode(rec.cwd, this.d.permissionMode?.(rec), { model: rec.model, version: rec.claudeVersion }) });
     delete rec.effortNow; // a terminal child cannot be asked
     rmSync(termLedgerPath(rec.id), { force: true }); // a new child, a new ledger: earlier workers come from `carried`
     const bin = claudeArgv(this.d.claudeBin);

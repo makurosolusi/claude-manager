@@ -33,12 +33,13 @@ export const SKIP_RISK = "Claude can change or delete anything your account can,
 
 export interface Builtin { id: string; name: string; mode: PermissionMode; bestFor: string }
 export const BUILTINS: readonly Builtin[] = [
-  { id: AUTO_ID, name: "Auto", mode: "auto", bestFor: "Best for most people: nothing to set up, few questions." },
+  { id: AUTO_ID, name: "Auto", mode: "auto", bestFor: "Claude checks each step and asks now and then." },
   { id: "manual", name: "Manual", mode: "default", bestFor: "Best for sitting at the laptop and answering prompts." },
   { id: "accept-edits", name: "Accept edits", mode: "acceptEdits", bestFor: "Best for letting Claude edit while you approve commands." },
   { id: "plan", name: "Plan", mode: "plan", bestFor: "Best for when you only want a plan first." },
-  { id: "skip", name: "Dangerously skip permissions", mode: "bypassPermissions", bestFor: "Best for speed when you know the risk, in a container or VM." },
+  { id: "skip", name: "Dangerously skip permissions", mode: "bypassPermissions", bestFor: "The default: agents work without asking." },
 ];
+export const [SKIP_ID, ACCEPT_ID] = ["skip", "accept-edits"];
 export const builtin = (id: string): Builtin | undefined => BUILTINS.find((b) => b.id === id);
 /** The settings a ready preset stands for: its mode, nothing set by hand. */
 export const builtinDef = (b: Builtin): PresetDef => ({ mode: b.mode, overrides: {} });

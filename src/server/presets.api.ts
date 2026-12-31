@@ -10,6 +10,8 @@ import { canApplyHook } from "../policy/policy.hook.ts";
 import { BUILTINS, builtinDef, MODE_TEXT } from "../policy/preset.builtin.ts";
 import { type FactDeps, modeOverrides, presetFacts, type PresetFacts } from "../policy/preset.facts.ts";
 import { activePreset, createPreset, deletePreset, editPreset, findPreset, type PresetInput, undoPresets, usePreset } from "../policy/preset.service.ts";
+import { clearTold } from "../policy/preset.settings.ts";
+import { ownerOnly } from "../policy/policy.owner.ts";
 import type { PresetDef } from "../policy/policy.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
@@ -19,8 +21,10 @@ import type { PresetsResponse, PresetView } from "./presets.types.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // GET|POST /api/policy/presets, GET|PATCH|DELETE /api/policy/presets/:preset, PUT …/:preset/use, POST …/undo.
+// POST …/seen: the owner closed the notice about the mode claude-manager set (`told`); an agent is refused. Needs no If-Match: it changes no setting.
 
 const BASE = "/api/policy/presets";
+const SEEN = "/api/policy/presets/seen";
 const UNDO = "/api/policy/presets/undo";
 const ITEM = /^\/api\/policy\/presets\/([^/]+)$/;
 const USE = /^\/api\/policy\/presets\/([^/]+)\/use$/;
@@ -29,7 +33,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 
 function isPresetWrite(method: string, pathname: string): boolean {
   const path = trim(pathname);
-  if (method === "POST") return path === BASE || path === UNDO;
+  if (method === "POST") return path === BASE || path === UNDO || path === SEEN;
   if (method === "PUT") return USE.test(path);
   return (method === "PATCH" || method === "DELETE") && path !== UNDO && ITEM.test(path);
 }
@@ -54,12 +58,14 @@ async function presetsResponse(db: Database, deps: FactDeps, facts?: PresetFacts
   const oneProject = config.policy?.scope === "project";
   const why = !canApplyHook() ? "Needs the installed binary: run claude-manager dashboard." : oneProject ? "claude-manager is installed in one project only, and presets set your user settings. Run claude-manager install." : !config.policy ? "claude-manager is not set up yet. Run claude-manager install." : null;
   const builtinNote = !userMode && !f.autoBuiltin && !f.managedMode ? "With no mode set, your Claude Code version starts in Auto only on some plans. Pick Auto to set it." : null;
+  const active = activePreset(config, userMode, f.autoBuiltin);
+  const set = p?.presets?.active;
   return {
     presets: [
       ...BUILTINS.map((b) => view(b.id, b.name, builtinDef(b), { ready: true, bestFor: b.bestFor })),
       ...(p?.presets?.custom ?? []).map(({ id, name, notes, ...def }) => view(id, name, def, { ready: false, bestFor: "Your own preset.", ...(notes ? { notes } : {}) })),
     ],
-    active: activePreset(config, userMode, f.autoBuiltin),
+    active, ...(set?.told && set.id === active ? { told: set.told } : {}),
     current: { mode: userMode ?? null, label: userMode ? MODE_TEXT[userMode].label : "Claude Code's default", overrides: p?.overrides ?? {} },
     notes: [f.managedMode ? `Your organization set the starting mode to ${MODE_TEXT[f.managedMode].label}; it wins over the preset.` : null, f.autoNote, builtinNote].filter((n): n is string => !!n),
     blocked,
@@ -108,6 +114,11 @@ export function makePresetsModule(deps: FactDeps = {}): ApiModule {
       if (!checked.ok) return checked.res;
       const path = trim(pathname);
       try {
+        if (path === SEEN) {
+          ownerOnly(callerOfRequest(req), "close the notice about the permission mode");
+          if ((await loadConfig()).policy?.presets?.active?.told) await applyPolicy(clearTold);
+          return Response.json(await presetsResponse(db, deps));
+        }
         const ifMatch = req.headers.get("if-match");
         if (ifMatch === null) return fail(STATUS.noEtag, "If-Match header is required");
         const facts = await presetFacts(deps);

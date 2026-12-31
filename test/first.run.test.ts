@@ -153,7 +153,7 @@ describe.skipIf(process.platform === "win32")("first run", () => {
     writeFileSync(settingsPath, ORIGINAL);
     const p = Bun.spawnSync([bin, "install", "--no-link"], { env, cwd: project });
     expect(p.exitCode, p.stderr.toString()).toBe(0);
-    expect(p.stdout.toString()).toContain("Protection is off: agents can do anything your Claude Code mode allows. Turn it on: claude-manager protect ask");
+    expect(p.stdout.toString()).toContain("Protection is off: agents can do anything your Claude Code mode allows. Turn it on: claude-manager protect ask\nAgents work without asking. Change it: claude-manager preset use auto\n");
     expect(p.stdout.toString().trim().split("\n").length, p.stdout.toString()).toBeLessThanOrEqual(6);
     expect(p.stdout.toString()).toContain("Open Claude and just work; your main session is the manager.\nSee what happens: claude-manager open\n");
     cpSync(home, fresh, { recursive: true });
@@ -168,7 +168,7 @@ describe.skipIf(process.platform === "win32")("first run", () => {
 
   test("off installs no hook that only serves ask or manager", () => {
     const s = JSON.parse(offSettings);
-    expect(s.permissions).toBeUndefined();
+    expect(s.permissions).toEqual({ defaultMode: "bypassPermissions" });
     // UserPromptSubmit is `hook prompt-context`: manager awareness (reminders, app events) like SessionStart, not protection;
     // it prints nothing for non-managers, which the "nothing is printed" tests below check.
     expect(Object.keys(s.hooks).sort()).toEqual(["PermissionRequest", "PostToolUse", "PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "SubagentStart", "SubagentStop", "UserPromptSubmit"]);
@@ -186,6 +186,8 @@ describe.skipIf(process.platform === "win32")("first run", () => {
     test(`preset ${preset}: sets Claude Code's mode, and claude-manager denies, asks and prints nothing`, async () => {
       const { CLAUDE_CODE_SESSION_ID: _agent, ...owner } = env; // only the owner's own terminal may switch skip on
       const run = (...args: string[]) => Bun.spawnSync([join(app, "bin/claude-manager"), "preset", ...args], { env: owner, cwd: project });
+      expect(run("use", "auto").exitCode).toBe(0); // off the default first: switching skip on, also by undo, needs a yes in a terminal
+      const autoSettings = readFileSync(settingsPath, "utf8");
       if (preset === "skip") {
         expect(run("use", preset).exitCode).toBe(1);
         expect(run("use", preset, "--confirm", "true").exitCode).toBe(1); // nobody at a terminal
@@ -210,7 +212,7 @@ describe.skipIf(process.platform === "win32")("first run", () => {
       expect(s.permissions).toEqual({ defaultMode: mode });
       expect(await wrong([...ORDINARY, ...Object.values(THREE).flat(), ...PROTECTION], ["main", "coder", "unnamed"], [mode], "", square(3, at % 3))).toEqual([]);
       expect(run("undo").exitCode).toBe(0);
-      expect(readFileSync(settingsPath, "utf8")).toBe(offSettings);
+      expect(readFileSync(settingsPath, "utf8")).toBe(autoSettings);
       expect(cli("uninstall").code).toBe(0);
       expect(readFileSync(settingsPath, "utf8")).toBe(ORIGINAL);
     }, 180_000);

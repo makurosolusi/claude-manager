@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
@@ -101,6 +101,27 @@ describe("workspace wiring on the real registry", () => {
     const notices = s.events.flatMap((e) => (e.type === "ev" && (e.ev as { type?: string }).type === "notice" ? [(e.ev as { text: string }).text] : []));
     expect(notices).toEqual([BYPASS_FALLBACK_NOTICE]);
     expect(s.modeEvents()).toContain("default");
+  });
+
+  for (const [name, model, want] of [["Auto", "opus", "auto"], ["Accept edits where the model has no Auto", "claude-sonnet-4-5", "acceptEdits"]] as const) {
+    test(`root: a chat with its own bypass pick starts in ${name} instead of failing`, async () => {
+      const uid = spyOn(process, "getuid").mockReturnValue(0);
+      try {
+        const s = setup();
+        Object.assign(s.rec, { model, claudeVersion: "2.1.400" });
+        await s.setMode("bypassPermissions", true);
+        await s.reg.resume(s.rec.id);
+        expect(after(s.cmds[0]!, "--permission-mode")).toBe(want);
+      } finally {
+        uid.mockRestore();
+      }
+    });
+  }
+
+  test("bypassFallback: a chat started in another mode keeps that mode, and the notice names it", () => {
+    const rec = { permissionMode: "bypassPermissions" } as ManagerRecord;
+    expect(bypassFallback(rec, { type: "meta", permissionMode: "acceptEdits" } as never)).toBe("Bypass permissions can't be used on this computer, so this chat went to Accept edits.");
+    expect(rec.permissionMode).toBe("acceptEdits");
   });
 
   test("bypassFallback: only an init that disagrees with a kept bypass counts", () => {

@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
+import { resolveClaudeBin } from "../claude/claude.bin.ts";
 import { settingsFiles } from "../claude/claude.paths.ts";
 import { displayPath } from "../claude/path.display.ts";
 import type { Config } from "../config/config.store.ts";
 import { parseSettings } from "../install/install.target.ts";
 import { getKey, type Settings } from "../install/settings.merge.ts";
+import { hidden } from "../machine/process.group.ts";
 import type { ClaudeScope } from "../server/claude.types.ts";
-import { claudeVersionAtLeast } from "./policy.hook.ts";
+import { claudeVersionAtLeast, SEMVER_RE } from "./policy.hook.ts";
 import { managedSettingsPaths } from "./policy.managed.ts";
 import type { PermissionMode } from "./policy.types.ts";
 import { AUTO_BUILTIN_VERSION, AUTO_MIN_VERSION, modeOf, MODE_KEY, MODE_TEXT, USER_ONLY_MODES } from "./preset.builtin.ts";
@@ -18,9 +20,11 @@ const DISABLE = "disable";
 /** Claude 3.x and the 4.0, 4.1 and 4.5 models, which no provider offers auto mode for. */
 const NO_AUTO_MODEL = /claude-3|(?:opus|sonnet|haiku)-4(?:-[015])?(?:-\d{8})?(?:\[1m\])?$/;
 const VERSION_CACHE_MS = 10 * 60_000;
+/** How long a start may be held up by the version question. */
+const VERSION_WAIT_MS = 5_000;
 
 /** Injected by tests. */
-export interface FactDeps { managed?: () => string[]; version?: () => Promise<string | null> }
+export interface FactDeps { managed?: () => string[]; version?: () => Promise<string | null>; /** The account's user id; 0 = root. */ uid?: () => number | undefined }
 interface ModeFile { scope: ClaudeScope; path: string; settings: Settings }
 export interface PresetFacts {
   env: PresetEnv;
@@ -53,25 +57,44 @@ async function claudeVersion(): Promise<string | null> {
   return version;
 }
 
+const managedModeOf = (files: ModeFile[]) => files.filter((f) => f.scope === "managed").map((f) => modeOf(getKey(f.settings, MODE_KEY))).findLast((m) => m);
+
+/** Whether `version` is older than `min`; an unknown one counts as new enough. */
+function olderThan(version: string | null, min: string): boolean {
+  const found = SEMVER_RE.exec(version ?? "")?.[0];
+  return found !== undefined && Bun.semver.order(found, min) < 0;
+}
+
+/** Why bypass can't run here, a starting mode set by an organization aside; undefined when nothing stops it. */
+function bypassOff(files: ModeFile[], uid = process.getuid?.()): string | undefined {
+  const off = files.find((f) => disables(f.settings, "disableBypassPermissionsMode"));
+  if (off) return `Turned off by ${who(off)} (disableBypassPermissionsMode).`;
+  return uid === 0 ? "Claude Code refuses this for the root account." : undefined;
+}
+
+/** Why Auto can't run here; null when nothing seen here prevents it. */
+function autoProblem(files: ModeFile[], model: unknown, version: string | null): string | null {
+  const off = files.find((f) => disables(f.settings, "disableAutoMode"));
+  if (off) return `turned off by ${who(off)}`;
+  if (olderThan(version, AUTO_MIN_VERSION)) return `Claude Code ${version} is too old`;
+  return typeof model === "string" && NO_AUTO_MODEL.test(model) ? `your model ${model} doesn't support it` : null;
+}
+
 /** The facts for the user settings and the managed files. */
 export async function presetFacts(deps: FactDeps = {}): Promise<PresetFacts> {
   const files = modeFiles(null, deps.managed);
-  const managed = files.filter((f) => f.scope === "managed");
   const user = files.find((f) => f.scope === "user");
-  const managedMode = managed.map((f) => modeOf(getKey(f.settings, MODE_KEY))).findLast((m) => m);
+  const managedMode = managedModeOf(files);
   const version = await (deps.version ?? claudeVersion)();
-  const atLeast = async (min: string) => (await claudeVersionAtLeast(min, async () => version)).ok !== false;
   const blocked: PresetEnv["blocked"] = {};
   if (managedMode) for (const m of Object.keys(MODE_TEXT) as PermissionMode[]) if (m !== managedMode) blocked[m] = `Your organization set the starting mode to ${MODE_TEXT[managedMode].label}.`;
-  const bypassOff = files.find((f) => disables(f.settings, "disableBypassPermissionsMode"));
-  if (bypassOff) blocked.bypassPermissions ??= `Turned off by ${who(bypassOff)} (disableBypassPermissionsMode).`;
-  const autoOff = files.find((f) => disables(f.settings, "disableAutoMode"));
-  if (autoOff?.scope === "managed") blocked.auto ??= "Turned off by your organization (disableAutoMode).";
-  const model = getKey(user?.settings ?? {}, "model");
-  const oldClaude = !(await atLeast(AUTO_MIN_VERSION));
-  const why = autoOff ? `turned off by ${who(autoOff)}` : oldClaude ? `Claude Code ${version} is too old` : typeof model === "string" && NO_AUTO_MODEL.test(model) ? `your model ${model} doesn't support it` : null;
+  const noBypass = bypassOff(files, deps.uid?.());
+  if (noBypass) blocked.bypassPermissions ??= noBypass;
+  if (files.find((f) => disables(f.settings, "disableAutoMode"))?.scope === "managed") blocked.auto ??= "Turned off by your organization (disableAutoMode).";
+  const oldClaude = olderThan(version, AUTO_MIN_VERSION);
+  const why = autoProblem(files, getKey(user?.settings ?? {}, "model"), version);
   return {
-    managedMode, autoBuiltin: await atLeast(AUTO_BUILTIN_VERSION), autoNote: why && `Auto isn't available here: ${why}. Sessions you open start in Manual.`,
+    managedMode, autoBuiltin: !olderThan(version, AUTO_BUILTIN_VERSION), autoNote: why && `Auto isn't available here: ${why}. Sessions you open start in Manual.`,
     // Only a Claude Code that can't read "auto", or an organization that forbids it, gets Manual written; otherwise Claude Code itself falls back.
     env: { userMode: modeOf(getKey(user?.settings ?? {}, MODE_KEY)), blocked, resolve: (m) => (m === "auto" && (oldClaude || blocked.auto) ? "default" : m) },
   };
@@ -103,13 +126,56 @@ export function managerMode(cwd: string, policy: Config["policy"], managed?: () 
   return modeSetIn(files) ?? "auto";
 }
 
-/** The mode Claude Code's own settings name for `cwd`; undefined when they name none. */
+/** The mode Claude Code's own settings start `cwd` in; undefined when they name none. */
 export const settingsMode = (cwd: string, managed?: () => string[]): PermissionMode | undefined => modeSetIn(modeFiles(cwd, managed));
 
-function modeSetIn(files: ReturnType<typeof modeFiles>): PermissionMode | undefined {
-  const mode = files.flatMap((f) => {
-    const m = modeOf(getKey(f.settings, MODE_KEY));
-    return m && !((f.scope === "project" || f.scope === "local") && USER_ONLY_MODES.includes(m)) ? [m] : [];
-  }).at(-1);
-  return mode === "bypassPermissions" && files.some((f) => disables(f.settings, "disableBypassPermissionsMode")) ? "default" : mode;
+const modeSetIn = (files: ModeFile[]): PermissionMode | undefined => {
+  const mode = namedMode(files);
+  return mode && usable(files, mode);
+};
+
+/** The last mode a file names that counts there. */
+const namedMode = (files: ModeFile[]): PermissionMode | undefined => files.flatMap((f) => {
+  const m = modeOf(getKey(f.settings, MODE_KEY));
+  return m && !((f.scope === "project" || f.scope === "local") && USER_ONLY_MODES.includes(m)) ? [m] : [];
+}).at(-1);
+
+/** What a start knows about its chat; the rest is read from this machine. */
+export interface StartFacts { managed?: () => string[]; model?: string; version?: string | null }
+
+/**
+ * The mode to start a chat or terminal in, when `mode` is wanted: the same one, except a bypass that Claude Code would refuse
+ * here. `mode` undefined = nothing is passed and the settings decide, unless they name such a bypass.
+ */
+export function usableMode(cwd: string, mode: PermissionMode | undefined, o: StartFacts = {}): PermissionMode | undefined {
+  const files = modeFiles(cwd, o.managed);
+  return (mode ?? namedMode(files)) === "bypassPermissions" && bypassBlocked(files) ? usable(files, "bypassPermissions", o) : mode;
+}
+
+/** Bypass that is blocked becomes the organization's mode, else Auto, or Accept edits where Auto can't run: never a refused start or a silent Manual. */
+function usable(files: ModeFile[], mode: PermissionMode, o: StartFacts = {}): PermissionMode {
+  if (mode !== "bypassPermissions" || !bypassBlocked(files)) return mode;
+  const managed = managedModeOf(files);
+  if (managed && managed !== mode) return managed;
+  const model = o.model ?? getKey(files.find((f) => f.scope === "user")?.settings ?? {}, "model");
+  return autoProblem(files, model, o.version ?? versionNow()) ? "acceptEdits" : "auto";
+}
+
+function bypassBlocked(files: ModeFile[]): boolean {
+  const managed = managedModeOf(files);
+  return (managed !== undefined && managed !== "bypassPermissions") || bypassOff(files) !== undefined;
+}
+
+/** `claudeVersion` for a start, which can't wait for a promise. Asked only where bypass is blocked, and then kept. */
+function versionNow(): string | null {
+  if (cached && Date.now() - cached.at < VERSION_CACHE_MS) return cached.version;
+  let version: string | null = null; // unknown counts as new enough, as in `presetFacts`
+  try {
+    const bin = resolveClaudeBin();
+    if (bin.found) version = SEMVER_RE.exec(Bun.spawnSync([bin.path, "--version"], { timeout: VERSION_WAIT_MS, ...hidden() }).stdout.toString())?.[0] ?? null;
+  } catch (err) {
+    console.error(`permission mode: claude --version: ${(err as Error).message}; taking it as new enough for Auto`);
+  }
+  cached = { at: Date.now(), version };
+  return version;
 }

@@ -9,6 +9,7 @@ import { divisionForStart } from "../divisions/divisions.service.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import { hookCommand } from "../policy/policy.hook.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
+import { MODE_TEXT, modeOf } from "../policy/preset.builtin.ts";
 import { chatArgv } from "./chat.argv.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { USER_MESSAGE_MAX_BYTES, type Exit } from "./chat.process.ts";
@@ -69,19 +70,19 @@ export function adoptTranscript(rec: ManagerRecord, find: (sessionId: string) =>
 /** Modes the owner may switch to: every Claude Code mode. `bypassPermissions` lifts the approval gate, so the GUI asks first; Claude Code refuses it when settings disable it. */
 export const SETTABLE_MODES: readonly PermissionMode[] = ["default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"];
 /** Why bypass needs a confirm. */
-export const BYPASS_RISK = "Bypass permissions runs every command and edit without asking; use it only in a sandbox or VM.";
+export const BYPASS_RISK = "Runs every command and edit without asking.";
 /** The notice a chat shows when Claude Code started it without the bypass it was asked for (disabled by settings). */
 export const BYPASS_FALLBACK_NOTICE = "Bypass permissions is turned off in your Claude Code settings, so this chat went back to Ask first.";
 
 /**
- * A chat kept in bypass whose new child reports another mode in its init (Claude Code ignores `--permission-mode
- * bypassPermissions` when settings disable it, and starts anyway): falls back to `default` instead of failing. Returns the notice
- * to show, or null. Only init counts: a live switch publishes its own `mode` event before the record changes.
+ * A chat kept in bypass whose new child reports another mode in its init (it was started in `usableMode`, or Claude Code
+ * ignored the bypass because settings disable it): the chat keeps that mode instead of failing. Returns the notice to show,
+ * or null. Only init counts: a live switch publishes its own `mode` event before the record changes.
  */
 export function bypassFallback(rec: ManagerRecord, e: UiEvent): string | null {
   if (rec.permissionMode !== "bypassPermissions" || e.type !== "meta" || !e.permissionMode || e.permissionMode === "bypassPermissions") return null;
-  rec.permissionMode = "default";
-  return BYPASS_FALLBACK_NOTICE;
+  rec.permissionMode = modeOf(e.permissionMode) ?? "default";
+  return rec.permissionMode === "default" ? BYPASS_FALLBACK_NOTICE : `Bypass permissions can't be used on this computer, so this chat went to ${MODE_TEXT[rec.permissionMode].label}.`;
 }
 
 /** CLI-side mode changes kept as the owner's pick: bypass only ever comes from the owner's own GUI choice, never from the CLI. */

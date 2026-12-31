@@ -88,8 +88,7 @@ describe("what each preset writes", () => {
       const before = text();
       const r = await use(id, { confirm: true });
       expect([r.status, r.body.active, mode()]).toEqual([200, id, want]);
-      const { permissions, ...rest } = JSON.parse(text()!);
-      expect([permissions, rest]).toEqual([{ defaultMode: want }, JSON.parse(before!)]);
+      expect(JSON.parse(text()!)).toEqual({ ...JSON.parse(before!), permissions: { defaultMode: want } });
       expect((await loadConfig()).policy).toMatchObject({ protect: "off", overrides: {} }); // protection was off and stays off
       expect((await undo()).status).toBe(200);
       expect(text()).toBe(before);
@@ -112,8 +111,9 @@ describe("what each preset writes", () => {
   });
   test("skip needs the confirmation, and names the risk", async () => {
     await fresh();
+    await use("auto");
     const r = await use("skip");
-    expect([r.status, mode()]).toEqual([409, undefined]);
+    expect([r.status, mode()]).toEqual([409, "auto"]);
     expect(r.body.error).toContain("can change or delete anything");
   });
   test("an agent switches presets, but never skip permissions on, not even by undo or an edit", async () => {
@@ -138,11 +138,6 @@ describe("what each preset writes", () => {
 });
 
 describe("the owner's own choice", () => {
-  test("a fresh install is on Auto and writes no mode", async () => {
-    await fresh();
-    expect([(await view()).active, mode()]).toEqual(["auto", undefined]);
-    expect((await loadConfig()).policy!.presets).toEqual({ active: { id: "auto" }, custom: [] });
-  });
   for (const [set, id] of [["plan", "plan"], ["manual", "manual"], ["bypassPermissions", "skip"], ["dontAsk", null]] as const) {
     test(`${set} set before install is shown as ${id ?? "your settings"} and kept`, async () => {
       await fresh({ permissions: { defaultMode: set } });
@@ -277,6 +272,7 @@ describe("what this machine allows", () => {
   });
   test("a version where Auto is built in on some plans only says how to set it", async () => {
     await fresh();
+    put(userPath(), { theme: "dark" }); // no mode set
     version = "2.1.240";
     expect((await view()).notes.join()).toContain("only on some plans");
   });
@@ -295,6 +291,7 @@ describe("what this machine allows", () => {
     await fresh();
     const cwd = join(ctx.home, "work");
     const at = async () => managerMode(cwd, (await loadConfig()).policy, () => [managedPath()]);
+    await use("auto");
     expect(await at()).toBe("auto");
     await use("skip", { confirm: true });
     expect(await at()).toBe("bypassPermissions");
@@ -304,7 +301,9 @@ describe("what this machine allows", () => {
     expect(await at()).toBe("bypassPermissions"); // ignored there: the owner's own pick
     put(join(cwd, ".claude", "settings.json"), {});
     managed({ permissions: { disableBypassPermissionsMode: "disable" } });
-    expect(await at()).toBe("default");
+    expect(await at()).toBe("auto");
+    managed({ permissions: { disableBypassPermissionsMode: "disable" }, disableAutoMode: "disable" });
+    expect(await at()).toBe("acceptEdits");
   });
   test("auto and skip in a project or local file are ignored for managers: the user's mode stays", async () => {
     await fresh();

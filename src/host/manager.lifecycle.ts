@@ -7,6 +7,7 @@ import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
 import { dropMessageLock, readMessageLock } from "../policy/message.lock.ts";
 import { UNATTENDED_ENV } from "../policy/policy.unattended.ts";
+import { usableMode } from "../policy/preset.facts.ts";
 import { HOST_RESTART_NOTE, reapOrphans } from "./crash.recovery.ts";
 import { loadBootState } from "./host.state.ts";
 import type { ExitReason, ManagerRecord } from "./host.types.ts";
@@ -230,9 +231,11 @@ export abstract class RegistryCore extends RegistryBase {
     if (this.closing) throw new CliError(SHUTTING_DOWN_MESSAGE, 1, "conflict");
     const mcpConfig = writeMcpConfig(rec.id, this.d.mcpServer);
     const sleep = sleepSpawnSettings(this.d.loadSnapshot(), rec.cwd, this.now(), this.log);
+    const wanted = spawnMode(rec, this.now().getTime()) ?? this.d.permissionMode?.(rec);
+    const permissionMode = wanted && usableMode(rec.cwd, wanted, { model: rec.model, version: rec.claudeVersion });
     const { cmd, env } = childLaunch({
       claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: rec.unattended ? { ...(this.d.env ?? process.env), [UNATTENDED_ENV]: "1" } : this.d.env ?? process.env, addDirs: this.d.addDirs?.(rec),
-      connEnv: (e) => this.connEnv(rec, e), permissionMode: spawnMode(rec, this.now().getTime()) ?? this.d.permissionMode?.(rec), sessionId: rec.sessionId, model: rec.model, effort: rec.effort, name: nameSession(rec, mode, this.state.managers), mod, maxBudgetUsd: this.d.budget?.remainingUsd(rec.id), ...(sleep ? { settingsJson: JSON.stringify(sleep) } : {}),
+      connEnv: (e) => this.connEnv(rec, e), permissionMode, sessionId: rec.sessionId, model: rec.model, effort: rec.effort, name: nameSession(rec, mode, this.state.managers), mod, maxBudgetUsd: this.d.budget?.remainingUsd(rec.id), ...(sleep ? { settingsJson: JSON.stringify(sleep) } : {}),
     });
     const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts, id: rec.id });
     const workers = this.newWorkers(rec.id);
@@ -356,10 +359,10 @@ export abstract class RegistryCore extends RegistryBase {
     this.d.onEvent({ type: "ev", managerId: rec.id, ev: publicEvent(e) }); // worker tool inputs stay in the host
     const fallback = bypassFallback(rec, e);
     if (fallback) {
-      this.log(`manager ${rec.id}: Claude Code started without bypassPermissions (disabled by settings); back to default`);
+      this.log(`manager ${rec.id}: started without bypassPermissions (refused here); now in ${rec.permissionMode}`);
       this.persist();
       this.d.onEvent({ type: "ev", managerId: rec.id, ev: { type: "notice", text: fallback } });
-      this.d.onEvent({ type: "ev", managerId: rec.id, ev: { type: "mode", permissionMode: "default" } });
+      this.d.onEvent({ type: "ev", managerId: rec.id, ev: { type: "mode", permissionMode: rec.permissionMode ?? "default" } });
     }
     this.refresh(rec, live);
     this.onMessageEvent(rec, live, e); // after the event went out, so listeners still see it as the message turn's

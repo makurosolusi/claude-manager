@@ -114,7 +114,7 @@ A job never pushes or deploys. See [Divisions](docs/divisions.md), [Jobs](docs/j
 
 ## Permissions and protection
 
-Pick how Claude Code asks for permission: Auto, Manual, Accept edits, Plan or Dangerously skip permissions. Protection is a separate switch, off by default:
+Agents work without asking by default (Dangerously skip permissions). You can pick Auto, Manual, Accept edits or Plan instead. Protection is a separate switch, off by default:
 
 ```bash
 claude-manager preset use plan

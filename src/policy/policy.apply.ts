@@ -24,9 +24,10 @@ import type { Caller } from "../control/control.caller.ts";
 import { assertOwnerLoosens } from "./policy.owner.ts";
 import { assertPolicy, clearSleep, conflict, finalizeExpiredSleep, migratePolicy, setProtect, setSleep } from "./policy.service.ts";
 import { syncPresets } from "./preset.service.ts";
-import { disownEditedMode, disownOldMode, startOnAuto, yieldPreset } from "./preset.settings.ts";
+import { type FactDeps, presetFacts } from "./preset.facts.ts";
+import { disownEditedMode, disownOldMode, neverPicked, startLine, startOnDefault, yieldPreset } from "./preset.settings.ts";
 import { pruneSleeps } from "./sleep.store.ts";
-import type { PolicyRow, PolicySnapshot, Protect, SleepScope } from "./policy.types.ts";
+import type { ActivePreset, PolicyRow, PolicySnapshot, Protect, SleepScope } from "./policy.types.ts";
 
 /** One planned settings change in one file (§5 `SettingsChange`). */
 export type SettingsChange = { path: string } & ListChange;
@@ -249,13 +250,22 @@ export function policyHome(manifest: Manifest): { scope: "user" | "project"; pro
   return dir ? { scope: "project", projectDir: dir } : null;
 }
 
-/** Install and update: creates the policy (off) when there is none, migrates a 2.x one, re-applies any other. Returns the line to show. */
-export async function ensurePolicy(): Promise<string> {
+/**
+ * Install and update: creates the policy (off) when there is none, migrates a 2.x one, re-applies any other. A policy nobody
+ * picked a mode for starts without asking. Returns the line to show.
+ */
+export async function ensurePolicy(deps: FactDeps = {}): Promise<string> {
+  let was: ActivePreset | undefined;
   const { config } = await applyPolicy(async (c, m) => {
+    was = c.policy?.presets?.active;
     const home = policyHome(m);
-    return c.policy || !home ? c : startOnAuto(setProtect(c, "off", home));
+    const facts = () => presetFacts(deps); // read only when a mode is about to be set: it asks Claude Code for its version
+    if (c.policy) return neverPicked(c.policy) ? startOnDefault(c, facts, "moved") : c;
+    return home ? startOnDefault(setProtect(c, "off", home), facts, "fresh") : c;
   });
-  return PROTECTION_LINE[config.policy?.enabled ? config.policy.protect : "off"];
+  const active = config.policy?.presets?.active;
+  const line = PROTECTION_LINE[config.policy?.enabled ? config.policy.protect : "off"];
+  return active && !Bun.deepEquals(active, was) ? `${line}\n${startLine(active)}` : line;
 }
 
 /** 409 unless the stored policy is enforced: no managed-settings block, no drift (spec PLAN/09 §2.3; same inputs as the API status). */

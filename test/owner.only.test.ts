@@ -37,6 +37,7 @@ beforeEach(async () => {
   writeFileSync(userPath(), "{}");
   const log = spyOn(console, "log").mockImplementation(() => {});
   try { await installCommand.run([]); } finally { log.mockRestore(); }
+  expect((await preset(["use", "auto"])).code).toBe(0); // a new install already skips permissions; these tests are about switching that on
 });
 afterEach(() => db.close());
 
@@ -188,7 +189,7 @@ describe("an agent caller", () => {
     expect(JSON.stringify(r)).toContain("Only the owner");
     const skip = await tool.handler({ op: "preset.use", input: { preset: "skip", confirm: true } } as never);
     expect(JSON.stringify(skip)).toContain("Only the owner");
-    expect([await cells(), mode()]).toEqual([{}, undefined]);
+    expect([await cells(), mode()]).toEqual([{}, "auto"]);
   });
 
   test("PUT and PATCH of the policy API: refused for an agent, one step for the owner's page", async () => {
@@ -210,10 +211,10 @@ describe("an agent caller", () => {
 describe("the command line without an agent's env", () => {
   test("skip needs a yes in a terminal; --confirm alone is not enough", async () => {
     expect((await preset(["use", "skip", "--confirm", "true"])).text).toContain("terminal");
-    expect(mode()).toBeUndefined();
+    expect(mode()).toBe("auto");
     const asked: string[] = [];
     expect((await preset(["use", "skip", "--confirm", "true"], {}, (q) => (asked.push(q), false))).text).toContain("nothing changed");
-    expect([mode(), asked.length]).toEqual([undefined, 1]);
+    expect([mode(), asked.length]).toEqual(["auto", 1]);
     expect(asked[0]).toContain("skip permissions");
     expect((await preset(["use", "skip", "--confirm", "true"], {}, yes)).code).toBe(0);
     expect(mode()).toBe("bypassPermissions");

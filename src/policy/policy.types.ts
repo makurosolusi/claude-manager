@@ -33,8 +33,12 @@ export type PermissionMode = "auto" | "default" | "acceptEdits" | "plan" | "bypa
 export interface PresetDef { mode: PermissionMode; overrides: PolicyConfig["overrides"] }
 /** `protect` is a legacy field of presets saved before protection became separate: kept in the file, never read. */
 export interface CustomPreset extends PresetDef { id: string; name: string; notes?: string; protect?: Protect }
-/** The chosen preset; `mode` is what was written to settings, absent = nothing (a fresh install: Auto is Claude Code's own default). */
-export interface ActivePreset { id: string; mode?: PermissionMode }
+/**
+ * The preset in effect; `mode` is what was written to settings, absent = nothing (Auto, Claude Code's own default, that nobody picked).
+ * `told`: claude-manager set it, not the owner ("fresh" = at install, "moved" = an update); there until the owner has seen the notice.
+ */
+export interface ActivePreset { id: string; mode?: PermissionMode; told?: Told }
+export type Told = "fresh" | "moved";
 /** `policy.presets`. `undo` = the state before the last preset change. */
 export interface PresetsConfig { active?: ActivePreset; custom: CustomPreset[]; undo?: PresetsUndo }
 export interface PresetsUndo { active?: ActivePreset; custom: CustomPreset[]; overrides: PolicyConfig["overrides"] }

@@ -149,14 +149,18 @@ export function deletePreset(config: Config, key: string, env: PresetEnv): Confi
   return commit(config, p, { custom: list, active: { id: AUTO_ID, mode: env.resolve("auto") }, overrides: {} });
 }
 
-/** Puts back the state before the last preset change; 409 when there is none. */
+/**
+ * Puts back the state before the last preset change; 409 when there is none. Going back is a choice of the owner: no notice
+ * about it, and an Auto that wrote no mode gets one, so no update moves it again.
+ */
 export function undoPresets(config: Config, env: PresetEnv): Config {
   const p = userPolicy(config);
   const undo = presetsOf(p).undo ?? conflict("Nothing to undo.");
-  const { overrides, ...presets } = undo;
-  const mode = presets.active?.mode;
+  const { overrides, active, custom } = undo;
+  const mode = active?.mode;
   if (mode && mode !== env.userMode && env.blocked[mode]) conflict(env.blocked[mode]!);
-  return { ...config, policy: structuredClone({ ...p, overrides, presets }) };
+  const back = active && { id: active.id, mode: mode ?? env.resolve("auto") };
+  return { ...config, policy: structuredClone({ ...p, overrides, presets: { ...(back ? { active: back } : {}), custom } }) };
 }
 
 /** After any policy write: the active custom preset follows the cells, and a change elsewhere ends the pending Undo. */

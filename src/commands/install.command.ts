@@ -29,7 +29,7 @@ See what happens: claude-manager open`;
 /**
  * The three steps every install and update runs, in order, so the binary, the snapshot and the host agree (session
  * consistency): (1) promote `src` to the live binary and re-render every recorded install so all hooks point at the live
- * path; (2) create, migrate or re-apply the policy (off unless the owner chose otherwise; stamped with this binary's version); (3)
+ * path; (2) create, migrate or re-apply the policy (protection off and agents not asking, unless the owner chose otherwise; stamped with this binary's version); (3)
  * restart a running host at once (chats keep running, restart.ts) so it runs the live binary, and an installed dashboard
  * service, so it doesn't serve a stale build, unless terminals are open in it (then the dashboard offers the restart,
  * dashboard.update.ts); run from inside a host chat, a detached helper does both (`restartViaHelper`);

@@ -3,8 +3,9 @@ import type { Manifest } from "../install/install.manifest.ts";
 import { parseSettings, readText } from "../install/install.target.ts";
 import { type PolicySettingsRecord, policySettingsPath } from "../install/settings.lists.ts";
 import { getKey, type Settings } from "../install/settings.merge.ts";
-import { AUTO_ID, modeOf, MODE_KEY } from "./preset.builtin.ts";
-import type { PermissionMode } from "./policy.types.ts";
+import { ACCEPT_ID, AUTO_ID, modeOf, MODE_KEY, SKIP_ID } from "./preset.builtin.ts";
+import type { PresetFacts } from "./preset.facts.ts";
+import type { ActivePreset, PermissionMode, PolicyConfig, Told } from "./policy.types.ts";
 
 // Who owns `permissions.defaultMode` in the user settings: the preset that wrote it, until the owner changes it by hand.
 
@@ -14,10 +15,39 @@ export async function userDefaultMode(): Promise<unknown> {
   return getKey(parseSettings(await readText(path), path), MODE_KEY);
 }
 
-/** A fresh install is on Auto, Claude Code's own default, so no mode is written; one the owner already set stays theirs. */
-export async function startOnAuto(config: Config): Promise<Config> {
-  if (config.policy?.scope !== "user" || (await userDefaultMode()) !== undefined) return config;
-  return { ...config, policy: { ...config.policy, presets: { active: { id: AUTO_ID }, custom: [] } } };
+/** What an install says about the starting mode it set. */
+export const SKIP_LINE = "Agents work without asking. Change it: claude-manager preset use auto";
+export const FALLBACK_LINE = "Agents ask as little as this computer allows.";
+export const startLine = (active: ActivePreset | undefined): string => (active?.id === SKIP_ID ? SKIP_LINE : FALLBACK_LINE);
+
+/** The mode that asks least here: skip, else Auto (no mode written: Claude Code's own default), else Accept edits; null when an organization blocks all three. */
+function leastAsking({ env: { blocked }, autoNote }: PresetFacts, told: Told): ActivePreset | null {
+  if (!blocked.bypassPermissions) return { id: SKIP_ID, mode: "bypassPermissions", told };
+  if (!autoNote && !blocked.auto) return { id: AUTO_ID };
+  return blocked.acceptEdits ? null : { id: ACCEPT_ID, mode: "acceptEdits" };
+}
+
+/** Starts a policy nobody picked a mode for on the one that asks least. A mode already in the user settings stays the owner's. */
+export async function startOnDefault(config: Config, facts: () => Promise<PresetFacts>, told: Told): Promise<Config> {
+  const p = config.policy;
+  if (p?.scope !== "user" || (await userDefaultMode()) !== undefined) return config;
+  const active = leastAsking(await facts(), told);
+  return active ? { ...config, policy: { ...p, presets: { ...(p.presets ?? { custom: [] }), active } } } : config;
+}
+
+/** An enabled policy whose starting mode the owner never chose, in any way; only such a one moves to the default. */
+export function neverPicked(p: PolicyConfig): boolean {
+  const { presets } = p;
+  const unpicked = !presets || (presets.active?.id === AUTO_ID && !presets.active.mode);
+  return unpicked && p.enabled && p.protect === "off" && !p.sleep?.restore && !Object.keys(p.overrides).length;
+}
+
+/** The owner saw the notice about the mode claude-manager set. */
+export function clearTold(config: Config): Config {
+  const p = config.policy;
+  if (!p?.presets?.active?.told) return config;
+  const { told: _seen, ...active } = p.presets.active;
+  return { ...config, policy: { ...p, presets: { ...p.presets, active } } };
 }
 
 /** Forgets the active preset when the owner set another mode by hand since, so no re-apply ever overwrites that choice. */
