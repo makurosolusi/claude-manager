@@ -48,8 +48,6 @@ export interface SocketOptions {
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
   random?: () => number;
-  /** Page id sent in `hello`. The server keeps one voice line per id, so a second connection of a page needs its own. */
-  page?: string;
 }
 
 /** Frame types plus `connection` (`{ up }`); `revoked` also fires when the socket closes with 4403. */
@@ -81,8 +79,8 @@ export class ManagersSocket {
   private readonly ids = new Set<string>();
   /** Watched terminals and the size each was last asked for. */
   private readonly terms = new Map<string, { cols: number; rows: number }>();
-  /** Watched shells and the size each was last resized to (null: never). */
-  private readonly shells = new Map<string, { cols: number; rows: number } | null>();
+  /** Watched shells, how many views want each, and the size it was last resized to (null: never). */
+  private readonly shells = new Map<string, { views: number; size: { cols: number; rows: number } | null }>();
   /** Project roots whose file events are wanted, with how many views want each (the shell tab and the editor share one). */
   private readonly roots = new Map<string, number>();
   private readonly listeners = new Map<string, Set<Listener>>();
@@ -96,7 +94,6 @@ export class ManagersSocket {
       setTimer: opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms)),
       clearTimer: opts.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>)),
       random: opts.random ?? Math.random,
-      page: opts.page ?? PAGE_ID,
     };
     void this.connect(false);
   }
@@ -145,20 +142,43 @@ export class ManagersSocket {
     return this.sendFrame(frame);
   }
 
-  /** Watches a shell; sent again after every reconnect, and again now when `fresh` (a new view needs the snapshot). */
-  shSubscribe(id: string, fresh = false): void {
-    const had = this.shells.has(id);
-    if (!had) this.shells.set(id, null);
-    if (!had || fresh) this.sendFrame({ type: "shsub", id });
+  /**
+   * Watches a shell (counted: each call needs its own `shUnsubscribe`); sent again after every reconnect.
+   * True when this was the first take, so a snapshot is on its way.
+   */
+  shSubscribe(id: string): boolean {
+    const had = this.shells.get(id);
+    if (had) had.views++;
+    else this.shells.set(id, { views: 1, size: null });
+    if (!had) this.sendFrame({ type: "shsub", id });
+    return !had;
   }
 
   shUnsubscribe(id: string): void {
-    if (this.shells.delete(id)) this.sendFrame({ type: "shunsub", id });
+    const had = this.shells.get(id);
+    if (!had || --had.views > 0) return;
+    this.shells.delete(id);
+    this.sendFrame({ type: "shunsub", id });
+  }
+
+  /**
+   * Asks for the picture of a watched shell again; takes nothing. `letGo`: no view of this page has a box for it any more, so
+   * its size is free for another page; only `shunsub` tells the host that.
+   */
+  shRefresh(id: string, letGo = false): void {
+    const had = this.shells.get(id);
+    if (!had) return;
+    if (letGo && had.size) {
+      had.size = null;
+      this.sendFrame({ type: "shunsub", id });
+    }
+    this.sendFrame({ type: "shsub", id });
   }
 
   /** Input or a resize for a shell; false when the socket is down and the frame was dropped. */
   shSend(frame: ShellSend): boolean {
-    if (frame.type === "shresize" && this.shells.has(frame.id)) this.shells.set(frame.id, { cols: frame.cols, rows: frame.rows });
+    const had = frame.type === "shresize" ? this.shells.get(frame.id) : undefined;
+    if (had && frame.type === "shresize") had.size = { cols: frame.cols, rows: frame.rows };
     return this.sendFrame(frame);
   }
 
@@ -225,7 +245,7 @@ export class ManagersSocket {
     if (this.closed) return;
     const ws = this.o.createSocket(this.o.url || defaultUrl());
     this.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ type: "hello", token, page: this.o.page }));
+    ws.onopen = () => ws.send(JSON.stringify({ type: "hello", token, page: PAGE_ID }));
     ws.onmessage = (ev) => this.onFrame(ev.data);
     ws.onclose = (ev) => this.onClose(ws, ev.code);
   }
@@ -248,7 +268,7 @@ export class ManagersSocket {
       for (const [id, size] of this.terms) this.sendFrame({ type: "tsub", id, ...size });
       // fsub first: the host refuses a shell of a project this socket does not watch.
       for (const root of this.roots.keys()) this.sendFrame({ type: "fsub", root });
-      for (const [id, size] of this.shells) {
+      for (const [id, { size }] of this.shells) {
         this.sendFrame({ type: "shsub", id });
         if (size) this.sendFrame({ type: "shresize", id, ...size });
       }

@@ -6,6 +6,7 @@ import { b64ToBytes, bytesToB64, inputChunks } from "@/lib/managers.term.ts";
 import type { ManagersSocket } from "@/lib/managers.socket.ts";
 import { fitGrid, measureCell } from "@/lib/terminal.fit.ts";
 import { isMacPlatform, terminalKeyBytes } from "@/lib/terminal.keys.ts";
+import { Live, putLive, RESET } from "@/lib/terminal.live.ts";
 import type { ShellInfo } from "@/lib/workspace.shells.ts";
 import { XTERM_URL } from "../../server/xterm.asset.ts";
 import { words } from "../../lang/lang.ts";
@@ -14,28 +15,30 @@ const SAY = words({ terminal: (title: string) => `Terminal ${title}` }, { termin
 
 /** The space around the text (`p-1.5`), not part of the grid: counted in, the last row and columns are cut off. */
 const PAD_PX = 6;
-/** ESC c: empties the terminal and its scrollback. */
-const RESET = "\x1bc";
 
 type Grid ={ cols: number; rows: number };
 type LinkTerm = Grid & { buffer: { active: { type: string } }; resize(cols: number, rows: number): void; write(data: Uint8Array | string, done?: () => void): void };
 
 /** What one view sends to its shell. Only the view that holds the size types and resizes; the others draw the holder's size. */
-export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "shSend">; id: string; isLog: () => boolean; /** The size that fits the box, or null while hidden. */ grid: () => Grid | null; onMine: (mine: boolean) => void }) {
+export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "shSend">; id: string; isLog: () => boolean; /** The size that fits the box, or null while hidden. */ grid: () => Grid | null; /** The browser tab is in front. */ visible: () => boolean; onMine: (mine: boolean) => void }) {
   const { t, socket, id } = o;
   let mine = true; // a host that never sends `sh.size` leaves it so
+  let free = false; // nobody holds the size: the first view in front of somebody takes it
   let replaying = 0;
+  const grid = () => (mine && (!free || o.visible()) ? o.grid() : null);
   const setMine = (on: boolean) => { mine = on; o.onMine(on); };
   const resize = (g: Grid, claim?: true) => socket.shSend({ type: "shresize", id, cols: g.cols, rows: g.rows, ...(claim ? { claim } : {}) });
   /** Fits the box; `force` sends the size even when it did not change (to take the hold). */
   const fit = (force = false, claim?: true) => {
-    const g = mine ? o.grid() : null;
+    const g = grid();
     if (!g) return;
     const changed = g.cols !== t.cols || g.rows !== t.rows;
     if (changed) t.resize(g.cols, g.rows);
-    if ((changed || force) && !o.isLog()) resize(g, claim);
+    if ((changed || force || free) && !o.isLog()) resize(g, claim);
+    free = false;
   };
   return {
+    /** The box changed, or the view came in front: also takes a size nobody holds. */
     fit: () => fit(),
     /** The owner is using this view. */
     claim() {
@@ -51,7 +54,8 @@ export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "
     size(f: Grid & { holder: "you" | "other" | null }) {
       if (o.isLog()) return; // no process: every view fits its own box
       setMine(f.holder !== "other");
-      if (mine) fit(f.holder === null);
+      free = f.holder === null;
+      if (mine) fit();
       else if (f.cols > 0 && f.rows > 0) t.resize(f.cols, f.rows);
     },
     snapshot(f: Grid & { data: string }) {
@@ -61,7 +65,7 @@ export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "
       t.write(b64ToBytes(f.data), () => {
         replaying--;
         fit(); // the snapshot is at the PTY's size; the holder's box wins
-        const g = mine && !o.isLog() && t.buffer.active.type === "alternate" ? o.grid() : null;
+        const g = !o.isLog() && t.buffer.active.type === "alternate" ? grid() : null;
         if (!g || g.cols !== f.cols || g.rows !== f.rows || g.rows < 2) return;
         resize({ cols: g.cols, rows: g.rows - 1 }); // a full-screen program draws again only when its size changes
         resize(g);
@@ -71,12 +75,13 @@ export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "
 }
 
 /**
- * One shell's xterm. It stays mounted while another tab is shown, so scrollback survives; `shsub` again gives a fresh snapshot.
+ * One shell's xterm. It stays mounted while another tab is shown, so scrollback survives. `useShells` watches the shell; this only asks
+ * for its picture, and lets the Terminal card read it.
  * With `style` it is placed inside a `relative` box, so moving it to another pane changes a style and never the element; without, it
  * fills its flex column. Only the `focused` one takes the keyboard by itself; `onUse`: the owner clicked or focused it.
  */
-export function ShellView({ socket, shell, shown, focused = shown, style, onUse, onTerm, onMenu, onSelected }: {
-  socket: ManagersSocket; shell: ShellInfo; shown: boolean; focused?: boolean; style?: CSSProperties; onUse?: () => void;
+export function ShellView({ socket, shell, shown, focused = shown, asked = null, style, onUse, onTerm, onMenu, onSelected }: {
+  socket: ManagersSocket; shell: ShellInfo; shown: boolean; focused?: boolean; /** A new object each time somebody asks for this terminal. */ asked?: object | null; style?: CSSProperties; onUse?: () => void;
   /** Its xterm once it is there, null when it goes. */ onTerm?: (id: string, t: Terminal | null) => void;
   onMenu: (at: { x: number; y: number }, t: Terminal) => void; onSelected: (text: string) => void;
 }) {
@@ -110,6 +115,7 @@ export function ShellView({ socket, shell, shown, focused = shown, style, onUse,
           const box = el.getBoundingClientRect(); // all 0 while hidden: no grid
           return fitGrid({ width: box.width - 2 * PAD_PX, height: box.height - 2 * PAD_PX }, measureCell(el, TERM_FONT));
         },
+        visible: () => document.visibilityState !== "hidden",
         onMine: (mine) => { el.style.overflow = mine ? "" : "auto"; if (mine) el.scrollTo(0, 0); }, // another view's size may not fit this box
       });
       const send = link.input;
@@ -138,13 +144,17 @@ export function ShellView({ socket, shell, shown, focused = shown, style, onUse,
       mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });
       const mq = matchMedia("(prefers-color-scheme: dark)"); // theme "System" sets no class on <html>
       mq.addEventListener("change", retheme);
+      document.addEventListener("visibilitychange", link.fit);
+      const live = new Live(t);
       offs.push(
+        putLive(id, live),
+        () => document.removeEventListener("visibilitychange", link.fit),
         socket.on("sh.data", (f: { id: string; data: string }) => f.id === id && t.write(b64ToBytes(f.data))),
         socket.on("sh.size", (f: { id: string; cols: number; rows: number; holder: "you" | "other" | null }) => f.id === id && link.size(f)),
-        socket.on("sh.snapshot", (f: { id: string; data: string; cols: number; rows: number }) => f.id === id && link.snapshot(f)),
+        socket.on("sh.snapshot", (f: { id: string; data: string; cols: number; rows: number }) => { if (f.id === id) { link.snapshot(f); live.drawing(); } }),
         () => { using.forEach((e) => el.removeEventListener(e, link.claim, true)); el.removeEventListener("contextmenu", menu); el.removeEventListener("mouseup", released); clearTimeout(timer); ro.disconnect(); mo.disconnect(); mq.removeEventListener("change", retheme); input.forEach((d) => d.dispose()); },
       );
-      socket.shSubscribe(id, true); // listeners first, so the snapshot is not missed
+      socket.shRefresh(id); // listeners first, so the snapshot is not missed
       if (typingNow.current) t.focus(); // a shell just made with "+ New" finishes loading after the tab was shown
     });
     return () => { alive = false; offs.forEach((off) => off()); cb.current.onTerm?.(id, null); term.current?.dispose(); term.current = null; fit.current = () => {}; };
@@ -153,6 +163,8 @@ export function ShellView({ socket, shell, shown, focused = shown, style, onUse,
   useEffect(() => { if (term.current) term.current.options.disableStdin = exited || isLog; }, [exited, isLog]);
   useEffect(() => { if (shown) fit.current(); }, [shown]);
   useEffect(() => { if (typing) term.current?.focus(); }, [typing]);
+  // Asked for while already shown: `typing` does not change then. An xterm still loading takes the focus when it is there.
+  useEffect(() => { if (asked && typing) term.current?.focus(); }, [asked]);
 
   return <div ref={host} aria-label={SAY().terminal(shell.title)} hidden={!shown} style={style} onPointerDownCapture={onUse} onFocusCapture={onUse}
     className={cn("overflow-hidden bg-background p-1.5 [&[hidden]]:hidden", style ? "absolute" : "min-h-0 flex-1")} />;

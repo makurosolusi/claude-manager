@@ -9,7 +9,8 @@ import { words } from "../../lang/lang.ts";
 
 export type ShellInfo = { id: string; root: string; title: string; command: string | null; startedAt: string; state: "running" | "exited"; exit?: { code: number | null; signal: string | null }; ports: number[]; /** Set when an agent opened it (its manager's call name shows as a badge on the tab). */ owner?: { managerId: string; name: string };
   /** "log" = an agent's terminal: read-only output of the commands that agent runs, nothing can be typed. */ kind?: "log";
-  /** Commands agents suggested for the owner; offered as chips until `expiresAt`. */ suggestions?: Suggestion[] };
+  /** Commands agents suggested for the owner; offered as chips until `expiresAt`. */ suggestions?: Suggestion[];
+  /** Host time (ms) of its last output, null before any; only the list that is read says it, a pushed one does not. */ lastOutputAt?: number | null };
 export type Suggestion = { id: string; by: string; command: string; at: number; expiresAt: number };
 export type ShellHint = { kind: "port"; port: number; url: string } | { kind: "error"; text: string; file: string; line: number; col?: number } | { kind: "test-fail"; text: string } | { kind: "agent-input"; by: string; text: string; verb?: "ran" | "suggests" | "interrupted" };
 
@@ -122,6 +123,7 @@ export const endTitle = (command: string): string => SAY().ask(command);
 export function useShells(socket: ManagersSocket, root: string, enabled: boolean, visible: boolean) {
   const [state, dispatch] = useReducer(reduceShells, undefined, () => emptyShells(readLayout(root)));
   const [error, setError] = useReducer((_: string | null, e: string | null) => e, null);
+  const [asked, setAsked] = useReducer((_: { id: string } | null, next: { id: string }) => next, null);
   const subscribed = useRef(new Set<string>());
 
   const reload = useCallback(async () => {
@@ -152,7 +154,8 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
     for (const id of ids) if (!subscribed.current.has(id)) { subscribed.current.add(id); socket.shSubscribe(id); }
     for (const id of [...subscribed.current]) if (!ids.has(id)) { subscribed.current.delete(id); socket.shUnsubscribe(id); }
   }, [socket, enabled, state.items]);
-  useEffect(() => () => { for (const id of subscribed.current) socket.shUnsubscribe(id); subscribed.current.clear(); }, [socket, root]);
+  // The takes are counted: what was taken is given back once, or the shell's stream would never end.
+  useEffect(() => () => { for (const id of subscribed.current) socket.shUnsubscribe(id); subscribed.current.clear(); }, [socket, root, enabled]);
 
   useEffect(() => dispatch({ type: "visible", on: visible }), [visible]);
 
@@ -187,7 +190,9 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
     try { await apiJson("PATCH", `${BASE}?${q(root)}&id=${encodeURIComponent(id)}`, { json: { dismiss: suggestionId } }); await reload(); }
     catch (e) { setError(SAY().dismiss(whyFailed(e))); }
   };
-  return { state, error, create, close, rename, dismissSuggestion, select: (id: string) => dispatch({ type: "select", id }),
+  return { state, error, create, close, rename, dismissSuggestion, select: (id: string) => { dispatch({ type: "select", id }); setAsked({ id }); },
+    /** The last `select`, a new object each time: its terminal takes the focus once, also when it was shown already. */
+    asked,
     /** Changes what is shown and where; `change` is one of the functions of terminal.layout.ts. */
     arrange: useCallback((change: (layout: Layout) => Layout) => dispatch({ type: "arrange", change }), []),
     /** The screen says whether only the focused pane is drawn. */

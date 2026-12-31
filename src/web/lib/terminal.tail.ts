@@ -7,6 +7,10 @@ export const TAIL_SCROLLBACK = 200;
 export const HOLD_MS = 5_000;
 /** At most four drawings a second. */
 export const DRAW_MS = 250;
+/** Out of sight for less than this, the widget keeps its shell, so coming back costs no new snapshot. */
+export const KEEP_MS = 30_000;
+/** While on screen the list is read again this often: it says which shell printed last, also of those nobody watches. */
+export const LIST_MS = 5_000;
 const LINE_MAX = 1_000;
 
 export interface TailBuffer {

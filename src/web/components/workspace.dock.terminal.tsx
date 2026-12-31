@@ -1,6 +1,5 @@
-// The open Terminal card: the last lines and the state of one shell, read over its own connection. Loaded on demand.
+// The open Terminal card: the last lines and the state of one shell, read over the page's shared connection. Loaded on demand.
 import { useEffect, useRef, useState } from "react";
-import type { Terminal } from "@xterm/xterm";
 import { Check, ChevronDown, CircleCheck, CircleHelp, CirclePlay, SquareTerminal, TriangleAlert } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -9,12 +8,11 @@ import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { IconButton } from "@/components/workspace.panel.ui.tsx";
 import { cn } from "@/lib/cn.ts";
-import { ManagersSocket } from "@/lib/managers.socket.ts";
-import { b64ToBytes } from "@/lib/managers.term.ts";
 import { goToTerminal } from "@/lib/terminal.goto.ts";
 import { readLayout } from "@/lib/terminal.layout.ts";
-import { activeShell, DRAW_MS, lastLines, pickShell, readChoice, TAIL_SCROLLBACK, writeChoice, type Shown } from "@/lib/terminal.tail.ts";
-import { PAGE_ID } from "@/lib/voice.client.ts";
+import { takeTail, type Tail } from "@/lib/terminal.live.ts";
+import { activeShell, DRAW_MS, KEEP_MS, lastLines, LIST_MS, pickShell, readChoice, TAIL_SCROLLBACK, writeChoice, type Shown } from "@/lib/terminal.tail.ts";
+import { useManagersSocket } from "@/lib/use.managers.ts";
 import type { DockRead } from "@/lib/workspace.dock.read.ts";
 import { apiJson, FilesError, whyFailed } from "@/lib/workspace.files.ts";
 import type { ShellInfo } from "@/lib/workspace.shells.ts";
@@ -55,93 +53,137 @@ const SAY = words(
   },
 );
 
-/** True while the element is on screen (a closed card has no box) and the browser tab is visible. */
+/**
+ * `watching` while the element is on screen and the browser tab is visible; `kept` also for `KEEP_MS` after that, but not once the
+ * card is closed (it then has no box). A page that cannot tell counts as on screen.
+ */
 function useWatching() {
   const [el, ref] = useState<HTMLElement | null>(null);
-  const [onScreen, setOnScreen] = useState(false);
-  const [visible, setVisible] = useState(() => document.visibilityState === "visible");
+  const [place, setPlace] = useState<"seen" | "away" | "closed">("closed");
+  const [visible, setVisible] = useState(() => typeof document === "undefined" || document.visibilityState === "visible");
+  const [recent, setRecent] = useState(false);
+  const watching = place === "seen" && visible;
   useEffect(() => {
     if (!el) return;
-    const io = new IntersectionObserver((entries) => setOnScreen(entries.at(-1)!.isIntersecting));
     const turned = () => setVisible(document.visibilityState === "visible");
-    io.observe(el);
     document.addEventListener("visibilitychange", turned);
-    return () => { io.disconnect(); document.removeEventListener("visibilitychange", turned); };
+    const io = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((entries) => {
+      const e = entries.at(-1)!;
+      setPlace(e.isIntersecting ? "seen" : e.boundingClientRect?.width ? "away" : "closed");
+    });
+    if (io) io.observe(el);
+    else setPlace("seen");
+    return () => { io?.disconnect(); document.removeEventListener("visibilitychange", turned); };
   }, [el]);
-  return { ref, watching: onScreen && visible };
+  useEffect(() => {
+    if (watching) return setRecent(true);
+    const timer = setTimeout(() => setRecent(false), KEEP_MS);
+    return () => clearTimeout(timer);
+  }, [watching]);
+  return { ref, watching, kept: watching || (recent && place !== "closed") };
 }
 
-interface View { items: ShellInfo[]; shown: string | null; lines: string[]; lost: boolean }
+let failures = 0;
+/** xterm's code. A browser may remember a failed download by its address, so the next try asks under another one. */
+function loadXterm(): Promise<typeof import("@xterm/xterm")> {
+  return (import(failures ? `${XTERM_URL}&again=${failures}` : XTERM_URL) as Promise<typeof import("@xterm/xterm")>).catch((err: Error) => {
+    failures++;
+    throw new Error(`terminal card: loading xterm failed: ${err.message}`, { cause: err });
+  });
+}
 
-/** Reads the project's shells while `on`: an xterm per shell that is never opened, and it never sends input or a size. */
-function useTail(root: string | undefined, on: boolean, list: ShellList | null, reload: () => Promise<void>, choice: string | null) {
+/** `ready`: `lines` are this shell's; false while its first picture is on the way. */
+interface View { root: string; items: ShellInfo[]; shown: string | null; lines: string[]; ready: boolean; lost: boolean }
+
+/** The one shell the card shows, taken from the shared connection while `kept` and drawn while `watching`. Never sends input or a size. */
+function useTail(root: string | undefined, { watching, kept }: { watching: boolean; kept: boolean }, list: DockRead<ShellList>, choice: string | null) {
+  const socket = useManagersSocket();
   const [view, setView] = useState<View | null>(null);
-  const now = useRef({ list, choice, reload });
-  now.current = { list, choice, reload };
-  /** Kept while the card is out of sight, so it comes back on the same shell. */
+  const [broken, setBroken] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const now = useRef({ list, choice });
+  now.current = { list, choice };
+  /** Both kept while the card is out of sight, so it comes back as it was. */
   const shown = useRef<Shown | null>(null);
-  const output = useRef(new Map<string, number>());
-  const socketRef = useRef<ManagersSocket | null>(null);
+  const last = useRef<{ id: string; lines: string[] } | null>(null);
+  const draw = useRef<(() => void) | null>(null);
+  const asked = useRef(Date.now());
 
   useEffect(() => {
-    if (!on || !root) return;
+    if (!kept || !root) return;
     let alive = true;
-    const terms = new Map<string, Terminal>();
-    const subscribed = new Set<string>();
-    let items: ShellInfo[] | null = null;
-    let from = now.current.list;
-    let lost = false;
-    let drawn = "";
-    let timer: ReturnType<typeof setInterval> | undefined;
-    let socket: ManagersSocket | null = null;
-    void (import(XTERM_URL) as Promise<typeof import("@xterm/xterm")>).then(({ Terminal }) => {
+    const offs: (() => void)[] = [];
+    loadXterm().then(({ Terminal }) => {
       if (!alive) return;
-      const s = (socket = socketRef.current = new ManagersSocket({ page: `term-${PAGE_ID}`.slice(0, 64) }));
-      const drop = (id: string) => { s.shUnsubscribe(id); terms.get(id)?.dispose(); terms.delete(id); subscribed.delete(id); output.current.delete(id); };
-      const draw = () => {
-        if (now.current.list !== from) { from = now.current.list; items = null; } // a newer read wins over an older push
-        const all = items ?? from?.items;
-        if (!all) return;
-        for (const i of all) {
-          if (subscribed.has(i.id)) continue;
-          subscribed.add(i.id);
-          terms.set(i.id, new Terminal({ scrollback: TAIL_SCROLLBACK }));
-          s.shSubscribe(i.id, true);
+      const output = new Map<string, number>(); // by the host's clock, which this device's need not agree with
+      let from: ShellList | null = null;
+      let pushed: ShellInfo[] | null = null;
+      let tail: Tail | null = null;
+      let drawn = "";
+      const show = () => {
+        const read = now.current.list.data;
+        if (read && read !== from) { // a newer read wins over an older push
+          from = read;
+          pushed = null;
+          for (const i of read.items) if (i.lastOutputAt) output.set(i.id, i.lastOutputAt);
         }
-        for (const id of [...subscribed]) if (!all.some((i) => i.id === id)) drop(id);
-        shown.current = pickShell({ ids: all.map((i) => i.id), choice: now.current.choice, shown: shown.current, output: output.current, fallback: activeShell(readLayout(root)), now: Date.now() });
+        const all = pushed ?? from?.items;
+        if (!all) return;
+        const { choice } = now.current;
+        shown.current = pickShell({ ids: all.map((i) => i.id), choice, shown: shown.current, output, fallback: activeShell(readLayout(root)), now: Date.now() });
         const id = shown.current?.id ?? null;
-        const term = id ? terms.get(id) : undefined;
-        const next: View = { items: all, shown: id, lines: term ? lastLines(term.buffer.active) : [], lost };
+        if (tail?.id !== id) {
+          tail?.off();
+          tail = id ? takeTail(socket, id, () => new Terminal({ scrollback: TAIL_SCROLLBACK })) : null;
+        }
+        const term = tail?.read();
+        if (id && term) last.current = { id, lines: lastLines(term.buffer.active) };
+        const before = last.current;
+        // Going over to another shell by itself, the card keeps the one before until the new one can be drawn.
+        const front = before && !choice && all.some((i) => i.id === before.id) ? before.id : id;
+        const ready = front !== null && before?.id === front;
+        const next: View = { root, items: all, shown: front, lines: ready ? before.lines : [], ready, lost: socket.dropped };
         const key = JSON.stringify(next);
         if (key !== drawn) { drawn = key; setView(next); }
       };
-      s.on("sh.snapshot", (f: { id: string; data: string; cols: number; rows: number }) => {
-        const t = terms.get(f.id);
-        if (!t) return;
-        t.reset();
-        if (f.cols > 0 && f.rows > 0) t.resize(f.cols, f.rows);
-        t.write(b64ToBytes(f.data));
-      });
-      s.on("sh.size", (f: { id: string; cols: number; rows: number }) => { if (f.cols > 0 && f.rows > 0) terms.get(f.id)?.resize(f.cols, f.rows); });
-      s.on("sh.data", (f: { id: string; data: string }) => { output.current.set(f.id, Date.now()); terms.get(f.id)?.write(b64ToBytes(f.data)); });
-      s.on("sh.exit", (f: { id: string; code: number | null; signal: string | null }) => { items = (items ?? from?.items ?? []).map((i) => (i.id === f.id ? { ...i, state: "exited", exit: { code: f.code, signal: f.signal } } : i)); });
-      s.on("sh.list", (f: { root: string; items: ShellInfo[] }) => { if (f.root === root) items = f.items; });
-      s.on("connection", (f: { up: boolean }) => { lost = !f.up; if (f.up) void now.current.reload(); });
-      s.fsSubscribe(root); // the host refuses a shell of a project this connection does not watch
-      draw();
-      timer = setInterval(draw, DRAW_MS);
-    }, (err: Error) => console.warn(`terminal card: loading xterm failed: ${err.message}`));
-    return () => {
-      alive = false;
-      clearInterval(timer);
-      socket?.close();
-      socketRef.current = null;
-      terms.forEach((t) => t.dispose());
-    };
-  }, [root, on]);
+      socket.fsSubscribe(root); // the host refuses a shell of a project this connection does not watch
+      offs.push(
+        socket.on("sh.data", (f: { id: string }) => output.set(f.id, Math.max(0, ...output.values()) + 1)), // the latest, until the next read says when
+        socket.on("sh.exit", (f: { id: string; code: number | null; signal: string | null }) => { pushed = (pushed ?? from?.items ?? null)?.map((i) => (i.id === f.id ? { ...i, state: "exited", exit: { code: f.code, signal: f.signal } } : i)) ?? null; }),
+        socket.on("sh.list", (f: { root: string; items: ShellInfo[] }) => { if (f.root === root) pushed = f.items; }),
+        socket.on("connection", (f: { up: boolean }) => { if (f.up) void now.current.list.reload(); }),
+        () => tail?.off(),
+        () => socket.fsUnsubscribe(root),
+      );
+      draw.current = show;
+      show();
+    }).catch((err: Error) => {
+      console.warn(err.message);
+      if (alive) setBroken(true);
+    });
+    return () => { alive = false; draw.current = null; offs.forEach((off) => off()); };
+  }, [socket, root, kept, attempt]);
 
-  return { view, retry: () => { socketRef.current?.retryNow(); void reload(); } };
+  useEffect(() => {
+    if (!watching || !root) return;
+    const tick = () => {
+      draw.current?.();
+      const at = Date.now();
+      if (at - Math.max(asked.current, now.current.list.okAt ?? 0) < LIST_MS) return;
+      asked.current = at;
+      void now.current.list.reload();
+    };
+    tick();
+    const timer = setInterval(tick, DRAW_MS);
+    return () => clearInterval(timer);
+  }, [watching, root]);
+
+  const retry = () => {
+    if (broken) { setBroken(false); setAttempt((n) => n + 1); }
+    socket.retryNow();
+    void list.reload();
+  };
+  return { view: view?.root === root ? view : null, broken, retry };
 }
 
 /** The state in words with its mark. */
@@ -178,12 +220,12 @@ function Chooser({ items, shown, choice, onChoose }: { items: ShellInfo[]; shown
 /** The card's body. `list` is the card's own read of the project's shells; `onLeave` closes what covers the panel. */
 export function TerminalWidget({ root, list, onLeave }: { root?: string; list: DockRead<ShellList>; onLeave?: () => void }) {
   const t = SAY();
-  const { ref, watching } = useWatching();
+  const { ref, watching, kept } = useWatching();
   const [picked, setPicked] = useState(() => ({ root, id: root ? readChoice(root) : null }));
   const choice = picked.root === root ? picked.id : root ? readChoice(root) : null;
   const [startFailed, setStartFailed] = useState<string | null>(null);
   const denied = !!list.data?.denied;
-  const { view, retry } = useTail(root, watching && !denied, list.data, list.reload, choice);
+  const { view, broken, retry } = useTail(root, { watching: watching && !denied, kept: kept && !denied }, list, choice);
   const items = view?.items ?? list.data?.items;
   const shell = items?.find((i) => i.id === view?.shown);
   const choose = (id: string | null) => { if (!root) return; writeChoice(root, id); setPicked({ root, id }); };
@@ -208,6 +250,7 @@ export function TerminalWidget({ root, list, onLeave }: { root?: string; list: D
       {startFailed && <p role="alert" className="text-tone-danger-fg"><Mark icon={TriangleAlert} />{startFailed}</p>}
       {none ? <EmptyState size="compact" icon={SquareTerminal} title={t.none} action={root && !denied ? { label: t.fresh, onClick: () => void start() } : undefined} />
         : !items && list.fail && !list.fail.offline ? <EmptyState size="compact" icon={TriangleAlert} title={t.loadFailed} line={list.fail.message} action={{ label: t.retry, onClick: retry }} />
+        : !shell && broken ? <EmptyState size="compact" icon={TriangleAlert} title={t.loadFailed} action={{ label: t.retry, onClick: retry }} />
         : !shell ? <p role="status" aria-busy className="text-muted-foreground"><Mark icon={CircleHelp} />{t.loading}</p>
         : (
           <>
@@ -216,14 +259,15 @@ export function TerminalWidget({ root, list, onLeave }: { root?: string; list: D
               <State shell={shell} />
               {shell.owner && <span title={t.opener(personName(shell.owner.name))} className="min-w-0 truncate rounded bg-primary/15 px-1">{personName(shell.owner.name)}</span>}
               {shell.ports[0] !== undefined && <span className="shrink-0 rounded bg-primary/15 px-1 tabular-nums">:{shell.ports[0]}</span>}
-              <IconButton label={t.go} onClick={() => go(shell.id)} className="ml-auto size-7 flex-none max-sm:size-11"><SquareTerminal aria-hidden className="size-3.5" /></IconButton>
+              {/* The span, since the button sits in its tooltip's own box and cannot push itself to the edge. */}
+              <span className="ml-auto flex shrink-0"><IconButton label={t.go} onClick={() => go(shell.id)} className="size-7 max-sm:size-11"><SquareTerminal aria-hidden className="size-3.5" /></IconButton></span>
             </div>
             {view!.lines.length ? (
               // Pointer only: the button above is the keyboard's way to the same place.
               <div onClick={() => go(shell.id)} className="min-w-0 cursor-pointer overflow-hidden rounded-md border bg-background px-2 py-1.5 font-mono text-[11px] leading-4 text-foreground">
                 {view!.lines.map((line, i) => <div key={i} title={line} className="overflow-hidden text-ellipsis whitespace-pre">{line}</div>)}
               </div>
-            ) : shell.state === "running" && <p role="status" className="text-muted-foreground">{t.waiting}</p>}
+            ) : (!view!.ready || shell.state === "running") && <p role="status" className="text-muted-foreground">{view!.ready ? t.waiting : t.loading}</p>}
           </>
         )}
     </div>

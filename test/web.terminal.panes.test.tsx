@@ -75,7 +75,7 @@ const undo: (() => void)[] = [];
 const sent: object[] = [];
 const heard = new Map<string, Set<(f: unknown) => void>>();
 const socket = {
-  shSend: (f: object) => (sent.push(f), true), shSubscribe() {}, shUnsubscribe() {}, fsSubscribe() {}, fsUnsubscribe() {},
+  shSend: (f: object) => (sent.push(f), true), shSubscribe: () => true, shUnsubscribe() {}, shRefresh() {}, fsSubscribe() {}, fsUnsubscribe() {},
   on: (type: string, fn: (f: unknown) => void) => { const all = heard.get(type) ?? new Set(); heard.set(type, all.add(fn)); return () => all.delete(fn); },
 } as never;
 const shell = (id: string, over: Partial<ShellInfo> = {}): ShellInfo => ({ id, root: "proj", title: id, command: null, startedAt: "2026-12-11T00:00:00Z", state: "running", ports: [], ...over });
@@ -200,6 +200,18 @@ describe("the split Terminal tab", () => {
     expect([views().find((v) => v.getAttribute("aria-label") === "Terminal api") === node, made.length, made.some((m) => m.gone)]).toEqual([true, count, false]);
     expect(lastFocused()).toBe("Terminal api");
     expect(attr("role", "status")[0]!.textContent).toBe("Moved api down");
+  });
+
+  test("the only other terminal ends during a drag: the dragged tab hears the end and is whole again", async () => {
+    await start(shell("a"), shell("b"));
+    const tab = () => attr("data-shell", "a")[0]!;
+    await act(async () => propsOf(tab()).onDragStart!({ dataTransfer: { setData() {} } }));
+    expect(tab().getAttribute("class")).toContain("opacity-50");
+    items.splice(1, 1);
+    await act(async () => heard.get("sh.list")!.forEach((f) => f({ root: "proj", items: [...items] })));
+    await act(async () => propsOf(tab()).onDragEnd!({}));
+    expect(tab().getAttribute("class")).not.toContain("opacity-50");
+    expect(propsOf(tab()).onDragStart).toBeUndefined(); // alone: nothing to drag it to
   });
 
   test("the move key waits for an arrow; join brings all back to one part; no xterm is made again", async () => {

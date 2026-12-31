@@ -182,7 +182,7 @@ export function ShellTab({ socket, shells, chatId = null, max = false, onMax, ca
           {tabs.map((s) => (
             <Tab key={s.id} shell={s} active={s.id === front} strong={whole || pane === layout.focus} unseen={!!state.activity[s.id]} editing={editing === s.id} onEdit={(on) => setEditing(on ? s.id : null)} onSelect={() => select(s.id)}
               onClose={() => void close(s.id).then((command) => { if (command !== null) setEnding({ id: s.id, name: s.title, command }); })} onRename={(n) => void renameTo(s.id, n)}
-              onMenu={(p) => setMenu({ at: p, id: s.id, tab: true })} drag={canDrag ? drag.tab(s.id) : undefined} dragged={drag.shell === s.id} line={next === s.id} />
+              onMenu={(p) => setMenu({ at: p, id: s.id, tab: true })} drag={canDrag || drag.shell === s.id ? drag.tab(s.id) : undefined /* under way: its own dragend must still be heard */} dragged={drag.shell === s.id} line={next === s.id} />
           ))}
           {at !== undefined && !next && <TabLine />}
         </div>
@@ -215,7 +215,7 @@ export function ShellTab({ socket, shells, chatId = null, max = false, onMax, ca
         ))}
         {state.items.map((s) => {
           const r = paneShowing(s.id);
-          return <ShellView key={s.id} socket={socket} shell={s} shown={!!r} focused={r?.id === layout.focus} style={r ? bodyOf(r) : {}} onUse={() => r && arrange((l) => focusPane(l, r.id))} onTerm={onTerm} onMenu={(at) => setMenu({ at, id: s.id, tab: false })} onSelected={copied} />;
+          return <ShellView key={s.id} socket={socket} shell={s} shown={!!r} focused={r?.id === layout.focus} asked={shells.asked?.id === s.id ? shells.asked : null} style={r ? bodyOf(r) : {}} onUse={() => r && arrange((l) => focusPane(l, r.id))} onTerm={onTerm} onMenu={(at) => setMenu({ at, id: s.id, tab: false })} onSelected={copied} />;
         })}
         {drawn.dividers.map((d) => <PaneDivider key={d.id} rect={d} layout={layout} drawn={drawn.panes} size={size} arrange={arrange} />)}
         {over && overRect && <LandingArea rect={landingRect(overRect, over.side)} />}

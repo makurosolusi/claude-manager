@@ -48,11 +48,22 @@ describe("socket shell frames", () => {
     last().recv({ type: "ready" });
     expect(last().sent.slice(1)).toEqual([{ type: "fsub", root: "root1" }, { type: "shsub", id: "a" }, { type: "shresize", id: "a", cols: 90, rows: 20 }]); // fsub first
 
-    s.shSubscribe("a", true); // a fresh view asks for a new snapshot
+    s.shRefresh("a"); // a fresh view asks for a new snapshot
     s.fsUnsubscribe("root1");
     expect(last().sent.at(-1)).toEqual({ type: "shsub", id: "a" }); // one view still wants the root
     s.fsUnsubscribe("root1");
     expect(last().sent.at(-1)).toEqual({ type: "funsub", root: "root1" });
+
+    // taken twice: the first give-back says nothing, the second ends it, one more is nothing
+    const from = last().sent.length;
+    s.shUnsubscribe("a");
+    expect(last().sent.length).toBe(from);
+    s.shRefresh("a", true); // the view with the box is gone: its size is let go of, the shell stays watched
+    s.shRefresh("a", true); // no size any more: only the picture
+    s.shUnsubscribe("a");
+    s.shUnsubscribe("a");
+    s.shRefresh("a"); // not watched: nothing to ask for
+    expect(last().sent.slice(from).map((f) => f.type)).toEqual(["shunsub", "shsub", "shsub", "shunsub"]);
     s.close();
   });
 });
@@ -60,14 +71,14 @@ describe("socket shell frames", () => {
 describe("one view of a shell (size holder and replay)", () => {
   function view(over: { log?: boolean; alternate?: boolean } = {}) {
     const sent: ShellSend[] = [];
-    const state = { box: { cols: 100, rows: 30 } as { cols: number; rows: number } | null, mine: true, parsed: (() => {}) as () => void };
+    const state = { box: { cols: 100, rows: 30 } as { cols: number; rows: number } | null, mine: true, visible: true, parsed: (() => {}) as () => void };
     const t = {
       cols: 80, rows: 24, buffer: { active: { type: over.alternate ? "alternate" : "normal" } },
       resize(cols: number, rows: number) { this.cols = cols; this.rows = rows; },
       wrote: [] as string[],
       write(d: Uint8Array | string, done?: () => void) { this.wrote.push(typeof d === "string" ? d : new TextDecoder().decode(d)); state.parsed = () => done?.(); },
     };
-    const link = createShellLink({ t, socket: { shSend: (f) => (sent.push(f), true) }, id: "a", isLog: () => !!over.log, grid: () => state.box, onMine: (m) => (state.mine = m) });
+    const link = createShellLink({ t, socket: { shSend: (f) => (sent.push(f), true) }, id: "a", isLog: () => !!over.log, grid: () => state.box, visible: () => state.visible, onMine: (m) => (state.mine = m) });
     const take = () => sent.splice(0).map((f) => (f.type === "shin" ? `in ${atob(f.data)}` : `${f.cols}x${f.rows}${f.claim ? " claim" : ""}`));
     return { t, link, state, take };
   }
@@ -136,6 +147,26 @@ describe("one view of a shell (size holder and replay)", () => {
     v.link.fit();
     v.link.snapshot(snap(100, 30));
     v.state.parsed();
+    expect(v.take()).toEqual([]);
+  });
+
+  test("in a hidden browser tab a free size is left alone, and taken once the tab is in front and it is still free", () => {
+    const v = view({ alternate: true });
+    v.state.visible = false;
+    v.link.size({ cols: 80, rows: 24, holder: null });
+    v.link.snapshot(snap(80, 24));
+    v.state.parsed();
+    v.link.fit();
+    expect([v.take(), v.t.cols]).toEqual([[], 80]);
+    v.state.visible = true;
+    v.link.fit();
+    v.link.fit(); // asked for once
+    expect(v.take()).toEqual(["100x30"]);
+    v.state.visible = false;
+    v.link.size({ cols: 80, rows: 24, holder: null });
+    v.link.size({ cols: 80, rows: 24, holder: "other" }); // somebody took it meanwhile
+    v.state.visible = true;
+    v.link.fit();
     expect(v.take()).toEqual([]);
   });
 
