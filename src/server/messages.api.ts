@@ -15,7 +15,7 @@ import { fail, trim } from "./policy.api.ts";
 import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 
 // GET /api/messages -> MessagesAnswer (this Mac's apps joined with the other Macs' from the host); POST /api/messages/open { id } -> { ok: true } brings that app forward on this Mac.
-// GET /api/messages/icon?id= -> the PNG of an app of the last reading (messages.icon.ts).
+// GET /api/messages/icon?id= -> the PNG of an app of the last reading (messages.icon.ts), else the one another Mac gave.
 // Chat apps are the owner's alone: agents are refused on all. Readings are kept in memory only and never logged.
 
 const BASE = "/api/messages";
@@ -132,19 +132,31 @@ export function makeOthers(call: typeof hostCall = hostCall, readKey: () => Prom
 
 /** This process's one reading of this Mac's badges, for the page and the watch (messages.watch.ts). */
 export const messagesReader = makeReader(desktop, Date.now);
+/** And its one maker of icons, for both too. */
+export const messagesIcons = makeIcons();
+
+const picture = (png: Uint8Array): Response =>
+  new Response(Buffer.from(png), { headers: { "content-type": "image/png", "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff" } });
 
 /** The module; the broker, the command runner, the platform, the clock, the icon maker, the other Macs and the reader are injectable for tests. */
 export function makeMessagesModule(broker: Broker = desktop, start: RunCommand = run, platform: string = process.platform, now: () => number = Date.now, icons: Icons = makeIcons(), others: () => Promise<OtherMac[]> = makeOthers(), reader = makeReader(broker, now)): ApiModule {
+
+  /** What the last GET /api/messages heard of the other Macs: their icons are served from it. */
+  let macs: OtherMac[] = [];
 
   async function icon(req: Request | undefined, url: URL, session: WriteSession | undefined): Promise<Response> {
     const denied = checkAsset(req, session);
     if (denied) return denied;
     const id = url.searchParams.get("id");
-    if (platform !== "darwin" || !reader.has(id)) return fail(NOT_FOUND, "no icon");
+    if (!reader.has(id)) {
+      const theirs = macs.flatMap((m) => m.apps).find((a) => a.id === id && a.icon)?.icon;
+      return theirs ? picture(Buffer.from(theirs, "base64")) : fail(NOT_FOUND, "no icon");
+    }
+    if (platform !== "darwin") return fail(NOT_FOUND, "no icon");
     try {
       const png = await icons(id);
       if (!png) return fail(NOT_FOUND, "no icon");
-      return new Response(Buffer.from(png), { headers: { "content-type": "image/png", "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff" } });
+      return picture(png);
     } catch (err) {
       console.warn(`messages: making the icon of ${id} failed: ${errorText(err)}`);
       return fail(NOT_FOUND, "no icon");
@@ -155,8 +167,9 @@ export function makeMessagesModule(broker: Broker = desktop, start: RunCommand =
     if (req && callerOfRequest(req)?.agent) return fail(FORBIDDEN, OWNER_ONLY);
     const denied = checkRead(req, session);
     if (denied) return denied;
-    const [reading, macs] = await Promise.all([reader.read(), others()]);
-    return Response.json({ ...reading, apps: joinApps(reading.apps, macs, now()), here: isLocal(req, url, port) } satisfies MessagesAnswer);
+    const [reading, heard] = await Promise.all([reader.read(), others()]);
+    macs = heard;
+    return Response.json({ ...reading, apps: joinApps(reading.apps, heard, now()), here: isLocal(req, url, port) } satisfies MessagesAnswer);
   }
 
   async function open(req: Request, session: WriteSession, port: number): Promise<Response> {
@@ -188,4 +201,4 @@ export function makeMessagesModule(broker: Broker = desktop, start: RunCommand =
   };
 }
 
-export const messagesModule: ApiModule = makeMessagesModule(desktop, run, process.platform, Date.now, makeIcons(), makeOthers(), messagesReader);
+export const messagesModule: ApiModule = makeMessagesModule(desktop, run, process.platform, Date.now, messagesIcons, makeOthers(), messagesReader);

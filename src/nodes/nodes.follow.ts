@@ -6,8 +6,8 @@ import { readSince, recordSeen } from "./nodes.outbox.ts";
 
 /** Minimum gap between lastSeenAt refreshes of one follower. */
 export const TOUCH_MS = 60_000;
-/** A stdin line longer than this has its `badges` ignored. */
-export const BADGES_LINE_MAX_BYTES = 16_384;
+/** A stdin line longer than this has its `badges` ignored; it has room for the icons of one list and the apps. */
+export const BADGES_LINE_MAX_BYTES = 163_840;
 
 export interface FollowIo {
   /** Writes one NDJSON line; throws when the reader is gone (EPIPE). */

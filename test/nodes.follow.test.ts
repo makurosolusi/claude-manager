@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { beforeEach, expect, test } from "bun:test";
-import { follow, type FollowIo } from "../src/nodes/nodes.follow.ts";
+import { BADGES_LINE_MAX_BYTES, follow, type FollowIo } from "../src/nodes/nodes.follow.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import { centralAbove, handOver, overdueNews, setCentral } from "../src/nodes/nodes.news.ts";
 import { appendReport } from "../src/nodes/nodes.outbox.ts";
@@ -250,10 +250,10 @@ test("stdin frames reach the hub beside ack; an oversize badges line loses the b
   const done = follow(db, { since: 0, principalId: "p1", role }, { ...r.io, link });
   r.send(JSON.stringify({ badges: apps }));
   r.send(`{"ack":${a.rowid},"watch":true}`);
-  r.send(JSON.stringify({ badges: ["x".repeat(20_000)] }));
+  r.send(JSON.stringify({ badges: ["x".repeat(BADGES_LINE_MAX_BYTES)] }));
   r.send('{"watch":"yes","badges":{}}');
   r.send("{broken");
-  r.send(JSON.stringify({ badges: ["x".repeat(20_000)], watch: false }));
+  r.send(JSON.stringify({ badges: ["x".repeat(BADGES_LINE_MAX_BYTES)], watch: false }));
   r.send('{"other":1}');
   await Bun.sleep(5);
   r.close();
@@ -262,6 +262,18 @@ test("stdin frames reach the hub beside ack; an oversize badges line loses the b
     { badges: apps, watch: undefined }, { watch: true, badges: undefined }, { watch: "yes", badges: {} }, { watch: false, badges: undefined },
   ]);
   expect(db.query("SELECT ackedRowid FROM followers WHERE principalId = 'p1'").get()).toEqual({ ackedRowid: a.rowid });
+});
+
+test("a badges line with a full list of icons reaches the hub", async () => {
+  const { h, link } = hub();
+  const r = rig();
+  const done = follow(db, { since: 0, principalId: "p1", role }, { ...r.io, link });
+  const full = ["x".repeat(150_000)];
+  r.send(JSON.stringify({ badges: full }));
+  await Bun.sleep(5);
+  r.close();
+  await done;
+  expect(h.heard).toEqual([{ badges: full, watch: undefined }]);
 });
 
 test("no link for an unlisted principal; a throwing hub leaves the reports alone", async () => {

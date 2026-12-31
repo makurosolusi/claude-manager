@@ -436,6 +436,19 @@ describe("apps on his other Mac", () => {
     expect(said()).toContain("TTelegram");
   });
 
+  test("an icon the other Mac gave is asked for, also when it comes on a later read", async () => {
+    await open(ok([far(tg("2"))]));
+    const other = createRoot(tinyBox());
+    flushSync(() => other.render(<Reader />));
+    await settle();
+    expect(markupOf(box)).not.toContain("/api/messages/icon");
+    answer = ok([{ ...tg("2"), from: { name: "air-malik", since: null, icon: true } }]);
+    await reread();
+    await settle();
+    flushSync(() => other.unmount());
+    expect(markupOf(box)).toContain("/api/messages/icon?id=ru.keepcoder.Telegram");
+  });
+
   test("a number that gets old while he looks changes the words, not the row or its place", async () => {
     const buttons = (n: Node): Node[] => [...(n.nodeName === "BUTTON" && n.textContent!.includes("Telegram") ? [n] : []), ...[...n.childNodes].flatMap(buttons)];
     await open(ok([wa("3"), far(tg("12"))]));

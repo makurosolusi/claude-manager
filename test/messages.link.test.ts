@@ -67,6 +67,76 @@ describe("parseShared", () => {
   });
 });
 
+const PNG = "iVBORw0KGgo";
+const png = (length: number) => PNG + "A".repeat(length - PNG.length);
+const drawn = (id: string, icon = png(20), badge = "3"): SharedApp => ({ ...app(badge, id), icon });
+
+describe("icons", () => {
+  test("case 6: one that does not fit is dropped, its app and the others stay", () => {
+    const bad = [png(16_385), `${PNG}!`, `${PNG}===`, "R0lGODlh", `x${PNG}`, 7, null, ""];
+    const apps = [...bad.map((icon, i) => ({ ...app("1", `bad${i}`), icon })), drawn("good", png(16_384)), drawn("padded", `${PNG}=`)];
+    expect(parseShared(apps)).toStrictEqual([...bad.map((_, i) => app("1", `bad${i}`)), drawn("good", png(16_384)), drawn("padded", `${PNG}=`)]);
+  });
+
+  test("case 6: the icons of one list have a limit together", () => {
+    const full = Array.from({ length: 8 }, (_, i) => drawn(`a${i}`, png(16_384)));
+    expect(parseShared([...full, drawn("over")])).toStrictEqual([...full, app("3", "over")]);
+  });
+
+  /** A watching line and what it was told. */
+  const watching = () => {
+    const a = box();
+    const peer = hub.open("a", a.tell);
+    peer.hear({ watch: true });
+    return { ...a, peer };
+  };
+
+  test("cases 1-3: an icon travels once, a new app's alone, and numbers go without", () => {
+    const { got } = watching();
+    hub.own([drawn("a"), drawn("b")]);
+    hub.own([drawn("a", png(20), "4"), drawn("b")]);
+    hub.own([drawn("a", png(20), "4"), drawn("b"), drawn("c")]);
+    expect(got).toStrictEqual([
+      { badges: [drawn("a"), drawn("b")] },
+      { badges: [app("4", "a"), app("3", "b")] },
+      { badges: [app("4", "a"), app("3", "b"), drawn("c")] },
+    ]);
+  });
+
+  test("case 4: an icon that became ready goes in one list, then nothing until the repeat", () => {
+    const { got } = watching();
+    hub.own([app()]);
+    hub.own([drawn("a.b")]);
+    hub.own([drawn("a.b")]);
+    hub.own([app()]);
+    expect(got).toStrictEqual([{ badges: [app()] }, { badges: [drawn("a.b")] }]);
+    clock.pass(MIN);
+    hub.own([drawn("a.b")]);
+    expect(got.slice(2)).toStrictEqual([{ badges: [app()] }]);
+  });
+
+  test("case 5: a new watch and an app that came back get the icon again", () => {
+    const { got, peer } = watching();
+    hub.own([drawn("a")]);
+    peer.hear({ watch: false });
+    peer.hear({ watch: true });
+    hub.own([]);
+    hub.own([drawn("a")]);
+    expect(got).toStrictEqual([{ badges: [drawn("a")] }, { badges: [drawn("a")] }, { badges: [] }, { badges: [drawn("a")] }]);
+  });
+
+  test("a heard icon stays while its app is in the lists of this link", () => {
+    const peer = hub.open("a", () => {});
+    const kept = () => hub.others()[0]!.apps;
+    peer.hear({ badges: [drawn("a")] });
+    peer.hear({ badges: [app("4", "a")] });
+    expect(kept()).toStrictEqual([drawn("a", png(20), "4")]);
+    peer.hear({ badges: [] });
+    peer.hear({ badges: [app("4", "a")] });
+    expect(kept()).toStrictEqual([app("4", "a")]);
+  });
+});
+
 test("the hub's open fits OpenLink", () => {
   const open: OpenLink = hub.open;
   open("n", () => {}).close();

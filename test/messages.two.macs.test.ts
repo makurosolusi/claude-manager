@@ -27,6 +27,8 @@ const SLACK = "com.tinyspeck.slackmacgap";
 const NAMES: Record<string, string> = { [TG]: "Telegram", [WA]: "WhatsApp", [SLACK]: "Slack" };
 /** The read rhythm of the dashboard watch and the outbox poll of `follow`, shortened through their seams. */
 const RHYTHM_MS = 10;
+/** Each Mac's icon maker gives PNG bytes that name the Mac and the app. */
+const iconOf = (mac: string, id: string) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, ...new TextEncoder().encode(`${mac} ${id}`)]);
 const WAIT_MS = 3000;
 
 async function until<T>(what: string, probe: () => T | Promise<T>): Promise<NonNullable<T>> {
@@ -73,7 +75,8 @@ function shortTimers() {
 }
 
 /** One Mac: its own folder, dashboard key, hub behind a real host socket, fake Dock reader, dashboard watch and card. */
-function makeMac(home: string, role: typeof readRole) {
+function makeMac(home: string, role: typeof readRole, who: string) {
+  const icons = async (id: string) => iconOf(who, id);
   const keyPath = join(home, "telegram", "dashboard.key");
   const key = writeDashboardKey(keyPath);
   const hubTimers = manualTimers();
@@ -101,7 +104,7 @@ function makeMac(home: string, role: typeof readRole) {
     expect(res.status).toBe(200);
     return (await res.json()) as MessagesAnswer;
   };
-  const card = makeMessagesModule(broker as never, async () => 0, "darwin", Date.now, undefined, makeOthers(call, readKey));
+  const card = makeMessagesModule(broker as never, async () => 0, "darwin", Date.now, icons, makeOthers(call, readKey));
   // The watch reads what the product's reader says. That reader is not exported, so it is asked through a module without
   // other Macs; its clock jumps past the 5 s a reading is reused, as the real 10 s rhythm does.
   let later = Date.now();
@@ -114,11 +117,17 @@ function makeMac(home: string, role: typeof readRole) {
     call,
     stream: (req, opts) => stream(req, { ...opts, onEvent: (e) => { if (e.type === "messages" && typeof e.watch === "boolean") told.push(e.watch); opts.onEvent(e); } }),
     readKey,
+    icon: icons,
     after: (ms, fn) => short.set(fn, ms),
   });
 
+  const icon = async (id: string) => {
+    const req = new Request(`${BASE}/api/messages/icon?id=${id}`, { headers: { "sec-fetch-site": "same-origin" } });
+    return (await card.read(undefined as never, new URL(req.url), req, RW, PORT)) as Response;
+  };
+
   return {
-    hub, hubTimers, short, server, call, stream, readKey, dock, told, logs, stopWatch,
+    icon, hub,hubTimers, short, server, call, stream, readKey, dock, told, logs, stopWatch,
     /** The open card asks once. */
     rows: async () => (await answer(card)).apps,
     /** The open card asks until this app's row satisfies `want`. */
@@ -145,8 +154,8 @@ function world(badges: { office?: Record<string, string>; laptop?: Record<string
   laptopDb.run("INSERT INTO nodes (name, alias, addedAt) VALUES ('office','office-ssh',1)");
   joinRole("office-mac", { id: principalId(laptopDb), name: "air-malik" });
   const officeDb = openNodesDb();
-  const office = makeMac(officeHome, readRole);
-  const laptop = makeMac(laptopHome, () => null);
+  const office = makeMac(officeHome, readRole, "office");
+  const laptop = makeMac(laptopHome, () => null, "laptop");
   Object.assign(office.dock.badges, badges.office);
   Object.assign(laptop.dock.badges, badges.laptop);
 
@@ -233,13 +242,23 @@ function world(badges: { office?: Record<string, string>; laptop?: Record<string
   return { office, laptop, officeDb, laptopDb, supervisor, supTimers, children };
 }
 
-const theirs = (id: string, badge: string, name: string): MessagesApp => ({ id, name: NAMES[id]!, badge, count: Number(badge), from: { name, since: null } });
+const theirs = (id: string, badge: string, name: string): MessagesApp => ({ id, name: NAMES[id]!, badge, count: Number(badge), from: { name, since: null, icon: true } });
 const two = posixOnly("unix socket");
 
 two.test("1: the laptop's Telegram appears on the office card", async () => {
   const { office } = world({ laptop: { [TG]: "2" } });
   await office.rows();
   expect(await office.row(TG, "appears")).toEqual(theirs(TG, "2", "air-malik"));
+});
+
+two.test("10: the office card serves the laptop's icon for the app it does not have", async () => {
+  const { office, laptop } = world({ laptop: { [TG]: "2" } });
+  await office.row(TG, "appears with its icon", (a) => a.from?.icon === true);
+  laptop.dock.badges[TG] = "5"; // a later list comes without the icon
+  await office.row(TG, "turns 5 and keeps its icon", (a) => a.count === 5 && a.from?.icon === true);
+  const res = await office.icon(TG);
+  expect(res.status).toBe(200);
+  expect(new Uint8Array(await res.arrayBuffer())).toEqual(iconOf("laptop", TG));
 });
 
 two.test("2: a new number on the laptop reaches the open office card", async () => {

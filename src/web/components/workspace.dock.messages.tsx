@@ -164,7 +164,7 @@ const END = "flex w-3.5 shrink-0 justify-end pointer-fine:w-10.5 pointer-fine:ma
 /** With a mouse the "⋯" stands left of the chevron, never over it: a click on the chevron must open the app, not the menu. For a finger it is always there, after the row. */
 const MORE = "shrink-0 pointer-fine:absolute pointer-fine:right-4.5 pointer-fine:opacity-0 pointer-fine:group-focus-within/app:opacity-100 pointer-fine:group-hover/app:opacity-100";
 
-/** The app's own icon; its first letter until that has loaded, and where there is none. `far`: this dashboard's Mac need not have the app, so it is not asked. */
+/** The app's own icon; its first letter until that has loaded, and where there is none. `far`: the app is of another Mac that gave no icon, so none is asked for. */
 function AppIcon({ id, name, far }: { id: string; name: string; far: boolean }) {
   const [state, setIcon] = useState<"waits" | "shown" | "none">("waits");
   const icon = far ? "none" : state;
@@ -232,7 +232,7 @@ function AppRow({ app, here, unread, main, onHide }: { app: MessagesApp; /** The
   );
   const face = (
     <>
-      <AppIcon id={app.id} name={name} far={!!mac} />
+      <AppIcon id={app.id} name={name} far={!!app.from && !app.from.icon} />
       {mac ? (
         // As wide as the name and the number together: beside a long name of the Mac the time has to stay in view.
         <span className="flex min-w-0 flex-1 flex-col">

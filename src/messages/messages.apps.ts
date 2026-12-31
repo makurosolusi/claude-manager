@@ -11,16 +11,21 @@ export interface MessagesApp {
   badge: string | null;
   /** null = the badge is empty or no number. */
   count: number | null;
-  /** Set when the app does not run on this dashboard's Mac: the Mac it runs on, and since when its number is old (null = fresh). */
-  from?: { name: string; since: number | null };
+  /** Set when the app does not run on this dashboard's Mac: the Mac it runs on, since when its number is old (null = fresh), and whether it gave the icon. */
+  from?: { name: string; since: number | null; icon?: true };
 }
 
-/** One app as it leaves a Mac: the app and its badge, nothing else. */
+/** One app as it leaves a Mac: the app, its badge and at times its icon, nothing else. */
 export interface SharedApp {
   id: string;
   name: string;
   badge: string | null;
+  /** A 64 px PNG in base64. */
+  icon?: string;
 }
+
+/** The longest icon that goes from one Mac to another. */
+export const ICON_MAX_CHARS = 16_384;
 
 /** watch: a Messages card is open on the sender's side. badges: the sender's own apps; [] = it has none to tell any more. */
 export interface LinkFrame {

@@ -48,6 +48,17 @@ describe("joinApps", () => {
     expect(rows.map((a) => a.id)).toEqual([MAIL, WA, TG, "y", "z"]);
   });
 
+  test("an icon of any other Mac marks its row, and never the row of ours; no icon text goes on", () => {
+    const icon = "iVBORw0KGgo";
+    const macs = [mac([shared(TG, "9"), { ...shared(WA, "1"), icon }]), mac([{ ...shared(TG, "1"), icon }], OLD, "mini")];
+    expect(joinApps([own(WA, "3")], macs, NOW)).toStrictEqual([own(WA, "3"), { id: TG, name: "Telegram", badge: "9", count: 9, from: { name: "air-malik", since: null, icon: true } }]);
+  });
+
+  test("an icon that is no text is dropped, its app stays", () => {
+    const apps = [{ ...shared(WA, "1"), icon: 7 }, { ...shared(TG, "1"), icon: "iVBORw0KGgo" }];
+    expect(otherMacs({ devices: [{ name: "a", at: 1, apps }] })).toStrictEqual([mac([shared(WA, "1"), { ...shared(TG, "1"), icon: "iVBORw0KGgo" }], 1, "a")]);
+  });
+
   test("case 7: another shape leaves only the good rows", () => {
     for (const raw of [null, undefined, "x", {}, { devices: "x" }, { devices: [null, { name: "a" }, { name: 1, at: 1, apps: [] }, { name: "a", at: "1", apps: [] }] }]) {
       expect(otherMacs(raw)).toEqual([]);

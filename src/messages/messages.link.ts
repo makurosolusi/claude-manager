@@ -5,7 +5,7 @@ import { CliError } from "../cli.error.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import type { RoleRecord } from "../nodes/nodes.types.ts";
 import { requireDashboardKey } from "../telegram/telegram.dashkey.ts";
-import type { LinkFrame, LinkPeer, OtherMac, SharedApp } from "./messages.apps.ts";
+import { ICON_MAX_CHARS, type LinkFrame, type LinkPeer, type OtherMac, type SharedApp } from "./messages.apps.ts";
 
 /** A card counts as open this long after the last `others()`. */
 const CARD_MS = 30_000;
@@ -23,20 +23,39 @@ const APP_ID = /^[\w.-]{1,155}$/;
 const MAX_NAME = 60;
 const MAX_BADGE = 12;
 const CONTROL = /\p{Cc}/u;
+/** Base64 that starts like a PNG. */
+const PNG = /^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/;
+/** The icons of one list, together. */
+const MAX_ICONS = 131_072;
 
 const fits = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max && !CONTROL.test(v);
 
 /** Apps from the wire: a bad entry is dropped, the rest stay; of the same id the first counts. */
 export function parseShared(raw: unknown): SharedApp[] {
   const out = new Map<string, SharedApp>();
+  let icons = 0;
   for (const entry of Array.isArray(raw) ? raw : []) {
     if (out.size === MAX_APPS) break;
-    const { id, name, badge } = (entry ?? {}) as Record<string, unknown>;
+    const { id, name, badge, icon } = (entry ?? {}) as Record<string, unknown>;
     if (typeof id !== "string" || !APP_ID.test(id) || out.has(id)) continue;
     if (!fits(name, MAX_NAME) || !name || !(badge === null || fits(badge, MAX_BADGE))) continue;
-    out.set(id, { id, name, badge: badge || null });
+    const app: SharedApp = { id, name, badge: badge || null };
+    if (typeof icon === "string" && icon.length <= ICON_MAX_CHARS && icons + icon.length <= MAX_ICONS && PNG.test(icon)) {
+      app.icon = icon;
+      icons += icon.length;
+    }
+    out.set(id, app);
   }
   return [...out.values()];
+}
+
+/** An app that came without its icon keeps the one of the list before. */
+function withKept(apps: SharedApp[], before: SharedApp[] = []): SharedApp[] {
+  const icons = new Map(before.map((a) => [a.id, a.icon]));
+  return apps.map((a) => {
+    const icon = a.icon ?? icons.get(a.id);
+    return icon ? { ...a, icon } : a;
+  });
 }
 
 type Cancel = () => void;
@@ -54,8 +73,8 @@ interface Line {
   tell: (frame: LinkFrame) => void;
   /** Set while the link watches: cancels the end of its `watch`. */
   unwatch?: Cancel;
-  /** The own list this line got last. */
-  sent?: { json: string; at: number };
+  /** The own list this line got last, and the apps of it whose icon the line has. */
+  sent?: { json: string; at: number; icons: Set<string> };
 }
 
 export function createLinkHub({ now = Date.now, setTimer = unrefTimer }: Clock = {}) {
@@ -63,6 +82,7 @@ export function createLinkHub({ now = Date.now, setTimer = unrefTimer }: Clock =
   /** The last list of each link; stays after the link closes. */
   const heard = new Map<string, OtherMac>();
   const dashboards = new Set<(f: LinkFrame) => void>();
+  /** `json` leaves the icons out: they alone make no new list. */
   let mine: { apps: SharedApp[]; json: string; at: number } | undefined;
   /** Both are set while a card is open here. */
   let endCard: Cancel | undefined;
@@ -83,8 +103,15 @@ export function createLinkHub({ now = Date.now, setTimer = unrefTimer }: Clock =
     for (const tell of dashboards) tell({ watch: any });
   };
   const sendOwn = (line: Line, own: NonNullable<typeof mine>) => {
-    line.sent = { json: own.json, at: now() };
-    line.tell({ badges: own.apps });
+    // An app that left the list is forgotten: the other side dropped its icon with it.
+    const icons = new Set<string>();
+    const badges = own.apps.map(({ icon, ...app }) => {
+      const has = line.sent?.icons.has(app.id);
+      if (has || icon) icons.add(app.id);
+      return icon && !has ? { ...app, icon } : app;
+    });
+    line.sent = { json: own.json, at: now(), icons };
+    line.tell({ badges });
   };
   const stopWatch = (line: Line) => {
     line.unwatch?.();
@@ -109,7 +136,7 @@ export function createLinkHub({ now = Date.now, setTimer = unrefTimer }: Clock =
     return {
       hear({ watch, badges }) {
         if (lines.get(who) !== line) return;
-        if (Array.isArray(badges)) heard.set(who, { name, at: now(), apps: parseShared(badges) });
+        if (Array.isArray(badges)) heard.set(who, { name, at: now(), apps: withKept(parseShared(badges), heard.get(who)?.apps) });
         if (watch === true) startWatch(line);
         else if (watch === false) stopWatch(line);
         noteWatched();
@@ -125,9 +152,10 @@ export function createLinkHub({ now = Date.now, setTimer = unrefTimer }: Clock =
 
   function own(apps: SharedApp[]): void {
     if (disposed) return;
-    const next = (mine = { apps, json: JSON.stringify(apps), at: now() });
+    const next = (mine = { apps, json: JSON.stringify(apps.map(({ icon, ...app }) => app)), at: now() });
     for (const line of lines.values()) {
-      if (line.unwatch && (line.sent?.json !== next.json || next.at - line.sent.at >= REPEAT_MS)) sendOwn(line, next);
+      const { unwatch, sent } = line;
+      if (unwatch && (sent?.json !== next.json || next.at - sent.at >= REPEAT_MS || apps.some((a) => a.icon && !sent.icons.has(a.id)))) sendOwn(line, next);
     }
   }
 

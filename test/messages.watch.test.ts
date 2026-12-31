@@ -19,6 +19,7 @@ function rig(key: string | null = "k1") {
     gives: [] as unknown[],
     streams: [] as { args: unknown; send(watch?: boolean): void; end(): void; fail(): void }[],
     giving: (): Promise<unknown> => Promise.resolve({ ok: true }),
+    icon: (_id: string): Promise<Uint8Array | null> => Promise.resolve(null),
   };
   const deps: WatchDeps = {
     read: async () => (r.reads++, { state: r.state, apps: [{ id: WA, name: "WhatsApp", badge: "3", count: 3, from: undefined }] }),
@@ -37,6 +38,7 @@ function rig(key: string | null = "k1") {
       return () => void r.closed++;
     },
     readKey: async () => r.key,
+    icon: (id) => r.icon(id),
     after: (ms, fn) => {
       const timer = { at: r.now + ms, fn };
       timers.push(timer);
@@ -91,6 +93,54 @@ describe("startMessagesWatch", () => {
       expect(r.gives).toEqual(state === "failed" ? [] : [{ key: "k1", apps: [] }]);
       r.stop();
     }
+  });
+
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const row = { id: WA, name: "WhatsApp", badge: "3" };
+
+  test("an icon goes with its app; a missing, failed or too long one does not", async () => {
+    const icons: [() => Promise<Uint8Array | null>, string | undefined][] = [
+      [async () => PNG, "iVBORw0KGgo="],
+      [async () => null, undefined],
+      [() => Promise.reject(new Error("sips")), undefined],
+      [async () => new Uint8Array(12_288), Buffer.alloc(12_288).toString("base64")], // 16,384 characters
+      [async () => new Uint8Array(12_289), undefined],
+    ];
+    for (const [make, icon] of icons) {
+      const r = rig();
+      r.icon = make;
+      await settle();
+      r.stream().send(true);
+      await r.pass(0);
+      expect(r.gives).toStrictEqual([{ key: "k1", apps: [icon ? { ...row, icon } : row] }]);
+      r.stop();
+    }
+  });
+
+  test("case 7: numbers wait 2 s for an icon that does not come, and it follows with a later reading", async () => {
+    const r = rig();
+    const slow = Promise.withResolvers<Uint8Array>();
+    r.icon = () => slow.promise;
+    await settle();
+    r.stream().send(true);
+    await r.pass(1999);
+    expect(r.gives).toEqual([]);
+    await r.pass(1);
+    expect(r.gives).toStrictEqual([{ key: "k1", apps: [row] }]);
+    slow.resolve(PNG);
+    await r.pass(10_000);
+    expect(r.gives.at(-1)).toStrictEqual({ key: "k1", apps: [{ ...row, icon: "iVBORw0KGgo=" }] });
+  });
+
+  test("a watch that ends while icons are made gives nothing", async () => {
+    const r = rig();
+    r.icon = () => new Promise(() => {});
+    await settle();
+    r.stream().send(true);
+    await settle();
+    r.stream().send(false);
+    await r.pass(60_000);
+    expect(r.gives).toEqual([]);
   });
 
   test("one give at a time", async () => {

@@ -69,6 +69,29 @@ describe("GET /api/messages with another Mac", () => {
     expect([r.asked, r.ran]).toEqual([[], []]);
   });
 
+  test("cases 8, 9: an icon only the other Mac has is served from the last answer; an app of ours keeps its own", async () => {
+    const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    const icon = Buffer.from(png).toString("base64");
+    for (const platform of ["darwin", "linux"]) {
+      const r = rig(platform);
+      if (platform === "linux") r.state = "unsupported";
+      r.host = () => Promise.resolve({ devices: [{ name: "air-malik", at: r.now, apps: [{ id: TG, name: "Telegram", badge: "2", icon }, { id: WA, name: "WhatsApp", badge: "1", icon }] }] });
+      const answer = await (await r.get()).text();
+      expect(answer).not.toContain(icon);
+      expect((JSON.parse(answer) as MessagesAnswer).apps.find((a) => a.id === TG)).toEqual({ ...theirs, from: { ...theirs.from, icon: true } });
+      const res = await r.icon(`?id=${TG}`);
+      expect([res.status, res.headers.get("content-type"), res.headers.get("cache-control"), res.headers.get("x-content-type-options")]).toEqual([200, "image/png", "private, max-age=86400", "nosniff"]);
+      expect([...new Uint8Array(await res.arrayBuffer())]).toEqual(png);
+      expect((await r.icon("?id=x.unknown")).status).toBe(404);
+      expect((await r.icon(`?id=${TG}`, { agent: true })).status).toBe(403);
+      expect(r.asked).toEqual([]);
+      if (platform === "linux") continue;
+      expect((await r.read()).apps[0]).not.toHaveProperty("from");
+      expect([...new Uint8Array(await (await r.icon(`?id=${WA}`)).arrayBuffer())]).toEqual([...r.png()!]);
+      expect(r.asked).toEqual([WA]);
+    }
+  });
+
   test("case 5: they show whatever state this Mac is in", async () => {
     for (const state of ["off", "unsupported", "permission", "failed"] as const) {
       const r = rig();
