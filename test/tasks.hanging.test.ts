@@ -61,7 +61,7 @@ test("1: an old request keeps its place among newer tasks and more plan cards th
   expect(snap.counts!.managers[MID]).toMatchObject({ open: 3, material: 60 });
 });
 
-test("real work is cut at its own limit, never a request, and the order is in progress, priority, age", () => {
+test("real work is cut at its own limit, never a request, and the order is urgent, in progress, priority, age", () => {
   const db = open();
   for (let i = 0; i < OPEN_WORK_MAX; i++) add(db, {}, NOW - DAY);
   const newest = request(db);
@@ -69,10 +69,54 @@ test("real work is cut at its own limit, never a request, and the order is in pr
   const going = add(db, { status: "in_progress", priority: 3 });
   const snap = snapshot(db);
   const list = snap.managers[MID]!;
-  expect(list.slice(0, 2).map((t) => t.id)).toEqual([going, urgent]);
+  expect(list.slice(0, 2).map((t) => t.id)).toEqual([urgent, going]);
   expect(list.at(-1)).toMatchObject({ id: newest, pos: OPEN_WORK_MAX + 3, of: OPEN_WORK_MAX + 3 });
   expect(list).toHaveLength(OPEN_WORK_MAX + 1);
   expect(snap.cut!.managers[MID]).toBe(2);
+});
+
+const order = (db: Database, now = NOW) => allHanging(db, now).rows.map((r) => r.id);
+const worked = (db: Database, taskId: number, from: number, to: number | null, more: { resumed: number; ends: number[] } | null = null) =>
+  db.run("INSERT INTO task_runs (manager_id, run_key, task_id, role, wstatus, link, started_at, ended_at, resumed_at, ends) VALUES (?,?,?,'coder','done','explicit',?,?,?,?)",
+    [MID, `w${++ext}`, taskId, from, to, more?.resumed ?? null, more ? JSON.stringify(more.ends) : null]);
+const MIN = 60_000;
+
+test("light goes before hard, also when the hard one is in progress; its steps stay with it, no estimate is between", () => {
+  const db = open();
+  const hard = request(db, { estMin: 240, status: "in_progress", priority: 1 }, NOW - DAY);
+  const step = add(db, { parentId: hard, estMin: 5, priority: 1 });
+  const unknown = request(db);
+  const light = request(db, { estMin: 15, priority: 3 });
+  const lightStep = add(db, { parentId: light, estMin: 600, priority: 3 });
+  const doc = add(db, { kind: "plan", source: "auto", estMin: 5 });
+  expect(order(db)).toEqual([light, lightStep, unknown, hard, step, doc]);
+  expect(of(db, step)).toMatchObject({ size: "hard", planned: 240, worked: 0 });
+  expect(of(db, unknown)).toMatchObject({ size: "medium", planned: null, worked: 0 });
+  expect(snapshot(db).managers[MID]!.map((t) => t.id).slice(0, 5)).toEqual([light, lightStep, unknown, hard, step]);
+  db.run("UPDATE tasks SET priority = 0 WHERE id = ?", [hard]);
+  expect(order(db)).toEqual([hard, step, light, lightStep, unknown, doc]);
+});
+
+test("2: time worked makes it bigger, on closed steps too, a run still going counts until now, idle days do not", () => {
+  const db = open();
+  const id = request(db, { estMin: 15 }, NOW - DAY);
+  const step = add(db, { parentId: id, status: "done" });
+  worked(db, step, NOW - 300 * MIN, NOW - 260 * MIN);
+  expect(of(db, id)).toMatchObject({ size: "medium", planned: 15, worked: 40 });
+  worked(db, id, NOW - 90 * MIN, null);
+  expect(of(db, id)).toMatchObject({ size: "hard", worked: 130 });
+  const calm = request(db, { estMin: 15 }, NOW - 5 * DAY);
+  worked(db, calm, NOW - 4 * DAY, NOW - 5 * MIN, { resumed: NOW - 10 * MIN, ends: [NOW - 4 * DAY + 10 * MIN, NOW - 5 * MIN] });
+  expect(of(db, calm)).toMatchObject({ size: "light", worked: 15 });
+});
+
+test("a step below a closed request still has that request's size", () => {
+  const db = open();
+  const id = request(db, { estMin: 240 });
+  const step = add(db, { parentId: id });
+  const deep = add(db, { parentId: step });
+  db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [id]);
+  for (const row of [step, deep]) expect(of(db, row)).toMatchObject({ size: "hard", planned: 240 });
 });
 
 test("the snapshot says what hangingOf says, per manager and per project", () => {

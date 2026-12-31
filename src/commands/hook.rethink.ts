@@ -1,12 +1,12 @@
 import { hostCallOnce } from "../host/host.once.ts";
 import { beatKey } from "../policy/heartbeat.ts";
 import type { HookInput, PolicyResult } from "../policy/policy.types.ts";
-import type { RethinkCheckArgs } from "../rethink/rethink.verbs.ts";
+import { LIGHT_FIRST_RULE, type RethinkCheckArgs } from "../rethink/rethink.verbs.ts";
 
 // The hook's question to the host before a manager starts a coder or debugger, or sends an ended worker back to work. Loaded
 // for those calls only (`asksRethink` in hook.command.ts). The host decides; no answer in time means the call goes ahead.
 
-/** Audit row and rule id of the denial. */
+/** Audit row and rule id of the denial; one for light work names its own rule. */
 const RETHINK_ROW = "verify";
 const RETHINK_RULE = "rethink.hold";
 /** Longest wait for the host; an ordinary answer takes a few ms. */
@@ -27,7 +27,7 @@ function question(input: HookInput, managerId: string): RethinkCheckArgs {
 export async function rethinkCheck(input: HookInput, env: Record<string, string | undefined>): Promise<{ result?: PolicyResult; tell?: string }> {
   const managerId = beatKey(input, env);
   if (!managerId) return {};
-  const answer = await hostCallOnce<{ held?: unknown; tell?: unknown } | null>({ verb: "rethink.check", args: question(input, managerId) }, { timeoutMs: RETHINK_WAIT_MS });
-  if (typeof answer?.held === "string" && answer.held) return { result: { decision: "deny", row: RETHINK_ROW, cap: null, rule: RETHINK_RULE, reason: answer.held } };
+  const answer = await hostCallOnce<{ held?: unknown; rule?: unknown; tell?: unknown } | null>({ verb: "rethink.check", args: question(input, managerId) }, { timeoutMs: RETHINK_WAIT_MS });
+  if (typeof answer?.held === "string" && answer.held) return { result: { decision: "deny", row: RETHINK_ROW, cap: null, rule: answer.rule === LIGHT_FIRST_RULE ? LIGHT_FIRST_RULE : RETHINK_RULE, reason: answer.held } };
   return typeof answer?.tell === "string" && answer.tell ? { tell: answer.tell } : {};
 }

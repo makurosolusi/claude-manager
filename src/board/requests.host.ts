@@ -11,7 +11,8 @@ import { stripPointing } from "../tasks/pointing.line.ts";
 import { matchesSearch, searchWords } from "../tasks/search.match.ts";
 import { NEWEST_ROWS, ROW_PICTURES, type ParkedStep, type RequestDay, type ProjectPlace, type RequestDetail, type RequestRow, type RequestsPage, type TalkRow } from "../tasks/requests.types.ts";
 import { decisionsOf, holdOf, standingDecision } from "../tasks/tasks.decide.ts";
-import { allHanging } from "../tasks/tasks.hanging.ts";
+import { allHanging, type HangRow } from "../tasks/tasks.hanging.ts";
+import { byWork, type Ranked } from "../tasks/tasks.size.ts";
 import { getTask, listHistory, movedTimes, subtasksOf } from "../tasks/tasks.store.ts";
 import { isOpen, OPEN_STATUSES, type Task, type TaskHistory, type TaskStatus } from "../tasks/tasks.types.ts";
 import { wishesOf } from "../tasks/tasks.wishes.ts";
@@ -230,7 +231,8 @@ function queuesOf(db: Database, now: number): Map<number, NonNullable<RequestRow
      LEFT JOIN (SELECT task_id, MIN(at) AS at FROM task_inbox WHERE task_id IN (SELECT value FROM json_each(?1)) AND state IN ('filed','merged') GROUP BY task_id) m ON m.task_id = t.id
      WHERE t.id IN (SELECT value FROM json_each(?1))`,
   ).all(JSON.stringify(waiting.map((r) => r.id))).map((r) => [r.id, r.at]));
-  waiting.sort((a, b) => Number(b.status === "in_progress") - Number(a.status === "in_progress") || a.priority - b.priority || asked.get(a.id)! - asked.get(b.id)! || a.id - b.id);
+  const ranked = (r: HangRow): Ranked => ({ id: r.id, material: false, urgent: r.priority === 0, size: r.size, going: r.status === "in_progress", priority: r.priority, at: asked.get(r.id)! });
+  waiting.sort((a, b) => byWork(ranked(a), ranked(b)));
   const chats = new Map<string, number[]>();
   for (const r of waiting) {
     const ids = chats.get(r.managerId!);

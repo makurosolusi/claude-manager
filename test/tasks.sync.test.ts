@@ -105,6 +105,20 @@ describe("worker runs", () => {
     s.dispose();
   });
 
+  test("a helper leaves the planned minutes of a request alone and gives its step an estimate", async () => {
+    const s = setup();
+    const add = (title: string, o: { estMin?: number; parentId?: number } = {}) =>
+      upsertTask(s.db, { project: "-tmp-proj", cwd: s.repo.dir, title, source: "owner", managerId: MID, ...o }, "owner:loopback", 1).task.id;
+    const ids = [add("alpha", { estMin: 200 }), add("bravo")];
+    ids.push(add("charlie", { parentId: ids[0]! }));
+    for (const id of ids) s.reg.briefs.set(`w${id}`, `Task: T-${id}\nGoal: draw`);
+    s.reg.workers.set(MID, ids.map((id) => worker({ taskId: `w${id}`, description: "something else" })));
+    await s.tick();
+    expect(ids.map((id) => runsOf(s.db, id).length)).toEqual([1, 1, 1]);
+    expect(ids.map((id) => getTask(s.db, id)!.estMin)).toEqual([200, null, expect.any(Number)]);
+    s.dispose();
+  });
+
   test("a host restart resumes: a lost run with a DONE record goes to review, without one to blocked", async () => {
     const dbPath = join(tmp(), "tasks.db");
     const s = setup({ dbPath });

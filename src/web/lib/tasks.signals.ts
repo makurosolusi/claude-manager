@@ -92,7 +92,8 @@ export function attention(items: readonly TaskListItem[], inbox: readonly InboxI
     const el = elapsedMin(t, now);
     const s = stuck(t, now);
     if (s && t.managerId) out.push({ kind: "stuck", key: `stuck:${t.id}`, task: t, reason: (s.live ? SAY().stuckLive : SAY().stuckIdle)(span(s.idleMin)) });
-    else if (est != null && est > 0 && el != null && el > est * OVER_EST_FACTOR) out.push({ kind: "over", key: `over:${t.id}`, task: t, reason: SAY().over(el, est) });
+    // Real work past the plan makes his request bigger (tasks.size.ts); it is nothing for him to look at.
+    else if (!isOwnRequest(t) && est != null && est > 0 && el != null && el > est * OVER_EST_FACTOR) out.push({ kind: "over", key: `over:${t.id}`, task: t, reason: SAY().over(el, est) });
   }
   for (const t of work.filter((x) => !x.managerId && (x.status === "todo" || x.status === "in_progress")).sort(byAge)) {
     out.push({ kind: "unassigned", key: `unassigned:${t.id}`, task: t, reason: SAY().nobody });

@@ -85,6 +85,15 @@ describe("DriveWake", () => {
     expect(s.sent).toHaveLength(1);
   });
 
+  test("names a light request before a hard one in progress", async () => {
+    const hard = addTask("a", { status: "in_progress" });
+    const light = addTask("a");
+    for (const [id, minutes] of [[hard, 240], [light, 15]] as const) db.run("UPDATE tasks SET source = 'owner', kind = 'request', est_min = ? WHERE id = ?", [minutes, id]);
+    const s = setup([rec("a")]);
+    await s.drive.tick();
+    expect(namedIn(s.sent[0]!.text)).toEqual([light, hard]);
+  });
+
   test("a reminder or any other turn moves lastEventAt, so Drive does not double-wake", async () => {
     addTask("a");
     const m = rec("a");

@@ -10,9 +10,11 @@ import { ASK_REASONS, type AskReason, type NeedsVerbs, type OwnerQuestion } from
 import { PICK_MARK, type PickLine } from "../needs/pick.types.ts";
 import { QUESTION_MAX, RECOMMEND_MAX } from "./questions.detect.ts";
 import { CLOSE_AS, CLOSE_EVIDENCE_MAX, CLOSE_IDS_MAX, CLOSE_REASON_MAX, CLOSE_RESULT_MAX, RESULT_HELP } from "./tasks.close.ts";
-import { WHY_MAX, type InboxItem, type TaskDetail } from "./tasks.types.ts";
+import { WHY_MAX, isOwnRequest, type InboxItem, type TaskDetail } from "./tasks.types.ts";
 import { WISHES_MAX, type WishAnswer } from "./tasks.wishes.ts";
 import type { HangRow } from "./tasks.hanging.ts";
+import { onlyHardWords, placeWords } from "./tasks.place.ts";
+import { isMinutes, MINUTES_HELP, MINUTES_MAX, sizeWords } from "./tasks.size.ts";
 import { HANGING_LIMIT, HANGING_LIMIT_MAX, type TasksVerbs } from "./tasks.verbs.types.ts";
 
 // request_file and requests_pending: how a manager turns the owner's messages (the task inbox the host fills) into board tasks.
@@ -52,7 +54,8 @@ function openLine(r: HangRow): string {
   const title = oneLine(r.title);
   const kind = r.kind === "step" && r.parentId !== null ? `step of T-${r.parentId}` : r.kind;
   const turn = r.turn === "material" ? "" : `, ${TURN_WORDS[r.turn]}`;
-  return `${r.pos}/${r.of} T-${r.id} [${kind}, ${r.status.replace("_", " ")}${turn}] ${title.length > OPEN_TITLE_MAX ? `${title.slice(0, OPEN_TITLE_MAX)}…` : title}: ${oneLine(r.why)}`;
+  const size = r.kind === "request" && r.size ? sizeWords(r) : ""; // an older host says no size
+  return `${r.pos}/${r.of} T-${r.id} [${kind}, ${r.status.replace("_", " ")}${turn}${size ? `; ${size}` : ""}] ${title.length > OPEN_TITLE_MAX ? `${title.slice(0, OPEN_TITLE_MAX)}…` : title}: ${oneLine(r.why)}`;
 }
 
 /** The manager's open work; a failure is a line of the answer, so the messages still arrive. */
@@ -66,6 +69,18 @@ async function openText(d: RequestDeps, limit: number): Promise<string> {
     return [`Open work: ${counts.open} (${turns}).${material}`, ...rows.map(openLine), ...left].join("\n");
   } catch (err) {
     return `Open work could not be read: ${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
+/** A sentence about the open work after a filing or a close that is done already, with a space before it; a failed read only loses the sentence. */
+async function afterwards(d: RequestDeps, tool: string, words: (rows: readonly HangRow[]) => string): Promise<string> {
+  try {
+    const { rows } = (await d.call({ verb: "tasks.hanging", args: { managerId: d.managerId, limit: HANGING_LIMIT_MAX } })) as Partial<TasksVerbs["tasks.hanging"]["result"]>;
+    const said = rows?.[0]?.size ? words(rows) : ""; // an older host says no size
+    return said && ` ${said}`;
+  } catch (err) {
+    console.error(`${tool}: the open work of ${d.managerId} was not read: ${err instanceof Error ? err.message : String(err)}`);
+    return "";
   }
 }
 
@@ -131,7 +146,7 @@ export function requestTools(d: RequestDeps): McpTool[] {
     {
       name: "request_file",
       description:
-        "File owner requests from the inbox (requests_pending, or the number a nudge gave): action task = a new task (a one-line standalone title in the owner's language, 12-120 characters, at least 3 words), " +
+        "File owner requests from the inbox (requests_pending, or the number a nudge gave): action task = a new task (a one-line standalone title in the owner's language, 12-120 characters, at least 3 words) with minutes, your estimate: light work (up to 30 min) goes before hard work, " +
         "merge = add them to an open task (into: its number), question = the owner only asked something (give answer; force only when his words ask for nothing). Several things asked: list them in wishes. A request that repeats an open task is refused with its T-n: merge into it. " +
         "The task number goes into your briefs as `task: T-n`. A request the app filed by itself may be renamed (action task with its inbox number) or merged.",
       inputSchema: {
@@ -144,6 +159,7 @@ export function requestTools(d: RequestDeps): McpTool[] {
           body: { type: "string", maxLength: 4000 },
           into: { type: "integer", description: "For merge: the task number (the n of T-n)." },
           priority: { type: "integer", minimum: 0, maximum: 3 },
+          minutes: { type: "integer", minimum: 1, maximum: MINUTES_MAX, description: "Required for task: your estimate of the whole work in minutes. For merge: the new total, when the request grows." },
           force: { type: "boolean", description: "For task: file it even though it looks like an open one. For question: only when his words ask for nothing." },
           wishes: { type: "array", items: { type: "string", minLength: 3, maxLength: 160 }, minItems: 1, maxItems: WISHES_MAX, description: "For task or merge: each separate thing he asks for, in his language; give it when he asks for more than one." },
           answer: { type: "string", maxLength: 300, description: "For question (required): what you told him, one line." },
@@ -155,17 +171,21 @@ export function requestTools(d: RequestDeps): McpTool[] {
         if (!isInts(a.ids)) return toolError(`ids must be 1-${FILE_MAX} inbox numbers.`);
         if (!ACTIONS.includes(a.action as Action)) return toolError(`action must be one of: ${ACTIONS.join(", ")}.`);
         if (a.stillWrong !== undefined && typeof a.stillWrong !== "boolean") return toolError("stillWrong must be true or false. Nothing was filed.");
+        const planned = a.action === "task" || (a.action === "merge" && a.minutes !== undefined);
+        if (planned && !isMinutes(a.minutes)) return toolError(`${MINUTES_HELP}. Nothing was filed.`);
         const args = { ids: a.ids, action: a.action as Action, by, ...(str(a.title) ? { title: str(a.title)! } : {}), ...(str(a.body) ? { body: str(a.body)! } : {}), ...(str(a.label) ? { label: str(a.label)! } : {}),
           ...(Number.isInteger(a.into) ? { into: a.into as number } : {}), ...(typeof a.priority === "number" ? { priority: a.priority as 0 | 1 | 2 | 3 } : {}), ...(a.force === true ? { force: true } : {}),
           ...(a.wishes === undefined ? {} : { wishes: a.wishes as string[] }), ...(str(a.answer) ? { answer: str(a.answer)! } : {}),
-          ...(typeof a.stillWrong === "boolean" ? { stillWrong: a.stillWrong } : {}) };
+          ...(typeof a.stillWrong === "boolean" ? { stillWrong: a.stillWrong } : {}), ...(planned ? { minutes: a.minutes as number } : {}) };
         try {
           const reads = args.action === "task" && args.title ? await otherThan(d, args.title, args.ids) : null;
           const r = (await d.call({ verb: "tasks.file", args })) as { state: string; task: { id: number; title: string } | null; label?: string; kept?: true };
           if (!r.task) return toolOk(`Marked ${r.state}.`);
           const short = args.label || r.label ? ' --label "<short name>"' : "";
           const hint = reads && !r.kept ? `\nThe owner reads ${LANGUAGE_NAMES[reads]}: rename it with \`claude-manager app change tasks.rename ${r.task.id} --title "<title in ${LANGUAGE_NAMES[reads]}>"${short}\`.` : "";
-          return toolOk(`Filed as ${r.state}: T-${r.task.id} "${r.task.title}". Put \`task: T-${r.task.id}\` in the brief. Start a note about it with \`[T-${r.task.id}]\`.${hint}`);
+          const id = r.task.id;
+          const place = await afterwards(d, "request_file", (rows) => placeWords(rows, id));
+          return toolOk(`Filed as ${r.state}: T-${r.task.id} "${r.task.title}".${place} Put \`task: T-${r.task.id}\` in the brief. Start a note about it with \`[T-${r.task.id}]\`.${hint}`);
         } catch (err) {
           return failure(err);
         }
@@ -211,7 +231,8 @@ export function requestTools(d: RequestDeps): McpTool[] {
           const r = (await d.call({ verb: "tasks.close", args })) as TasksVerbs["tasks.close"]["result"];
           const bare = r.unpictured?.map((id) => `T-${id}`).join(", ");
           const ask = bare ? ` No picture yet of a changed screen for ${bare}: a picture line under its heading in your report is enough.` : "";
-          return toolOk(`Closed as ${args.as}: ${r.tasks.map((t) => `T-${t.id}`).join(", ")}.${ask}`);
+          const left = args.as === "done" && r.tasks.some(isOwnRequest) ? await afterwards(d, "tasks_close", onlyHardWords) : "";
+          return toolOk(`Closed as ${args.as}: ${r.tasks.map((t) => `T-${t.id}`).join(", ")}.${ask}${left}`);
         } catch (err) {
           if (!(err instanceof HostCallError)) return toolError(`claude-manager host is not reachable (${err instanceof Error ? err.message : String(err)}). Nothing was closed.`);
           return toolError(`tasks_close failed: ${err.message}`);

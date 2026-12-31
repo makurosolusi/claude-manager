@@ -140,6 +140,14 @@ describe("which calls ask", () => {
   }, 30_000);
 });
 
+test("a start held for light work is denied under its own rule; an unknown rule falls back", async () => {
+  for (const [rule, row] of [["light.first", "light.first"], ["made.up", "rethink.hold"]]) {
+    const s = await answering(() => ({ held: "Not started yet: T-1 is hard", rule }));
+    expect(denial((await s.launch("coder", "Task: T-1")).stdout)).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("Not started yet: T-1 is hard") });
+    expect(JSON.parse(s.audit().trim())).toMatchObject({ role: "verify", rule: row, decision: "deny", tool: "Agent" });
+  }
+}, 30_000);
+
 describe("no answer starts the worker and prints nothing", () => {
   test("no host", async () => {
     expect(await folder().launch("coder", "Task: T-1")).toEqual(QUIET);
