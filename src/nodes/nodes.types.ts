@@ -1,3 +1,5 @@
+import type { SharedApp } from "../messages/messages.apps.ts";
+
 /** Wire protocol version this build speaks. */
 export const PROTOCOL = 1;
 /** Protocol versions this build can read; anything else marks the node incompatible. */
@@ -88,6 +90,9 @@ export interface Envelope {
   items: OutboxItem[];
   reset?: boolean;
   gap?: { after: number; before: number };
+  /** Messages card link (`LinkFrame`); older laptops ignore both. */
+  watch?: boolean;
+  badges?: SharedApp[];
 }
 
 /** The role file that marks this machine as a node and lists who may follow it. */

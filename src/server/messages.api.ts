@@ -1,5 +1,5 @@
 import { HelperError } from "../desktop/desktop.client.ts";
-import { CHAT_APPS, type MessagesAnswer, type MessagesApp, type MessagesState } from "../messages/messages.apps.ts";
+import { CHAT_APPS, countOf, type MessagesAnswer, type MessagesApp, type MessagesState } from "../messages/messages.apps.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
@@ -26,8 +26,6 @@ const UNSUPPORTED = 501;
 const BAD_GATEWAY = 502;
 /** One reading, good or failed, serves every page this long. */
 const FRESH_MS = 5000;
-/** "1,234" and "1.234" are thousands; "99+" or "•" are no number. */
-const NUMBER = /^(\d+|\d{1,3}([.,]\d{3})+)$/;
 const KNOWN = new Map(CHAT_APPS.map((a) => [a.id, a.name]));
 const OWNER_ONLY = "Only the owner's page reads or opens chat apps.";
 
@@ -57,7 +55,7 @@ function chatApps({ apps, unread }: Badges, before: MessagesApp[]): MessagesApp[
     .filter((a) => KNOWN.has(a.id) || a.social)
     .map(({ id, name, badge }): MessagesApp => {
       if (failed.has(id)) return { id, name, badge: null, count: null };
-      return { id, name, badge, count: NUMBER.test(badge) ? Number(badge.replace(/[.,]/g, "")) : null };
+      return { id, name, badge, count: countOf(badge) };
     });
   const listed = new Set(apps.map((a) => a.id));
   for (const id of failed) {

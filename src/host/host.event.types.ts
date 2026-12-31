@@ -1,3 +1,4 @@
+import type { LinkFrame } from "../messages/messages.apps.ts";
 import type { OwnerQuestion } from "../needs/needs.types.ts";
 import type { ForwardView, TunnelView } from "../nodes/nodes.view.types.ts";
 import type { PeopleChatEvent } from "../people/people.types.ts";
@@ -57,4 +58,6 @@ export type HostEvent =
   /** A manager filed a question with `owner_question`; goes through `RegistryDeps.onEvent`, so Telegram can send it. Never for one found in prose. */
   | { type: "question"; managerId: string; question: OwnerQuestion }
   /** To `remotes.subscribe` connections only: every tunnel, at once and on change. */
-  | { type: "remotes"; remotes: TunnelView[]; forwards?: ForwardView[] };
+  | { type: "remotes"; remotes: TunnelView[]; forwards?: ForwardView[] }
+  /** To `messages.follow` connections only. */
+  | ({ type: "messages" } & LinkFrame);

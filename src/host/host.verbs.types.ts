@@ -1,3 +1,4 @@
+import type { OtherMac, SharedApp } from "../messages/messages.apps.ts";
 import type { SoundEvent } from "../sounds/sounds.types.ts";
 import type { ChangeDiff, ChangeEntry, ChangesList, UndoResult } from "./shadow.types.ts";
 
@@ -55,4 +56,14 @@ export interface FsVerbs {
 export interface BrowserVerbs {
   /** An agent's browser needs the owner (`browser needs-you` or a detected challenge): told once per session and state. 400 bad id. */
   "browser.needsYou": { args: { session: string }; result: { notified: boolean } };
+}
+
+/** Messages card verbs (the numbers of the owner's other Mac), all with the dashboard key. `HostVerbs` extends this. */
+export interface MessagesVerbs {
+  /** A stream of `messages` events; with `principal` it speaks for a laptop that follows this node. */
+  "messages.follow": { args: { key: string; principal?: string }; result: { subscribed: true } };
+  /** Hands over whether a card is open (`watch`) and the sender's own apps. */
+  "messages.give": { args: { key: string; principal?: string; watch?: boolean; apps?: SharedApp[] }; result: { ok: true } };
+  /** The other Macs' last numbers; also marks the card as open here for 30 s. */
+  "messages.others": { args: { key: string }; result: { devices: OtherMac[] } };
 }

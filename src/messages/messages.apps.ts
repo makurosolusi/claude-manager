@@ -11,6 +11,45 @@ export interface MessagesApp {
   badge: string | null;
   /** null = the badge is empty or no number. */
   count: number | null;
+  /** Set when the app does not run on this dashboard's Mac: the Mac it runs on, and since when its number is old (null = fresh). */
+  from?: { name: string; since: number | null };
+}
+
+/** One app as it leaves a Mac: the app and its badge, nothing else. */
+export interface SharedApp {
+  id: string;
+  name: string;
+  badge: string | null;
+}
+
+/** watch: a Messages card is open on the sender's side. badges: the sender's own apps; [] = it has none to tell any more. */
+export interface LinkFrame {
+  watch?: boolean;
+  badges?: SharedApp[];
+}
+
+/** The last numbers another Mac gave; `at` by this Mac's clock. */
+export interface OtherMac {
+  name: string;
+  at: number;
+  apps: SharedApp[];
+}
+
+/** One open line to another Mac. */
+export interface LinkPeer {
+  /** What came over the line, unchecked: the hub checks it. */
+  hear(frame: { watch?: unknown; badges?: unknown }): void;
+  /** The line is gone; the last numbers stay until they are too old. */
+  close(): void;
+}
+/** Opens a line: `who` is the node's name on the laptop, the principal's id on the node. `tell` gets the frames to send, the first at once while a card is open. */
+export type OpenLink = (who: string, tell: (frame: LinkFrame) => void) => LinkPeer;
+
+/** "1,234" and "1.234" are thousands; "99+" or "•" are no number. */
+const NUMBER = /^(\d+|\d{1,3}([.,]\d{3})+)$/;
+
+export function countOf(badge: string | null): number | null {
+  return badge !== null && NUMBER.test(badge) ? Number(badge.replace(/[.,]/g, "")) : null;
 }
 
 export interface MessagesAnswer {

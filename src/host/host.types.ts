@@ -10,7 +10,7 @@ import type { Warning } from "./health.ts";
 import type { ManagerStatusView } from "./manager.types.ts";
 import type { WorkerView } from "./workers.types.ts";
 import type { BudgetState } from "./host.smart.types.ts";
-import type { BrowserVerbs, ChangesVerbs, FsVerbs, JobsVerbs, PeopleVerbs, SleepVerbs, SoundVerbs } from "./host.verbs.types.ts";
+import type { BrowserVerbs, ChangesVerbs, FsVerbs, JobsVerbs, MessagesVerbs, PeopleVerbs, SleepVerbs, SoundVerbs } from "./host.verbs.types.ts";
 import type { BrainVerbs } from "./brain.verbs.types.ts";
 export type { BrainVerbs } from "./brain.verbs.types.ts";
 import type { RemotesVerbs } from "../nodes/nodes.view.types.ts";
@@ -82,7 +82,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, RequestsVerbs, NeedsVerbs, SinceVerbs, HabitsVerbs, NotesVerbs, RecordingVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, CentralVerbs, BrowserVerbs, SleepVerbs, SoundVerbs, FsVerbs, JobsVerbs, PeopleVerbs, ToolsVerbs, RethinkVerbs {
+export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, RequestsVerbs, NeedsVerbs, SinceVerbs, HabitsVerbs, NotesVerbs, RecordingVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, CentralVerbs, BrowserVerbs, SleepVerbs, SoundVerbs, FsVerbs, JobsVerbs, PeopleVerbs, ToolsVerbs, RethinkVerbs, MessagesVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
@@ -313,7 +313,7 @@ export const HOST_VERBS = [
   "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.usual", "tasks.requests", "tasks.request", "tasks.timeline", "tasks.timeline.projects", "tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close", "tasks.decide", "tasks.rename", "tasks.proof.add", "tasks.hanging",
   "notes.list", "notes.get", "notes.create", "notes.update", "notes.trash", "notes.restore", "notes.versions", "notes.version.restore", "notes.image",
   "notes.item.task", "notes.decision.brain", "notes.summarise", "notes.promote", "notes.voice.add", ...REC_VERBS,
-  "browser.needsYou", "sleep.changed", "sound.rang", "fs.areas", "fs.probe", "jobs.kick", "people.kick", "central.ensure", "central.delegate", "central.report", "central.overview",
+  "browser.needsYou", "sleep.changed", "sound.rang", "fs.areas", "fs.probe", "jobs.kick", "people.kick", "messages.follow", "messages.give", "messages.others", "central.ensure", "central.delegate", "central.report", "central.overview",
   "tools.run", "tools.test", "tools.propose", "tools.review", "tools.need", "tools.owner",
   ...NEEDS_VERBS, ...SINCE_VERBS, ...HABITS_VERBS, ...TELEGRAM_VERBS, ...VOICE_VERBS, ...SHOW_VERBS, ...RETHINK_VERBS,
 ] as const satisfies readonly HostVerb[];
