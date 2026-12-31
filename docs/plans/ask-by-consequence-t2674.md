@@ -199,4 +199,19 @@ Tried on 28 pictures, all right. The words between "What does" and "lead to?":
 12. The place of something that scrolls is the part of it that shows, not its full height. A terminal's text, a log and a list of processes grow by
     themselves; with the full height every shortcut there ended in "The screen changed" (4 of 4 before, 0 of 4 after).
 
+### E6. A manager chat may answer what only closes
+
+The owner, 31 December: "tambahkan kemampuan agar kamu bisa menekan ya untuk menutupnya". Closing in a protected program still asks. New: the manager
+chat whose step asked may answer it with `claude-manager desktop yes --why "<reason>"`.
+
+1. The rules mark the question (`closesOnly` in desktop.guarded.ts: `closes` = program, window or windows) when closing is all the step does: `cmd+q`,
+   `cmd+w`, the red button, `window close`, and a menu item whose whole name closes this program, a window, a tab or all windows. The mark never comes from
+   the agent's words. No mark: our own window, log out and Force Quit, "Quit Process", a button in a dialog, an Open or Save window, a web page, any doubt.
+2. The broker checks, without waiting in between: the open question, the same agent, the mark, `managerApprovals`, a manager chat of this host, an
+   installed policy. The reason goes into the decision log first; without that line nothing is answered. The audit says "by a manager, not the owner".
+3. The hook refuses the command to every subagent, as it does `managers approve`, and now reads the shell scripts a subagent runs for both. Not seen: a
+   program in another language that starts the command, and a script with neither a shell's name nor ending. The route `answer` still refuses every agent's Yes.
+4. The question reads "Quit Terminal?" or "Close a window of Terminal?" ("Tutup Terminal?", "Tutup satu jendela di Terminal?") wherever it is shown.
+5. Known: a worker works under its manager's id, so the manager may also answer a closing question that its worker's step raised.
+
 Left as it is: `fill` is told as "typing", and the named end of a drag is not told to the second look (both ends are judged by the rules).

@@ -60,6 +60,7 @@ beforeEach(() => {
     disable: async () => ((enabled = false), { ok: true }),
     dropPictures: () => void (pictures = false), resetGrant: async (which) => (resets.push(which), true), resetLeft: () => false, oldRowOn: () => false, openPane: async () => {}, audit() {}, note: { write() {}, clear() {} }, second: { warm() {}, ask: async () => null, rest: async () => {} },
     stopped: { read: () => stopped, write: () => void (stopped = true), clear: () => void (stopped = false) },
+    manager: { allowed: () => true, cwdOf: () => "/work/a", hasPolicy: () => true, record() {} },
   };
   desktopApiDeps.broker = createDesktopBroker(deps);
   desktopApiDeps.elsewhere = () => elsewhere;
@@ -91,6 +92,18 @@ async function openQuestion(): Promise<string> {
   const r = await agent({ do: "act", act: send });
   return r.body.held.id;
 }
+
+test("a manager's yes over the agent route: it needs a reason, answers only what closes, and `answer` still refuses an agent", async () => {
+  replies.probe = { probe: { ...PROBE, app: "Terminal", bundleId: "com.apple.Terminal", target: { ...PROBE.target, role: "AXTextArea", name: "shell" } } };
+  await agent({ do: "see", image: false });
+  const quit = { verb: "key", snap: "snap-1", keys: "cmd+q" };
+  const { id } = (await agent({ do: "act", act: quit })).body.held;
+  for (const why of [undefined, 7, "", "         x", "x".repeat(501)]) expect([why, (await agent({ do: "yes", why })).body]).toMatchObject([why, { ok: false, refused: "bad-input" }]);
+  expect((await post("answer", { id, yes: true }, { by: "manager:abcdef123456" })).status).toBe(403);
+  expect((await agent({ do: "nope" })).body.message).toStartWith("do: expected ");
+  expect((await agent({ do: "yes", why: "the owner asked to close all windows" })).body).toEqual({ ok: true, answered: "Quit Terminal?" });
+  expect((await agent({ do: "act", act: quit })).body.ok).toBe(true);
+});
 
 test("the module is registered, and only its known POSTs are writes", () => {
   expect(API_MODULES.some((m) => m.matches("/api/desktop") && m.matches("/api/desktop/seen"))).toBe(true);

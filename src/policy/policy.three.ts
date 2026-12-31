@@ -241,15 +241,18 @@ const bindsCli = ({ argv }: Call): boolean =>
 const ANSWER_OPS = ["managers.approve", "managers.deny"];
 /** Package managers that start a program by name (`npx x`, `bun x x`, `bun x`, `pnpm dlx|exec x`, `npm exec x`, `yarn dlx|exec x`). */
 export const RUNNERS = new Set(["npx", "bunx", "pnpx", "bun", "pnpm", "npm", "yarn"]);
-/** `managers approve|deny` (or `app change managers.approve|deny`) as the CLI's own arguments (`cliWords`), else false. */
+/** `desktop yes`, also with options before the verb (`desktop --why "…" yes`); a "yes" after another verb is only text (`desktop type yes`). */
+const answersDesktop = (words: string[]): boolean =>
+  words[0] === "desktop" && words.some((w, i) => w === "yes" && words.slice(1, i).every((v, j) => v.startsWith("-") || words[j]!.startsWith("-")));
+/** `managers approve|deny` (or `app change managers.approve|deny`) or `desktop yes` as the CLI's own arguments (`cliWords`), else false. */
 function answersCli(words: string[] | null): boolean {
-  return !!words && ((words[0] === "managers" && ["approve", "deny"].includes(words[1] ?? "")) || (words[0] === "app" && words[1] === "change" && ANSWER_OPS.includes(words[2] ?? "")));
+  return !!words && (answersDesktop(words) || (words[0] === "managers" && ["approve", "deny"].includes(words[1] ?? "")) || (words[0] === "app" && words[1] === "change" && ANSWER_OPS.includes(words[2] ?? "")));
 }
 /**
  * A call a worker must not make: it would answer a permission prompt as its manager, who shares its env. The CLI call itself,
  * also started through a package manager (npx, bunx, bun, pnpm, npm, yarn, with any options and `-c`/`--call` strings), and the host's socket; with protection
  * off also a call that binds the CLI to a name (with protection on that call already asks). Checked for subagents only.
- * Best-effort, not a sandbox: a script file, a program that builds the CLI's name or the socket path at run time, and unreadable
+ * Best-effort, not a sandbox (the hook also reads the shell scripts a call runs, `fileScripts`): code in another language, a program that builds the CLI's name or the socket path at run time, and unreadable
  * code are not seen (protection asks about those). The host's own checks (owner, manager, worker origin) still hold.
  */
 export function answersApproval(call: Call, guard = true): boolean {

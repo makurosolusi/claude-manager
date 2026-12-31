@@ -70,6 +70,9 @@ export type StepAct = Exclude<Act, { verb: "draw" }> extends infer A ? A extends
  */
 export const CONSEQUENCES = ["none", "send", "call", "delete", "pay", "post", "leave", "accept", "run"] as const;
 export type Consequence = (typeof CONSEQUENCES)[number];
+/** What a step closes when a rule asks about it for that reason alone: a manager chat may answer such a question itself. Said by the rules, never by an agent. */
+export const CLOSES = ["program", "window", "windows"] as const;
+export type Closes = (typeof CLOSES)[number];
 /** The agent's own word on a press, the end of a step: `as "send: to Rina: 7 am works"`. It may raise a question and never takes one away. what: "" when it said none. */
 export interface Claim { leads: Consequence; what: string }
 export const CLAIM_MAX = 120;
@@ -132,7 +135,7 @@ export type Risk = "pay" | "send" | "publish" | "delete" | "login" | "install" |
 export interface Agent { id: string; name: string }
 /** What the owner is told besides the name: the typed text or the file, the key pressed, where a drag ends, or the value, rows or menu path chosen. */
 export interface AskDetail { kind: "text" | "keys" | "to" | "value"; text: string }
-export interface Ask { id: string; key: string; agent: Agent; verb: Act["verb"]; risk: Risk; /** What it leads to when no name says so but the agent or the second look does; never "none". */ leads?: Consequence; name: string; app: string; detail?: AskDetail; crop?: string; at: number; until: number }
+export interface Ask { id: string; key: string; agent: Agent; verb: Act["verb"]; risk: Risk; /** What it leads to, for the words of the question only: by the agent or the second look when no name says so, never "none"; or what it closes. */ leads?: Consequence | Closes; /** Its manager chat may answer it. */ closes?: Closes; name: string; app: string; detail?: AskDetail; crop?: string; at: number; until: number }
 export type Reason = "off" | "unsupported" | "permission" | "locked" | "busy" | "paused" | "asking" | "stopped" | "see-first" | "changed" | "secure" | "never" | "denied" | "helper" | "bad-input"
   | "not-found" | "ambiguous" | "covered" | "disabled" | "not-as-typed" | "other-app" | "away";
 /** Something that nearly fits a name. A window also says its program, its number, where it lies ("left top") and its size ("700x500"). */
@@ -155,7 +158,7 @@ export interface RunView { id: string; of: number; done: DoneStep[]; ms: number;
 /** How far a step got: characters typed, or, for the verb `key`, presses of the key. Never both. */
 export interface Count { typed?: number; presses?: number }
 /** began: a button or key went out. A list that started always answers ok, also when it stopped. unseen, unconfirmed: sent, but nothing proves that it worked (`unsureText`). asks: what the window asks after a `file`, left unanswered. elsewhere: what is `away` is a window the step named, not the one at work: waiting does not bring it. */
-export type ActResult = ({ ok: true; snap?: Snap; screen?: ScreenView; unseen?: true; unconfirmed?: true; proof?: string; numbers?: LookNumbers; asks?: string; run?: RunView; tidied?: string[] } & Count) | { ok: false; held: Ask } | ({ ok: false; refused: Reason; message: string; began?: true; elsewhere?: true; numbers?: LookNumbers } & Count);
+export type ActResult = ({ ok: true; snap?: Snap; screen?: ScreenView; unseen?: true; unconfirmed?: true; proof?: string; numbers?: LookNumbers; asks?: string; run?: RunView; tidied?: string[]; /** The question a manager chat just answered. */ answered?: string } & Count) | { ok: false; held: Ask } | ({ ok: false; refused: Reason; message: string; began?: true; elsewhere?: true; numbers?: LookNumbers } & Count);
 export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Reason; what?: string };
 export type State = "unsupported" | "off" | "needs-grant" | "ready" | "working" | "paused" | "asking" | "stopped" | "locked";
 export interface DesktopStatus {
@@ -172,6 +175,7 @@ export interface DesktopStatus {
   asks?: AskChoice;
 }
 export type AgentCall = { agent: Agent; do: "see"; image: boolean; area?: { snap: string; px: Box }; behind?: string } | { agent: Agent; do: "picture" }
+  | { agent: Agent; do: "yes"; why: string }
   // Its own call, so that an older server refuses it whole. A place that is a window comes to the front unless `behind` is given.
   | { agent: Agent; do: "look"; what: "screen" } | { agent: Agent; do: "look"; what: Place; image: boolean; behind?: string }
   // close: also what it opened that is in front or holds text it typed.
@@ -180,4 +184,4 @@ export type AgentCall = { agent: Agent; do: "see"; image: boolean; area?: { snap
   // behind: the running program that is looked at, or that the whole list works in, whatever is in front.
   | { agent: Agent; do: "run"; steps: (Step | Needs)[]; snap?: string; behind?: string } | { agent: Agent; do: "rest" } | { agent: Agent; do: "more"; run: string; after: number };
 /** ~/.claude-manager/desktop/note.json, 0600: display only, never an answer. */
-export interface DesktopNote { kind: "ask" | "grant"; id: string; agent: Agent | null; verb: Act["verb"] | null; /** As in Ask. */ leads?: Consequence; name: string; app: string; at: number }
+export interface DesktopNote { kind: "ask" | "grant"; id: string; agent: Agent | null; verb: Act["verb"] | null; /** As in Ask. */ leads?: Consequence | Closes; name: string; app: string; at: number }

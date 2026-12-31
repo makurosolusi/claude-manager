@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
+import { loadSnapshot } from "../commands/hook.snapshot.blocks.ts";
 import { managersSettings } from "../config/config.managers.check.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { auditDesktop, type DesktopAudit } from "../desktop/desktop.audit.ts";
@@ -11,10 +12,12 @@ import { defaultDesktopDeps, desktopSupported, disableDesktop, type DisableResul
 import { clearDesktopNote, writeDesktopNote } from "../desktop/desktop.note.ts";
 import type { Agent, AskChoice, DesktopNote, Which } from "../desktop/desktop.types.ts";
 import { listWindows, type WindowId } from "../desktop/desktop.windows.ts";
+import type { ManagerYes } from "../desktop/desktop.yes.ts";
 import { personName } from "../host/manager.people.ts";
 import { loadState } from "../host/host.state.ts";
 import { type Lang, langOf } from "../lang/lang.ts";
 import { writePrivateFile } from "../mod/mod.state.ts";
+import { appendDecision } from "../policy/decisions.log.ts";
 import { runTool } from "../secrets/secrets.run.ts";
 import { isSupervised } from "../service/service.units.ts";
 import { CENTRAL_NAME, isCentralRow } from "../web/lib/central.ts";
@@ -59,6 +62,8 @@ export interface BrokerDeps {
   second: SecondLook;
   /** Deletes the window pictures `desktop see` saved for the agents. */
   dropPictures(): void;
+  /** Who may answer for the owner, and where that is written down. */
+  manager: ManagerYes;
 }
 
 const PANES: Record<Which, string> = { ax: "Privacy_Accessibility", screen: "Privacy_ScreenCapture" };
@@ -133,4 +138,10 @@ export const realBrokerDeps = (): BrokerDeps => ({
     clear: () => rmSync(stoppedPath(), { force: true }),
   },
   dropPictures: () => rmSync(join(appDir(), "desktop", "seen"), { recursive: true, force: true }),
+  manager: {
+    allowed: () => managersSettings(loadConfigSync()).settings.managerApprovals,
+    cwdOf: (id) => loadState().managers.find((m) => m.id === id)?.cwd,
+    hasPolicy: () => loadSnapshot() !== null,
+    record: (decision) => void appendDecision(decision),
+  },
 });

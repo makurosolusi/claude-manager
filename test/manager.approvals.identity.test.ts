@@ -33,6 +33,24 @@ describe("the hook: only the main thread answers", () => {
     });
   }
 
+  for (const protect of ["off", "ask", "manager"] as const) {
+    test(`a subagent's desktop yes is denied with protection ${protect}, the manager's own is not`, () => {
+      const yes = `claude-manager desktop yes --why "the owner asked for it"`;
+      writeFileSync(join(home.home, "close.sh"), `#!/bin/sh\n${yes}\n`);
+      writeFileSync(join(home.home, "outer.sh"), "bash close.sh\n");
+      writeFileSync(join(home.home, "plain.sh"), "echo desktop yes\nbash plain.sh\n");
+      for (const command of [yes, `claude-manager desktop --why "the owner asked for it" yes`, `bun src/cli.ts desktop yes --why x`, `npx -y ${yes}`, `bunx claude-manager@latest desktop yes --why x`, `bun x ${yes}`, `npx -c '${yes}'`, `bash -c '${yes}'`,
+        `echo hi && ${yes}`, "bash close.sh", "sh ./close.sh", "./close.sh", ". close.sh", "bash -o errexit close.sh", "bash outer.sh", `cd / && bash ${join(home.home, "close.sh")}`, `cd sub && bash ../close.sh`,
+        `cat > new.sh <<'EOF'\n${yes}\nEOF\nbash new.sh`, `echo '${yes}' > new.sh && sh new.sh`]) {
+        expect([command, hook({ tool_name: "Bash", tool_input: { command }, ...WORKER }, snapshotFor(protect)).rule]).toEqual([command, "worker:answer-approval"]);
+      }
+      expect(hook({ tool_name: "Bash", tool_input: { command: yes } }, snapshotFor(protect)).rule).not.toBe("worker:answer-approval");
+      for (const command of ["claude-manager desktop type yes --snap s1", "claude-manager desktop --snap s1 type yes", `claude-manager desktop do 'click "yes"'`, "claude-manager desktop wait", "bash plain.sh", "bash missing.sh"]) {
+        expect([command, hook({ tool_name: "Bash", tool_input: { command }, ...WORKER }, snapshotFor(protect)).rule]).not.toEqual([command, "worker:answer-approval"]);
+      }
+    });
+  }
+
   test("a subagent can't go round through the host socket", () => {
     expect(bash("printf x | nc -U ~/.claude-manager/host/host.sock", WORKER).rule).toBe("worker:answer-approval");
   });

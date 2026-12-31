@@ -83,6 +83,14 @@ describe("texts", () => {
     expect(heldText({ verb: "click", name: "Send", app: "Mail" })).toBe('The owner is asked: "click Send in Mail?". Run `desktop wait`, then the same command.');
   });
 
+  test("a question that only closes something reads as that everywhere, and names the command of a manager chat", () => {
+    const ask = { verb: "key" as const, name: "shell", app: "Terminal" };
+    for (const [closes, en, id] of [["program", "Quit Terminal?", "Tutup Terminal?"], ["window", "Close a window of Terminal?", "Tutup satu jendela di Terminal?"], ["windows", "Close all windows of Terminal?", "Tutup semua jendela di Terminal?"]] as const) {
+      expect([askTitle({ ...ask, leads: closes }, "en"), askTitle({ ...ask, leads: closes }, "id")]).toEqual([en, id]);
+      expect(heldText({ ...ask, closes })).toBe(`The owner is asked: "${en}". If he asked you for this, a manager chat may answer it itself: \`claude-manager desktop yes --why "<why>"\`. Else run \`desktop wait\`, then the same command.`);
+    }
+  });
+
   test("a name that is empty or only repeats the program's is left out for the agent too", () => {
     for (const name of ["Finder", " finder ", "", "  "]) expect(askedLine({ verb: "type", name, app: "Finder" })).toBe('The owner is asked: "type in Finder?".');
     expect(heldText({ verb: "type", name: "Finder", app: "Finder" })).toBe('The owner is asked: "type in Finder?". Run `desktop wait`, then the same command.');

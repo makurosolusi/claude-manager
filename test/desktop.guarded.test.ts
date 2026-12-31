@@ -97,6 +97,38 @@ describe("a protected program", () => {
     expect(told(await go(item("New Window"), { verb: "choose", path: ["Shell", "New Window"] }, undefined, "none"))).toEqual(GOES);
   });
 
+  test("what only closes a window or quits this program is marked, and nothing else", async () => {
+    const closes = (step: Step, p: Probe) => { const v = verdict(step, p); return "ask" in v ? (v as { closes?: string }).closes : `no question: ${JSON.stringify(v)}`; };
+    const item = (name: string, app: object = TERMINAL, over: Partial<Probe> = {}) => on(app, name, "AXMenuItem", over);
+    const red = on(TERMINAL, "", "AXButton", {}, { subrole: "AXCloseButton" });
+    const PREFS = { ...SETTINGS, app: "Pengaturan Sistem" }, WINDOW = { verb: "window", op: "close" } as unknown as Step;
+    for (const [step, p, what] of [
+      [key("cmd+q"), shell(), "program"], [key("cmd+q"), shell({ effect: "Quit Terminal" }), "program"], [key("cmd+q"), shell({ where: "behind" }), "program"],
+      [key("cmd+w"), shell(), "window"], [key("cmd+w"), shell({ effect: "Close Tab" }), "window"], [key("cmd+w"), shell({ effect: "Close" }), "window"],
+      [click(), red, "window"], [WINDOW, shell(), "window"],
+      [click(), item("Quit System Settings", SETTINGS), "program"], [click(), item("Keluar dari Pengaturan Sistem", PREFS), "program"], [{ verb: "choose", path: ["Terminal", "Quit…"] }, item("Quit Terminal"), "program"],
+      [click(), item("Quit and Keep Windows"), "program"], [click(), item("Tutup Jendela"), "window"], [click(), item("Close All"), "windows"], [click(), item("Close All Windows"), "windows"],
+    ] as [Step, Probe, string][]) expect([step, p.target.name, p.effect, closes(step, p)]).toEqual([step, p.target.name, p.effect, what]);
+
+    const panel = { kind: "open", button: "Open" } as const, other = { pid: 9, app: "Notes", bundleId: "com.apple.Notes" };
+    for (const [step, p] of [
+      [key("enter"), shell()], [key("cmd+v"), shell()], [click({ button: "middle" }), shell()], [click({ button: "middle" }), red],
+      [key("alt+cmd+q"), shell()], [key("cmd+shift+q"), shell()], [key("cmd+shift+w"), shell()], [key("cmd+w", { times: 3 }), shell()],
+      [key("cmd+q"), shell({ effect: "Quit Process" })], [key("cmd+q"), shell({ effect: "Close Window" })], [key("cmd+w"), shell({ effect: "Quit Terminal" })],
+      [key("cmd+w"), shell({ panel })], [key("cmd+q"), shell({ owner: other })],
+      [click(), item("Quit Process", MONITOR)], [click(), item("Keluar dari Proses", MONITOR)], [click(), item("Quit Safari")], [click(), item("Quit")], [click(), item("Close Connection")], [click(), item("Close Other Windows")],
+      [click(), item("Quit Terminal", TERMINAL, { web: true })], [click({ hold: ["alt"] }), item("Close Window")], [{ verb: "choose", path: ["Terminal", "Quit Terminal"] }, on(TERMINAL, "", "AXMenuItem")],
+    ] as [Step, Probe][]) expect([step, p.target.name, p.effect, closes(step, p)]).toEqual([step, p.target.name, p.effect, undefined]);
+    for (const name of ["Force Quit…", "Log Out…", "Delete", "Discard", "Don't Save", "Terminate", "Quit", "Close"]) for (const role of ["AXButton", "AXMenuItem"]) {
+      if (name === "Close" && role === "AXMenuItem") continue; // File > Close closes the window
+      expect([name, role, (verdict(click(), on(TERMINAL, name, role)) as { closes?: string }).closes]).toEqual([name, role, undefined]);
+    }
+    // Our own window always asks him, and the agent's words never make the mark.
+    for (const p of [probeOf("Protection", { app: "Safari", bundleId: "com.apple.Safari", title: "Protection · claude-manager" }), shell({ title: "claude-manager" })])
+      for (const step of [key("cmd+w"), key("cmd+q"), WINDOW]) expect([verdict(step, p), closes(step, p)]).toMatchObject([{ ask: "protected-app", ours: true }, undefined]);
+    expect(heldOf(await go(shell(), key("enter"), { leads: "leave", what: "Quit Terminal" }))).not.toHaveProperty("closes");
+  });
+
   test("text for a field whose Enter presses a button goes in alone, so that the second look hears all of it", async () => {
     const field = on(TERMINAL, "Command", "AXTextField", { effect: "OK" });
     for (const says of [NONE, undefined]) expect(told(await go(field, type("rm -rf ~/Documents\n"), says, "none"))).toEqual(BACK);

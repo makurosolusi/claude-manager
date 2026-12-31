@@ -162,6 +162,16 @@ describe("the question on the page and in Needs you", () => {
     }
   });
 
+  test("a question that only closes something names what closes, not what has the keyboard", () => {
+    for (const [lang, title] of [["en", "Quit Terminal?"], ["id", "Tutup Terminal?"]] as const) {
+      setCurrentLang(lang);
+      expect(askLine("key", "shell", "Terminal", "program")).toBe(title);
+      expect(NEED_SAY(lang)["desktop-click"]!({ agent: null, verb: "key", name: "shell", app: "Terminal", leads: "program" }).detail).toBe(title);
+      const ask = { id: "q", key: "k", agent: { id: "a", name: "Theo" }, verb: "key" as const, risk: "protected-app" as const, leads: "program" as const, closes: "program" as const, name: "shell", app: "Terminal", at: 0, until: 1 };
+      expect(draw(view(status({ state: "asking", ask })))).toContain(title);
+    }
+  });
+
   test("a consequence this page does not know reads as today", () => {
     expect(askLine("click", "Send", "Mail", "boom" as never)).toBe('Click "Send" in Mail?');
     expect(NEED_SAY("en")["desktop-click"]!({ agent: null, verb: "click", name: "Send", app: "Mail", leads: "boom" }).detail).toBe('Click "Send" in Mail?');

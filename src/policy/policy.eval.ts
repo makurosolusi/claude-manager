@@ -1,6 +1,6 @@
 import { agentCli } from "./policy.cli.command.ts";
 import { briefScopeDeny, inHostManager, isCmTool } from "./policy.agents.ts";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { absDir, isSecretPath, nodePolicyFs } from "./policy.eval.paths.ts";
 import { orderedCaps } from "./policy.orders.ts";
@@ -36,6 +36,11 @@ export const TOOL_CAP: Record<string, Capability> = {
 };
 /** Tools whose `command` input runs in a shell. */
 export const SHELL_TOOLS: readonly string[] = ["Bash", "Monitor", "PowerShell"];
+/** What runs a shell script given as a file, and a script that is started by its own name. */
+const RUNS_SCRIPT = /^(?:(?:ba|z|da|k)?sh|source|\.)$/;
+const SCRIPT_NAME = /\.(?:sh|bash|zsh|command)$/;
+/** Scripts that run scripts: read this many files deep. */
+const MAX_FILE_DEPTH = 3;
 const PATH_FIELDS = ["file_path", "notebook_path", "path"];
 const GIT_LOCAL = ["add", "commit", "switch", "checkout", "restore", "stash", "branch"];
 /** The toolsmith only writes small tools: these are refused whatever the owner's cells say. */
@@ -135,11 +140,38 @@ function touches(input: HookInput, snap: PolicySnapshot, fs: PolicyFs): Capabili
   return caps;
 }
 
-/** A subagent's call that would answer an approval as its manager (the CLI, `app_change`, the host socket); for any protect level. */
-function answersApproval_(input: HookInput, guard: boolean): boolean {
+/**
+ * The calls inside the shell scripts that calls run from a file (`bash x.sh`, `. x.sh`, `./x.sh`), also from one that the same
+ * command writes first. A `cd <dir>` before it is followed. A script without a shell's name or ending is not read.
+ */
+function fileScripts(calls: Call[], cwd: string | undefined, fs: PolicyFs, depth = 0): Call[] {
+  let at = cwd;
+  return calls.flatMap(({ argv }) => {
+    const [head = "", ...args] = argv;
+    if (head === "cd" && args[0]) at = resolve(at ?? "/", args[0]);
+    const files = RUNS_SCRIPT.test(basename(head)) ? args.filter((w) => !w.startsWith("-")) : SCRIPT_NAME.test(head) ? [head] : [];
+    for (const file of files) {
+      const path = resolve(at ?? "/", file);
+      if (path.startsWith("/dev/") || isSecretPath(path)) continue;
+      const written = calls.filter((c) => c.outs.includes(file)).flatMap((c) => [...(c.docs ?? []).map((d) => d.text), ...c.argv.slice(1)]);
+      const text = [...written, fs.readText(path) ?? ""].join("\n").trim();
+      if (!text) continue; // an option's value (`bash -o errexit x.sh`)
+      const inner = withScripts(shellCalls(text));
+      return depth < MAX_FILE_DEPTH ? [...inner, ...fileScripts(inner, at, fs, depth + 1)] : inner;
+    }
+    return [];
+  });
+}
+
+/** A subagent's call that would answer an approval or a Mouse & keyboard question as its manager (the CLI, `app_change`, the host socket); for any protect level. */
+function answersApproval_(input: HookInput, guard: boolean, fs: PolicyFs): boolean {
   const tool = typeof input.tool_name === "string" ? input.tool_name : "";
   const ti = isRecord(input.tool_input) ? input.tool_input : {};
-  if (SHELL_TOOLS.includes(tool)) return typeof ti.command === "string" && withScripts(shellCalls(ti.command, tool === "PowerShell" ? "ps" : "sh")).some((c) => answersApproval(c, guard));
+  if (SHELL_TOOLS.includes(tool)) {
+    if (typeof ti.command !== "string") return false;
+    const calls = withScripts(shellCalls(ti.command, tool === "PowerShell" ? "ps" : "sh"));
+    return [...calls, ...fileScripts(calls, absDir(input.cwd), fs)].some((c) => answersApproval(c, guard));
+  }
   return tool === "mcp__cm__app_change" && (ti.op === "managers.approve" || ti.op === "managers.deny");
 }
 
@@ -170,8 +202,8 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
       ? `claude-manager: ${row} ${VERB[decision]} ${cap} (the owner set this). Only the owner changes it, on the Protection page`
       : `claude-manager: ${CAP_NOUN[cap].toLowerCase()} asks the owner (protection is on). The owner changes it on the Protection page`,
   });
-  if (!main && answersApproval_(input, guard)) {
-    return { decision: "deny", row, cap: null, rule: "worker:answer-approval", reason: "claude-manager: only your manager's own session answers a permission prompt, and only for its workers. Stop this step and report it to your manager." };
+  if (!main && answersApproval_(input, guard, fs)) {
+    return { decision: "deny", row, cap: null, rule: "worker:answer-approval", reason: "claude-manager: only your manager's own session answers a permission prompt of its workers or a question of Mouse & keyboard. Stop this step and report it to your manager." };
   }
   if (!main && togglesSleep(input)) {
     return { decision: "deny", row, cap: null, rule: "worker:sleep", reason: "claude-manager: only your manager's own session turns sleep mode on or off. Stop this step and report it to your manager." };
