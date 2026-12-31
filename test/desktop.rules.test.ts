@@ -218,8 +218,8 @@ test("9: a number to call is no address", () => {
 
 test("programs that build, script or change the Mac are asked", () => {
   for (const id of ["com.apple.dt.Xcode", "com.jetbrains.intellij.ce", "com.google.android.studio", "com.sublimetext.4", "com.vscodium", "com.exafunction.windsurf", "co.zeit.hyper", "org.tabby", "com.raycast.macos", "com.runningwithcrayons.Alfred",
-    "com.apple.installer", "com.apple.DiskUtility"]) expect([id, protectedApp(id, "x"), said(click(), on({ app: "x", bundleId: id }, "Reload"))]).toEqual([id, true, "protected-app"]);
-  for (const name of ["Xcode", "Android Studio", "Sublime Text", "VSCodium", "Windsurf", "Hyper", "Tabby", "Raycast", "Alfred", "Installer", "Disk Utility", "PyCharm"]) expect([name, protectedApp("x", name)]).toEqual([name, true]);
+    "com.apple.installer", "com.apple.DiskUtility", "com.apple.ActivityMonitor"]) expect([id, protectedApp(id, "x"), said(click(), on({ app: "x", bundleId: id }, "Reload"))]).toEqual([id, true, "protected-app"]);
+  for (const name of ["Xcode", "Android Studio", "Sublime Text", "VSCodium", "Windsurf", "Hyper", "Tabby", "Raycast", "Alfred", "Installer", "Disk Utility", "Activity Monitor", "PyCharm"]) expect([name, protectedApp("x", name)]).toEqual([name, true]);
   expect(protectedApp("com.apple.finder", "Hyperlink")).toBe(false);
 });
 

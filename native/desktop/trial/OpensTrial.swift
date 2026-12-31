@@ -220,9 +220,41 @@ private func webCases(_ out: inout [String: Bool], _ folder: URL) {
   out["web: keys into a page are the page's"] = typed(group)?.json["web"] as? Bool == true
   let act = try? d.act("a"), once = act.flatMap { try? d.eyes.look($0) }, twice = act.flatMap { try? d.eyes.look($0) }
   out["web: two looks at one target say the same, with the same hash"] = once != nil && once?.hash == twice?.hash && plain(once) == plain(twice)
+  idCases(&out, d, typed)
   d.front(M.finder)
   let silent = try? d.key("cmd+c")
   out["web: a program that does not say its category sends none"] = silent != nil && silent?.json["category"] == nil
+}
+/// In a program's own window: the id comes only where the name does not say what a control does.
+private func idCases(_ out: inout [String: Bool], _ d: Desk, _ typed: (MadeUpZones.Node) -> Look?) {
+  func button(_ name: String, _ x: CGFloat, _ id: String?) -> MadeUpZones.Node { d.mac.add(kAXButtonRole, name, CGRect(x: x, y: 330, width: 50, height: 30), in: d.page, id.map { [kAXIdentifierAttribute: $0 as CFString] } ?? [:]) }
+  func told(_ look: Look?, _ name: String) -> String? {
+    guard let t = look?.json["target"] as? Json, t["role"] as? String == kAXButtonRole, t["name"] as? String == name else { return nil }
+    return t["id"] as? String ?? "none"
+  }
+  /// It has no name to be found by.
+  func unnamed() -> Look? {
+    guard let seen = try? d.eyes.see(image: false), let node = (seen["nodes"] as? [Json])?.first(where: { $0["role"] as? String == kAXButtonRole && $0["name"] as? String == "" }) else { return nil }
+    return try? d.eyes.look(Act(["verb": "click", "snap": d.snap(seen), "at": ["ref": node["ref"] as Any]] as Json))
+  }
+  let icon = button("", 860, "deleteButton"), stop = button("Stop", 920, "stopProcess"), more = button("Hentikan…", 980, "quit-app"), named = button("Italic", 1040, "deleteButton")
+  let first = unnamed()
+  out["id: a click on a button without a name tells its id"] = told(first, "") == "deleteButton"
+  out["id: keys to a button without a name tell its id"] = told(typed(icon), "") == "deleteButton"
+  out["id: a bare Stop tells its id, by click and by key"] = told(try? d.click("Stop", [:]), "Stop") == "stopProcess" && told(typed(stop), "Stop") == "stopProcess" && told(typed(more), "Hentikan…") == "quit-app"
+  out["id: a button whose name says what it does sends none"] = told(try? d.click("Italic", [:]), "Italic") == "none" && told(typed(named), "Italic") == "none"
+  // The same look again but for the id; the hash also holds the snap, so by key in one snap.
+  let before = try? d.act("cmd+c")
+  func hash() -> String? {
+    d.mac.app(M.letter).more[kAXFocusedUIElementAttribute] = icon.el; d.eyes.pin = Pin(pid: M.letter, windowId: 20); defer { d.eyes.pin = nil }
+    return before.flatMap { try? d.eyes.look($0) }?.hash
+  }
+  let old = hash(), again = hash()
+  icon.more[kAXIdentifierAttribute] = "zoomButton" as CFString
+  let new = hash()
+  out["id: another id is another target"] = old != nil && old == again && new != nil && new != old
+  icon.more[kAXIdentifierAttribute] = nil
+  out["id: a button without a name and id sends none"] = told(unnamed(), "") == "none"
 }
 
 private func dockCases(_ out: inout [String: Bool]) {

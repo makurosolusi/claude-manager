@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { differing, judge,leansOnAround, missesField } from "../src/desktop/desktop.gate.ts";
+import { differing, judge, leansOnAround, missesField } from "../src/desktop/desktop.gate.ts";
 import type { Act, Agent, Probe, Target } from "../src/desktop/desktop.types.ts";
 
 // What is asked by its risk and not because it is unknown. The numbers are the cases of the brief (task #710).
@@ -40,7 +40,7 @@ const drag: Act = { verb: "drag", snap: "s", at: { ref: 1 }, to: { ref: 2 } };
 const PRESSES: [string, Act][] = [["click", click()], ["space", key("space")], ["set", set("4")], ["pick", pick("4 pixels")]];
 const RISKY: Partial<Target>[] = [
   ...["Delete", "Hapus", "Send", "Kirim", "Pay", "Log in", "Quit", "Force Quit", "Confirm", "OK", "Cancel", "Trash", "Keep the changes?", "This cannot be undone."].flatMap((s) => [{ context: ["Meter", s] }, { help: s }, { row: [s] }]),
-  ...["deleteButton", "trash", "btnDelete", "HTMLSendButton", "log-in", "quit_button", "stopProcessButton"].map((id) => ({ id })),
+  ...["deleteButton", "trash", "btnDelete", "HTMLSendButton", "log-in", "quit_button", "quitButton", "trash-btn", "stopProcessButton"].map((id) => ({ id })),
 ];
 
 describe("a control without a name", () => {
@@ -91,16 +91,17 @@ describe("a control without a name", () => {
 });
 
 describe("letters where no text field is known", () => {
-  const FORMULA = "y=sin(x)";
+  const FORMULA = "y=x";
 
   test("5: go in a native program", () => {
     for (const role of ["AXGroup", "AXImage", "AXWindow", "AXScrollArea"]) for (const act of [type(FORMULA), key("a"), key("shift+a")]) expect([role, act, said(act, on(GRAPHER, { role }))]).toEqual([role, act, "go"]);
   });
 
-  test("5: a line break stays under the rule for Enter; a Tab and a lone space ask", () => {
+  test("5: a line break stays under the rule for Enter; any other white space asks", () => {
     const at = (effect?: string) => on(GRAPHER, { role: "AXGroup" }, { effect });
     expect([said(type(`${FORMULA}\n`), at()), said(key("enter"), at()), said(type(`${FORMULA}\n`), at("Delete"))]).toEqual(["enter", "enter", "delete"]);
-    expect([said(type("a\t"), at()), said(type(" "), at())]).toEqual(["shortcut", "shortcut"]);
+    for (const text of ["a\t", " ", "del ", " del", "a b", "a b"]) expect([text, said(type(text), at())]).toEqual([text, "shortcut"]);
+    expect(said(type("y=x"), on(GRAPHER, { role: "AXGroup", id: "deleteButton" }))).toBe("shortcut");
   });
 
   test("5: ask in a page, a browser, mail, chat and a program nobody knows", () => {
@@ -136,22 +137,17 @@ describe("a program that is not Apple's", () => {
   const both = (program: Partial<Probe>, t: Partial<Target> = {}, over: Partial<Probe> = {}) => [click(), type("abc"), key("g")].map((act) => said(act, on(program, { role: "AXImage", ...t }, over)));
   const ASKED = ["unnamed", "shortcut", "shortcut"];
 
-  test("goes as Apple's own when it says a category and the target lies in no web page", () => {
-    expect(both(BLENDER)).toEqual(["go", "go", "go"]);
-    for (const category of ["public.app-category.finance", "public.app-category.business"]) {
-      expect(both({ ...BLENDER, category })).toEqual(["go", "go", "go"]);
-      expect(both({ ...BLENDER, category }, { context: ["Pay"] })).toEqual(ASKED);
-      expect(said(click(), on({ ...BLENDER, category }, { name: "Pay" }))).toBe("pay");
+  test("asks whatever it says of itself, also with harmless words around", () => {
+    for (const category of ["finance", "shopping", "utilities", "graphics-design", "business"].map((c) => `public.app-category.${c}`)) for (const [app, bundleId] of [["Shop", "com.maker.shop"], ["Draw", "com.maker.draw"], ["Blender", BLENDER.bundleId], ["Apples", "com.applemaker.x"]] as const) {
+      for (const role of ["AXButton", "AXImage", "AXGroup"]) expect([category, app, role, both({ app, bundleId, category }, { role, context: ["Aperture Size"] })]).toEqual([category, app, role, role === "AXButton" ? ["unnamed", "bad-input", "shortcut"] : ASKED]);
+      expect(said(type("y=x"), on({ app, bundleId, category }, { role: "AXGroup" }))).toBe("shortcut");
     }
+    for (const category of [undefined, ""]) expect(both({ ...BLENDER, category })).toEqual(ASKED);
   });
 
-  test("asks in a web page, chat, a browser and another computer, and when it says nothing of itself", () => {
-    expect(both(BLENDER, {}, { web: true })).toEqual(ASKED);
+  test("a page within one of Apple's programs asks", () => {
+    expect(both(METER)).toEqual(["go", "go", "go"]);
     expect(both(METER, {}, { web: true })).toEqual(ASKED);
-    const chat = { app: "Telegram", bundleId: "ru.keepcoder.Telegram", category: "public.app-category.social-networking" }, chrome = { app: "Google Chrome", bundleId: "com.google.Chrome", category: "public.app-category.productivity" };
-    for (const p of [chat, { ...chat, bundleId: "org.new.chat" }, chrome, { ...chrome, web: true as const }, { app: "Windows App", bundleId: "com.microsoft.rdc.macos", category: "public.app-category.business" }]) expect([p, both(p)]).toEqual([p, ASKED]);
-    // An older helper sends neither field.
-    for (const category of [undefined, ""]) expect(both({ ...BLENDER, category })).toEqual(ASKED);
   });
 
   test("the new field is read strictly, and two looks at one target do not differ", () => {
@@ -164,11 +160,24 @@ describe("a program that is not Apple's", () => {
 
 describe("what ends a program or process", () => {
   test("7: looking around in Activity Monitor goes", () => {
-    const names: [Act, Partial<Target>][] = [
-      [click(), { role: "AXRadioButton", name: "Memory" }], [click(), { role: "AXRow", row: ["Safari", "12"], context: ["Safari", "12"] }], [scroll, { role: "AXOutline" }], [type("safari"), { role: "AXTextField" }], [fill("safari"), { role: "AXTextField" }],
-      [click({ count: 2 }), { role: "AXRow", row: ["Safari", "12"], context: ["Safari", "12"] }], [click(), { name: "Sample Process" }], [choose("View", "Sample Process"), { role: "AXMenuItem", name: "Sample Process" }],
+    const row: Partial<Target> = { role: "AXRow", row: ["Safari", "12"], context: ["Safari", "12"] }, search: Partial<Target> = { role: "AXTextField", subrole: "AXSearchField", name: "検索" };
+    // The tabs come as radio buttons that say whether they are on.
+    const steps: [Act, Partial<Target>, Partial<Probe>?][] = [
+      [click(), { role: "AXRadioButton", name: "Memory" }, { on: false }], [click(), { role: "AXRadioButton", name: "メモリ" }, { on: false }], [click(), row], [click(), { subrole: "AXSortButton", name: "% CPU" }], [click(), { subrole: "AXSortButton", name: "プロセス名" }],
+      [scroll, { role: "AXOutline" }], [scroll, row], [click(), search], [type("safari"), search], [fill("safari"), search], [key("s"), search],
     ];
-    for (const [act, t] of names) expect([t.name, act.verb, said(act, on(MONITOR, t))]).toEqual([t.name, act.verb, "go"]);
+    for (const [act, t, over] of steps) expect([t.name, act.verb, said(act, on(MONITOR, t, over))]).toEqual([t.name, act.verb, "go"]);
+    // Only there: elsewhere such a control may be a setting.
+    for (const t of [{ role: "AXRadioButton", name: "Memory" }, { subrole: "AXSortButton", name: "Name" }]) expect([t, said(click(), on(DISKS, t))]).toEqual([t, "protected-app"]);
+  });
+
+  test("7: everything else in Activity Monitor asks, in every language", () => {
+    const steps: [Act, Partial<Target>, Partial<Probe>?][] = [
+      ...["Quit", "Force Quit", "Sofort beenden", "強制終了", "Stop", "Sample Process", ""].flatMap((name): [Act, Partial<Target>][] => [[click(), { name }], [key("space"), { name }]]),
+      [click(), { name: "", context: ["CPU", "Memory"] }], [key("enter"), { role: "AXSheet" }], [key("enter"), { role: "AXSheet" }, { effect: "強制終了" }], [click({ count: 2 }), { role: "AXRow", row: ["Safari"] }],
+      [choose("View", "Columns"), { role: "AXMenuItem", name: "Columns" }], [type("x"), { role: "AXTextField" }], [type("safari\n"), { role: "AXTextField", subrole: "AXSearchField" }], [type("x"), { role: "AXGroup" }],
+    ];
+    for (const [act, t, over] of steps) expect([t, act.verb, said(act, on(MONITOR, t, over))]).toEqual([t, act.verb, "protected-app"]);
   });
 
   test("7: ending asks, by button, menu item and shortcut, in every program", () => {
@@ -187,9 +196,9 @@ describe("what ends a program or process", () => {
 
   test("a bare Stop goes, unless its help, id or effect says that it stops a program or process", () => {
     const clock = { app: "Clock", bundleId: "com.apple.clock", title: "Clock" };
-    for (const program of [clock, MONITOR, { app: "Blender", bundleId: "org.blenderfoundation.blender" }]) for (const name of ["Stop", "Berhenti", "Hentikan"]) for (const act of [click(), key("space")]) {
+    for (const program of [clock, { app: "Blender", bundleId: "org.blenderfoundation.blender" }]) for (const name of ["Stop", "Berhenti", "Hentikan"]) for (const act of [click(), key("space")]) {
       for (const t of [{}, { help: "Stop the stopwatch" }, { id: "stopButton" }]) expect([name, t, said(act, on(program, { name, ...t }))]).toEqual([name, t, "go"]);
-      for (const t of [{ help: "Quit the selected process" }, { help: "Force a process to quit" }, { id: "stopProcessButton" }, { id: "quit-app" }]) expect([name, t, said(act, on(program, { name, ...t }))]).toEqual([name, t, "protected-app"]);
+      for (const t of [{ help: "Quit the selected process" }, { help: "Force a process to quit" }, { id: "stopProcess" }, { id: "stopProcessButton" }, { id: "quit-app" }]) expect([name, t, said(act, on(program, { name, ...t }))]).toEqual([name, t, "protected-app"]);
     }
     expect(said(key("enter"), on(clock, { role: "AXSheet" }, { effect: "Stop process" }))).toBe("protected-app");
     expect(said(click(), on(clock, { name: "Force Quit" }))).toBe("protected-app");

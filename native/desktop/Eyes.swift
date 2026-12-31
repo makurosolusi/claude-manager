@@ -892,8 +892,13 @@ class Eyes {
     let finder = front.bundleId == "com.apple.finder" && ["trash", "bin", "tong sampah", "sampah"].contains(front.title.lowercased())
     let name = try called.judged(e), (row, context) = self.context(e.el, name, front)
     var out: Json = ["role": e.role, "subrole": e.subrole, "name": name, "help": called.help(e), "row": row, "context": context, "secure": secure, "trash": e.trash || finder]
-    if front.zone != nil || front.owner?.bundleId == spotlightId, let id = axValue(e.el, kAXIdentifierAttribute) as? String, !id.isEmpty { out["id"] = clean(id) }
+    if front.zone != nil || front.owner?.bundleId == spotlightId || saysLittle(name), let id = axValue(e.el, kAXIdentifierAttribute) as? String, !id.isEmpty { out["id"] = clean(id) }
     return out
+  }
+
+  /// No word at all, or only that something stops (`isBareStop` in desktop.words.ts): then the id may tell what it does.
+  private func saysLittle(_ name: String) -> Bool {
+    ["", "stop", "berhenti", "hentikan"].contains(name.precomposedStringWithCompatibilityMapping.filter(\.isLetter).lowercased())
   }
 
   /// The words around it: of its own row first, then of its dialog when it is in one, else of the group it sits in. "OK" means nothing without them.

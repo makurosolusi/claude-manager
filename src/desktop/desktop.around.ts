@@ -12,19 +12,19 @@ const kind = (s: string) => s.toLowerCase().replace(/^ax/, "");
 /** Set by the rules. around: they used what is around the target, not only the target itself. letters: they let text go to a place that is no known text field. */
 export interface Lean { around: boolean; letters?: true }
 
-/** Programs that show pages or a shop, call, or work another device: what a control does there is not told by this Mac. In lower case. */
+/** Programs of macOS that show pages or a shop, call, or work another device: what a control does there is not told by this Mac. In lower case. */
 const SHOWS_ELSEWHERE = [
   "com.apple.appstore", "com.apple.music", "com.apple.tv", "com.apple.ibooksx", "com.apple.ibooks", "com.apple.news", "com.apple.podcasts", "com.apple.helpviewer", "com.apple.safariviewservice", "com.apple.webkit",
   "com.apple.screensharing", "com.apple.remotedesktop", "com.apple.screencontinuity", "com.apple.iphonesimulator", "com.apple.home", "com.apple.mobilephone", "com.apple.phone",
-  "com.microsoft.rdc", "com.teamviewer", "com.philandro.anydesk", "com.carriez.rustdesk", "com.realvnc.vncviewer", "com.parallels.desktop", "com.vmware.fusion", "com.utmapp.utm", "org.virtualbox.app",
 ];
 /** Roles used only in a web page, or that say nothing. */
 const isWebOrUnknown = (role: string): boolean => ["", "unknown", "webarea", "link"].includes(role);
 const isWebPart = (subrole: string): boolean => /^(?:landmark|document|application)/.test(subrole);
 
-/** A window of a program that is known to keep to this Mac: no browser, mail, chat, web page or panel, and none that does not say what it is. */
+const keepsToThisMac = ({ bundleId }: { bundleId: string }): boolean => bundleId.toLowerCase().startsWith("com.apple.") && !isOf(bundleId.toLowerCase(), SHOWS_ELSEWHERE);
+/** A window of one of Apple's own programs that keeps to this Mac: no browser, mail, chat, web page or panel. Others often have icons without a name, and no words around them tell that one of them pays or deletes. */
 const isNativePlace = (p: Probe): boolean =>
-  !!p.bundleId && !fileMayLeave(p) && ![p, p.owner].some((q) => q && isOf(q.bundleId.toLowerCase(), SHOWS_ELSEWHERE)) && !p.web && !p.enterIn?.web &&
+  !fileMayLeave(p) && keepsToThisMac(p) && (!p.owner || keepsToThisMac(p.owner)) && !p.web && !p.enterIn?.web &&
   !isWebOrUnknown(kind(p.target.role)) && !isWebPart(kind(p.target.subrole)) && (p.where === undefined || p.where === "behind") && !p.panel && !p.opens && !p.end && !p.to && !p.target.trash;
 
 const TRASH_RE = /\b(?:trash|bin|tong sampah|sampah)\b/i;
@@ -69,8 +69,8 @@ const NO_EDITOR = new Set(["list", "outline", "browser", "row", "button", "check
 /** Whether letters may go to a place that is no known text field: a program may draw its own editor, and in a native one a letter does nothing that cannot be undone. */
 export function lettersGo(text: string, p: Probe, lean: Lean): boolean {
   const { role, subrole } = p.target;
-  // A Tab moves on to something nobody judged, and a space alone presses what has the keyboard.
-  if (text.includes("\t") || !text.trim() || NO_EDITOR.has(kind(role)) || kind(subrole).endsWith("dialog") || !isNativePlace(p)) return false;
+  // A Tab moves on to something nobody judged. In an open menu letters choose an item and a space presses it.
+  if (!text || /\s/.test(text) || NO_EDITOR.has(kind(role)) || kind(subrole).endsWith("dialog") || !isNativePlace(p)) return false;
   lean.around = true;
   if (!isQuietAround(p.target, [])) return false;
   lean.letters = true;
@@ -78,13 +78,16 @@ export function lettersGo(text: string, p: Probe, lean: Lean): boolean {
 }
 
 /** Protected programs in which looking around changes nothing. */
-const LOOKED_AT = ["com.apple.systempreferences", "com.apple.diskutility"];
+const MONITOR = "com.apple.activitymonitor", LOOKED_AT = ["com.apple.systempreferences", "com.apple.diskutility", MONITOR];
 const ROWS = new Set(["row", "tablerow", "outlinerow"]), IN_ROWS = new Set(["cell", "statictext"]);
 const TURNED_BY_WHEEL = new Set(["slider", "incrementor", "stepper", "popupbutton"]);
 const SEARCH_RE = /^(?:search|cari|pencarian)$/i;
 const isSearchField = (t: Target): boolean => [t.role, t.subrole].some((r) => kind(r) === "searchfield") || (isTextField(t) && SEARCH_RE.test(nameOf(t)));
 
-/** Whether a step in System Settings or Disk Utility only looks around: it chooses a row, a tab or the search field, scrolls or searches. The general rules still judge it. */
+/** Its tabs are plain radio buttons, and a click on the head of a column only sorts. */
+const isMonitorView = (p: Probe): boolean => isOf(p.bundleId.toLowerCase(), [MONITOR]) && (kind(p.target.role) === "radiobutton" || kind(p.target.subrole) === "sortbutton");
+
+/** Whether a step in System Settings, Disk Utility or Activity Monitor only looks around: it chooses a row, a tab or the search field, sorts, scrolls or searches. The general rules still judge it. */
 export function looksAround(act: Act, p: Probe): boolean {
   const t = p.target, role = kind(t.role);
   if (!isOf(p.bundleId.toLowerCase(), LOOKED_AT) || p.owner || p.end || p.to || p.panel || (p.where !== undefined && p.where !== "behind")) return false;
@@ -92,7 +95,7 @@ export function looksAround(act: Act, p: Probe): boolean {
   if (act.verb === "type" || act.verb === "fill") return isSearchField(t) && !NEWLINE_RE.test(act.text) && !act.text.includes("\t");
   if (typedKey(act) !== null) return isSearchField(t);
   if (act.verb !== "click" || !isPlainClick(act) || act.hold?.length) return false;
-  if (isTab(t) || isSearchField(t)) return true;
+  if (isTab(t) || isSearchField(t) || isMonitorView(p)) return true;
   // With a state it is a switch, whatever it is drawn as.
   return typeof p.on !== "boolean" && p.on !== null && (ROWS.has(role) || ROWS.has(kind(t.subrole)) || (IN_ROWS.has(role) && !!t.row?.length));
 }

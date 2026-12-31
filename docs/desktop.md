@@ -28,12 +28,12 @@ macOS may later turn a permission off, or ask about Screen Recording again. The 
 ## When it asks
 
 An agent asks before it pays, sends, calls, publishes, deletes, logs in, installs or signs something; before it acts in
-System Settings, a terminal, a code editor, a launcher such as Raycast, Installer, Disk Utility or
-this app itself; before it ends a program or process, as with Quit or Force Quit in Activity Monitor; and when it cannot tell what Enter
-or a shortcut will do. In System Settings and Disk Utility looking around goes without a question: choosing a row or tab, scrolling, and clicking or typing in the search field. A button that only says Stop goes too, unless it says that it stops a program or process.
+System Settings, a terminal, a code editor, a launcher such as Raycast, Installer, Disk Utility, Activity Monitor or
+this app itself; before it ends a program or process, as with Quit or Force Quit; and when it cannot tell what Enter
+or a shortcut will do. In System Settings, Disk Utility and Activity Monitor looking around goes without a question: choosing a row or tab, scrolling, and clicking or typing in the search field; in Activity Monitor also sorting by a column. In programs it need not ask in, a button that only says Stop goes too, unless it says that it stops a program or process.
 
-A button without a name is asked about in a web page (also one that a program shows as its own window), a browser, mail, chat, a program that works another computer, one that does not tell macOS what kind of program it is, and wherever a risky word or a question stands
-around it. Elsewhere it is pressed. Letters typed where no text field is known follow the same rule. It also asks before it
+A button without a name is pressed only in the Mac's own programs, such as Digital Color Meter or Grapher. The agent asks about it in every other program, in web pages, in Safari, Mail, Messages, the App Store and the like, and wherever a risky word or a question stands
+around it. Letters typed where no text field is known follow the same rule, and a text with a space or a line break in it is asked about there. It also asks before it
 
 - opens a script, an installer or a file nobody can name, by a double click, Open, cmd+O or cmd+down in Finder, "Open with …" in
   Quick Look, a stack in the Dock, Spotlight or a click in a browser's downloads. An ordinary file opens without a question. In your Desktop, Documents, Downloads and Library folders and on other disks only the name is looked at;

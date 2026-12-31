@@ -2066,6 +2066,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
     for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan
     for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) expect(Object.keys(out).some((name) => name.startsWith(`menu ${i} `))).toBe(true); // a right click, then "Open"
+    expect(Object.keys(out).filter((name) => name.startsWith("id: "))).toHaveLength(6);
     console.log(p.stderr.toString().match(/^look, ms.*$/m)?.[0]);
   }, 65_000);
 

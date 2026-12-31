@@ -83,7 +83,7 @@ export interface ReadAnswer { text: string; more?: number }
 export const SPEAKS = 2;
 /** First in a list that uses one of these acts, so that an older server refuses all of it. It is no step: the server takes it away before it counts. */
 export type Needs = { line: number; text: string; do: "needs"; v: number };
-/** row: the texts of its own row or list entry, also the first of `context`; an older helper does not send it. id: only in macOS's own places, where names are in the language of the Mac. */
+/** row: the texts of its own row or list entry, also the first of `context`; an older helper does not send it. id: in macOS's own places, where names are in the language of the Mac, and where the name is empty or says only Stop; an older helper does not send it there. */
 export interface Target { role: string; subrole: string; name: string; help: string; row?: string[]; context: string[]; secure: boolean; trash: boolean; id?: string }
 /** key: menu command of a shortcut, or default button for Enter; null = not found. */
 // hash: the target itself, with its row. around: the window's title and the texts around it. spot: the same element in a new look has the same spot
