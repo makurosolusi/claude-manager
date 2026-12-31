@@ -7,7 +7,7 @@ import { CASES, casesOf, lay, overFrom, overReply, sceneOf, type Case, type Step
 import { askedWords, kindOf, promptsOf, QUICK_BEGIN, quickAnswer, readLog, shimText } from "../scripts/voice.talk/claude.ts";
 import { publicEnv } from "../scripts/voice.talk/home.ts";
 import { alike, heardSounds, judge, lastIsWhole, micUse, ownWords, REPLY, replyAt, replyCell, seconds, turnsOf, type PageEvent, type Played } from "../scripts/voice.talk/judge.ts";
-import { reads, speechEvent, turnTeller } from "../scripts/voice.talk/page.ts";
+import { placeOf, reads, speechEvent, turnTeller } from "../scripts/voice.talk/page.ts";
 import { gainOf, isSpeech, level, RATE, readWav, recordings, room, shape, wavOf } from "../scripts/voice.talk/sounds.ts";
 import { toneResult } from "../scripts/voice.talk/tones.ts";
 import { QUICK_SYSTEM } from "../src/voice/quick.words.ts";
@@ -155,6 +155,24 @@ describe("when a turn begins, and whether it is over a reply", () => {
     const events: PageEvent[] = [{ t: 0, ev: "open", id: 1 }, { t: 100, ev: "level", rms: 0.08 }, { t: 900, ev: "open", id: 2 }, { t: 9000, ev: "level", rms: 0.001 }];
     expect(micUse(events, [played({})])).toEqual({ opened: 2, loudest: 0.08 });
     expect(micUse(events.slice(0, 1), [played({})])).toEqual({ opened: 1, loudest: null });
+  });
+});
+
+describe("where a button is pressed", () => {
+  const at = (x: number, free = true) => ({ x, y: 823, name: "", free });
+  /** What each look finds; the last one stays. */
+  const press = (...looks: (ReturnType<typeof at> | null)[]) => placeOf("b", async () => (looks.length > 1 ? looks.shift()! : looks[0]!), async () => undefined);
+  test("at its last place, when its neighbour is drawn late and moves it", async () => {
+    expect((await press(at(1045), at(867), at(835), at(835))).x).toBe(835);
+  });
+  test("only when nothing lies over it any more", async () => {
+    expect(await press(at(835, false), at(835, false), at(835))).toEqual(at(835));
+  });
+  test("not at all when it is gone, stays covered or never stands still", async () => {
+    await expect(press(null)).rejects.toThrow("there is no b to press");
+    await expect(press(at(1), null)).rejects.toThrow("there is no b to press");
+    await expect(press(at(1, false))).rejects.toThrow("something lies over b");
+    await expect(press(...Array.from({ length: 100 }, (_, i) => at(i)))).rejects.toThrow("b does not stand still");
   });
 });
 

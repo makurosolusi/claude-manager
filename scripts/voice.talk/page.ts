@@ -302,13 +302,31 @@ export interface TalkPage {
 }
 export const SELECTORS = {
   start: START, end: END, send: `section[aria-label="${HELD_LABEL}"]:not([inert]) button`,
+  /** Beside the start button. It is drawn a moment later and moves that one to the left, off its first place. */
+  replies: 'button[aria-pressed][aria-label^="Balasan suara"]',
   /** Jeda, then Lanjutkan, in the bar over the message box; the companion has a Jeda too, which pauses the listening. */
   pause: `[role="region"][aria-label="${BAR_LABEL}"] button[aria-keyshortcuts="Alt+Shift+P"]`,
   /** End of a running talk in the bar at the top of every page. */
   headerEnd: 'header.sticky button:is([aria-label="Akhiri percakapan"], [aria-label="End conversation"])',
 } as const;
-/** What lies over a button may move away in this time. */
+/** What lies over a button may move away in this time, and the button itself may come to a stand. */
 const FREE_MS = 2_000;
+const LOOK_MS = 50;
+interface Place { x: number; y: number; name: string; free: boolean }
+/** Where `find` sees the button, once nothing lies over it and it stood still between two looks: a press on its old place hits its neighbour. */
+export async function placeOf(selector: string, find: () => Promise<Place | null>, sleep: (ms: number) => Promise<void> = Bun.sleep): Promise<Place> {
+  let was: Place | null = null, it = await find();
+  const still = () => !!was && !!it && was.x === it.x && was.y === it.y;
+  for (let ms = 0; it && !(it.free && still()) && ms < FREE_MS; ms += LOOK_MS) {
+    await sleep(LOOK_MS);
+    was = it;
+    it = await find();
+  }
+  if (!it) throw new Error(`there is no ${selector} to press`);
+  if (!it.free) throw new Error(`something lies over ${selector}`);
+  if (!still()) throw new Error(`${selector} does not stand still`);
+  return it;
+}
 const WIDE = { width: 1440, height: 900 };
 const PHONE_MAX = 640;
 
@@ -357,12 +375,7 @@ export async function openPage(o: PageOptions): Promise<TalkPage> {
       }
     },
     async press(selector, times = 1, name) {
-      const find = () => evaluate<{ x: number; y: number; name: string; free: boolean } | null>(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return { x, y, name: e.textContent.trim(), free: e.contains(document.elementFromPoint(x, y)) }; })()`);
-      const until = Date.now() + FREE_MS;
-      let it = await find();
-      while (it && !it.free && Date.now() < until) { await Bun.sleep(50); it = await find(); }
-      if (!it) throw new Error(`there is no ${selector} to press`);
-      if (!it.free) throw new Error(`something lies over ${selector}`);
+      const it = await placeOf(selector, () => evaluate<Place | null>(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return { x, y, name: e.textContent.trim(), free: e.contains(document.elementFromPoint(x, y)) }; })()`));
       if (name && it.name !== name) throw new Error(`${selector} says "${it.name}", not "${name}"`);
       const at = { x: it.x, y: it.y };
       for (let i = 0; i < times; i++) for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: i + 1 });

@@ -40,6 +40,8 @@ const TONE_QUIET_MS = 3_000;
 const AFTER_REPLY_MS = 1_500;
 /** A reply that is silent this long with sentences left will not go on; a busy computer takes up to 12 s for one. */
 const GIVE_UP_MS = 20_000;
+/** After the start button was pressed, End stands in its place in this time. */
+const BEGIN_MS = 5_000;
 /** After End was pressed in the header: a talk that did not end begins another turn in this time. */
 const ENDED_MS = 4_000;
 /** The longest case: 45 s of television over a reply, which may take the rest of its 15 s only then. */
@@ -162,7 +164,13 @@ async function talk(c: Case, copy: Copy, app: App, sound: (s: Sound) => Float32A
     await page.waitFor(SELECTORS.start, 30_000);
     await page.load(room(ROOM_S));
     for (const step of c.steps) loaded.set(step, await page.load(sound(step.sound)));
+    await page.waitFor(SELECTORS.replies, 30_000); // before that the start button still moves, and the press would switch the replies on
     await page.press(SELECTORS.start);
+    await page.waitFor(SELECTORS.end, BEGIN_MS).catch(async () => {
+      const file = join(DIR, `case-${c.id}-round-${round}-no-talk.png`);
+      await page.picture(file, ...WIDE);
+      throw new Error(`the talk did not begin after the press on its button, see ${file}`);
+    });
     const over = () => {
       const now = Date.now(), end = slots.at(-1)?.to ?? Infinity;
       if (opt.tones) return lastPost ? now > lastPost + 300 : now > end + (events.some((e) => (e.ev === "words" && e.text) || (e.ev === "voice" && e.p >= 0.5)) ? QUIET_MS : TONE_QUIET_MS);
