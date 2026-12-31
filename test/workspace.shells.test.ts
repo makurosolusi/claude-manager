@@ -157,9 +157,9 @@ describe("frames", () => {
     frames.handle(ws, { type: "fsub", root: "p" });
     sent.length = 0;
     frames.handle(ws, { type: "shsub", id });
-    expect(sent[0]).toMatchObject({ type: "sh.snapshot", id });
+    expect(sent.slice(0, 2)).toMatchObject([{ type: "sh.size", id, holder: null }, { type: "sh.snapshot", id }]);
     frames.handle(ws, { type: "shsub", id }); // a repeat resends a fresh snapshot, without doubling the data
-    expect(sent[1]).toMatchObject({ type: "sh.snapshot", id });
+    expect(sent.filter((f) => f.type === "sh.snapshot")).toHaveLength(2);
     frames.handle(ws, { type: "shresize", id, cols: 90, rows: 20 });
     frames.handle(ws, { type: "shin", id, data: b64("stty size\n") });
     await until(() => sent.some((f) => f.type === "sh.data" && Buffer.from(f.data, "base64").toString().includes("20 90")), "stty size");
@@ -169,6 +169,48 @@ describe("frames", () => {
     await Bun.sleep(200);
     expect(sent.length).toBe(n);
     await reg.stopAll();
+  });
+
+  test("size holder: claim, ignore, release on unsubscribe, socket close and shell close", async () => {
+    const sent: [string, ServerFrame][] = [];
+    const reg = createShellRegistry();
+    const sock = () => ({ data: { by: "loopback", hello: true } }) as unknown as TermWs;
+    const a = sock();
+    const b = sock();
+    const frames = createShellFrames({ send: (w, f) => void (f.type !== "sh.data" && f.type !== "sh.list" && f.type !== "sh.hint" && sent.push([w === a ? "a" : "b", f])), readOnly: false, sockets: [a, b], registry: reg, resolveRoot: () => realpathSync(ctx.home) });
+    const { id } = reg.start(realpathSync(ctx.home));
+    const take = () => sent.splice(0).map(([w, f]) => (f.type === "sh.size" ? `${w} ${f.cols}x${f.rows} ${f.holder}` : `${w} ${f.type}`));
+    for (const ws of [a, b]) frames.handle(ws, { type: "fsub", root: "p" });
+    for (const ws of [a, b]) frames.handle(ws, { type: "shsub", id });
+    expect(take()).toEqual(["a 100x30 null", "a sh.snapshot", "b 100x30 null", "b sh.snapshot"]);
+
+    frames.handle(a, { type: "shresize", id, cols: 100, rows: 30 }); // nobody holds: taken, even at the same size
+    expect(take()).toEqual(["a 100x30 you", "b 100x30 other"]);
+    frames.handle(b, { type: "shresize", id, cols: 80, rows: 20 });
+    expect(take()).toEqual([]); // ignored, no sherror
+    expect(reg.size(id)).toEqual({ cols: 100, rows: 30 });
+    frames.handle(b, { type: "shresize", id, cols: 80, rows: 20, claim: true });
+    expect(take()).toEqual(["a 80x20 other", "b 80x20 you"]);
+    expect(reg.snapshot(id)).toMatchObject({ cols: 80, rows: 20 });
+
+    frames.handle(a, { type: "shsub", id }); // a repeat: size first, one snapshot
+    expect(take()).toEqual(["a 80x20 other", "a sh.snapshot"]);
+    frames.leaveAll(b);
+    expect(take()).toEqual(["a 80x20 null"]);
+    expect(reg.size(id)).toEqual({ cols: 80, rows: 20 });
+
+    frames.handle(b, { type: "fsub", root: "p" });
+    frames.handle(b, { type: "shsub", id });
+    frames.handle(a, { type: "shresize", id, cols: 90, rows: 25 });
+    take();
+    frames.handle(a, { type: "shunsub", id });
+    expect(take()).toEqual(["b 90x25 null"]);
+    frames.handle(a, { type: "shsub", id });
+    frames.handle(b, { type: "shresize", id, cols: 70, rows: 25 });
+    take();
+    await reg.close(id);
+    expect(take().filter((x) => x.includes("x"))).toEqual(["a 70x25 null", "b 70x25 null"]);
+    frames.stop();
   });
 
   test("refusals: unknown shell 404, bad size 400, remote 403, read-only 403", () => {

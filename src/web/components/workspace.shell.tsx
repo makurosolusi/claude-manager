@@ -37,6 +37,59 @@ const SAY = words(
   },
 );
 
+type Grid = { cols: number; rows: number };
+type LinkTerm = Grid & { buffer: { active: { type: string } }; resize(cols: number, rows: number): void; reset(): void; write(data: Uint8Array, done?: () => void): void };
+
+/** What one view sends to its shell. Only the view that holds the size types and resizes; the others draw the holder's size. */
+export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "shSend">; id: string; isLog: () => boolean; /** The size that fits the box, or null while hidden. */ grid: () => Grid | null; onMine: (mine: boolean) => void }) {
+  const { t, socket, id } = o;
+  let mine = true; // a host that never sends `sh.size` leaves it so
+  let replaying = 0;
+  const setMine = (on: boolean) => { mine = on; o.onMine(on); };
+  const resize = (g: Grid, claim?: true) => socket.shSend({ type: "shresize", id, cols: g.cols, rows: g.rows, ...(claim ? { claim } : {}) });
+  /** Fits the box; `force` sends the size even when it did not change (to take the hold). */
+  const fit = (force = false, claim?: true) => {
+    const g = mine ? o.grid() : null;
+    if (!g) return;
+    const changed = g.cols !== t.cols || g.rows !== t.rows;
+    if (changed) t.resize(g.cols, g.rows);
+    if ((changed || force) && !o.isLog()) resize(g, claim);
+  };
+  return {
+    fit: () => fit(),
+    /** The owner is using this view. */
+    claim() {
+      if (mine) return;
+      setMine(true);
+      fit(true, true);
+    },
+    input(data: Uint8Array | string) {
+      // while a snapshot is replayed, what xterm emits are its answers to old requests: they must not reach the program
+      if (o.isLog() || !mine || replaying) return;
+      for (const c of inputChunks(data)) socket.shSend({ type: "shin", id, data: bytesToB64(c) });
+    },
+    size(f: Grid & { holder: "you" | "other" | null }) {
+      if (o.isLog()) return; // no process: every view fits its own box
+      setMine(f.holder !== "other");
+      if (mine) fit(f.holder === null);
+      else if (f.cols > 0 && f.rows > 0) t.resize(f.cols, f.rows);
+    },
+    snapshot(f: Grid & { data: string }) {
+      t.reset();
+      if (f.cols > 0 && f.rows > 0) t.resize(f.cols, f.rows);
+      replaying++;
+      t.write(b64ToBytes(f.data), () => {
+        replaying--;
+        fit(); // the snapshot is at the PTY's size; the holder's box wins
+        const g = mine && !o.isLog() && t.buffer.active.type === "alternate" ? o.grid() : null;
+        if (!g || g.cols !== f.cols || g.rows !== f.rows || g.rows < 2) return;
+        resize({ cols: g.cols, rows: g.rows - 1 }); // a full-screen program draws again only when its size changes
+        resize(g);
+      });
+    },
+  };
+}
+
 /** One shell's xterm. It stays mounted while another tab is shown, so scrollback survives; `shsub` again gives a fresh snapshot. */
 function ShellView({ socket, shell, shown, onMenu, onSelected }: { socket: ManagersSocket; shell: ShellInfo; shown: boolean; onMenu: (at: { x: number; y: number }, t: Terminal) => void; onSelected: (text: string) => void }) {
   const host = useRef<HTMLDivElement>(null);
@@ -61,7 +114,14 @@ function ShellView({ socket, shell, shown, onMenu, onSelected }: { socket: Manag
       const t = new Terminal({ fontFamily: TERM_FONT.family, fontSize: TERM_FONT.size, lineHeight: 1, cursorBlink: true, scrollback: 5000, theme: themeFromTokens() });
       t.open(el);
       term.current = t;
-      const send = (data: Uint8Array | string) => { if (logRef.current) return; for (const c of inputChunks(data)) socket.shSend({ type: "shin", id, data: bytesToB64(c) }); };
+      const link = createShellLink({
+        t, socket, id, isLog: () => logRef.current,
+        grid: () => (el.clientWidth > 0 ? fitGrid(el.getBoundingClientRect(), measureCell(el, TERM_FONT)) : null), // hidden: no box to measure
+        onMine: (mine) => { el.style.overflow = mine ? "" : "auto"; if (mine) el.scrollTo(0, 0); }, // another view's size may not fit this box
+      });
+      const send = link.input;
+      const using = ["focusin", "pointerdown", "keydown"] as const;
+      using.forEach((e) => el.addEventListener(e, link.claim, true)); // capture: before xterm handles the key
       const mac = isMacPlatform();
       t.attachCustomKeyEventHandler((e) => { // false = xterm ignores the key; we send what a native terminal would
         const bytes = terminalKeyBytes(e, mac, t.buffer.active.type === "alternate"); // vim, tmux, less, the claude TUI need xterm's own sequences
@@ -76,12 +136,7 @@ function ShellView({ socket, shell, shown, onMenu, onSelected }: { socket: Manag
       el.addEventListener("contextmenu", menu);
       el.addEventListener("mouseup", released);
       const input = [t.onData(send), t.onBinary((s) => send(Uint8Array.from(s, (c) => c.charCodeAt(0))))];
-      fit.current = () => {
-        const g = el.clientWidth > 0 ? fitGrid(el.getBoundingClientRect(), measureCell(el, TERM_FONT)) : null; // hidden: no box to measure
-        if (!g || (g.cols === t.cols && g.rows === t.rows)) return;
-        t.resize(g.cols, g.rows);
-        socket.shSend({ type: "shresize", id, ...g });
-      };
+      fit.current = link.fit;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const ro = new ResizeObserver(() => { clearTimeout(timer); timer = setTimeout(fit.current, RESIZE_DEBOUNCE_MS); });
       ro.observe(el);
@@ -92,14 +147,9 @@ function ShellView({ socket, shell, shown, onMenu, onSelected }: { socket: Manag
       mq.addEventListener("change", retheme);
       offs.push(
         socket.on("sh.data", (f: { id: string; data: string }) => f.id === id && t.write(b64ToBytes(f.data))),
-        socket.on("sh.snapshot", (f: { id: string; data: string; cols: number; rows: number }) => {
-          if (f.id !== id) return;
-          t.reset();
-          if (f.cols > 0 && f.rows > 0) t.resize(f.cols, f.rows);
-          t.write(b64ToBytes(f.data));
-          fit.current(); // the snapshot is at the PTY's size; this box wins
-        }),
-        () => { el.removeEventListener("contextmenu", menu); el.removeEventListener("mouseup", released); clearTimeout(timer); ro.disconnect(); mo.disconnect(); mq.removeEventListener("change", retheme); input.forEach((d) => d.dispose()); },
+        socket.on("sh.size", (f: { id: string; cols: number; rows: number; holder: "you" | "other" | null }) => f.id === id && link.size(f)),
+        socket.on("sh.snapshot", (f: { id: string; data: string; cols: number; rows: number }) => f.id === id && link.snapshot(f)),
+        () => { using.forEach((e) => el.removeEventListener(e, link.claim, true)); el.removeEventListener("contextmenu", menu); el.removeEventListener("mouseup", released); clearTimeout(timer); ro.disconnect(); mo.disconnect(); mq.removeEventListener("change", retheme); input.forEach((d) => d.dispose()); },
       );
       socket.shSubscribe(id, true); // listeners first, so the snapshot is not missed
       if (shownNow.current) t.focus(); // a shell just made with "+ New" finishes loading after the tab was shown

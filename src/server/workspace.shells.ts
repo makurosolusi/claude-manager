@@ -57,6 +57,8 @@ interface Shell {
   sinks: Set<(ev: ShellEvent) => void>;
   /** Epoch ms of the last output, for agents that ask whether a shell is quiet. */
   lastOutputAt: number | null;
+  /** The PTY's size, kept here so asking it does not copy the scrollback. */
+  size: { cols: number; rows: number };
 }
 
 export interface StartOptions { command?: string; title?: string; cols?: number; rows?: number; owner?: ShellInfo["owner"] }
@@ -88,7 +90,8 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
   /** Lists a shell (a PTY, or the output log of an agent terminal) and wires its output, exit and list changes to its viewers. */
   function register(root: string, pty: ShellPty, info: ShellInfo): ShellInfo {
     const id = info.id;
-    const s: Shell = { info, pty, sinks: new Set(), lastOutputAt: null };
+    const { cols, rows } = pty.snapshot();
+    const s: Shell = { info, pty, sinks: new Set(), lastOutputAt: null, size: { cols, rows } };
     const scanner = createHintScanner(root);
     shells.set(id, s);
     pty.onData((d) => {
@@ -233,8 +236,12 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
     rootOf: (id: string) => shells.get(id)?.info.root,
     write: (id: string, data: Uint8Array) => shells.get(id)?.pty.write(data) ?? false,
     resize(id: string, cols: number, rows: number) {
-      shells.get(id)?.pty.resize(cols, rows);
+      const s = shells.get(id);
+      if (!s) return;
+      s.size = { cols, rows };
+      s.pty.resize(cols, rows);
     },
+    size: (id: string) => shells.get(id)?.size ?? null,
     /** A list change (start, exit, close, a new port) of any root. */
     onList(cb: (root: string, items: ShellInfo[]) => void) {
       listeners.add(cb);

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { ManagersSocket, type SocketLike } from "../src/web/lib/managers.socket.ts";
+import { createShellLink } from "../src/web/components/workspace.shell.tsx";
+import { ManagersSocket, type ShellSend, type SocketLike } from "../src/web/lib/managers.socket.ts";
 import { closeShell, emptyShells, endTitle, reduceShells, shellStatus, type ShellInfo, type ShellsAction, type ShellsState } from "../src/web/lib/workspace.shells.ts";
 
 // test-only fixtures
@@ -52,6 +53,90 @@ describe("socket shell frames", () => {
     s.fsUnsubscribe("root1");
     expect(last().sent.at(-1)).toEqual({ type: "funsub", root: "root1" });
     s.close();
+  });
+});
+
+describe("one view of a shell (size holder and replay)", () => {
+  function view(over: { log?: boolean; alternate?: boolean } = {}) {
+    const sent: ShellSend[] = [];
+    const state = { box: { cols: 100, rows: 30 } as { cols: number; rows: number } | null, mine: true, parsed: (() => {}) as () => void };
+    const t = {
+      cols: 80, rows: 24, buffer: { active: { type: over.alternate ? "alternate" : "normal" } },
+      resize(cols: number, rows: number) { this.cols = cols; this.rows = rows; },
+      reset() {},
+      write(_d: Uint8Array, done?: () => void) { state.parsed = () => done?.(); },
+    };
+    const link = createShellLink({ t, socket: { shSend: (f) => (sent.push(f), true) }, id: "a", isLog: () => !!over.log, grid: () => state.box, onMine: (m) => (state.mine = m) });
+    const take = () => sent.splice(0).map((f) => (f.type === "shin" ? `in ${atob(f.data)}` : `${f.cols}x${f.rows}${f.claim ? " claim" : ""}`));
+    return { t, link, state, take };
+  }
+  const snap = (cols: number, rows: number) => ({ data: btoa("\x1b[c"), cols, rows }); // ESC[c: a device attributes request
+
+  test("another holds: draws its size, sends nothing; using the view claims first, then the key goes", () => {
+    const v = view();
+    v.link.size({ cols: 60, rows: 15, holder: "other" });
+    v.link.fit();
+    v.link.input("auto reply");
+    expect([v.take(), v.t.cols, v.t.rows, v.state.mine]).toEqual([[], 60, 15, false]);
+    v.link.claim();
+    v.link.input("k");
+    expect([v.take(), v.state.mine]).toEqual([["100x30 claim", "in k"], true]);
+    v.link.claim(); // already mine
+    v.link.size({ cols: 100, rows: 30, holder: "you" });
+    expect(v.take()).toEqual([]);
+  });
+
+  test("claiming sends the size even when it did not change; a null holder asks without claim", () => {
+    const v = view();
+    v.link.size({ cols: 100, rows: 30, holder: "other" });
+    v.link.claim();
+    expect(v.take()).toEqual(["100x30 claim"]);
+    v.link.size({ cols: 100, rows: 30, holder: "other" });
+    v.link.size({ cols: 100, rows: 30, holder: null });
+    expect(v.take()).toEqual(["100x30"]);
+  });
+
+  test("nothing xterm answers while a snapshot is written reaches the program", () => {
+    const v = view();
+    v.link.snapshot(snap(100, 30));
+    v.link.input("\x1b[?1;2c");
+    expect(v.take()).toEqual([]);
+    v.state.parsed();
+    expect(v.take()).toEqual([]); // not full screen: no redraw nudge
+    v.link.input("x");
+    expect(v.take()).toEqual(["in x"]);
+  });
+
+  test("a full-screen program at an unchanged size is made to draw again; a changed size is enough by itself", () => {
+    const v = view({ alternate: true });
+    v.link.snapshot(snap(100, 30));
+    v.state.parsed();
+    expect(v.take()).toEqual(["100x29", "100x30"]);
+    v.link.snapshot(snap(80, 24));
+    v.state.parsed();
+    expect(v.take()).toEqual(["100x30"]);
+    v.link.size({ cols: 80, rows: 24, holder: "other" });
+    v.link.snapshot(snap(80, 24));
+    v.state.parsed();
+    expect(v.take()).toEqual([]);
+  });
+
+  test("a hidden view sends no size", () => {
+    const v = view({ alternate: true });
+    v.state.box = null;
+    v.link.size({ cols: 100, rows: 30, holder: null });
+    v.link.fit();
+    v.link.snapshot(snap(100, 30));
+    v.state.parsed();
+    expect(v.take()).toEqual([]);
+  });
+
+  test("an agent log fits its own box and sends nothing", () => {
+    const v = view({ log: true });
+    v.link.size({ cols: 60, rows: 15, holder: "other" });
+    v.link.fit();
+    v.link.input("k");
+    expect([v.take(), v.t.cols, v.state.mine]).toEqual([[], 100, true]);
   });
 });
 

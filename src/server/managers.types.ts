@@ -91,10 +91,10 @@ export type ClientFrame =
   | { type: "tin"; id: string; data: string }
   | { type: "tresize"; id: string; cols: number; rows: number }
   | { type: "tkey"; id: string; take: boolean }
-  /** Workspace web shells (phase 4): `shin` is base64 ≤64 KiB, `shresize` is last writer wins; `fsub` is a project id from /api/workspace/roots. */
+  /** Workspace web shells (phase 4): `shin` is base64 ≤64 KiB, `shresize` counts from the size holder only (`claim` takes the hold); `fsub` is a project id from /api/workspace/roots. */
   | { type: "shsub" | "shunsub"; id: string }
   | { type: "shin"; id: string; data: string }
-  | { type: "shresize"; id: string; cols: number; rows: number }
+  | { type: "shresize"; id: string; cols: number; rows: number; claim?: true }
   | { type: "fsub" | "funsub"; root: string }
   /**
    * Browser live view: `thumb` ≤1 fps, `stage` up to 30 fps (15 off loopback), `maxFps` lowers that (1-30). One stage
@@ -223,6 +223,7 @@ export type ServerFrame =
   /** A refused terminal action (`id` = the manager): 400 bad frame, 403 no input rights, else the host's status (503 host down). */
   | { type: "terror"; id: string; error: string; status: number }
   | { type: "sh.snapshot"; id: string; data: string; cols: number; rows: number }
+  | { type: "sh.size"; id: string; cols: number; rows: number; holder: "you" | "other" | null }
   | { type: "sh.data"; id: string; data: string }
   | { type: "sh.exit"; id: string; code: number | null; signal: string | null }
   | { type: "sh.hint"; id: string; hint: ShellHint }

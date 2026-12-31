@@ -30,6 +30,26 @@ export function createShellFrames(o: ShellFramesOptions) {
   const of = (ws: TermWs) => subs.get(ws) ?? (subs.set(ws, { shells: new Map(), roots: new Map(), real: new Map() }), subs.get(ws)!);
   const refuse = (ws: TermWs, id: string, status: number, error: string) => o.send(ws, { type: "sherror", id, error, status });
 
+  // Per shell, the one socket whose box decides the size; absent: nobody holds it.
+  const holders = new Map<string, { ws: TermWs; cols: number; rows: number }>();
+  const sendSize = (ws: TermWs, id: string, size: { cols: number; rows: number }) => {
+    const holder = holders.get(id)?.ws;
+    o.send(ws, { type: "sh.size", id, cols: size.cols, rows: size.rows, holder: holder ? (holder === ws ? "you" : "other") : null });
+  };
+  const tellSize = (id: string, size: { cols: number; rows: number }) => {
+    for (const ws of o.sockets) if (subs.get(ws)?.shells.has(id)) sendSize(ws, id, size);
+  };
+  function release(id: string, ws: TermWs) {
+    const held = holders.get(id);
+    if (held?.ws !== ws) return;
+    holders.delete(id);
+    tellSize(id, held);
+  }
+  const offClose = registry.onClose((id) => {
+    const held = holders.get(id);
+    if (held && holders.delete(id)) tellSize(id, held);
+  });
+
   // sh.list is the full list of a root, named by the project id the socket fsub'd; sockets without that fsub get nothing, so no real path leaves.
   const offList = registry.onList((root, items) => {
     for (const ws of o.sockets) {
@@ -56,20 +76,30 @@ export function createShellFrames(o: ShellFramesOptions) {
         if (root === undefined) return refuse(ws, id, HTTP.notFound, `shell ${id}: not found`);
         if (![...mine.real.values()].includes(root)) return refuse(ws, id, HTTP.forbidden, `shell ${id}: subscribe to its project first (fsub)`);
         mine.shells.get(id)?.(); // a repeat shsub resends a fresh snapshot
+        sendSize(ws, id, registry.size(id)!); // before the snapshot, so a view knows whose size it is drawing
         const off = registry.subscribe(id, (ev: ShellEvent) => o.send(ws, ev));
         if (!off) return refuse(ws, id, HTTP.notFound, `shell ${id}: not found`);
         return void mine.shells.set(id, off);
       }
       case "shunsub":
-        return void (mine.shells.get(id)?.(), mine.shells.delete(id));
+        return void (mine.shells.get(id)?.(), mine.shells.delete(id), release(id, ws));
       case "shin": {
         if (typeof frame.data !== "string" || !frame.data) return refuse(ws, id, HTTP.badRequest, "shin: data must be a non-empty base64 string");
         if (Buffer.byteLength(frame.data, "base64") > MAX_TIN_BYTES) return refuse(ws, id, HTTP.badRequest, `shin: data is over ${MAX_TIN_BYTES} bytes`);
         return registry.write(id, Buffer.from(frame.data, "base64")) ? undefined : refuse(ws, id, HTTP.notFound, `shell ${id}: not running`);
       }
-      case "shresize":
+      case "shresize": {
         if (!isSize(frame.cols, MAX_COLS) || !isSize(frame.rows, MAX_ROWS)) return refuse(ws, id, HTTP.badRequest, `shresize: cols must be 1-${MAX_COLS} and rows 1-${MAX_ROWS}`);
-        return registry.has(id) ? registry.resize(id, frame.cols, frame.rows) : refuse(ws, id, HTTP.notFound, `shell ${id}: not found`);
+        const before = registry.size(id);
+        if (!before) return refuse(ws, id, HTTP.notFound, `shell ${id}: not found`);
+        const held = holders.get(id);
+        if (held && held.ws !== ws && frame.claim !== true) return; // not the holder: ignored, so two views never fight
+        const { cols, rows } = frame;
+        registry.resize(id, cols, rows);
+        holders.set(id, { ws, cols, rows });
+        if (held?.ws !== ws || before.cols !== cols || before.rows !== rows) tellSize(id, { cols, rows });
+        return;
+      }
       case "fsub": {
         if (mine.roots.has(id)) return;
         try {
@@ -92,7 +122,8 @@ export function createShellFrames(o: ShellFramesOptions) {
     if (!mine) return;
     for (const off of [...mine.shells.values(), ...mine.roots.values()]) off();
     subs.delete(ws);
+    for (const id of [...holders.keys()]) release(id, ws);
   }
 
-  return { handle, leaveAll, stop: offList };
+  return { handle, leaveAll, stop: () => (offList(), offClose()) };
 }

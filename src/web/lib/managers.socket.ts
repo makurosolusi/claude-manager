@@ -53,9 +53,9 @@ export interface SocketOptions {
 /** Frame types plus `connection` (`{ up }`); `revoked` also fires when the socket closes with 4403. */
 export type SocketEvent = ServerFrame["type"] | DriveEvent["type"] | "connection" | "terror" | ShellEvent;
 /** Workspace shell and file-watch frames (PLAN/plan.workspace-phase4.md, API). */
-export type ShellEvent = "sh.snapshot" | "sh.data" | "sh.exit" | "sh.hint" | "sh.list" | "sherror" | "fs";
+export type ShellEvent = "sh.snapshot" | "sh.size" | "sh.data" | "sh.exit" | "sh.hint" | "sh.list" | "sherror" | "fs";
 /** shin/shresize: sent only while connected, never queued, like `TermSend`. */
-export type ShellSend = { type: "shin"; id: string; data: string } | { type: "shresize"; id: string; cols: number; rows: number };
+export type ShellSend = { type: "shin"; id: string; data: string } | { type: "shresize"; id: string; cols: number; rows: number; claim?: true };
 /** tin/tresize/tkey: sent only while connected, never queued (stale keystrokes must not land after a reconnect). */
 export type TermSend = Exclude<TermFrame, { type: "tsub" | "tunsub" }>;
 type Listener = (frame: any) => void;
