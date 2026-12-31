@@ -1,8 +1,9 @@
+import { MousePointer2 } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
 import { repliedTopic } from "@/lib/answer.topic.ts";
 import type { PendingSend } from "@/components/manager.session.actions.tsx";
 import { PictureText } from "@/components/chat.picture.mark.tsx";
-import { SentText } from "@/components/pointing.chip.tsx";
+import { SentText, VoiceChip } from "@/components/pointing.chip.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { HIS_ROW, HisLine } from "@/components/workspace.fate.tsx";
 import { UserBubble } from "@/components/workspace.message.tsx";
@@ -14,11 +15,11 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     withImages: (n: number) => `With ${n === 1 ? "1 image" : `${n} images`}`, unconfirmed: "Not confirmed", notSent: "Not sent",
-    retry: "Try again", edit: "Edit", dismiss: "Dismiss", unsent: (n: number) => `${n === 1 ? "1 image was" : `${n} images were`} not sent.`,
+    retry: "Try again", edit: "Edit", dismiss: "Dismiss", screen: "On screen", unsent: (n: number) => `${n === 1 ? "1 image was" : `${n} images were`} not sent.`,
   },
   {
     withImages: (n) => `Dengan ${n} gambar`, unconfirmed: "Belum pasti terkirim", notSent: "Belum terkirim",
-    retry: "Coba lagi", edit: "Ubah", dismiss: "Tutup", unsent: (n) => `${n} gambar tidak terkirim.`,
+    retry: "Coba lagi", edit: "Ubah", dismiss: "Tutup", screen: "Di layar", unsent: (n) => `${n} gambar tidak terkirim.`,
   },
 );
 
@@ -56,7 +57,7 @@ export function PendingBubbles({ pending, running, name, known, topics, onDismis
             {onEditPending && !p.unconfirmed && <button type="button" className={ACT} onClick={() => onEditPending(p.key)}>{t.edit}</button>}
             <button type="button" className={ACT} onClick={() => onDismissPending(p.key)}>{t.dismiss}</button>
           </span>
-        ) : <QueuedLine message={p} running={running} name={name} onTakeBack={onTakeBack && ((change) => onTakeBack(p.key, change))} onEdit={onEditPending && (() => onEditPending(p.key))} onDismiss={() => onDismissPending(p.key)} />}
+        ) : p.screen ? <VoiceChip label={t.screen} icon={MousePointer2} /> : <QueuedLine message={p} running={running} name={name} onTakeBack={onTakeBack && ((change) => onTakeBack(p.key, change))} onEdit={onEditPending && (() => onEditPending(p.key))} onDismiss={() => onDismissPending(p.key)} />}
       </p>
     </li>
   ));

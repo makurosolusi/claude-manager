@@ -9,11 +9,16 @@ import { QuickRowView } from "../src/web/components/quick.row.tsx";
 import { REFUSED_MS, ScreenChip, switchScreen } from "../src/web/components/screen.chip.tsx";
 import { enterPanel } from "../src/web/components/ui/popover.tsx";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
-import type { QuickRowState } from "../src/web/lib/quick.client.ts";
+import { setQuickRow, type QuickRowState } from "../src/web/lib/quick.client.ts";
 import { loadPast, MODE_READ_MS, orderShown, useChatOrders, voiceOrders } from "../src/web/lib/quick.past.ts";
 import { screenMode, setScreenMode } from "../src/web/lib/screen.mode.ts";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
-import type { QuickMode, QuickPast } from "../src/voice/quick.types.ts";
+import type { QuickMode, QuickOut, QuickPast } from "../src/voice/quick.types.ts";
+import { chatFacts } from "../src/web/components/workspace.active.data.tsx";
+import { PendingBubbles } from "../src/web/components/workspace.chat.pending.tsx";
+import { boxSends } from "../src/web/lib/screen.gate.ts";
+import { runTyped, type TypedDeps } from "../src/web/lib/screen.typed.ts";
+import { useWorkspaceSend } from "../src/web/lib/workspace.send.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 // T-2674: the on screen mode at the message box, and what a typed order did and answered.
@@ -245,11 +250,93 @@ describe("the live row", () => {
     expect(out).toContain("text-sm break-words whitespace-pre-wrap text-foreground");
   });
 
+  test("of a typed order has one line with the step and Stop, without the title and the Mac the chip below names", () => {
+    const running = renderToStaticMarkup(<QuickRowView row={{ ...ROW, typed: true, end: null, step: "Press 9" }} />);
+    expect(plain(running)).not.toContain("On screen");
+    expect(running).not.toContain("Studio");
+    expect(running.indexOf("<ul")).toBeLessThan(running.indexOf('role="status"'));
+    expect(running).toMatch(/<div class="flex min-w-0 items-center gap-2"><p role="status"[^>]*flex-1.*Press 9.*<\/p><button.*Stop<\/button><\/div>/);
+    for (const how of ["lost", "stopped"] as const) {
+      const ended = renderToStaticMarkup(<QuickRowView row={{ ...ROW, typed: true, end: { how } }} />);
+      expect(ended).toMatch(/<div class="flex min-w-0 items-center gap-2"><p role="status"/);
+      expect(ended).not.toContain("<button");
+    }
+  });
+
   test("of a spoken order keeps his words", () => {
     const out = renderToStaticMarkup(<QuickRowView row={ROW} />);
     expect(out).toContain('aria-label="Voice order"');
     expect(out).toContain("10 x 9 berapa?");
     expect(out).not.toContain("whitespace-pre-wrap");
+  });
+});
+
+describe("a bubble held on the page", () => {
+  /** A typed order through the real gate and typed route, over the real list of sends; the quick agent answers `go`. */
+  async function typedOrder(go: QuickOut, check: (at: () => Promise<{ sending: boolean; working: boolean; bubble: string }>, send: () => Promise<boolean>, judged: () => void) => Promise<void>) {
+    let out!: ReturnType<typeof useWorkspaceSend>;
+    const Probe = () => { out = useWorkspaceSend("m1"); return null; };
+    await mounted(createElement(Probe), async () => {
+      let judged = () => {};
+      const answered = new Promise<void>((r) => { judged = r; });
+      const deps: TypedDeps = {
+        call: async (c) => { if (c.do !== "go") return new Promise<QuickOut>(() => {}); await answered; return go; },
+        orderShown: () => new Promise<boolean>(() => {}), loadPast: async () => {}, wait: () => new Promise<void>(() => {}),
+      };
+      const box = boxSends({
+        chat: "m1", out: { send: (...a) => out.send(...a), hold: (...a) => out.hold(...a) }, fresh: true, uuid: () => undefined, named: () => false, box: () => null, leaving: () => {},
+        load: async () => ({ warm: () => {}, runTyped: (o) => runTyped(o, deps) }),
+      });
+      const at = async () => {
+        await Bun.sleep(10); // React draws the list of sends
+        const data = {
+          s: { view: { chat: { messages: [], streaming: {}, turn: "idle" }, workerViews: [], workers: [], shells: [], footers: [] }, approvals: [] },
+          act: { earlier: { items: [], loading: false } }, out, teamData: {}, meta: {}, board: {}, shellInfos: [], requests: [], catching: { checking: undefined },
+        };
+        const { sending, working } = chatFacts(data as never, { id: "m1", agent: "claude", status: "running", transcriptPath: null } as never, { entries: [] } as never, { onOpenChanges: () => {} });
+        return { sending, working, bubble: renderToStaticMarkup(<ul><PendingBubbles pending={out.pending} running={false} name="Claude" onDismissPending={() => {}} /></ul>) };
+      };
+      await check(at, () => box.onSend("open Calculator", []), () => judged());
+    });
+  }
+
+  test("is no work of the manager while judged, and says On screen instead of sending once the order took the words", async () => {
+    await typedOrder({ kind: "steps", mac: "Studio", more: true }, async (at, send, judged) => {
+      const sent = send();
+      const judging = await at();
+      expect(judging).toMatchObject({ sending: false, working: false });
+      expect(judging.bubble).toContain("Sending…");
+      judged();
+      await sent;
+      const taken = await at();
+      expect(taken).toMatchObject({ sending: false, working: false });
+      expect(taken.bubble).toContain("open Calculator");
+      expect(taken.bubble).toContain("On screen");
+      expect(taken.bubble).not.toContain("Sending…");
+    });
+    // The row of this order goes now, with its reads of the chat over, so none of them reaches a later file.
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => real.setTimeout(fn, ms && ms >= 1_000 ? 0 : ms)) as typeof setTimeout;
+    setQuickRow(null);
+    await Bun.sleep(30);
+  });
+
+  test("handed to the manager after all, the words are an ordinary send that counts as working", async () => {
+    const served = globalThis.fetch;
+    // The manager's answer to the send is still out.
+    globalThis.fetch = (() => new Promise<Response>(() => {})) as unknown as typeof fetch;
+    try {
+      await typedOrder({ kind: "pass", mac: "Studio" }, async (at, send, judged) => {
+        void send();
+        expect((await at()).sending).toBe(false);
+        judged();
+        const now = await at();
+        expect(now).toMatchObject({ sending: true, working: true });
+        expect(now.bubble).toContain("open Calculator");
+        expect(now.bubble).not.toContain("On screen");
+      });
+    } finally {
+      globalThis.fetch = served;
+    }
   });
 });
 

@@ -16,6 +16,10 @@ export interface PendingSend {
   /** What he pointed at, without the brackets; shown, never part of `text`. */
   context?: string;
   uuid?: string;
+  /** Only listed on the page, nothing is with the manager: judged by the quick agent, or waiting behind one that is. */
+  held?: true;
+  /** The quick agent took the words: it is doing them on screen. */
+  screen?: true;
   /** When he sent it from here, in ms since the epoch; unset for one only listed by the host. */
   at?: number;
   error?: string;

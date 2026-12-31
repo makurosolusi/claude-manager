@@ -65,6 +65,8 @@ export interface TypedOrder {
   text: string;
   /** Takes his held bubble away. */
   off(): void;
+  /** Marks the bubble as done on screen. */
+  took?(): void;
   /** The ordinary send. */
   send(): Promise<boolean>;
 }
@@ -91,6 +93,7 @@ export async function runTyped(order: TypedOrder, deps: TypedDeps = DEPS): Promi
   }
   setScreenMode(managerId, out.mode);
   if (out.kind !== "steps") return pass(order, out.note && { note: out.note, turn: n });
+  order.took?.();
   void follow(order, n, out, deps);
   return true;
 }

@@ -47,11 +47,12 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
     setPending((l) => [...l, { key, text, at: Date.now(), ...(attachments?.length ? { imageCount: attachments.length } : {}) }]);
     return entryFor(key, uuid, text, attachments, now, question, dictated, landed, named).go();
   };
-  /** Lists a message that cannot go yet as on its way; the returned call takes it off, for `send` to list it again. */
-  const hold = (text: string, imageCount = 0): (() => void) => {
+  /** Lists a message that cannot go yet as on its way; the returned call takes it off, for `send` to list it again. Its `took`
+   *  marks it as done on screen. */
+  const hold = (text: string, imageCount = 0): (() => void) & { took(): void } => {
     const key = crypto.randomUUID();
-    setPending((l) => [...l, { key, text, at: Date.now(), ...(imageCount ? { imageCount } : {}) }]);
-    return () => dismiss(key);
+    setPending((l) => [...l, { key, text, at: Date.now(), held: true, ...(imageCount ? { imageCount } : {}) }]);
+    return Object.assign(() => dismiss(key), { took: () => patch(key, { screen: true }) });
   };
   /**
    * How `key` is sent; `uuid` is kept across asks and retries: the host files one message per uuid, so it is never sent twice.

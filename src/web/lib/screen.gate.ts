@@ -43,7 +43,7 @@ export interface BoxSend {
   chat: string;
   out: {
     send(text: string, images?: SentImage[], now?: boolean, question?: boolean, dictated?: boolean, landed?: () => void, uuid?: string, named?: boolean): Promise<boolean>;
-    hold(text: string, images?: number): () => void;
+    hold(text: string, images?: number): (() => void) & { took?(): void };
   };
   /** Send now needs a chat that was just read. */
   fresh: boolean;
@@ -89,7 +89,7 @@ export function boxSends(d: BoxSend): { onSend: Send; onSendNow: Send; onDraft(t
       return going;
     };
     return inTime(load)
-      .then((m) => m.runTyped({ managerId: chat, text, off, send }))
+      .then((m) => m.runTyped({ managerId: chat, text, off, took: off.took, send }))
       .catch((err: unknown) => {
         console.warn(`screen: the typed route of ${chat} failed`, err);
         if (sent) return false; // the send's own failure: the bubble says it

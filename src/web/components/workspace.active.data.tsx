@@ -222,7 +222,7 @@ export type ActiveData = ReturnType<typeof useActiveData>;
 export function chatFacts(d: ActiveData, m: NonNullable<SessionData["manager"]>, changes: ChangesState, open: { onOpenChanges: (entryId: string) => void; onOpenFile?: (path: string) => void }) {
   const { s, act, out, readOnly, teamData, hidePaths, setFill } = d;
   const { chat } = s.view;
-  const sending = out.pending.some((x) => !x.error && x.back !== "done" && x.before === undefined && !(x.uuid && chat.messages.some((msg) => msg.id === x.uuid)));
+  const sending = out.pending.some((x) => !x.held && !x.error && x.back !== "done" && x.before === undefined && !(x.uuid && chat.messages.some((msg) => msg.id === x.uuid)));
   const empty = isEmptyChat(s.view, act.earlier, m.transcriptPath !== null, out.pending.length);
   const crashed = m.status === "exited" && !!m.exit && CRASH_REASONS.includes(m.exit.reason);
   // A short wait for the next read changes nothing on screen; a long one stops what is held from reading as running.
