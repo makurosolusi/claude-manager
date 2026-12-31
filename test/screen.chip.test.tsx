@@ -277,7 +277,7 @@ describe("a kept order", () => {
 
 describe("the ended line", () => {
   test("names the program and the Mac, spoken or typed; without a program as before", () => {
-    for (const typed of [true, undefined]) {
+    for (const typed of [true, undefined] as const) {
       expect(past({ app: "Calculator", typed })).toContain("Done in Calculator · Studio");
       expect(past({ app: "Calculator", end: "stopped", typed })).toContain("Stopped in Calculator · Studio");
     }
