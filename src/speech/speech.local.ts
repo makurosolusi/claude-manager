@@ -1,3 +1,4 @@
+import { DEFAULT_VOICE } from "../voice/voice.config.ts";
 import { SPEAK_LANGUAGES, VOICES } from "./local/local.tts.ts";
 import type { SpeechModel } from "./speech.types.ts";
 
@@ -21,5 +22,5 @@ export const LOCAL_MODELS: readonly SpeechModel[] = [
 export const localListener = (lang: string): SpeechModel | undefined => LOCAL_MODELS.find((m) => m.role === "listen" && m.languages!.includes(lang));
 /** The model that speaks `lang`, undefined when none does. */
 export const localSpeaker = (lang: string): SpeechModel | undefined => LOCAL_MODELS.find((m) => m.role === "speak" && m.languages!.includes(lang));
-/** `voice` when it is one of this computer's, else the first. */
-export const localVoice = (voice: string): string => VOICES.find((v) => v === voice) ?? VOICES[0];
+/** `voice` when it is one of this computer's, else the default one. */
+export const localVoice = (voice: string): string => VOICES.find((v) => v === voice) ?? DEFAULT_VOICE;

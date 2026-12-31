@@ -35,6 +35,8 @@ export const VOICE_RANGES = { awayMin: [1, 120], maxPerHour: [1, 30] } as const;
 export const FALLBACK_VOICES: readonly string[] = ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"];
 /** This computer's speaking model. */
 export const DEFAULT_MODEL = "supertonic-3";
+/** Who speaks until the owner picks another one, and in place of a saved voice this computer does not have. */
+export const DEFAULT_VOICE = "F2";
 
 export const VOICE_DEFAULTS: VoiceSettings = {
   enabled: true,
@@ -44,7 +46,7 @@ export const VOICE_DEFAULTS: VoiceSettings = {
   whenPresent: false,
   baseUrl: "",
   model: DEFAULT_MODEL,
-  voice: "F1",
+  voice: DEFAULT_VOICE,
   lang: null,
   addressProblem: null,
 };

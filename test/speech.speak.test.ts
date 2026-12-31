@@ -58,11 +58,11 @@ describe("speakChain", () => {
     expect(net.calls[0]!.input).toBe("→ —");
   });
 
-  test("the saved voice speaks; the name of another service's voice reads as the first one here", async () => {
+  test("the saved voice speaks; the name of another service's voice reads as the default one here", async () => {
     const r = rig();
     await r.say("a", { voice: "F3" });
     await r.say("b", { voice: "alloy" });
-    expect(net.calls.map((c) => c.voice)).toEqual(["F3", "F1"]);
+    expect(net.calls.map((c) => c.voice)).toEqual(["F3", "F2"]);
   });
 
   test("a failure is thrown and written down, and the next text is tried again", async () => {

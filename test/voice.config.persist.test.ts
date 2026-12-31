@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { runConfig } from "../src/commands/config.command.ts";
 import { configPath, loadConfig } from "../src/config/config.store.ts";
+import { localVoice } from "../src/speech/speech.local.ts";
 import { voiceSettings } from "../src/voice/voice.config.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -28,6 +29,13 @@ test("a voice setting survives a write to another setting", async () => {
   await set("voice.awayMin", "12");
   await set("storePromptText", "false");
   expect((await read()).awayMin).toBe(12);
+});
+
+test("F2 speaks until the owner picks another voice, also in place of one this computer does not have", async () => {
+  expect((await read()).voice).toBe("F2");
+  expect(localVoice("alloy")).toBe("F2");
+  await set("voice.voice", "F3");
+  expect(localVoice((await read()).voice)).toBe("F3");
 });
 
 test("a config.json from before Telegram voice notes were removed still loads: voice.telegram is ignored, where=telegram reads as auto", async () => {
