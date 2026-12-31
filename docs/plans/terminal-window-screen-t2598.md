@@ -48,11 +48,16 @@ He uses Chrome on a Mac, dark theme, Indonesian, often over a slow network. He d
 - **To the front:** the reference of the opener, else `window.open("", "cm-term-<shell>")`, only while the lock is held, so no empty window can open.
 - Reload of the dashboard: finds the lock, shows "In another window". Reload of the window: it is back in the panel for a moment at most.
 - Two dashboards on two devices: only this browser's windows count; the other device goes on showing the terminal (sizes as already built).
-- A browser without Web Locks (page not on https or localhost): no button, no menu entry, no key. Check that the dashboard over the network is one where they exist; if not, use
-  a `BroadcastChannel` question and answer (`who` → `here`, 300 ms) instead of the lock, so that it works there too.
+- A browser without Web Locks: no button, no menu entry, no key. Web Locks need a secure page, and so does the microphone, which he uses on the
+  dashboard over the network: so they exist where he works, and no second way is built.
 - **Voice:** a page that says hello is counted by `src/server/voice.relay.ts` as a place that can speak. The terminal window must never be chosen to read a reply, hold the microphone or count as "he is
   looking at the chat".
 - Nothing of it enters the first load (`test/web.bundle.test.ts`, `test/web.budget.test.ts`).
+
+### Two steps
+1. **The window** (first): `src/web/lib/terminal.window.ts` (address, lock, channel; pure parts apart from the browser's), the page drawn by `main.tsx`, its states, the
+   voice rule on the server. It can be tried by opening the address by hand.
+2. **The panel**: button, menu entry, key, the away state, "bring back", "show the window", the card and the notices.
 
 ### Looking at it
 Pictures (dark, Indonesian): the panel with the button; the window beside the panel with "Ada di jendela lain"; the window with vim; the ended state; a narrow window.
