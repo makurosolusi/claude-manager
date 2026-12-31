@@ -1,7 +1,7 @@
 import { CLAIM_MAX, CONSEQUENCES, type Claim, type Consequence } from "./desktop.types.ts";
 import { tidy } from "./desktop.words.ts";
 
-// The agent's word on what a press leads to: the end of a step, `as "send: arrow beside the message"`.
+// The agent's word on what a press leads to: the end of a step, `as "send: to Rina: 7 am works"`.
 
 const FIRST_WORD = `as: begin with one of ${CONSEQUENCES.join(", ")}.`;
 export const isConsequence = (v: unknown): v is Consequence => (CONSEQUENCES as readonly unknown[]).includes(v);

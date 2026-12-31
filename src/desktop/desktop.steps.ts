@@ -31,7 +31,7 @@ const WINDOW_WORDS = new Set([...PLAIN_OPS, "front", "move", "size"]);
 const WINDOW_FORM = `window takes front, move 0,40, size 900x700, fill, left, right, min, full or close. Another window than the one at work goes first, in quotes: ${FORMS.window}`;
 const PLACE_FORM = `After in comes a window's title in quotes, menubar, dock, desktop or notifications: click "Save" in "Letter"`;
 const DROP_FORM = `To drop in the middle of a window, give its title in quotes: drag "a" in "Plans" to window "Letter"`;
-const AS_FORM = `as goes last, once, with its words in quotes: click 412,96 as "send: arrow beside the message". A name or text that is the word as needs quotes.`;
+const AS_FORM = `as goes last, once, with its words in quotes: click 412,96 as "send: to Rina: 7 am works". A name or text that is the word as needs quotes.`;
 const FLAGS: Record<string, string> = { "--hold": "--hold shift", "--for": "--for 30s", "--pause": "--pause 1s", "--from": "--from 20000" };
 const TIME = /^(\d+(?:\.\d+)?)(ms|s)$/;
 // The dot and what follows it are one group: two runs of digits side by side take quadratic time on a long word.

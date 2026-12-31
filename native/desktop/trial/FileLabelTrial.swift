@@ -61,7 +61,7 @@ func fileLabelTest() -> Never {
   world.secureInput = { false }
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent("files-\(UUID().uuidString)", isDirectory: true)
   try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-  labelCases(&out, folder); fieldCases(&out, folder); boxCases(&out, folder); partCases(&out, folder)
+  labelCases(&out, folder); fieldCases(&out, folder); boxCases(&out, folder); partCases(&out, folder); aroundCases(&out, folder); placeCases(&out, folder)
   do { try FileManager.default.removeItem(at: folder) } catch { log("the folder of the trial stays: \(error)") }
   print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
   exit(0)
@@ -91,6 +91,56 @@ private func labelCases(_ out: inout [String: Bool], _ folder: URL) {
     _ = c.field("hilang", [filename: "hilang.txt" as CFString])
     out["10 a file without an address is something nobody can name"] = opens("hilang.txt")?["kind"] as? String == "other"
   }
+}
+
+/// What stands around a button beside a list of processes.
+private func aroundCases(_ out: inout [String: Bool], _ folder: URL) {
+  func around(_ count: Int, of pressed: String? = nil, dialog: Bool = false) -> [String] {
+    let c = Columns(folder), mac = c.d.mac, area = CGRect(x: 105, y: 200, width: 410, height: 300), rowAt = { (i: Int) in CGRect(x: 110, y: 200 + CGFloat(i) * 15, width: 400, height: 14) }
+    if dialog { c.window.more[kAXSubroleAttribute] = kAXDialogSubrole as CFString }
+    c.window.kids.removeAll { $0.role != kAXButtonRole }
+    _ = mac.add(kAXStaticTextRole, "", CGRect(x: 110, y: 510, width: 200, height: 18), in: c.window, [kAXValueAttribute: "Quit them all?" as CFString])
+    _ = mac.add(kAXButtonRole, "Next", CGRect(x: 320, y: 510, width: 80, height: 20), in: c.window)
+    let list = mac.add(kAXTableRole, "", area, in: c.window)
+    for i in 0..<count {
+      let cell = mac.add("AXCell", "", rowAt(i), in: mac.add(kAXRowRole, "", rowAt(i), in: list))
+      _ = mac.add(kAXStaticTextRole, "", rowAt(i).insetBy(dx: 2, dy: 2), in: cell, [kAXValueAttribute: "Process \(i)" as CFString])
+    }
+    list.more[kAXRowsAttribute] = list.kids.map(\.el) as CFArray
+    return c.judged(pressed ?? "Next", [:])?["context"] as? [String] ?? []
+  }
+  func rows(_ texts: [String]) -> Int { texts.filter { $0.hasPrefix("Process") }.count }
+  let long = around(16), own = around(16, of: "Process 3")
+  out["11 the rows of a long list are not around a button beside it, the other texts are: \(long)"] = rows(long) == 0 && long.contains("Quit them all?")
+  out["11 of the list a row lies in only that one is around it: \(own)"] = rows(own) == 1 && own.contains("Process 3")
+  let short = around(4), asked = around(16, dialog: true)
+  out["11 a short list is, and so is a long one in a dialog: \(short), \(asked)"] = rows(short) == 4 && rows(asked) > 4
+}
+
+/// A text that grows inside of what it scrolls in, as a terminal's does, is still the same one at the same place.
+private func placeCases(_ out: inout [String: Bool], _ folder: URL) {
+  func spot(_ text: CGRect, area: CGRect = CGRect(x: 105, y: 200, width: 410, height: 300), in role: String = kAXScrollAreaRole) -> String? {
+    let c = Columns(folder), mac = c.d.mac
+    c.window.kids.removeAll { $0.role != kAXButtonRole }
+    _ = mac.add(kAXTextAreaRole, "Log", text, in: mac.add(role, "", area, in: c.window))
+    return (try? c.d.click("Log", [:]))?.json["spot"] as? String
+  }
+  let full = spot(CGRect(x: 105, y: 200, width: 410, height: 300)), grown = spot(CGRect(x: 105, y: -400, width: 410, height: 900)), more = spot(CGRect(x: 105, y: -415, width: 410, height: 915))
+  out["12 a text that grew in its scroll area is at the same place"] = full != nil && full == grown && grown == more
+  do {
+    let c = Columns(folder), log = c.d.mac.add(kAXTextAreaRole, "Log", CGRect(x: 105, y: 200, width: 410, height: 300), in: c.d.mac.add(kAXScrollAreaRole, "", CGRect(x: 105, y: 200, width: 410, height: 300), in: c.window))
+    let snap = ((try? c.d.found("Log"))?["snap"] as? Json)?["id"] as? String ?? ""
+    func hash() -> String? { (try? c.d.eyes.look(Act(["verb": "click", "snap": snap, "at": ["ref": 0]] as Json)))?.hash }
+    let before = hash()
+    log.frame = CGRect(x: 105, y: -415, width: 410, height: 915)
+    let after = hash()
+    log.frame = CGRect(x: 105, y: 350, width: 410, height: 150)
+    out["12 so it is found again for a press, and one that moved is not: \(before != nil), \(after != nil)"] = before != nil && before == after && hash() == nil
+  }
+  let half = spot(CGRect(x: 105, y: 350, width: 410, height: 150)), beside = spot(CGRect(x: 105, y: 200, width: 410, height: 150))
+  out["12 two texts in one scroll area are at two places, and so is one of another area"] = half != nil && beside != nil && Set([full, half, beside, spot(CGRect(x: 105, y: 180, width: 410, height: 900), area: CGRect(x: 105, y: 220, width: 410, height: 280))]).count == 4
+  let group = spot(CGRect(x: 105, y: 200, width: 410, height: 300), in: kAXGroupRole), larger = spot(CGRect(x: 105, y: 200, width: 410, height: 315), in: kAXGroupRole)
+  out["12 outside of a scroll area one of another size is another"] = group != nil && larger != nil && group != larger
 }
 
 private func fieldCases(_ out: inout [String: Bool], _ folder: URL) {

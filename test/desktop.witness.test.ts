@@ -76,7 +76,7 @@ test("3: without a claim it goes back to the agent, nobody is asked", async () =
   const r = rigOf(unnamed(), "none");
   const got = await press(r);
   expect(told(r, got)).toEqual(["bad-input", 0, 0, 0]);
-  expect(got).toMatchObject({ message: expect.stringContaining('This has no name. Look at the picture and end the step with what it is and leads to, as "none: …". The first word is one of none, send, call, delete, pay, post, leave, accept, run; none only when one more press puts it back.') });
+  expect(got).toMatchObject({ message: expect.stringContaining('This has no name. Look at the picture and end the step with what it leads to, as "none: …". The first word is one of none, send, call, delete, pay, post, leave, accept, run; none only when one more press puts it back.') });
   expect(await press(r, undefined, key("cmd+k"))).toMatchObject({ refused: "bad-input", message: expect.stringContaining("Nobody can tell what this key does here.") });
   expect(r.rig.count("card")).toBe(0);
 });

@@ -87,6 +87,10 @@ export function riskOf(texts: readonly string[], order: readonly WordRisk[] = RI
   return order.find((r) => all.some((t) => RISK_RE[r].test(t) || WHOLE_NAME[bare(t)] === r)) ?? null;
 }
 
+const LOGIN_RE = new RegExp(RISK_RE.login.source, "gi");
+/** A longer name with a word of signing in and no worse one, such as "Login Items & Extensions" or "Allow guests to log in". "Sign Out…" is no longer than the word. */
+export const holdsLogin = (name: string): boolean => riskOf([name]) === "login" && !isEnding(name) && /\p{L}/u.test(tidy(name).replace(LOGIN_RE, ""));
+
 /** True when a text is a bare confirm, or one of RISKY_RE's words that no list above named. */
 export const isOtherRisk = (s: string): boolean => CONFIRM_RE.test(tidy(s)) || RISKY_RE.test(tidy(s));
 

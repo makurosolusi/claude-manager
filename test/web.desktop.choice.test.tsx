@@ -59,7 +59,7 @@ describe("the cards", () => {
       setCurrentLang(lang);
       expect(swift).toContain(`"${yes}"`);
       const html = draw(view({ ...status({ asks: "unknown" }), choosing: true }));
-      expect(html).toContain(line);
+      expect(html.match(/<label.*?<\/label>/gs)!.map((card) => card.includes(line))).toEqual([false, false, true]); // in the card he pressed
       expect(radios(html)).toEqual([[false, false], [true, false], [false, false]]);
       expect(draw(view(status({ asks: "unknown" })))).not.toContain(line);
     }

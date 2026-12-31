@@ -182,9 +182,10 @@ The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `f
 - `type "Report"` types where the keyboard is. When no text field has it yet, as just after `menu "File > New Folder"`, it waits up to
   2 seconds for one. If a list, a button or another control that takes no text still has it then, the step is refused and you are not
   asked; where a program may draw its own editor, the agent first says what typing there leads to.
-- `click 412,96 as "send: arrow beside the message"` or `key enter as "none: opens the first result"` ends a step with what it leads to. Agents always add it to a
+- `click 412,96 as "send: to Rina: 7 am works"` or `key enter as "none: opens the first result"` ends a step with what it leads to. Agents always add it to a
   click in pixels, a number without a name in the list and Enter outside a plain text. The first word is one of `none`, `send`, `call`, `delete`, `pay`, `post`,
-  `leave`, `accept` and `run` (a command, a script or a program starts or ends, or a setting of the Mac changes); `none` only when one more press puts it back. A single command takes `--as "…"`.
+  `leave`, `accept` and `run` (a command, a script or a program starts or ends, or a setting of the Mac changes); `none` only when one more press puts it back. The words after it stand in the question you get, so they say
+  what goes out and to whom, or what is deleted, paid or started. A single command takes `--as "…"`.
 - `read "Notes"` gives the agent the whole text of that element, also what is not in view; `read` alone that of the document, page, table or list at work. One answer holds 20,000 characters (`--from 20000` goes on), one list 60,000. The text is not kept in the audit, on the page or anywhere else.
 
 - `select "Notes" "Monday"` marks a text, `select "Notes" "Dear" to "Regards"` all between two; `#2` takes the second one.

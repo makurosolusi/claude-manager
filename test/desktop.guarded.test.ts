@@ -172,9 +172,24 @@ describe("a protected program", () => {
   test("a row of System Settings opens its page whatever it is called, a switch and a button in it do not", async () => {
     for (const name of ["Touch ID & Password", "Login Items & Extensions", "Wallet & Apple Pay", "Transfer or Reset"]) {
       expect([name, told(await go(on(SETTINGS, name, "AXStaticText", {}, { row: [name] }), click()))]).toEqual([name, QUICK]);
-      expect([name, "go" in verdict(click(), on(SETTINGS, name, "AXButton", {}, { row: [name] }))]).toEqual([name, false]);
+      expect([name, "go" in verdict(click(), on(SETTINGS, name, "AXButton", {}, { row: [name] }))]).toEqual([name, false]); // it asks or is looked at
       expect([name, "go" in verdict(click(), on(SETTINGS, name, "AXStaticText", { on: false }, { row: [name] }))]).toEqual([name, false]);
     }
+  });
+
+  test("a word of signing in that is part of a longer name is looked at, alone or beside a worse one it asks", async () => {
+    for (const name of ["Login Items & Extensions", "Allow guests to log in", "Show password hints", "Forgot Password", "Automatically log in as"]) {
+      const p = on(SETTINGS, name, "AXButton");
+      expect([name, told(await go(p, click(), undefined, "none"))]).toEqual([name, GOES]);
+      for (const word of ["run", "leave", null] as const) expect([name, word, told(await go(p, click(), undefined, word))]).toEqual([name, word, ASKED]);
+      expect([name, told(await go(p, click(), { leads: "accept", what: "lets others in" }, "none"))]).toEqual([name, AT_ONCE]);
+      expect([name, verdict(click(), on(NEW, name, "AXButton"))]).toMatchObject([name, { ask: "login" }]);
+    }
+    for (const name of ["Sign Out…", "Log In", "Unlock", "Allow", "Masuk", "Password"]) expect([name, verdict(click(), on(SETTINGS, name, "AXButton"))]).toMatchObject([name, { ask: "login" }]);
+    expect(verdict(click(), on(SETTINGS, "Reset Password", "AXButton"))).toMatchObject({ ask: "delete" });
+    expect(verdict(click(), on(SETTINGS, "Sign out and quit all apps", "AXButton"))).toHaveProperty("ask");
+    // The word stands around "Continue", not in its name.
+    expect(verdict(click(), on(SETTINGS, "Continue", "AXButton", {}, { context: ["Sign in to iCloud"] }))).toMatchObject({ ask: "login" });
   });
 
   test("a shortcut in a text is judged by its menu item, not by the name of the document", () => {

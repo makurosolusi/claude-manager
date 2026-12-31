@@ -40,7 +40,7 @@ One verdict in three steps. The first that decides wins.
 1. **Fixed rules, unchanged.** Password fields, the windows no agent may touch, words that name a consequence, protected programs, files that leave this Mac, the bin. They ask or refuse as today, whatever the model says.
 2. **Known and harmless.** It has a name and none of its words is risky: go, as today.
 3. **Unknown** (today `unnamed`, `enter`, `shortcut`). Never a question to the owner by itself. Two witnesses say what it leads to, each with one word of the same closed list:
-   - **The agent**, at the end of the step: `click 412,96 as "send: arrow beside the message"`, `key enter as "none: opens the first result"`. An unknown press without it goes back to the agent, not to the owner, with a sentence that says what to add. Its word counts on every press, also on a named one: it may raise a question and never takes one away that step 1 raises.
+   - **The agent**, at the end of the step: `click 412,96 as "send: to Rina: 7 am works"`, `key enter as "none: opens the first result"`. An unknown press without it goes back to the agent, not to the owner, with a sentence that says what to add. Its word counts on every press, also on a named one: it may raise a question and never takes one away that step 1 raises.
    - **The second look**, only when the agent said `none`: the fast model gets the program's name, the picture of the window and the part around the control. It never hears what the agent said. No answer in time means: ask.
 
    Either one that says anything but `none` is enough to ask. The question then says what it is about: "Send in Telegram?".
@@ -193,5 +193,10 @@ Tried on 28 pictures, all right. The words between "What does" and "lead to?":
 8. A shortcut pressed in a text is judged by its menu item or the witnesses, not by the name of the document (`release.yml`). An item that says
    nothing ("OK", "Continue") is judged by the texts around, also in a text.
 9. A macOS question lying over the window at work is "covered": the agent moves its own window aside. The question itself stays out of reach.
+10. A word of signing in that is only part of a longer name ("Login Items & Extensions") does not ask by itself in a protected program: the second look
+    decides (24 of 24 right on twelve controls of System Settings). Exact names (Sign Out, Allow, Unlock) and every other risky word keep asking.
+11. The other rows of a long list (more than 12) are not around a target outside a dialog or a web page: processes come and go.
+12. The place of something that scrolls is the part of it that shows, not its full height. A terminal's text, a log and a list of processes grow by
+    themselves; with the full height every shortcut there ended in "The screen changed" (4 of 4 before, 0 of 4 after).
 
 Left as it is: `fill` is told as "typing", and the named end of a drag is not told to the second look (both ends are judged by the rules).

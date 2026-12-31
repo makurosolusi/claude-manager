@@ -11,18 +11,18 @@ const SAY = words(
     /** Names the card's own button (native/desktop/Card.swift). */
     onCard: "Click Yes on the card that appeared on this Mac.",
     choice: {
-      risky: ["Risky things only", "Sending, calling, paying, posting, deleting, leaving a call or giving access. Anything else goes without a question."],
+      risky: ["Risky things only", "Sending, calling, paying, posting, deleting, leaving a call, signing out, giving access or running a command. Anything else goes without a question."],
       unknown: ["Risky and unknown things", "Also when a button does not say what it does. That means more questions."],
-      nothing: ["Nothing", "Agents send, pay and delete without asking. Password fields and password managers stay closed, and claude-manager's own window still asks."],
+      nothing: ["Nothing", "Agents send, pay and delete without asking. Password fields and password managers stay closed, and in claude-manager's own window agents still ask."],
     } satisfies Record<AskChoice, [string, string]>,
   },
   {
     title: "Tanya saya sebelum", byDefault: "bawaan",
     onCard: "Klik Ya di kartu yang muncul di layar Mac ini.",
     choice: {
-      risky: ["Hal berisiko saja", "Mengirim, menelepon, membayar, menerbitkan, menghapus, keluar dari panggilan, atau memberi akses. Selain itu berjalan tanpa bertanya."],
+      risky: ["Hal berisiko saja", "Mengirim, menelepon, membayar, menerbitkan, menghapus, keluar dari panggilan atau akun, memberi akses, atau menjalankan perintah. Selain itu berjalan tanpa bertanya."],
       unknown: ["Hal berisiko dan yang belum dikenal", "Juga saat sebuah tombol tidak menyebut kegunaannya. Pertanyaannya jadi lebih sering."],
-      nothing: ["Tidak ada", "Agent mengirim, membayar, dan menghapus tanpa bertanya. Kolom password dan pengelola password tetap tertutup, dan jendela claude-manager sendiri tetap bertanya."],
+      nothing: ["Tidak ada", "Agent mengirim, membayar, dan menghapus tanpa bertanya. Kolom password dan pengelola password tetap tertutup, dan di jendela claude-manager sendiri agent tetap bertanya."],
     },
   },
 );
@@ -40,10 +40,10 @@ export function DesktopChoice({ asks, busy, here, choosing, onChoose }: { asks: 
       <div className="grid gap-2 md:grid-cols-3" role="radiogroup" aria-label={t.title}>
         {ASK_CHOICES.map((c) => (
           <Choice key={c} name="desktop-ask" checked={shown === c} disabled={busy} title={t.choice[c][0]} badge={c === "risky" ? t.byDefault : undefined}
-            text={t.choice[c][1]} onChange={() => { setPressed(here && c === "nothing" ? null : c); onChoose(c); }} />
+            text={t.choice[c][1]} onChange={() => { setPressed(here && c === "nothing" ? null : c); onChoose(c); }}
+            waiting={c === "nothing" ? choosing && t.onCard : undefined} />
         ))}
       </div>
-      <p role="status" className={choosing ? "text-sm" : "sr-only"}>{choosing && t.onCard}</p>
     </Panel>
   );
 }

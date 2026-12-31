@@ -84,10 +84,12 @@ export function DesktopPicture({ status, now, privacy }: { status: DesktopStatus
   const line = status.canWatch ? live : caption;
   // Kept as it was pressed: the next status read may name a newer picture.
   const [viewed, setViewed] = useState<LightboxImage | null>(null);
+  // Watched from elsewhere the live line stands ready, but at rest nothing comes over it.
+  const large = seen || coming || (status.canWatch && (status.state !== "ready" || drawn !== undefined));
   return (
     <figure className="flex min-w-0 flex-col gap-1">
       {/* A whole screen's height only once there is something to show or on its way; an empty one reads as broken. */}
-      <div className={`flex w-full items-center justify-center overflow-hidden rounded-lg bg-muted ${status.canWatch || seen || coming ? "aspect-[16/10] max-h-[70vh]" : "h-40"}`}>
+      <div className={`flex w-full items-center justify-center overflow-hidden rounded-lg bg-muted ${large ? "aspect-[16/10] max-h-[70vh]" : "h-40"}`}>
         {status.canWatch ? <LivePicture empty={coming ? t.first : away ? t.here : t.nothing} onDrawn={setDrawn} />
           : seen ? (
             <PictureButton name={caption!} onOpen={() => setViewed(seenPicture(`${SEEN_URL}?at=${seen.at}`, caption!))} pinned className="size-full">

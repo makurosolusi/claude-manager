@@ -110,7 +110,7 @@ export const SAY = words(
     step: (n: number, of: number) => `Step ${n} of ${of}`,
     waiting: "An agent is waiting for your answer.",
     askHidden: "The agent is asking you. Answer on the card on this Mac.",
-    onCard: "Answer on the card on this Mac.",
+    onCard: "To agree, click Yes on the card that appeared on this Mac.",
     detailLine: ({ kind, text }: AskDetail) => kind === "text" ? `Text: “${text}”` : kind === "keys" ? `How: ${text}` : kind === "value" ? `Choice: ${text}` : `To: ${text}`,
     verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", set: "Set", select: "Select text in", pick: "Choose in", choose: "Choose", window: "Close the window", file: "Use a file in" } satisfies Record<Act["verb"], string>,
     /** Only closing a window is ever asked; what goes on without a question is any arranging (`bare`). */
@@ -169,7 +169,7 @@ export const SAY = words(
     step: (n, of) => `Langkah ${n} dari ${of}`,
     waiting: "Agent menunggu jawaban Anda.",
     askHidden: "Agent bertanya kepada Anda. Jawab di kartu yang muncul di layar Mac ini.",
-    onCard: "Jawab di kartu yang muncul di layar Mac ini.",
+    onCard: "Untuk setuju, klik Ya di kartu yang muncul di layar Mac ini.",
     detailLine: ({ kind, text }) => kind === "text" ? `Teks: “${text}”` : kind === "keys" ? `Cara: ${text}` : kind === "value" ? `Pilihan: ${text}` : `Ke: ${text}`,
     verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", set: "Atur", select: "Pilih teks di", pick: "Pilih di", choose: "Pilih", window: "Tutup jendela", file: "Pakai file di" },
     closes: "Tutup jendela",

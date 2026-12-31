@@ -9,7 +9,7 @@ import { neverApp, protectedApp } from "./desktop.programs.ts";
 import { intoRule, panelRule, pathByHand, pathRule } from "./desktop.saves.ts";
 import { startRule } from "./desktop.starts.ts";
 import { READ_FROM_MAX, SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Hold, type Kind, type Opens, type Place, type Point, type Probe, type Risk, type Target, type Verdict, type WindowOp, type Zone } from "./desktop.types.ts";
-import { isBareStop, isEnding, isOtherRisk, isVague, riskOf, tidy, withoutReplacing } from "./desktop.words.ts";
+import { holdsLogin, isBareStop, isEnding, isOtherRisk, isVague, riskOf, tidy, withoutReplacing } from "./desktop.words.ts";
 import { FINDER_ID, inSpotlight, isEndingItem, isEndingKey, isMenuItem, isSwitchKey, isTab, isUnsaidEnd, keysIn, opensKnown, unsaid, zoneRule } from "./desktop.zones.ts";
 
 export { neverApp, protectedApp };
@@ -687,6 +687,8 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   if (ours || (isProtected(probe) && alwaysAsks(act, probe))) return { ask: "protected-app", name: about || probe.app, ...ours };
   if (isProtected(probe) && hidesText(act, probe)) return { refuse: "bad-input", what: ENTER_ALONE };
   const verdict = general(act, probe, into, lean);
+  // The words cannot tell a page called "Login Items" from signing in; the second look can, and what it does not know it asks.
+  if (isProtected(probe) && "ask" in verdict && verdict.ask === "login" && act.verb === "click" && holdsLogin(nameOf(probe.target))) return { unknown: "protected-app", name: about };
   if (!isProtected(probe) || looksAround(act, probe) || "ask" in verdict || "refuse" in verdict) return verdict;
   // No name: the agent has to say what it is. A scroll and a drawing need none, as everywhere.
   const known = act.verb === "drag" && "unknown" in verdict && verdict.unknown === "unnamed" ? "" : about || (act.verb === "key" ? tidy(probe.effect ?? "") : "");

@@ -70,7 +70,7 @@ export type StepAct = Exclude<Act, { verb: "draw" }> extends infer A ? A extends
  */
 export const CONSEQUENCES = ["none", "send", "call", "delete", "pay", "post", "leave", "accept", "run"] as const;
 export type Consequence = (typeof CONSEQUENCES)[number];
-/** The agent's own word on a press, the end of a step: `as "send: arrow beside the message"`. It may raise a question and never takes one away. what: "" when it said none. */
+/** The agent's own word on a press, the end of a step: `as "send: to Rina: 7 am works"`. It may raise a question and never takes one away. what: "" when it said none. */
 export interface Claim { leads: Consequence; what: string }
 export const CLAIM_MAX = 120;
 /** What the owner wants to be asked before: what has a consequence (also when nothing is stored), that and whatever nobody knows, or nothing. */

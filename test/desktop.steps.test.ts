@@ -268,7 +268,7 @@ describe("parseSteps", () => {
   test("as ends a step with what it leads to", () => {
     const claim = (text: string, snap?: string) => steps(text, snap)[0]!.claim;
     expect(steps(`click "Save" in "Settings" as "none"`)).toMatchObject([{ place: { at: "window", title: "Settings" }, claim: { leads: "none", what: "" } }]);
-    expect(claim(`click 412,96 as "send: arrow beside the message"`, "s1")).toEqual({ leads: "send", what: "arrow beside the message" });
+    expect(claim(`click 412,96 as "send: to Rina: 7 am works"`, "s1")).toEqual({ leads: "send", what: "to Rina: 7 am works" });
     expect(claim(`key enter as "None: opens  the first result"`)).toEqual({ leads: "none", what: "opens the first result" });
     expect(claim(`key enter as "pay: ${"x".repeat(500)}"`)!.what).toHaveLength(CLAIM_MAX);
     // Without it, and as a name.

@@ -11,9 +11,9 @@ import type { PressQuestion } from "./desktop.second.ts";
 /** The kind of question each word is. */
 const RISK_OF: Record<Exclude<Consequence, "none">, Risk> = { send: "send", call: "send", delete: "delete", pay: "pay", post: "publish", leave: "login", accept: "sign", run: "protected-app" };
 
-const FIRST_WORD = `"none: …". The first word is one of ${CONSEQUENCES.join(", ")}; none only when one more press puts it back.`;
-const SAY_WHAT = `This has no name. Look at the picture and end the step with what it is and leads to, as ${FIRST_WORD}`;
-const SAY_WHAT_KEY = `Nobody can tell what this key does here. Look at the picture and end the step with what it does and leads to, as ${FIRST_WORD}`;
+const FIRST_WORD = `"none: …". The first word is one of ${CONSEQUENCES.join(", ")}; none only when one more press puts it back. The words after it are the question the owner reads, in his language: what goes out and to whom, not how the button looks.`;
+const SAY_WHAT = `This has no name. Look at the picture and end the step with what it leads to, as ${FIRST_WORD}`;
+const SAY_WHAT_KEY = `Nobody can tell what this key does here. Look at the picture and end the step with what it leads to, as ${FIRST_WORD}`;
 
 export interface Heard {
   act: Act;
