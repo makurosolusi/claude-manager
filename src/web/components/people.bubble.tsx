@@ -69,7 +69,7 @@ export interface BubbleProps {
   /** The quoted person's name, when it is not `name`. */
   quoteFrom?: string;
   /** Something that is not shown as a file: its line, and what a screen reader says for it (with a file: instead of its name). */
-  media?: { said: string; line: ReactNode };
+  media?: { said: string; line: ReactNode; /** It lies on the page itself, without a bubble: a sticker. */ free?: boolean };
   /** False: nothing can be done with this message, so it has no options button. */
   menu?: boolean;
 }
@@ -99,7 +99,7 @@ export const PeopleBubble = memo(function PeopleBubble({ message: m, name, tight
       {/* On a phone a little narrower, so the floating robot (60 px) fits beside it instead of on it. */}
       <div data-bubble={mine ? "mine" : "theirs"} data-companion-row="" {...(menu && press)}
         className={cn("relative flex max-w-[min(85%,36rem)] max-sm:max-w-[81%] min-w-20 flex-col gap-1 rounded-xl px-2 py-1.5 shadow-xs group-focus-visible/msg:outline-2 group-focus-visible/msg:outline-offset-2 group-focus-visible/msg:outline-ring group-focus-visible/msg:outline-solid pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]",
-          mine ? "bg-[color-mix(in_oklab,var(--tone-info-border)_45%,var(--background))]" : "bg-card dark:bg-[color-mix(in_oklab,var(--foreground)_14%,var(--background))]", tail && (mine ? "rounded-br-sm" : "rounded-bl-sm"), (picture || !m.text.trim()) && "px-1.5", bare && "p-1", edited && "min-w-28")}>
+          mine ? "bg-[color-mix(in_oklab,var(--tone-info-border)_45%,var(--background))]" : "bg-card dark:bg-[color-mix(in_oklab,var(--foreground)_14%,var(--background))]", tail && (mine ? "rounded-br-sm" : "rounded-bl-sm"), (picture || !m.text.trim()) && "px-1.5", bare && "p-1", edited && "min-w-28", media?.free && "bg-transparent shadow-none dark:bg-transparent")}>
         {special ? <p className="flex items-start gap-1.5 text-sm text-muted-foreground italic"><special.Icon aria-hidden className="mt-0.5 size-4 shrink-0" /><span>{special.text}{spacer}</span></p> : (
           <>
             {from && !tight && <p dir="auto" data-from="" title={from.name} className={cn("truncate px-0.5 text-xs font-semibold", from.color)}>{from.name}</p>}
@@ -117,13 +117,20 @@ export const PeopleBubble = memo(function PeopleBubble({ message: m, name, tight
         </button>}
       </div>
       {failed && (
-        <button type="button" onClick={() => acts.retry(m)} className="focus-ring mt-0.5 min-h-6 max-w-[85%] rounded-sm text-right text-xs font-medium [overflow-wrap:anywhere] text-tone-danger-fg hover:underline pointer-coarse:min-h-touch">
-          {m.local?.unsure && m.local.error ? m.local.error : <>{t.notSent}{m.local?.error ? ` (${m.local.error.replace(/[.\s]+$/, "")})` : ""}</>}
+        <button type="button" onClick={() => acts.retry(m)} className="focus-ring mt-0.5 min-h-6 max-w-[85%] rounded-sm text-right text-xs [overflow-wrap:anywhere] text-tone-danger-fg pointer-coarse:min-h-touch">
+          {m.local?.unsure && m.local.error ? m.local.error : `${t.notSent}${m.local?.error ? ` (${m.local.error.replace(/[.\s]+$/, "")})` : ""}.`}{" "}
+          <span className="font-medium underline underline-offset-2">{m.local?.unsure ? t.checkNow : t.tryAgain}</span>
         </button>
       )}
+      {m.state === "waiting" && m.local?.note && <p className="mt-0.5 max-w-[85%] text-right text-xs text-muted-foreground">{m.local.note}</p>}
     </li>
   );
 });
+
+/** The date over the messages of a day. It stays in sight while he scrolls; one that then lies over a message goes (`useChatScroll` marks it). */
+export const DayLabel = ({ children }: { children: string }) => (
+  <h3 data-day="" className="pointer-events-none sticky top-2 z-(--z-raised) mx-auto mt-3 mb-1 rounded-lg bg-popover px-3 py-1 text-xs text-muted-foreground shadow-md data-over:opacity-0 motion-safe:transition-opacity motion-safe:duration-200">{children}</h3>
+);
 
 /** "Ana joined with your code.": what happened, in the middle, not something they wrote. The buttons go once the owner wrote back. */
 export function JoinedRow({ message: m, name, stop, onHello, onBlock }: { message: ShownMessage; name: string; stop: boolean; onHello?: () => void; onBlock?: () => void }) {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { ArrowDown, ArrowLeft, Copy, Download, FileDown, Lock, Reply, RotateCw, Trash2 } from "lucide-react";
 import type { ChatPatch, QuoteView } from "../../people/people.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { bubbleElement, JoinedRow, PeopleBubble, type BubbleActs } from "@/components/people.bubble.tsx";
+import { bubbleElement, DayLabel, JoinedRow, PeopleBubble, type BubbleActs } from "@/components/people.bubble.tsx";
 import { PeopleComposer } from "@/components/people.composer.tsx";
 import { saveAs, saveFile } from "@/components/people.file.tsx";
 import { PeopleHeader } from "@/components/people.header.tsx";
@@ -188,7 +188,7 @@ function Thread({ device, onBack, backClass, store }: PeopleThreadProps) {
             {!loaded && !wrong && <p role="status" className="py-6 text-center text-sm text-muted-foreground">{t.loading}</p>}
             {days.map((day) => (
               <section key={day.key} aria-label={day.label} className="flex flex-col">
-                <h3 className="pointer-events-none sticky top-2 z-(--z-raised) mx-auto mt-3 mb-1 rounded-lg bg-popover px-3 py-1 text-xs text-muted-foreground shadow-md">{day.label}</h3>
+                <DayLabel>{day.label}</DayLabel>
                 <ul className="flex flex-col">
                   {day.rows.flatMap(({ msg: { id, msg }, tight, tail }) => [
                     msg.seq === lineSeq && <li key="unread" className="my-2 bg-background/70 py-1.5 text-center text-xs font-medium text-foreground">{unreadLine(scroll.line!.count)}</li>,

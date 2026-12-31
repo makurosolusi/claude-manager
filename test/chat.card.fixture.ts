@@ -31,6 +31,12 @@ export const service = (chat: number, id: number, from: number, action: Raw): Ra
 export const photo = (id: number, over: Raw = {}): Raw => ({
   media: { _: "messageMediaPhoto", photo: { _: "photo", id: long(id), accessHash: long(1), fileReference: new Uint8Array([1]), date: T0, dcId: 2, sizes: [{ _: "photoSize", type: "m", w: 320, h: 240, size: 9_000 }, { _: "photoSize", type: "x", w: 1280, h: 960, size: 90_000 }, { _: "photoSize", type: "w", w: 2560, h: 1920, size: 900_000 }] }, ...over },
 });
+export const thumb = (type: string, w: number, h: number): Raw => ({ _: "photoSize", type, w, h, size: w * h });
+export const STICKER: Raw = { _: "documentAttributeSticker", alt: "😂", stickerset: { _: "inputStickerSetEmpty" } };
+/** A sticker, video or GIF, by its attributes. `over`: of the message's media. */
+export const doc = (id: number, mimeType: string, attributes: Raw[], thumbs: Raw[] = [], over: Raw = {}, size = 40_000): Raw => ({
+  media: { _: "messageMediaDocument", document: { _: "document", id: long(id), accessHash: long(1), fileReference: new Uint8Array([1]), date: T0, dcId: 2, mimeType, size, attributes, thumbs }, ...over },
+});
 export const peersOf = (raw: Raw[]): PeersIndex => PeersIndex.from({ users: raw.filter((p) => p._ === "user"), chats: raw.filter((p) => p._ !== "user") } as never);
 
 /** The error the library throws for one of Telegram's codes. */
@@ -74,6 +80,8 @@ export class FakeTelegram {
   private readonly random = new Map<string, Raw>();
   private events: ChatsEvents | null = null;
   pictures = 0;
+  /** Where each picture was asked for. */
+  pictured: unknown[] = [];
   mostPictures = 0;
 
   chat(id: number, messages: Raw[], dialog: Raw = {}): this {
@@ -184,7 +192,8 @@ export class FakeTelegram {
         return this.message(raw);
       })),
       read: (chat, upTo) => does("read", () => { this.kept(chat).dialog.readInboxMaxId = upTo; }),
-      picture: async () => {
+      picture: async (at) => {
+        this.pictured.push(at);
         this.mostPictures = Math.max(this.mostPictures, ++this.pictures);
         return does("picture", () => PNG).finally(() => this.pictures--);
       },

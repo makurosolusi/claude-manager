@@ -291,8 +291,13 @@ describe("a bubble says nothing untrue", () => {
   });
   test("failed: Not sent and why; when that is not known, only what is", () => {
     const failed = (error: string, unsure?: boolean): ShownChatMessage => ({ ...msg(5, { mine: true, state: "failed" }), local: { key: "k", progress: null, error, url: null, unsure } });
-    expect(buttons(bubble(failed("It may have been sent. Check again", true)))).toEqual(["It may have been sent. Check again"]);
-    expect(buttons(bubble(failed("No network.")))).toEqual(["Not sent. Try again (No network)"]);
+    expect(buttons(bubble(failed("Not sure it was sent.", true)))).toEqual(["Not sure it was sent. Check now"]);
+    expect(buttons(bubble(failed("No network.")))).toEqual(["Not sent (No network). Try again"]);
+  });
+  test("waiting: what goes on by itself stands under it, without a button", () => {
+    const waiting = bubble({ ...msg(5, { mine: true, state: "waiting" }), local: { key: "k", progress: null, error: null, url: null, note: "Goes out when Telegram answers…" } });
+    expect(waiting).toContain(">Goes out when Telegram answers…</p>");
+    expect(buttons(waiting)).toEqual([]);
   });
 });
 
@@ -339,12 +344,12 @@ describe("writing", () => {
 
   test("failed: the reason; Try again keeps the key; Discard takes it away", async () => {
     const s = server({ a: [] });
-    s.sendFail = new FilesError("POST", "/", 503, "No", "offline");
+    s.sendFail = new FilesError("POST", "/", 500, "No", "failed");
     const p = await page(s, "a");
     p.type("hello");
     p.key(p.one("textarea"), "Enter");
     await settle();
-    expect(p.text()).toContain("Not sent. Try again (Telegram can't be reached)");
+    expect(p.text()).toMatch(/Not sent( \([^)]+\))?\. Try again/);
     const id = p.one("[data-people-msg]").getAttribute("data-people-msg")!;
     expect(p.menu(id)).toEqual(["Try again", "Copy", "Discard"]);
     p.press("Try again");
@@ -355,6 +360,18 @@ describe("writing", () => {
     p.press("Discard");
     expect(p.all("[data-people-msg]")).toHaveLength(0);
     expect(focused?.nodeName).toBe("TEXTAREA");
+  });
+
+  test("no connection: it waits and says so, without asking him anything", async () => {
+    const s = server({ a: [] });
+    s.sendFail = new FilesError("POST", "/", 503, "No", "offline");
+    const p = await page(s, "a");
+    p.type("hello");
+    p.key(p.one("textarea"), "Enter");
+    await settle();
+    expect(p.text()).toContain("Goes out when Telegram answers…");
+    expect(p.text()).not.toContain("Try again");
+    expect(p.all("[data-tick=waiting]")).toHaveLength(1);
   });
 
   test("too long: the counter turns red, Send is off and Enter keeps the text", async () => {

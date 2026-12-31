@@ -86,7 +86,7 @@ export function PeopleFile({ message, name, now, get }: FileProps) {
 }
 
 /** Blobs of pictures as addresses, only when their first bytes are really a picture; freed when the row goes. */
-function usePicture(id: string | null, get: GetFile): { src: string | null; error: string | null } {
+export function usePicture(id: string | null, get: GetFile): { src: string | null; error: string | null } {
   const [state, setState] = useState<{ src: string | null; error: string | null }>({ src: null, error: null });
   useEffect(() => {
     if (!id) return;
@@ -107,8 +107,8 @@ function usePicture(id: string | null, get: GetFile): { src: string | null; erro
 }
 
 /** True once the element came near the visible part of its scroller; stays true. */
-function useNear() {
-  const ref = useRef<HTMLButtonElement>(null);
+export function useNear<E extends Element>() {
+  const ref = useRef<E>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
     if (near || !ref.current) return;
@@ -133,7 +133,7 @@ export function pictureBox(size: Size | null): { width: number; aspectRatio: str
 /** A picture in a bubble: the preview at once, the picture when near; a click shows it large. */
 export function PeoplePicture({ message, name, now, get, bare }: FileProps & { /** No text under it: the time sits on the picture. */ bare: boolean }) {
   const { file, mine, local } = message;
-  const { ref, near } = useNear();
+  const { ref, near } = useNear<HTMLButtonElement>();
   const ready = !local && canOpen(file, mine);
   const { src, error } = usePicture(ready && near ? file.id : null, get);
   const thumb = useMemo(() => thumbView(file.thumb), [file.thumb]);

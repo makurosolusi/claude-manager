@@ -67,8 +67,8 @@ export function ChatsConnect({ state, onLink, onPassword, onCancel }: ChatsConne
   const busy = pending || (state.step === "password" && state.busy);
   const trouble = state.step !== "trouble" ? "" : state.why === "offline" ? t.offline : state.why === "vault" ? t.vault : state.why === "app" ? t.refused
     : state.why === "failed" ? t.failed : state.until === null ? t.waitSome : t.wait(clockAt(state.until));
-  const spoken = failure ?? (view === "one" ? [refused ? trouble : "", needHash ? t.hashOnly : `${t.step(1)}. ${t.numbers}`].filter(Boolean).join(" ")
-    : view === "two" ? `${t.step(2)}. ${t.scanTitle}` : view === "password" ? (wrong ? t.wrong : t.password) : view === "row" ? "" : trouble);
+  const spoken = failure ?? (view === "one" ? [refused ? trouble : "", needHash ? t.hashOnly : `${t.register}. ${t.once}`].filter(Boolean).join(" ")
+    : view === "two" ? `${t.last}. ${t.scanTitle}` : view === "password" ? (wrong ? t.wrong : t.password) : view === "row" ? "" : trouble);
 
   // The focus follows a new view, not the card's own appearing.
   const seen = useRef(view);
@@ -166,25 +166,30 @@ export function ChatsConnect({ state, onLink, onPassword, onCancel }: ChatsConne
   } else if (view === "one") {
     body = (
       <>
-        <p className={QUIET}>{t.step(1)}</p>
-        <h3 className="text-sm font-medium">{t.numbers}</h3>
+        <h3 className="text-sm font-medium">{t.register}</h3>
+        <p className={QUIET}>{t.once}</p>
         {refused && <p className={BAD}>{trouble}</p>}
-        <Form linkRef={takeFirst} />
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-medium">{needHash ? t.hashOnly : t.paste}</span>
-          <textarea rows={3} readOnly={pending} aria-busy={pending} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
-            placeholder={needHash ? undefined : t.how(isMacPlatform(clientPlatform()) ? "⌘" : "Ctrl+")}
-            className="focus-ring w-full min-w-0 resize-none rounded-md border border-input bg-transparent px-3 py-2 text-base placeholder:text-muted-foreground md:text-sm dark:bg-input/30"
-            onPaste={onPaste}
-            onChange={(e) => {
-              const field = e.currentTarget;
-              const whole = field.value.length - typed.current > 1;
-              typed.current = field.value.length;
-              take(field.value, field, whole);
-            }} />
-        </label>
+        <ol className="flex list-decimal flex-col gap-3 pl-4 text-xs marker:font-medium">
+          <Form linkRef={takeFirst} />
+          <li>
+            <label className="flex flex-col gap-1.5">
+              <span>{needHash ? t.hashOnly : t.paste(isMacPlatform(clientPlatform()) ? "⌘" : "Ctrl+")}</span>
+              <textarea rows={2} readOnly={pending} aria-busy={pending} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+                placeholder={needHash ? undefined : t.here}
+                className="focus-ring w-full min-w-0 resize-none rounded-md border border-input bg-transparent px-3 py-2 text-base placeholder:text-muted-foreground md:text-sm dark:bg-input/30"
+                onPaste={onPaste}
+                onChange={(e) => {
+                  const field = e.currentTarget;
+                  const whole = field.value.length - typed.current > 1;
+                  typed.current = field.value.length;
+                  take(field.value, field, whole);
+                }} />
+            </label>
+          </li>
+        </ol>
         {pending && <SkeletonBar className="h-2 w-full" />}
         {problem}
+        <p className={QUIET}>{t.next}</p>
         <details className={QUIET}>
           <summary className="focus-ring cursor-pointer rounded-sm py-1 max-sm:py-3 pointer-coarse:py-3">{t.errorOnly}</summary>
           <ul className="list-disc pl-5">{t.errorSteps.map((line) => <li key={line}>{line}</li>)}</ul>
@@ -196,7 +201,7 @@ export function ChatsConnect({ state, onLink, onPassword, onCancel }: ChatsConne
   } else if (view === "two") {
     body = (
       <>
-        <p className={QUIET}>{t.step(2)}</p>
+        <p className={QUIET}>{t.last}</p>
         <h3 ref={takeFirst} tabIndex={-1} className={HEADING}>{t.scanTitle}</h3>
         {state.step === "scan" ? <Code url={state.url} label={t.code} /> : <SkeletonBar className={CODE_BOX} />}
         <ol className="list-decimal pl-5 text-xs">{t.scanSteps.map((line) => <li key={line}>{line}</li>)}</ol>
@@ -247,22 +252,32 @@ export function ChatsConnect({ state, onLink, onPassword, onCancel }: ChatsConne
   );
 }
 
-/** Where to get the numbers, and the words for Telegram's form. The short name is made once per opening. */
+/** The first two things to do: open Telegram's page, and send its form with these words. The short name is made once per opening. */
 function Form({ linkRef }: { linkRef: Ref<HTMLAnchorElement> }) {
   const t = SAY();
   const [short] = useState(shortName);
   return (
     <>
-      <a ref={linkRef} href={APPS_URL} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ size: "sm" }), "self-start whitespace-normal")}>
-        {t.open}<ExternalLink aria-hidden />
-      </a>
-      <p className={QUIET}>{t.signIn}</p>
-      <p className={QUIET}>{t.form}</p>
-      <dl className="flex flex-col gap-1 max-sm:gap-3 pointer-coarse:gap-3">
-        <Word name={t.title} value={APP_TITLE} />
-        <Word name={t.short} value={short} />
-        <Word name={t.platform} value={PLATFORM} />
-      </dl>
+      <li>
+        <div className="flex flex-col gap-1.5">
+          <p>{t.signIn}</p>
+          <a ref={linkRef} href={APPS_URL} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ size: "sm" }), "self-start whitespace-normal")}>
+            {t.open}<ExternalLink aria-hidden />
+          </a>
+        </div>
+      </li>
+      <li>
+        <div className="flex flex-col gap-1.5">
+          <p>{t.form}</p>
+          <dl className="flex flex-col gap-1 max-sm:gap-3 pointer-coarse:gap-3">
+            <Word name={t.title} value={APP_TITLE} />
+            <Word name={t.short} value={short} />
+            <Word name={t.platform} value={PLATFORM} />
+          </dl>
+          <p>{t.create}</p>
+          <p className="text-muted-foreground">{t.already}</p>
+        </div>
+      </li>
     </>
   );
 }

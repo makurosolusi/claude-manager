@@ -1,5 +1,5 @@
 // The list of his Telegram conversations: the order, what a row says, the pages, and signing this computer out.
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -7,7 +7,7 @@ import type { ChatRow, ChatsState } from "../src/chats/chats.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { ChatsList, lastText, sortChats, type ReadyChats } from "../src/web/components/chats.list.tsx";
 import type { ChatsApi } from "../src/web/lib/chats.client.ts";
-import { ChatsStore } from "../src/web/lib/chats.store.ts";
+import { ChatsStore, RESEND_FOR_MS } from "../src/web/lib/chats.store.ts";
 import { FilesError } from "../src/web/lib/workspace.files.ts";
 import { installTinyDom, markupOf, press, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -26,16 +26,19 @@ let store: ChatsStore;
 let box: HTMLElement;
 let root: Root | null = null;
 let opened: string[] = [];
+/** The store's timers, in the test's hands. */
+let waits: (() => void)[] = [];
 let undo: (() => void)[] = [];
 beforeAll(() => { undo = [installTinyDom(), stubDialog()]; });
 afterAll(async () => { await Bun.sleep(20); for (const fn of undo.reverse()) fn(); });
 beforeEach(() => {
-  unlinks = 0; opened = [];
+  unlinks = 0; opened = []; waits = [];
   unlink = async () => ({ step: "unlinked", app: true, ended: false });
   store = new ChatsStore({ async state() { if (answer instanceof FilesError) throw answer; return answer; }, unlink() { unlinks++; return unlink(); },
-    async page(id: string) { return { chat: row(id), messages: [], more: false, firstUnread: null }; }, async send() { throw refused; } } as unknown as ChatsApi, (() => () => {}) as never);
+    async page(id: string) { return { chat: row(id), messages: [], more: false, firstUnread: null }; }, async send() { throw refused; } } as unknown as ChatsApi, (() => () => {}) as never,
+    { set: (fn) => waits.push(fn), clear: () => {} });
 });
-afterEach(() => { flushSync(() => root?.unmount()); root = null; setCurrentLang("en"); });
+afterEach(() => { flushSync(() => root?.unmount()); root = null; setCurrentLang("en"); setSystemTime(); });
 
 const mains = new Map<string, HTMLElement>();
 function List({ size, current }: { size: number; current: string | null }) {
@@ -151,6 +154,11 @@ test("a conversation with a message that failed says so in its row, in place of 
     store.open("1");
     store.send("1", "x");
     await settle();
+    if (code === "unsure") { // tried again by itself until its time is over
+      setSystemTime(new Date(Date.now() + RESEND_FOR_MS + 1));
+      for (const fn of waits.splice(0)) fn();
+      await settle();
+    }
     const { key } = store.snapshot().thread!.messages.at(-1)!.local!;
     store.back();
     flushSync(() => {});
@@ -168,8 +176,8 @@ test("a conversation with a message that failed says so in its row, in place of 
   expect(says("en", 5)).not.toContain("Not sent");
   expect(html()).toContain("data-tick");
   await fail("unsure");
-  expect(says("en", 4)).toContain(" · May not have been sent · ");
-  expect(says("id", 5)).toContain(" · Mungkin belum terkirim · ");
+  expect(says("en", 4)).toContain(" · Not sure it was sent · ");
+  expect(says("id", 5)).toContain(" · Belum pasti terkirim · ");
 });
 
 test("Disconnect asks once; Cancel changes nothing; pressed twice it calls once", async () => {

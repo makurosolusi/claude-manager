@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { chatOf, messageOf, meOf, quoteFrom, type MapContext } from "../src/chats/chats.map.ts";
 import { kindOf, troubleOf } from "../src/chats/chats.mtcute.ts";
-import { ANA, answers, bigGroup, BOT, FakeTelegram, GONE, GROUP, ME, msg, photo, rpc, service, smallGroup, SUPER, user } from "./chat.card.fixture.ts";
+import { ANA, answers, bigGroup, BOT, doc, FakeTelegram, GONE, GROUP, ME, msg, photo, rpc, service, smallGroup, STICKER, SUPER, thumb, user } from "./chat.card.fixture.ts";
 
 // Telegram's answers as rows and messages of the contract. Raw answers go through the library's own classes, as in the program.
 
@@ -111,6 +111,64 @@ describe("a message", () => {
     // Without words: what it is, and a name only when it has one of its own.
     expect(quoteFrom(m.message, { ...target, text: "", file: { name: "photo.jpg" } as never }, true)).toMatchObject({ quoteMedia: "photo", quote: { text: "", fileName: null } });
     expect(quoteFrom(m.message, { ...target, text: "", media: { kind: "file", name: "a.pdf", size: 1, seconds: null } }, true)).toMatchObject({ quoteMedia: "file", quote: { fileName: "a.pdf" } });
+  });
+});
+
+describe("the still of a sticker or a moving picture", () => {
+  const tg = world();
+  const of = (media: Record<string, unknown>) => {
+    const { message, photoAt } = messageOf(tg.message(msg(ANA, 7, "", ANA, media)), alone);
+    expect(message.file).toBeNull();
+    return { media: message.media!, at: photoAt as { type?: string; raw?: { type?: string }; width?: number } | null };
+  };
+  const video = { _: "documentAttributeVideo", duration: 3, w: 640, h: 640 };
+  const outline = { _: "photoPathSize", type: "j", bytes: new Uint8Array([1]) };
+  const stripped = { _: "photoStrippedSize", type: "i", bytes: new Uint8Array([1, 40, 40, 0]) };
+
+  test("a static sticker is its own file, unless that is too big", () => {
+    const small = of(doc(1, "image/webp", [STICKER], [thumb("m", 320, 320)]));
+    expect([small.media.still, small.media.name, small.at?.type]).toEqual(["222/7", "😂", "sticker"]);
+    const big = of(doc(1, "image/webp", [STICKER], [thumb("m", 320, 320)], {}, 1024 * 1024 + 1));
+    expect([big.media.still, big.at?.raw?.type]).toEqual(["222/7", "m"]);
+  });
+
+  test("an animated or video sticker is its biggest real thumbnail of at most 512 px", () => {
+    const moving = { _: "videoSize", type: "v", w: 500, h: 500, size: 900 };
+    for (const [mime, attributes] of [["application/x-tgsticker", [STICKER]], ["video/webm", [STICKER, video]]] as const) {
+      const got = of(doc(1, mime, [...attributes], [outline, thumb("m", 320, 320), thumb("s", 90, 90), thumb("x", 800, 800), moving]));
+      expect([got.media.still, got.at?.raw?.type]).toEqual(["222/7", "m"]);
+    }
+  });
+
+  test("no real picture of at most 512 px: no still", () => {
+    for (const thumbs of [[], [outline], [stripped], [thumb("x", 800, 800)]]) {
+      const got = of(doc(1, "application/x-tgsticker", [STICKER], thumbs));
+      expect(["still" in got.media, got.at]).toEqual([false, null]);
+    }
+  });
+
+  test("video, GIF, round video: the biggest up to 320 px, else the smallest", () => {
+    const all = [stripped, thumb("s", 90, 90), thumb("x", 800, 800), thumb("m", 320, 180)];
+    const kinds = { video: [video], gif: [video, { _: "documentAttributeAnimated" }], round: [{ ...video, roundMessage: true }] };
+    for (const [kind, attributes] of Object.entries(kinds)) {
+      const got = of(doc(1, "video/mp4", attributes, all));
+      expect([got.media.kind, got.media.still, got.at?.raw?.type]).toEqual([kind, "222/7", "m"]);
+      expect(of(doc(1, "video/mp4", attributes, [thumb("w", 2560, 1440), thumb("x", 800, 450)])).at?.raw?.type).toBe("x");
+      expect("still" in of(doc(1, "video/mp4", attributes, [stripped])).media).toBe(false);
+    }
+  });
+
+  test("what destroys itself, a dice, a plain file: no still", () => {
+    const thumbs = [thumb("m", 320, 320)];
+    for (const media of [
+      doc(1, "image/webp", [STICKER], thumbs, { ttlSeconds: 10 }),
+      doc(1, "video/mp4", [video], thumbs, { ttlSeconds: 10 }),
+      doc(1, "application/pdf", [], thumbs),
+      { media: { _: "messageMediaDice", value: 3, emoticon: "🎲" } },
+    ]) {
+      const got = of(media);
+      expect(["still" in got.media, got.at]).toEqual([false, null]);
+    }
   });
 });
 

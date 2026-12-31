@@ -1,11 +1,11 @@
 // The store behind the owner's Telegram conversations in the Messages card, against a small server made of an array.
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { CHATS_BEAT_MS, CHAT_PAGE, type ChatMessage, type ChatRow, type ChatsError, type ChatsState, type ChatSendBody } from "../src/chats/chats.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { saveDraft } from "../src/web/lib/chat.draft.ts";
 import type { ChatsApi } from "../src/web/lib/chats.client.ts";
 import { CHATS_SAY } from "../src/web/lib/chats.say.ts";
-import { ChatsStore, mergeChatPage, PHOTOS_MAX, QUICK_MS, READ_GAP_MS } from "../src/web/lib/chats.store.ts";
+import { ChatsStore, mergeChatPage, PHOTOS_MAX, QUICK_MS, READ_GAP_MS, RESEND_FOR_MS, RESEND_MS } from "../src/web/lib/chats.store.ts";
 import { FilesError } from "../src/web/lib/workspace.files.ts";
 
 const row = (id: string, o: Partial<ChatRow> = {}): ChatRow => ({ id, name: `Chat ${id}`, kind: "person", unread: 0, marked: false, muted: false, pinned: false, topics: false, canSend: true, avatar: null, web: `https://web.telegram.org/a/#${id}`, rev: 1, last: null, ...o });
@@ -74,7 +74,7 @@ beforeEach(() => {
   spies.push(spyOn(URL, "createObjectURL").mockImplementation(() => { made_.push(`blob:${made_.length}`); return made_.at(-1)!; }));
   spies.push(spyOn(URL, "revokeObjectURL").mockImplementation((u) => { freed.push(u); }));
 });
-afterEach(() => { for (const spy of spies.splice(0)) spy.mockRestore(); setCurrentLang("en"); });
+afterEach(() => { for (const spy of spies.splice(0)) spy.mockRestore(); setCurrentLang("en"); setSystemTime(); });
 
 test("it asks when first used, every 2 s while he signs in, else on the slow beat, and stops with the last user", async () => {
   const s = server();
@@ -189,11 +189,17 @@ test("not sent: Try again uses the same key, Discard takes it away", async () =>
 
 test("why it was not sent: a time to wait, no connection, no right to write", async () => {
   const s = server({ a: [] });
-  const { store } = made(s);
+  const { store, waits } = made(s);
   await store.changed();
   store.open("a");
   await settle();
-  const why = async (e: unknown) => { s.sendFail = e; store.send("a", "x"); await settle(); return last(store).local!.error!; };
+  const why = async (e: unknown) => {
+    s.sendFail = e;
+    store.send("a", "x");
+    await settle();
+    if (last(store).state === "waiting") await giveUp(waits);
+    return last(store).local!.error!;
+  };
   const until = new Date(2027, 0, 1, 14, 5).getTime();
   expect(await why(refuse("wait", 429, { until }))).toMatch(/wait until .*0?[25][:.]05|wait until 14[:.]05/);
   expect(await why(refuse("wait", 429))).toBe(CHATS_SAY().waitSoon);
@@ -548,45 +554,172 @@ test("the first unread one was not reached: it opens at the newest", async () =>
   expect(store.snapshot().thread).toMatchObject({ firstUnread: null, loaded: true });
 });
 
-test("no answer whether it was sent: asked again by itself with the same key, and he only sees the clock", async () => {
+/** The pause before the next try is over; says how long it was. */
+async function pause(waits: ReturnType<typeof made>["waits"]) {
+  const i = waits.findIndex((w) => (RESEND_MS as readonly number[]).includes(w.ms));
+  if (i < 0) return undefined;
+  const [w] = waits.splice(i, 1);
+  w!.fn();
+  await settle();
+  return w!.ms;
+}
+/** The try after the next pause is the last one: its time is over. */
+async function giveUp(waits: ReturnType<typeof made>["waits"]) {
+  setSystemTime(new Date(Date.now() + RESEND_FOR_MS + 1));
+  await pause(waits);
+}
+const notes = (store: ChatsStore) => store.snapshot().thread!.messages.filter((m) => m.local).map((m) => m.local!.note ?? null);
+
+test("no connection: tried again by itself with the same key after 2 s, saying what goes on", async () => {
+  for (const [first, en, id] of [
+    [UNSURE(), "Checking whether it was sent…", "Memeriksa apakah sudah terkirim…"],
+    [NO_ANSWER(), "Checking whether it was sent…", "Memeriksa apakah sudah terkirim…"],
+    [refuse("offline", 503), "Goes out when Telegram answers…", "Dikirim begitu Telegram menjawab…"],
+  ] as const) {
+    for (const lang of ["en", "id"] as const) {
+      setCurrentLang(lang);
+      const s = server({ a: [] });
+      const { store, waits } = await opened(s);
+      s.sendFails = [first];
+      store.send("a", "one");
+      expect(notes(store)).toEqual([null]);
+      await settle();
+      expect([s.bodies.length, texts(store), last(store).state, notes(store)]).toEqual([1, ["one"], "waiting", [lang === "en" ? en : id]]);
+      expect(store.snapshot().unsent?.size ?? 0).toBe(0);
+      expect(await pause(waits)).toBe(RESEND_MS[0]);
+      expect([s.bodies.length, texts(store), last(store).state, notes(store), new Set(s.bodies.map((b) => b.key)).size]).toEqual([2, ["one"], "sent", [], 1]);
+    }
+  }
+});
+
+test("the pauses grow to 15 s; after 120 s it failed, unsure only if a try may have arrived; Try again has a new 120 s", async () => {
+  for (const [code, local] of [["unsure", { unsure: true, error: "Not sure it was sent.", note: null }], ["offline", { unsure: false, error: "Telegram can't be reached", note: null }]] as const) {
+    setSystemTime(new Date(2027, 0, 1));
+    const s = server({ a: [] });
+    const { store, waits } = await opened(s);
+    s.sendFail = refuse(code, 503);
+    store.send("a", "one");
+    await settle();
+    const pauses = [];
+    for (let i = 0; i < 5; i++) pauses.push(await pause(waits));
+    expect(pauses).toEqual([2_000, 5_000, 10_000, 15_000, 15_000]);
+    expect(last(store).state).toBe("waiting");
+    await giveUp(waits);
+    expect(last(store)).toMatchObject({ state: "failed", local });
+    expect([s.bodies.length, await pause(waits)]).toEqual([7, undefined]);
+    store.retry("a", last(store).local!.key);
+    await settle();
+    expect([last(store).state, notes(store).every(Boolean)]).toEqual(["waiting", true]);
+    s.sendFail = null;
+    expect(await pause(waits)).toBe(RESEND_MS[0]);
+    expect([last(store).state, new Set(s.bodies.map((b) => b.key)).size]).toEqual(["sent", 1]);
+  }
+});
+
+test("once a try may have arrived, what stops it later does not make it surer", async () => {
   const s = server({ a: [] });
-  const { store } = await opened(s);
-  const seen = new Set<string>();
-  store.subscribe(() => { for (const m of store.snapshot().thread?.messages ?? []) seen.add(`${m.state}`); });
+  const { store, waits } = await opened(s);
+  s.sendFails = [UNSURE(), refuse("failed", 500)];
+  store.send("a", "one");
+  await settle();
+  await pause(waits);
+  expect(last(store)).toMatchObject({ state: "failed", local: { unsure: true, error: "Not sure it was sent." } });
+});
+
+test("a refusal that trying cannot help fails at once", async () => {
+  for (const code of ["wait", "too-long", "no-write", "failed", "agent"] as const) {
+    const s = server({ a: [] });
+    const { store, waits } = await opened(s);
+    s.sendFail = refuse(code, code === "agent" ? 403 : 409);
+    store.send("a", "one");
+    await settle();
+    if (code !== "agent") expect(last(store).state).toBe("failed");
+    expect([s.bodies.length, await pause(waits)]).toEqual([1, undefined]);
+  }
+});
+
+test("written while offline: they go out in order, and one whose 120 s are over gets its one try", async () => {
+  setSystemTime(new Date(2027, 0, 1));
+  const s = server({ a: [] });
+  const { store, waits } = await opened(s);
+  s.sendFails = [refuse("offline", 503)];
+  store.send("a", "one");
+  store.send("a", "two");
+  await settle();
+  expect([s.bodies.map((b) => b.text), notes(store)]).toEqual([["one"], ["Goes out when Telegram answers…", null]]);
+  await pause(waits);
+  expect([s.bodies.map((b) => b.text), texts(store)]).toEqual([["one", "one", "two"], ["one", "two"]]);
+  s.sendFail = refuse("offline", 503);
+  s.bodies.length = 0;
+  store.send("a", "three");
+  store.send("a", "four");
+  await settle();
+  await giveUp(waits);
+  expect(s.bodies.map((b) => b.text)).toEqual(["three", "three", "four"]);
+  expect(store.snapshot().thread!.messages.slice(-2).map((m) => m.state)).toEqual(["failed", "failed"]);
+  expect(await pause(waits)).toBeUndefined();
+});
+
+test("between two tries the conversation holds it: shown once, never posted again; the list is read meanwhile", async () => {
+  const s = server({ a: [] });
+  const { store, waits } = await opened(s);
   s.sendFails = [UNSURE()];
   store.send("a", "one");
   await settle();
-  expect(new Set(s.bodies.map((b) => b.key)).size).toBe(1);
-  expect([s.bodies.length, texts(store), [...seen]]).toEqual([2, ["one"], ["waiting", "sent"]]);
+  s.calls = [];
+  s.messages.a!.push(msg(1, { mine: true, text: "one", state: "sent" })); // it had arrived
+  s.bump("a");
+  await store.changed();
+  expect(s.calls).toEqual(["state", "page a"]);
+  expect(store.snapshot().thread!.messages.map((m) => [m.id, m.state])).toEqual([["1", "sent"]]);
+  await pause(waits);
+  expect([s.bodies.length, texts(store)]).toEqual([1, ["one"]]);
 });
 
-test("no answer twice: it may have been sent, and Check again uses the same key", async () => {
+test("a try that runs is not taken by what is read; once refused it is", async () => {
   const s = server({ a: [] });
-  const { store } = await opened(s);
-  const maybe = { state: "failed", local: { unsure: true, error: "It may have been sent. Check again" } };
+  const { store, waits } = await opened(s);
   s.sendFails = [UNSURE(), UNSURE()];
   store.send("a", "one");
   await settle();
-  expect(last(store)).toMatchObject(maybe);
-  // Whatever stops the next try, nobody knows more than before.
-  for (const e of [UNSURE(), refuse("offline", 503)]) {
-    s.sendFails = [e];
-    store.retry("a", last(store).local!.key);
-    await settle();
-    expect(last(store)).toMatchObject(maybe);
-  }
-  expect(s.bodies).toHaveLength(4);
-  store.retry("a", last(store).local!.key);
+  let let_go = () => {};
+  s.hold = new Promise((r) => { let_go = r; });
+  await pause(waits);
+  s.hold = null;
+  s.messages.a!.push(msg(1, { mine: true, text: "one", state: "sent" }));
+  s.bump("a");
+  const read = store.changed(); // waits for the try that runs
   await settle();
-  expect([texts(store), last(store).state, new Set(s.bodies.map((b) => b.key)).size]).toEqual([["one"], "sent", 1]);
+  expect([texts(store), last(store).state]).toEqual([["one"], "waiting"]);
+  let_go();
+  await read;
+  await settle();
+  expect(store.snapshot().thread!.messages.map((m) => m.id)).toEqual(["1"]);
+  await pause(waits); // the loop wakes and ends
+  expect([s.bodies.length, await pause(waits)]).toEqual([2, undefined]);
+});
+
+test("discarded or signed out between two tries: no further post", async () => {
+  for (const end of ["discard", "unlink"] as const) {
+    const s = server({ a: [] });
+    const { store, waits } = await opened(s);
+    s.sendFails = [UNSURE()];
+    store.send("a", "one");
+    await settle();
+    if (end === "discard") store.discard("a", last(store).local!.key);
+    else await store.unlink();
+    await pause(waits);
+    expect([store.snapshot().thread?.messages ?? [], s.bodies.length, store.snapshot().unsent?.size ?? 0]).toEqual([[], 1, 0]);
+  }
 });
 
 test("one that may have been sent and then stands in the conversation is shown once; the same words sent otherwise do not take it away", async () => {
   const s = server({ a: [msg(1, { mine: true, text: "ok" })] });
-  const { store } = await opened(s);
+  const { store, waits } = await opened(s);
   s.sendFails = [UNSURE(), UNSURE()];
   store.send("a", "ok");
   await settle();
+  await giveUp(waits);
   store.send("a", "ok"); // a second one, which arrives
   await settle();
   expect(store.snapshot().thread!.messages.map((m) => m.state)).toEqual([null, "sent", "failed"]);
@@ -599,23 +732,23 @@ test("one that may have been sent and then stands in the conversation is shown o
 
 test("discarded during the second try it stays discarded", async () => {
   const s = server({ a: [] });
-  const { store } = await opened(s);
+  const { store, waits } = await opened(s);
   let let_go = () => {};
   s.sendFails = [UNSURE(), UNSURE()];
-  const send = s.api.send;
-  s.api.send = async (chat, body) => { if (s.bodies.length === 1) s.hold = new Promise((r) => { let_go = r; }); return send(chat, body); };
   store.send("a", "one");
   await settle();
+  s.hold = new Promise((r) => { let_go = r; });
+  await pause(waits);
   expect([s.bodies.length, last(store).state]).toEqual([2, "waiting"]);
   store.discard("a", last(store).local!.key);
   let_go();
   await settle();
-  expect([texts(store), s.bodies.length]).toEqual([[], 2]);
+  expect([texts(store), s.bodies.length, await pause(waits)]).toEqual([[], 2, undefined]);
 });
 
 test("the chats that hold a failed message are known wherever he is, until it is sent or discarded", async () => {
   const s = server({ a: [], b: [] });
-  const { store } = await opened(s);
+  const { store, waits } = await opened(s);
   const marks = () => [...store.snapshot().unsent ?? []];
   s.sendFail = refuse("failed", 500);
   store.send("a", "one");
@@ -633,6 +766,7 @@ test("the chats that hold a failed message are known wherever he is, until it is
   s.sendFails = [UNSURE(), UNSURE()];
   store.send("a", "two");
   await settle();
+  await giveUp(waits);
   expect(marks()).toEqual([["a", "unsure"]]);
   s.sendFails = [refuse("failed", 500)];
   store.send("a", "three");

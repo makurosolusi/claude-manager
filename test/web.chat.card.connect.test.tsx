@@ -92,7 +92,8 @@ describe("the quiet row", () => {
     expect(d.html()).toContain('data-drive="private"');
     expect(focused).toBeNull();
     d.click("Connect");
-    expect(d.said()).toBe("Step 1 of 2. Get two numbers from Telegram");
+    expect(d.said()).toBe("Register claude-manager with Telegram. Only once, about 2 minutes.");
+    expect(d.all("OL").map((ol) => ol.childNodes.length)).toEqual([3]); // sign in, fill in, paste: each a numbered step
     expect(focused!.nodeName).toBe("A");
     expect(d.html()).toContain('href="https://my.telegram.org/apps"');
     expect(d.html()).toContain('rel="noopener noreferrer"');
@@ -192,11 +193,11 @@ describe("the code", () => {
     const first = d.html();
     expect(first).toContain('role="img"');
     expect(first).toContain(qrPath(URL_1).d);
-    expect(d.said()).toBe("Step 2 of 2. Scan this code with your phone");
+    expect(d.said()).toBe("Last step. Scan this code with your phone");
     d.render({ step: "scan", url: URL_2, until: 0 });
     expect(d.html()).toContain(qrPath(URL_2).d);
     expect(d.html()).not.toContain(qrPath(URL_1).d);
-    expect(d.said()).toBe("Step 2 of 2. Scan this code with your phone");
+    expect(d.said()).toBe("Last step. Scan this code with your phone");
     expect([at!.nodeName, focused]).toEqual(["H3", null]);
     for (const html of [first, d.html()]) expect(html).not.toMatch(/tg:\/\/|secret|token/);
   });

@@ -2,7 +2,9 @@ import { memo } from "react";
 import { BarChart3, Contact, ExternalLink, File as FileIcon, Film, Image, MapPin, MessageSquare, Mic, Music, Smile, Video, type LucideIcon } from "lucide-react";
 import type { ChatMedia } from "../../chats/chats.types.ts";
 import { fmtBytes } from "@/components/chat.images.tsx";
+import { StickerStill, StillSquare, useStill } from "@/components/chats.still.tsx";
 import { PeopleBubble, type BubbleActs } from "@/components/people.bubble.tsx";
+import type { GetFile } from "@/components/people.file.tsx";
 import { faceColor } from "@/components/people.list.tsx";
 import { CHATS_SAY } from "@/lib/chats.say.ts";
 import type { ShownChatMessage } from "@/lib/chats.store.ts";
@@ -24,14 +26,20 @@ export const mediaOf = (m: ShownChatMessage): ChatMedia | null => (m.file ? null
 /** A shown photo in words: its file name is ours, so nobody hears or reads that. */
 export const PHOTO: Pick<ChatMedia, "kind"> = { kind: "photo" };
 
-/** Icon, kind and name, size or length, and the way to the real Telegram: nothing of it is fetched or played here. */
-function MediaLine({ media, web }: { media: ChatMedia; web: string | undefined }) {
+/**
+ * Icon or still, kind and name, size or length, and the way to the real Telegram: nothing of it is played here.
+ * A sticker with a still is only its picture.
+ */
+function MediaLine({ media, web, get }: { media: ChatMedia; web: string | undefined; get: GetFile }) {
   const Icon = ICONS[media.kind];
   const text = mediaText(media);
+  const still = useStill(media.still, get);
+  if (media.kind === "sticker" && still.shown) return <StickerStill boxRef={still.ref} src={still.src} alt={text} />;
   const facts = [media.seconds ? lengthText(media.seconds) : "", media.size ? fmtBytes(media.size) : ""].filter(Boolean).join(" · ");
   return (
     <div data-media={media.kind} className="flex w-68 max-w-full items-center gap-2.5 rounded-md bg-foreground/5 p-2">
-      <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-md bg-background text-muted-foreground"><Icon className="size-5" /></span>
+      {still.shown ? <StillSquare boxRef={still.ref} src={still.src} icon={Icon} />
+        : <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-md bg-background text-muted-foreground"><Icon className="size-5" /></span>}
       <div className="min-w-0 flex-1">
         <p dir="auto" title={text} className="line-clamp-2 text-sm font-medium [overflow-wrap:anywhere]">{text}</p>
         <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
@@ -67,7 +75,7 @@ export const ChatBubble = memo(function ChatBubble({ message: m, group, web, ...
       quoteFrom={group ? personName(m.quoteFrom) : undefined}
       forwarded={m.forwarded === null ? undefined : t.forwarded(personName(m.forwarded))}
       edited={m.edited ? t.edited : undefined}
-      media={media ? { said: mediaText(media), line: <MediaLine media={media} web={web} /> } : m.file ? { said: mediaText(PHOTO), line: null } : undefined} />
+      media={media ? { said: mediaText(media), line: <MediaLine media={media} web={web} get={rest.acts.file} />, free: media.kind === "sticker" && media.still !== undefined } : m.file ? { said: mediaText(PHOTO), line: null } : undefined} />
   );
 });
 

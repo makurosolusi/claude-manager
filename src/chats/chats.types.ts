@@ -66,6 +66,8 @@ export interface ChatMedia {
   name: string | null;
   size: number | null;
   seconds: number | null;
+  /** A sticker, video, round video or GIF: "<chat>/<message>" of its still picture, for GET /api/chats/<chat>/photo/<message>. */
+  still?: string;
 }
 /** A line of Telegram itself, in the middle. `who`: the person it is about. */
 export interface ChatEvent {

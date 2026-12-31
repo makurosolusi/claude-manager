@@ -10,6 +10,11 @@ import type { ChatEvent, ChatMedia, ChatMessage, ChatRow } from "./chats.types.t
 const LINE_MAX = 200;
 /** Photos are shown at most this wide or high. */
 const PHOTO_MAX_PX = 1280;
+/** A sticker's own file is shown up to this size, else its thumbnail up to this side. */
+const STICKER_MAX_BYTES = 1024 * 1024;
+const STICKER_MAX_PX = 512;
+/** The still of a video or a GIF is small: it takes the icon's place. */
+const STILL_MAX_PX = 320;
 /** Telegram's own notices: nobody reads an answer there. */
 const SERVICE_ACCOUNT = 777000;
 /** Shown when an account has no name at all. */
@@ -139,6 +144,18 @@ function photoSize(p: Photo): { at: FileDownloadLocation; size: number } | null 
   return at && { at, size: best._ === "photoSize" ? best.size : Math.max(...best.sizes) };
 }
 
+/** The picture that stands for a sticker or a moving picture; never the video or the animation itself. */
+function stillOf(m: NonNullable<MessageMedia>): FileDownloadLocation | null {
+  if (m.type !== "sticker" && m.type !== "video") return null;
+  if (m.type === "sticker" && m.sourceType === "static" && m.fileSize !== undefined && m.fileSize <= STICKER_MAX_BYTES) return m;
+  // Not the moving ones, and not the tiny previews inside the message. Smallest first.
+  const real = m.thumbnails.filter((t) => t.raw._ === "photoSize" || t.raw._ === "photoSizeProgressive").sort((a, b) => a.width * a.height - b.width * b.height);
+  const max = m.type === "sticker" ? STICKER_MAX_PX : STILL_MAX_PX;
+  return real.findLast((t) => Math.max(t.width, t.height) <= max) ?? (m.type === "video" ? real[0] ?? null : null);
+}
+/** A document that destroys itself after one look: nothing of it is shown here. */
+const once = (m: Message): boolean => m.raw._ === "message" && m.raw.media?._ === "messageMediaDocument" && m.raw.media.ttlSeconds !== undefined;
+
 const photoFile = (chat: number, id: number, size: number): FileView =>
   ({ id: `${chat}/${id}`, name: "photo.jpg", size, state: "done", moved: size, picture: true, program: false, thumb: null, pause: null });
 
@@ -220,7 +237,9 @@ export function messageOf(m: Message, ctx: MapContext): MappedMessage {
   const photo = carried?.type === "photo" ? maybe(() => photoSize(carried), null) : null;
   // A photo that destroys itself after one look is only opened in the real Telegram.
   if (photo && carried?.type === "photo" && carried.ttlSeconds === null) return { message: { ...message, file: photoFile(ctx.chat, m.id, photo.size) }, re, photoAt: photo.at };
-  return { message: { ...message, media: carried && maybe(() => mediaOf(carried), media("other")) }, re, photoAt: null };
+  const what = carried && maybe(() => mediaOf(carried), media("other"));
+  const still = carried && !once(m) ? maybe(() => stillOf(carried), null) : null;
+  return { message: { ...message, media: what && still ? { ...what, still: `${ctx.chat}/${m.id}` } : what }, re, photoAt: still };
 }
 
 /** Media the library gives no object for: gone, or newer than it. A link still waiting for its preview is no media. */

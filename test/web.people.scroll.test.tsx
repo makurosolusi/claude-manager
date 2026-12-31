@@ -24,6 +24,8 @@ function rectOf(el: El): Rect {
   if (el.getAttribute("data-column") !== null) return COLUMN;
   const box = rect(place.left, place.top, 400, BOX_PX);
   const log = logOf(el);
+  if (log && el.getAttribute("data-section") !== null) return rect(place.left, place.top - log.scrollTop, 400, log.scrollHeight);
+  if (log && el.getAttribute("data-day") !== null) return rect(place.left, Math.max(place.top + 12 - log.scrollTop, place.top + 8), 80, 24); // 12 px margin, sticks 8 px under the edge
   const at = log && !isLog(el) ? kids(log, "data-seq").indexOf(el) : -1;
   return at < 0 ? box : rect(place.left, place.top + at * ROW_PX + (at >= place.gap.before ? place.gap.px : 0) - log!.scrollTop, 400, ROW_PX);
 }
@@ -65,7 +67,7 @@ beforeAll(() => {
   put(proto, "parentElement", { get(this: El) { return this.parentNode; } });
   put(proto, "scrollHeight", { get(this: El) { return kids(this, "data-seq").length * ROW_PX; }, set() {} });
   put(proto, "clientHeight", { get: () => BOX_PX, set() {} });
-  fn(proto, "querySelectorAll", function (this: El) { return kids(this, "data-seq"); });
+  fn(proto, "querySelectorAll", function (this: El, s: string) { return kids(this, s.slice(1, -1)); });
   fn(proto, "querySelector", function (this: El, s: string) { return kids(this, "data-seq").find((x) => s === `[data-seq="${x.getAttribute("data-seq")}"]`) ?? null; });
   fn(proto, "scrollTo", function (this: El, o: { top: number }) { this.scrollTop = Math.max(0, o.top - BOX_PX); });
   fn(proto, "getBoundingClientRect", function (this: El) { return rectOf(this); });
@@ -105,7 +107,7 @@ function room(o: Partial<Told> = {}) {
   const Room = (p: Told) => {
     const s = useChatScroll({ ...p, more: false, older: false, onOlder, onSeen });
     now.unseen = s.unseen;
-    return h("div", { "data-column": "" }, h("div", { "data-layer": "" }, h("div", { ref: s.box, role: "log", onScroll: s.onScroll }, h("div", { ref: s.inner }, p.messages.map((m) => h("p", { key: m.seq, "data-seq": m.seq }))))));
+    return h("div", { "data-column": "" }, h("div", { "data-layer": "" }, h("div", { ref: s.box, role: "log", onScroll: s.onScroll }, h("div", { ref: s.inner }, h("div", { "data-section": "" }, h("h3", { "data-day": "" }), p.messages.map((m) => h("p", { key: m.seq, "data-seq": m.seq })))))));
   };
   let told: Told = { messages: range(5), firstUnread: null, loaded: true, ...o };
   const draw = (more: Partial<Told> = {}) => { told = { ...told, ...more }; flushSync(() => root!.render(h(Room, told))); };
@@ -236,6 +238,41 @@ describe("the private chat between people, which passes no `unread`", () => {
     await r.moveTo(IN_SIGHT);
     expect(r.seen).toEqual([7]); // opened at 4, with 72 px over it
     expect(r.now.unseen).toBe(5);
+  });
+});
+
+describe("the date over the messages", () => {
+  const parts = (r: ReturnType<typeof room>) => {
+    const log = kids(r.box, "role")[0]!, date = kids(r.box, "data-day")[0]!;
+    const { onScroll } = Object.entries(log).find(([k]) => k.startsWith("__reactProps$"))![1] as { onScroll: () => void };
+    return { log, drawn: () => date.getAttribute("data-over") === null, scrollTo(top: number) { log.scrollTop = top; flushSync(onScroll); } };
+  };
+  test("at the bottom it lies over a message: not drawn, and a new message does not bring it up", () => {
+    const r = room({ messages: range(8) });
+    const p = parts(r);
+    expect(p.log.scrollTop).toBe(400);
+    p.scrollTo(400);
+    expect(p.drawn()).toBe(false);
+    r.draw({ messages: range(9) });
+    p.scrollTo(500);
+    expect(p.drawn()).toBe(false);
+  });
+  test("he scrolls: drawn, and gone 1.2 s after the last move", async () => {
+    const p = parts(room({ messages: range(8) }));
+    p.scrollTo(150);
+    expect(p.drawn()).toBe(true);
+    await Bun.sleep(700);
+    p.scrollTo(140);
+    await Bun.sleep(700);
+    expect(p.drawn()).toBe(true);
+    await Bun.sleep(700);
+    expect(p.drawn()).toBe(false);
+  });
+  test("in its own place, over no message, it stays", async () => {
+    const p = parts(room({ messages: range(8) }));
+    p.scrollTo(0);
+    await Bun.sleep(1_300);
+    expect(p.drawn()).toBe(true);
   });
 });
 

@@ -4,7 +4,7 @@ import type { ChatsLink } from "../src/chats/chats.link.ts";
 import { ChatsFail } from "../src/chats/chats.mtcute.ts";
 import { throttled } from "../src/chats/chats.signal.ts";
 import { CHAT_PAGE, CHAT_TEXT_MAX, type ChatMessage } from "../src/chats/chats.types.ts";
-import { ANA, answers, APP, bigGroup, closeLinks, FakeTelegram, FakeVault, GROUP, key, linkWith, ME, msg, photo, PNG, reach, rpc, SESSION, sleep, SUPER, until, user } from "./chat.card.fixture.ts";
+import { ANA, answers, APP, bigGroup, closeLinks, doc, FakeTelegram, FakeVault, GROUP, key, linkWith, ME, msg, photo, PNG, reach, rpc, SESSION, sleep, STICKER, SUPER, until, user } from "./chat.card.fixture.ts";
 
 // The list, the opened conversations and sending, through the real link and a Telegram that answers late or not at all.
 
@@ -413,6 +413,18 @@ describe("pictures", () => {
     expect((await link.photo(String(ANA), 4)).type).toBe("image/png");
     expect(await codeOf(link.photo(String(ANA), 1))).toBe("no-message");
     expect(await codeOf(link.avatar(String(ANA)))).toBe("no-message");
+  });
+
+  test("a sticker's still comes from its place, also after a fresh look", async () => {
+    const tg = family();
+    tg.kept(ANA).messages.push(msg(ANA, 4, "", ANA, doc(4, "image/webp", [STICKER])));
+    const link = await linked(tg);
+    const { messages } = await link.page(String(ANA), newest);
+    expect(messages.at(-1)!.media).toMatchObject({ kind: "sticker", still: "222/4" });
+    tg.next.picture = [rpc("FILE_REFERENCE_EXPIRED")];
+    expect((await link.photo(String(ANA), 4)).type).toBe("image/png");
+    // Once from the place that was remembered, once from the message read again.
+    expect([tg.count("messages"), tg.pictured.map((at) => (at as { type: string }).type)]).toEqual([1, ["sticker", "sticker"]]);
   });
 
   test("an avatar is fetched once", async () => {

@@ -4,7 +4,7 @@ import { CHAT_TEXT_MAX } from "../../chats/chats.types.ts";
 import type { QuoteView } from "../../people/people.types.ts";
 import { ChatsHeader } from "@/components/chats.thread.header.tsx";
 import { ChatBubble, ChatEventRow, mediaOf, personName, PHOTO } from "@/components/chats.thread.rows.tsx";
-import type { BubbleActs } from "@/components/people.bubble.tsx";
+import { DayLabel, type BubbleActs } from "@/components/people.bubble.tsx";
 import { isTouch, PeopleComposer } from "@/components/people.composer.tsx";
 import { AnchoredMenu, Notice, type MenuAction } from "@/components/people.menu.tsx";
 import { CHATS_SAY } from "@/lib/chats.say.ts";
@@ -170,7 +170,7 @@ function Thread({ view, thread, store, onBack, backClass, onExpand }: ChatsThrea
             {loaded && !messages.length && <p className="my-auto px-4 py-6 text-center text-sm text-muted-foreground">{t.noMessages}</p>}
             {days.map((day) => (
               <section key={day.key} aria-label={day.label} className="flex flex-col">
-                <h3 className="pointer-events-none sticky top-2 z-(--z-raised) mx-auto mt-3 mb-1 rounded-lg bg-popover px-3 py-1 text-xs text-muted-foreground shadow-md">{day.label}</h3>
+                <DayLabel>{day.label}</DayLabel>
                 <ul className="flex flex-col">
                   {day.rows.flatMap(({ msg: { id, msg }, tight, tail }) => [
                     msg.seq === lineSeq && <li key="unread" className="my-2 bg-background/70 py-1.5 text-center text-xs font-medium text-foreground">{unreadLine(scroll.line!.count)}</li>,

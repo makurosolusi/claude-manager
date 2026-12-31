@@ -14,6 +14,10 @@ const SEEN_DELAY_MS = 250;
 const SIGHT_PX = 24;
 /** Room left over the unread line when a conversation opens there. */
 const LINE_TOP_PX = 72;
+/** A date that lies over a message goes this long after his last scroll. */
+const DATE_REST_MS = 1_200;
+/** Its own place is this far below the start of its day (12 px margin above, 4 px below it); further down it covers something. */
+const DATE_OWN_PX = 16;
 
 const reduced = (): boolean => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** The owner looks at this page: only then a message counts as read. */
@@ -41,6 +45,14 @@ export function lineWhileAway(messages: readonly ShownMessage[], from: number): 
   return first ? { seq: first.seq, count: theirsFrom(messages, first.seq) } : null;
 }
 
+/** Marks the dates (`[data-day]`) that lie over a message while nobody scrolls: they are not drawn then. */
+function restDates(box: HTMLElement, scrolling: boolean): void {
+  for (const date of box.querySelectorAll<HTMLElement>("[data-day]")) {
+    const over = !scrolling && !!date.parentElement && date.getBoundingClientRect().top - date.parentElement.getBoundingClientRect().top > DATE_OWN_PX;
+    if (over) date.setAttribute("data-over", ""); else date.removeAttribute("data-over");
+  }
+}
+
 const newestSeq = (messages: readonly ShownMessage[]): number => messages.findLast((m) => !m.local)?.seq ?? 0;
 
 export function useChatScroll({ messages, loaded, firstUnread, unread = false, more, older, onOlder, onSeen }: {
@@ -53,6 +65,7 @@ export function useChatScroll({ messages, loaded, firstUnread, unread = false, m
   const was = useRef<{ first: string; newest: number; mine: number } | null>(null);
   const awayFrom = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [line, setLine] = useState<UnreadLine | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   /** The newest message that was on screen; what came after it is counted on the button. */
@@ -147,6 +160,8 @@ export function useChatScroll({ messages, loaded, firstUnread, unread = false, m
       document.removeEventListener("visibilitychange", back);
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
+      if (dateTimer.current) clearTimeout(dateTimer.current);
+      dateTimer.current = null;
     };
   }, [toBottom, look, loaded]); // the box is there from the first answer on
   // Marked unread elsewhere: no message comes with that. After the effect above, whose cleanup drops a waiting look.
@@ -155,8 +170,14 @@ export function useChatScroll({ messages, loaded, firstUnread, unread = false, m
   const onScroll = () => {
     const el = box.current;
     if (!el || !was.current) return;
+    const stayed = stuck.current;
     stuck.current = nearBottom(el, STICK_PX);
     setAtBottom(stuck.current);
+    // Following a new message at the bottom is not his scrolling: no date comes up for that.
+    const his = !(stayed && stuck.current);
+    restDates(el, his);
+    if (dateTimer.current) clearTimeout(dateTimer.current);
+    dateTimer.current = his ? setTimeout(() => { dateTimer.current = null; if (box.current) restDates(box.current, false); }, DATE_REST_MS) : null;
     look();
     maybeOlder();
   };

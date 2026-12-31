@@ -11,7 +11,7 @@ const DIALOGS_MAX = 200;
 /** Opened conversations kept, and messages of each. */
 export const PAGES_MAX = 10;
 export const PAGE_KEEP = 200;
-/** Where photos of shown messages are at Telegram, so opening one does not ask for its message again. */
+/** Where photos and stills of shown messages are at Telegram, so opening one does not ask for its message again. */
 const PLACES_MAX = 1000;
 /** Changes that need Telegram's own count are asked for together. */
 const REFETCH_MS = 300;
@@ -65,9 +65,10 @@ export function createFeed(o: { call: Call; changed: () => void; refetchMs?: num
 
   function mapped(m: Message, ctx: MapContext) {
     const out = messageOf(m, ctx);
-    if (out.photoAt && out.message.file) {
-      places.delete(out.message.file.id);
-      places.set(out.message.file.id, out.photoAt);
+    if (out.photoAt) { // a photo, or the still of something else
+      const key = `${ctx.chat}/${m.id}`;
+      places.delete(key);
+      places.set(key, out.photoAt);
       if (places.size > PLACES_MAX) places.delete(places.keys().next().value!);
     }
     return out;

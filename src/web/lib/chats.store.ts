@@ -28,6 +28,11 @@ const DRAFTS_GONE_MS = 500;
 /** Reads repeated at most because he wrote meanwhile. */
 const STEADY_TRIES = 4;
 const QUOTE_CHARS = 200;
+/** A try that found no connection is repeated by itself for this long after he sent it. */
+export const RESEND_FOR_MS = 120_000;
+/** The pauses between those tries; the last one repeats. */
+export const RESEND_MS = [2_000, 5_000, 10_000, 15_000] as const;
+const RESEND_CODES: ReadonlySet<string | undefined> = new Set(["unsure", "offline", "network"]);
 const QUICK_STEPS: ReadonlySet<ChatsState["step"]> = new Set(["start", "scan", "password", "connecting"]);
 
 export type ShownChatMessage = ChatMessage & Pick<ShownMessage, "local">;
@@ -68,6 +73,10 @@ interface Pending {
   after: number;
   /** Once nobody could say whether it was sent; so until it is. */
   unsure: boolean;
+  /** When he sent it, or pressed Try again. */
+  asked: number;
+  /** A try is running now. */
+  posting?: boolean;
 }
 
 const NOTHING: ChatsView = { state: null, trouble: null, okAt: null, thread: null, faces: new Map() };
@@ -381,7 +390,7 @@ export class ChatsStore {
     };
     const row = rowsOf(this.view.state).find((r) => r.id === chat);
     const newest = this.view.thread?.chat === chat ? this.kept().at(-1) : undefined;
-    const item: Pending = { view, key, re: re?.seq ?? null, after: Math.max(row?.last?.seq ?? 0, newest?.seq ?? 0), unsure: false };
+    const item: Pending = { view, key, re: re?.seq ?? null, after: Math.max(row?.last?.seq ?? 0, newest?.seq ?? 0), unsure: false, asked: Date.now() };
     this.setPending(chat, [...(this.pending.get(chat) ?? []), item]);
     this.enqueue(chat, item);
   }
@@ -389,6 +398,7 @@ export class ChatsStore {
   retry(chat: string, key: string): void {
     const item = this.pending.get(chat)?.find((p) => p.key === key);
     if (item?.view.state !== "failed") return;
+    item.asked = Date.now();
     this.mark(chat, item, "waiting", null);
     this.enqueue(chat, item);
   }
@@ -409,14 +419,19 @@ export class ChatsStore {
     if (!same([...(this.view.unsent ?? [])], [...unsent])) this.set({ unsent });
   }
   private mark(chat: string, item: Pending, state: "waiting" | "failed", error: string | null): void {
-    item.view = { ...item.view, state, local: { ...item.view.local!, error, unsure: state === "failed" && item.unsure } };
+    item.view = { ...item.view, state, local: { ...item.view.local!, error, unsure: state === "failed" && item.unsure, note: null } };
+    this.setPending(chat, this.pending.get(chat) ?? []);
+  }
+  /** The quiet line under one that waits for its next try. */
+  private note(chat: string, item: Pending, note: string): void {
+    item.view = { ...item.view, local: { ...item.view.local!, note } };
     this.setPending(chat, this.pending.get(chat) ?? []);
   }
   /** One that may have been sent and stands in `messages` after all is not shown a second time. */
   private claim(chat: string, messages: readonly ChatMessage[]): void {
     const list = this.pending.get(chat) ?? [];
     const left = list.filter((p) => {
-      if (!p.unsure || p.view.state !== "failed") return true;
+      if (!p.unsure || p.posting) return true;
       const there = messages.find((m) => m.mine && m.seq > p.after && m.text === p.view.text && !this.arrived.has(m.id));
       if (there) this.arrived.add(there.id);
       return !there;
@@ -426,31 +441,39 @@ export class ChatsStore {
   private enqueue(chat: string, item: Pending): void {
     this.queue.set(chat, (this.queue.get(chat) ?? Promise.resolve()).then(() => this.deliver(chat, item)));
   }
+  /** Tries until it is sent, refused for good, or RESEND_FOR_MS are over. The same key each time, so Telegram never gets it twice. */
   private async deliver(chat: string, item: Pending): Promise<void> {
-    const gone = () => !this.pending.get(chat)?.includes(item); // discarded, or signed out
-    if (gone()) return;
-    const post = () => this.api.send(chat, { text: item.view.text, key: item.key, ...(item.re === null ? {} : { re: item.re }) });
-    try {
-      // Nobody can say whether it was sent: asked once more by itself, with the same key. One write, so no read shows it twice in between.
-      const { message } = await this.write(() => post().catch((e: unknown) => {
-        if (codeOf(e) !== "unsure" || item.unsure) throw e;
-        item.unsure = true;
-        if (gone()) throw e;
-        return post();
-      }));
-      this.arrived.add(message.id);
-      this.pending.set(chat, (this.pending.get(chat) ?? []).filter((p) => p !== item));
-      if (this.view.thread?.chat === chat) {
-        const kept = this.kept();
-        this.setThread({ messages: this.withPending(chat, kept.some((m) => m.id === message.id) ? kept : [...kept, message]) });
+    const gone = () => !this.pending.get(chat)?.includes(item); // discarded, claimed, or signed out
+    const post = () => {
+      item.posting = true;
+      return this.api.send(chat, { text: item.view.text, key: item.key, ...(item.re === null ? {} : { re: item.re }) }).finally(() => { item.posting = false; });
+    };
+    for (let tries = 0; !gone(); tries++) {
+      try {
+        const { message } = await this.write(post);
+        this.arrived.add(message.id);
+        this.pending.set(chat, (this.pending.get(chat) ?? []).filter((p) => p !== item));
+        if (this.view.thread?.chat === chat) {
+          const kept = this.kept();
+          this.setThread({ messages: this.withPending(chat, kept.some((m) => m.id === message.id) ? kept : [...kept, message]) });
+        }
+        void this.changed();
+        return;
+      } catch (e) {
+        if (gone()) return;
+        const code = codeOf(e);
+        if (code === "unsure" || code === "network") item.unsure = true;
+        const again = RESEND_CODES.has(code) && Date.now() - item.asked < RESEND_FOR_MS;
+        if (!again) {
+          this.failed(e, () => { if (code === "no-write" && this.view.thread?.chat === chat) this.setThread({ noWrite: true }); });
+          if (gone()) return; // privacy mode took it
+          this.mark(chat, item, "failed", item.unsure ? CHATS_SAY().maybeSent : sendFailed(e));
+        }
+        if (this.view.thread?.chat === chat) this.claim(chat, this.kept()); // a read during the try may have brought it
+        if (!again || gone()) return;
+        this.note(chat, item, item.unsure ? CHATS_SAY().checking : CHATS_SAY().waitingLine);
+        await new Promise<void>((done) => { this.timers.set(done, RESEND_MS[Math.min(tries, RESEND_MS.length - 1)]!); });
       }
-      void this.changed();
-    } catch (e) {
-      if (gone()) return;
-      this.failed(e, () => { if (codeOf(e) === "no-write" && this.view.thread?.chat === chat) this.setThread({ noWrite: true }); });
-      if (gone()) return; // privacy mode took it
-      this.mark(chat, item, "failed", item.unsure ? CHATS_SAY().maybeSent : sendFailed(e));
-      if (this.view.thread?.chat === chat) this.claim(chat, this.kept());
     }
   }
 
