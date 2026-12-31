@@ -32,6 +32,7 @@ import { appPage } from "../server/app.assets.ts";
 import type { Command } from "./command.types.ts";
 import { registerDashboard, unregisterDashboard } from "../server/dashboard.registry.ts";
 import { desktop } from "../server/desktop.broker.ts";
+import { startMessagesWatch } from "../server/messages.watch.ts";
 import { startKeys } from "../server/keys.child.ts";
 import { createLinks } from "../server/voice.outside.links.ts";
 import { stopQuick } from "../server/quick.api.ts";
@@ -147,6 +148,7 @@ Options:
     const purger = startTrashPurgeLoop(readOnly);
     const stopAutoUpdate = startUpdateLoop(readOnly, isSupervised(), bind, server.port ?? port);
     if (!readOnly) desktop.start();
+    const stopMessages = !readOnly && process.platform === "darwin" ? startMessagesWatch() : null;
     const keys = readOnly ? null : startKeys(createLinks({ own: hub.outside }));
     registerDashboard(server.port ?? port);
     process.once("exit", () => unregisterDashboard());
@@ -162,6 +164,7 @@ Options:
         stopAutoUpdate?.();
         unregisterDashboard();
         keys?.stop();
+        stopMessages?.();
         hub.stop();
         stopPreviews();
         void stopShells().catch((err: Error) => console.warn(`dashboard: stop web shells: ${err.message}`));

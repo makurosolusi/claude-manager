@@ -1,5 +1,8 @@
 import { HelperError } from "../desktop/desktop.client.ts";
-import { CHAT_APPS, countOf, type MessagesAnswer, type MessagesApp, type MessagesState } from "../messages/messages.apps.ts";
+import { hostCall } from "../host/host.client.ts";
+import { CHAT_APPS, countOf, type MessagesAnswer, type MessagesApp, type MessagesState, type OtherMac } from "../messages/messages.apps.ts";
+import { joinApps, otherMacs } from "../messages/messages.join.ts";
+import { readDashboardKey } from "../telegram/telegram.dashkey.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
@@ -11,7 +14,7 @@ import { checkAsset } from "./notes.privacy.ts";
 import { fail, trim } from "./policy.api.ts";
 import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 
-// GET /api/messages -> MessagesAnswer; POST /api/messages/open { id } -> { ok: true } brings that app forward on this Mac.
+// GET /api/messages -> MessagesAnswer (this Mac's apps joined with the other Macs' from the host); POST /api/messages/open { id } -> { ok: true } brings that app forward on this Mac.
 // GET /api/messages/icon?id= -> the PNG of an app of the last reading (messages.icon.ts).
 // Chat apps are the owner's alone: agents are refused on all. Readings are kept in memory only and never logged.
 
@@ -26,6 +29,8 @@ const UNSUPPORTED = 501;
 const BAD_GATEWAY = 502;
 /** One reading, good or failed, serves every page this long. */
 const FRESH_MS = 5000;
+/** The host's other Macs may delay the page's answer by this much at most. */
+const OTHERS_MS = 1000;
 const KNOWN = new Map(CHAT_APPS.map((a) => [a.id, a.name]));
 const OWNER_ONLY = "Only the owner's page reads or opens chat apps.";
 
@@ -106,9 +111,30 @@ function makeReader(broker: Broker, now: () => number) {
   };
 }
 
-/** The module; the broker, the command runner, the platform, the clock and the icon maker are injectable for tests. */
-export function makeMessagesModule(broker: Broker = desktop, start: RunCommand = run, platform: string = process.platform, now: () => number = Date.now, icons: Icons = makeIcons()): ApiModule {
-  const reader = makeReader(broker, now);
+/** The other Macs' last numbers from the host; none when it cannot tell in time. */
+export function makeOthers(call: typeof hostCall = hostCall, readKey: () => Promise<string | null> = readDashboardKey, limitMs = OTHERS_MS): () => Promise<OtherMac[]> {
+  const ask = async () => {
+    const key = await readKey();
+    return key ? otherMacs(await call({ verb: "messages.others", args: { key } }, { timeoutMs: limitMs, gapRetry: false })) : [];
+  };
+  return async () => {
+    const late = Promise.withResolvers<OtherMac[]>();
+    const timer = setTimeout(() => late.resolve([]), limitMs);
+    try {
+      return await Promise.race([ask(), late.promise]);
+    } catch {
+      return []; // a stopped or older host is normal: the card shows this Mac's apps, with no error and no log line
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
+
+/** This process's one reading of this Mac's badges, for the page and the watch (messages.watch.ts). */
+export const messagesReader = makeReader(desktop, Date.now);
+
+/** The module; the broker, the command runner, the platform, the clock, the icon maker, the other Macs and the reader are injectable for tests. */
+export function makeMessagesModule(broker: Broker = desktop, start: RunCommand = run, platform: string = process.platform, now: () => number = Date.now, icons: Icons = makeIcons(), others: () => Promise<OtherMac[]> = makeOthers(), reader = makeReader(broker, now)): ApiModule {
 
   async function icon(req: Request | undefined, url: URL, session: WriteSession | undefined): Promise<Response> {
     const denied = checkAsset(req, session);
@@ -129,7 +155,8 @@ export function makeMessagesModule(broker: Broker = desktop, start: RunCommand =
     if (req && callerOfRequest(req)?.agent) return fail(FORBIDDEN, OWNER_ONLY);
     const denied = checkRead(req, session);
     if (denied) return denied;
-    return Response.json({ ...(await reader.read()), here: isLocal(req, url, port) } satisfies MessagesAnswer);
+    const [reading, macs] = await Promise.all([reader.read(), others()]);
+    return Response.json({ ...reading, apps: joinApps(reading.apps, macs, now()), here: isLocal(req, url, port) } satisfies MessagesAnswer);
   }
 
   async function open(req: Request, session: WriteSession, port: number): Promise<Response> {
@@ -161,4 +188,4 @@ export function makeMessagesModule(broker: Broker = desktop, start: RunCommand =
   };
 }
 
-export const messagesModule: ApiModule = makeMessagesModule();
+export const messagesModule: ApiModule = makeMessagesModule(desktop, run, process.platform, Date.now, makeIcons(), makeOthers(), messagesReader);

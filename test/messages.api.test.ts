@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { HelperError } from "../src/desktop/desktop.client.ts";
 import { CHAT_APPS, type MessagesAnswer } from "../src/messages/messages.apps.ts";
 import { markActor } from "../src/server/access.guard.ts";
-import { makeMessagesModule } from "../src/server/messages.api.ts";
+import { makeMessagesModule, makeOthers } from "../src/server/messages.api.ts";
 import { BASE, PORT, RW, TOKEN } from "./claude.fixture.ts";
 
 const WA = "net.whatsapp.WhatsApp";
@@ -23,13 +23,16 @@ function rig(platform = "darwin", exit = 0) {
     ran: [] as string[][],
     asked: [] as string[],
     png: (): Uint8Array | null => new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+    asks: [] as unknown[],
+    host: (): Promise<unknown> => Promise.resolve({ devices: [] }),
   };
+  const others = makeOthers((async (req: unknown, opts: unknown) => (r.asks.push([req, opts]), r.host())) as never, async () => "dash-key", 20);
   const broker = {
     enabled: () => r.on,
     view: () => ({ state: r.state }),
     badges: async () => (r.calls++, r.reply()),
   };
-  const mod = makeMessagesModule(broker as never, async (argv) => (r.ran.push(argv), exit), platform, () => r.now, async (id) => (r.asked.push(id), r.png()));
+  const mod = makeMessagesModule(broker as never, async (argv) => (r.ran.push(argv), exit), platform, () => r.now, async (id) => (r.asked.push(id), r.png()), others);
   const request = (path: string, init: RequestInit, agent?: boolean) => {
     const req = new Request(`${BASE}${path}`, init);
     if (agent) markActor(req, "manager:abcdef123456");
@@ -50,6 +53,60 @@ function rig(platform = "darwin", exit = 0) {
   };
   return Object.assign(r, { get, read, open, icon, mod });
 }
+
+describe("GET /api/messages with another Mac", () => {
+  const TG = "ru.keepcoder.Telegram";
+  const laptop = (r: ReturnType<typeof rig>) => () => Promise.resolve({ devices: [{ name: "air-malik", at: r.now, apps: [{ id: TG, name: "Telegram", badge: "2" }] }] });
+  const theirs = { id: TG, name: "Telegram", badge: "2", count: 2, from: { name: "air-malik", since: null } };
+
+  test("its rows follow ours; they have no icon and do not open here", async () => {
+    const r = rig();
+    r.host = laptop(r);
+    expect((await r.read()).apps).toEqual([{ id: WA, name: "WhatsApp", badge: "3", count: 3 }, theirs]);
+    expect(r.asks).toEqual([[{ verb: "messages.others", args: { key: "dash-key" } }, { timeoutMs: 20, gapRetry: false }]]);
+    expect((await r.icon(`?id=${TG}`)).status).toBe(404);
+    expect((await r.open({ id: TG })).status).toBe(400);
+    expect([r.asked, r.ran]).toEqual([[], []]);
+  });
+
+  test("case 5: they show whatever state this Mac is in", async () => {
+    for (const state of ["off", "unsupported", "permission", "failed"] as const) {
+      const r = rig();
+      r.host = laptop(r);
+      if (state === "off") r.on = false;
+      if (state === "unsupported") r.state = state;
+      if (state === "permission" || state === "failed") r.reply = () => Promise.reject(new HelperError(state === "failed" ? "helper" : state, "no"));
+      expect(await r.read()).toEqual({ state, at: null, here: true, apps: [theirs] });
+    }
+  });
+
+  test("cases 6, 7: a slow, failing or odd host leaves our apps and logs nothing; the next poll works", async () => {
+    const r = rig();
+    const logged: unknown[] = [];
+    console.warn = (line: unknown) => void logged.push(line);
+    const hosts = [() => new Promise(() => {}), () => Promise.reject(new Error("unknown verb")), () => Promise.resolve({ devices: "x" }), () => Promise.resolve(null)];
+    for (const host of hosts) {
+      r.host = host;
+      expect((await r.read()).apps.map((a) => a.id)).toEqual([WA]);
+    }
+    r.host = laptop(r);
+    expect((await r.read()).apps.map((a) => a.id)).toEqual([WA, TG]);
+    expect(logged).toEqual([]);
+  });
+
+  test("no key asks nothing", async () => {
+    let calls = 0;
+    expect(await makeOthers((async () => ++calls) as never, async () => null)()).toEqual([]);
+    expect(calls).toBe(0);
+  });
+
+  test("case 9: a refused request asks the host nothing", async () => {
+    const r = rig();
+    await r.get({ agent: true });
+    await r.get({ headers: { "x-cm-token": "wrong" } });
+    expect(r.asks).toEqual([]);
+  });
+});
 
 describe("GET /api/messages/icon", () => {
   test("the PNG of an app of the last reading", async () => {
