@@ -43,7 +43,7 @@ const SAY = words(
     list: "Chat apps", apps: "your chat apps", onMac: (mac: string) => `Open it on ${mac || "the Mac"}`, again: "Open again", open: (name: string) => `Open ${name}`,
     blocked: "Your browser blocked the window.", failed: (name: string) => `Couldn't open ${name}.`, retry: "Try again",
     actions: (name: string) => `Actions for ${name}`, hide: "Hide", hidden: (n: number) => `${n} hidden · Show`,
-    onOther: (mac: string) => `on ${mac || "the Mac"}`, asOf: (at: string) => `as of ${at}`,
+    onOther: (mac: string) => `on ${mac || "the Mac"}`, asOf: (at: string) => `as of ${at}`, old: (at: string, apps: string) => `At ${at}: ${apps}`,
   },
   {
     unread: (n) => `${n} belum dibaca`, fresh: "Ada pesan baru", none: "Tidak ada tanda baru", unreadable: "Belum diketahui",
@@ -53,7 +53,7 @@ const SAY = words(
     list: "Aplikasi chat", apps: "aplikasi chat Anda", onMac: (mac) => `Buka di ${macId(mac)}`, again: "Buka lagi", open: (name) => `Buka ${name}`,
     blocked: "Browser memblokir jendelanya.", failed: (name) => `${name} tidak bisa dibuka.`, retry: "Coba lagi",
     actions: (name) => `Aksi untuk ${name}`, hide: "Sembunyikan", hidden: (n) => `${fmtInt(n)} disembunyikan · Tampilkan`,
-    onOther: (mac) => `di ${mac || "Mac"}`, asOf: (at) => `per ${at}`,
+    onOther: (mac) => `di ${mac || "Mac"}`, asOf: (at) => `per ${at}`, old: (at, apps) => `Per ${at}: ${apps}`,
   },
 );
 
@@ -122,9 +122,9 @@ export function tallyText({ state, apps }: MessagesAnswer, { rows }: Tally): { t
   const wrote = rows.filter(isUnread);
   if (wrote.length) return { text: named(wrote), news: true };
   if (rows.some((a) => a.badge === null) || (apps.every((a) => a.from) && (state === "failed" || state === "permission"))) return { text: state === "permission" ? t.permission.short : t.unreadable, news: true };
-  // An old number is not "nothing new": it is told with the time of the oldest one.
+  // An old number is not "nothing new": it is told after the time of the oldest one, which a narrow card must not cut.
   const old = rows.filter((a) => isOld(a) && (a.count || unnumbered(a)));
-  if (old.length) return { text: `${named(old)} · ${t.asOf(stamp(Math.min(...old.map((a) => a.from!.since!))))}`, news: false };
+  if (old.length) return { text: t.old(stamp(Math.min(...old.map((a) => a.from!.since!))), named(old)), news: false };
   return { text: rows.length ? t.none : "", news: false };
 }
 

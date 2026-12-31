@@ -383,11 +383,11 @@ describe("apps on his other Mac", () => {
     expect(said()).toContain("Telegram2 unreadon air-malik · as of 14:05");
     expect(/<SPAN class="([^"]*)">2 unread</.exec(markupOf(box))![1]).toContain("text-muted-foreground");
     await later(ok([far(tg("2"), at), far(slack("99+"), at)]));
-    expect([count(), card.meta, card.warn, card.facts.still]).toEqual([undefined, "Slack 99+ · Telegram 2 · as of 14:05", false, true]);
+    expect([count(), card.meta, card.warn, card.facts.still]).toEqual([undefined, "At 14:05: Slack 99+ · Telegram 2", false, true]);
     setCurrentLang("id");
     await later(ok([far(tg("2"), at)]));
     expect(said()).toContain("di air-malik · per 14:05");
-    expect(card.meta).toBe("Telegram 2 · per 14:05");
+    expect(card.meta).toBe("Per 14:05: Telegram 2");
     await later(ok([far(tg(""), at)]));
     expect(card.meta).toBe("Tidak ada tanda baru");
   });
@@ -396,9 +396,9 @@ describe("apps on his other Mac", () => {
     await open(ok([far(wa("5"), at), far(tg(""), at), slack("2")]));
     expect(card.meta).toBe("Slack 2");
     await later(ok([far(wa("5"), at), far(tg(""), at)]));
-    expect([card.meta, card.warn]).toEqual(["WhatsApp 5 · as of 14:05", false]);
+    expect([card.meta, card.warn]).toEqual(["At 14:05: WhatsApp 5", false]);
     await later(ok([far(wa("5"), at), far(tg("4"), at - 60_000), far(slack("•"), at), far(mail("1"), at)]));
-    expect(card.meta).toBe("WhatsApp 5 · Telegram 4 · Mail 1 · +1 · as of 14:04");
+    expect(card.meta).toBe("At 14:04: WhatsApp 5 · Telegram 4 · Mail 1 · +1");
   });
 
   const messages = app("com.apple.MobileSMS", "Messages", "1");
