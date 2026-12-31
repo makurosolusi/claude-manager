@@ -27,12 +27,14 @@ function leastAsking({ env: { blocked }, autoNote }: PresetFacts, told: Told): A
   return blocked.acceptEdits ? null : { id: ACCEPT_ID, mode: "acceptEdits" };
 }
 
-/** Starts a policy nobody picked a mode for on the one that asks least. A mode already in the user settings stays the owner's. */
+/** Starts a policy nobody picked a mode for on the one that asks least. A mode already in the user settings stays the owner's, also after they delete it: presets without an active one count as picked. */
 export async function startOnDefault(config: Config, facts: () => Promise<PresetFacts>, told: Told): Promise<Config> {
   const p = config.policy;
-  if (p?.scope !== "user" || (await userDefaultMode()) !== undefined) return config;
+  if (p?.scope !== "user") return config;
+  const presets = p.presets ?? { custom: [] };
+  if ((await userDefaultMode()) !== undefined) return { ...config, policy: { ...p, presets } };
   const active = leastAsking(await facts(), told);
-  return active ? { ...config, policy: { ...p, presets: { ...(p.presets ?? { custom: [] }), active } } } : config;
+  return active ? { ...config, policy: { ...p, presets: { ...presets, active } } } : config;
 }
 
 /** An enabled policy whose starting mode the owner never chose, in any way; only such a one moves to the default. */
@@ -48,6 +50,14 @@ export function clearTold(config: Config): Config {
   if (!p?.presets?.active?.told) return config;
   const { told: _seen, ...active } = p.presets.active;
   return { ...config, policy: { ...p, presets: { ...p.presets, active } } };
+}
+
+/** An agent's preset change that leaves skip permissions on leaves the notice too: only the owner ends it. */
+export function keepTold(before: Config, next: Config): Config {
+  const told = before.policy?.presets?.active?.told;
+  const p = next.policy;
+  if (!told || p?.presets?.active?.mode !== "bypassPermissions") return next;
+  return { ...next, policy: { ...p, presets: { ...p.presets, active: { ...p.presets.active, told } } } };
 }
 
 /** Forgets the active preset when the owner set another mode by hand since, so no re-apply ever overwrites that choice. */

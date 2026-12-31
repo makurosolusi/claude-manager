@@ -18,13 +18,15 @@ export const TEST_SCOPE_REASON = "Broad test run refused (owner rule: tests run 
 const CATCH_ALL = new Set(["", "test", "tests", "src", "spec", "__tests__"]);
 /** Bun's test file names: `*.test.*`, `*_test.*`, `*.spec.*`, `*_spec.*`. */
 const TEST_FILE = /[._](?:test|spec)\.[cm]?[jt]sx?$/;
+/** What other runners run too, by path: pytest, go and rspec names, and every script below a test folder (mocha, node, jest). */
+export const ANY_TEST_FILE = new RegExp(`${TEST_FILE.source}|(?:^|/)test_[^/]*\\.py$|_test\\.(?:py|go)$|_spec\\.rb$|(?:^|/)(?:tests?|spec|__tests__)/.*\\.[cm]?[jt]sx?$`);
 const SKIP_DIRS = new Set(["node_modules"]);
 const MAX_DEPTH = 10;
 /** Directory entries read per walk: a huge tree is judged by what was seen. */
 const MAX_ENTRIES = 20_000;
 
-/** Test files under `dir`, as `/`-separated paths relative to it. `onCut` is told when the walk could not see everything. */
-export function listTestFiles(dir: string, onCut?: () => void): string[] {
+/** Test files under `dir`, as `/`-separated paths relative to it. `onCut` is told when the walk could not see everything. `match`: what counts, bun's names unless given. */
+export function listTestFiles(dir: string, onCut?: () => void, match = TEST_FILE): string[] {
   const out: string[] = [];
   let seen = 0;
   const walk = (abs: string, rel: string, depth: number) => {
@@ -42,7 +44,7 @@ export function listTestFiles(dir: string, onCut?: () => void): string[] {
         if (e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
         if (depth < MAX_DEPTH) walk(join(abs, e.name), r, depth + 1);
         else onCut?.();
-      } else if (TEST_FILE.test(e.name)) out.push(r);
+      } else if (match.test(r)) out.push(r);
     }
   };
   walk(dir, "", 0);

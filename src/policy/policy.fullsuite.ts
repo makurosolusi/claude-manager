@@ -1,7 +1,7 @@
 import { isAbsolute, join, resolve } from "node:path";
 import { inCi } from "../testing/test.full.ts";
 import { baseName, type Call, shellCalls } from "./policy.shell.ts";
-import { listTestFiles, MAX_TEST_FILES, TEST_SCOPE_REASON, TEST_SCOPE_RULE, testScope } from "./policy.testscope.ts";
+import { ANY_TEST_FILE, listTestFiles, MAX_TEST_FILES, TEST_SCOPE_REASON, TEST_SCOPE_RULE, testScope } from "./policy.testscope.ts";
 import type { HookInput, PolicyEnv, PolicyFs, PolicyResult } from "./policy.types.ts";
 
 // The full test suite runs only in CI or on the owner's order (owner rule; `claude-manager test --full` has its own gate,
@@ -60,19 +60,20 @@ const MOVES_RUN = /^(?:--cwd|--config|-c)(?:=|$)/;
 const UNFOLLOWED_CD = ["pushd", "popd"];
 
 /** A folder's test files, walked once per hook call. */
-function walked(dir: string, lists: Lists): { files: string[]; cut: boolean } {
-  let hit = lists.get(dir);
+function walked(dir: string, lists: Lists, match?: RegExp): { files: string[]; cut: boolean } {
+  const key = match ? `${dir}\0${match.source}` : dir;
+  let hit = lists.get(key);
   if (!hit) {
     let cut = false;
-    const files = listTestFiles(dir, () => (cut = true));
-    lists.set(dir, (hit = { files, cut }));
+    const files = listTestFiles(dir, () => (cut = true), match);
+    lists.set(key, (hit = { files, cut }));
   }
   return hit;
 }
 
-/** True when a bare run here is small. A cut walk can't be counted; none found may mean another kind of test. */
-function isSmall(dir: string, lists: Lists): boolean {
-  const { files, cut } = walked(dir, lists);
+/** True when a bare run here is small. A cut walk can't be counted; none found may mean another kind of test. `match`: see `listTestFiles`. */
+function isSmall(dir: string, lists: Lists, match?: RegExp): boolean {
+  const { files, cut } = walked(dir, lists, match);
   return !cut && files.length > 0 && files.length <= MAX_TEST_FILES;
 }
 
@@ -124,7 +125,7 @@ function verdictOf(argv: string[], dir: string, fs: PolicyFs, depth: number, lis
   if (inner || words.length) return inner;
   // A test script with no `bun test` in it (another runner or script) and no arguments runs that runner's whole suite.
   const moves = calls.some((c) => c.argv[0] === "cd" || UNFOLLOWED_CD.includes(c.argv[0]!));
-  return here && !moves && isSmall(dir, lists) ? "narrow" : "broad";
+  return here && !moves && isSmall(dir, lists, ANY_TEST_FILE) ? "narrow" : "broad";
 }
 
 /** The widest run of any call; `cd <dir>` moves where the next call's package.json and test files are read. */

@@ -68,13 +68,15 @@ function assertStoredSleep(v: unknown): void {
 
 /**
  * 2.x → 3 (idempotent; a policy with `protect` is returned as is): protection starts off, the cells the owner set are
- * kept, a sleep in progress ends, and presets, flags and `extraPaths` are dropped. `notice` = the one line to show.
+ * kept, a sleep in progress ends, and presets, flags and `extraPaths` are dropped. A 2.x policy existed only because its
+ * owner picked a preset, so it gets an empty `presets`: picked, never moved to the default mode. `notice` = the one line to show.
  */
 export function migratePolicy(config: Config, now: Date): { config: Config; notice?: string } {
   const old = config.policy as (PolicyConfig & Record<string, unknown>) | undefined;
   if (!old || old.protect !== undefined) return { config };
   const policy = Object.fromEntries(Object.entries(structuredClone(old)).filter(([k]) => POLICY_KEYS.has(k))) as unknown as PolicyConfig;
   policy.protect = "off";
+  policy.presets ??= { custom: [] };
   policy.overrides ??= {};
   const d = policy.delegation as Record<string, unknown> | undefined;
   if (d) {

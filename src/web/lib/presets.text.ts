@@ -79,7 +79,7 @@ const NOTE = words(
     managed: (mode: string) => `Your organization set the starting mode to ${mode}.`,
     managedWins: (mode: string) => `Your organization set the starting mode to ${mode}; it wins over the preset.`,
     offBy: (who: string, key: string) => `Turned off by ${who} (${key}).`,
-    autoOff: (reason: string) => `Auto isn't available here: ${reason}. Sessions you open start in Manual.`,
+    autoOff: (reason: string) => `Auto isn't available here: ${reason}. With Auto, sessions start in Manual.`,
     reasonOff: (who: string) => `turned off by ${who}`,
     reasonOld: (version: string) => `Claude Code ${version} is too old`,
     reasonModel: (model: string) => `your model ${model} doesn't support it`,
@@ -93,7 +93,7 @@ const NOTE = words(
     managed: (mode) => `Organisasi Anda menetapkan mode awal ke ${mode}.`,
     managedWins: (mode) => `Organisasi Anda menetapkan mode awal ke ${mode}; itu mengalahkan preset.`,
     offBy: (who, key) => `Dimatikan oleh ${who} (${key}).`,
-    autoOff: (reason) => `Auto tidak tersedia di sini: ${reason}. Sesi yang Anda buka mulai dalam mode Manual.`,
+    autoOff: (reason) => `Auto tidak tersedia di sini: ${reason}. Dengan Auto, sesi mulai dalam mode Manual.`,
     reasonOff: (who) => `dimatikan oleh ${who}`,
     reasonOld: (version) => `Claude Code ${version} terlalu lama`,
     reasonModel: (model) => `model Anda ${model} tidak mendukungnya`,
@@ -123,7 +123,7 @@ const NOTES: typeof REASONS = [
   [/^Your organization set the starting mode to (.+); it wins over the preset\.$/, ([, mode], t) => t.managedWins(mode!)],
   [/^Your organization set the starting mode to (.+)\.$/, ([, mode], t) => t.managed(mode!)],
   [/^Turned off by (.+) \((disableBypassPermissionsMode|disableAutoMode)\)\.$/, ([, by, key], t) => t.offBy(who(by!, t), key!)],
-  [/^Auto isn't available here: (.+)\. Sessions you open start in Manual\.$/, ([text, reason], t) => {
+  [/^Auto isn't available here: (.+)\. With Auto, sessions start in Manual\.$/, ([text, reason], t) => {
     const said = matched(REASONS, reason!, t);
     return said ? t.autoOff(said) : text!;
   }],

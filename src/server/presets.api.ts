@@ -10,7 +10,7 @@ import { canApplyHook } from "../policy/policy.hook.ts";
 import { BUILTINS, builtinDef, MODE_TEXT } from "../policy/preset.builtin.ts";
 import { type FactDeps, modeOverrides, presetFacts, type PresetFacts } from "../policy/preset.facts.ts";
 import { activePreset, createPreset, deletePreset, editPreset, findPreset, type PresetInput, undoPresets, usePreset } from "../policy/preset.service.ts";
-import { clearTold } from "../policy/preset.settings.ts";
+import { clearTold, keepTold } from "../policy/preset.settings.ts";
 import { ownerOnly } from "../policy/policy.owner.ts";
 import type { PresetDef } from "../policy/policy.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
@@ -123,7 +123,8 @@ export function makePresetsModule(deps: FactDeps = {}): ApiModule {
         if (ifMatch === null) return fail(STATUS.noEtag, "If-Match header is required");
         const facts = await presetFacts(deps);
         const change = changeOf(req.method, path, checked.body, facts);
-        await applyPolicy(change, { expectedEtag: ifMatch, caller: callerOfRequest(req) });
+        const caller = callerOfRequest(req);
+        await applyPolicy(caller?.agent ? async (c, m) => keepTold(c, await change(c, m)) : change, { expectedEtag: ifMatch, caller });
         return Response.json(await presetsResponse(db, deps));
       } catch (err) {
         return err instanceof URIError ? fail(STATUS.badRequest, "invalid preset name") : errorResponse(err, `${req.method} ${path}`);

@@ -286,15 +286,16 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     const config = loadConfigSync();
     return modSpawnExtras(smartSettings(config).settings, config.tiers, { log, ...(o.claudeVersion ? { runVersion: o.claudeVersion } : {}) });
   };
+  const chatFacts = (rec: ManagerRecord) => ({ model: rec.model, version: rec.claudeVersion });
   const permissionMode = (rec: ManagerRecord) => {
     try {
-      return managerMode(rec.cwd, loadConfigSync().policy);
+      return managerMode(rec.cwd, loadConfigSync().policy, chatFacts(rec));
     } catch (err) {
       return void log(`manager ${rec.id}: preset unreadable, starting in the default mode: ${msg(err)}`);
     }
   };
   const reg = (registry = new ManagerRegistry({
-    permissionMode, settingsMode: (rec) => settingsMode(rec.cwd), claudeBin, approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"),
+    permissionMode, settingsMode: (rec) => settingsMode(rec.cwd, chatFacts(rec)), claudeBin, approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"),
     firstTurn: (rec, text) => brain.firstTurn(rec, text), beforeTurn: (rec, uuid) => tracker.beforeTurn(rec, uuid), addDirs: (rec) => brain.addDirs(rec),
     budget: { remainingUsd: (id) => budget?.remainingUsd(id) ?? null, paused: (id) => budget?.paused(id) ?? false }, mod,
     ...(loaded ? { state: loaded.state } : {}), ...o.registry,

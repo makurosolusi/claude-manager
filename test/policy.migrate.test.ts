@@ -33,7 +33,7 @@ describe("migration from 2.x", () => {
     const { config, notice } = migratePolicy(old(), NOW);
     expect(config.policy).toEqual({
       enabled: true, protect: "off", scope: "user", overrides: { coder: { push: "allow", web: "deny" }, main: { delete: "default" } },
-      testCommands: ["make check"], delegation: { caps: ["shell"], maxTtlMin: 60 },
+      testCommands: ["make check"], delegation: { caps: ["shell"], maxTtlMin: 60 }, presets: { custom: [] },
     });
     expect(notice).toContain("3 cell(s) you set by hand were kept");
     expect(notice).toContain("set-paths");
@@ -98,6 +98,17 @@ describe("migration from 2.x", () => {
     await uninstall(resolveTarget("user"));
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ theme: "dark", permissions: { deny: ["Bash(x)"], defaultMode: "acceptEdits" } });
     expect(existsSync(policySnapshotPath())).toBe(false);
+  });
+
+  test.each(["strict", "balanced"])("a 2.x owner who picked %s keeps the mode: no update moves it to skip permissions", async (preset) => {
+    await install(resolveTarget("user"), await loadConfig());
+    await saveConfig(old({ preset, overrides: {}, defaultMode: undefined }));
+    const facts = { uid: () => 501, version: async () => "2.1.400", managed: () => [] };
+    const err = spyOn(process.stderr, "write").mockImplementation(() => true);
+    for (let i = 0; i < 2; i++) expect(await ensurePolicy(facts)).not.toContain("Agents work without asking");
+    err.mockRestore();
+    expect(JSON.parse(readFileSync(join(ctx.claude, "settings.json"), "utf8")).permissions?.defaultMode).toBeUndefined();
+    expect((await loadConfig()).policy!.presets).toEqual({ custom: [] });
   });
 
   test("uninstalling over a 2.x policy that is asleep migrates it and ends the sleep", async () => {

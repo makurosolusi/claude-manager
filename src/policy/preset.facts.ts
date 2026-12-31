@@ -94,7 +94,7 @@ export async function presetFacts(deps: FactDeps = {}): Promise<PresetFacts> {
   const oldClaude = olderThan(version, AUTO_MIN_VERSION);
   const why = autoProblem(files, getKey(user?.settings ?? {}, "model"), version);
   return {
-    managedMode, autoBuiltin: !olderThan(version, AUTO_BUILTIN_VERSION), autoNote: why && `Auto isn't available here: ${why}. Sessions you open start in Manual.`,
+    managedMode, autoBuiltin: !olderThan(version, AUTO_BUILTIN_VERSION), autoNote: why && `Auto isn't available here: ${why}. With Auto, sessions start in Manual.`,
     // Only a Claude Code that can't read "auto", or an organization that forbids it, gets Manual written; otherwise Claude Code itself falls back.
     env: { userMode: modeOf(getKey(user?.settings ?? {}, MODE_KEY)), blocked, resolve: (m) => (m === "auto" && (oldClaude || blocked.auto) ? "default" : m) },
   };
@@ -117,21 +117,22 @@ export function modeOverrides(cwd: string, managed?: () => string[]): ModeOverri
  * The mode a manager the host starts in `cwd` runs in: what Claude Code would pick there, else the active preset's.
  * Auto and skip count only from the user or managed files: a project can't give itself either.
  * undefined = no preset is active (a 2.x/3.0 user who picked none, or one who set a mode by hand): the host keeps its own default.
+ * `o` = the chat's model and version: they decide what a blocked skip becomes.
  */
-export function managerMode(cwd: string, policy: Config["policy"], managed?: () => string[]): PermissionMode | undefined {
+export function managerMode(cwd: string, policy: Config["policy"], o: StartFacts = {}): PermissionMode | undefined {
   const active = policy?.enabled ? policy.presets?.active : undefined;
   if (!active) return undefined;
-  const files = modeFiles(cwd, managed);
+  const files = modeFiles(cwd, o.managed);
   if (active.mode && modeOf(getKey(files.find((f) => f.scope === "user")?.settings ?? {}, MODE_KEY)) !== active.mode) return undefined;
-  return modeSetIn(files) ?? "auto";
+  return modeSetIn(files, o) ?? "auto";
 }
 
 /** The mode Claude Code's own settings start `cwd` in; undefined when they name none. */
-export const settingsMode = (cwd: string, managed?: () => string[]): PermissionMode | undefined => modeSetIn(modeFiles(cwd, managed));
+export const settingsMode = (cwd: string, o: StartFacts = {}): PermissionMode | undefined => modeSetIn(modeFiles(cwd, o.managed), o);
 
-const modeSetIn = (files: ModeFile[]): PermissionMode | undefined => {
+const modeSetIn = (files: ModeFile[], o: StartFacts): PermissionMode | undefined => {
   const mode = namedMode(files);
-  return mode && usable(files, mode);
+  return mode && usable(files, mode, o);
 };
 
 /** The last mode a file names that counts there. */

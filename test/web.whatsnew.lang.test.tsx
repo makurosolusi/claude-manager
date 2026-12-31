@@ -45,9 +45,9 @@ const NOTES: [string, string][] = [
   ["Your organization set the starting mode to Plan; it wins over the preset.", "Organisasi Anda menetapkan mode awal ke Plan; itu mengalahkan preset."],
   ["Turned off by ~/.claude/settings.json (disableBypassPermissionsMode).", "Dimatikan oleh ~/.claude/settings.json (disableBypassPermissionsMode)."],
   ["Turned off by your organization (disableAutoMode).", "Dimatikan oleh organisasi Anda (disableAutoMode)."],
-  ["Auto isn't available here: turned off by your organization. Sessions you open start in Manual.", "Auto tidak tersedia di sini: dimatikan oleh organisasi Anda. Sesi yang Anda buka mulai dalam mode Manual."],
-  ["Auto isn't available here: Claude Code 2.0.1 is too old. Sessions you open start in Manual.", "Auto tidak tersedia di sini: Claude Code 2.0.1 terlalu lama. Sesi yang Anda buka mulai dalam mode Manual."],
-  ["Auto isn't available here: your model haiku doesn't support it. Sessions you open start in Manual.", "Auto tidak tersedia di sini: model Anda haiku tidak mendukungnya. Sesi yang Anda buka mulai dalam mode Manual."],
+  ["Auto isn't available here: turned off by your organization. With Auto, sessions start in Manual.", "Auto tidak tersedia di sini: dimatikan oleh organisasi Anda. Dengan Auto, sesi mulai dalam mode Manual."],
+  ["Auto isn't available here: Claude Code 2.0.1 is too old. With Auto, sessions start in Manual.", "Auto tidak tersedia di sini: Claude Code 2.0.1 terlalu lama. Dengan Auto, sesi mulai dalam mode Manual."],
+  ["Auto isn't available here: your model haiku doesn't support it. With Auto, sessions start in Manual.", "Auto tidak tersedia di sini: model Anda haiku tidak mendukungnya. Dengan Auto, sesi mulai dalam mode Manual."],
   ["Sessions there start in Accept edits.", "Sesi di sana mulai dalam mode Accept edits."],
   ["Claude Code ignores Auto set there and uses its built-in default.", "Claude Code mengabaikan Auto yang diatur di sana dan memakai bawaannya sendiri."],
   ["Claude Code ignores Skip permissions set there and starts in Manual.", "Claude Code mengabaikan Skip permissions yang diatur di sana dan mulai dalam mode Manual."],
@@ -56,7 +56,7 @@ const NOTES: [string, string][] = [
 test("server preset notes are mapped, unknown ones are shown as sent, and English is untouched", () => {
   for (const [en, id] of NOTES) expect(noteText(en)).toBe(id);
   expect(noteText("With no mode set, your Claude Code version starts in Auto only on some plans. Pick Auto to set it.")).toStartWith("Bila mode tidak diatur");
-  for (const unknown of ["Something new from the server.", "Auto isn't available here: a new reason. Sessions you open start in Manual."]) expect(noteText(unknown)).toBe(unknown);
+  for (const unknown of ["Something new from the server.", "Auto isn't available here: a new reason. With Auto, sessions start in Manual."]) expect(noteText(unknown)).toBe(unknown);
   setCurrentLang("en");
   for (const [en] of NOTES) expect(noteText(en)).toBe(en);
 });

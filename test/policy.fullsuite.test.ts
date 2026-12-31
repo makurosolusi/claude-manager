@@ -171,6 +171,21 @@ describe("full test suite", () => {
       expect(run("bun test", true).reason).not.toMatch(/ask the owner|May I run/i);
     });
 
+    test.each([
+      ["mocha", (i: number) => `test/unit/case${i}.js`], ["mocha", (i: number) => `pkg/__tests__/case${i}.mjs`],
+      ["pytest", (i: number) => `test_${i}.py`], ["pytest", (i: number) => `lib/a${i}_test.py`],
+      ["go test ./...", (i: number) => `a${i}_test.go`], ["rspec", (i: number) => `models/a${i}_spec.rb`],
+    ])("another runner's own test files count too (%s, %p)", (script, name) => {
+      pkg(ctx.project, script);
+      files(3);
+      const add = (from: number, to: number) => { for (let i = from; i < to; i++) write(join(ctx.project, name(i)), ""); };
+      add(0, MAX_TEST_FILES - 3);
+      expect(run("npm test", true).decision).not.toBe("deny"); // 60 in total
+      add(MAX_TEST_FILES - 3, 300);
+      expect(run("npm test", true)).toMatchObject({ decision: "deny", rule: TEST_SCOPE_RULE });
+      expect(run("bun test", true).decision).not.toBe("deny"); // bun itself runs only its 3
+    });
+
     test("no test files, or a folder that is not there, is refused as before", () => {
       pkg(ctx.project, "vitest run");
       expect(rules(["bun test", "npm test", "cd nowhere && bun test"])).toEqual(

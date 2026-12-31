@@ -57,13 +57,13 @@ beforeEach(() => { db = openDb(); facts = { ...NORMAL, managed: () => [managedPa
 afterEach(() => db.close());
 const mod = () => makePresetsModule(facts);
 const view = async () => (await (await mod().read(db, new URL(`http://127.0.0.1${BASE}`)))!.json()) as PresetsResponse;
-async function send(method: string, path: string, o: { by?: string; etag?: string } = {}) {
-  const req = new Request(`http://127.0.0.1:5757${path}`, { method, headers: { origin: "http://127.0.0.1:5757", "x-cm-token": TOKEN, "content-type": "application/json", ...(o.etag ? { "if-match": o.etag } : {}) }, body: "{}" });
+async function send(method: string, path: string, o: { by?: string; etag?: string; body?: object } = {}) {
+  const req = new Request(`http://127.0.0.1:5757${path}`, { method, headers: { origin: "http://127.0.0.1:5757", "x-cm-token": TOKEN, "content-type": "application/json", ...(o.etag ? { "if-match": o.etag } : {}) }, body: JSON.stringify(o.body ?? {}) });
   if (o.by) markActor(req, o.by);
   const res = await mod().write(req, db, path, { readOnly: false, token: TOKEN }, 5757);
   return { status: res.status, body: (await res.json()) as PresetsResponse & { error?: string } };
 }
-const change = async (method: string, path: string) => send(method, path, { etag: (await view()).etag });
+const change = async (method: string, path: string, o: { by?: string; body?: object } = {}) => send(method, path, { ...o, etag: (await view()).etag });
 const seen = (by?: string) => send("POST", `${BASE}/seen`, by ? { by } : {});
 
 describe("a new install", () => {
@@ -79,7 +79,10 @@ describe("a new install", () => {
 
   test("a mode the owner already set stays, and nothing is told", async () => {
     expect(await fresh({ permissions: { defaultMode: "plan" } })).toBe(PROTECTION_LINE.off);
-    expect([mode(), (await policy()).presets, (await view()).told]).toEqual(["plan", undefined, undefined]);
+    expect([mode(), (await policy()).presets, (await view()).told]).toEqual(["plan", { custom: [] }, undefined]);
+    put(userPath(), { ...JSON.parse(text()), permissions: {} }); // deleted by hand later: still the owner's doing
+    expect(await update()).toBe(PROTECTION_LINE.off);
+    expect([mode(), (await policy()).presets]).toEqual([undefined, { custom: [] }]);
   });
 });
 
@@ -238,8 +241,20 @@ describe("the mode a chat or terminal starts in", () => {
   test("the preset's mode and the mode shown for the settings follow the same rule", async () => {
     await fresh({ model: "claude-sonnet-4-5" });
     const p = await policy();
-    expect(as(501, () => managerMode(ctx.home, p, NEW.managed))).toBe("bypassPermissions");
-    expect(as(0, () => [managerMode(ctx.home, p, NEW.managed), settingsMode(ctx.home, NEW.managed)])).toEqual(["acceptEdits", "acceptEdits"]);
+    expect(as(501, () => managerMode(ctx.home, p, NEW))).toBe("bypassPermissions");
+    expect(as(0, () => [managerMode(ctx.home, p, NEW), settingsMode(ctx.home, NEW)])).toEqual(["acceptEdits", "acceptEdits"]);
+  });
+  test("root: the chat's own model and version decide the fallback; an Auto that was picked or never written stays", async () => {
+    await fresh();
+    const skip = await policy();
+    const on = (p: PolicyConfig, o = {}) => as(0, () => managerMode(ctx.home, p, { ...NEW, ...o }));
+    const old = { model: "claude-sonnet-4-5" };
+    expect([on(skip), on(skip, old), on(skip, { version: "2.0.5" })]).toEqual(["auto", "acceptEdits", "acceptEdits"]);
+    expect(as(0, () => settingsMode(ctx.home, { ...NEW, ...old }))).toBe("acceptEdits");
+    await change("PUT", `${BASE}/auto/use`);
+    expect(on(await policy(), old)).toBe("auto");
+    put(userPath(), ORIGINAL);
+    expect(on({ ...skip, presets: { active: { id: "auto" }, custom: [] } }, old)).toBe("auto");
   });
 
   for (const [name, uid, preset, want] of [["no preset: no mode argument", 501, undefined, null], ["skip", 501, "bypassPermissions", "bypassPermissions"], ["skip as root", 0, "bypassPermissions", "auto"]] as const) {
@@ -279,6 +294,30 @@ describe("the notice", () => {
     await update();
     expect("told" in (await view())).toBe(false);
     expect([await active(), text()]).toEqual([{ id: "skip", mode: "bypassPermissions" }, settings]);
+  });
+  const WRITES: [string, [string, string, object?][]][] = [
+    ["picking skip again", [["PUT", `${BASE}/skip/use`]]],
+    ["making a preset and undoing it", [["POST", BASE, { name: "Mine" }], ["POST", `${BASE}/undo`]]],
+    ["using a copy of skip", [["POST", BASE, { name: "Mine", use: true }]]],
+  ];
+  for (const [name, calls] of WRITES) {
+    test(`${name}: an agent leaves it, the owner ends it`, async () => {
+      await fresh();
+      const all = async (by?: string) => {
+        for (const [method, path, body] of calls) expect((await change(method, path, { by, body })).status).toBe(200);
+        return (await view()).told;
+      };
+      expect(await all("manager:m1")).toBe("fresh");
+      await uninstall(resolveTarget("user"));
+      await saveConfig({ ...(await loadConfig()), policy: undefined });
+      await fresh();
+      expect(await all()).toBeUndefined();
+    });
+  }
+  test("an agent that switches to another mode ends it", async () => {
+    await fresh();
+    expect((await change("PUT", `${BASE}/plan/use`, { by: "manager:m1" })).status).toBe(200);
+    expect([(await view()).told, (await active())!.told]).toEqual([undefined, undefined]);
   });
   test("a mode set by hand since ends it", async () => {
     await fresh();

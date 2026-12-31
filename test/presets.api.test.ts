@@ -142,7 +142,7 @@ describe("the owner's own choice", () => {
     test(`${set} set before install is shown as ${id ?? "your settings"} and kept`, async () => {
       await fresh({ permissions: { defaultMode: set } });
       expect([(await view()).active, mode()]).toEqual([id, set]);
-      expect((await loadConfig()).policy!.presets).toBeUndefined();
+      expect((await loadConfig()).policy!.presets).toEqual({ custom: [] }); // counts as picked
       await ensurePolicy();
       expect(mode()).toBe(set);
     });
@@ -154,7 +154,7 @@ describe("the owner's own choice", () => {
     await ensurePolicy();
     expect((await loadConfig()).policy!.presets).toBeUndefined();
     expect((await view()).active).toBeNull();
-    expect(managerMode(ctx.home, (await loadConfig()).policy, () => [])).toBeUndefined();
+    expect(managerMode(ctx.home, (await loadConfig()).policy, { managed: () => [] })).toBeUndefined();
   });
   test("a mode changed by hand after a pick is never overwritten; a new pick takes it as the one to go back to", async () => {
     await fresh();
@@ -261,7 +261,7 @@ describe("what this machine allows", () => {
   });
   test("Auto unavailable is one line, and picking it never fails", async () => {
     await fresh({ model: "claude-sonnet-4-5" });
-    expect((await view()).notes).toEqual(["Auto isn't available here: your model claude-sonnet-4-5 doesn't support it. Sessions you open start in Manual."]);
+    expect((await view()).notes).toEqual(["Auto isn't available here: your model claude-sonnet-4-5 doesn't support it. With Auto, sessions start in Manual."]);
     expect([(await use("auto")).status, mode()]).toEqual([200, "auto"]); // Claude Code itself falls back to Manual
     version = "2.0.5";
     const r = await use("auto");
@@ -290,7 +290,7 @@ describe("what this machine allows", () => {
   test("a manager starts in the preset's mode; a project's own mode and a managed switch-off win", async () => {
     await fresh();
     const cwd = join(ctx.home, "work");
-    const at = async () => managerMode(cwd, (await loadConfig()).policy, () => [managedPath()]);
+    const at = async () => managerMode(cwd, (await loadConfig()).policy, { managed: () => [managedPath()] });
     await use("auto");
     expect(await at()).toBe("auto");
     await use("skip", { confirm: true });
@@ -309,7 +309,7 @@ describe("what this machine allows", () => {
     await fresh();
     await use("plan");
     const cwd = join(ctx.home, "work");
-    const at = async () => managerMode(cwd, (await loadConfig()).policy, () => [managedPath()]);
+    const at = async () => managerMode(cwd, (await loadConfig()).policy, { managed: () => [managedPath()] });
     for (const file of ["settings.json", "settings.local.json"]) {
       for (const m of ["auto", "bypassPermissions"]) {
         put(join(cwd, ".claude", file), { permissions: { defaultMode: m } });
@@ -321,7 +321,7 @@ describe("what this machine allows", () => {
   });
   test("a picked mode that left the user file leaves managers on the host's own default", async () => {
     await fresh();
-    const at = async () => managerMode(ctx.home, (await loadConfig()).policy, () => [managedPath()]);
+    const at = async () => managerMode(ctx.home, (await loadConfig()).policy, { managed: () => [managedPath()] });
     for (const id of ["skip", "accept-edits"]) {
       await use(id, { confirm: true });
       put(userPath(), { theme: "dark" });
