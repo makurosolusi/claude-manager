@@ -2,7 +2,7 @@ import { readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { writePrivateFile } from "../mod/mod.state.ts";
-import { CONSEQUENCES, type DesktopNote } from "./desktop.types.ts";
+import { CLOSES, CONSEQUENCES, type DesktopNote } from "./desktop.types.ts";
 
 // The open question or lost permission of Desktop, as a file: the host builds "Needs you" and cannot see the dashboard's
 // memory (docs/plans/desktop-build-t2081.md section 8). For display only: nothing is ever answered from it.
@@ -10,7 +10,7 @@ import { CONSEQUENCES, type DesktopNote } from "./desktop.types.ts";
 /** A real note is a few hundred bytes; anything this big is not ours. */
 const NOTE_MAX_BYTES = 64 * 1024;
 const VERBS: ReadonlySet<unknown> = new Set<NonNullable<DesktopNote["verb"]>>(["click", "drag", "scroll", "type", "key", "fill", "hover", "draw", "set", "select", "pick", "choose", "window", "file"]);
-const LEADS: ReadonlySet<unknown> = new Set(CONSEQUENCES);
+const LEADS: ReadonlySet<unknown> = new Set([...CONSEQUENCES, ...CLOSES]);
 
 const notePath = () => join(appDir(), "desktop", "note.json");
 

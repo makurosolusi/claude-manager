@@ -26,6 +26,10 @@ test("tasks.file passes stillWrong as a yes or no", () => {
   expect(() => checkValues(findOp("tasks.file")!, { row: 4, action: "merge", stillWrong: "maybe" })).toThrow(/stillWrong/);
 });
 
+test("tasks.file passes the minutes as a number", () => {
+  expect(plan("tasks.file", { row: 4, action: "new", minutes: "15" }).body).toEqual({ action: "task", ids: [4], minutes: 15 });
+});
+
 test("the other task operations reach their routes", () => {
   expect(plan("tasks.inbox", { project: "p", limit: 5 })).toMatchObject({ method: "GET", path: "/api/tasks/inbox?project=p&limit=5" });
   expect(plan("tasks.doc-new", { cwd: "/p", kind: "plan", title: "Ship it" })).toMatchObject({ path: "/api/tasks/docs", body: { cwd: "/p", kind: "plan", title: "Ship it" } });

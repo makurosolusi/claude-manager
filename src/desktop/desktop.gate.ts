@@ -2,13 +2,13 @@ import { createHash } from "node:crypto";
 import { idWords, type Lean, looksAround, typedKey } from "./desktop.around.ts";
 import { badClaim } from "./desktop.claim.ts";
 import { badControl, EDGES, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from "./desktop.controls.ts";
-import { alwaysAsks, hidesText } from "./desktop.guarded.ts";
+import { alwaysAsks, closesOnly, hidesText } from "./desktop.guarded.ts";
 import { fileMayLeave, mayLeave } from "./desktop.leaves.ts";
 import { POINTS_MAX, STROKES_MAX } from "./desktop.path.ts";
 import { neverApp, protectedApp } from "./desktop.programs.ts";
 import { intoRule, panelRule, pathByHand, pathRule } from "./desktop.saves.ts";
 import { startRule } from "./desktop.starts.ts";
-import { READ_FROM_MAX, SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Hold, type Kind, type Opens, type Place, type Point, type Probe, type Risk, type Target, type Verdict, type WindowOp, type Zone } from "./desktop.types.ts";
+import { READ_FROM_MAX, SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Closes, type Hold, type Kind, type Opens, type Place, type Point, type Probe, type Risk, type Target, type Verdict, type WindowOp, type Zone } from "./desktop.types.ts";
 import { holdsLogin, isBareStop, isEnding, isOtherRisk, isVague, riskOf, tidy, withoutReplacing } from "./desktop.words.ts";
 import { FINDER_ID, inSpotlight, isEndingItem, isEndingKey, isMenuItem, isSwitchKey, isTab, isUnsaidEnd, keysIn, opensKnown, unsaid, zoneRule } from "./desktop.zones.ts";
 
@@ -365,7 +365,10 @@ export function askKey(agent: Agent, act: Act, probe: Probe): string {
   const t = probe.target;
   const name = nameOf(t);
   const input = typing(act) ? act.text : act.verb === "key" ? act.keys : "";
-  const click = act.verb === "click" ? [act.button ?? "left", act.count ?? 1] : null;
+  // What only closes does the same whatever stands around it, and a list that changes every second would make each yes old at once. The spot holds the window.
+  const closes = closesOnly(act, probe);
+  if (closes) return sha256(["closes", closes, agent.id, probe.pid, probe.bundleId, act.verb, input, probe.effect ?? null, act.verb === "choose" ? name : null, closes === "program" ? null : probe.spot]);
+  const click =act.verb === "click" ? [act.button ?? "left", act.count ?? 1] : null;
   const hold = "hold" in act ? [...(act.hold ?? [])].sort() : [];
   // How often, how long and where to: a yes for one press never covers five, nor a click a hold.
   const { times, ms, pauseMs, edge, until } = act as { times?: number; ms?: number; pauseMs?: number; edge?: string; until?: unknown };
@@ -507,8 +510,8 @@ const enterStaysHere = (p: Probe): boolean =>
 
 /** What no rule can tell the consequence of; the word is the risk of the question about it. */
 export type Unknown = Extract<Risk, "unnamed" | "enter" | "shortcut" | "protected-app">;
-/** A `Verdict`, or that nobody here knows what the action leads to; its name is the element's own, "" without one. ours: in claude-manager's own window. */
-export type Judged = Exclude<Verdict, { ask: Risk }> | { ask: Risk; name: string; ours?: true } | { unknown: Unknown; name: string };
+/** A `Verdict`, or that nobody here knows what the action leads to; its name is the element's own, "" without one. ours: in claude-manager's own window. closes: it asks only because it closes this. */
+export type Judged = Exclude<Verdict, { ask: Risk }> | { ask: Risk; name: string; ours?: true; closes?: Closes } | { unknown: Unknown; name: string };
 
 /** Enter: a default button that passed the word check, or a place where Enter does nothing risky. */
 function enter(probe: Probe, modified: boolean, typed = ""): Judged {
@@ -678,13 +681,15 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   const pressed = act.verb === "draw" ? notCanvas(probe.target) ?? (probe.to && notCanvas(probe.to)) : undefined;
   if (pressed) return { refuse: "bad-input", what: `Draw on a canvas, not on a ${pressed}.` };
   if (yesKeys.has(askKey(agent, act, probe))) {
-    lean.around = true;
+    lean.around = !closesOnly(act, probe);
     return { go: true };
   }
   const ours = isOurWindow(probe) && { ours: true as const };
-  if (act.verb === "window") return { ask: "protected-app", name: probe.app, ...ours }; // never its title
+  const closes = !ours && isProtected(probe) ? closesOnly(act, probe) : undefined;
+  const why = ours || (closes && { closes });
+  if (act.verb === "window") return { ask: "protected-app", name: probe.app, ...why }; // never its title
   const about = act.verb === "file" ? "" : aboutOf(act, probe.target);
-  if (ours || (isProtected(probe) && alwaysAsks(act, probe))) return { ask: "protected-app", name: about || probe.app, ...ours };
+  if (ours || (isProtected(probe) && alwaysAsks(act, probe))) return { ask: "protected-app", name: about || probe.app, ...why };
   if (isProtected(probe) && hidesText(act, probe)) return { refuse: "bad-input", what: ENTER_ALONE };
   const verdict = general(act, probe, into, lean);
   // The words cannot tell a page called "Login Items" from signing in; the second look can, and what it does not know it asks.

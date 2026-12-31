@@ -236,7 +236,7 @@ describe("window", () => {
     const terminal = probeOf("", { app: "Terminal", bundleId: "com.apple.Terminal" });
     const never = probeOf("", { app: GUARD.app, bundleId: GUARD.bundleId });
     const ruled = (act: Act, probe: Probe, yes = new Set<string>()) => judge(act, probe, yes, A);
-    expect(ruled(close, terminal)).toEqual({ ask: "protected-app", name: "Terminal" });
+    expect(ruled(close, terminal)).toEqual({ ask: "protected-app", name: "Terminal", closes: "window" });
     expect(ruled(close, terminal, new Set([askKey(A, close, terminal)]))).toEqual({ go: true });
     expect(ruled(close, { ...terminal, spot: "another window" }, new Set([askKey(A, close, terminal)]))).toHaveProperty("ask");
     expect(ruled(close, probeOf("", { app: "Safari", bundleId: "com.apple.Safari", title: "claude-manager" }))).toEqual({ ask: "protected-app", name: "Safari", ours: true });
@@ -252,7 +252,7 @@ describe("window", () => {
     expect(got.stop?.why).toMatchObject({ held: { verb: "window", app: "Terminal", name: "Terminal", risk: "protected-app" } });
     expect(m.acted).toEqual([]);
     const card = m.r.rig.last("card");
-    expect(card).toMatchObject({ title: "Close a window in Terminal?" });
+    expect(card).toMatchObject({ title: "Close a window of Terminal?" });
     expect(card).not.toHaveProperty("detail");
     expect(m.r.rig.note).toMatchObject({ verb: "window", app: "Terminal" });
     expect(kept(m)).not.toContain("Settings");

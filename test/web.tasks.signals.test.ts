@@ -41,6 +41,11 @@ test("attention lists reviews, inbox, stuck, over estimate and unassigned, most 
   expect(attention([], [], NOW)).toEqual([]);
 });
 
+test("a request of his over its planned minutes is not on the list; a step of it is", () => {
+  const over = { status: "in_progress", source: "owner", runs: 1, startedAt: NOW - 50 * MIN, estMin: 15 } as const;
+  expect(attention([item(1, { ...over, kind: "request" }), item(2, { ...over, parentId: 1 })], [], NOW).map((a) => a.key)).toEqual(["over:2"]);
+});
+
 test("cases 11 and 13: a review row follows the host's flag, and without the field guesses from the manager", () => {
   const row = (over: Partial<TaskListItem>) => attention([item(1, { status: "review", source: "owner", ...over })], [], NOW)[0]!;
   const his = row({ yourCheck: true });

@@ -90,9 +90,9 @@ export type DriveDecision = { wake: true; tasks: DriveTask[]; noProgress: number
 export const drivable = (tasks: readonly DriveTask[]): DriveTask[] =>
   tasks.filter((t) => t.status !== "done" && t.status !== "cancelled" && (t.status !== "review" || t.finished) && t.assignee !== OWNER_ASSIGNEE);
 
-/** A short hash that changes when a drivable task is added, removed, moves status or is touched. */
+/** A short hash that changes when a drivable task is added, removed, moves status or is touched, and not when only their order does. */
 export const taskSig = (tasks: readonly DriveTask[]): string =>
-  String(Bun.hash(tasks.map((t) => `${t.id}:${t.status}:${t.updatedAt}:${t.steps?.join(",") ?? ""}`).join("|")));
+  String(Bun.hash(tasks.toSorted((a, b) => a.id - b.id).map((t) => `${t.id}:${t.status}:${t.updatedAt}:${t.steps?.join(",") ?? ""}`).join("|")));
 
 /** The wait before the next wake after one that followed `noProgress` fruitless wakes: 20, 40, 80 minutes. */
 export const nextGapMs = (noProgress: number): number => DRIVE_GAP_MIN * MIN_MS * 2 ** Math.max(0, noProgress);
@@ -159,7 +159,7 @@ export function driveWakeText(tasks: readonly DriveTask[], afterMessage = false,
   const open = tasks.filter((t) => !t.finished);
   const finished = tasks.filter((t) => t.finished);
   const next = open.length
-    ? ` Next: ${listed(open, line)}. Continue with the first that doesn't wait on the owner. If one waits on the owner: TaskUpdate it with owner "${OWNER_ASSIGNEE}" `
+    ? ` Next: ${listed(open, line)}. Light work comes first: continue with the first that doesn't wait on the owner; a hard one can run beside it. If one waits on the owner: TaskUpdate it with owner "${OWNER_ASSIGNEE}" `
       + `(a task TaskUpdate doesn't know: owner_question with task T-n) and go on. If all do, end with one line saying so.`
     : "";
   const close = finished.length

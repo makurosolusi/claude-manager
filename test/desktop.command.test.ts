@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { agentOf, desktopCommand, readSvg, runDesktop, type DesktopIo } from "../src/commands/desktop.command.ts";
+import { OLD_DASHBOARD } from "../src/desktop/desktop.controls.ts";
 import { lookText } from "../src/desktop/desktop.look.ts";
 import type { ActResult, AgentCall, RunView, Snap } from "../src/desktop/desktop.types.ts";
 import { unsureText } from "../src/desktop/desktop.words.ts";
@@ -41,6 +42,34 @@ function fake(replies: (ActResult | { status: number })[], stdin = "") {
 const who = { id: agent.id, name: "agent abcdef12" };
 const snap: Snap = { id: "s1", app: "Mail", bundleId: "com.apple.mail", windowId: 1, title: "Inbox", display: { id: 1, x: 0, y: 0, w: 10, h: 10, pxW: 20, pxH: 20 }, nodes: [], view: { frame: { x: 0, y: 0, w: 10, h: 10 }, px: [20, 20] } };
 const image = Buffer.from("jpeg").toString("base64");
+
+describe("yes", () => {
+  const why = "the owner asked to close all windows";
+  test("sends the question's id and the reason once, says what was answered and what to do now", async () => {
+    const f = fake([{ ok: true, answered: "Quit Terminal?" }]);
+    expect(await runDesktop(["yes", "q1", "--why", ` ${why} `], f.io)).toBe(0);
+    expect(f.sent).toEqual([{ agent: who, do: "yes", ask: "q1", why }]);
+    expect(f.out).toEqual(['Answered Yes to "Quit Terminal?" for the owner; your reason is in the decision log. Now give the same step again, or `desktop do --rest`. The Yes counts for this one step and only for 2 minutes.']);
+  });
+
+  test("without the id, a good reason, with other words, or --why with another verb: a usage error and nothing is sent", async () => {
+    for (const args of [["yes", "--why", why], ["yes", "", "--why", why]]) await expect(runDesktop(args, fake([]).io)).rejects.toThrow('desktop yes <question id> --why "<why>"');
+    for (const args of [["yes"], ["yes", "--why", why], ["yes", "q1"], ["yes", "q1", "--why", ""], ["yes", "q1", "--why", "          "], ["yes", "q1", "--why", "too short"], ["yes", "q1", "--why", "x".repeat(501)], ["yes", "q1", "q2", "--why", why], ["wait", "--why", why], ["key", "cmd+q", "--snap", "s1", "--why", why], ["do", "--rest", "--why", why]]) {
+      const f = fake([{ ok: true }]);
+      await expect(runDesktop(args, f.io)).rejects.toBeInstanceOf(CliError);
+      expect([args, f.sent]).toEqual([args, []]);
+    }
+  });
+
+  test("a refusal is exit 1; an older dashboard is told apart", async () => {
+    const no = fake([{ ok: false, refused: "denied", message: "No question is open." }]);
+    expect(await runDesktop(["yes", "q1", "--why", why], no.io)).toBe(1);
+    expect(no.err).toEqual(["No question is open."]);
+    const old = fake([{ ok: false, refused: "bad-input", message: "do: expected see, look, picture, act, run, rest, more, wait or release. Correct it and run the command again." }]);
+    expect(await runDesktop(["yes", "q1", "--why", why], old.io)).toBe(1);
+    expect(old.err).toEqual([OLD_DASHBOARD]);
+  });
+});
 
 describe("what is sent", () => {
   test.each([

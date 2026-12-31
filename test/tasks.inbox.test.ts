@@ -409,6 +409,44 @@ describe("nudge and prune", () => {
   });
 });
 
+describe("the planned minutes of a request", () => {
+  const file = (d: ReturnType<typeof db>, id: number, o: { action: "task" | "merge"; into?: number; minutes?: number; title?: string }) =>
+    fileRows({ db: d, now: () => NOW }, { ids: [id], force: true, by: BY, ...o });
+  const planned = (d: ReturnType<typeof db>, id: number) => getTask(d, id)!.estMin;
+
+  test("stored when filed, absent from an older tool, and stored when the app's own filing is renamed", () => {
+    const d = db();
+    cap(d, "u1", "rename the button please");
+    cap(d, "u2", "make the page dark please");
+    expect(file(d, 1, { action: "task", title: "Rename the button", minutes: 15 }).task!.estMin).toBe(15);
+    const { id } = fileRows({ db: d, now: () => NOW }, { ids: [2], action: "task", title: "Make the page dark", by: HOST_FILER }).task!;
+    expect(planned(d, id)).toBeNull();
+    file(d, 2, { action: "task", title: "Dark theme for the page", minutes: 40 });
+    expect(planned(d, id)).toBe(40);
+  });
+
+  test("a merge gives the new total, also through a step; without minutes the plan stays", () => {
+    const d = db();
+    for (const [i, words] of ["rename the button please", "and make it blue", "and make it round", "and make it big"].entries()) cap(d, `u${i}`, words);
+    const top = file(d, 1, { action: "task", title: "Rename the button", minutes: 15 }).task!.id;
+    const step = upsertTask(d, { project: "-p", cwd: "/p", managerId: MID, title: "Paint it", source: "manager", parentId: top }, BY, NOW).task.id;
+    file(d, 2, { action: "merge", into: top, minutes: 45 });
+    expect(planned(d, top)).toBe(45);
+    file(d, 3, { action: "merge", into: step, minutes: 150 });
+    expect([planned(d, top), planned(d, step)]).toEqual([150, null]);
+    file(d, 4, { action: "merge", into: top });
+    expect(planned(d, top)).toBe(150);
+  });
+
+  test("a bad number is refused and nothing is filed", () => {
+    const d = db();
+    cap(d, "u1", "rename the button please");
+    for (const minutes of [0, 2.5, -1, 10_001, Number.NaN, "15" as never]) expect(() => file(d, 1, { action: "task", title: "Rename the button", minutes })).toThrow(/minutes is required/);
+    expect(listTasks(d, {}).items).toEqual([]);
+    expect(d.query("SELECT state FROM task_inbox").all()).toEqual([{ state: "open" }]);
+  });
+});
+
 describe("refiling a title the owner typed", () => {
   const typed = "Make the settings page dark";
   function renamedByOwner() {

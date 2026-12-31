@@ -8,12 +8,13 @@ import { mirrored } from "../tasks/tasks.sync.ts";
 import { taskRef } from "../tasks/tasks.types.ts";
 import { readTrack, trackPath } from "../verify/verify.track.ts";
 import type { TrackLine } from "../verify/verify.types.ts";
+import { lightFirst } from "./light.first.ts";
 import { factsOf, rootOf, rowsOf } from "./rethink.facts.ts";
 import { forHelper, heldText, parseNote, spentText } from "./rethink.note.ts";
 import { isHeldRole, stuckOn } from "./rethink.rule.ts";
 import { spentWays } from "./rethink.spent.ts";
 import { canSkip, currentNote, endTrial, newNote, recordOf, saveNote, skipNote, tryWay, viewOf } from "./rethink.store.ts";
-import type { RethinkAnswer, RethinkVerbs } from "./rethink.verbs.ts";
+import { LIGHT_FIRST_RULE, type RethinkAnswer, type RethinkVerbs } from "./rethink.verbs.ts";
 
 // The host side of "thinking again": it answers the hook's question before a worker starts, and keeps what the manager writes.
 // Only the host has the tasks, the mirror and the workers, so the decision is made here and not in the hook.
@@ -40,7 +41,7 @@ type Args<V extends keyof RethinkVerbs> = RethinkVerbs[V]["args"];
 type Result<V extends keyof RethinkVerbs> = RethinkVerbs[V]["result"];
 export type RethinkHandlers = { [V in keyof RethinkVerbs]: (a: Args<V>) => V extends "rethink.check" ? Promise<Result<V>> : Result<V> };
 
-interface Asked { taskId: number; role: string; brief: string; launch: boolean }
+interface Asked { managerId: string; taskId: number; role: string; brief: string; launch: boolean }
 
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -83,10 +84,20 @@ async function askedFor(d: RethinkDeps, db: Database, raw: unknown): Promise<Ask
   const mgr = await d.mirror(managerId);
   if (!mgr) return null;
   const named = firstNamed(refs, finder(mgr.project, (id) => getTask(db, id), (ext) => mirrored(db, mgr.scope, ext)))?.id ?? null;
-  if (launch) return named === null ? null : { taskId: named, role: text(a.role), brief: text(a.brief), launch };
+  if (launch) return named === null ? null : { managerId, taskId: named, role: text(a.role), brief: text(a.brief), launch };
   const run = endedRun(d, db, managerId, text(a.to));
   const taskId = named ?? run?.taskId ?? null;
-  return run && taskId !== null ? { taskId, role: run.role, brief: said, launch } : null;
+  return run && taskId !== null ? { managerId, taskId, role: run.role, brief: said, launch } : null;
+}
+
+/** The hold for light work; a read that fails holds nothing. */
+function lightHold(d: RethinkDeps, db: Database, managerId: string, requestId: number, at: number): string | null {
+  try {
+    return lightFirst(db, managerId, requestId, at);
+  } catch (err) {
+    d.log(`rethink: the check for light work was skipped (${(err as Error).name})`); // the name only: a message can quote his words
+    return null;
+  }
 }
 
 async function check(d: RethinkDeps, db: Database, raw: unknown, at: number, track: () => TrackLine[]): Promise<RethinkAnswer> {
@@ -100,6 +111,8 @@ async function check(d: RethinkDeps, db: Database, raw: unknown, at: number, tra
   // Not `facts.openedAt`: a way put on trial moves that too, and only a skip excuses the ways that failed.
   const spent = isHeldRole(asked.role) ? spentWays(note, viewOf(db, asked.taskId).skips[0]?.at ?? 0) : null;
   if (note && spent) return { held: spentText(note, spent, taskRef(facts.request.id)) };
+  const light = asked.launch && isHeldRole(asked.role) ? lightHold(d, db, asked.managerId, facts.request.id, at) : null;
+  if (light) return { held: light, rule: LIGHT_FIRST_RULE };
   if (!asked.launch || !TOLD_ROLES.includes(asked.role)) return {};
   return note?.ways.some((w) => w.state === "trying") ? { tell: forHelper(note, facts) } : {};
 }

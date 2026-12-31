@@ -493,6 +493,17 @@ describe("what his view shows beside a request", () => {
     expect((await s.detail(c.id)).row!.queue).toEqual({ pos: 2, of: 3 });
   });
 
+  test("queue: a light one comes before a hard one in progress, one without an estimate between them", async () => {
+    const s = setup();
+    const hard = s.ask("rebuild the whole page", NOW - 3000);
+    const unsaid = s.ask("nobody said how long", NOW - 2000);
+    const light = s.ask("rename one button", NOW - 1000);
+    s.db.run("UPDATE tasks SET status = 'in_progress', est_min = 240 WHERE id = ?", [hard.id]);
+    s.db.run("UPDATE tasks SET est_min = 15 WHERE id = ?", [light.id]);
+    const rows = await rowsById(s);
+    expect([light, unsaid, hard].map((t) => rows.get(t.id)!.queue)).toEqual([{ pos: 1, of: 3 }, { pos: 2, of: 3 }, { pos: 3, of: 3 }]);
+  });
+
   test("queue: what is not the manager's turn gets no place and is not counted", async () => {
     const s = setup();
     const first = s.ask("first one waiting", NOW - 9000);

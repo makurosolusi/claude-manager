@@ -61,6 +61,8 @@ describe("the note file", () => {
     expect(item!.detail).toBe("Send in Telegram?");
     expect(item!.say!.facts).toMatchObject({ leads: "send" });
     expect(NEED_SAY("id")["desktop-click"]!(item!.say!.facts as never)).toMatchObject({ detail: "Kirim di Telegram?" });
+    writeDesktopNote({ ...ask, name: "shell", app: "Terminal", leads: "program" });
+    expect((await rig().list())[0]!.detail).toBe("Quit Terminal?");
   });
 
   test("empty, half-written, foreign or oversized is no note", () => {
