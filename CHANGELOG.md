@@ -6,6 +6,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.37.0] - 2026-12-31
+
+### Added
+- **Keys for voice and the message box.** Dictate, talk and attach files from the keyboard, change any shortcut, and find it in search. [Open Shortcuts](#/shortcuts)
+- **Voice keys outside the dashboard, first version (Mac).** Add Control to a voice key, such as ⌃⌥V, to dictate or talk while another app is in front. A small sign shows when the microphone is on. If a key stays silent in one of your apps, tell us through Feedback. [Open Shortcuts](#/shortcuts)
+
+### Changed
+- Agents ask you less: small projects run their tests without a question, clicks in your own app on this computer are no longer held for a yes, and the manager decides matters of taste and tells you what it chose.
+- **Mouse & keyboard.** Agents work in the tab or window that is already open, and close the ones they opened when they are done.
+- **Mouse & keyboard closes what an agent opened.** Windows and tabs you may have used, or that hold typed text, stay open and are named. Programs keep running.
+- Small notices now always appear in the top right corner under the header, in one calm card with a small icon for their kind. Cards for messages from other devices look the same and speak your language.
+- **The spoken reply notice says who speaks.** It shows the manager's name and the sentence, has an Open chat button, and stays away when you already see the reply.
+- **A request from another device is clear at a glance.** Its card has two buttons (Do it or Open, and Decline), shows a file as name and size, and the question about background notifications is asked once, on its own.
+- **Agents work without asking by default.** New installs, and installs where you never picked a permission mode, now start in Dangerously skip permissions; a mode you picked stays, and you can change it any time. [Open Protection](#/settings/protection)
+- Managers speak with voice **F2** unless you picked another one in Settings › Voice.
+- **A voice conversation tells your voice from another one.** The words of a friend or a TV usually wait under "Heard, not sent", where one tap still sends them, and a reply they talk over soon goes on. You can interrupt that reply yourself while the TV is on, and nothing about your voice is kept.
+- **A running voice conversation always shows.** With the companion minimized or off, a small sign in the header says what the conversation is doing and ends it with one click, on every page. Words that were heard but not sent can now be read in full and dismissed, and the subtitle goes away soon after you stop a reply.
+
+### Fixed
+- **Closing a file tab right after typing saves it and closes it.** You are asked about losing your edits only when they could not be saved. Save tries again after a failed save.
+- **Mouse & keyboard on macOS handles two everyday tasks.** It can choose from a list on a Chrome page, and it sets volume and brightness and plays or pauses in Control Centre without asking you.
+- **A new install no longer says it was updated.** The "Updated to" box first appears after a real update.
+- **A file opens at once in the Workspace panel.** Over a slow connection its text can be read in a fraction of a second instead of several: it shows while the editor is still loading, and the editor is no longer downloaded again on every visit.
+- **In a voice conversation your words are sent once, and only when they are meant for the manager.** Words "Heard, not sent" no longer go out twice when you repeat them and tap Send, stay while you are still speaking, and are kept back when another voice order or your other device was in the way; if a late Send fails, you now see why.
+- **No voice button twice.** On a wide screen the arrow beside the microphone is gone; a phone shows the buttons themselves and keeps the arrow for when two choices share it.
+- **A voice conversation no longer sends what you say to someone else.** When you talk to a friend, take a call or a TV runs, the words stay for 12 seconds as "Heard, not sent"; tap Send, or say "kirim" or "send it", if they were for the manager after all.
+- **The local voice now reads numbers, times, money and shortcuts as words, in Indonesian and English.** Versions, units, signs and short forms no longer come out garbled or go missing.
+- **A spoken reply no longer ends because someone else talks.** In a voice conversation, a friend, a ringtone or the TV only pauses the reply, and it goes on by itself unless you said something to the manager; say just "stop" to stop it and keep talking.
+- Spoken replies are read in the language they are written in, sentence by sentence; numbers and times in an **Indonesian reply** no longer come out in English.
+- **Spoken replies no longer stop in the middle of a sentence when the connection hangs for some seconds.**
+- **A ringtone is no longer taken for "Terima kasih.", and a short "Ya." is heard.** In a voice conversation, a ringtone or notification sound sends nothing and leaves nothing on screen, and a very short answer such as "Ya." or "Sampai mana?" is no longer lost.
+
 ## [3.36.0] - 2026-12-30
 
 ### Added

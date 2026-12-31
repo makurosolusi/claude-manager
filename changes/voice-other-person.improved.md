@@ -1,1 +1,0 @@
-**A voice conversation tells your voice from another one.** The words of a friend or a TV usually wait under "Heard, not sent", where one tap still sends them, and a reply they talk over soon goes on. You can interrupt that reply yourself while the TV is on, and nothing about your voice is kept.

@@ -1,1 +1,0 @@
-**A spoken reply no longer ends because someone else talks.** In a voice conversation, a friend, a ringtone or the TV only pauses the reply, and it goes on by itself unless you said something to the manager; say just "stop" to stop it and keep talking.

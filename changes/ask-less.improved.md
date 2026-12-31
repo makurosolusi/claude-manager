@@ -1,1 +1,0 @@
-Agents ask you less: small projects run their tests without a question, clicks in your own app on this computer are no longer held for a yes, and the manager decides matters of taste and tells you what it chose.

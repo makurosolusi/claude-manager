@@ -1,1 +1,0 @@
-**A file opens at once in the Workspace panel.** Over a slow connection its text can be read in a fraction of a second instead of several: it shows while the editor is still loading, and the editor is no longer downloaded again on every visit.

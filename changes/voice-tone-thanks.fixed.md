@@ -1,1 +1,0 @@
-**A ringtone is no longer taken for "Terima kasih.", and a short "Ya." is heard.** In a voice conversation, a ringtone or notification sound sends nothing and leaves nothing on screen, and a very short answer such as "Ya." or "Sampai mana?" is no longer lost.
