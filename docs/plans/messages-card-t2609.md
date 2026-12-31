@@ -82,3 +82,52 @@ Changed against "Decided" above:
 **As built:** `here` counts only a loopback address (`isLocal`), not another address of this Mac: a page opened over the network gets the web address or "Open it on the Mac".
 
 **Still to check:** the phone links on a real iPhone and Android.
+
+## Step 2: the numbers of his other Mac (architect's plan of 31 Dec, second round, with my choices)
+**Why:** Telegram and WhatsApp mostly run on his laptop, and he looks at the dashboard of the office Mac. Without this the card there is empty.
+
+**Road:** the node stream. The laptop's host already keeps one ssh child open to every node (`nodes outbox --follow`): envelopes go node → laptop, JSON lines go laptop → node on its stdin. Both old ends ignore keys they do not know (`src/nodes/nodes.follow.ts`, `onEnvelope` in `src/nodes/nodes.supervisor.ts`). Nothing to link, no second connection.
+- Dropped: linked devices (`src/peers`), because the office Mac knows no device as his own, so it would carry nothing without a step from him.
+- Dropped: a permission rule for agents that run `nodes outbox --follow`. All they could do is fake or see a number; a question to the owner costs more than that is worth. An agent's own `--follow` gets no link at all.
+
+### What goes over the line
+```ts
+/** One app as it leaves a Mac: the app and its badge, nothing else. */
+interface SharedApp { id: string; name: string; badge: string | null }
+/** watch: a Messages card is open on the sender's side. badges: the sender's own apps; [] = it has none to tell any more. */
+interface LinkFrame { watch?: boolean; badges?: SharedApp[] }
+/** The last numbers another Mac gave; `at` by this Mac's clock. */
+interface OtherMac { name: string; at: number; apps: SharedApp[] }
+```
+Laptop → node: a stdin line `{"watch":true}` or `{"badges":[…]}`. Node → laptop: the same two keys in an envelope.
+
+### Who does what
+- **Hub** (`src/messages/messages.link.ts`, in the host's memory, never in a database): knows the open links, the last numbers of each, and whether a card is open here or there.
+- **Three host verbs, all with the dashboard key:** `messages.follow {key, principal?}` (stream of `{type:"messages"} & LinkFrame`), `messages.give {key, principal?, watch?, apps?}`, `messages.others {key}` → `{devices: OtherMac[]}`. With `principal` it speaks for a laptop that follows this node, and only one that role.json lists; its name comes from role.json, never from the wire. Without it, it is this Mac's dashboard.
+- **Dashboard server:** reads the badges (only it can), and only while its own card is open or the hub says `watch`.
+
+### Rules
+- `messages.others` also marks the card as open here for 30 s. While it is open, every link hears `watch: true` at once and again every 60 s; when it closes, `watch: false`.
+- A `watch: true` that is not repeated ends after 150 s.
+- Own numbers go out only to links that watch: at once on change, else every 60 s.
+- A Mac sends only its own reading. It never passes on another Mac's numbers or `watch`.
+- Other numbers are fresh for 150 s, old until 30 min, then gone. A host restart forgets them.
+- From the wire: at most 40 apps, id `/^[\w.-]{1,155}$/`, name ≤ 60 and badge ≤ 12 characters without control characters; what does not fit is dropped, `count` is worked out again here, no value is logged. A line with badges over 16 KB is dropped.
+
+### What the page gets
+`MessagesApp` gains `from?: { name: string; since: number | null }`: the app does not run on this dashboard's Mac; the number is of the Mac `name`; `since` is set when the number is old.
+- The same app on both Macs is one row, the row of this Mac, with the higher number: it is the same account, a sum would count twice. An old number of the other Mac is then ignored.
+- Our Mac is off, without permission or not a Mac: its line stays as it is, and the other Mac's rows still show.
+- A row of the other Mac says "on air-malik", and "on air-malik · as of 14:05" when old. A click opens the web page, as today from another computer.
+
+### Cases
+1. Laptop asleep: "as of" after 150 s, gone after 30 min.
+2. An old version on one side: only this Mac's apps, no error and no log line.
+3. The laptop's dashboard is closed: its rows get old and go. No permission there: it sends `[]`, its rows go at once.
+4. Two laptops: both are shown. A chain of nodes: only the direct neighbour.
+5. The card closed for an hour: no reading and nothing on the line but today's heartbeat.
+
+### Parts
+0 contracts → A1 hub and verbs, A2 both stream ends, B server, C page (no shared file) → a reviewer → a trial with two hosts on this Mac.
+
+Later, on its own: from a computer that has the app itself, "Open the app on this computer" (`tg://`, `whatsapp://`) in the row's menu, remembered for the next click.
