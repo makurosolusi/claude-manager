@@ -400,7 +400,7 @@ final class BehindEngine: Background {
 
   private func type(_ text: String, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
     guard !text.isEmpty else { throw bad("There is no text to type.") }
-    let all = aim.web ? text.flatMap { pieces(String($0)) } : pieces(text) // Chrome drops an event with several letters
+    let all = pieces(text)
     // A Tab or Enter has to do what the key does; written into the field it would be a mere character.
     let plain = all.allSatisfy { if case .text = $0 { return true } else { return false } }
     if plain, !aim.web, fieldRoles.contains(aim.role), !calls.inDocument(aim.el), calls.settable(aim.el, kAXSelectedTextAttribute) == true {

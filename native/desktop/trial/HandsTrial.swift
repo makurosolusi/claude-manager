@@ -30,7 +30,7 @@ private final class Rig {
 }
 
 func handsTest(_ out: inout Json, _ folder: URL) {
-  clickCases(&out, folder); noteCases(&out, folder); keyCases(&out, folder); dragCases(&out, folder); endCases(&out, folder); wordCases(&out); scrollCases(&out)
+  clickCases(&out, folder); noteCases(&out, folder); keyCases(&out, folder); letterCases(&out, folder); dragCases(&out, folder); endCases(&out, folder); wordCases(&out); scrollCases(&out)
 }
 
 private func clickCases(_ out: inout Json, _ folder: URL) {
@@ -109,6 +109,22 @@ private func keyCases(_ out: inout Json, _ folder: URL) {
 
   let forWindow = ["cmd+k", "ctrl+a", "f5", "cmd+shift+s"], forField = ["a", "shift+a", "enter", "alt+f", "f"]
   out["13 only a shortcut or a function key needs no focused element"] = forWindow.allSatisfy { parseChord($0)?.isForWindow == true } && forField.allSatisfy { parseChord($0)?.isForWindow == false }
+}
+
+/// No keyboard sends several letters at once, and Calculator, for one, drops all but the first.
+private func letterCases(_ out: inout Json, _ folder: URL) {
+  func typing(_ text: String) -> Json { ["verb": "type", "snap": "s", "text": text] }
+  func downs(_ r: Rig) -> [String] { r.keys.filter { $0["type"] as? Int == 10 }.map { let code = $0["key"] as! Int; return code == 0 ? $0["text"] as! String : "key \(code)" } }
+  for (name, text, want) in [("10*9", "10*9", ["1", "0", "*", "9"]), ("marks and emoji", "é👨‍👩‍👧a", ["é", "👨‍👩‍👧", "a"]), ("Enter and Tab", "ab\n1\t2", ["a", "b", "key 36", "1", "key 48", "2"])] {
+    let r = Rig(folder), c = r.go(typing(text)), sent = downs(r)
+    out["14 one letter each time, \(name), not \(sent)"] = c == "ok" && sent == want && r.keys.count == 2 * want.count && r.hands.typed == text.unicodeScalars.count
+  }
+  let most = String((0..<textMax).map { Array("0123456789")[$0 % 10] }), long = Rig(folder), from = nowNs(), l = long.go(typing(most)), took = (nowNs() - from) / 1_000_000
+  out["14 the longest text in time, \(took) ms"] = l == "ok" && downs(long).joined() == most && long.keys.count == 2 * textMax && took < 7_000
+  let cut = Rig(folder)
+  cut.during = { _ in if cut.keys.count == 10 { cut.brake.set(stopped: true) } }
+  let s = cut.go(typing(String(most.prefix(120))))
+  out["14 Stop after five letters: five are named, and no sixth"] = s == "stopped" && downs(cut) == ["0", "1", "2", "3", "4"] && cut.keys.count == 10 && cut.hands.typed == 5
 }
 
 private func dragCases(_ out: inout Json, _ folder: URL) {

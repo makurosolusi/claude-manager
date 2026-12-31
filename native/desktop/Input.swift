@@ -45,27 +45,30 @@ struct Pen {
 private final class Nap {
   private let done = DispatchSemaphore(value: 0), timer = DispatchSource.makeTimerSource(flags: .strict, queue: .global(qos: .userInteractive))
   init() { timer.setEventHandler { [done] in done.signal() }; timer.resume() }
-  func sleep(ns: UInt64) { timer.schedule(deadline: .now() + .nanoseconds(Int(ns)), leeway: .nanoseconds(0)); done.wait() }
+  func sleep(ns: UInt64) {
+    #if CM_TRIAL
+    if TrialClock.wait(ns) { return }
+    #endif
+    timer.schedule(deadline: .now() + .nanoseconds(Int(ns)), leeway: .nanoseconds(0)); done.wait()
+  }
 }
 
 /// What one or more key events carry: text, or a real key where text would not do.
 enum Piece: Equatable { case text([UInt16], characters: Int), key(Int, characters: Int) }
 
-/// Pieces of at most `limit` UTF-16 units (what one key event carries) that never cut a letter or an emoji.
+/// One letter or emoji each, as a keyboard sends them: Calculator and Chrome drop what else is in an event.
 /// Line breaks and tabs become their keys. `characters` counts Unicode code points, as the dashboard does.
 func pieces(_ s: String, limit: Int = 20) -> [Piece] {
-  var out: [Piece] = [], cur: [UInt16] = [], n = 0
-  func flush() { if !cur.isEmpty { out.append(.text(cur, characters: n)); cur = []; n = 0 } }
+  var out: [Piece] = []
   for ch in s {
     let scalars = ch.unicodeScalars
-    if scalars.allSatisfy({ isLineBreak($0) }) { flush(); out.append(.key(36, characters: scalars.count)); continue } // "\r\n" is one
-    if ch == "\t" { flush(); out.append(.key(48, characters: 1)); continue }
-    if !cur.isEmpty && cur.count + ch.utf16.count > limit { flush() }
-    if ch.utf16.count <= limit { cur += Array(ch.utf16); n += scalars.count; continue }
-    // One letter with more marks on it than an event can carry: cut between its code points.
-    for u in scalars { let units = Array(String(u).utf16); if cur.count + units.count > limit { flush() }; cur += units; n += 1 }
+    if scalars.allSatisfy({ isLineBreak($0) }) { out.append(.key(36, characters: scalars.count)); continue } // "\r\n" is one
+    if ch == "\t" { out.append(.key(48, characters: 1)); continue }
+    var cur: [UInt16] = [], n = 0
+    // With more marks on it than the `limit` UTF-16 units of an event, it is cut between its code points.
+    for u in scalars { let units = Array(String(u).utf16); if cur.count + units.count > limit { out.append(.text(cur, characters: n)); cur = []; n = 0 }; cur += units; n += 1 }
+    out.append(.text(cur, characters: n))
   }
-  flush()
   return out
 }
 
@@ -231,12 +234,7 @@ final class Hands {
     let gap = UInt64(gapMs) * 1_000_000, nap = Nap()
     var last = nowNs(), looked: UInt64 = 0
     for (i, p) in points.enumerated() {
-      while true {
-        try brake.check(run)
-        let now = nowNs()
-        if now >= last + gap { break }
-        nap.sleep(ns: min(2_000_000, last + gap - now))
-      }
+      try pause(until: last + gap, nap, run)
       let corner = i >= 2 && points[i - 1] == points[i - 2] && points[i - 1] != p
       // Every 40 ms; the next chance comes only a gap later.
       if corner || nowNs() - looked > 40_000_000 - gap { try still(true); looked = nowNs() }
@@ -259,6 +257,7 @@ final class Hands {
 
   private func type(_ text: String, _ run: Run, _ still: (Bool) throws -> Void) throws {
     let all = pieces(text), wait = max(1, min(10, 5_000 / max(1, all.count))) // 10 ms was measured to be safe; a long text must still end in time
+    let nap = Nap()
     var looked: UInt64 = 0
     for piece in all {
       if nowNs() - looked > 40_000_000 { try still(false); looked = nowNs() } // with the wait after a letter: every 50 ms
@@ -269,7 +268,7 @@ final class Hands {
         if code == 48 { try pause(30, run) }
       case let .text(units, n): try key(0, [], run, text: units); typed += n
       }
-      try pause(wait, run)
+      try pause(until: nowNs() + UInt64(wait) * 1_000_000, nap, run)
     }
   }
 
@@ -337,5 +336,14 @@ final class Hands {
   private func pause(_ ms: Int, _ run: Run) throws {
     let end = nowNs() + UInt64(ms) * 1_000_000
     repeat { try brake.check(run); usleep(UInt32(min(ms, 2) * 1000)) } while nowNs() < end
+  }
+  /// The same to the moment, for waits that come by the hundred.
+  private func pause(until end: UInt64, _ nap: Nap, _ run: Run) throws {
+    while true {
+      try brake.check(run)
+      let now = nowNs()
+      if now >= end { return }
+      nap.sleep(ns: min(2_000_000, end - now))
+    }
   }
 }

@@ -675,9 +675,9 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       const { fill } = await open();
       expect(await fill("Rina")).toEqual({ ...shown, typed: 4, same: true });
       expect(types().slice(0, 3)).toEqual([5, 1, 2]);
-      expect(keys()).toEqual(["all", "Rina"]);
+      expect(keys()).toEqual(["all", "R", "i", "n", "a"]);
       expect(await fill("")).toEqual({ ...shown, typed: 0, same: true });
-      expect(keys().slice(2)).toEqual(["all", "backspace"]);
+      expect(keys().slice(5)).toEqual(["all", "backspace"]);
       flag("formats");
       expect(await fill("0812 34")).toEqual({ ...sent, typed: 7, same: null });
       flag("no-value");

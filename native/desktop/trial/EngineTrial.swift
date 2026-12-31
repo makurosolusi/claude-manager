@@ -173,9 +173,27 @@ private func stepCases() throws {
   // Asked again right after the Enter. The family is five code points.
   let halted = refusal { try engine.send(.type(mixed + "x"), to: aim(), still: { if mac.keys.count == 16 { throw Refused(.changed, "") } }, deadlineNs: soon()) }
   parts.append(("stopped after the Enter: \(halted?.typed ?? -1) typed", halted?.code == .changed && mac.keys.count == 16 && halted?.typed == 12))
+  // Calculator, for one, reads the first letter of a key and drops the rest.
+  let noField = aim(web: false, role: kAXGroupRole), places = [("no field", noField), ("a text area", aim(web: false, role: kAXTextAreaRole)), ("a web field", aim()), ("a web page", aim(role: "AXWebArea"))]
+  let singles: [(text: String, want: [String])] = [("10*9", ["1", "0", "*", "9"]), ("é👨‍👩‍👧a", ["é", "👨‍👩‍👧", "a"]), ("ab\n1\t2", ["a", "b", "key 36", "1", "key 48", "2"])]
+  for (name, to) in places {
+    for (text, want) in singles {
+      (mac, engine) = started()
+      mac.document = true
+      let sent = try engine.send(.type(text), to: to, still: {}, deadlineNs: soon())
+      let went: [String] = mac.keys.filter(\.down).map { $0.code == 0 ? $0.text : "key \($0.code)" }
+      parts.append(("\(name): one letter each time, not \(went)", sent && went == want && mac.keys.count == 2 * want.count))
+    }
+  }
+  let most = String((0..<3_000).map { Array("0123456789")[$0 % 10] }), some = String(most.prefix(120))
   (mac, engine) = started()
-  _ = try engine.send(.type(mixed), to: aim(web: false), still: {}, deadlineNs: soon())
-  check("3 a web field gets keys", parts + [("elsewhere as many letters as fit", mac.keys == both(0, "Rina ✓👩‍👩‍👧") + both(36, ""))])
+  let whole3 = try engine.send(.type(most), to: noField, still: {}, deadlineNs: soon(7))
+  parts.append(("3,000 letters in time", whole3 && mac.letters == most && mac.keys.count == 6_000))
+  (mac, engine) = started()
+  let cut = engine
+  TrialClock.after(0.2) { cut.cancel() }
+  let ended = refusal { try engine.send(.type(some), to: noField, still: {}, deadlineNs: soon()) }, letters = mac.letters
+  check("3 text goes out one letter each time", parts + [("stopped after \(letters.count), \(ended?.typed ?? -1) typed", ended?.code == .stopped && ended?.typed == letters.count && (2..<120).contains(letters.count) && some.hasPrefix(letters) && mac.keys.count == 2 * letters.count)])
 
   (mac, engine) = started()
   let shows = try engine.send(.type("Rina"), to: aim(web: false), still: {}, deadlineNs: soon())
@@ -184,10 +202,10 @@ private func stepCases() throws {
     mac.answers = [kAXSelectedTextAttribute: answer]
     parts.append(("answers \(answer.rawValue): no keys instead", try engine.send(.type("a"), to: aim(web: false), still: {}, deadlineNs: soon()) == (answer != .invalidUIElement) && mac.sent.count == i + 2 && mac.keys.isEmpty))
   }
-  for (name, to, change) in [("document window", aim(web: false), { $0.document = true }), ("no text field", aim(web: false, role: kAXGroupRole), { _ in }), ("not settable", aim(web: false), { $0.canSet = [] }), ("no answer", aim(web: false), { $0.silent = true })] as [(String, Aim, (FakeMac) -> Void)] {
+  for (name, to, change) in [("document window", aim(web: false), { $0.document = true }), ("not settable", aim(web: false), { $0.canSet = [] }), ("no answer", aim(web: false), { $0.silent = true })] as [(String, Aim, (FakeMac) -> Void)] {
     (mac, engine) = started()
     change(mac)
-    parts.append(("\(name): keys", try engine.send(.type("Rina"), to: to, still: {}, deadlineNs: soon()) && mac.keys == both(0, "Rina") && mac.sent.count == 2))
+    parts.append(("\(name): keys", try engine.send(.type("Rina"), to: to, still: {}, deadlineNs: soon()) && mac.letters == "Rina" && mac.sent == Array(repeating: "key 4242", count: 8)))
   }
   (mac, engine) = started()
   _ = try engine.send(.type("a\n"), to: aim(web: false), still: {}, deadlineNs: soon())
@@ -450,7 +468,7 @@ private func nativeFillCases() {
   check("22 a program's own field holds exactly the new text", [
     ("written over", own.done == true && own.mac.shown == "tiga" && own.mac.sent == [focus, all, "AXSelectedText=tiga"] && own.asked == [0, 1, 2]),
     ("emptied by the key", empty.done == true && empty.mac.shown == "" && empty.mac.sent == [focus, all, "key 4242", "key 4242"] && empty.mac.keys == both(51, "") && empty.asked == [0, 1, 2]),
-    ("typed over in a document", keys.done == true && keys.mac.shown == "tiga" && keys.mac.sent.prefix(2) == [focus, all] && keys.mac.keys == both(0, "tiga")), ("empty before", fill("tiga") { $0.shown = "" }.mac.shown == "tiga"),
+    ("typed over in a document", keys.done == true && keys.mac.shown == "tiga" && keys.mac.sent.prefix(2) == [focus, all] && keys.mac.letters == "tiga" && keys.mac.keys.count == 8), ("empty before", fill("tiga") { $0.shown = "" }.mac.shown == "tiga"),
     ("its text cannot be read", unread.done == true && unread.mac.shown == "tiga" && unread.mac.sent == [focus, all, "AXSelectedText=tiga"])])
 
   let secret: (Int) -> (BehindEngine, Int) throws -> Void = { n in { _, i in if i == n { throw Refused(.secure, "secret") } } }

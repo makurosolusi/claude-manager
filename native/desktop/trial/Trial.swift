@@ -443,7 +443,7 @@ private func selfTest() -> Never {
   let long = String(repeating: "é, 你好, 👨‍👩‍👧 ", count: 120), cut = pieces(long)
   out["pieces"] = cut.map { if case let .text(u, _) = $0 { return String(decoding: u, as: UTF16.self) } else { return "" } }.joined() == long
     && cut.allSatisfy { if case let .text(u, _) = $0 { return u.count <= 20 && !String(decoding: u, as: UTF16.self).contains("\u{FFFD}") } else { return false } }
-  out["emoji stays whole"] = pieces(String(repeating: "a", count: 15) + "👨‍👩‍👧").count == 2
+  out["one letter each, emoji whole"] = pieces("10é👨‍👩‍👧") == [.text([49], characters: 1), .text([48], characters: 1), .text([233], characters: 1), .text(Array("👨‍👩‍👧".utf16), characters: 5)]
   out["many marks"] = pieces("e" + String(repeating: "\u{301}", count: 90)).allSatisfy { if case let .text(u, _) = $0 { return u.count <= 20 } else { return false } }
   out["breaks and tabs are keys"] = pieces("a\r\nb\tc") == [.text([97], characters: 1), .key(36, characters: 2), .text([98], characters: 1), .key(48, characters: 1), .text([99], characters: 1)]
 
