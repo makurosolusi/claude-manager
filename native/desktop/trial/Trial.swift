@@ -1019,7 +1019,7 @@ private func selfTest() -> Never {
     && ["Inbox", "Overview · claude-manager", "Mouse & keyboard - Wikipedia"].allSatisfy { !isNever(pid: 1, owner: "Mail", title: $0) }
   out["clean"] = clean(" a\nb\u{202E}c ") == "a b c" && clean(String(repeating: "x", count: 999)).count == 200
   let q1: Json = ["ask": "a", "kind": "ask", "title": "T?", "lang": "id", "until": Date().timeIntervalSince1970 * 1000 + 9000]
-  out["questions"] = code { guard try Question(q1).yes == "Ya, sekali ini" else { throw bad("") } } == "ok"
+  out["questions"] = code { guard try Question(q1).yes == "Ya, sekali ini", try Question(q1.merging(["kind": "allow"]) { $1 }).yes == "Ya" else { throw bad("") } } == "ok"
     && [["ask": ""], ["kind": "x"], ["title": 3], ["lang": "fr"], ["until": 5], ["until": "x"]].allSatisfy { v in code { _ = try Question(q1.merging(v) { $1 }) } == "bad-input" }
 
   // The line under the title, and a card that has to fit the screen.

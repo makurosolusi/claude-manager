@@ -290,6 +290,116 @@ test("allowed from another device while the Mac is locked, or after the card's e
   }
 });
 
+// ---- the card of the choice "nothing" ----
+
+/** The card for "nothing" is open, and how often a Yes stored it. */
+async function choosing(r: Rig) {
+  const seen = { stored: 0, id: "" };
+  expect(await r.broker.chooseNothing(async () => void seen.stored++)).toBe("card");
+  seen.id = r.rig.last("card")!.ask as string;
+  expect(r.broker.view().choosing).toBe(true);
+  return seen;
+}
+
+test("the card for nothing: its words in Indonesian, one card for two presses, one Yes stores once", async () => {
+  const r = makeRig();
+  r.rig.config = { enabled: true, lang: "id" };
+  const c = await choosing(r);
+  expect(r.rig.last("card")).toMatchObject({ kind: "allow", title: "Biarkan agent mengerjakan semuanya tanpa bertanya?" });
+  expect(await r.broker.chooseNothing(async () => void c.stored++)).toBe("card");
+  expect(r.rig.count("card")).toBe(1);
+  r.rig.emit({ ev: "card", ask: c.id, yes: true });
+  r.rig.emit({ ev: "card", ask: c.id, yes: true });
+  expect([c.stored, r.broker.view().choosing, r.rig.count("resume")]).toEqual([1, undefined, 0]);
+});
+
+test("the card for nothing ends after a minute: a late Yes stores nothing, and the next try has a new card", async () => {
+  const r = makeRig();
+  const c = await choosing(r);
+  await r.rig.advance(MIN);
+  expect(r.broker.view().choosing).toBeUndefined();
+  r.rig.emit({ ev: "card", ask: c.id, yes: true });
+  expect(c.stored).toBe(0);
+  expect((await choosing(r)).id).not.toBe(c.id);
+});
+
+test("Stop, turning off, a locked screen or a lost helper takes the card for nothing away; Allow again still works", async () => {
+  const ends: ((r: Rig) => unknown)[] = [
+    (r) => r.broker.stop(), (r) => r.broker.disable(), (r) => r.rig.emit({ ev: "screen", locked: true }), (r) => r.rig.die(),
+    (r) => void (r.rig.config = { ...r.rig.config, enabled: false }),
+  ];
+  for (const end of ends) {
+    const r = makeRig();
+    await see(r);
+    const c = await choosing(r);
+    await end(r);
+    await settle();
+    expect(r.broker.view().choosing).toBeUndefined();
+    r.rig.config = { ...r.rig.config, enabled: true };
+    await r.broker.status();
+    r.rig.emit({ ev: "screen", locked: false });
+    r.rig.emit({ ev: "card", ask: c.id, yes: true });
+    await r.rig.advance(2_000);
+    expect([c.stored, r.rig.count("card")]).toEqual([0, 1]); // never drawn again by itself
+    r.broker.stop();
+    expect(await r.broker.allow(false)).toBe("card");
+    expect(r.rig.last("card")!.title).toBe("Let agents use this Mac again?");
+    r.rig.emit({ ev: "card", ask: r.rig.last("card")!.ask as string, yes: true });
+    expect(r.broker.view().state).toBe("ready");
+  }
+});
+
+test("a Stop while the card for nothing is still being drawn: no card stays, and the page hears that it was closed", async () => {
+  const r = makeRig();
+  let drawn = () => {};
+  r.rig.on.card = () => new Promise((resolve) => (drawn = () => resolve({})));
+  const going = r.broker.chooseNothing(async () => {});
+  await settle();
+  r.broker.stop();
+  drawn();
+  expect(await going).toBe("closed");
+  expect(r.broker.view().choosing).toBeUndefined();
+});
+
+test("on a locked Mac there is no card for nothing", async () => {
+  const r = makeRig();
+  await see(r);
+  r.rig.emit({ ev: "screen", locked: true });
+  expect(await r.broker.chooseNothing(async () => {})).toBe("closed");
+  expect([r.rig.count("card"), r.broker.view().choosing]).toEqual([0, undefined]);
+});
+
+test("Allow again takes the place of the card for nothing, from here and from another device", async () => {
+  for (const elsewhere of [false, true]) {
+    const r = makeRig();
+    const card = cardHelper(r);
+    await see(r);
+    r.broker.stop();
+    const c = await choosing(r);
+    await r.broker.allow(elsewhere);
+    expect(r.rig.calls.filter((x) => x.m === "card-close").map((x) => x.fields)).toEqual([{ ask: c.id }]);
+    if (!elsewhere) card.answer(true);
+    await settle();
+    expect(c.stored).toBe(0);
+    expect(await act(r, click(await see(r)))).toEqual({ ok: true });
+  }
+});
+
+test("an agent's question takes the place of the card for nothing, and his Yes counts as ever", async () => {
+  const r = makeRig();
+  const card = cardHelper(r);
+  r.rig.probe = probeOf("Send");
+  const snap = await see(r);
+  const c = await choosing(r);
+  expect(await act(r, click(snap))).toMatchObject({ held: { name: "Send" } });
+  expect(r.rig.last("card")).toMatchObject({ kind: "ask", name: "Send" });
+  expect(r.broker.view()).toMatchObject({ state: "asking" });
+  expect(r.broker.view().choosing).toBeUndefined();
+  card.answer(true);
+  expect(await act(r, click(snap))).toEqual({ ok: true });
+  expect(c.stored).toBe(0);
+});
+
 // ---- case 4: the owner has the mouse ----
 
 test("the owner moves the mouse between probe and act: not sent, paused, then the agent looks again", async () => {

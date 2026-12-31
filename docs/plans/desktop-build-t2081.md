@@ -57,7 +57,7 @@ Request `{id,m,…}`; reply `{id,ok:true,…}` or `{id,ok:false,code:Reason,mess
 | card-close | ask | – | 2 s |
 | stop / resume / quit | – | – | 1 s |
 
-Events: `{ev:"owner"}` (at most one per 250 ms), `{ev:"stop"}` (Esc), `{ev:"screen",locked}`, `{ev:"grants",ax,screen}`, `{ev:"card",ask,yes}`. Both kinds of card have the buttons "Yes, this once" / "No" ("Ya, sekali ini" / "Tidak").
+Events: `{ev:"owner"}` (at most one per 250 ms), `{ev:"stop"}` (Esc), `{ev:"screen",locked}`, `{ev:"grants",ax,screen}`, `{ev:"card",ask,yes}`. The buttons: "Yes, this once" / "No" ("Ya, sekali ini" / "Tidak"); a card of kind "allow", whose Yes lasts, says "Yes" ("Ya").
 
 - **Dashboard dies:** the helper releases buttons, stops typing, closes the card, exits.
 - **Helper dies:** pending calls fail as `helper` and the dashboard reconnects at once. The new helper reads `held.json`, written before each press, and releases first.
