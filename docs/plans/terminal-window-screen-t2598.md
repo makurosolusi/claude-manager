@@ -22,7 +22,7 @@ He uses Chrome on a Mac, dark theme, Indonesian, often over a slow network. He d
 - Address `#/terminal?root=<id>&shell=<id>&pop=1`. `src/web/main.tsx` decides before the app is drawn: this address draws only the terminal window. None of the
   app's parts runs there: no side bar, no voice, no reply sounds, no notices, no companion, no offers, no kept view (`writeTab`, `keepScroll`).
 - One bar of 36 px: the terminal's name (cut, whole in its tooltip), its state as on the tab, the agent's name when an agent opened it, and on the right one
-  icon "Back to the dashboard" / "Kembalikan ke dashboard" (`PanelRightClose` or what the panel uses for the like). Below it the terminal fills the window.
+  button: `PanelRightClose` with "Bring back" / "Kembalikan" (whole name "Bring back to the dashboard" / "Kembalikan ke dashboard"; the word goes under 260 px width). Below it the terminal fills the window.
 - The browser window's title is "<terminal> · <project>", so that he finds it in Mission Control.
 - Right-click menu as in the panel, without the entries for places and for the open chat. The same keys for copy, paste and clear.
 - Theme and language follow the app, also when he changes them in the other window.
@@ -37,7 +37,7 @@ He uses Chrome on a Mac, dark theme, Indonesian, often over a slow network. He d
 | claude-manager restarted, the terminal is gone | the lines stay, "Ended"; it never closes by itself |
 | Signed out, device removed | the same page as the app shows for it |
 | The address opened by hand for a terminal that is already in a window | "This terminal is already in another window" / "Terminal ini sudah ada di jendela lain", with "Use it here" / "Pakai di sini" |
-| Pop-ups blocked | nothing moves; one notice: "The browser blocked the window. Allow pop-ups for this page, then try again." / "Browser memblokir jendelanya. Izinkan pop-up untuk halaman ini, lalu coba lagi." |
+| Pop-ups blocked | nothing moves; one notice with "Open window" / "Buka jendela": "The browser blocked the window. Allow pop-ups for this page." / "Browser memblokir jendelanya. Izinkan pop-up untuk halaman ini." |
 
 ### Rules
 - **Who has it:** the window holds a Web Lock `cm-term:<root>:<shell>` as long as it lives. The panel knows from `navigator.locks.query()` and by waiting for the same lock:
