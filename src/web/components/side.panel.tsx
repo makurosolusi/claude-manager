@@ -42,10 +42,11 @@ export function SidePanel({ open, title, description, onClose, children }: SideP
       className="m-0 ml-auto h-dvh max-h-dvh w-full max-w-none overflow-clip border-l bg-background p-0 text-foreground backdrop:bg-black/40 sm:w-[36rem] motion-safe:transition-transform motion-safe:duration-200 motion-safe:starting:open:translate-x-full">
       {open && (
         <div className="flex h-full flex-col">
-          <header className="flex shrink-0 items-start gap-3 border-b px-4 py-3 sm:px-6">
+          {/* The floating avatar rests in its free stretch (companion.layer), so the words are only as wide as they are. */}
+          <header data-companion-rest="" className="flex shrink-0 items-start gap-3 border-b px-4 py-3 sm:px-6">
             <div className="min-w-0 flex-1">
-              <h2 id={`${id}-t`} className="text-base font-semibold">{title}</h2>
-              {description && <p id={`${id}-d`} className="text-sm text-muted-foreground">{description}</p>}
+              <h2 id={`${id}-t`} className="w-fit max-w-full text-base font-semibold">{title}</h2>
+              {description && <p id={`${id}-d`} className="w-fit max-w-full text-sm text-muted-foreground">{description}</p>}
             </div>
             <button type="button" data-panel-close="" aria-label={SAY().close} onClick={onClose}
               className="-mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:size-9">

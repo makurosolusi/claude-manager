@@ -222,7 +222,17 @@ export function readSpot(store?: Pick<Storage, "getItem">): Spot | null {
   } catch { /* unreadable or blocked storage: the default place */ }
   return null;
 }
-const writeSpot = (s: Spot) => { try { localStorage.setItem(POS_KEY, JSON.stringify(s)); } catch { /* storage blocked: the place holds for this page view only */ } };
+/** Remembers where a drag ended; one that began in a sheet's head is not remembered. */
+export function dropSpot(s: Spot, resting: boolean, store?: Pick<Storage, "setItem">): void {
+  if (resting) return;
+  try { (store ?? localStorage).setItem(POS_KEY, JSON.stringify(s)); } catch { /* storage blocked: the place holds for this page view only */ }
+}
+
+/** The dodged place after a check: none when `d` is `base`; else the one it is at while that still `stays` clear, unless that was a sheet head's. */
+export function nextSpot(old: Spot | null, base: Spot, d: Spot, wasRested: boolean, stays: (at: Spot) => boolean): Spot | null {
+  if (d === base) return null;
+  return old && (sameSpot(old, d) || (!wasRested && stays(old))) ? old : d;
+}
 
 const rectBox = (el: Element | null | undefined): Box | null => {
   const r = el?.getBoundingClientRect();
@@ -272,6 +282,23 @@ function markedArea(size: number): { area: Box | null; controls: Control[] } {
   const stack = modal ? null : stackBox(); // behind a modal the message box is inert
   return { area: { x: 0, y: 0, w: innerWidth, h: innerHeight }, controls: [{ ...panel, row: false }, ...(stack ? [{ ...stack, row: false }] : []), ...controlsIn(page)] };
 }
+/** Marks the head of a sheet that does not scroll (side.panel: its title and close button). */
+export const REST_ATTR = "data-companion-rest";
+/** In a modal that fills the window: the head's free stretch, just left of its first control, where no scrolling moves anything.
+ * Null when there is no such head or the avatar does not fit between the title's words and that control. */
+export function restSpot(size: number): Spot | null {
+  const host = companionHost(document);
+  const sheet = host.tagName === "DIALOG" ? rectBox(host) : null;
+  if (!sheet || leavesRoom(sheet, size, innerWidth)) return null;
+  const head = host.querySelector(`[${REST_ATTR}]`);
+  const box = rectBox(head);
+  // A head partly outside the window is still sliding in: the next check finds it.
+  if (!box || box.h < size || box.x < 0 || box.x + box.w > innerWidth || box.y < 0 || box.y + box.h > innerHeight) return null;
+  const control = Math.min(...controlsIn(head).map((c) => c.x));
+  const text = Math.max(box.x, ...[...head!.querySelectorAll("h2, p")].flatMap((el) => { const b = rectBox(el); return b ? [b.x + b.w] : []; }));
+  if (!Number.isFinite(control) || control - text < size + 2 * GAP_PX) return null;
+  return { right: innerWidth - control + GAP_PX, bottom: innerHeight - box.y - (box.h + size) / 2 };
+}
 const mainColumnRight = () => columnRight(boxOf(MAIN_ID), SIDE_PANEL_IDS.flatMap((id) => boxOf(id) ?? []));
 
 /** The remembered place (else the first place beside the side panel), kept on screen and off the composer and the focused field; `begin` starts a drag, `moved` says the last press was one. */
@@ -281,15 +308,21 @@ function useSpot(size: number) {
   const [auto, setAuto] = useState<Spot>(DEFAULT_SPOT);
   const [dodged, setDodged] = useState<Spot | null>(null);
   const moved = useRef(false);
+  const rested = useRef(false); // the place shown is a sheet head's: not one to hold once the sheet is gone
+  const dragging = useRef(false); // a drag over a head leaves it until he lets go
   const base = clampSpot(saved ?? auto, size, vw, vh);
   useEffect(() => {
     const check = () => {
+      if (dragging.current) return;
       if (!saved) { const right = mainColumnRight(), a = gutterSpot(defaultSpot(innerWidth, right), size, innerWidth, innerHeight, right, stackBox()); setAuto((old) => (sameSpot(old, a) ? old : a)); }
+      const rest = restSpot(size), wasRested = rested.current;
+      rested.current = !!rest;
+      if (rest) { setDodged((old) => (old && sameSpot(old, rest) ? old : rest)); return; }
       const { area, controls } = clearArea(size);
       const stack = stackBox(), field = focusedBox();
       const d = dodgeControls(dodgeField(dodgeComposer(base, size, innerWidth, innerHeight, stack), size, innerWidth, innerHeight, field), size, innerWidth, innerHeight, area, controls);
       const taken = [...controls, ...(stack ? [stack] : []), ...(field ? [field] : [])];
-      setDodged((old) => (d === base ? null : old && (sameSpot(old, d) || staysClear(old, size, innerWidth, innerHeight, area, taken)) ? old : d));
+      setDodged((old) => nextSpot(old, base, d, wasRested, (at) => staysClear(at, size, innerWidth, innerHeight, area, taken)));
     };
     check();
     const t = setInterval(check, DODGE_CHECK_MS);
@@ -301,17 +334,20 @@ function useSpot(size: number) {
     const start = { x: e.clientX, y: e.clientY, spot: dodged ?? base };
     moved.current = false;
     let last = start.spot;
+    const resting = restSpot(size) !== null; // in a sheet's head: the drag is not remembered, the next check puts it back
     const move = (ev: PointerEvent) => {
       const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
       if (!moved.current && Math.hypot(dx, dy) < DRAG_SLOP_PX) return;
       moved.current = true;
       last = clampSpot({ right: start.spot.right - dx, bottom: start.spot.bottom - dy }, size, innerWidth, innerHeight);
-      setDodged(null);
-      setSaved(last);
+      dragging.current = resting;
+      setDodged(resting ? last : null);
+      if (!resting) setSaved(last);
     };
     const end = () => {
       removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
-      if (moved.current) writeSpot(last);
+      dragging.current = false;
+      if (moved.current) dropSpot(last, resting);
     };
     addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("pointercancel", end);
   }, [base, dodged, size]);

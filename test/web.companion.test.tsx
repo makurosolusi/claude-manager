@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CompanionFace, FACE_CSS, moodOf, NOD, nodHead } from "../src/web/components/companion.avatar.tsx";
 import { SpeechBubble } from "../src/web/components/companion.subtitle.tsx";
-import { bubbleLine, clampSpot, clearArea, staysClear, COMPOSER_STACK_SELECTOR, COMPANION_ROOT, companionHost, liveWords, columnRight, companionOn, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeControls, dodgeField, gutterSpot, PHONE_SIZE_PX, pictureOpen, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
-import { CompanionSetting } from "../src/web/components/companion.setting.tsx";
+import { bubbleLine, clampSpot, clearArea, restSpot, nextSpot, dropSpot,staysClear, COMPOSER_STACK_SELECTOR, COMPANION_ROOT, companionHost, liveWords, columnRight, companionOn, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeControls, dodgeField, gutterSpot, PHONE_SIZE_PX, pictureOpen, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
+import { radialLayout, TOUCH_BUTTON_PX } from "../src/web/components/companion.menu.tsx";
+import { CompanionSetting }from "../src/web/components/companion.setting.tsx";
 import { FULL_PICTURE, FULL_PICTURE_SELECTOR } from "../src/web/lib/layers.ts";
 import { TASKS_REGION_ID } from "../src/web/components/tasks.panel.tsx";
 import { PANEL_ID } from "../src/web/components/workspace.panel.tsx";
@@ -464,6 +465,63 @@ describe("clear of the page", () => {
     win(1440, 900, []);
     Object.assign(g.document as object, { fullscreenElement: view });
     expect(clearArea(SIZE_PX)).toEqual({ area: null, controls: [] });
+  });
+
+  /** The Overview drawer filling a `vw` window: a 69 px head (title, close button) over content that scrolls. */
+  const drawer = (vw: number, { title = 80, scrolled = 0, head = 69 } = {}) => {
+    const close = fake(["button"], [vw - 52, 12, 44, 44]), words = fake(["h2"], [16, 20, title, 24]);
+    const top = fake(["[data-companion-rest]"], [0, 0, vw, head], [words, close]);
+    const content = fake(["button"], [vw - 60, 100 - scrolled, 44, 44]);
+    const dialog = fake(["dialog"], [0, 0, vw, 800], [top, content]);
+    win(vw, 800, [], dialog);
+    return { close, words };
+  };
+
+  test("a sheet over the whole window: it rests in the head, clear of the title and the close button, however far it is scrolled", () => {
+    for (const vw of [390, 320]) {
+      const spots = [0, 40, 80, 400].map((scrolled) => {
+        const { close, words } = drawer(vw, { scrolled });
+        const s = restSpot(PHONE_SIZE_PX)!;
+        expect(overlaps(s, PHONE_SIZE_PX, close)).toBe(false);
+        expect(overlaps(s, PHONE_SIZE_PX, words)).toBe(false);
+        return s;
+      });
+      expect(spots).toEqual(Array(4).fill({ right: 52 + 12, bottom: 800 - 64.5 }));
+      // Its menu opens below and beside it, never past the top of the window.
+      const c = { x: vw - spots[0]!.right - PHONE_SIZE_PX / 2, y: 800 - spots[0]!.bottom - PHONE_SIZE_PX / 2 };
+      for (const p of radialLayout(5, c, PHONE_SIZE_PX, TOUCH_BUTTON_PX, vw, 800)) expect(c.y + p.y - TOUCH_BUTTON_PX / 2).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  test("no rest without room in the head, beside a drawer, over a small box or once it is closed", () => {
+    drawer(320, { title: 160 }); // 268 - 176 = 92 px: room
+    expect(restSpot(PHONE_SIZE_PX)).not.toBeNull();
+    drawer(320, { title: 180 }); // 72 px: less than 60 and two gaps
+    expect(restSpot(PHONE_SIZE_PX)).toBeNull();
+    drawer(320, { head: 44 }); // the people chat's sheet: a head lower than the avatar
+    expect(restSpot(PHONE_SIZE_PX)).toBeNull();
+    win(1000, 800, [], fake(["dialog"], [424, 0, 576, 800], [fake(["[data-companion-rest]"], [424, 0, 576, 69], [fake(["button"], [948, 12, 44, 44])])]));
+    expect(restSpot(SIZE_PX)).toBeNull();
+    win(1440, 900, [], box());
+    expect(restSpot(SIZE_PX)).toBeNull();
+    win(390, 800, []);
+    expect(restSpot(PHONE_SIZE_PX)).toBeNull();
+  });
+
+  test("once the sheet is gone the head's place is not held: back to where it was", () => {
+    const base = { right: 24, bottom: 168 }, head = { right: 64, bottom: 735 }, free = { right: 24, bottom: 300 };
+    const stays = () => true;
+    expect(nextSpot(head, base, base, true, stays)).toBeNull();
+    expect(nextSpot(head, base, free, true, stays)).toBe(free);
+    expect(nextSpot(head, base, free, false, stays)).toBe(head);
+  });
+
+  test("a drag out of a head is not remembered; anywhere else it is", () => {
+    const store = memory();
+    dropSpot({ right: 40, bottom: 200 }, true, store);
+    expect(store.m.size).toBe(0);
+    dropSpot({ right: 40, bottom: 200 }, false, store);
+    expect(readSpot(store)).toEqual({ right: 40, bottom: 200 });
   });
 
   test("an unmarked page asks for nothing", () => {

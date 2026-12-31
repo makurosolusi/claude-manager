@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ChatSummary, MessageView } from "../src/people/people.types.ts";
 import { dodgeControls, leavesRoom } from "../src/web/components/companion.layer.tsx";
 import { DockTile } from "../src/web/components/workspace.dock.tile.tsx";
-import { PeopleList } from"../src/web/components/people.list.tsx";
+import { SidePanel } from "../src/web/components/side.panel.tsx";
+import { PeopleList }from"../src/web/components/people.list.tsx";
 import { PeopleThread } from "../src/web/components/people.thread.tsx";
 import { PeopleStore } from "../src/web/lib/people.store.ts";
 import { InboxRows } from "../src/web/components/inbox.list.tsx";
@@ -71,6 +72,11 @@ describe("the floating robot", () => {
 });
 
 describe("the Overview", () => {
+  test("its drawer's head is where the avatar rests, the words only as wide as they are", () => {
+    const html = renderToStaticMarkup(h(SidePanel, { open: true, title: "Overview", onClose() {}, children: null }));
+    expect(html).toContain('<header data-companion-rest=""');
+    expect(html).toMatch(/<h2 [^>]*class="w-fit max-w-full/);
+  });
   test("a closed tile may be covered as a last resort, an open card's header may not", () => {
     const tile = (open: boolean) => renderToStaticMarkup(h(DockTile, { id: "work", title: "Work", fact: "1 step", open, wide: open, onToggle() {}, children: null }));
     expect(tile(false)).toMatch(/<summary data-companion-row=""/);
