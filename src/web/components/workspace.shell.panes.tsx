@@ -94,7 +94,10 @@ export function useTabDrag({ area, ids, landing, onDrop, onEnd }: TabDragProps) 
   useEffect(() => {
     if (!under) return;
     // Something else is dragged now: the end of this one was lost, as its tab was drawn anew or closed.
-    const enter = (e: globalThis.DragEvent) => setDrag((d) => (d && e.dataTransfer && carriedTerminal(e.dataTransfer.types, [d.shell]) ? d : null));
+    const enter = (e: globalThis.DragEvent) => {
+      const types = [...(e.dataTransfer?.types ?? [])]; // read now: the browser empties them after the event, and React may run the updater later
+      setDrag((d) => (d && carriedTerminal(types, [d.shell]) ? d : null));
+    };
     window.addEventListener("dragenter", enter);
     return () => window.removeEventListener("dragenter", enter);
   }, [under]);
