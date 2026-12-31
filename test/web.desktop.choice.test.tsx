@@ -25,6 +25,13 @@ const radios = (html: string) => [...html.matchAll(/<input[^>]*type="radio"[^>]*
 afterEach(() => setCurrentLang("en"));
 
 describe("the cards", () => {
+  test("off promises a question only when one would come", () => {
+    expect(draw(view(status({ state: "off", asks: "risky" })))).toContain("they ask before paying");
+    expect(draw(view(status({ state: "off", asks: "nothing" })))).not.toContain("they ask before");
+    setCurrentLang("id");
+    expect(draw(view(status({ state: "off", asks: "nothing" })))).toContain("Agent bisa memakai mouse dan keyboard Mac ini, dan Anda melihatnya.");
+  });
+
   test.each(["off", "unsupported"] as State[])("none while %s, unknown or old", (state) => {
     expect(draw(view(status({ state })))).not.toContain("Ask me before");
     expect(draw(view(null))).not.toContain("Ask me before");

@@ -81,6 +81,7 @@ export const SAY = words(
   {
     title: "Mouse & keyboard",
     off: "Agents can use the mouse and keyboard of this Mac. You watch, and they ask before paying, sending or deleting.",
+    offQuiet: "Agents can use the mouse and keyboard of this Mac while you watch.",
     offNext: "Then turn on two switches in macOS.",
     noService: "Mouse & keyboard needs claude-manager to start by itself on this Mac.", setUp: "Set it up",
     resetFailed: "Mouse & keyboard is off, but macOS kept the permissions. Press Try again to remove them.",
@@ -138,6 +139,7 @@ export const SAY = words(
   {
     title: "Mouse dan keyboard",
     off: "Agent bisa memakai mouse dan keyboard Mac ini. Anda melihatnya, dan agent bertanya dulu sebelum membayar, mengirim, atau menghapus.",
+    offQuiet: "Agent bisa memakai mouse dan keyboard Mac ini, dan Anda melihatnya.",
     offNext: "Setelah itu, nyalakan dua sakelar di macOS.",
     noService: "Mouse dan keyboard perlu claude-manager berjalan otomatis di Mac ini.", setUp: "Siapkan",
     resetFailed: "Mouse dan keyboard sudah mati, tetapi macOS masih menyimpan izinnya. Tekan Coba lagi untuk menghapusnya.",
@@ -223,7 +225,7 @@ export function sentence(s: DesktopStatus, opened: Which | null): string {
   if (s.lost && saysLost(s.state)) return t.lost(t.permission[s.lost]);
   switch (s.state) {
     case "unsupported": return t.unsupported;
-    case "off": return t.off;
+    case "off": return s.asks === "nothing" ? t.offQuiet : t.off;
     case "needs-grant": {
       const missing = (["ax", "screen"] as const).filter((which) => !s.grants[which]);
       return missing.length === 1 ? t.oneSwitch(t.permission[missing[0]!]) : t.needsGrant;
