@@ -1,5 +1,5 @@
 // The upper part of the Messages card: the owner's chat apps with their unread numbers, each a click away.
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronRight, Ellipsis, EyeOff, TriangleAlert } from "lucide-react";
 import { TAP, TAP_ROW, TAP_SPACE } from "@/components/card.actions.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
@@ -21,6 +21,8 @@ import { words } from "../../lang/lang.ts";
 import { CHAT_APPS, type MessagesAnswer, type MessagesApp } from "../../messages/messages.apps.ts";
 
 const MESSAGES_POLL_MS = 10_000;
+/** The first read only starts the asking of the other Mac: its rows are there for one more read this soon after. */
+const SECOND_READ_MS = 3000;
 const FORBIDDEN = 403;
 /** Apps the closed card names; the others are a number. */
 const CLOSED_NAMES = 3;
@@ -136,6 +138,12 @@ export interface Messages extends DockRead<MessagesAnswer> { tally: Tally | null
 export function useMessages(on: boolean): Messages {
   const read = useDockRead(readMessages, { on, ms: MESSAGES_POLL_MS, name: "card:messages" });
   const hidden = useSyncExternalStore(watchHidden, readHidden, readHidden);
+  const { reload } = read;
+  useEffect(() => {
+    if (!on) return;
+    const timer = setTimeout(() => void reload(), SECOND_READ_MS);
+    return () => clearTimeout(timer);
+  }, [on, reload]);
   return { ...read, tally: read.data && tallyOf(read.data.apps, hidden.split(",")) };
 }
 
@@ -221,11 +229,13 @@ function AppRow({ app, here, unread, main, onHide }: { app: MessagesApp; /** The
   const does = !mac || (!press && !link) ? [name] : reopens ? [name, t.again] : [t.open(name)];
   const title = [...does, mac, old].filter(Boolean).join(" · ");
   const label = mac ? [...does, unread, mac, old].filter(Boolean).join(" · ") : undefined;
+  const second = mac
+    ? <><span className="truncate">{mac}</span>{old && <span className="shrink-0 whitespace-pre"> · {old}</span>}</>
+    : under && <span className="truncate">{under}</span>;
   const head = (
     <>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-sm">{name}</span>
-        {under && <span className={cn(QUIET, "truncate")}>{under}</span>}
       </span>
       {unread && <span className={cn("shrink-0 text-xs tabular-nums", isUnread(app) ? "font-medium" : "text-muted-foreground")}>{unread}</span>}
     </>
@@ -233,11 +243,11 @@ function AppRow({ app, here, unread, main, onHide }: { app: MessagesApp; /** The
   const face = (
     <>
       <AppIcon id={app.id} name={name} far={!!app.from && !app.from.icon} />
-      {mac ? (
-        // As wide as the name and the number together: beside a long name of the Mac the time has to stay in view.
+      {second ? (
+        // As wide as the name and the number together: a long number cuts nothing of it, and beside a long name of the Mac the time stays in view.
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2">{head}</span>
-          <span className={cn(QUIET, "flex min-w-0")}><span className="truncate">{mac}</span>{old && <span className="shrink-0 whitespace-pre"> · {old}</span>}</span>
+          <span className={cn(QUIET, "flex min-w-0")}>{second}</span>
         </span>
       ) : head}
       <span aria-hidden className={END}>{(press || link) && <ChevronRight className="size-3.5 text-muted-foreground" />}</span>

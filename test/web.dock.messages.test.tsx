@@ -37,6 +37,8 @@ let touch = false;
 let answer: MessagesAnswer | number | "offline" | "waits";
 let botAnswer: object | number;
 let posts: unknown[] = [];
+/** How often the apps were read. */
+let reads = 0;
 let postAnswer: () => Promise<Response>;
 let restore = () => {};
 let root: Root | null = null;
@@ -57,6 +59,7 @@ beforeAll(() => {
     if (url.startsWith("/api/session")) return Response.json({ token: "test-only", write: true });
     if (url === "/api/messages/open") { posts.push(JSON.parse(String(init!.body))); return postAnswer(); }
     if (url === "/api/messages") {
+      reads++;
       if (answer === "offline") throw new TypeError("Failed to fetch");
       if (answer === "waits") return new Promise<Response>(() => {});
       return typeof answer === "number" ? Response.json({ error: "broken" }, { status: answer }) : Response.json(answer);
@@ -66,7 +69,7 @@ beforeAll(() => {
   });
 });
 beforeEach(() => {
-  boxes.clear(); storageBlocked = false; touch = false; answer = ok([]); botAnswer = UNLINKED; posts = [];
+  boxes.clear(); storageBlocked = false; touch = false; answer = ok([]); botAnswer = UNLINKED; posts = []; reads = 0;
   postAnswer = async () => Response.json({ ok: true });
   resetSession(); forgetWindows();
   warned = spyOn(console, "warn").mockImplementation(() => {});
@@ -240,7 +243,7 @@ describe("hiding an app", () => {
   test("the focus goes to the next row, else the one before, else the line that brings them back, then to the first row back", async () => {
     await open(ok([mail("12"), wa("3"), signal("")], { here: false }));
     hideRow("WhatsApp");
-    expect(focused).toEqual(["SSignalOpen it on the MacNo unread badge"]);
+    expect(focused).toEqual(["SSignalNo unread badgeOpen it on the Mac"]);
     hideRow("Signal");
     expect(focused.at(-1)).toBe("MMail12 unread");
     hideRow("Mail");
@@ -481,6 +484,33 @@ describe("apps on his other Mac", () => {
 });
 
 describe("the read", () => {
+  test("one extra read 3 s after the card opens, and none once it is gone", async () => {
+    // Only the timers of 3 s are held back, to be fired here; all others run as they do.
+    const held = new Map<unknown, () => void>();
+    const { setTimeout: set, clearTimeout: clear } = globalThis;
+    const setSpy = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms !== 3000) return set(fn, ms);
+      const id = {};
+      held.set(id, fn);
+      return id;
+    }) as never);
+    const clearSpy = spyOn(globalThis, "clearTimeout").mockImplementation(((id: never) => { if (!held.delete(id)) clear(id); }) as never);
+    try {
+      await open(ok([]));
+      expect([reads, held.size]).toEqual([1, 1]);
+      for (const [id, fn] of held) { held.delete(id); fn(); }
+      await settle();
+      expect([reads, held.size]).toEqual([2, 0]);
+      close(); resetStore();
+      await open(ok([]));
+      close();
+      expect(held.size).toBe(0);
+    } finally {
+      setSpy.mockRestore();
+      clearSpy.mockRestore();
+    }
+  });
+
   test("until it landed the card says nothing about messages", async () => {
     await open("waits", LINKED);
     expect([card.facts.loading, card.unread]).toEqual([true, "Not checked yet"]);
@@ -614,15 +644,15 @@ describe("a click", () => {
     await open(ok([wa("3")], { here: false }));
     expect(markupOf(box)).not.toContain("Open again");
     click(WHATSAPP);
-    click("WWhatsAppOpen again3 unread");
+    click("WWhatsApp3 unreadOpen again");
     expect([made.length, made[0]!.focused, made[0]!.opener, made[0]!.location.href, posts.length]).toEqual([1, 1, null, "https://web.whatsapp.com", 0]);
     expect(markupOf(box)).toContain('title="WhatsApp"');
     made[0]!.closed = true; // WhatsApp cuts the reference as it loads
-    click("WWhatsAppOpen again3 unread"); // the button's name holds it
+    click("WWhatsApp3 unreadOpen again"); // the button's name holds it
     expect(made).toHaveLength(1);
     setCurrentLang("id");
     await later(ok([wa("3")], { here: false }));
-    expect(said()).toContain("WhatsAppBuka lagi3 belum dibaca");
+    expect(said()).toContain("WhatsApp3 belum dibacaBuka lagi");
     setCurrentLang("en");
     await later(ok([wa("3")]));
     expect(said()).not.toContain("Open again");
@@ -647,13 +677,13 @@ describe("a click", () => {
     expect(/<A [^>]*href="whatsapp:\/\/"[^>]*>/.exec(html)![0]).not.toContain("_blank");
     expect(/<A [^>]*href="https:\/\/www\.icloud\.com\/mail"[^>]*>/.exec(html)![0]).toContain('target="_blank"');
     expect(html).toContain('href="https://line.me/R/nv/chat"');
-    expect(said()).toContain("SignalOpen it on the Mac");
+    expect(said()).toContain("SignalNo unread badgeOpen it on the Mac");
   });
 
   test("an app without an address elsewhere is no button", async () => {
     await open(ok([signal("2"), app("com.example.chat", "Example", "1")], { here: false }));
     expect(said().match(/Open it on the Mac/g)).toHaveLength(2);
-    expect(() => click("SSignalOpen it on the Mac2 unread")).toThrow();
+    expect(() => click("SSignal2 unreadOpen it on the Mac")).toThrow();
     close();
     await open(ok([signal("2")]));
     expect(said()).not.toContain("Open it on the Mac");

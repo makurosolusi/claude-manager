@@ -127,7 +127,7 @@ function makeMac(home: string, role: typeof readRole, who: string) {
   };
 
   return {
-    icon, hub,hubTimers, short, server, call, stream, readKey, dock, told, logs, stopWatch,
+    icon, hub, hubTimers, short, server, call, stream, readKey, dock, told, logs, stopWatch,
     /** The open card asks once. */
     rows: async () => (await answer(card)).apps,
     /** The open card asks until this app's row satisfies `want`. */
@@ -259,6 +259,17 @@ two.test("10: the office card serves the laptop's icon for the app it does not h
   const res = await office.icon(TG);
   expect(res.status).toBe(200);
   expect(new Uint8Array(await res.arrayBuffer())).toEqual(iconOf("laptop", TG));
+});
+
+two.test("11: nothing unread on the laptop is no badge on the office card, never an unreadable one", async () => {
+  const { office, laptop } = world({ laptop: { [WA]: "" } });
+  const shows = async (badge: string, count: number | null) =>
+    expect(await office.row(WA, `shows "${badge}"`, (a) => a.badge === badge)).toMatchObject({ badge, count });
+  await shows("", null);
+  laptop.dock.badges[WA] = "3";
+  await shows("3", 3);
+  laptop.dock.badges[WA] = "";
+  await shows("", null);
 });
 
 two.test("2: a new number on the laptop reaches the open office card", async () => {

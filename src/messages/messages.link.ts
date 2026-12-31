@@ -39,7 +39,7 @@ export function parseShared(raw: unknown): SharedApp[] {
     const { id, name, badge, icon } = (entry ?? {}) as Record<string, unknown>;
     if (typeof id !== "string" || !APP_ID.test(id) || out.has(id)) continue;
     if (!fits(name, MAX_NAME) || !name || !(badge === null || fits(badge, MAX_BADGE))) continue;
-    const app: SharedApp = { id, name, badge: badge || null };
+    const app: SharedApp = { id, name, badge };
     if (typeof icon === "string" && icon.length <= ICON_MAX_CHARS && icons + icon.length <= MAX_ICONS && PNG.test(icon)) {
       app.icon = icon;
       icons += icon.length;

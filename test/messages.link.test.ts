@@ -54,8 +54,8 @@ beforeEach(() => {
 });
 
 describe("parseShared", () => {
-  test("keeps good apps, turns an empty badge into null and takes the first of an id", () => {
-    expect(parseShared([{ ...app(""), extra: 1 }, app("9"), app("2", "c")])).toEqual([app(null), app("2", "c")]);
+  test("keeps good apps, no badge apart from an unreadable one, and takes the first of an id", () => {
+    expect(parseShared([{ ...app(""), extra: 1 }, app("9"), app("2", "c"), app(null, "d")])).toEqual([app(""), app("2", "c"), app(null, "d")]);
   });
 
   test("drops what does not fit and never throws", () => {
@@ -360,7 +360,7 @@ describe("linkVerbs", () => {
     verbs["messages.give"]({ key: KEY, principal: "p1", watch: true }, laptop.ctx);
     verbs["messages.give"]({ key: KEY, watch: true, apps: [app("")] }, dash.ctx);
     expect(dash.pushed).toEqual([{ type: "messages", watch: false }, { type: "messages", watch: true }]);
-    expect(laptop.pushed).toEqual([{ type: "messages", badges: [app(null)] }]);
+    expect(laptop.pushed).toEqual([{ type: "messages", badges: [app("")] }]);
   });
 });
 
