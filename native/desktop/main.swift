@@ -198,11 +198,8 @@ final class Helper {
       let p = try pin.map { try self.ownersCamera.behind($0) } ?? self.ownersCamera.screen()
       return ["data": p.jpeg.base64EncodedString(), "w": p.w, "h": p.h]
     }
-    // Not `ready`: it works while the Mac is locked or stopped. Not `lost`: that takes a picture to see which permission is left.
-    case "badges": on(dock) {
-      guard world.ax() else { throw Refused(.permission, "Accessibility is off.") }
-      return try badges()
-    }
+    // Not `ready`: it works while the Mac is locked or stopped. It looks itself whether Accessibility is on. Not `lost`: that takes a picture to see which permission is left.
+    case "badges": on(dock) { try badges() }
     case "card": on(DispatchQueue.main) {
       let q = try Question(v)
       guard !world.locked() else { throw Refused(.locked, "The Mac is locked.") }

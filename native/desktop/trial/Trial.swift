@@ -52,7 +52,7 @@ private func trialServe(path: String, peer: String) -> Never {
   // False under no-tap: a true one would let a question open its window. The seconds are noted, one line each.
   var renewed = ""
   world.brakeAnew = { renewed += "\($1)\n"; return FileManager.default.createFile(atPath: folder.appendingPathComponent("renewed").path, contents: Data(renewed.utf8)) && !flag("no-tap") }
-  world.ax = { !flag("no-ax") }
+  world.ax = { !flag("no-ax") && !flag("front-hangs") } // `front-hangs`: Accessibility is on, but neither the program in front nor Finder answers
   world.screen = { _ in !flag("no-screen") }
   world.ask = { _ in FileManager.default.createFile(atPath: folder.appendingPathComponent("asked").path, contents: nil) }
   world.camera = { FakeCamera(folder, flag) }

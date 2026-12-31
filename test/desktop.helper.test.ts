@@ -198,6 +198,18 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     expect(await new Response(p.stderr).text()).toBe("");
   });
 
+  test("badges say that Accessibility is off only when it is, not when a program does not answer", async () => {
+    await start();
+    const h = await dial(), told = () => badges(h).catch((e: HelperError) => [e.code, e.message]);
+    flag("front-hangs");
+    expect(await h.code("see", { image: false })).toBe("permission"); // the check of all others stays
+    expect(await told()).toEqual(oneChat);
+    flag("dock-silent");
+    expect(await told()).toEqual(["helper", "The program did not answer in time."]);
+    flag("no-ax");
+    expect(await told()).toEqual(["permission", "Accessibility is off."]);
+  });
+
   test("badges and an agent's step do not wait for each other, and neither ends the other", async () => {
     await start();
     const h = await dial(), order: string[] = [];

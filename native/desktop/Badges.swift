@@ -4,6 +4,8 @@ import AppKit
 
 /// The macOS calls it needs, so that a test can stand in for them.
 struct BadgeCalls {
+  /// Not `world.ax`: that also says no when the program in front and Finder hang, and the owner would be told to switch on what is on.
+  var trusted: () -> Bool = { AXIsProcessTrusted() }
   /// The programs that run, and where each lies.
   var running: () -> [(app: Running, at: URL?)] = { runningApps().filter { $0.activationPolicy != .prohibited }.map { (Running($0), $0.bundleURL) } }
   /// With the error: `axValue` drops it, and here "there is none" and "no answer" are not the same.
@@ -18,18 +20,21 @@ struct BadgeCalls {
   fileprivate func told(_ el: AXUIElement, _ name: String) throws -> AnyObject? {
     let (error, value) = read(el, name)
     if error == .noValue || error == .attributeUnsupported { return nil }
+    if error == .apiDisabled { throw accessOff } // of no single item: macOS answers nothing any more
     guard error == .success, let value else { throw noAnswer }
     return value
   }
 }
 var badgeCalls = BadgeCalls()
 
+private let accessOff = Refused(.permission, "Accessibility is off.")
 private let statusLabel = "AXStatusLabel", badgeMax = 32
 /// For all items together. Each call may take half a second, and the dashboard waits 3 seconds.
 private let badgesNs: UInt64 = 1_500_000_000
 
 /// `{ apps: [{ id, name, badge, social }], unread: [id] }` of the running programs in the Dock; badge "": it has none.
 func badges(_ calls: BadgeCalls = badgeCalls) throws -> Json {
+  guard calls.trusted() else { throw accessOff }
   let running = calls.running()
   guard !running.isEmpty else { throw noAnswer } // macOS did not say it in time
   guard let dock = running.first(where: { $0.app.bundleId == Zone.dock.bundleId })?.app else { throw Refused(.notFound, "This place is not there.") }
@@ -63,7 +68,7 @@ func badges(_ calls: BadgeCalls = badgeCalls) throws -> Json {
       // Nobody may be there to answer when macOS asks for access to the folder it lies in.
       let social = at.map(isGuarded) == false && calls.places.category(app.pid) == "public.app-category.social-networking"
       apps.append((app.bundleId, title.isEmpty ? clean(app.app) : title, badge, social))
-    } catch { if !unread.contains(app.bundleId) { unread.append(app.bundleId) } } // it throws nothing but `noAnswer`
+    } catch let e as Refused where e.code == .permission { throw e } catch { if !unread.contains(app.bundleId) { unread.append(app.bundleId) } } // else it throws nothing but `noAnswer`
   }
   // Of a program that is there twice a badge counts as soon as one item has it; "none" only when both say so.
   unread.removeAll { id in apps.contains { $0.id == id && !$0.badge.isEmpty } }

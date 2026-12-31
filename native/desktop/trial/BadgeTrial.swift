@@ -7,7 +7,7 @@ final class MadeUpDock {
   private var told: [AXUIElement: [String: (error: AXError, value: AnyObject?)]] = [:], items: [AXUIElement] = [], next: pid_t = 0
   private let root = AXUIElementCreateApplication(MadeUpDock.dock)
   var running: [(app: Running, at: URL?)] = [(Running(pid: dock, app: "Dock", bundleId: Zone.dock.bundleId), nil)]
-  var categories: [pid_t: String] = [:], onDisk: [String: String] = [:], categoryAsked: [pid_t] = []
+  var categories: [pid_t: String] = [:], onDisk: [String: String] = [:], categoryAsked: [pid_t] = [], trusted = true
 
   init() {
     let list = element([kAXRoleAttribute: kAXListRole as CFString])
@@ -46,6 +46,7 @@ final class MadeUpDock {
   }
   var calls: BadgeCalls {
     var c = BadgeCalls()
+    c.trusted = { [self] in trusted }
     c.running = { [self] in running }
     c.read = { [self] in told[$0]?[$1] ?? (.attributeUnsupported, nil) }
     c.places.category = { [self] in categoryAsked.append($0); return categories[$0] }
@@ -97,7 +98,7 @@ func badgeTest() -> Never {
   mac.set(first, "AXStatusLabel", "6" as CFString)
   out["1 one that the Dock has elsewhere than macOS is known by its id"] = badge("com.example.browser") == "6"
 
-  out["6 whatever error an item gives: it is left out and named, and the others are there"] = [AXError.cannotComplete, .failure, .invalidUIElement, .apiDisabled, .notImplemented, .illegalArgument].allSatisfy { e in
+  out["6 whatever error an item gives: it is left out and named, and the others are there"] = [AXError.cannotComplete, .failure, .invalidUIElement, .notImplemented, .illegalArgument].allSatisfy { e in
     mac.set(chat, "AXStatusLabel", nil, e); defer { mac.set(chat, "AXStatusLabel", "3" as CFString) }
     return isUnread("com.example.chat") && badge("com.example.notes") == ""
   }
@@ -116,6 +117,14 @@ func badgeTest() -> Never {
     mac.set(notes, name, nil, .cannotComplete); defer { mac.set(notes, name, was) }
     return whole()?.code == .helper
   }
+  mac.fail(kAXChildrenAttribute, ofList: false, .apiDisabled)
+  let off = whole()
+  mac.fail(kAXChildrenAttribute, ofList: false, nil); mac.set(chat, "AXStatusLabel", nil, .apiDisabled)
+  let offMeanwhile = whole()
+  mac.set(chat, "AXStatusLabel", "3" as CFString); mac.trusted = false
+  let untrusted = whole()
+  mac.trusted = true
+  out["8 Accessibility is off when macOS or the Dock says so, also halfway"] = [off, offMeanwhile, untrusted].allSatisfy { $0?.code == .permission && $0?.message == "Accessibility is off." }
   let all = mac.running
   mac.running.removeFirst()
   let gone = whole()
@@ -140,10 +149,13 @@ func badgeTest() -> Never {
 }
 
 /// For the pretended Mac of `trialServe`: one program with a badge. `dock-waits`: it does not answer before the flag goes; `dock-asked` says that it was asked.
+/// `dock-silent`: it does not answer in time.
 func pretendDock(_ folder: URL, _ flag: @escaping (String) -> Bool) {
   let mac = MadeUpDock()
   mac.runs("Chat", "com.example.chat", "/Applications/Chat.app"); mac.icon("Chat", "/Applications/Chat.app", badge: "3")
   badgeCalls = mac.calls
+  badgeCalls.trusted = { !flag("no-ax") }
+  badgeCalls.read = { flag("dock-silent") ? (.cannotComplete, nil) : mac.calls.read($0, $1) }
   badgeCalls.running = {
     while flag("dock-waits") { FileManager.default.createFile(atPath: folder.appendingPathComponent("dock-asked").path, contents: nil); usleep(5_000) }
     return mac.running
