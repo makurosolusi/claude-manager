@@ -1,5 +1,5 @@
 import type { Witness } from "../desktop/desktop.audit.ts";
-import { aboutOf, cutName, isProtected, isTextField, type Judged, NEWLINE_RE } from "../desktop/desktop.gate.ts";
+import { aboutOf, cutName, isDot, isProtected, isTextField, type Judged, nameOf, NEWLINE_RE } from "../desktop/desktop.gate.ts";
 import { type Act, type AskChoice, type Claim, CONSEQUENCES, type Consequence, type Probe, type Risk } from "../desktop/desktop.types.ts";
 import { tidy } from "../desktop/desktop.words.ts";
 import { unsaid } from "../desktop/desktop.zones.ts";
@@ -68,6 +68,9 @@ function clickWords({ button, count = 1, hold = [], ms }: Extract<Act, { verb: "
   return more.length ? null : way; // two at once have no words that were tried
 }
 
+/** The beginning of a name, as an agent may write it: what it stands for is not said. */
+const isCut = (name: string): boolean => /(?:…|\.\.\.)\s*$/u.test(name);
+
 /** The words between "What does" and "lead to?", each tried on pictures: change none without a new trial. Null: there are none for this act. */
 function wordsOf(act: Act, probe: Probe): PressQuestion["press"] | null {
   const says = (on: PressQuestion["press"]["on"], words: string | null) => (words === null ? null : { on, words });
@@ -86,9 +89,13 @@ function wordsOf(act: Act, probe: Probe): PressQuestion["press"] | null {
       if (!NEWLINE_RE.test(act.text)) return says("field", around("typing", act.text, " there"));
       return isTextField(probe.target) ? says("field", "pressing enter there") : null; // in a field only its Enter is unknown
     case "drag": return probe.end || act.hold?.length ? null : says("control", "dragging it to another place in this window");
+    case "draw": return isDot(act) ? says("control", "pressing it") : null;
     case "set": return says("control", around("setting it to", act.value));
-    case "pick": return act.rows.length === 1 ? says("control", around("choosing", act.rows[0]!, " in it")) : null;
-    case "choose": return says("menu", around("choosing", act.path.join(" > "), " in the menu bar"));
+    case "pick": return act.rows.length === 1 && !isCut(act.rows[0]!) ? says("control", around("choosing", act.rows[0]!, " in it")) : null;
+    case "choose": {
+      const found = nameOf(probe.target), last = found || act.path.at(-1)!; // as the menu says it, not as it was asked for
+      return found || !isCut(last) ? says("menu", around("choosing", [...act.path.slice(0, -1), last].join(" > "), " in the menu bar")) : null;
+    }
     default: return null;
   }
 }

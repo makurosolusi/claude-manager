@@ -284,8 +284,8 @@ describe("8: System Settings and Disk Utility", () => {
     for (const place of PLACES) expect(judge(click(), on(place, { name: "Erase" }), new Set(), A)).toEqual({ ask: "delete", name: "Erase" });
   });
 
-  test("a risky word on a row, a password field and a program known only by its name keep their rules", () => {
-    expect(said(click(), on(SETTINGS, { ...row, name: "Sign in, with your Apple Account" }))).toBe("login");
+  test("a risky word on a row (its page only opens), a password field and a program known only by its name keep their rules", () => {
+    expect(said(click(), on(SETTINGS, { ...row, name: "Sign in, with your Apple Account" }))).toBe("go");
     expect(said(type("x"), on(SETTINGS, { ...search, secure: true }))).toBe("secure");
     expect(said(click(), on({ ...SETTINGS, bundleId: "x" }, row))).toBe("protected-app");
   });

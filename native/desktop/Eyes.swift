@@ -628,10 +628,9 @@ class Eyes {
   func view(_ act: Act, _ look: Look) -> Json? {
     guard let front = judgedIn, front.zone == nil, let display = Display.of(front.frame, in: Display.all()) else { return nil }
     let focus = act.goesToKeys ? judged.keyed.flatMap { Element($0.el) }?.frame : nil
-    let middle = viewMiddle(keys: act.goesToKeys, focus: focus, press: look.at)
     let scene = { [pin] in try Scene(of: front, on: display.frame, all: windows(), behind: pin != nil) }
     do {
-      let area = try scene().area
+      let area = try scene().area, middle = viewMiddle(keys: act.goesToKeys, focus: focus, press: look.at, in: area)
       let piece = middle.flatMap { area.contains($0) ? pieceArea(of: area, around: .null, point: $0, size: CGSize(width: 300, height: 200)) : nil }
       let shots = try camera.window(front.id, on: display.id, part: piece, wait: 0.5, scene: scene, black: { secrets(front, $0) })
       guard near(try Front(pin, on).frame, front.frame) else { return nil } // else the pixel would point elsewhere
@@ -829,7 +828,7 @@ class Eyes {
     let lowest = on?.zone?.layer ?? .min
     for w in all { // front to back
       // In a place of macOS nothing tells that it is there.
-      if w.layer >= lowest, w.frame.contains(p) && isNever(pid: w.pid, owner: w.owner, title: w.title) { throw on?.zone == nil ? neverTouch : changed }
+      if w.layer >= lowest, w.frame.contains(p) && isNever(pid: w.pid, owner: w.owner, title: w.title) { throw on?.zone == nil ? underOther : changed }
       if w.id == snap.windowId { break }
     }
   }

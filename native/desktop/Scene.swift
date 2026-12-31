@@ -93,10 +93,10 @@ func pixelPoint(_ x: CGFloat, _ y: CGFloat, picture: CGSize, of area: CGRect) th
   return CGPoint(x: area.minX + (x + 0.5) * area.width / picture.width, y: area.minY + (y + 0.5) * area.height / picture.height)
 }
 
-/// Where on the screen `Probe.view` looks: where the press will hit, for keys the middle of what has the keyboard. Nil: there is no such place.
-func viewMiddle(keys: Bool, focus: CGRect?, press: CGPoint?) -> CGPoint? {
+/// Where on the screen `Probe.view` looks: where the press will hit, for keys the middle of what has the keyboard, as far as `area` shows it: a long list reaches far below its window. Nil: there is no such place.
+func viewMiddle(keys: Bool, focus: CGRect?, press: CGPoint?, in area: CGRect) -> CGPoint? {
   guard keys else { return press }
-  return focus.flatMap { $0.isEmpty ? nil : CGPoint(x: $0.midX, y: $0.midY) }
+  return focus.flatMap { let seen = $0.intersection(area); return seen.isEmpty ? nil : CGPoint(x: seen.midX, y: seen.midY) }
 }
 
 /// The pixel of a picture of `area` that shows this point; nil: the picture does not show it.

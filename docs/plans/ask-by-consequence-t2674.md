@@ -176,3 +176,19 @@ Tried on 28 pictures, all right. The words between "What does" and "lead to?":
 - macOS's own questions are never touched, also the one about the location and the one for Touch ID: `com.apple.corelocationagent`,
   `com.apple.localauthentication` (with what belongs to it) in `NEVER_IDS`.
 - "Nothing" loosens everything at once. On this Mac it takes the same real click as a Yes: the card of the helper. From a paired device it is stored at once.
+
+### E5. After the review
+
+1. A word of the second look is about the target, the window's title and the *warnings* around it (`warnings` in desktop.gate.ts: risky words, a
+   question, a sentence, Cancel). A new warning costs a new look; a clock or a list of processes that changes does not. Not seen: text inside a
+   terminal that changes in the seconds between the look and one typed letter. Enter there always asks.
+2. In a protected program a menu item that begins with Quit or Close (Keluar, Tutup) always asks, by its real name.
+3. The question names a menu item as the menu says it. A name that was only begun ("Ru…") and that nobody can complete has no question.
+4. Text that ends in an Enter for a button with a name goes back to the agent: the text first, the Enter as a step of its own.
+5. A drawing within 48x48 points on something without a name is judged like a click, with its words.
+6. Any key combination with ctrl and M, J or O counts as Enter. A wheel over a value indicator or a date field is no plain scroll; shift held is.
+7. A row of System Settings, Disk Utility or Activity Monitor only opens its page, whatever word it holds.
+8. A shortcut pressed in a text is judged by its menu item or the witnesses, not by the name of the document (`release.yml`).
+9. A macOS question lying over the window at work is "covered": the agent moves its own window aside. The question itself stays out of reach.
+
+Left as it is: `fill` is told as "typing", and the named end of a drag is not told to the second look (both ends are judged by the rules).

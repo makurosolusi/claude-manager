@@ -34,7 +34,7 @@ In a program that can run commands or change the Mac (System Settings, a termina
 Installer, Disk Utility, Activity Monitor) a second look at the picture says what each step leads to: you are asked when it runs or changes
 something, or when the look cannot tell. Scrolling and marking text go at once. These always ask there: Enter without a button that has a name, a line break in typed text, pasting,
 a middle click, answering an Open or Save window, dropping something into such a program, closing its window and quitting it.
-In System Settings, Disk Utility and Activity Monitor looking around goes without a question: choosing a row or tab, and clicking or typing in the search field; in Activity Monitor also sorting by a column. In programs it need not ask in, a button that only says Stop goes too, unless it says that it stops a program or process.
+In System Settings, Disk Utility and Activity Monitor looking around goes without a question: choosing a row or tab, and clicking or typing in the search field; in Activity Monitor also sorting by a column. A row there may have any name, such as Touch ID & Password: it only opens its page. In programs it need not ask in, a button that only says Stop goes too, unless it says that it stops a program or process.
 
 When the screen does not say what a step does (a button without a name, Enter or a shortcut outside a plain text, letters typed where no text
 field is known), the agent must say what it leads to. If it says send, call, delete, pay, post, leave, accept or run, you are asked. If it says that nothing

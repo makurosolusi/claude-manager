@@ -24,7 +24,7 @@ export function typedKey(act: Act): string | null {
 /** Protected programs in which a chosen row, a tab and a search change nothing. */
 const MONITOR = "com.apple.activitymonitor", LOOKED_AT = ["com.apple.systempreferences", "com.apple.diskutility", MONITOR];
 const ROWS = new Set(["row", "tablerow", "outlinerow"]), IN_ROWS = new Set(["cell", "statictext"]);
-const TURNED_BY_WHEEL = new Set(["slider", "incrementor", "stepper", "popupbutton"]);
+const TURNED_BY_WHEEL = new Set(["slider", "incrementor", "stepper", "popupbutton", "valueindicator", "datetimearea"]);
 const SEARCH_RE = /^(?:search|cari|pencarian)$/i;
 const isSearchField = (t: Target): boolean => [t.role, t.subrole].some((r) => kind(r) === "searchfield") || (isTextField(t) && SEARCH_RE.test(nameOf(t)));
 
@@ -36,7 +36,7 @@ export function looksAround(act: Act, p: Probe): boolean {
   const t = p.target, role = kind(t.role);
   if (act.verb === "select") return true;
   if (p.owner || p.end || p.to || p.panel || (p.where !== undefined && p.where !== "behind")) return false;
-  if (act.verb === "scroll") return !act.hold?.length && !!role && !TURNED_BY_WHEEL.has(role);
+  if (act.verb === "scroll") return (act.hold ?? []).every((h) => h === "shift") && !!role && !TURNED_BY_WHEEL.has(role);
   if (!isOf(p.bundleId.toLowerCase(), LOOKED_AT)) return false;
   if (act.verb === "type" || act.verb === "fill") return isSearchField(t) && !NEWLINE_RE.test(act.text) && !act.text.includes("\t");
   if (typedKey(act) !== null) return isSearchField(t);

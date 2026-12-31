@@ -3,7 +3,7 @@ import { type Helper, HelperError, type HelperMethod, lookNumbers } from "../des
 import { isNewAct, needsNew, OLD_HELPER, withoutNeeds } from "../desktop/desktop.controls.ts";
 import type { DesktopAudit } from "../desktop/desktop.audit.ts";
 import { isConsequence } from "../desktop/desktop.claim.ts";
-import { askKey, detailOf, differing, judge, type Judged, leansOnAround, missesField, nameOf, tooLong } from "../desktop/desktop.gate.ts";
+import { askKey, detailOf, differing, judge, type Judged, leansOnAround, missesField, nameOf, tooLong, warnings } from "../desktop/desktop.gate.ts";
 import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
 import { createLock } from "../desktop/desktop.lock.ts";
 import { type Act, type ActResult, type Agent, type AgentCall, ASK_CHOICES, ASK_MS, type Ask, type AskChoice, type Box, type Consequence, type Count, type DesktopStatus, IDLE_MS, type On, type Probe, QUIET_MS, type Reason, type ScreenView, type Snap, SPEAKS, type State, type Target, type Which } from "../desktop/desktop.types.ts";
@@ -851,11 +851,11 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const aimed = () => (seen.meant ??= traits(probe)) === traits(probe) && probe.spot === aim.spot;
     /** The title he saw, once a part of a drawing went out with his Yes. */
     let yesTitle: string | undefined;
-    /** The second look's last word, and the place and title it was about: a clock that changes around a button costs no new one. */
+    /** The second look's last word, and what it was about: the place, the title and the warnings around it. A clock that changes around a button costs no new one. */
     let word: { about: string; leads: Consequence | null } | undefined;
     /** How many second looks there were, and how long they took: that is not the target's changing. */
     let looks = 0, lookedMs = 0;
-    const about = () => JSON.stringify([probe.hash, probe.title]);
+    const about = () => JSON.stringify([probe.hash, probe.title, [probe.target, probe.to].flatMap((t) => (t ? warnings(t.context) : []))]);
     /** Every rule on `probe`, then the witnesses. `lean`: it may go only while what is around the target stays the same too. `lost`: not what was meant. `look`: the second look is to be asked. */
     const weigh = (): { end: { ok: true; note: string } | Refusal } | ({ key: string } & Extract<Settled, { ask: unknown }>) | { look: true } | { lean: boolean; yes: boolean; said: Pick<DesktopAudit, "leads" | "by"> } | { lost: true } => {
       let key: string;

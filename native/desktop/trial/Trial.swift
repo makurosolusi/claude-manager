@@ -768,8 +768,11 @@ private func selfTest() -> Never {
     out["view: the crop is moved inside at a corner"] = piece(at(104, 54)) == CGRect(x: 100, y: 50, width: 300, height: 200) && piece(at(1696, 1046)) == CGRect(x: 1400, y: 850, width: 300, height: 200)
       && pixelOf(at(1696, 1046), picture: sent, of: window) == [1276, 796]
     out["view: a small window is all of the crop"] = piece(at(150, 80), CGRect(x: 100, y: 50, width: 200, height: 120)) == CGRect(x: 100, y: 50, width: 200, height: 120)
-    out["view: the middle is the press, or that of what has the keyboard"] = viewMiddle(keys: false, focus: window, press: at(120, 60)) == at(120, 60) && viewMiddle(keys: false, focus: window, press: nil) == nil
-      && viewMiddle(keys: true, focus: window, press: nil) == at(900, 550) && viewMiddle(keys: true, focus: nil, press: at(1, 1)) == nil && viewMiddle(keys: true, focus: .zero, press: nil) == nil
+    let middle = { (keys: Bool, focus: CGRect?, press: CGPoint?) in viewMiddle(keys: keys, focus: focus, press: press, in: window) }
+    out["view: the middle is the press, or that of what has the keyboard"] = middle(false, window, at(120, 60)) == at(120, 60) && middle(false, window, nil) == nil
+      && middle(true, window, nil) == at(900, 550) && middle(true, nil, at(1, 1)) == nil && middle(true, .zero, nil) == nil
+    out["view: of a long list the part that shows"] = middle(true, CGRect(x: 100, y: 150, width: 1600, height: 40_000), nil) == at(900, 600) && middle(true, CGRect(x: 100, y: -9_000, width: 1600, height: 9_650), nil) == at(900, 350)
+      && middle(true, CGRect(x: 100, y: 5_000, width: 1600, height: 100), nil) == nil
   }
   out["a part is never larger than on the display"] = pictureSize(CGSize(width: 250, height: 125), scale: 2, maxWidth: partWidth(CGSize(width: 250, height: 125))) == (500, 250)
     && pictureSize(CGSize(width: 250, height: 125), scale: 1, maxWidth: partWidth(CGSize(width: 250, height: 125))) == (250, 125) && pictureSize(CGSize(width: 500, height: 1000), scale: 2, maxWidth: partWidth(CGSize(width: 500, height: 1000))) == (640, 1280)

@@ -757,7 +757,7 @@ describe("hover, hold, draw and disabled", () => {
 
   test("a drawing goes without a name, not by itself in a protected app, and asks by risky words", () => {
     expect(run(line, probe({ role: "AXScrollArea" }, { app: "TextEdit", bundleId: "com.apple.TextEdit" }))).toEqual(go);
-    expect(run(line, probe({ role: "AXGroup" }))).toEqual(go);
+    expect(run(draw([[[0, 0], [90, 4]]]), probe({ role: "AXGroup" }))).toEqual(go);
     expect(run(line, probe({ role: "AXScrollArea" }, terminalApp))).toEqual({ unknown: "protected-app", name: "Terminal" });
     expect(run(line, probe({ role: "AXGroup", name: "Kirim" }))).toMatchObject({ ask: "send" });
     expect(run(line, probe({ role: "AXGroup", name: "Bin", trash: true }))).toMatchObject({ ask: "delete" });
@@ -898,7 +898,8 @@ describe("bad input and errors", () => {
     for (const act of [draw([[5, 5]]), draw([[5, 5], [5, 5]]), draw([[5, 5], [8, 5]]), draw([[5, 5]], [[5, 6]])]) expect([act, badInput(act)]).toEqual([act, said]);
     for (const act of [draw([[5, 5], [9, 5]]), draw([[5, 5], [5, 5], [5, 9]]), draw([[5, 5]], [[50, 5]])]) {
       expect([act, badInput(act)]).toEqual([act, null]);
-      expect(run(act, probe({ role: "AXGroup" }))).toEqual(go);
+      expect(run(act, probe({ role: "AXGroup" }))).toEqual({ unknown: "unnamed", name: "" }); // a button would take it for a press
+      expect(run(act, probe({ role: "AXGroup", name: "Canvas" }))).toEqual(go);
     }
   });
 

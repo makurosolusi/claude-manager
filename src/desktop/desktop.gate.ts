@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { idWords, type Lean, looksAround, typedKey } from "./desktop.around.ts";
 import { badClaim } from "./desktop.claim.ts";
 import { badControl, EDGES, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from "./desktop.controls.ts";
-import { alwaysAsks } from "./desktop.guarded.ts";
+import { alwaysAsks, hidesText } from "./desktop.guarded.ts";
 import { fileMayLeave, mayLeave } from "./desktop.leaves.ts";
 import { POINTS_MAX, STROKES_MAX } from "./desktop.path.ts";
 import { neverApp, protectedApp } from "./desktop.programs.ts";
@@ -97,6 +97,12 @@ function badScroll(act: Record<string, unknown>): string | null {
 /** All points of a drawing this near each other are a press. */
 const PRESS_SPAN = 3;
 const NO_LENGTH = "This line has no length. Use click for a press.";
+/** All of a drawing within the size of a button, which would take it for a press. */
+const BUTTON_SPAN = 48;
+export const isDot = (act: Act): boolean => act.verb === "draw" && [0, 1].every((i) => {
+  const all = act.strokes.flat().map((p) => p[i]!);
+  return Math.max(...all) - Math.min(...all) <= BUTTON_SPAN;
+});
 
 function badStrokes(strokes: unknown): string | null {
   if (!Array.isArray(strokes) || !strokes.length || strokes.length > STROKES_MAX) return `A drawing has 1 to ${STROKES_MAX} strokes.`;
@@ -534,6 +540,10 @@ const SENTENCE_RE = /\p{L}.*[.?!]$/u;
 const isQuestion = (context: string[]): boolean =>
   context.map(tidy).some((s) => !CALCULATOR_CLEARS.has(s.toLowerCase()) && (riskOf([s], ["delete"]) !== null || isVague(s) || DECLINE_RE.test(s) || SENTENCE_RE.test(s)));
 
+/** The texts around a target that ask or warn of something. New ones make it another press; what else changes there, as a clock or a list of processes, does not. */
+export const warnings = (context: string[]): string[] =>
+  context.map(tidy).filter((s) => riskOf([s]) !== null || isOtherRisk(s) || isEnding(s) || isVague(s) || DECLINE_RE.test(s) || SENTENCE_RE.test(s) || s.includes("?"));
+
 function isClearingCalculator(act: Act, p: Probe, lean: Lean): boolean {
   const t = p.target, effect = tidy(p.effect ?? "");
   if (keysIn(p) !== CALCULATOR_ID || act.verb !== "click" || isMenuClick(act) || act.hold?.length || p.to) return false;
@@ -551,7 +561,7 @@ const isKnown = (t: Target): boolean => !!nameOf(t) || NAMELESS_ROLES.has(kind(t
 /** A drag also by where it ends. */
 function unnamed(act: Act, { target, to }: Probe): Judged {
   // A drawing on something a press would trigger is refused before this.
-  if (act.verb === "scroll" || act.verb === "draw" || (isKnown(target) && (act.verb !== "drag" || isKnown(to!)))) return { go: true };
+  if (act.verb === "scroll" || (act.verb === "draw" && !isDot(act)) || (isKnown(target) && (act.verb !== "drag" || isKnown(to!)))) return { go: true };
   return { unknown: "unnamed", name: nameOf(target) };
 }
 
@@ -567,6 +577,8 @@ function namesCount(act: Act, t: Target): boolean {
   if (act.verb !== "key") return !isPickInList(act, t);
   const keys = parseKeys(act.keys)!, { mods, key } = keys;
   if (movesCaret(keys, t)) return false;
+  // A shortcut is judged by its menu item, or by the witnesses: the name of the text it is pressed in says nothing about it.
+  if (mods.some((m) => m !== "shift") && key !== "enter" && isTextField(t)) return false;
   if (mods.join() === "cmd") return !EDIT_KEYS.has(key);
   if (mods.some((m) => m !== "shift")) return true;
   // In a text field these edit what is typed there; a space is a typed character.
@@ -661,6 +673,7 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   if (act.verb === "window") return { ask: "protected-app", name: probe.app, ...ours }; // never its title
   const about = act.verb === "file" ? "" : aboutOf(act, probe.target);
   if (ours || (isProtected(probe) && alwaysAsks(act, probe))) return { ask: "protected-app", name: about || probe.app, ...ours };
+  if (isProtected(probe) && hidesText(act, probe)) return { refuse: "bad-input", what: ENTER_ALONE };
   const verdict = general(act, probe, into, lean);
   if (!isProtected(probe) || looksAround(act, probe) || "ask" in verdict || "refuse" in verdict) return verdict;
   // No name: the agent has to say what it is. A scroll and a drawing need none, as everywhere.
@@ -693,7 +706,7 @@ function general(act: Act, probe: Probe, into: ReturnType<typeof intoRule>, lean
   // Before the words: he is not asked about a list's name for letters it would not take.
   if (typing(act) && takesNoText(act.text, probe) && !inSpotlight(probe) && !isCalculating(act, probe)) return { refuse: "bad-input", what: NO_KEYS_FIELD };
   const switches = probe.where !== "behind" && isSwitchKey(act);
-  const names = !switches && namesCount(act, probe.target);
+  const names = !switches && namesCount(act, probe.target) && !(act.verb === "click" && looksAround(act, probe)); // a row of System Settings only opens its page
   const word = risky(act, probe, names, lean);
   if (word) return word;
   if (switches) return { go: true };
