@@ -57,6 +57,8 @@ import { stopJobRuns } from "./job.light.ts";
 import { changesHandlers } from "./host.changes.verbs.ts";
 import { createAutoLinker } from "../nodes/nodes.autolink.ts";
 import { startNodes, type NodesHost } from "../nodes/nodes.host.ts";
+import { readRole } from "../nodes/nodes.role.ts";
+import { createLinkHub, linkVerbs } from "../messages/messages.link.ts";
 import { startRemotes } from "../nodes/remotes.host.ts";
 import { startFeedback } from "../feedback/feedback.host.ts";
 import { withPeers } from "../peers/peers.host.ts";
@@ -313,7 +315,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     onLift: (rec, pressedAt) => void goOn(rec, pressedAt),
   });
   budget.writeMod();
-  nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw, autoLink: createAutoLinker({ log }), onReports: (node, items) => tg?.onNodeReports(node, items), centralSpeaks: () => tg?.centralSpeaks() ?? null, peers: { reg, paused: (id) => budget?.paused(id) ?? false } });
+  const link = createLinkHub();
+  nodes = startNodes({ link: link.open, notifyCommand: settings.notifyCommand, log, notice, withdraw, autoLink: createAutoLinker({ log }), onReports: (node, items) => tg?.onNodeReports(node, items), centralSpeaks: () => tg?.centralSpeaks() ?? null, peers: { reg, paused: (id) => budget?.paused(id) ?? false } });
   const remotes = startRemotes({ log, notice, withdraw });
   const feedback = withPeers(startFeedback({ log }), { log, ...hostChat(reg, (id) => budget?.paused(id) ?? false) });
   const tasks = startTasks({ reg, chats: () => reg.list(), log, budgetPaused: (id) => budget?.paused(id) ?? false, originOf: (id, at) => originOrNull(id, () => turnOriginFor(id, at), log), retitle: (id, title) => void reg.setTitle(id, { title, rank: TITLE_RANK.prompt }, "request"), onOwnerText: (a) => void questions?.typed(a), onChanged: (ids) => needs?.changed(ids), yourCheck: (t) => board.yourCheck(t), notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });
@@ -461,7 +464,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const toolbox = toolboxHost({ log, dashboardKey });
   return {
     handlers: { ...toolbox.handlers, ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...rethinkHandlers({ db: tasks.db, mirror: tasks.mirror, workers: (id) => reg.workerList(id), log }), ...asked.handlers, ...list.handlers, ...itemAsks.handlers, ...away.handlers, ...startHabits({ db: tasks.db, managers: () => reg.list() }).handlers,...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...away.hear(tabs.verb(voice?.handlers)), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, "claude.plugins.reload": () => reg.reloadPlugins(), ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
-      "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }), ...soundVerbs({ soundOn, emit: (e) => subscribers.emit(e), port: DASHBOARD_PORT }) },
+      "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }), ...soundVerbs({ soundOn, emit: (e) => subscribers.emit(e), port: DASHBOARD_PORT }), ...linkVerbs(link, dashboardKey, readRole) },
     managers: () => reg.list(),
     health: () => (needsYou.sweep(), hostWarnings),
     // The stopping flag, before the socket closes: no tick, resume, wake or checkpoint (model run) starts from here on,
@@ -475,7 +478,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       resumer.dispose(); conn.dispose();
       wake.dispose(); drive.dispose(); toolbox.dispose();
       brain.beginClose(); voice?.dispose(); replies?.dispose();
-      nodes.dispose(); remotes.dispose(); feedback.dispose(); away.dispose(); tasks.dispose(); list.dispose(); notes.dispose(); tgStopped = tg?.dispose(); folders.dispose();
+      link.dispose(); nodes.dispose(); remotes.dispose();feedback.dispose(); away.dispose(); tasks.dispose(); list.dispose(); notes.dispose(); tgStopped = tg?.dispose(); folders.dispose();
     },
     onShutdown: async () => {
       approvals.dispose();
