@@ -368,6 +368,16 @@ describe("disable and remove", () => {
   });
 });
 
+test("turning it off and on again keeps what he wants to be asked", async () => {
+  const { deps } = fake();
+  await enableDesktop(deps);
+  await saveConfig({ ...(await loadConfig()), desktop: { enabled: true, ask: "unknown" } });
+  await disableDesktop(deps);
+  expect((await loadConfig()).desktop).toEqual({ enabled: false, ask: "unknown" });
+  await enableDesktop(deps);
+  expect((await loadConfig()).desktop).toEqual({ enabled: true, ask: "unknown" });
+});
+
 test("only a true boolean in config.json turns Desktop on", async () => {
   mkdirSync(dirname(configPath()), { recursive: true });
   for (const value of [{ enabled: "yes" }, "on", null, {}, { enabled: false }]) {

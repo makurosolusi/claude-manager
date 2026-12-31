@@ -1,4 +1,5 @@
 import { cut, NAME_CUT } from "../desktop/desktop.look.ts";
+import { leadTitle } from "../desktop/desktop.titles.ts";
 import type { Act, ActResult, Ask, AskDetail, Count, Reason } from "../desktop/desktop.types.ts";
 import { nearText, refusalText, type RefusalValues, tidy } from "../desktop/desktop.words.ts";
 import { type Lang, words } from "../lang/lang.ts";
@@ -34,7 +35,9 @@ export function detailLine(detail: AskDetail, lang: Lang): string {
 }
 
 /** A name that is empty or only repeats the app's is left out, so the app is not said twice. */
-export function askTitle({ verb, name, app }: Pick<Ask, "verb" | "name" | "app">, lang: Lang): string {
+export function askTitle({ verb, name, app, leads }: Pick<Ask, "verb" | "name" | "app" | "leads">, lang: Lang): string {
+  const led = leadTitle(leads, name, app, lang);
+  if (led) return led;
   const say = CARD(lang);
   const own = name.trim().toLowerCase();
   if (own && own !== app.trim().toLowerCase()) return say.question(say.verb[verb], name, app);

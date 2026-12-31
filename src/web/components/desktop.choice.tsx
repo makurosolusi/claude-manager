@@ -1,0 +1,42 @@
+import { useState } from "react";
+import { ShieldQuestion } from "lucide-react";
+import { ASK_CHOICES, type AskChoice } from "../../desktop/desktop.types.ts";
+import { words } from "../../lang/lang.ts";
+import { Choice } from "@/components/choice.tsx";
+import { Panel } from "@/components/panel.tsx";
+
+const SAY = words(
+  {
+    title: "Ask me before", byDefault: "default",
+    choice: {
+      risky: ["Risky things only", "Sending, calling, paying, posting, deleting, leaving a call or giving access. Anything else goes without a question."],
+      unknown: ["Risky and unknown things", "Also when a button does not say what it does. That means more questions."],
+      nothing: ["Nothing", "Agents send, pay and delete without asking. Password fields and password managers stay closed, and claude-manager's own window still asks."],
+    } satisfies Record<AskChoice, [string, string]>,
+  },
+  {
+    title: "Tanya saya sebelum", byDefault: "bawaan",
+    choice: {
+      risky: ["Hal berisiko saja", "Mengirim, menelepon, membayar, menerbitkan, menghapus, keluar dari panggilan, atau memberi akses. Selain itu berjalan tanpa bertanya."],
+      unknown: ["Hal berisiko dan yang belum dikenal", "Juga saat sebuah tombol tidak menyebut kegunaannya. Pertanyaannya jadi lebih sering."],
+      nothing: ["Tidak ada", "Agent mengirim, membayar, dan menghapus tanpa bertanya. Kolom password dan pengelola password tetap tertutup, dan jendela claude-manager sendiri tetap bertanya."],
+    },
+  },
+);
+
+/** What he wants to be asked before: three choices, applied at once. While it is saved the pressed one already looks chosen. */
+export function DesktopChoice({ asks, busy, onChoose }: { asks: AskChoice; busy: boolean; onChoose: (ask: AskChoice) => void }) {
+  const t = SAY();
+  const [pressed, setPressed] = useState<AskChoice | null>(null);
+  const shown = (busy && pressed) || asks;
+  return (
+    <Panel icon={ShieldQuestion} title={t.title}>
+      <div className="grid gap-2 md:grid-cols-3" role="radiogroup" aria-label={t.title}>
+        {ASK_CHOICES.map((c) => (
+          <Choice key={c} name="desktop-ask" checked={shown === c} disabled={busy} title={t.choice[c][0]} badge={c === "risky" ? t.byDefault : undefined}
+            text={t.choice[c][1]} onChange={() => { setPressed(c); onChoose(c); }} />
+        ))}
+      </div>
+    </Panel>
+  );
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { Act, AskDetail, DesktopStatus, Which } from "../../desktop/desktop.types.ts";
-import { words } from "../../lang/lang.ts";
+import { leadTitle } from "../../desktop/desktop.titles.ts";
+import type { Act, AskChoice, AskDetail, Consequence, DesktopStatus, Which } from "../../desktop/desktop.types.ts";
+import { currentLang, words } from "../../lang/lang.ts";
 import type { LightboxImage } from "@/components/chat.lightbox.tsx";
 import { writeRequest } from "./api.write.ts";
 import { fmtClock } from "./format.ts";
@@ -20,8 +21,8 @@ const FAST_MS = 1_000, SLOW_MS = 5_000;
 const HTTP_NOT_FOUND = 404, HTTP_CONFLICT = 409;
 
 /** `setup` is not a Desktop route: it installs the background service. */
-export type DesktopAction = "enable" | "disable" | "open" | "repair" | "stop" | "answer" | "allow" | "setup";
-export type Run = (action: DesktopAction, body?: { which: Which } | { id: string; yes: boolean }) => void;
+export type DesktopAction = "enable" | "disable" | "open" | "repair" | "stop" | "answer" | "allow" | "choose" | "setup";
+export type Run = (action: DesktopAction, body?: { which: Which } | { id: string; yes: boolean } | { ask: AskChoice }) => void;
 
 export interface DesktopView {
   status: DesktopStatus | null;
@@ -249,7 +250,9 @@ function doingLine(verb: Act["verb"], name: string, app: string): string {
 }
 
 /** The open question, in the card's words (askTitle in src/server/desktop.say.ts). */
-export function askLine(verb: Act["verb"], name: string, app: string): string {
+export function askLine(verb: Act["verb"], name: string, app: string, leads?: Consequence): string {
+  const led = leadTitle(leads, name, app, currentLang());
+  if (led) return led;
   const t = SAY();
   const shown = ownName(name, app);
   if (shown) return t.question(t.verb[verb], shown, app);

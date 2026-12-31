@@ -1,7 +1,9 @@
+import { withConfigLock } from "../config/config.apply.ts";
+import { loadConfig, loadConfigSync, saveConfig } from "../config/config.store.ts";
 import { OLD_DASHBOARD } from "../desktop/desktop.controls.ts";
 import { badClaim } from "../desktop/desktop.claim.ts";
 import { badAppName, badInput, badPlace, badSteps, BEHIND_ONLY } from "../desktop/desktop.gate.ts";
-import type { Act, ActResult, Agent, AgentCall, Box, Claim, DesktopStatus, Needs, Place, Step, Which } from "../desktop/desktop.types.ts";
+import { type Act, type ActResult, type Agent, type AgentCall, ASK_CHOICES, type AskChoice, type Box, type Claim, type DesktopStatus, type Needs, type Place, type Step, type Which } from "../desktop/desktop.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { desktop, type DesktopBroker, type DesktopView } from "./desktop.broker.ts";
@@ -25,13 +27,14 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   POST /api/desktop/open, /repair { which: "ax"|"screen" }        -> DesktopStatus
 //   POST /api/desktop/answer { id, yes }                            -> DesktopStatus; a Yes only from a paired device elsewhere
 //   POST /api/desktop/allow                                         -> DesktopStatus, or 202 { card: true } on this Mac
+//   POST /api/desktop/choose { ask: "risky"|"unknown"|"nothing" }   -> DesktopStatus; what he wants to be asked before
 //   POST /api/desktop/agent AgentCall                               -> ActResult, always 200
 // An agent, or anything else in this process, may only ask (agent), stop, turn off and say No.
 
 const BASE = "/api/desktop";
 const SEEN = `${BASE}/seen`;
 const USING = `${BASE}/using`;
-const ACTIONS = ["enable", "disable", "stop", "open", "repair", "answer", "allow", "agent"] as const;
+const ACTIONS = ["enable", "disable", "stop", "open", "repair", "answer", "allow", "choose", "agent"] as const;
 type Action = (typeof ACTIONS)[number];
 /** Open to every caller. "answer" is judged by what it says. */
 const ANYBODY: ReadonlySet<Action> = new Set<Action>(["agent", "stop", "disable", "answer"]);
@@ -42,9 +45,29 @@ const AGENT_TEXT_MAX = 100;
 const AGENT_BODY_MAX = 24 * 1024 * 1024;
 const OWNER_ONLY = "Only the owner does this, on the Mouse & keyboard page. Ask the owner.";
 
+/** What he wants to be asked before; a config that cannot be read asks as when nothing is stored. */
+function storedAsk(): AskChoice {
+  try {
+    return loadConfigSync().desktop?.ask ?? "risky";
+  } catch (err) {
+    console.error(`dashboard: desktop: cannot read what to ask: ${errorText(err)}`);
+    return "risky";
+  }
+}
+
+/** "risky" is what a missing `ask` means, so it is not stored. */
+async function storeAsk(ask: AskChoice): Promise<void> {
+  await withConfigLock(async () => {
+    const { desktop: stored, ...config } = await loadConfig();
+    const enabled = stored?.enabled === true;
+    const next = ask !== "risky" ? { enabled, ask } : enabled ? { enabled } : undefined;
+    await saveConfig({ ...config, ...(next ? { desktop: next } : {}) });
+  });
+}
+
 /** Replaced in tests. */
-export const desktopApiDeps: { broker: DesktopBroker; elsewhere: (req: Request) => boolean; itself: typeof usesMacItself; mode: Pick<QuickModeStore, "use" | "quiet"> } =
-  { broker: desktop, elsewhere: ownerElsewhere, itself: usesMacItself, mode: quickMode };
+export const desktopApiDeps: { broker: DesktopBroker; elsewhere: (req: Request) => boolean; itself: typeof usesMacItself; mode: Pick<QuickModeStore, "use" | "quiet">; asks: () => AskChoice; choose: (ask: AskChoice) => Promise<void> } =
+  { broker: desktop, elsewhere: ownerElsewhere, itself: usesMacItself, mode: quickMode, asks: storedAsk, choose: storeAsk };
 
 const actionOf = (path: string) => ACTIONS.find((a) => path === `${BASE}/${a}`);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -53,7 +76,7 @@ const isShort = (v: unknown): v is string => typeof v === "string" && v.trim() !
 /** Names on the screen are left out in privacy mode; the picture and the detail of the question are only for the owner's page. */
 function statusFor(req: Request, v: DesktopView): DesktopStatus {
   const away = desktopApiDeps.elsewhere(req);
-  const status = { ...v, canAnswer: away, canWatch: away };
+  const status: DesktopStatus = { ...v, canAnswer: away, canWatch: away, asks: desktopApiDeps.asks() };
   const caller = callerOfRequest(req);
   if (v.ask && (isPrivacy() || caller)) {
     const { crop: _crop, detail: _detail, ...ask } = v.ask;
@@ -181,6 +204,12 @@ async function run(action: Exclude<Action, "agent">, body: unknown, req: Request
       if (which !== "ax" && which !== "screen") return fail(STATUS.badRequest, "which: expected ax or screen");
       if (!broker.enabled()) return fail(STATUS.conflict, "Mouse & keyboard is off", "off");
       await broker[action](which satisfies Which);
+      break;
+    }
+    case "choose": {
+      const ask = ASK_CHOICES.find((c) => c === input.ask);
+      if (!ask) return fail(STATUS.badRequest, "ask: expected risky, unknown or nothing");
+      await desktopApiDeps.choose(ask);
       break;
     }
     case "allow":

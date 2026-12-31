@@ -113,7 +113,7 @@ const isEnabled = async () => (await loadConfig()).desktop?.enabled === true;
 async function setEnabled(enabled: boolean): Promise<void> {
   await withConfigLock(async () => {
     const config = await loadConfig();
-    if ((config.desktop?.enabled === true) !== enabled) await saveConfig({ ...config, desktop: { enabled } });
+    if ((config.desktop?.enabled === true) !== enabled) await saveConfig({ ...config, desktop: { ...config.desktop, enabled } });
   });
 }
 
