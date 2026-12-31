@@ -14,7 +14,7 @@ const DISKS = { app: "Disk Utility", bundleId: "com.apple.DiskUtility", title: "
 const ELSEWHERE: Partial<Probe>[] = [
   { app: "Safari", bundleId: "com.apple.Safari" }, { app: "Google Chrome", bundleId: "com.google.Chrome", category: "public.app-category.productivity" }, { app: "Mail", bundleId: "com.apple.mail" },
   { app: "Messages", bundleId: "com.apple.MobileSMS" }, { app: "Slack", bundleId: "com.tinyspeck.slackmacgap", category: "public.app-category.business" }, { app: "New", bundleId: "org.new.app" },
-  { app: "FaceTime", bundleId: "com.apple.FaceTime" }, { app: "Siri", bundleId: "com.apple.siri" }, { app: "App Store", bundleId: "com.apple.AppStore" },{ app: "iPhone Mirroring", bundleId: "com.apple.ScreenContinuity" }, { app: "", bundleId: "" },
+  { app: "FaceTime", bundleId: "com.apple.FaceTime" }, { app: "Siri", bundleId: "com.apple.siri" }, { app: "App Store", bundleId: "com.apple.AppStore" }, { app: "Find My", bundleId: "com.apple.findmy" }, { app: "iPhone Mirroring", bundleId: "com.apple.ScreenContinuity" }, { app: "", bundleId: "" },
 ];
 
 const on = (program: Partial<Probe>, t: Partial<Target> = {}, over: Partial<Probe> = {}): Probe => {

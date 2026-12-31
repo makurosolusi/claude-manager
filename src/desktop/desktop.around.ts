@@ -17,6 +17,7 @@ const SHOWS_ELSEWHERE = [
   "com.apple.appstore", "com.apple.music", "com.apple.tv", "com.apple.ibooksx", "com.apple.ibooks", "com.apple.news", "com.apple.podcasts", "com.apple.helpviewer", "com.apple.safariviewservice", "com.apple.webkit",
   "com.apple.screensharing", "com.apple.remotedesktop", "com.apple.screencontinuity", "com.apple.iphonesimulator", "com.apple.home", "com.apple.mobilephone", "com.apple.phone",
   "com.apple.siri", // Enter there carries out an order
+  "com.apple.findmy", // it rings, locks and erases other devices
 ];
 /** The part of macOS that only puts up questions, for a permission or a password: CoreLocationAgent, coreservices.uiagent. */
 const ASKS_FOR_MACOS_RE = /(?:agent|ui(?:server|service|helper)|notificationcenter)$/;
