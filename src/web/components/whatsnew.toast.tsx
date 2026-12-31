@@ -10,7 +10,7 @@ import { useBuildWatch } from "@/lib/build.watch.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { mayUpdateHere } from "@/lib/update.dialog.ts";
-import { firstStart, markToast,toastDue, toastKey, toastText, useWhatsnew, WHATSNEW_PATH } from "@/lib/whatsnew.client.ts";
+import { firstStart, markToast, toastDue, toastKey, toastText, useWhatsnew, WHATSNEW_PATH } from "@/lib/whatsnew.client.ts";
 
 /** How long the update toast stays before it closes itself. */
 export const UPDATE_TOAST_MS = 10_000;
