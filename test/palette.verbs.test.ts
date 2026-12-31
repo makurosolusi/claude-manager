@@ -51,7 +51,31 @@ test("a failed write toasts the reason as a danger", async () => {
   const bad = ctx({ api: { ...api, note: async () => { throw new Error("disk full"); } } });
   verbItems("note: buy milk", bad)[0]!.run!();
   await flush();
-  expect(toasts).toEqual([{ tone: "danger", text: expect.stringContaining("disk full") }]);
+  expect(toasts).toEqual([{ tone: "danger", text: "Couldn't create the note. Disk full. Try again." }]);
+});
+
+test("every verb row says in its own words what failed", async () => {
+  const fail = async (): Promise<never> => { throw new Error("disk full"); };
+  const broken: VerbApi = { remind: fail, note: fail, runJob: fail, snooze: fail, sleepOn: fail, wake: fail };
+  const jobs = [job("j1", "schedule", "nightly report"), job("j2", "telegram", "good morning")];
+  const reminders = [rem("r1", "call Sam")];
+  const awake = { sleep: null, etag: "e1", blocker: null };
+  const asleep = { sleep: { state: "asleep", until: "9999-12-31T00:00:00.000Z" }, etag: "e2", blocker: null } as never;
+  const table = [
+    ["remind me to call Sam", "set the reminder", {}],
+    ["note: buy milk", "create the note", {}],
+    ["run job", "run the job", { jobs }],
+    ["send now", "send it", { jobs }],
+    ["snooze call", "snooze the reminder", { reminders }],
+    ["sleep on", "turn sleep mode on", { sleep: awake }],
+    ["sleep off", "turn sleep mode off", { sleep: asleep }],
+  ] as const;
+  for (const [query, what, over] of table) {
+    reset();
+    verbItems(query, ctx({ ...over, api: broken }))[0]!.run!();
+    await flush();
+    expect([query, toasts]).toEqual([query, [{ tone: "danger", text: `Couldn't ${what}. Disk full. Try again.` }]]);
+  }
 });
 
 test("note: with and without text; Mac shortcut uses the option glyphs", async () => {
