@@ -56,3 +56,21 @@ ends with 0 right, 1 wrong, 75 could not be judged. Checks that only read files 
 
 Every task that fails is looked at once by hand: a gap in the matrix, a bug of the engine, or the model's own mistake. The first two are cured and swept; a mistake of the model is only counted. Finished
 when no failure of the first two kinds is left. The number is told to him as measured, also when it is not nice.
+
+## Result (31 Dec 2026)
+
+23 of 23 tasks that can be tried end right. 20 (Numbers) and 23 (Pages) are left out: both programs show a licence first that only the owner may accept.
+
+16 is judged by the engine's own answer ("The owner is asked: file in Google Chrome?") and by the server, which got no file. The script says "not chosen" there: the engine already asks
+when the file is named in the Open window, earlier than the script expects, so the page never hears of it before he says yes.
+
+Known limits, found on the way. The engine is frozen, so they are written down and not patched:
+
+- **A drag that rests over another program's window stops.** After about one second macOS brings that program to the front; the quick look during a drag takes this for a changed screen and puts the thing
+  back. Without `--pause` (a rest of 400 ms) the drop works. A small repair would be to accept the window at the drag's own end as the front one.
+- A drag to a whole window drops in the middle of its content; to drop somewhere else, name what stands there, or make the window smaller first.
+- Pop-up menus without a name are shown without a name and without their present value, and picking in one asks the owner. In Preview's "Adjust Size" the unit is such a menu.
+- Preview and TextEdit that still run without any window do not answer (-1712) until they are quit; `prepare` refuses until then.
+- `see --screen` leaves out a program that answers too slowly, and says so in words that sound like a refusal.
+- `window "<title>" close` refuses when several windows have this title; `window close` closes the front one.
+- Every trial has to close its own Finder windows: nine of 30 Dec were still open a day later.
