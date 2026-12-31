@@ -45,9 +45,10 @@ So a "light" request that keeps failing turns medium, then hard, by itself, and 
 medium, hard; then in progress, priority, oldest, number. A step has the size and the urgency of its request.
 
 **Start.** When a manager starts a coder for a hard request while a light one of the same chat is its turn (nobody works on it, it
-does not wait for the owner, it is not put off), the start is held, in the place and the manner of the rethink hold
-(`rethink.check`). The text names the light ones with their minutes and the two ways on: start or finish them now, the hard one can run beside them; or
-put one off with `request_decide` and a reason, which the owner sees. Never held: an urgent request, a light or medium one, any
+does not wait for the owner, nor do all its open steps, and it is not put off), the start is held, in the place and the manner of
+the rethink hold (`rethink.check`). The text names the light ones with their minutes and the ways on: start or finish them now, the
+hard one can run beside them; put one off with `request_decide` and a reason, which the owner sees; or ask him with
+`owner_question` when only he can move it on. Never held: an urgent request, a light or medium one, any
 other role, a message to a helper, and whenever something cannot be read.
 
 **Filing.** The answer of `request_file` says the size and the place: a light one names the hard one it goes before; a hard one

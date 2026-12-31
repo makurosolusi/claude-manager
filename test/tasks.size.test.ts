@@ -18,4 +18,6 @@ test("the size in plain words", () => {
 test("a run still going counts until now; the days before a resume are no work", () => {
   expect(spansOf({ startedAt: 10, endedAt: null, resumedAt: null, firstEnd: null }, 50)).toEqual([{ startedAt: 10, endedAt: 50 }]);
   expect(spansOf({ startedAt: 10, endedAt: null, resumedAt: 90, firstEnd: 20 }, 95)).toEqual([{ startedAt: 10, endedAt: 20 }, { startedAt: 90, endedAt: 95 }]);
+  // Resumed before the ends of a run were kept: only the time since the resume is known.
+  expect(spansOf({ startedAt: 10, endedAt: 99, resumedAt: 90, firstEnd: null }, 200)).toEqual([{ startedAt: 90, endedAt: 99 }]);
 });

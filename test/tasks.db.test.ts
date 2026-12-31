@@ -80,6 +80,25 @@ describe("openTasksDb", () => {
     c.close();
   });
 
+  test("minutes an older binary wrote on an owner request from a helper's time limit are taken back; the manager's plan and a step keep theirs", () => {
+    const path = dbPath();
+    const a = openTasksDb(path);
+    const row = (minutes: number, by: string[], parent: number | null = null) => {
+      const id = insertTask(a);
+      a.run("UPDATE tasks SET est_min = ?, parent_id = ? WHERE id = ?", [minutes, parent, id]);
+      for (const b of by) a.run("INSERT INTO task_history (task_id, at, by, kind, field, new) VALUES (?, 1, ?, 'field', 'estMin', ?)", [id, b, String(minutes)]);
+      return id;
+    };
+    const helper = row(20, ["manager:m1", "host"]);
+    const plan = row(15, ["host", "manager:m1"]);
+    const filed = row(40, []); // given when it was filed: no field row
+    const step = row(25, ["host"], plan);
+    a.close();
+    const b = openTasksDb(path);
+    expect([helper, plan, filed, step].map((id) => b.query<{ m: number | null }, [number]>("SELECT est_min AS m FROM tasks WHERE id = ?").get(id)!.m)).toEqual([null, 15, 40, 25]);
+    b.close();
+  });
+
   test("an old db gains the question and snooze tables with its data untouched, and an older binary still opens it", () => {
     const path = dbPath();
     const a = openTasksDb(path);

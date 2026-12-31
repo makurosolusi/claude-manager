@@ -100,9 +100,9 @@ function judged(db: Database, now: number): { row: Row; hang: HangRow }[] {
       top.id AS top, top.priority AS topPriority, top.est_min AS planned, top.created_at AS topCreatedAt
       FROM tasks t LEFT JOIN tops ON tops.id = t.id JOIN tasks top ON top.id = COALESCE(tops.top, t.id) WHERE t.status IN (${OPEN_IN})`).all(),
     spans: runSpans(db),
-    // A run counts for its own row and for the row above it, whatever the status of the step.
-    running: new Set(db.query<{ id: number; parent: number | null }, []>(
-      "SELECT t.id, t.parent_id AS parent FROM task_runs r JOIN tasks t ON t.id = r.task_id WHERE r.ended_at IS NULL").all().flatMap((r) => [r.id, r.parent])),
+    // A run counts for its own row and for every row above it, whatever the status of the step.
+    running: new Set(db.query<{ id: number }, []>(
+      "WITH RECURSIVE up(id) AS (SELECT task_id FROM task_runs WHERE ended_at IS NULL UNION SELECT t.parent_id FROM tasks t JOIN up ON t.id = up.id WHERE t.parent_id IS NOT NULL) SELECT id FROM up").all().map((r) => r.id)),
     holds: new Map(db.query<{ id: number; until: number | null }, []>(
       `SELECT h.task_id AS id, h.until FROM task_holds h JOIN tasks t ON t.id = h.task_id WHERE ${heldSql("t")}`).all().map((h) => [h.id, h.until])),
     questions: questionsOn(db),

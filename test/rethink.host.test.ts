@@ -154,7 +154,7 @@ describe("light work first", () => {
   const run = (s: ReturnType<typeof setup>, taskId: number) =>
     upsertRun(s.db, { managerId: MID, runKey: "live", taskId, agentId: null, name: null, role: "coder", model: null, wstatus: "running", link: "explicit", rid: null, startedAt: Date.now() });
 
-  test("a coder for a hard request or a step of it is held, with each light one and both ways on", async () => {
+  test("a coder for a hard request or a step of it is held, with each light one and the ways on", async () => {
     const s = both();
     const second = request(s, "Fix the date", 5);
     for (const id of [s.hard, s.step]) {
@@ -169,6 +169,8 @@ describe("light work first", () => {
     ["it is done", (s) => s.db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [s.light])],
     ["it is put off", (s) => { s.db.run("UPDATE tasks SET status = 'backlog' WHERE id = ?", [s.light]); s.db.run("INSERT INTO task_holds (task_id, until, from_status, by, at) VALUES (?,?,'todo','owner',?)", [s.light, Date.now() + 86_400_000, Date.now()]); }],
     ["it waits on the owner", (s) => s.db.run("UPDATE tasks SET assignee_name = 'owner' WHERE id = ?", [s.light])],
+    ["its only step is a question to the owner", (s) => s.db.run("INSERT INTO owner_questions (manager_id, project, task_id, text, asked_at) VALUES (?,'-tmp-proj',?,'Which name?',1)", [MID, request(s, "Pick the name", null, { parentId: s.light })])],
+    ["a helper works two steps below it", (s) => run(s, request(s, "Below", null, { parentId: request(s, "Between", null, { parentId: s.light }) }))],
     ["it belongs to another chat", (s) => s.db.run("UPDATE tasks SET manager_id = 'other' WHERE id = ?", [s.light])],
     ["the hard one is urgent", (s) => s.db.run("UPDATE tasks SET priority = 0 WHERE id = ?", [s.hard])],
     ["the asked one is only medium", (s) => s.db.run("UPDATE tasks SET est_min = 60 WHERE id = ?", [s.hard])],
@@ -179,6 +181,14 @@ describe("light work first", () => {
     expect((await s.launch("coder", brief)).held).toBeDefined();
     change(s);
     expect(await s.launch("coder", brief)).toEqual({});
+  });
+
+  test("a light one with a question on one step and another step to do still goes first", async () => {
+    const s = both();
+    const asked = request(s, "Pick the name", null, { parentId: s.light });
+    request(s, "Change the button", null, { parentId: s.light });
+    s.db.run("INSERT INTO owner_questions (manager_id, project, task_id, text, asked_at) VALUES (?,'-tmp-proj',?,'Which name?',1)", [MID, asked]);
+    expect((await s.launch("coder", `Task: T-${s.hard}`)).held).toContain(`T-${s.light} `);
   });
 
   test("other roles, a light request and a message to an ended coder go", async () => {
@@ -194,7 +204,7 @@ describe("light work first", () => {
     expect(await s.message(w.agentId!)).toEqual({});
   });
 
-  test("many light ones with long titles leave both ways on in the text", async () => {
+  test("many light ones with long titles leave the ways on in the text", async () => {
     const s = both();
     for (let i = 0; i < 12; i++) request(s, `${i} ${"a very long title ".repeat(10)}`, 10);
     const held = (await s.launch("coder", `Task: T-${s.hard}`)).held!;
@@ -202,6 +212,7 @@ describe("light work first", () => {
     expect(held).toContain("- and 5 more (requests_pending lists them)");
     expect(held).toContain("1. Start or finish");
     expect(held).toContain("the owner sees it.");
+    expect(held).toEndWith("3. Only he can move one on: owner_question with its task number.");
   });
 
   test("a read that breaks holds nothing and logs one line without his words", async () => {

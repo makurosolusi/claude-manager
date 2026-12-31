@@ -33,11 +33,14 @@ export function workedMs(runs: readonly { startedAt: number; endedAt: number }[]
 
 /**
  * The spans one run row worked: until its first end, and since its last resume; the days between are no work. A running one counts
- * until `now`. Spells between those two leave no start behind, so they are left out.
+ * until `now`. Spells between those two leave no start behind, so they are left out, and so is the first one of a run resumed before
+ * its ends were kept.
  */
 export function spansOf(r: { startedAt: number; endedAt: number | null; resumedAt: number | null; firstEnd: number | null }, now: number): { startedAt: number; endedAt: number }[] {
   const endedAt = r.endedAt ?? now;
-  if (r.resumedAt === null || r.firstEnd === null || r.firstEnd >= r.resumedAt) return [{ startedAt: r.startedAt, endedAt }];
+  if (r.resumedAt === null) return [{ startedAt: r.startedAt, endedAt }];
+  if (r.firstEnd === null) return [{ startedAt: r.resumedAt, endedAt }];
+  if (r.firstEnd >= r.resumedAt) return [{ startedAt: r.startedAt, endedAt }];
   return [{ startedAt: r.startedAt, endedAt: r.firstEnd }, { startedAt: r.resumedAt, endedAt }];
 }
 

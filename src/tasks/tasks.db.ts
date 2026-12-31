@@ -232,6 +232,15 @@ function addCentralNews(db: Database): void {
   db.run("CREATE INDEX IF NOT EXISTS central_news_project ON central_news(project_key, id)");
 }
 
+/**
+ * The minutes of an owner request are its manager's plan (tasks.size.ts). Older binaries wrote each helper's time limit there, so a
+ * value the host wrote last is taken back. Done on every open, without a version bump, because such a binary may have run since.
+ */
+function clearHelperMinutes(db: Database): void {
+  db.run(`UPDATE tasks SET est_min = NULL WHERE est_min IS NOT NULL AND source = 'owner' AND parent_id IS NULL AND COALESCE(kind, 'request') = 'request'
+    AND (SELECT h.by FROM task_history h WHERE h.task_id = tasks.id AND h.field = 'estMin' ORDER BY h.id DESC LIMIT 1) = 'host'`);
+}
+
 const versionOf = (db: Database) => db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
 
 /** Opens tasks.db (dir 0700, files 0600, WAL, foreign keys on) and migrates it; refuses a schema newer than this binary's. */
@@ -273,6 +282,7 @@ export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
       addAsideColumn(db);
       addEndsColumn(db);
       addNothingForgotten(db);
+      clearHelperMinutes(db);
     }).immediate();
   } catch (err) {
     db.close(); // a garbage or newer file must not stay open for the life of the host

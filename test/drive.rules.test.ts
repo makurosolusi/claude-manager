@@ -72,6 +72,7 @@ describe("caps", () => {
     expect(same.wake && same.noProgress).toBe(2);
     const changed = driveDecision(input({ tasks: [task(1, { updatedAt: 99 })] }), woke({ noProgress: 2, nextAt: 0 }), NOW);
     expect(changed.wake && changed.noProgress).toBe(0);
+    expect(taskSig([task(2), task(1)])).toBe(taskSig([task(1), task(2)])); // another order is no progress
   });
 
   test("after 3 wakes with no progress Drive stops until the list changes", () => {

@@ -18,18 +18,24 @@ export function lightFirstText(hard: HangRow, light: readonly HangRow[]): string
     `Not started yet: ${taskRef(hard.id)} is ${sizeWords(hard)}, and light work still waits for you:`,
     ...light.slice(0, LISTED_MAX).map((r) => `- ${namedRow(r, size)} (${sizeWords(r)})`),
     ...(more > 0 ? [`- and ${more} more (requests_pending lists them)`] : []),
-    "Two ways on:",
+    "Ways on:",
     `1. Start or finish each light one now. The hard one can run beside them on its own branch: start it again once a helper works on each (a start counts after about ${TASKS_TICK_MS / 1000} seconds).`,
     `2. Put one off: request_decide with its task number, act later, a date and a reason; the owner sees it.`,
+    `3. Only he can move one on: owner_question with its task number.`,
   ].join("\n");
   return TITLE_SIZES.map(text).find((t) => t.length <= HELD_MAX) ?? text(TITLE_SIZES.at(-1)!); // the ways on are never cut
 }
 
-/** Why a coder for the request `requestId` has to wait, or null: only a hard one that is not urgent waits, and only for light ones that are the manager's turn. */
+/**
+ * Why a coder for the request `requestId` has to wait, or null: only a hard one that is not urgent waits, and only for light ones the
+ * manager can go on with now. One whose open steps all wait for the owner or for a date is none of those.
+ */
 export function lightFirst(db: Database, managerId: string, requestId: number, now: number): string | null {
   const { rows } = hangingOf(db, { managerId, now });
   const hard = rows.find((r) => r.id === requestId);
   if (hard?.kind !== "request" || hard.size !== "hard" || hard.priority === 0) return null;
-  const light = rows.filter((r) => r.kind === "request" && r.size === "light" && r.turn === "manager" && r.id !== requestId);
+  const steps = Map.groupBy(rows.filter((r) => r.parentId !== null && r.turn !== "material"), (r) => r.parentId);
+  const waits = (r: HangRow) => steps.get(r.id)?.every((s) => s.turn === "owner" || s.turn === "until") ?? false;
+  const light = rows.filter((r) => r.kind === "request" && r.size === "light" && r.turn === "manager" && r.id !== requestId && !waits(r));
   return light.length ? lightFirstText(hard, light) : null;
 }
