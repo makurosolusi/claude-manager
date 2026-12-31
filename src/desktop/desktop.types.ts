@@ -93,8 +93,10 @@ export interface Probe { hash: string; around?: string; spot: string; pid: numbe
   // on: a checkbox, switch or radio button; null: mixed. Both are part of the hash.
   on?: boolean | null; enabled?: boolean;
   owner?: Owner; opens?: Opens;
-  // The program and window a drag ends in, part of the hash; missing: the window it began in. category: LSApplicationCategoryType of that program; with `panel` and `pastes`: of the program at work.
+  // The program and window a drag ends in, part of the hash; missing: the window it began in. category: LSApplicationCategoryType of that program; without `end`: of the program at work, which an older helper says only with `panel` and `pastes`.
   end?: Front; category?: string;
+  // Part of the hash: the target lies in a web page, or the helper cannot tell. An older helper does not say it.
+  web?: true;
   // Only for cmd+v and a menu item Paste, part of the hash: the clipboard holds files.
   pastes?: "files";
   // For every step in it, part of the hash: the Open or Save window in front and its default button; missing: there is none. own: the target is that button.

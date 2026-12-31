@@ -754,7 +754,7 @@ func panelTest() -> Never {
 
   let plain = PanelDesk("open-panel"); plain.panel.more[kAXIdentifierAttribute] = nil
   let no = run(plain)
-  out["5 without such a window the probe has no panel and no category, and nothing goes out"] = !plain.probe.isEmpty && plain.probe["panel"] == nil && plain.probe["category"] == nil && no.no?.code == .badInput && plain.sent.isEmpty
+  out["5 without such a window the probe has no panel, and nothing goes out"] = !plain.probe.isEmpty && plain.probe["panel"] == nil && no.no?.code == .badInput && plain.sent.isEmpty
 
   func said(_ path: Any?) -> String? {
     var v: Json = ["verb": "file", "snap": "s"]

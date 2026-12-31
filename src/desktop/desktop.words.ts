@@ -88,8 +88,11 @@ export function riskOf(texts: readonly string[], order: readonly WordRisk[] = RI
 /** True when a text is a bare confirm, or one of RISKY_RE's words that no list above named. */
 export const isOtherRisk = (s: string): boolean => CONFIRM_RE.test(tidy(s)) || RISKY_RE.test(tidy(s));
 
-/** Whole names that end a program or a process. "Stop Recording" and "Quit Safari", a program's own item, are not among them. */
-const ENDS = new Set(["quit", "stop", "kill", "terminate", "end task", "berhenti", "hentikan", "akhiri", "matikan paksa"]);
+/** Whole names that end a program or a process. "Stop Recording" and "Quit Safari", a program's own item, are not among them, nor is a bare "Stop": it mostly stops a clock, a sound or a page. */
+const ENDS = new Set(["quit", "kill", "terminate", "end task", "akhiri", "matikan paksa"]);
+const STOPS = new Set(["stop", "berhenti", "hentikan"]);
+/** True for a name that says only that something stops, not what. */
+export const isBareStop = (s: string): boolean => STOPS.has(bare(s));
 const ENDS_RE = whole([
   "force[ -]?(?:quit|stop|kill)|(?:process(?:es)?|programs?|apps?|applications?) to (?:quit|stop|end)",
   "(?:quit|stop|kill|terminate|end) (?:(?:the|this|these|that|all|selected|a|an) )*(?:process(?:es)?|programs?|apps?(?! store)|applications?|tasks?)",

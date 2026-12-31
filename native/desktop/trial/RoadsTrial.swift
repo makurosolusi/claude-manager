@@ -83,7 +83,7 @@ private func panelRoads(_ out: inout [String: Bool], _ there: URL) {
   let plain = PanelDesk("open-panel"); plain.panel.more[kAXIdentifierAttribute] = nil
   let seen = try? plain.eyes.see(image: false), id = (seen?["snap"] as? Json)?["id"] ?? seen?["id"] ?? ""
   let json = try? plain.eyes.look(Act(["verb": "key", "snap": id, "keys": "esc"] as Json)).json
-  out["10 another window is none"] = json != nil && json?["panel"] == nil && json?["paths"] == nil && json?["category"] == nil
+  out["10 another window is none"] = json != nil && json?["panel"] == nil && json?["paths"] == nil
 }
 
 /// Files that are told by a reference: the rules get the path they lie at, and none for one that is gone.

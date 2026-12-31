@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { type Lean, lettersGo, looksAround, typedKey, unnamedGoes } from "./desktop.around.ts";
+import { idWords, type Lean, lettersGo, looksAround, typedKey, unnamedGoes } from "./desktop.around.ts";
 import { badControl, EDGES, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from "./desktop.controls.ts";
 import { fileMayLeave, mayLeave } from "./desktop.leaves.ts";
 import { POINTS_MAX, STROKES_MAX } from "./desktop.path.ts";
@@ -7,7 +7,7 @@ import { neverApp, protectedApp } from "./desktop.programs.ts";
 import { intoRule, panelRule, pathByHand, pathRule } from "./desktop.saves.ts";
 import { startRule } from "./desktop.starts.ts";
 import { READ_FROM_MAX, SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Hold, type Kind, type Opens, type Place, type Point, type Probe, type Target, type Verdict, type WindowOp, type Zone } from "./desktop.types.ts";
-import { isEnding, isOtherRisk, isVague, riskOf, tidy, withoutReplacing } from "./desktop.words.ts";
+import { isBareStop, isEnding, isOtherRisk, isVague, riskOf, tidy, withoutReplacing } from "./desktop.words.ts";
 import { FINDER_ID, inSpotlight, isEndingItem, isEndingKey, isMenuItem, isSwitchKey, isTab, isUnsaidEnd, keysIn, opensKnown, unsaid, zoneRule } from "./desktop.zones.ts";
 
 export { neverApp, protectedApp };
@@ -326,11 +326,12 @@ function assertTarget(t: Target): void {
 }
 
 const OPENS: Record<Opens["kind"], true> = { program: true, folder: true, file: true, other: true };
-function assertPrograms({ owner, opens, end, category, panel, pastes, paths }: { owner?: unknown; opens?: unknown; end?: unknown; category?: unknown; panel?: unknown; pastes?: unknown; paths?: unknown }): void {
+function assertPrograms({ owner, opens, end, category, web, panel, pastes, paths }: { owner?: unknown; opens?: unknown; end?: unknown; category?: unknown; web?: unknown; panel?: unknown; pastes?: unknown; paths?: unknown }): void {
   if (owner !== undefined && !(isRecord(owner) && count(owner.pid) && isText(owner.app) && isText(owner.bundleId))) throw new Error("desktop probe: unreadable owner of the keys");
   if (opens !== undefined && !(isRecord(opens) && isText(opens.kind) && Object.hasOwn(OPENS, opens.kind) && [opens.app, opens.bundleId, opens.category].every((v) => v === undefined || isText(v)) && [undefined, true, false].includes(opens.runs as boolean | undefined))) throw new Error("desktop probe: unreadable program to open");
   if (end !== undefined && !(isRecord(end) && count(end.pid) && count(end.windowId) && [end.app, end.bundleId, end.title].every(isText))) throw new Error("desktop probe: unreadable end of the drag");
   if (category !== undefined && !isText(category)) throw new Error("desktop probe: unreadable category");
+  if (web !== undefined && web !== true) throw new Error("desktop probe: unreadable web content");
   if (pastes !== undefined && pastes !== "files") throw new Error("desktop probe: unreadable clipboard");
   if (panel !== undefined && !(isRecord(panel) && (panel.kind === "open" || panel.kind === "save") && isText(panel.button) && [undefined, true].includes(panel.own as true | undefined))) throw new Error("desktop probe: unreadable Open or Save window");
   if (paths !== undefined && !(Array.isArray(paths) && paths.every(isText))) throw new Error("desktop probe: unreadable folder");
@@ -413,7 +414,8 @@ function risky(act: Act, probe: Probe, names: boolean, lean: Lean): Extract<Verd
   const targets = !names ? [] : probe.to ? [probe.target, probe.to] : [probe.target];
   const effect = tidy(probe.effect ?? "");
   const said = names ? chosen(act) : [];
-  const words = [...targets.flatMap((t) => [nameOf(t), t.help]), ...said];
+  // A bare "Stop" does not say what it stops; its id may.
+  const words = [...targets.flatMap((t) => [nameOf(t), t.help, isBareStop(nameOf(t)) ? idWords(t.id ?? "") : ""]), ...said];
   const own = opensWindow(act, probe.target) ? words.map(withoutReplacing) : words;
   const vague = names && [...targets.map(nameOf), ...said, effect].some(isVague);
   if (vague) lean.around = true; // also when nothing risky is there now

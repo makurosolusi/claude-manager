@@ -29,10 +29,10 @@ macOS may later turn a permission off, or ask about Screen Recording again. The 
 
 An agent asks before it pays, sends, calls, publishes, deletes, logs in, installs or signs something; before it acts in
 System Settings, a terminal, a code editor, a launcher such as Raycast, Installer, Disk Utility or
-this app itself; before it ends a program or process, as with Quit or Force Quit in Activity Monitor or a button that only says Stop; and when it cannot tell what Enter
-or a shortcut will do. In System Settings and Disk Utility looking around goes without a question: choosing a row or tab, scrolling and typing in the search field.
+this app itself; before it ends a program or process, as with Quit or Force Quit in Activity Monitor; and when it cannot tell what Enter
+or a shortcut will do. In System Settings and Disk Utility looking around goes without a question: choosing a row or tab, scrolling, and clicking or typing in the search field. A button that only says Stop goes too, unless it says that it stops a program or process.
 
-A button without a name is asked about in a web page, a browser, mail, chat, a program the app does not know, and wherever a risky word or a question stands
+A button without a name is asked about in a web page (also one that a program shows as its own window), a browser, mail, chat, a program that works another computer, one that does not tell macOS what kind of program it is, and wherever a risky word or a question stands
 around it. Elsewhere it is pressed. Letters typed where no text field is known follow the same rule. It also asks before it
 
 - opens a script, an installer or a file nobody can name, by a double click, Open, cmd+O or cmd+down in Finder, "Open with …" in

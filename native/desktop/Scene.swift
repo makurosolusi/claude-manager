@@ -157,10 +157,13 @@ func pressPoint(_ f: CGRect, role: String, _ under: (CGPoint) throws -> Under) r
   return try corners(f).allSatisfy { try under($0) == .other } ? nil : hit
 }
 
-/// `Probe.enterIn`: the text field that gets an Enter; nil when none has the focus. `up` are the roles around it, innermost first. When
-/// they do not lead to a window we cannot tell where it is, so it counts as a page's. What stands in a page's or a password field is never read.
+/// Whether something lies in a web page, by the roles from it upwards. When they do not lead to a window we cannot tell where it is, so it counts as a page's.
+func liesInPage(_ up: [String]) -> Bool { up.contains("AXWebArea") || !up.contains { [kAXWindowRole, kAXSheetRole, kAXApplicationRole].contains($0) } }
+
+/// `Probe.enterIn`: the text field that gets an Enter; nil when none has the focus. `up` are the roles around it, innermost first. What
+/// stands in a page's or a password field is never read.
 func enterField(role: String, up: [String], secure: Bool, value: () -> String) -> (web: Bool, text: String)? {
   guard [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role) else { return nil }
-  let web = up.contains("AXWebArea") || !up.contains { [kAXWindowRole, kAXSheetRole, kAXApplicationRole].contains($0) }
+  let web = liesInPage(up)
   return (web, web || secure ? "" : String(value().prefix(300)))
 }

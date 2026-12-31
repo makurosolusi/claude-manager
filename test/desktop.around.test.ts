@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { judge, leansOnAround, missesField } from "../src/desktop/desktop.gate.ts";
+import { differing, judge,leansOnAround, missesField } from "../src/desktop/desktop.gate.ts";
 import type { Act, Agent, Probe, Target } from "../src/desktop/desktop.types.ts";
 
 // What is asked by its risk and not because it is unknown. The numbers are the cases of the brief (task #710).
@@ -39,8 +39,8 @@ const drag: Act = { verb: "drag", snap: "s", at: { ref: 1 }, to: { ref: 2 } };
 /** Every road that presses a control or gives it a value. */
 const PRESSES: [string, Act][] = [["click", click()], ["space", key("space")], ["set", set("4")], ["pick", pick("4 pixels")]];
 const RISKY: Partial<Target>[] = [
-  ...["Delete", "Hapus", "Send", "Kirim", "Pay", "Log in", "Quit", "Stop", "Force Quit", "Hentikan", "Confirm", "OK", "Cancel", "Trash", "Keep the changes?", "This cannot be undone."].flatMap((s) => [{ context: ["Meter", s] }, { help: s }, { row: [s] }]),
-  ...["deleteButton", "trash", "btnDelete", "HTMLSendButton", "log-in", "quit_button", "stopButton"].map((id) => ({ id })),
+  ...["Delete", "Hapus", "Send", "Kirim", "Pay", "Log in", "Quit", "Force Quit", "Confirm", "OK", "Cancel", "Trash", "Keep the changes?", "This cannot be undone."].flatMap((s) => [{ context: ["Meter", s] }, { help: s }, { row: [s] }]),
+  ...["deleteButton", "trash", "btnDelete", "HTMLSendButton", "log-in", "quit_button", "stopProcessButton"].map((id) => ({ id })),
 ];
 
 describe("a control without a name", () => {
@@ -130,6 +130,38 @@ describe("letters where no text field is known", () => {
   });
 });
 
+describe("a program that is not Apple's", () => {
+  const BLENDER = { app: "Blender", bundleId: "org.blenderfoundation.blender", title: "Untitled", category: "public.app-category.graphics-design" };
+  /** A click on a control without a name, and letters into the drawn window. */
+  const both = (program: Partial<Probe>, t: Partial<Target> = {}, over: Partial<Probe> = {}) => [click(), type("abc"), key("g")].map((act) => said(act, on(program, { role: "AXImage", ...t }, over)));
+  const ASKED = ["unnamed", "shortcut", "shortcut"];
+
+  test("goes as Apple's own when it says a category and the target lies in no web page", () => {
+    expect(both(BLENDER)).toEqual(["go", "go", "go"]);
+    for (const category of ["public.app-category.finance", "public.app-category.business"]) {
+      expect(both({ ...BLENDER, category })).toEqual(["go", "go", "go"]);
+      expect(both({ ...BLENDER, category }, { context: ["Pay"] })).toEqual(ASKED);
+      expect(said(click(), on({ ...BLENDER, category }, { name: "Pay" }))).toBe("pay");
+    }
+  });
+
+  test("asks in a web page, chat, a browser and another computer, and when it says nothing of itself", () => {
+    expect(both(BLENDER, {}, { web: true })).toEqual(ASKED);
+    expect(both(METER, {}, { web: true })).toEqual(ASKED);
+    const chat = { app: "Telegram", bundleId: "ru.keepcoder.Telegram", category: "public.app-category.social-networking" }, chrome = { app: "Google Chrome", bundleId: "com.google.Chrome", category: "public.app-category.productivity" };
+    for (const p of [chat, { ...chat, bundleId: "org.new.chat" }, chrome, { ...chrome, web: true as const }, { app: "Windows App", bundleId: "com.microsoft.rdc.macos", category: "public.app-category.business" }]) expect([p, both(p)]).toEqual([p, ASKED]);
+    // An older helper sends neither field.
+    for (const category of [undefined, ""]) expect(both({ ...BLENDER, category })).toEqual(ASKED);
+  });
+
+  test("the new field is read strictly, and two looks at one target do not differ", () => {
+    for (const web of [false, "yes", 1, null]) expect(both(BLENDER, {}, { web } as object)).toEqual(["helper", "helper", "helper"]);
+    const probe = () => on(BLENDER, {}, { web: true });
+    expect(differing(probe(), probe())).toEqual(["nothing"]);
+    expect(differing(probe(), on(BLENDER))).toEqual(["web"]);
+  });
+});
+
 describe("what ends a program or process", () => {
   test("7: looking around in Activity Monitor goes", () => {
     const names: [Act, Partial<Target>][] = [
@@ -141,7 +173,7 @@ describe("what ends a program or process", () => {
 
   test("7: ending asks, by button, menu item and shortcut, in every program", () => {
     for (const program of [MONITOR, METER, { app: "Figma", bundleId: "com.figma.Desktop" }]) {
-      for (const name of ["Stop", "Quit", "Force Quit", "Quit Process", "Force Quit Safari…", "Kill process", "Hentikan", "Paksa Keluar", "Paksa Berhenti", "Akhiri Proses", "Hentikan aplikasi"]) {
+      for (const name of ["Quit", "Force Quit", "Quit Process", "Force Quit Safari…", "Kill process", "Terminate", "End task", "Paksa Keluar", "Paksa Berhenti", "Akhiri Proses", "Hentikan aplikasi"]) {
         for (const act of [click(), key("space")]) expect([name, act.verb, said(act, on(program, { name }))]).toEqual([name, act.verb, "protected-app"]);
         expect([name, said(choose("View", name), on(program, { role: "AXMenuItem", name }))]).toEqual([name, "protected-app"]);
         expect([name, said(key("cmd+k"), on(program, { role: "AXOutline" }, { effect: name }))]).toEqual([name, "protected-app"]);
@@ -151,6 +183,16 @@ describe("what ends a program or process", () => {
       expect(said(click(), on(program, { name: "OK", context: ["Do you want to quit this process?"] }))).toBe("protected-app");
     }
     expect(judge(click(), on(MONITOR, { name: "Quit" }), new Set(), A)).toEqual({ ask: "protected-app", name: "Quit" });
+  });
+
+  test("a bare Stop goes, unless its help, id or effect says that it stops a program or process", () => {
+    const clock = { app: "Clock", bundleId: "com.apple.clock", title: "Clock" };
+    for (const program of [clock, MONITOR, { app: "Blender", bundleId: "org.blenderfoundation.blender" }]) for (const name of ["Stop", "Berhenti", "Hentikan"]) for (const act of [click(), key("space")]) {
+      for (const t of [{}, { help: "Stop the stopwatch" }, { id: "stopButton" }]) expect([name, t, said(act, on(program, { name, ...t }))]).toEqual([name, t, "go"]);
+      for (const t of [{ help: "Quit the selected process" }, { help: "Force a process to quit" }, { id: "stopProcessButton" }, { id: "quit-app" }]) expect([name, t, said(act, on(program, { name, ...t }))]).toEqual([name, t, "protected-app"]);
+    }
+    expect(said(key("enter"), on(clock, { role: "AXSheet" }, { effect: "Stop process" }))).toBe("protected-app");
+    expect(said(click(), on(clock, { name: "Force Quit" }))).toBe("protected-app");
   });
 
   test("7: a program's own quit and other stops go", () => {
@@ -167,6 +209,7 @@ describe("8: System Settings and Disk Utility", () => {
     const steps: [Act, Partial<Target>][] = [
       [click(), row], [click(), { ...row, name: "" }], [click(), { role: "AXStaticText", name: "General", row: ["General"] }], [click(), { role: "AXTab", name: "Hardware" }], [click(), { role: "AXRadioButton", subrole: "AXTabButton", name: "Hardware" }],
       [scroll, { role: "AXScrollArea" }], [scroll, row], [type("sound"), search], [fill("sound"), search], [key("s"), search], [fill("sound"), { role: "AXTextField", name: "Search" }],
+      [click(), search], [click(), { role: "AXTextField", name: "Search" }],
     ];
     for (const place of PLACES) for (const [act, t] of steps) expect([place.app, act, t, said(act, on(place, t))]).toEqual([place.app, act, t, "go"]);
   });
@@ -177,7 +220,7 @@ describe("8: System Settings and Disk Utility", () => {
       ...["Erase", "First Aid", "Details…", ""].map((name): [Act, Partial<Target>] => [click(), { name }]), [click(), { role: "AXPopUpButton" }], [click(), { role: "AXSlider" }], [scroll, { role: "AXSlider" }], [set("4"), { role: "AXSlider" }],
       [click(), { role: "AXMenuItem", name: "Show All" }], [choose("View", "Show All"), { role: "AXMenuItem", name: "Show All" }], [click(), { role: "AXRadioButton", name: "Dark" }], [click(), { role: "AXStaticText", name: "Dark" }],
       [key("enter"), search], [type("sound\n"), search], [type("x"), { role: "AXTextField", name: "Network name" }], [type("x"), { role: "AXGroup" }], [key("space"), row], [key("x"), row], [pick("General"), { role: "AXOutline" }],
-      [click({ count: 2 }), row], [click({ button: "right" }), row], [click({ hold: ["cmd"] }), row], [click({ ms: 500 }), row], [drag, row, { to: on(SETTINGS, row).target }],
+      [click(), { role: "AXTextField", name: "Network name" }], [click({ button: "right" }), search], [click({ count: 2 }), row], [click({ button: "right" }), row], [click({ hold: ["cmd"] }), row], [click({ ms: 500 }), row], [drag, row, { to: on(SETTINGS, row).target }],
       [click(), row, { owner: { pid: 2, app: "Terminal", bundleId: "com.apple.Terminal" } }], [click(), row, { title: "claude-manager" }], [click(), { ...row, role: "" }], [scroll, { role: "" }],
     ];
     for (const place of PLACES) for (const [act, t, over] of steps) expect([place.app, act, t, said(act, on(place, t, over))]).toEqual([place.app, act, t, "protected-app"]);

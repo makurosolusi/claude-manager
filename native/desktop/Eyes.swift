@@ -495,7 +495,6 @@ class Eyes {
       judged = Judged(e: e); main = e
       if act.verb == .file, let panel = try answered({ FilePanel(in: front.window, world.places) }) {
         json["panel"] = try answered { panel.json(world.places) }
-        if let category = world.places.category(front.pid) { json["category"] = clean(category) }
       }
       json["target"] = windowTarget(e, front.title, secure: secure); places = [rect(front.frame)]
       if crop, let display = Display.of(front.frame, in: snap.displays) {
@@ -550,14 +549,14 @@ class Eyes {
         ?? ["role": "", "subrole": "", "name": "", "help": "", "row": [], "context": [front.title], "secure": secure, "trash": false]
       places.append(rect(focus?.frame ?? .zero))
     }
+    let up = main.map { rolesUp($0.el).map(\.role) } ?? []
     // The keys of a `fill` go to its field, which has no focus yet.
     if act.goesToKeys || act.verb == .fill {
       judged.command = command(act, front)
       json["effect"] = (act.pressesEnter ? defaultButton(front, main?.el) : judged.command?.title) ?? NSNull()
       if act.pressesEnter && front.owner?.bundleId == spotlightId, let opens = try chosenOpens(in: front.window, world.places) { json["opens"] = opens }
       if act.pressesEnter, let f = main {
-        let up = ancestors(f.el, max: 200).dropFirst().map { axValue($0, kAXRoleAttribute) as? String ?? "" }
-        let field = enterField(role: f.role, up: up, secure: secure) { axValue(f.el, kAXValueAttribute) as? String ?? "" }
+        let field = enterField(role: f.role, up: Array(up.dropFirst()), secure: secure) { axValue(f.el, kAXValueAttribute) as? String ?? "" }
         if let field { json["enterIn"] = ["web": field.web, "text": field.text] as Json }
       }
     }
@@ -591,7 +590,6 @@ class Eyes {
         return (said, try panel.aims(act, on: main, mayBeOwn: mayBeOwn, focus: focus?.el, world.places))
       }
       json["panel"] = said.merging(aims.folders) { $1 }
-      if let category = world.places.category(front.pid) { json["category"] = clean(category) }
       if let opens = aims.opens { json["opens"] = opens }
       if !aims.paths.isEmpty { json["paths"] = aims.paths }
     }
@@ -603,10 +601,11 @@ class Eyes {
     if panel == nil, front.bundleId == Zone.desktop.bundleId, front.owner == nil, let found = try finderOpens(act, item: item, on: main, focus: focus?.el, thing: thing, in: front) {
       json["opens"] = found.opens; places.append(["items": found.paths])
     }
-    if pastesFiles(act, item: item ?? judged.command?.title) {
-      json["pastes"] = "files"
-      if let category = world.places.category(front.pid) { json["category"] = clean(category) }
-    }
+    if pastesFiles(act, item: item ?? judged.command?.title) { json["pastes"] = "files" }
+    // A drag into another window tells that of the program it ends in, and an icon in the menu bar belongs to another program than its place.
+    if json["end"] == nil, front.zone == nil, let category = world.places.category(front.pid) { json["category"] = clean(category) }
+    // Of keys to the window itself nobody knows which part of it takes them.
+    if let e = main, liesInPage(up) || (act.goesToKeys && CFEqual(e.el, front.window) && hasPage(e.el, orUnread: true)) { json["web"] = true }
 
     if let on = main?.on { json["on"] = on }
     if main?.enabled == false { json["enabled"] = false }
@@ -772,11 +771,11 @@ class Eyes {
     return Aim(pid: front.host, window: front.id, role: role, web: CFEqual(el, front.window) ? hasPage(el) : rolesUp(el).contains { $0.role == "AXWebArea" }, el: el, command: judged.command,
                menus: { openMenus(of: front.host, in: windows(), focus: front.keysOf) })
   }
-  /// Whether a window shows a web page, which may use a shortcut itself.
-  private func hasPage(_ window: AXUIElement) -> Bool {
+  /// Whether a window shows a web page, which may use a shortcut itself. `orUnread`: also true when not all of it was looked through.
+  private func hasPage(_ window: AXUIElement, orUnread: Bool = false) -> Bool {
     var hit = false
-    walk([window], limit: 400, ms: 150) { hit = $0.role == "AXWebArea"; return !hit }
-    return hit
+    let whole = walk([window], limit: 400, ms: 150) { hit = $0.role == "AXWebArea"; return !hit }
+    return hit || (orUnread && !whole)
   }
   /// The engine gave this field the keyboard.
   func went(into field: Aim) { entered = field }

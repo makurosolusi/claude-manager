@@ -75,7 +75,7 @@ func opensTest() -> Never {
   world.secureInput = { false }
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent("opens-\(UUID().uuidString)", isDirectory: true)
   try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-  clickCases(&out, folder); selectionCases(&out, folder); guardedCases(&out, folder); pasteCases(&out, folder); dockCases(&out); vaultCases(&out, folder); menuCases(&out, folder); timeCases(&out, folder)
+  clickCases(&out, folder); selectionCases(&out, folder); guardedCases(&out, folder); pasteCases(&out, folder); webCases(&out, folder); dockCases(&out); vaultCases(&out, folder); menuCases(&out, folder); timeCases(&out, folder)
   do { try FileManager.default.removeItem(at: folder) } catch { log("the folder of the trial stays: \(error)") }
   print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
   exit(0)
@@ -186,7 +186,7 @@ private func pasteCases(_ out: inout [String: Bool], _ folder: URL) {
   d.mac.app(M.letter).more[kAXFocusedUIElementAttribute] = field.el
   d.front(M.letter)
   func pastes(_ look: Look?) -> Bool? { look.map { $0.json["pastes"] as? String == "files" && $0.json["category"] as? String == "public.app-category.social-networking" } }
-  func none(_ look: Look?) -> Bool { look.map { $0.json["pastes"] == nil && $0.json["category"] == nil } == true }
+  func none(_ look: Look?) -> Bool { look.map { $0.json["pastes"] == nil } == true }
   d.board.clearContents(); d.board.setString("hello", forType: .string)
   let act = try? d.act("cmd+v"), text = act.flatMap { try? d.eyes.look($0) }
   d.board.clearContents(); d.board.writeObjects([folder.appendingPathComponent("bill.pdf") as NSURL])
@@ -197,6 +197,32 @@ private func pasteCases(_ out: inout [String: Bool], _ folder: URL) {
   let menu = d.mac.add(kAXMenuRole, "", CGRect(x: 860, y: 110, width: 200, height: 80), in: d.page)
   for (i, name) in ["Paste", "Tempel", "Pasteboard"].enumerated() { _ = d.mac.add(kAXMenuItemRole, name, CGRect(x: 860, y: 110 + CGFloat(i) * 24, width: 200, height: 20), in: menu) }
   out["7 Paste and Tempel in a menu are told too, another item is not"] = ["Paste", "Tempel"].allSatisfy { pastes(try? d.click($0, [:])) == true } && none(try? d.click("Pasteboard", [:]))
+}
+
+/// What tells the rules whether a program's own window or a web page is worked in.
+private func webCases(_ out: inout [String: Bool], _ folder: URL) {
+  let d = Desk(folder), social = "public.app-category.social-networking"; defer { d.board.releaseGlobally() }
+  func plain(_ look: Look?) -> NSDictionary? { look.map { NSDictionary(dictionary: $0.json) } }
+  // Pinned: in front the made-up screen names nothing that has the keyboard.
+  func typed(_ el: MadeUpZones.Node) -> Look? {
+    d.mac.app(M.letter).more[kAXFocusedUIElementAttribute] = el.el; d.eyes.pin = Pin(pid: M.letter, windowId: 20); defer { d.eyes.pin = nil }
+    return try? d.key("a")
+  }
+  d.front(M.letter)
+  let bare = typed(d.page)
+  out["web: keys to a window without a page are not a page's"] = (bare?.json["target"] as? Json)?["role"] as? String == kAXWindowRole && bare?.json["web"] == nil && bare?.json["category"] as? String == social
+  let web = d.mac.add("AXWebArea", "", CGRect(x: 860, y: 240, width: 200, height: 60), in: d.page), group = d.mac.add(kAXGroupRole, "", web.frame!, in: web)
+  _ = d.mac.add(kAXButtonRole, "Inside", CGRect(x: 870, y: 250, width: 80, height: 30), in: group)
+  let own = try? d.click("Bold", [:]), inside = try? d.click("Inside", [:])
+  out["web: a plain click tells the category of the program at work"] = own?.json["category"] as? String == social && inside?.json["category"] as? String == social
+  out["web: only what lies in a page says so"] = own != nil && own?.json["web"] == nil && inside?.json["web"] as? Bool == true
+  out["web: keys to a window that shows a page count as the page's"] = typed(d.page)?.json["web"] as? Bool == true
+  out["web: keys into a page are the page's"] = typed(group)?.json["web"] as? Bool == true
+  let act = try? d.act("a"), once = act.flatMap { try? d.eyes.look($0) }, twice = act.flatMap { try? d.eyes.look($0) }
+  out["web: two looks at one target say the same, with the same hash"] = once != nil && once?.hash == twice?.hash && plain(once) == plain(twice)
+  d.front(M.finder)
+  let silent = try? d.key("cmd+c")
+  out["web: a program that does not say its category sends none"] = silent != nil && silent?.json["category"] == nil
 }
 
 private func dockCases(_ out: inout [String: Bool]) {
