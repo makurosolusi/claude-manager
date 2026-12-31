@@ -190,7 +190,7 @@
   .lucide-pin, .lucide-house, .lucide-plug, .lucide-crown { --swell: 0; --y: -2; }
   .lucide-wallet { --swell: 0; --y: -2; --turn: -4; }
   .lucide-map-pin > * { --y: -2.5; }
-  .lucide-folder, .lucide-folder-open { --swell: 0; --turn: -6; --wave: 540deg; }
+  .lucide-folder, .lucide-folder-open, .lucide-file { --swell: 0; --turn: -6; --wave: 540deg; }
   .lucide-graduation-cap > :nth-child(2) { --turn: 15; --pivot: 22px 10px; --wave: 540deg; }
   .lucide-clapperboard > :not(:nth-child(3)) { --turn: -12; --pivot: 3px 11px; }
   .lucide-book-key > :nth-child(2), .lucide-book-key > :nth-child(3), .lucide-book-key > :nth-child(5) { --turn: 20; --pivot: 17px 10px; --wave: 360deg; }

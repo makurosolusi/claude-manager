@@ -176,7 +176,7 @@ export function ChatsPanel({ view, store = chatsStore, bot }: { view: ChatsView;
     <div className="flex h-[min(80dvh,48rem)] min-h-0 min-w-0 flex-col gap-2">
       <PartSwitch value={part} onChange={setPart} panel={id} />
       {part === "bot" ? <div id={id} role="tabpanel" aria-label={t.bot} className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto">{bot}</div> : (
-        <div id={id} role="tabpanel" aria-label={t.title} data-drive="private" className="@container min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border bg-background">
+        <div id={id} role="tabpanel" aria-label={t.title} data-drive="private" className="@container min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg bg-background">
           <div className="flex h-full min-h-0">
             <div ref={list} className={cn("w-full min-w-0 overflow-y-auto p-2 @3xl:block @3xl:w-80 @3xl:shrink-0 @3xl:border-r @5xl:w-96", here !== null && "hidden")}>
               {firstPart({ view, store, size: SHOW_MORE_PANEL, onOpen: (chat) => store.open(chat), current: here, mains })}
