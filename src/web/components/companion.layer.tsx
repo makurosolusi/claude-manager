@@ -193,11 +193,19 @@ export function dodgeControls(s: Spot, size: number, vw: number, vh: number, are
   return near.find((n) => free(n.at, controls))?.at ?? (free(s, small) ? s : near.find((n) => free(n.at, small))?.at ?? s);
 }
 
-/** Right edge of the main content column: #main's, cut at the left edge of an open right-side panel. A panel starting in the column's left half fills it (a full-page view), so it does not count. */
+/** True while the avatar at `at` is wholly inside `area` and covers none of `taken`: it stays there, so a scrolled page does not move it on every step. */
+export function staysClear(at: Spot, size: number, vw: number, vh: number, area: Box | null, taken: readonly Box[]): boolean {
+  if (!area) return false;
+  const x = vw - at.right - size, y = vh - at.bottom - size;
+  return x >= area.x && x + size <= area.x + area.w && y >= area.y && y + size <= area.y + area.h && taken.every((b) => clearOf(at, size, vw, vh, b));
+}
+
+/** The narrowest stretch of the column left of a side panel that the avatar (112 px and its gaps) can stand in; a full-page view leaves less. */
+const BESIDE_PANEL_MIN_PX = 240;
+/** Right edge of the main content column: #main's, cut at the left edge of an open right-side panel that leaves room beside it. */
 export function columnRight(main: Box | null, panels: readonly Box[]): number | null {
   if (!main) return null;
-  const mid = main.x + main.w / 2;
-  return panels.reduce((r, p) => (p.w > 0 && p.x > mid ? Math.min(r, p.x) : r), main.x + main.w);
+  return panels.reduce((r, p) => (p.w > 0 && p.x - main.x >= BESIDE_PANEL_MIN_PX ? Math.min(r, p.x) : r), main.x + main.w);
 }
 
 /** A phone has no margin beside its text, so the first place there is low in the corner, just above the page's footer line (a composer still lifts it). */
@@ -239,15 +247,29 @@ export const leavesRoom = (panel: Box, size: number, vw: number): boolean => vw 
 type Control = Box & { row: boolean };
 const controlsIn = (root: Element | null): Control[] => [...(root?.querySelectorAll(`a, button, summary, [${ROW_ATTR}], ${FIELD}`) ?? [])]
   .filter((el) => !el.closest(`[${COMPANION_ATTR}]`)).flatMap((el) => { const b = rectBox(el); return b ? [{ ...b, row: el.getAttribute(ROW_ATTR) === "" }] : []; });
-/** Where the avatar may stand and what it keeps off: an open panel first, else the marked page in front (inside the open dialog, when there is one). */
-function clearArea(size: number): { area: Box | null; controls: Control[] } {
+/** The part of `area` inside the window, and the controls with any part in it: a scrolled page is taller than what is seen. */
+function inWindow(area: Box | null, controls: Control[], vw: number, vh: number): { area: Box | null; controls: Control[] } {
+  const seen = (b: Box) => b.x < vw && b.x + b.w > 0 && b.y < vh && b.y + b.h > 0;
+  const shown = controls.filter(seen);
+  if (!area || !seen(area)) return { area: null, controls: shown };
+  const x = Math.max(area.x, 0), y = Math.max(area.y, 0);
+  return { area: { x, y, w: Math.min(area.x + area.w, vw) - x, h: Math.min(area.y + area.h, vh) - y }, controls: shown };
+}
+/** Where the avatar may stand and what it keeps off: an open panel or modal dialog first, else the marked page in front. */
+export function clearArea(size: number): { area: Box | null; controls: Control[] } {
+  const { area, controls } = markedArea(size);
+  return inWindow(area, controls, innerWidth, innerHeight);
+}
+function markedArea(size: number): { area: Box | null; controls: Control[] } {
   const host = companionHost(document);
-  const inner = host.querySelector(`[${CLEAR_ATTR}=${BESIDE}]`);
+  // A modal dialog that marks nothing is a panel as a whole (a confirm box, the Overview's drawer): its buttons must stay pressable.
+  const modal = host.tagName === "DIALOG" && !host.querySelector(`[${CLEAR_ATTR}]`) ? host : null;
+  const inner = modal ?? host.querySelector(`[${CLEAR_ATTR}=${BESIDE}]`);
   const page = host.querySelector(`[${CLEAR_ATTR}=""]`);
   const panel = rectBox(inner?.closest("[role=dialog]") ?? inner);
   if (!panel) return { area: rectBox(page), controls: controlsIn(page) };
   if (!leavesRoom(panel, size, innerWidth)) return { area: panel, controls: controlsIn(inner) };
-  const stack = stackBox();
+  const stack = modal ? null : stackBox(); // behind a modal the message box is inert
   return { area: { x: 0, y: 0, w: innerWidth, h: innerHeight }, controls: [{ ...panel, row: false }, ...(stack ? [{ ...stack, row: false }] : []), ...controlsIn(page)] };
 }
 const mainColumnRight = () => columnRight(boxOf(MAIN_ID), SIDE_PANEL_IDS.flatMap((id) => boxOf(id) ?? []));
@@ -264,8 +286,10 @@ function useSpot(size: number) {
     const check = () => {
       if (!saved) { const right = mainColumnRight(), a = gutterSpot(defaultSpot(innerWidth, right), size, innerWidth, innerHeight, right, stackBox()); setAuto((old) => (sameSpot(old, a) ? old : a)); }
       const { area, controls } = clearArea(size);
-      const d = dodgeControls(dodgeField(dodgeComposer(base, size, innerWidth, innerHeight, stackBox()), size, innerWidth, innerHeight, focusedBox()), size, innerWidth, innerHeight, area, controls);
-      setDodged((old) => (d === base ? null : old && sameSpot(old, d) ? old : d));
+      const stack = stackBox(), field = focusedBox();
+      const d = dodgeControls(dodgeField(dodgeComposer(base, size, innerWidth, innerHeight, stack), size, innerWidth, innerHeight, field), size, innerWidth, innerHeight, area, controls);
+      const taken = [...controls, ...(stack ? [stack] : []), ...(field ? [field] : [])];
+      setDodged((old) => (d === base ? null : old && (sameSpot(old, d) || staysClear(old, size, innerWidth, innerHeight, area, taken)) ? old : d));
     };
     check();
     const t = setInterval(check, DODGE_CHECK_MS);

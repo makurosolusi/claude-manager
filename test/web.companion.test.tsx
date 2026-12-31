@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CompanionFace, FACE_CSS, moodOf, NOD, nodHead } from "../src/web/components/companion.avatar.tsx";
 import { SpeechBubble } from "../src/web/components/companion.subtitle.tsx";
-import { bubbleLine, clampSpot, COMPANION_ROOT, companionHost, liveWords, columnRight, companionOn, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeControls, dodgeField, gutterSpot, PHONE_SIZE_PX, pictureOpen, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
+import { bubbleLine, clampSpot, clearArea, staysClear, COMPOSER_STACK_SELECTOR, COMPANION_ROOT, companionHost, liveWords, columnRight, companionOn, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeControls, dodgeField, gutterSpot, PHONE_SIZE_PX, pictureOpen, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
 import { CompanionSetting } from "../src/web/components/companion.setting.tsx";
 import { FULL_PICTURE, FULL_PICTURE_SELECTOR } from "../src/web/lib/layers.ts";
 import { TASKS_REGION_ID } from "../src/web/components/tasks.panel.tsx";
@@ -335,6 +335,141 @@ describe("placement", () => {
     expect(covers(dodgeControls(at, size, vw, vh, area, [...rows, topic]), topic)).toBe(false);
     expect(dodgeControls(at, size, vw, vh, area, [{ x: 10, y: 100, w: 90, h: 44 }])).toBe(at);
     expect(dodgeControls(at, size, vw, vh, null, [topic])).toBe(at); // a page that does not ask
+  });
+
+  test("beside the chat whenever it is visible: a panel counts when 240 px of the column stay left of it", () => {
+    const main = { x: 56, y: 56, w: 1384, h: 757 };
+    const panel = (x: number, w = 1440 - x) => ({ x, y: 56, w, h: 757 });
+    expect(columnRight(main, [panel(377)])).toBe(377); // a maximized panel
+    expect(defaultSpot(1440, 377).right).toBe(1440 - 377 + 24);
+    expect(columnRight({ ...main, x: 0, w: 1440 }, [panel(1000)])).toBe(1000);
+    expect(columnRight({ ...main, x: 0, w: 1440 }, [panel(1000, 0), panel(10, 1400)])).toBe(1440);
+    expect(columnRight(main, [panel(200)])).toBe(1440); // 144 px left
+    expect(columnRight(main, [panel(296)])).toBe(296); // exactly 240
+    expect(columnRight(main, [panel(1000), panel(700)])).toBe(700);
+    expect(columnRight(null, [panel(700)])).toBeNull();
+  });
+
+  test("it stays where it is while that covers nothing and is on the part that is seen", () => {
+    const vw = 390, vh = 844, size = PHONE_SIZE_PX, at = { right: 24, bottom: 168 }; // covers x 306-366, y 616-676
+    const area = { x: 0, y: 0, w: vw, h: vh };
+    expect(staysClear(at, size, vw, vh, area, [{ x: 10, y: 100, w: 90, h: 44 }])).toBe(true);
+    expect(staysClear(at, size, vw, vh, area, [{ x: 296, y: 620, w: 86, h: 44 }])).toBe(false);
+    expect(staysClear(at, size, vw, vh, { ...area, h: 600 }, [])).toBe(false);
+    expect(staysClear(at, size, vw, vh, null, [])).toBe(false);
+  });
+});
+
+/** An element as `clearArea` reads it: its box, the selectors it answers to and its children. */
+interface Fake { tagName: string; is: string[];parent: Fake | null; all: () => Fake[]; getBoundingClientRect: () => object; getAttribute: (n: string) => string | null; closest: (sel: string) => Fake | null; querySelector: (sel: string) => Fake | null; querySelectorAll: (sel: string) => Fake[] }
+function fake(is: string[], [x, y, w, h]: number[], children: Fake[] = []): Fake {
+  const answers = (e: Fake, sel: string) => sel.split(", ").some((s) => e.is.includes(s));
+  const el: Fake = {
+    is, parent: null, tagName: is.includes("dialog") ? "DIALOG" : "DIV",
+    all: () => children.flatMap((c) => [c, ...c.all()]),
+    getBoundingClientRect: () => ({ left: x, top: y, width: w, height: h }),
+    getAttribute: (n) => (n === "data-companion-row" && is.includes("[data-companion-row]") ? "" : null),
+    closest: (sel) => (answers(el, sel) ? el : el.parent?.closest(sel) ?? null),
+    querySelectorAll: (sel) => el.all().filter((e) => answers(e, sel)),
+    querySelector: (sel) => el.querySelectorAll(sel)[0] ?? null,
+  };
+  for (const c of children) c.parent = el;
+  return el;
+}
+
+describe("clear of the page", () => {
+  const MARK = "[data-companion-clear]", BESIDE = "[data-companion-clear=beside]", PAGE = '[data-companion-clear=""]', ROW = "[data-companion-row]";
+  const saved = { document: g.document, innerWidth: g.innerWidth, innerHeight: g.innerHeight };
+  afterEach(() => Object.assign(g, saved));
+  /** A window holding `body`, or the modal `dialog` in front of it. */
+  const win = (vw: number, vh: number, body: Fake[], dialog?: Fake) => {
+    const root = fake([], [0, 0, vw, vh], body);
+    Object.assign(g, { innerWidth: vw, innerHeight: vh, document: { fullscreenElement: null, body: root, querySelectorAll: (sel: string) => (sel !== "dialog:modal" ? root.querySelectorAll(sel) : dialog ? [dialog] : []) } });
+  };
+  const overlaps = (s: { right: number; bottom: number }, size: number, b: Fake) => {
+    const r = b.getBoundingClientRect() as { left: number; top: number; width: number; height: number };
+    const x = innerWidth - s.right - size, y = innerHeight - s.bottom - size;
+    return x < r.left + r.width && x + size > r.left && y < r.top + r.height && y + size > r.top;
+  };
+  const place = (s: { right: number; bottom: number }, size: number) => {
+    const { area, controls } = clearArea(size);
+    return dodgeControls(s, size, innerWidth, innerHeight, area, controls);
+  };
+
+  test("a page taller than the window: only the part on screen is searched, controls outside it do not count", () => {
+    const below = fake(["button"], [0, 1200, 320, 40]), half = fake(["button"], [0, 780, 320, 40]);
+    win(320, 800, [fake([PAGE], [0, -200, 320, 1500], [below, half, fake(["button"], [0, -100, 320, 40])])]);
+    const { area, controls } = clearArea(60);
+    expect(area).toEqual({ x: 0, y: 0, w: 320, h: 800 });
+    expect(controls.map((c) => c.y)).toEqual([780]);
+    for (const bottom of [0, 8, 400, 732]) {
+      const s = place({ right: 8, bottom }, 60);
+      expect(s.bottom).toBeGreaterThanOrEqual(0);
+      expect(800 - s.bottom - 60).toBeGreaterThanOrEqual(0);
+    }
+    win(320, 800, [fake([PAGE], [0, 900, 320, 500])]); // wholly outside
+    expect(clearArea(60).area).toBeNull();
+  });
+
+  test("a 320 px drawer: no menu, grip, go or close button is covered; a tile may be when nothing else is free", () => {
+    const close = fake(["button"], [268, 8, 44, 44]);
+    const small = [96, 196].flatMap((y) => [fake(["button"], [230, y, 44, 44]), fake(["button"], [274, y, 44, 44])]);
+    const tiles = Array.from({ length: 8 }, (_, i) => fake(["summary", ROW], [16, 240 + i * 56, 288, 56]));
+    const go = fake(["a"], [260, 700, 44, 44]);
+    const body = fake([], [0, 64, 320, 900], [...small, ...tiles, go]);
+    const dialog = fake(["dialog"], [0, 0, 320, 800], [close, body]);
+    win(320, 800, [], dialog);
+    for (const at of [{ right: 8, bottom: 48 }, { right: 8, bottom: 732 }, { right: 8, bottom: 600 }]) {
+      const s = place(at, 60);
+      for (const c of [close, go, ...small]) expect(overlaps(s, 60, c)).toBe(false);
+    }
+  });
+
+  test("a drawer with room beside it: the avatar stands beside all of it", () => {
+    const dialog = fake(["dialog"], [424, 0, 576, 700], [fake([], [424, 64, 576, 900])]);
+    win(1000, 700, [], dialog);
+    for (const bottom of [168, 580]) expect(overlaps(place({ right: 24, bottom }, SIZE_PX), SIZE_PX, dialog)).toBe(false);
+  });
+
+  const box = () => fake(["dialog"], [510, 350, 420, 200], [fake(["button"], [850, 500, 64, 36])]);
+  const composer = () => fake([COMPOSER_STACK_SELECTOR], [300, 700, 800, 160]);
+
+  test("a modal box that marks nothing: the avatar steps off it, stays when clear, and the message box behind does not count", () => {
+    const dialog = box();
+    win(1440, 900, [composer()], dialog);
+    const on = { right: 1440 - 900 - SIZE_PX, bottom: 900 - 480 - SIZE_PX }; // over its button
+    expect(overlaps(on, SIZE_PX, dialog)).toBe(true);
+    const s = place(on, SIZE_PX);
+    expect(overlaps(s, SIZE_PX, dialog)).toBe(false);
+    expect(clampSpot(s, SIZE_PX, 1440, 900)).toEqual(s); // wholly in the window
+    expect(clearArea(SIZE_PX).controls).toHaveLength(1); // the box alone
+    const clear = { right: 24, bottom: 168 };
+    expect(place(clear, SIZE_PX)).toBe(clear);
+    win(1440, 900, [composer()]); // closed
+    expect(place(on, SIZE_PX)).toBe(on);
+  });
+
+  test("a sheet over the whole phone: inside it, off its buttons and fields", () => {
+    const controls = [fake(["button"], [326, 8, 44, 44]), fake(["textarea"], [16, 560, 358, 120]), fake(["button"], [250, 720, 124, 44])];
+    win(390, 844, [], fake(["dialog"],[0, 0, 390, 844], controls));
+    const s = place({ right: 24, bottom: 168 }, PHONE_SIZE_PX);
+    for (const c of controls) expect(overlaps(s, PHONE_SIZE_PX, c)).toBe(false);
+  });
+
+  test("a mark inside the dialog wins; a full-screen view that is no dialog is as before", () => {
+    const marked = fake(["dialog"], [0, 0, 1440, 900], [fake([MARK, PAGE], [500, 300, 400, 300])]);
+    win(1440, 900, [], marked);
+    expect(clearArea(SIZE_PX).area).toEqual({ x: 500, y: 300, w: 400, h: 300 });
+    const view = fake([], [0, 0, 1440, 900], [fake(["button"], [1300, 700, 100, 40])]);
+    win(1440, 900, []);
+    Object.assign(g.document as object, { fullscreenElement: view });
+    expect(clearArea(SIZE_PX)).toEqual({ area: null, controls: [] });
+  });
+
+  test("an unmarked page asks for nothing", () => {
+    win(1440, 813, [fake(["button"], [1300, 600, 100, 40])]);
+    expect(clearArea(SIZE_PX)).toEqual({ area: null, controls: [] });
+    expect(place(DEFAULT_SPOT, SIZE_PX)).toBe(DEFAULT_SPOT);
   });
 });
 

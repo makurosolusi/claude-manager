@@ -54,7 +54,8 @@ export function DockTile({ id, title, head, fact, count, warn, open, wide, onTog
   return (
     <div ref={slot} data-widget={id} style={{ minHeight: pending ? height.data : undefined }} className={cn(WIDGET_SLOT, wide && "col-span-full", reorder?.over && DROP_RING)} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
       <details id={dockCardDomId(id)} open={open} onToggle={(e) => { if (e.currentTarget.open !== open) onToggle(id, e.currentTarget.open); }} className={cn(WIDGET_CARD, "h-full")}>
-        <summary onClick={() => { from.current = slot.current?.getBoundingClientRect() ?? null; }}
+        {/* Closed, it is a full-width press target: the avatar may lie on it when there is no other place. */}
+        <summary data-companion-row={open ? undefined : ""} onClick={() => { from.current = slot.current?.getBoundingClientRect() ?? null; }}
           // Closed, it fills the slot, so the two tiles of a row are equally tall.
           className={open ? cn(WIDGET_HEAD, HEADER_ROOM[[tool, reorder, menu].filter(Boolean).length]) : cn(WIDGET_BAND, "flex h-full min-h-14 flex-col gap-0.5 px-2.5 py-2", FOCUS)}>
           {open ? <WidgetHead id={id} title={title}><CountMark count={count} />{head}</WidgetHead> : (

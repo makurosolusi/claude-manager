@@ -3,7 +3,8 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ChatSummary, MessageView } from "../src/people/people.types.ts";
 import { dodgeControls, leavesRoom } from "../src/web/components/companion.layer.tsx";
-import { PeopleList } from "../src/web/components/people.list.tsx";
+import { DockTile } from "../src/web/components/workspace.dock.tile.tsx";
+import { PeopleList } from"../src/web/components/people.list.tsx";
 import { PeopleThread } from "../src/web/components/people.thread.tsx";
 import { PeopleStore } from "../src/web/lib/people.store.ts";
 import { InboxRows } from "../src/web/components/inbox.list.tsx";
@@ -66,6 +67,14 @@ describe("the floating robot", () => {
     expect(html).toMatch(/data-bubble="theirs" data-companion-row=""/);
     expect(html).toContain('data-companion-row="never"');
     expect(renderToStaticMarkup(h(PeopleList, { onOpen() {}, inviteHref: "", codeHref: "", store }))).toMatch(/data-people-row="d1"[^>]*data-companion-row=""/);
+  });
+});
+
+describe("the Overview", () => {
+  test("a closed tile may be covered as a last resort, an open card's header may not", () => {
+    const tile = (open: boolean) => renderToStaticMarkup(h(DockTile, { id: "work", title: "Work", fact: "1 step", open, wide: open, onToggle() {}, children: null }));
+    expect(tile(false)).toMatch(/<summary data-companion-row=""/);
+    expect(tile(true)).not.toContain("data-companion-row");
   });
 });
 
