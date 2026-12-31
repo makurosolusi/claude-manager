@@ -315,6 +315,21 @@ describe("the states, with the bot not linked, linked and with an unsent message
     }
   });
 
+  for (const [lang, permission, noApps] of [
+    ["en", "The Mac this dashboard runs on doesn't allow reading the numbers yet.", "No chat app is running on the Mac this dashboard runs on."],
+    ["id", "Mac tempat dashboard ini berjalan belum mengizinkan angka pesan dibaca.", "Tidak ada aplikasi chat yang berjalan di Mac tempat dashboard ini berjalan."],
+  ] as const) {
+    test(`from another computer the words name the Mac that the dashboard runs on (${lang})`, async () => {
+      setCurrentLang(lang);
+      await open(ok([wa(null)], { state: "permission", at, here: false }), UNLINKED);
+      expect(said()).toContain(permission);
+      await later(ok([], { here: false }));
+      expect(said()).toContain(noApps);
+      expect(card.meta).toBe(noApps);
+      expect(said()).not.toMatch(/this Mac|Mac ini/i);
+    });
+  }
+
   test("a reading of another day is told with its date", async () => {
     await open(ok([wa(null)], { state: "failed", at: new Date(2026, 0, 5, 14, 2).getTime() }));
     expect(said()).toMatch(/Not known since .*5.*14:02\./);
@@ -354,7 +369,7 @@ describe("the read", () => {
     await later(500);
     expect(said()).toContain("Couldn't check your chat apps. This may be old.");
     expect(rows()).toEqual(["WhatsApp"]);
-    expect([count(), card.facts.fail, card.meta!.includes("Hello bot"), card.meta!.includes("3")]).toEqual([undefined, null, true, false]);
+    expect([count(), card.facts.fail, card.meta!.includes("Hello bot"), card.meta!.includes("WhatsApp")]).toEqual([undefined, null, true, false]);
     answer = ok([wa("4")]);
     click("Try again");
     await settle();
@@ -447,6 +462,14 @@ describe("a click", () => {
     expect(chevrons()).toBe(2);
     await later(ok([wa("3"), signal("2")]));
     expect(chevrons()).toBe(2);
+  });
+
+  test("the chevron is part of what opens the app and never fades, the menu's button is not", async () => {
+    await open(ok([wa("3")]));
+    const main = (n: Node): HTMLElement | undefined => (n.nodeName === "BUTTON" && (n as HTMLElement).getAttribute("title") === "WhatsApp" ? n as HTMLElement : [...n.childNodes].map(main).find(Boolean));
+    const inside = markupOf(main(box)!);
+    expect(inside).not.toContain("Actions for");
+    expect(/<svg [^>]*lucide-chevron-right[^>]*>/i.exec(inside)![0]).not.toMatch(/opacity|absolute/);
   });
 
   test("the letter stands until the app's icon has loaded, and stays where that fails", async () => {

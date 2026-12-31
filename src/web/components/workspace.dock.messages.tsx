@@ -34,8 +34,8 @@ const SAY = words(
   {
     unread: (n: string) => `${n} unread`, fresh: "New messages", none: "No unread badge", unreadable: "Couldn't be read",
     one: "unread message", many: "unread messages",
-    off: { line: "The numbers show while Mouse & keyboard is on.", go: "Open Mouse & keyboard" }, permission: { line: "This Mac doesn't allow reading the numbers yet.", go: "Open the permission", short: "Needs a permission" },
-    since: (at: string) => `Not known since ${at}.`, never: "Not read yet.", noApps: "No chat app is running on this Mac.",
+    off: { line: "The numbers show while Mouse & keyboard is on.", go: "Open Mouse & keyboard" }, permission: { line: "This Mac doesn't allow reading the numbers yet.", away: "The Mac this dashboard runs on doesn't allow reading the numbers yet.", go: "Open the permission", short: "Needs a permission" },
+    since: (at: string) => `Not known since ${at}.`, never: "Not read yet.", noApps: "No chat app is running on this Mac.", noAppsAway: "No chat app is running on the Mac this dashboard runs on.",
     list: "Chat apps", apps: "your chat apps", onMac: "Open it on the Mac", again: "Open again", open: (name: string) => `Open ${name}`,
     blocked: "Your browser blocked the window.", failed: (name: string) => `Couldn't open ${name}.`, retry: "Try again",
     actions: (name: string) => `Actions for ${name}`, hide: "Hide", hidden: (n: number) => `${n} hidden · Show`,
@@ -43,8 +43,8 @@ const SAY = words(
   {
     unread: (n) => `${n} belum dibaca`, fresh: "Ada pesan baru", none: "Tidak ada tanda baru", unreadable: "Belum diketahui",
     one: "pesan belum dibaca", many: "pesan belum dibaca",
-    off: { line: "Angka pesan terlihat saat Mouse dan keyboard menyala.", go: "Buka Mouse dan keyboard" }, permission: { line: "Mac ini belum mengizinkan angka pesan dibaca.", go: "Buka izinnya", short: "Perlu izin" },
-    since: (at) => `Tidak diketahui sejak ${at}.`, never: "Belum terbaca.", noApps: "Tidak ada aplikasi chat yang berjalan di Mac ini.",
+    off: { line: "Angka pesan terlihat saat Mouse dan keyboard menyala.", go: "Buka Mouse dan keyboard" }, permission: { line: "Mac ini belum mengizinkan angka pesan dibaca.", away: "Mac tempat dashboard ini berjalan belum mengizinkan angka pesan dibaca.", go: "Buka izinnya", short: "Perlu izin" },
+    since: (at) => `Tidak diketahui sejak ${at}.`, never: "Belum terbaca.", noApps: "Tidak ada aplikasi chat yang berjalan di Mac ini.", noAppsAway: "Tidak ada aplikasi chat yang berjalan di Mac tempat dashboard ini berjalan.",
     list: "Aplikasi chat", apps: "aplikasi chat Anda", onMac: "Buka di Mac-nya", again: "Buka lagi", open: (name) => `Buka ${name}`,
     blocked: "Browser memblokir jendelanya.", failed: (name) => `${name} tidak bisa dibuka.`, retry: "Coba lagi",
     actions: (name) => `Aksi untuk ${name}`, hide: "Sembunyikan", hidden: (n) => `${fmtInt(n)} disembunyikan · Tampilkan`,
@@ -111,7 +111,7 @@ export function tallyText({ state, apps }: MessagesAnswer, { rows }: Tally): { t
 }
 
 /** Why the closed card has no app to speak of; "" when all of them are hidden. */
-export const noAppsText = ({ state, apps }: MessagesAnswer): string => (state === "off" ? SAY().off.line : apps.length ? "" : SAY().noApps);
+export const noAppsText = ({ state, apps, here }: MessagesAnswer): string => (state === "off" ? SAY().off.line : apps.length ? "" : here ? SAY().noApps : SAY().noAppsAway);
 
 export const tallyCount = ({ sum, least }: Tally): CardCount | undefined => cardCount(sum, SAY().one, SAY().many, { more: least, warn: true });
 
@@ -136,11 +136,11 @@ export function useMessages(on: boolean): Messages {
 const QUIET = "text-xs text-muted-foreground";
 export const LINK = "focus-ring rounded-sm underline underline-offset-4";
 
-function StateLine({ state, at, apps }: MessagesAnswer) {
+function StateLine({ state, at, apps, here }: MessagesAnswer) {
   const t = SAY();
   if (state === "off" || state === "permission") return (
     <div className={cn("flex flex-wrap items-center gap-2 pb-1", TAP_ROW)}>
-      <p className={QUIET}>{t[state].line}</p>
+      <p className={QUIET}>{state === "permission" && !here ? t.permission.away : t[state].line}</p>
       <a href={DESKTOP_HREF} className={cn(buttonVariants({ size: "xs", variant: "outline" }), TAP)}>{t[state].go}</a>
     </div>
   );
@@ -148,15 +148,15 @@ function StateLine({ state, at, apps }: MessagesAnswer) {
     const today = at !== null && new Date(at).toDateString() === new Date().toDateString();
     return <p className={QUIET}>{at === null ? t.never : t.since(today ? clockAt(at) : fmtTime(at))}</p>;
   }
-  return apps.length ? null : <p className={QUIET}>{t.noApps}</p>;
+  return apps.length ? null : <p className={QUIET}>{here ? t.noApps : t.noAppsAway}</p>;
 }
 
 const ROW = "focus-ring flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded px-1 py-1 text-left max-sm:min-h-11 pointer-coarse:min-h-11";
 const PRESS = cn(ROW, "hover:bg-accent");
-/** The right end of a row: with a mouse as wide as the "⋯" that takes the chevron's place there, so the text stays where it is. */
-const END = "flex w-3.5 shrink-0 justify-center pointer-fine:-mr-1 pointer-fine:w-7 pointer-fine:max-sm:w-11";
-const CHEVRON = "size-3.5 text-muted-foreground pointer-fine:group-focus-within/app:opacity-0 pointer-fine:group-hover/app:opacity-0";
-const MORE = "shrink-0 pointer-fine:absolute pointer-fine:right-0 pointer-fine:opacity-0 pointer-fine:group-focus-within/app:opacity-100 pointer-fine:group-hover/app:opacity-100";
+/** The right end of a row: the chevron, and with a mouse free room for the "⋯" to its left, so no text moves or is covered when that appears. A row without a chevron keeps the room too, so all texts end on one line. */
+const END = "flex w-3.5 shrink-0 justify-end pointer-fine:w-10.5 pointer-fine:max-sm:w-14.5";
+/** With a mouse the "⋯" stands left of the chevron, never over it: a click on the chevron must open the app, not the menu. For a finger it is always there, after the row. */
+const MORE = "shrink-0 pointer-fine:absolute pointer-fine:right-4.5 pointer-fine:opacity-0 pointer-fine:group-focus-within/app:opacity-100 pointer-fine:group-hover/app:opacity-100";
 
 /** The app's own icon; its first letter until that has loaded, and where there is none. */
 function AppIcon({ id, name }: { id: string; name: string }) {
@@ -215,7 +215,7 @@ function AppRow({ app, here, unread, main, onHide }: { app: MessagesApp; here: b
         {under && <span className={cn(QUIET, "truncate")}>{under}</span>}
       </span>
       {unread && <span className={cn("shrink-0 text-xs tabular-nums", isUnread(app) ? "font-medium" : "text-muted-foreground")}>{unread}</span>}
-      <span aria-hidden className={END}>{(press || link) && <ChevronRight className={CHEVRON} />}</span>
+      <span aria-hidden className={END}>{(press || link) && <ChevronRight className="size-3.5 text-muted-foreground" />}</span>
     </>
   );
   return (
