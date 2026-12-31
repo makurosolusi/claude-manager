@@ -10,8 +10,9 @@ export interface QuickCall {
    *  drop: the answer is not wanted, steps that have begun go on. leave: the page waits no longer and his words go to the manager, so
    *  what began under this turn is cancelled. stop: he stops what moves, whatever the turn.
    *  told: the turn's note went out with his words. untold: it can't any more.
-   *  words: `text` is all he said for this order, to be kept with it. */
-  do: "start" | "hint" | "go" | "more" | "drop" | "leave" | "stop" | "told" | "untold" | "words";
+   *  words: `text` is all he said for this order, to be kept with it.
+   *  on, off: the on screen mode is turned on or off by hand. */
+  do: "start" | "hint" | "go" | "more" | "drop" | "leave" | "stop" | "told" | "untold" | "words" | "on" | "off";
   managerId: string;
   /** One conversation on one open page; turns are counted per page. */
   page: string;
@@ -20,7 +21,15 @@ export interface QuickCall {
   text?: string;
   /** hint, go: ms since a voice other than his was heard; absent when none is known. */
   otherMs?: number;
+  /** hint, go: he typed `text`, it was not spoken. */
+  typed?: true;
+  /** on: the program he works in, when known. */
+  app?: string;
 }
+
+/** The on screen mode: follow-ups go to the program he is in. `app` null: the program is not known. `waits`, `who`: why no step
+ *  can run now, and who uses the Mac. */
+export interface QuickMode { managerId: string; app: string | null; mac: string; waits?: QuickWhy; who?: string }
 
 /** Why a step was not done: the broker's own refusals, a cancelled order, a line nobody can read. */
 export type QuickWhy = Reason | "cancelled" | "bad-line";
@@ -54,6 +63,10 @@ export interface QuickOut {
   about?: string;
   /** steps: not over yet; ask again with "more". */
   more?: boolean;
+  /** The sentence said after steps. */
+  said?: string;
+  /** The on screen mode after this answer; null: it is off; absent: nothing is told about it. */
+  mode?: QuickMode | null;
 }
 
 /** An ended order as his chat shows it later. It is kept exactly when no message with his words went to the manager, so the chat
@@ -76,4 +89,8 @@ export interface QuickPast {
   why?: QuickWhy | QuickHalt;
   who?: string;
   about?: string;
+  /** As in QuickOut. */
+  said?: string;
+  /** He typed the words. */
+  typed?: true;
 }

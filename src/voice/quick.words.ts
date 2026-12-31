@@ -17,9 +17,32 @@ export interface QuickScreen {
   text: string;
 }
 
+/** The program he works in (the on screen mode). */
+export interface QuickWorks {
+  /** null: the program is not known. */
+  app: string | null;
+  mac: string;
+  lastMs: number | null;
+  did: string[];
+}
+
+export interface QuickMore {
+  typed?: boolean;
+  works?: QuickWorks;
+}
+
 export const QUICK_STEPS = ["app", "click", "double", "right", "hover", "fill", "type", "key", "check", "uncheck", "scroll", "wait", "set", "menu", "window"] as const;
 
 export const QUICK_SYSTEM = `You answer a person who speaks to a manager (an AI that does their work) and can move their Mac. His words stand between <<< and >>>. Answer in exactly one of four ways, with "SAY", "PASS" and "HOLD" in capitals. No other text: a plain sentence without SAY counts as PASS.
+
+When "He works in" is given, decide this first:
+- A short sentence that fits that program is an order for it. Do it there, beginning with app "<that program>". Never SAY the answer from your head.
+- A sum is counted in it. "kalau ditambah 15" goes on from the result on the screen, so don't clear it.
+- In a program for writing, words that are no question and no order are typed there exactly as said.
+- In doubt between that program and SAY or HOLD, use the program.
+- Questions and orders about his work, projects, files, code or the manager are PASS, and so is an answer to what the manager just said or asked ("ya lanjutkan", "oke", "terima kasih"). Never type them.
+- Words after "Another voice in the room" that are not clearly for that program stay HOLD.
+- When he wants a result, end with LOOK, then SAY it in one sentence.
 
 0. HOLD: his words are not for the manager, or you can't tell. The microphone is always open: he also talks to friends and on the telephone, thinks aloud, and a TV may run. Decide this first. HOLD keeps his words on the screen and he can send them with one tap, while PASS makes the manager act on them, so when in doubt choose HOLD.
 - For the manager: orders and questions about its work, its replies, his projects, his Mac or his plans; an answer to what the manager just asked.
@@ -62,7 +85,24 @@ key cmd+t
 
 <<<buat catatan baru di Notes>>> with a screen given, where the button's name is not yet seen
 app "Notes"
-LOOK`;
+LOOK
+
+<<<10 x 9 berapa?>>> with "He works in: Calculator"
+app "Calculator"
+type "10*9="
+LOOK
+
+<<<kalau ditambah 15>>> with "He works in: Calculator"
+app "Calculator"
+type "+15="
+LOOK
+
+<<<beli telur sama kopi>>> with "He works in: Notes"
+app "Notes"
+type "beli telur sama kopi"
+
+<<<laporan penjualan sudah selesai?>>> with "He works in: Calculator"
+PASS`;
 
 const SCREEN_MAX = 12_000;
 const MESSAGE_MAX = 400;
@@ -114,13 +154,29 @@ function otherVoice(ms: number | undefined): string {
   return `Another voice in the room was heard ${seconds} s ago: he may be talking with that person. Words that fit a person as well as the manager are then HOLD.\n`;
 }
 
-export function quickPrompt(facts: QuickFacts | null, screen: QuickScreen | null, text: string, otherMs?: number): string {
-  return `${factLines(facts)}\n\n${screenLines(screen)}\n\n${otherVoice(otherMs)}${hisWords(text)}`;
+function worksLine(works: QuickWorks): string {
+  const app = oneLine(works.app ?? "");
+  const mac = oneLine(works.mac);
+  const where = app ? `He works in: ${app}, on ${mac}.` : `He works on the screen of ${mac}.`;
+  if (works.lastMs === null || !works.did.length) return where;
+  return `${where} Last done there, ${Math.round(works.lastMs / 1000)} s ago: ${short(works.did.join(", "))}`;
+}
+
+function moreLines(more: QuickMore | undefined): string {
+  const lines = [
+    ...(more?.works ? [worksLine(more.works)] : []),
+    ...(more?.typed ? ["He typed these words himself, to the manager: never HOLD."] : []),
+  ];
+  return lines.map((line) => `${line}\n`).join("");
+}
+
+export function quickPrompt(facts: QuickFacts | null, screen: QuickScreen | null, text: string, otherMs?: number, more?: QuickMore): string {
+  return `${factLines(facts)}\n\n${screenLines(screen)}\n\n${moreLines(more)}${otherVoice(otherMs)}${hisWords(text)}`;
 }
 
 /** The round after LOOK. His words again: the session may be a new one since the first question. */
-export function againPrompt(words: string, screen: QuickScreen, done: string[]): string {
-  return `Done:${list(done.map(oneLine))}\n\n${screenLines(screen)}\n\n${hisWords(words)}\n\nGo on with his order.`;
+export function againPrompt(words: string, screen: QuickScreen, done: string[], more?: QuickMore): string {
+  return `Done:${list(done.map(oneLine))}\n\n${screenLines(screen)}\n\n${moreLines(more)}${hisWords(words)}\n\nGo on with his order.`;
 }
 
 export type QuickPart = { kind: "say"; text: string } | { kind: "step"; line: string } | { kind: "look" } | { kind: "pass" } | { kind: "hold" };
