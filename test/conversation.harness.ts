@@ -24,12 +24,16 @@ export const M = "m1";
 class Track {
   stopped = false;
   readyState = "live";
+  muted = false;
+  onmute: (() => void) | null = null;
   device = fx.device;
   onended: (() => void) | null = null;
   stop() { this.stopped = true; this.readyState = "ended"; }
   getSettings() { return { deviceId: this.device }; }
   /** The microphone is unplugged, or the system takes it. */
   gone() { this.readyState = "ended"; this.onended?.(); }
+  /** It gives silence from now on, though it is still open. */
+  mute() { this.muted = true; this.onmute?.(); }
 }
 /** `lifted`: what comes out of the chain that makes his turn louder, not a microphone. */
 export class Stream { lifted = false; tracks = [new Track()]; getTracks() { return this.tracks; } getAudioTracks() { return this.tracks; } }
@@ -49,6 +53,8 @@ export const fx = {
   latency: 0,
   /** Who listens for a change of the devices. */
   deviceEars: new Set<() => void>(),
+  /** The names of the microphones enumerateDevices lists. */
+  inputs: ["Built-in"],
   peers: [] as Peer[],
   /** The loopback's peers connect. */
   pairs: true,
@@ -214,7 +220,7 @@ async function fakeFetch(input: unknown, init?: RequestInit): Promise<Response> 
 export function useConversationFakes(): void {
   const saved = { window: g.window, MediaRecorder: g.MediaRecorder, RTCPeerConnection: g.RTCPeerConnection, Audio: g.Audio, fetch: g.fetch, setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: g.setInterval, clearInterval: g.clearInterval, nav: Object.getOwnPropertyDescriptor(globalThis, "navigator"), dateNow: Date.now };
   beforeEach(() => {
-    Object.assign(fx, { now: 1_000_000, level: QUIET, lift: 1, latency: 0, deviceEars: new Set(),peers: [], pairs: true, streams: [], recs: [], sources: [], contexts: [], puts: [], fetched: [],
+    Object.assign(fx, { now: 1_000_000, level: QUIET, lift: 1, latency: 0, deviceEars: new Set(), inputs: ["Built-in"], peers: [], pairs: true, streams: [], recs: [], sources: [], contexts: [], puts: [], fetched: [],
       transcript: "hello there", transcribeGate: null, transcribeFail: null, repliesFail: false, repliesOn: false, putFail: false, putGate: null, resumeHangs: false, settings: [...DEFAULT_SETTINGS], liveHere: "waiting", device: "mic-1", voice: NO_PRINT });
     timers = [];
     resetCuePrefs();
@@ -225,6 +231,8 @@ export function useConversationFakes(): void {
       setInterval: (fn: () => void, ms?: number) => addTimer(fn, ms, true), clearInterval: clearTimer });
     Object.defineProperty(globalThis, "navigator", { configurable: true, value: { mediaDevices: {
       getUserMedia: async () => { const s = new Stream(); fx.streams.push(s); return s; }, // a new one for each call: asking twice shows
+      enumerateDevices: async () => [{ kind: "audiooutput", deviceId: "out", groupId: "g", label: `speaker ${fx.now}` },
+        ...fx.inputs.map((label) => ({ kind: "audioinput", deviceId: label, groupId: "g", label }))],
       addEventListener: (_type: "devicechange", fn: () => void) => { fx.deviceEars.add(fn); },
       removeEventListener: (_type: "devicechange", fn: () => void) => { fx.deviceEars.delete(fn); } } } });
     Date.now = () => fx.now;
@@ -300,8 +308,8 @@ export function recordTones() {
 }
 /** What records now: one recorder in his turn or over a reply, none when nobody listens though the microphone is open. */
 export const recording = (): Rec[] => fx.recs.filter((r) => r.state === "recording");
-/** The browser says a microphone or loudspeaker came or went. */
-export const devicesChange = (): void => { for (const fn of [...fx.deviceEars]) fn(); };
+/** The browser says that the devices changed: a microphone was added, unless `inputs` says which ones there are now. */
+export const devicesChange = (inputs: string[] = [...fx.inputs, "Headset"]): void => { fx.inputs = inputs; for (const fn of [...fx.deviceEars]) fn(); };
 export const allReleased =() => fx.streams.every((s) => s.tracks.every((t) => t.stopped));
 /** The mic that is open now (the last one granted, not yet released); null when none is. */
 export const openMic = (): Stream | null => { const s = fx.streams.at(-1); return s && !s.tracks[0]!.stopped ? s : null; };

@@ -88,9 +88,16 @@ function roomOf(ctx: AudioContext, head: AudioNode, floor: number | null): Room 
   return { hear(prob) { analyser.getFloatTimeDomainData(buf); vad.feed({ rms: rmsOf(buf), prob }, Date.now()); }, floor: vad.floor };
 }
 
-/** What reads `real` in his turn, all of it from the sound made louder; `floor`: the room's noise on the raw sound so far. */
+/** What reads `real` in his turn, all of it from the sound made louder, or from the raw one where the browser can't do that; `floor`: the
+ *  room's noise on the raw sound so far. */
 export function liftedOf(ctx: AudioContext, real: MediaStream, floor: number | null): MicRead {
-  const t = turnSound(ctx, real);
+  let t: ReturnType<typeof turnSound>;
+  try {
+    t = turnSound(ctx, real);
+  } catch (err) {
+    warn("his turn could not be made louder, so the raw sound is used")(err);
+    return levelOf(ctx, real);
+  }
   return { ...levelOf(ctx, t.stream, t.source), real, head: t.head, room: roomOf(ctx, t.head, floor) };
 }
 
@@ -161,9 +168,14 @@ export function releaseMic(m: Mic, keep: boolean, speech: readonly Span[] = m.va
   m.head.disconnect();
   m.source.disconnect();
   const r = m.rec;
+  // The louder sound is this turn's own stream: it ends with it, but only once the recorder gave its last piece.
+  const endOwn = () => { if (m.stream !== m.real) m.stream.getTracks().forEach((t) => t.stop()); };
+  if (r.state === "inactive") endOwn();
+  else r.onstop = endOwn;
   const done = new Promise<Clip | null>((resolve) => {
     if (!keep || r.state === "inactive") return resolve(null);
     r.onstop = () => {
+      endOwn();
       const ms = Date.now() - m.recAt;
       resolve({ blob: new Blob(m.chunks, { type: r.mimeType }), ms, heard: m.vad.heard(), clear: m.vad.clear(), speech: speechWindows(speech, m.recAt, ms) });
     };

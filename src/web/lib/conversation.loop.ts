@@ -103,7 +103,8 @@ export function createConversation(d: ConvDeps) {
   const kept = createKept();
   // The room's noise, carried from one detector to the next: in his turn it is measured on the louder sound, over a reply on the raw one.
   const floor = { lifted: null as number | null, raw: null as number | null };
-  let soundEnd = 0, deafTo = 0; // when the page's own last sound ends; until when this turn's detector hears nothing
+  let cueEnd = 0, replyEnd = 0; // when the page's last cue ends, and when a clip of the reply last did
+  let deafTo = 0; // until when the detector of this turn or reply hears nothing
   let replyDue = false; // the owner's words were sent and the manager's turn on them runs: listening then adds to them, without a tone
   let left: number | null = null; // the pause countdown on screen
   let cues: CuePrefs = DEFAULT_CUE_PREFS;
@@ -136,10 +137,12 @@ export function createConversation(d: ConvDeps) {
   // Timeslices: a server preview can send what was recorded so far.
   const record = (m: MicRead & Partial<Mic>): Mic => {
     voices.mic(m.real);
-    deafTo = 0;
+    // The room still has the end of that sound: his words in it are recorded all the same. Over a reply only a cue counts, for the reply
+    // itself is told from his voice by the duck, and he may talk over it from one sentence to the next.
+    deafTo = (state === "speaking" ? cueEnd : Math.max(cueEnd, replyEnd)) + (ctx ? goneMs(ctx) : 0);
     return recordOn(m, d.onLive ? LIVE_FALLBACK.sliceMs : undefined, (b) => preview?.add(b), m.room ? floor.lifted : floor.raw);
   };
-  const cue = (name: CueName): Promise<void> => (ctx ? playCueSound(ctx, name, cueChoiceOf(cues, name), (at) => { soundEnd = at; }) : Promise.resolve());
+  const cue = (name: CueName): Promise<void> => (ctx ? playCueSound(ctx, name, cueChoiceOf(cues, name), (at) => { cueEnd = at; }) : Promise.resolve());
   // Quick answers (T-2373): early question while he speaks; a say or steps end his turn at once.
   const quick = createQuickTurns({ managerId: d.managerId, cut: endTurn, send: d.send, sent: orderSent, otherMs: () => voices.otherMs() });
   const voices = createVoices(); // whose voice is heard (conversation.voice.ts)
@@ -149,7 +152,7 @@ export function createConversation(d: ConvDeps) {
     managerId: d.managerId, queue, ctx: () => ctx, kept, mic: () => mic, setMic: (m) => { mic = m; }, state: () => state, go, live, stale, gen: () => gen,
     nextTurn: () => ++turn, turn: () => turn, barge: () => barge, paused: () => paused.on, working: d.working, note: (n) => d.onNote(n, null),
     record, closeMic, restart, listen, startPreview, think, row: holdBack, rowed: () => rowText() !== null,
-    sendRow: () => sendHeld(d.managerId), pause: () => paused.pause(), plays: voices.plays, sounded: () => { soundEnd = Date.now(); },
+    sendRow: () => sendHeld(d.managerId), pause: () => paused.pause(), plays: voices.plays, sounded: () => { replyEnd = Date.now(); },
     atBar: voices.atBar,
     hearing: (now, underBar, his) => {
       began(underBar);
@@ -198,16 +201,14 @@ export function createConversation(d: ConvDeps) {
       await cue(sound); // ended before the turn begins
       if (!wanted()) return;
     }
-    let stream: MediaStream;
     try {
-      stream = await kept.open();
+      const stream = await kept.open();
+      if (!wanted()) return;
+      mic = record(liftedOf(ctx, stream, floor.raw));
     } catch (err) {
       if (wanted()) end(micError(err));
       return;
     }
-    if (!wanted()) return;
-    mic = record(liftedOf(ctx, stream, floor.raw));
-    deafTo = soundEnd + goneMs(ctx); // the room still has the end of the tone or of the reply: his words in it are recorded all the same
     if (press && !paused.on) press.until ??= Date.now() + PRESS_MS;
     // The mic was unplugged or the system took it (iOS): end now instead of waiting out the quiet limit.
     kept.use({ ended: () => end(MIC_SAY.failed) });
@@ -589,9 +590,9 @@ export function createConversation(d: ConvDeps) {
       if (overdue(now) && !(hushed && queue.pending())) { d.onNote(CONV_SAY.noReply, null); void closeMic(false); void listen("turn"); return; }
       if (state === "thinking") return;
     }
-    if (state === "speaking") return b.bargeTick(now);
     const m = mic;
     if (m && now < deafTo) { m.probe.read(); m.vad.skip(now); return; } // read and forgotten, or the tone would count in the next reading
+    if (state === "speaking") return b.bargeTick(now);
     if (m && state === "paused") return paused.tick(m, now);
     if (!m || (state !== "listening" && state !== "adding" && state !== "hearing")) return;
     // The pause that ends this turn, from the live words so far; measured before this frame, which only matters if loud (then no pause).

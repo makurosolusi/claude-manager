@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { BARGE } from "../src/web/lib/conversation.bargein.ts";
-import { goneMs, SOUND_GONE } from "../src/web/lib/conversation.cue.ts";
+import { CUE, goneMs, SOUND_GONE } from "../src/web/lib/conversation.cue.ts";
 import { createKept } from "../src/web/lib/conversation.kept.ts";
 import { TURN_SOUND } from "../src/web/lib/conversation.mic.ts";
 import { createConversation, SEND_FAILED } from "../src/web/lib/conversation.loop.ts";
@@ -237,6 +237,44 @@ describe("the microphone goes away", () => {
     expect([fx.streams.length, track().stopped]).toEqual([2, true]);
     h.c.stop(null);
   });
+
+  test("silent since the reply: his turn opens a new one; silent in his turn: it stays", async () => {
+    const h = await speaking();
+    track().mute();
+    await advance(500);
+    expect([h.state(), fx.streams.length, track().stopped]).toEqual(["speaking", 1, false]);
+    await replyEnds();
+    expect(h.state()).toBe("listening");
+    expect([fx.streams.length, track().stopped, track(1).stopped]).toEqual([2, true, false]);
+    track(1).mute();
+    await advance(2_000);
+    expect([h.state(), fx.streams.length, track(1).stopped]).toEqual(["listening", 2, false]);
+    h.c.stop(null);
+  });
+
+  test("a change that leaves the same microphones, as opening one can cause: the same one in every turn", async () => {
+    const media = navigator.mediaDevices, real = media.getUserMedia;
+    media.getUserMedia = async (o) => { const s = await real.call(media, o); devicesChange(fx.inputs); setTimeout(() => devicesChange(fx.inputs), 100); return s; };
+    const h = await speaking();
+    devicesChange(fx.inputs);
+    await replyEnds();
+    await speak();
+    expect(h.sent).toHaveLength(2);
+    expect([fx.streams.length, track().stopped]).toEqual([1, false]);
+    h.c.stop(null);
+  });
+
+  test("the list of devices can't be read: every change counts", async () => {
+    for (const enumerateDevices of [undefined, async () => { throw new Error("no"); }]) {
+      fx.streams.length = 0;
+      Object.assign(navigator.mediaDevices, { enumerateDevices });
+      const h = await speaking();
+      devicesChange(fx.inputs);
+      await replyEnds();
+      expect([fx.streams.length, track().stopped]).toEqual([2, true]);
+      h.c.stop(null);
+    }
+  });
 });
 
 describe("createKept", () => {
@@ -252,6 +290,26 @@ describe("createKept", () => {
     expect(fx.streams).toHaveLength(1);
     kept.drop();
     expect(allReleased()).toBe(true);
+  });
+
+  test("two changes at once: one new microphone, and what is still read about the old one does not touch it", async () => {
+    const kept = createKept(), media = navigator.mediaDevices, read = media.enumerateDevices;
+    const first = await kept.open();
+    await advance(0);
+    devicesChange();
+    devicesChange();
+    await advance(0);
+    const slow = Promise.withResolvers<void>();
+    media.enumerateDevices = async () => { await slow.promise; return read.call(media); };
+    devicesChange(); // its list comes only after the microphone was replaced
+    media.enumerateDevices = read;
+    const second = await kept.open();
+    expect(second).not.toBe(first);
+    slow.resolve();
+    await advance(0);
+    expect(await kept.open()).toBe(second);
+    expect(fx.streams.map((s) => s.tracks[0]!.stopped)).toEqual([true, false]);
+    kept.drop();
   });
 
   test("who does not use it any more is not told that it ended", async () => {
@@ -319,6 +377,60 @@ describe("his turn is made louder", () => {
     h.c.stop(null);
   });
 
+  test("the louder sound ends with the turn, after the recorder's last piece; the microphone goes on", async () => {
+    const h = await begin();
+    const rec = recording()[0]!, louder = rec.stream.tracks[0]!, take = rec.ondataavailable!, atPiece: boolean[] = [];
+    rec.ondataavailable = (e) => { atPiece.push(louder.stopped); take(e); };
+    await speak();
+    expect(h.sent).toEqual(["hello there"]);
+    expect(atPiece).toEqual([false]);
+    expect(louder.stopped).toBe(true);
+    const adding = recording()[0]!.stream;
+    expect(adding.lifted).toBe(true);
+    await replies(); // his adding is thrown away
+    expect(adding.tracks[0]!.stopped).toBe(true);
+    await replyEnds();
+    expect([fx.streams.length, track().stopped]).toEqual([1, false]);
+    h.c.stop(null);
+  });
+
+  /** Runs `fn` while the audio context has `parts` instead of its own. */
+  async function withParts(parts: Record<string, unknown>, fn: () => Promise<void>): Promise<void> {
+    const proto = Ctx.prototype as unknown as Record<string, unknown>;
+    const had = Object.fromEntries(Object.keys(parts).map((k) => [k, proto[k]]));
+    Object.assign(proto, parts);
+    try { await fn(); } finally { Object.assign(proto, had); }
+  }
+
+  test("a browser that can't make it louder: his turn works on the raw sound", async () => {
+    for (const part of ["createDynamicsCompressor", "createMediaStreamDestination"]) {
+      fx.streams.length = 0;
+      await withParts({ [part]: undefined }, async () => {
+        const h = await begin();
+        expect(recording()[0]!.stream).toBe(fx.streams[0]!);
+        await speak();
+        expect(h.sent).toEqual(["hello there"]);
+        await replies();
+        await replyEnds();
+        expect(h.state()).toBe("listening");
+        expect([fx.streams.length, track().stopped]).toEqual([1, false]);
+        h.c.stop(null);
+      });
+    }
+  });
+
+  test("a microphone that can't be read at all: the conversation ends, says so and closes it", async () => {
+    await withParts({ createAnalyser: () => { throw new Error("no"); } }, async () => {
+      const h = setup();
+      h.c.start();
+      await advance(500);
+      expect(h.state()).toBe("off");
+      expect(h.notes.at(-1)).toBe(micRecord.MIC_SAY.failed);
+      expect(fx.streams).toHaveLength(1);
+      expect(track().stopped).toBe(true);
+    });
+  });
+
   test("the chain has the numbers of TURN_SOUND, in one channel", async () => {
     const made: Record<string, { value: number }>[] = [], outs: { channelCount: number }[] = [];
     const { createDynamicsCompressor: c, createMediaStreamDestination: o } = Ctx.prototype;
@@ -377,6 +489,53 @@ describe("the page's own sound", () => {
       expect(cut.mock.calls.map(([, speech]) => speech.map((s) => s.from))).toEqual([[0]]);
       h.c.stop(null);
     } finally { tones.restore(); cut.mockRestore(); }
+  });
+
+  test("a reply that begins under the tone: the tone neither pauses it nor is written down, his voice after it pauses it", async () => {
+    const tones = recordTones();
+    try {
+      fx.latency = 1;
+      const h = await speaking();
+      const played = tones.at.length;
+      fx.sources.at(-1)!.onended!();
+      while (tones.at.length === played) await advance(10); // "your turn"
+      const written = () => fx.fetched.filter((u) => u === "/api/speech/transcribe").length, before = written();
+      const heardTo = fx.now + CUE.ms + SOUND_GONE.MAX_MS;
+      fx.level = () => (fx.now < heardTo ? LOUD : QUIET); // our own tone, as the microphone hears it
+      const ev = reply();
+      deliver(ev);
+      deliver(endOf(ev));
+      await advance(50);
+      expect(h.state()).toBe("speaking");
+      expect(recording()).toHaveLength(1);
+      await advance(2_000);
+      expect(h.state()).toBe("speaking");
+      expect(written()).toBe(before);
+      fx.level = LOUD; await over();
+      expect(h.state()).toBe("hearing");
+      fx.level = QUIET;
+      h.c.stop(null);
+    } finally { tones.restore(); }
+  });
+
+  test("a sentence of the reply that ended just now makes nobody deaf over the next one", async () => {
+    fx.latency = 1;
+    const h = await begin();
+    await speak();
+    const a = reply(), b = { ...a, id: `${a.id}b`, seq: 1 };
+    deliver(a);
+    deliver(b);
+    await advance(500);
+    fx.sources.at(-1)!.onended!();
+    await advance(0);
+    pauseSpeech(); // so that the microphone is read anew
+    resumeSpeech();
+    await advance(0);
+    expect(h.state()).toBe("speaking");
+    fx.level = LOUD; await advance(BARGE.TRIGGER_MS + BARGE.CONFIRM_MS + 3 * CONV.TICK_MS);
+    expect(h.state()).toBe("hearing");
+    fx.level = QUIET;
+    h.c.stop(null);
   });
 
   test("no tone and no reply before it: heard from the first reading", async () => {
