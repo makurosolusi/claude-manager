@@ -16,7 +16,7 @@ const NO_APP = '"Calculator" is not running.';
 type Went = "done" | { refused: Reason; message?: string; at?: "list" | "step"; began?: true };
 
 /** The look after the steps, where a test is not about it: right, unless the question tells of a step that failed. */
-const judged = (prompt: string): string => (prompt.includes("\nNot done: ") ? "PASS" : "DONE");
+const judged = (prompt: string): string => (/\n(Not|May have been) done: /.test(prompt) ? "PASS" : "DONE");
 
 function rig() {
   let now = 0, turn = 0;

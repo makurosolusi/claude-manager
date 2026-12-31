@@ -16,7 +16,8 @@ const ASKED = "Does the screen show what he asked for?";
 /** Longer than an order waits for the Mac, and shorter than an ending waits to be fetched. */
 const WAITED_MS = 122_000;
 
-type Refused = { why: Reason; message?: string };
+/** began: the step stopped on its way. */
+type Refused = { why: Reason; message?: string; began?: true };
 
 function rig() {
   let now = 0, snaps = 0;
@@ -49,6 +50,10 @@ function rig() {
     picture: true,
     /** What a step does to the display, or why it can't be done; a promise holds it back. */
     does: (_step: string): Refused | void | Promise<Refused | void> => {},
+    /** Steps that go out with nothing to show that they worked. */
+    unproven: [] as string[],
+    /** Why a look shows no window. */
+    unseen: null as Refused | null,
     /** What waiting for the Mac ends with. */
     waits: null as Refused | null,
     lists: [] as { behind?: string; snap?: string; steps: string[] }[],
@@ -92,24 +97,25 @@ function rig() {
     async agent(call: AgentCall, signal?: AbortSignal): Promise<ActResult> {
       if (call.do === "see") {
         r.sees.push({ image: call.image, behind: call.behind });
+        if (r.unseen) return { ok: false, refused: r.unseen.why, message: r.unseen.message ?? "" };
         return { ok: true, snap: snap(call.behind ?? r.front, call.image !== false) } as unknown as ActResult;
       }
       if (call.do === "wait" && r.waits) return { ok: false, refused: r.waits.why, message: r.waits.message ?? "" };
       if (call.do !== "run") return { ok: true };
       const steps = [...new Map(call.steps.map((s) => [s.line, s.text])).entries()];
       r.lists.push({ ...(call.behind ? { behind: call.behind } : {}), ...(call.snap ? { snap: call.snap } : {}), steps: steps.map(([, text]) => text) });
-      const done: { line: number }[] = [];
+      const done: { line: number; note?: string }[] = [];
       let stop: unknown;
       const cancelled = new Promise<Refused>((resolve) => signal?.addEventListener("abort", () => resolve({ why: "stopped" })));
       for (const [line, text] of steps) {
         const no = await Promise.race([r.does(text), cancelled]);
         if (no) {
-          stop = { line, why: { ok: false, refused: no.why, message: no.message ?? "" } };
+          stop = { line, why: { ok: false, refused: no.why, message: no.message ?? "", ...(no.began ? { began: true } : {}) } };
           break;
         }
         const opened = /^app "(.*)"$/.exec(text)?.[1];
         if (opened) r.front = opened;
-        done.push({ line });
+        done.push({ line, ...(r.unproven.includes(text) ? { note: "sent, nothing changed" } : {}) });
         r.ran.push(text);
       }
       return { ok: true, run: { id: "r", of: steps.length, ms: 1, more: false, left: [], done, snap: snap(call.behind ?? r.front, false), ...(stop ? { stop } : {}) } } as unknown as ActResult;
@@ -303,19 +309,98 @@ test("11: he stops or leaves while the question is out: what the answer says mov
   }
 });
 
-test("11: new words while the order only waits for its check count it as done and start at once", async () => {
+const UNLOOKED = "the steps were sent, but the result was not looked at, because his next words came.";
+
+test("11: new words while the order only waits for its check end it quietly and start at once; the manager hears that nobody looked", async () => {
   const r = rig();
-  await r.order("buka kalkulator", APP);
+  r.unproven = [NINE];
+  await r.order("buka kalkulator", `${APP}\n${NINE}`);
   const open = r.question();
   const go = r.call("go", 2, { text: "tekan 9" });
   await r.settle();
-  expect(r.kept).toMatchObject([{ words: "buka kalkulator", end: "done" }]);
+  expect(r.kept).toMatchObject([{ words: "buka kalkulator", end: "done", unsure: [NINE] }]);
+  expect(r.alerts.join("")).toBe(`Voice order on his Mac (Studio), "buka kalkulator": ${UNLOOKED} Done: ${APP}. Sent, not sure it worked: ${NINE}.`);
+  expect(await r.over()).toEqual({ kind: "steps", mac: "Studio", did: [APP], unsure: [NINE], more: false, mode: expect.anything() });
   expect(r.question().prompt).toContain("<<<tekan 9>>>");
   open.onText(CLEAR);
   await r.write(NINE);
   await r.advance(60);
   expect((await go).kind).toBe("steps");
-  expect(r.steps()).toEqual([APP, NINE]);
+  expect(r.steps()).toEqual([APP, NINE, NINE]);
+});
+
+test("11: new words that came while the last steps still ran end the order the same way, without a look", async () => {
+  const r = rig();
+  const held = Promise.withResolvers<void>();
+  r.does = (step) => (step === NINE ? held.promise : undefined);
+  const first = r.call("go", 1, { text: "tekan 9" });
+  await r.settle();
+  await r.write(`${APP}\n${NINE}`);
+  const next = r.call("go", 2, { text: "hapus" });
+  await r.advance(60);
+  held.resolve();
+  await r.settle();
+  expect(r.alerts.join("")).toContain(`${UNLOOKED} Done: ${APP}; ${NINE}.`);
+  expect(r.question().prompt).toContain("<<<hapus>>>");
+  await r.write("PASS");
+  expect([(await first).kind, (await next).kind]).toEqual(["steps", "pass"]);
+});
+
+test("11: after LOOK the order has more to do, so new words wait until it has gone on, whenever they come", async () => {
+  for (const early of [true, false]) {
+    const r = rig();
+    const held = Promise.withResolvers<void>();
+    r.does = (step) => (early && step === APP ? held.promise : undefined);
+    const first = r.call("go", 1, { text: "tekan 9 di kalkulator" });
+    await r.settle();
+    await r.write(`${APP}\nLOOK`);
+    if (!early) await r.advance(60);
+    const next = r.call("go", 2, { text: "hapus" });
+    await r.advance(60);
+    held.resolve();
+    await r.settle();
+    expect([early, r.interrupts, r.alerts, r.kept]).toEqual([early, 0, [], []]);
+    expect(r.question().prompt).toContain("<<<tekan 9 di kalkulator>>>");
+    await r.write(NINE);
+    expect(r.ran).toEqual([APP, NINE]);
+    expect(r.alerts.join("")).toContain(UNLOOKED);
+    expect(r.question().prompt).toContain("<<<hapus>>>");
+    await r.write("PASS");
+    expect([(await first).kind, (await next).kind]).toEqual(["steps", "pass"]);
+  }
+});
+
+test("a step that stopped on its way is told as one that may have been done", async () => {
+  const r = rig();
+  r.does = (step) => (step === CLEAR ? { why: "changed", message: "the window changed", began: true } : undefined);
+  await r.order("hapus", `${APP}\n${CLEAR}`);
+  expect(r.question().prompt).toContain(`\nMay have been done: ${CLEAR}. Why: the window changed\nLook whether it was done before you do it again.\n`);
+  expect(r.question().prompt).not.toContain("Not done: ");
+  r.does = (step) => (step === NINE ? { why: "covered" } : undefined);
+  await r.write(NINE);
+  expect(r.question().prompt).toContain(`\nNot done: ${NINE}. Why: `);
+  expect(r.question().prompt).not.toContain("May have been done");
+});
+
+test("DONE after steps without a window to read ends quietly, and the manager hears that the result was not seen", async () => {
+  const r = rig();
+  r.unseen = { why: "not-found", message: "It has no window." };
+  await r.order("tutup jendelanya", CLEAR);
+  await r.write("DONE");
+  expect(await r.over()).toEqual({ kind: "steps", mac: "Studio", did: [CLEAR], more: false, mode: expect.anything() });
+  expect(r.kept).toMatchObject([{ end: "done" }]);
+  expect(r.alerts.join("")).toContain(`the result could not be seen, because no window could be read afterwards. Done: ${CLEAR}.`);
+});
+
+test("an order whose result was seen is told as carried out, also when the program is seen to have quit", async () => {
+  for (const quit of [false, true]) {
+    const r = await behind();
+    if (quit) r.does = () => void (r.unseen = { why: "not-found", message: "Calculator is not running." });
+    await r.order("tutup kalkulator", CLEAR, TYPED);
+    await r.write("DONE");
+    await r.over();
+    expect([quit, r.alerts.join("")]).toEqual([quit, `Order on his Mac (Studio), "tutup kalkulator": carried out, nothing more to do. Done: ${CLEAR}.`]);
+  }
 });
 
 test("11: new words wait while a step of the order before failed: that one goes on first", async () => {

@@ -76,6 +76,15 @@ const shortWords = (words: string): string => (words.length > WORDS_MAX ? `${wor
 
 export const CUT_OFF = "cut off, it began too late; if his words also reach you as a message, do not repeat what is done";
 
+/** Why an order ended well for him although nobody saw the result. next-words: his next words came first. no-window: none could be read. */
+export type Unseen = "next-words" | "no-window";
+const UNSEEN: Record<Unseen, string> = {
+  "next-words": "the steps were sent, but the result was not looked at, because his next words came",
+  "no-window": "the steps were sent, but the result could not be seen, because no window could be read afterwards",
+};
+/** How it ended when no step failed; null: the screen showed what he wanted. */
+export const sentText = (unseen: Unseen | null): string => (unseen ? UNSEEN[unseen] : "carried out, nothing more to do");
+
 /** For words that gave up waiting: `words` are the earlier order's. */
 export const waitingText = (mac: string, words: string, typed?: true): string =>
   `An earlier ${typed ? "" : "voice "}order is still running on his Mac (${mac}): "${shortWords(words)}". Nothing of these words was done.`;

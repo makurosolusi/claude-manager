@@ -17,9 +17,9 @@ import { endsOrder, readLines, WAS_BEHIND } from "./quick.lines.ts";
 /** `behind`: seen in a program that need not be in front. */
 export interface SeenScreen extends QuickScreen { app?: string; behind?: true; browser?: true }
 /** Step texts. unsure: sent, or begun, with nothing to show it worked. failed: the one that stopped the list, begun or not; or null.
- *  why: it ended the order (`endsOrder`), or only this round. because: the same for the session, in more words; it may hold text of the screen.
+ *  why: it ended the order (`endsOrder`), or only this round. because: the same for the session, in more words; it may hold text of the screen. begun: `failed` may have happened.
  *  app: the program of the last steps, when known. gone: the program to work in behind is not running. */
-export interface QuickRound { did: string[]; unsure: string[]; left: string[]; failed: string | null; why: QuickWhy | null; because?: string; who: string | null; screen: SeenScreen | null; app?: string; gone?: string }
+export interface QuickRound { did: string[]; unsure: string[]; left: string[]; failed: string | null; why: QuickWhy | null; because?: string; begun?: true; who: string | null; screen: SeenScreen | null; app?: string; gone?: string }
 /** What the session is shown after a list. picture: base64, for the session alone. blind: there is no window to read, and `screen` only says so.
  *  gone: as in QuickRound. */
 export interface QuickSight { screen: SeenScreen; picture?: string; blind?: true; gone?: string }
@@ -113,7 +113,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
     let why: QuickWhy | null = null, who: string | null = null, screen: SeenScreen | null = null;
     /** Why this round stopped, while the order can go on. */
     let stuck: QuickWhy | null = null;
-    let because: string | undefined;
+    let because: string | undefined, begun: true | undefined;
     /** The look whose picture the session was shown last. */
     let shown: string | undefined;
     let failed: string | null = null, at: string | null = null; // at: where the list under way last stopped
@@ -208,6 +208,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
             if (at !== null) unsure.push(at);
             todo.delete(run.stop.line);
             because = run.stop.why.message;
+            begun = true;
             return run.stop.why.refused;
           }
           if (abort.signal.aborted) return "cancelled";
@@ -241,7 +242,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
           no = w;
         }
         got = 0;
-        if (hand && !r.ok && next.do === "run") continue; // the list was never taken, so there is no rest of it: it is sent again
+        if (!r.ok && next.do === "run") continue; // the list was never taken: a rest would be that of an earlier one
         waitedFor = reasonOf(no);
         next = { agent: AGENT, do: "rest" };
       }
@@ -317,6 +318,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
             holding++;
           }
           const lines = queue.splice(0);
+          screen = null; // how it looked after an earlier list says nothing about this one
           const read = readLines(lines, shown);
           if (!read.ok) {
             left.push(...lines);
@@ -381,7 +383,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
     function settle(): Promise<QuickRound> {
       return (settling ??= idle.then(() => {
         settling = null;
-        const round = { did, unsure, left, failed, why: why ?? stuck, because, who, screen, app, gone };
+        const round = { did, unsure, left, failed, why: why ?? stuck, because, begun, who, screen, app, gone };
         gone = undefined;
         did = [];
         unsure = [];
@@ -394,7 +396,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
     function nextRound(): void {
       leading = true;
       stuck = failed = null;
-      because = undefined;
+      because = begun = undefined;
     }
 
     function start(): void {

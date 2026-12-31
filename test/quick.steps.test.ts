@@ -240,6 +240,38 @@ test("a step that can't be done ends its round only: the next round goes on, and
   expect(q.sent("release")).toHaveLength(1);
 });
 
+test("a list refused before it was taken is sent again after the wait: what an earlier list left is never run", async () => {
+  const calls: string[] = [];
+  const ran = (done: number[], stop?: number) =>
+    ({ ok: true, run: { id: "r", of: 2, ms: 1, more: false, left: [], done: done.map((line) => ({ line })), snap: null, ...(stop ? { stop: { line: stop, why: { ok: false, refused: "not-found", message: "" } } } : {}) } });
+  const runs = [ran([], 1), { ok: false, refused: "paused", message: "" }, ran([1])];
+  const q = quick(makeRig(), { agent: async (call) => (calls.push(call.do === "run" ? call.steps.map((s) => s.text).join() : call.do), call.do === "run" ? runs.shift() : { ok: true }) as never });
+  const order = q.steps.order();
+  order.add('click "Gone"\nclick "Two"');
+  expect(await q.run(order.rest(true))).toMatchObject({ left: ['click "Gone"', 'click "Two"'], why: "not-found" });
+  order.add('click "Three"');
+  expect(await q.run(order.end())).toMatchObject({ did: ['click "Three"'], left: [], why: null });
+  expect(calls).toEqual(['click "Gone",click "Two"', 'click "Three"', "wait", 'click "Three"', "release"]);
+});
+
+test("a look that is refused shows the screen of the last list, never that of an earlier one", async () => {
+  const snap = { id: "s", app: "Mail", bundleId: "com.apple.mail", windowId: 1, title: "Inbox", display: {}, nodes: [] };
+  for (const second of ["seen", "refused"]) {
+    const run = { id: "r", of: 1, ms: 1, more: false, left: [], done: [{ line: 1 }], snap };
+    const runs = [{ ok: true, run }, second === "seen" ? { ok: true, run: { ...run, snap: { ...snap, title: "Sent" } } } : { ok: false, refused: "see-first", message: "" }];
+    const q = quick(makeRig(), { agent: async (call) => (call.do === "run" ? runs.shift() : call.do === "see" ? { ok: false, refused: "locked", message: "" } : { ok: true }) as never });
+    const order = q.steps.order();
+    order.add('click "One"');
+    await order.rest(true);
+    order.add('click "Two"');
+    await order.rest(true);
+    const sight = await order.look();
+    if (second === "seen") expect(sight?.screen.text).toContain("Sent");
+    else expect(sight).toBeNull();
+    await order.end();
+  }
+});
+
 test("the look after a list brings a picture, and the places of the next list belong to it", async () => {
   const q = quick();
   const order = q.steps.order();

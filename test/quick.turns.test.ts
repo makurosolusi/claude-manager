@@ -18,7 +18,7 @@ const SNAP = { id: "s1", app: "Finder", bundleId: "com.apple.finder", windowId: 
 const SAFARI = 'app "Safari"', TAB = "key cmd+t", NEXT = 'click "Go"';
 
 /** The look after the steps, where a test is not about it: right, unless the question tells of a step that failed. */
-const judged = (prompt: string): string => (prompt.includes("\nNot done: ") ? "PASS" : "DONE");
+const judged = (prompt: string): string => (/\n(Not|May have been) done: /.test(prompt) ? "PASS" : "DONE");
 
 type Ran = { stopAt?: number; why?: Reason; began?: true; unsure?: true };
 

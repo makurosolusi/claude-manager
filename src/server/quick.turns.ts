@@ -117,7 +117,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     for (const line of t.held) step(t, line);
     // These words wait for an order that has done all it was asked and only waits to hear that it worked.
     if (running?.checking() && !running.trouble()) {
-      void running.finish(null);
+      void running.finish(null, "next-words");
       d.session.interrupt();
     }
     t.opened.resolve();

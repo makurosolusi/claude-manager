@@ -31,9 +31,11 @@ export async function followOrder(d: FollowDeps, t: Turn, o: OrderRun, first: En
     if (end.kind === "pass" || end.kind === "hold") return o.finish({ code: "manager" });
     if (end.kind === "failed") return o.finish({ code: "broke-off" });
     if (answers >= ANSWERS_MAX) return o.finish({ code: "too-long" });
-    if (d.wanted() && !o.trouble()) return o.finish(null);
+    // After LOOK there is more to do, so his next words wait.
+    const last = end.kind === "end";
+    if (last && d.wanted() && !o.trouble()) return o.finish(null, "next-words");
 
-    const sight = await o.look();
+    const sight = await o.look(last);
     if (sight?.gone) d.gone(sight.gone);
     if (o.closing()) return o.ended;
     if (!sight) return o.finish({ code: "no-screen" });
@@ -55,7 +57,8 @@ export async function followOrder(d: FollowDeps, t: Turn, o: OrderRun, first: En
         if (!t.typed && !(await d.speak(end.text!))) return o.finish({ code: "unsaid", said: end.text! });
         o.say(end.text!);
       }
-      return o.finish(null);
+      // That the program is not running any more was seen.
+      return o.finish(null, sight.blind && !sight.gone ? "no-window" : null);
     }
   }
 }

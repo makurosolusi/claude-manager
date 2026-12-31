@@ -1,7 +1,7 @@
 import type { QuickOut, QuickPast, QuickWhy } from "../voice/quick.types.ts";
-import type { QuickMore } from "../voice/quick.words.ts";
+import type { QuickMore, QuickTrouble } from "../voice/quick.words.ts";
 import { endsOrder } from "./quick.lines.ts";
-import { CUT_OFF, doneList, type Halt, type OrderFacts, orderText, unfinishedText, whyText } from "./quick.notes.ts";
+import { CUT_OFF, doneList, type Halt, type OrderFacts, orderText, sentText, unfinishedText, type Unseen, whyText } from "./quick.notes.ts";
 import type { QuickOrder, QuickRound, QuickSight, SeenScreen } from "./quick.steps.ts";
 
 // The steps of one quick order from the first to the end: what was done, what the page is told, and who learns how it ended.
@@ -71,11 +71,11 @@ export function createOrderRun(d: OrderRunDeps) {
   const ended = Promise.withResolvers<void>();
   let why: QuickWhy | null = null, who: string | null = null, halt: Halt | null = null, failed: string | null = null;
   /** What the last answer could not do. The next answer finds another way, or the order ends with it. */
-  let trouble: { why: QuickWhy; step: string; because?: string } | null = null;
+  let trouble: { why: QuickWhy; step: string; because?: string; begun?: true } | null = null;
   const fails: { why: QuickWhy; step: string; times: number }[] = [];
   /** Lines of earlier answers that were not done, and need not be any more. */
   let skipped = 0;
-  /** Nothing is under way but the look and the question about it. */
+  /** All steps he needs are sent, and only the look and the question about it are under way. */
   let checking = false;
   let screen: SeenScreen | null = null;
   /** The closing sentence. */
@@ -122,7 +122,7 @@ export function createOrderRun(d: OrderRunDeps) {
   function stumble(reason: QuickWhy, r: QuickRound): void {
     if (trouble) return;
     const step = r.failed ?? r.left[0] ?? "the last step";
-    trouble = { why: reason, step, because: r.because };
+    trouble = { why: reason, step, because: r.because, begun: r.begun };
     const before = fails.find((f) => f.why === reason && f.step === step);
     if (before) before.times++;
     else fails.push({ why: reason, step, times: 1 });
@@ -167,8 +167,9 @@ export function createOrderRun(d: OrderRunDeps) {
   /** Of a turn the page left, only what moved is news. */
   const alertCut = (): void => { if (moved()) d.alert(orderText(facts(), CUT_OFF)); };
 
-  /** Once. `because`: why it ends although no step failed; null when he got all he asked for. */
-  function finish(because: Halt | null): Promise<void> {
+  /** Once. `because`: why it ends although no step failed; null when he got all he asked for.
+   *  `unseen`: then nobody saw it, which the manager is told. */
+  function finish(because: Halt | null, unseen: Unseen | null = null): Promise<void> {
     return (finishing ??= (async () => {
       halt = because;
       absorb(await d.q.end());
@@ -180,7 +181,7 @@ export function createOrderRun(d: OrderRunDeps) {
         d.alert(orderText(facts(), "he stopped it"));
         keep("stopped");
       } else if (!cause() && !halt && !left.length) {
-        d.alert(orderText(facts(), "carried out, nothing more to do"));
+        d.alert(orderText(facts(), sentText(unseen)));
         keep("done");
       } else {
         note = unfinishedText(facts());
@@ -223,7 +224,7 @@ export function createOrderRun(d: OrderRunDeps) {
     /** A step ended the order: no other way may be tried. */
     failed: () => why !== null,
     /** A step of the last answer could not be done, for the session: `why` may hold text of the screen. */
-    trouble: (): { step: string; why: string } | null => trouble && { step: trouble.step, why: trouble.because || whyText(trouble.why) },
+    trouble: (): QuickTrouble | null => trouble && { step: trouble.step, why: trouble.because || whyText(trouble.why), begun: trouble.begun },
     /** It waits only to hear whether the screen is right. */
     checking: () => checking,
     /** The screen shows what he wanted. */
@@ -278,9 +279,9 @@ export function createOrderRun(d: OrderRunDeps) {
     async rest(over = false): Promise<void> {
       absorb(await d.q.rest(over));
     },
-    /** The screen after the last steps, for the session. */
-    async look(): Promise<QuickSight | null> {
-      checking = true;
+    /** The screen after the last steps, for the session. `last`: the answer asked for no look, so its steps were all of the order. */
+    async look(last: boolean): Promise<QuickSight | null> {
+      checking = last;
       const sight = await d.q.look();
       // Never the picture: this is what the next words are read with.
       screen = sight && !sight.blind ? sight.screen : null;
