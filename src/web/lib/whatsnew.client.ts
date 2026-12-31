@@ -122,7 +122,10 @@ export function toastKey(view: Pick<WhatsnewView, "version" | "releases">): stri
   return `${view.version}+${fnv1a32(ids).toString(36)}`;
 }
 
-/** The update toast is due when something is unread and it has not shown for these notes yet. */
+/** A brand-new install: nothing was ever seen or shown, so nothing was updated (whatsnew.seen.store.ts `defaultSeen`). */
+export const firstStart = ({ seen }: Pick<WhatsnewView, "seen">): boolean => seen.toastFor === null && !seen.marked;
+
+/** The update toast is due whensomething is unread and it has not shown for these notes yet. */
 export const toastDue = (view: WhatsnewView | undefined): boolean =>
   !!view && view.unread > 0 && view.seen.toastFor !== toastKey(view);
 

@@ -72,7 +72,8 @@ const sent = (method: string) => calls.filter((c) => c.startsWith(method));
 
 test("fresh and moved say what happened, with the button, the close and one link to Protection", async () => {
   await draw();
-  for (const s of ["Agents work without asking", "You can change this any time in Protection.", "Your first terminal chat shows Claude Code's own warning once.", "Go back to Auto"]) expect(text()).toContain(s);
+  for (const s of ["Agents work without asking", "You can change this any time in Protection.", "Use Auto instead"]) expect(text()).toContain(s);
+  for (const s of ["Go back", "terminal"]) expect(text()).not.toContain(s);
   expect(markupOf(page())).toContain('aria-label="Dismiss notice"');
   expect(markupOf(page()).match(/href="#\/settings\/protection"/g)).toHaveLength(1);
   expect(markupOf(page())).toContain("max-sm:min-h-11");
@@ -86,12 +87,13 @@ test("fresh and moved say what happened, with the button, the close and one link
 test("Indonesian, except the mode name", async () => {
   setCurrentLang("id");
   await draw();
-  for (const s of ["Agent bekerja tanpa bertanya", "Anda bisa mengubahnya kapan saja di Proteksi.", "Chat terminal pertama menampilkan peringatan Claude Code satu kali.", "Kembali ke Auto"]) expect(text()).toContain(s);
+  for (const s of ["Agent bekerja tanpa bertanya", "Anda bisa mengubahnya kapan saja di Protection.", "Pakai Auto saja"]) expect(text()).toContain(s);
+  expect(text()).not.toContain("terminal");
   told = "moved";
   read("/api/policy/presets", { force: true });
   await settle();
-  for (const s of ["Sekarang agent bekerja tanpa bertanya", "Sebelumnya Claude Code bisa berhenti untuk bertanya.", "Proteksi"]) expect(text()).toContain(s);
-  for (const s of ["Agents", "Protection", "Go back"]) expect(text()).not.toContain(s);
+  for (const s of ["Sekarang agent bekerja tanpa bertanya", "Sebelumnya Claude Code bisa berhenti untuk bertanya.", "Kembali ke AutoProtection"]) expect(text()).toContain(s);
+  for (const s of ["Agents", "Proteksi", "Go back", "Use Auto"]) expect(text()).not.toContain(s);
 });
 
 test("nothing is drawn or sent when told is absent, the read failed, or the dashboard is read-only", async () => {
@@ -115,8 +117,8 @@ test("nothing is drawn or sent when told is absent, the read failed, or the dash
 
 test("Go back sends one Auto pick, even clicked twice, and the notice is gone", async () => {
   await draw();
-  press(page(), "Go back to Auto");
-  press(page(), "Go back to Auto");
+  press(page(), "Use Auto instead");
+  press(page(), "Use Auto instead");
   await settle();
   expect(sent("PUT")).toEqual(["PUT /api/policy/presets/auto/use"]);
   expect(bodies).toEqual([{ body: {}, etag: "e1" }]);
@@ -130,12 +132,12 @@ test("a refused or failed switch keeps the notice and says so in the page's lang
   for (const status of [409, 500]) {
     putStatus = status;
     await draw();
-    await click("Kembali ke Auto");
+    await click("Pakai Auto saja");
     expect(text()).toContain("Gagal pindah ke Auto. Coba lagi.");
     expect(text()).not.toContain("server words");
   }
   putStatus = 200;
-  await click("Kembali ke Auto");
+  await click("Pakai Auto saja");
   expect(text()).toBe("");
 });
 

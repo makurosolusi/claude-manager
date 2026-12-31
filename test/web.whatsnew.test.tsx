@@ -1,8 +1,11 @@
-import { afterEach, describe, expect, jest, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from "bun:test";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 import type { NoteCategory, NoteItem, Release, WhatsnewView } from "../src/whatsnew/whatsnew.types.ts";
 import { WhatsnewLink } from "../src/web/components/whatsnew.entry.tsx";
-import { armUpdateToast, UPDATE_TOAST_MS, UpdateToast } from "../src/web/components/whatsnew.toast.tsx";
+import { armUpdateToast, UPDATE_TOAST_MS, UpdateToast, WhatsnewToast }from "../src/web/components/whatsnew.toast.tsx";
 import { mergeItems } from "../src/web/lib/palette.sources.ts";
 import { crumbs } from "../src/web/lib/shell.routes.ts";
 import {
@@ -229,6 +232,62 @@ describe("whatsnew unread dot and toast", () => {
     const say = (goBack?: { to: string; onClick: () => void }) => renderToStaticMarkup(<UpdateToast view={{ version: "3.22.0", unread: 1 }} onClose={noop} goBack={goBack} />);
     expect(say()).not.toContain("Go back");
     expect(say({ to: "3.21.0", onClick: noop })).toMatch(/<button data-slot="button"[^>]*>Go back to 3\.21\.0<\/button>/);
+  });
+
+  describe("on a brand-new install", () => {
+    const realFetch = globalThis.fetch;
+    const realWarn = console.warn;
+    let restore = (): void => undefined;
+    let root: Root;
+    beforeAll(() => { restore = installTinyDom(); });
+    afterAll(async () => { await Bun.sleep(20); restore(); });
+    beforeEach(() => {
+      // The toast's other reads (update state, session) have nothing to say here.
+      globalThis.fetch = (async () => Response.json({ error: "none" }, { status: 404 })) as unknown as typeof fetch;
+      console.warn = () => {};
+      root = createRoot(tinyBox());
+    });
+    afterEach(() => {
+      flushSync(() => root.unmount());
+      globalThis.fetch = realFetch;
+      console.warn = realWarn;
+    });
+    const settle = async () => { for (let i = 0; i < 5; i++) await Bun.sleep(2); };
+    const draw = async (dataVersion: number) => { flushSync(() => root.render(<WhatsnewToast dataVersion={dataVersion} />)); await settle(); };
+    const boxes = () => (document.body.textContent ?? "").split("Updated to").length - 1;
+
+    test("no box, the build is remembered once and the dot stays; the next build shows the box once", async () => {
+      const server = fakeServer();
+      await draw(1);
+      expect(boxes()).toBe(0);
+      expect(server.puts).toEqual([{ toastFor: toastKey(view()) }]);
+      expect(whatsnewState().view!.unread).toBe(7);
+      const next = view({ version: "3.23.0", seen: whatsnewState().view!.seen });
+      server.setView(next);
+      await draw(2);
+      await draw(3);
+      expect(boxes()).toBe(1);
+      expect(server.puts).toEqual([{ toastFor: toastKey(view()) }, { toastFor: toastKey(next) }]);
+    });
+
+    test("an install that already recorded something is shown the box as before", async () => {
+      for (const seen of [{ toastFor: "3.21.0+x" }, { marked: true as const }]) {
+        resetWhatsnew();
+        fakeServer().setView(view({ seen: { ...view().seen, ...seen } }));
+        root.unmount();
+        root = createRoot(tinyBox());
+        await draw(1);
+        expect(boxes()).toBe(1);
+      }
+    });
+
+    test("a dashboard that may not write shows no box and no error", async () => {
+      WHATSNEW_IO.get = async () => view();
+      WHATSNEW_IO.put = async () => { throw new Error("PUT /api/whatsnew/seen failed (403): read-only"); };
+      await draw(1);
+      expect(boxes()).toBe(0);
+      expect(document.body.textContent).not.toContain("read-only");
+    });
   });
 
   describe("closing", () => {

@@ -10,7 +10,7 @@ import { useBuildWatch } from "@/lib/build.watch.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { mayUpdateHere } from "@/lib/update.dialog.ts";
-import { markToast, toastDue, toastKey, toastText, useWhatsnew, WHATSNEW_PATH } from "@/lib/whatsnew.client.ts";
+import { firstStart, markToast,toastDue, toastKey, toastText, useWhatsnew, WHATSNEW_PATH } from "@/lib/whatsnew.client.ts";
 
 /** How long the update toast stays before it closes itself. */
 export const UPDATE_TOAST_MS = 10_000;
@@ -41,17 +41,19 @@ export function UpdateToast({ view, onClose, goBack }: { view: Pick<WhatsnewView
 
 /**
  * The first run after an update: a non-blocking toast, once per build. It is remembered as shown the moment it appears
- * (so a reload does not show it again); it does not mark any change as seen, the unread dot stays.
+ * (so a reload does not show it again); it does not mark any change as seen, the unread dot stays. A brand-new install only
+ * remembers the build, so the toast first shows after a real update.
  */
 export function WhatsnewToast({ dataVersion }: { dataVersion?: number }) {
   const { view } = useWhatsnew(dataVersion);
   const [shown, setShown] = useState<Pick<WhatsnewView, "version" | "unread"> | null>(null);
   const due = toastDue(view);
+  const first = !!view && firstStart(view);
   useEffect(() => {
-    if (!due || !view) return;
-    setShown({ version: view.version, unread: view.unread });
+    if (!view || (!due && !first)) return;
+    if (!first) setShown({ version: view.version, unread: view.unread });
     markToast(toastKey(view)).catch((e: unknown) => console.warn(`whatsnew: remembering the update toast failed: ${(e as Error).message}`));
-  }, [due, view]);
+  }, [due, first, view]);
   const close = useCallback(() => setShown(null), []);
   const update = useUpdate();
   const mayAct = mayUpdateHere(useDashboardPlace(), useWriteMode());
