@@ -16,8 +16,8 @@ import type { ShownMessage } from "@/lib/people.text.ts";
 
 /** The box grows to about six lines, then scrolls. */
 const MAX_HEIGHT_PX = 144;
-/** The counter shows from here. */
-const COUNT_FROM = TEXT_MAX_CHARS - 500;
+/** The counter shows for the last characters before the limit. */
+const COUNT_LAST = 500;
 /** Unsent text is kept in this browser for each conversation. */
 export const peopleDraftKey = (device: string): string => `people:${device}`;
 
@@ -37,17 +37,23 @@ export interface PeopleComposerProps {
   reply: ShownMessage | null;
   onCancelReply: () => void;
   onSend: (text: string) => void;
-  /** Files of a paste or a screenshot. */
-  onFiles: (files: File[]) => void;
+  /** Files of a paste or a screenshot. Left out: only text can be sent, there is no attach button and pasted files are ignored. */
+  onFiles?: (files: File[]) => void;
   /** Opens the browser's file chooser. */
-  onPick: (kind: "picture" | "file") => void;
+  onPick?: (kind: "picture" | "file") => void;
   /** Why they can't take files; the attach menu says so. */
-  noFiles: string | null;
+  noFiles?: string | null;
+  /** The longest message, in characters. */
+  max?: number;
+  /** Where the unsent text is kept. */
+  draftKey?: string;
+  /** Who wrote the message he answers, when it is not `name`. */
+  replyName?: string;
 }
 
 /** The typing box at the bottom of a conversation. */
-export function PeopleComposer({ device, name, reply, onCancelReply, onSend, onFiles, onPick, noFiles }: PeopleComposerProps) {
-  const [text, setText] = useState(() => loadDraft(peopleDraftKey(device))?.text ?? "");
+export function PeopleComposer({ device, name, reply, onCancelReply, onSend, onFiles, onPick, noFiles, max = TEXT_MAX_CHARS, draftKey = peopleDraftKey(device), replyName = name }: PeopleComposerProps) {
+  const [text, setText] = useState(() => loadDraft(draftKey)?.text ?? "");
   const box = useRef<HTMLTextAreaElement>(null);
   const shot = useRef<HTMLDivElement>(null);
   const [touch] = useState(isTouch);
@@ -61,8 +67,8 @@ export function PeopleComposer({ device, name, reply, onCancelReply, onSend, onF
   // On a phone the keyboard would cover half of what was just opened.
   useEffect(() => { if (!touch) box.current?.focus({ preventScroll: true }); }, [touch]);
   useEffect(() => { if (reply) box.current?.focus({ preventScroll: true }); }, [reply]);
-  const write = (v: string) => { setText(v); saveDraft(peopleDraftKey(device), v, []); };
-  const over = text.length > TEXT_MAX_CHARS;
+  const write = (v: string) => { setText(v); saveDraft(draftKey, v, []); };
+  const over = text.length > max;
   const can = !!text.trim() && !over;
   const submit = () => {
     if (!can) return;
@@ -76,14 +82,14 @@ export function PeopleComposer({ device, name, reply, onCancelReply, onSend, onF
   };
   const onPaste = (e: ClipboardEvent) => {
     const files = pastedFiles(e.clipboardData);
-    if (!files.length) return;
+    if (!files.length || !onFiles) return;
     e.preventDefault();
     if (!noFiles) onFiles(files);
   };
   const say = PEOPLE_SAY();
   const attach: MenuAction[] = [
-    { label: say.picture, icon: Image, onClick: () => onPick("picture") },
-    { label: say.file, icon: FileIcon, onClick: () => onPick("file") },
+    { label: say.picture, icon: Image, onClick: () => onPick?.("picture") },
+    { label: say.file, icon: FileIcon, onClick: () => onPick?.("file") },
     // The editor cannot live inside the menu, which closes: its own button stands hidden below and is pressed from here.
     ...(touch && !canCapture() ? [] : [{ label: say.screenshot, icon: Camera, onClick: () => shot.current?.querySelector("button")?.click() }]),
   ];
@@ -91,25 +97,25 @@ export function PeopleComposer({ device, name, reply, onCancelReply, onSend, onF
     <div data-companion-row="never" className="shrink-0 border-t bg-background px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
       {reply && (
         <div className="mb-2 flex items-center gap-1">
-          <Quote quote={quoteOf(reply)} name={name} className="flex-1" />
+          <Quote quote={quoteOf(reply)} name={replyName} className="flex-1" />
           <IconButton label={say.cancelReply}onClick={onCancelReply}><X aria-hidden className="size-4" /></IconButton>
         </div>
       )}
       <div className="flex items-end gap-1.5">
-        <Popover label={say.attach} trigger={(t) => (
+        {onFiles && <Popover label={say.attach} trigger={(t) => (
           <IconButton {...t} side="top" label={say.attach}className="size-11 rounded-full aria-expanded:[&_svg]:rotate-45"><Plus aria-hidden className="size-5 motion-safe:transition-transform" /></IconButton>
         )}>
           {noFiles ? <p className="max-w-64 p-3 text-sm text-muted-foreground">{noFiles}</p> : <MenuRows label={say.attach} items={attach} />}
-        </Popover>
+        </Popover>}
         <textarea ref={box} rows={1} value={text} aria-label={say.messageTo(name)} placeholder={say.messageTo(name)} dir="auto" enterKeyHint={touch ? "enter" : "send"} aria-invalid={over || undefined}
           onChange={(e) => write(e.target.value)} onKeyDown={onKey} onPaste={onPaste}
           className="min-h-11 min-w-0 flex-1 resize-none rounded-3xl border border-input bg-background px-4 py-2.5 text-base leading-5.5 outline-hidden placeholder:truncate placeholder:text-muted-foreground focus-visible:border-ring sm:text-sm sm:leading-5.5" />
         <Button type="button" size="icon" data-focus-skip="" aria-label={say.send} disabled={!can} onClick={submit} className="size-11 rounded-full"><SendHorizontal aria-hidden /></Button>
       </div>
-      {text.length > COUNT_FROM && <p role="status" className={cn("pt-1 pr-14 text-right text-xs tabular-nums", over ? "text-tone-danger-fg" : "text-muted-foreground")}>{say.count(fmtInt(text.length), fmtInt(TEXT_MAX_CHARS))}{over ? `. ${say.twoParts}` : ""}</p>}
-      <div ref={shot} onKeyDown={(e) => { if (e.key === "Escape") e.preventDefault(); /* the editor's own Esc, not the panel's around it */ }} className="[&>span:not([role=alert])]:hidden [&>span[role=alert]]:mt-1 [&>span[role=alert]]:block">
+      {text.length > max - COUNT_LAST && <p role="status" className={cn("pt-1 pr-14 text-right text-xs tabular-nums", over ? "text-tone-danger-fg" : "text-muted-foreground")}>{say.count(fmtInt(text.length), fmtInt(max))}{over ? `. ${say.twoParts}` : ""}</p>}
+      {onFiles && <div ref={shot} onKeyDown={(e) => { if (e.key === "Escape") e.preventDefault(); /* the editor's own Esc, not the panel's around it */ }} className="[&>span:not([role=alert])]:hidden [&>span[role=alert]]:mt-1 [&>span[role=alert]]:block">
         <ScreenshotButton onImage={(f) => onFiles([f])} />
-      </div>
+      </div>}
     </div>
   );
 }

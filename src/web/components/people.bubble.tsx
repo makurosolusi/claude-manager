@@ -58,10 +58,24 @@ function Words({ text, spacer }: { text: string; spacer: ReactNode }) {
   );
 }
 
-export interface BubbleProps { message: ShownMessage; name: string; /** Same sender just before. */ tight: boolean; /** Last of its run. */ tail: boolean; flash: boolean; /** The one row Tab stops on. */ stop: boolean; acts: BubbleActs }
+export interface BubbleProps {
+  message: ShownMessage; name: string; /** Same sender just before. */ tight: boolean; /** Last of its run. */ tail: boolean; flash: boolean; /** The one row Tab stops on. */ stop: boolean; acts: BubbleActs;
+  /** Who wrote it, where there is more than one: over the first bubble of a run, in this text colour. */
+  from?: { name: string; color: string };
+  /** The line that says where it was forwarded from. */
+  forwarded?: string;
+  /** This word before the time. */
+  edited?: string;
+  /** The quoted person's name, when it is not `name`. */
+  quoteFrom?: string;
+  /** Something that is not shown as a file: its line, and what a screen reader says for it. */
+  media?: { said: string; line: ReactNode };
+  /** False: nothing can be done with this message, so it has no options button. */
+  menu?: boolean;
+}
 
 /** One message. Own ones right in a soft tone, theirs left; the time and ticks sit inside, on the last line when there is room. */
-export const PeopleBubble = memo(function PeopleBubble({ message: m, name, tight, tail, flash, stop, acts }: BubbleProps) {
+export const PeopleBubble = memo(function PeopleBubble({ message: m, name, tight, tail, flash, stop, acts, from, forwarded, edited, quoteFrom, media, menu = true }: BubbleProps) {
   useLang();
   const { mine, file } = m;
   const key = rowKey(m);
@@ -72,32 +86,35 @@ export const PeopleBubble = memo(function PeopleBubble({ message: m, name, tight
   const now = Date.now();
   const time = (
     <span data-meta="" className={cn("absolute flex items-center gap-1 text-[11px] leading-4 tabular-nums select-none", bare ? "right-3 bottom-2.5 text-white [&_[data-tick=read]]:text-white" : "right-2 bottom-1 text-muted-foreground")}>
-      <time dateTime={new Date(m.at).toISOString()}>{clock(m.at)}</time>{m.state && <PeopleTick state={m.state} />}
+      {edited && <span>{edited}</span>}<time dateTime={new Date(m.at).toISOString()}>{clock(m.at)}</time>{m.state && <PeopleTick state={m.state} />}
     </span>
   );
-  const spacer = <span aria-hidden className={cn("inline-block h-3", mine ? "w-15" : "w-10")} />;
+  const spacer = <span aria-hidden className={cn("inline-block h-3", mine ? "w-15" : "w-10", edited && (mine ? "w-25" : "w-20"))} />;
   const t = PEOPLE_SAY();
   const special = m.kind === "deleted" ? { Icon: Ban, text: t.deleted } : m.kind === "unknown" ? { Icon: CircleArrowUp, text: t.unknown } : null;
-  const spoken = special?.text ?? [file ? shown(file.name) : "", m.text.slice(0, SPOKEN_CHARS)].filter(Boolean).join(", ");
+  const spoken = special?.text ?? [forwarded, media?.said, file ? shown(file.name) : "", m.text.slice(0, SPOKEN_CHARS), edited].filter(Boolean).join(", ");
   return (
-    <li id={domId(key)} data-people-msg={key} data-seq={m.seq} tabIndex={stop ? 0 : -1} aria-label={`${mine ? t.you : name},${clock(m.at)}: ${spoken}`}
+    <li id={domId(key)} data-people-msg={key} data-seq={m.seq} tabIndex={stop ? 0 : -1} aria-label={`${mine ? t.you : from?.name ?? name},${clock(m.at)}: ${spoken}`}
       className={cn("group/msg flex flex-col px-3 outline-hidden", mine ? "items-end" : "items-start", tight ? "pt-0.5" : "pt-2", flash && "bg-tone-info-bg motion-safe:transition-colors")}>
       {/* On a phone a little narrower, so the floating robot (60 px) fits beside it instead of on it. */}
-      <div data-bubble={mine ? "mine" : "theirs"} data-companion-row="" {...press}
+      <div data-bubble={mine ? "mine" : "theirs"} data-companion-row="" {...(menu && press)}
         className={cn("relative flex max-w-[min(85%,36rem)] max-sm:max-w-[81%] min-w-20 flex-col gap-1 rounded-xl px-2 py-1.5 shadow-xs group-focus-visible/msg:outline-2 group-focus-visible/msg:outline-offset-2 group-focus-visible/msg:outline-ring group-focus-visible/msg:outline-solid pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]",
-          mine ? "bg-[color-mix(in_oklab,var(--tone-info-border)_45%,var(--background))]" : "bg-card dark:bg-[color-mix(in_oklab,var(--foreground)_14%,var(--background))]", tail && (mine ? "rounded-br-sm" : "rounded-bl-sm"), (picture || !m.text.trim()) && "px-1.5", bare && "p-1")}>
+          mine ? "bg-[color-mix(in_oklab,var(--tone-info-border)_45%,var(--background))]" : "bg-card dark:bg-[color-mix(in_oklab,var(--foreground)_14%,var(--background))]", tail && (mine ? "rounded-br-sm" : "rounded-bl-sm"), (picture || !m.text.trim()) && "px-1.5", bare && "p-1", edited && "min-w-28")}>
         {special ? <p className="flex items-start gap-1.5 text-sm text-muted-foreground italic"><special.Icon aria-hidden className="mt-0.5 size-4 shrink-0" /><span>{special.text}{spacer}</span></p> : (
           <>
-            {m.quote && <Quote quote={m.quote} name={name} onClick={() => acts.jump(m.quote!)} />}
+            {from && !tight && <p dir="auto" data-from="" title={from.name} className={cn("truncate px-0.5 text-xs font-semibold", from.color)}>{from.name}</p>}
+            {forwarded && <p dir="auto" title={forwarded} className="truncate px-0.5 text-xs text-muted-foreground italic">{forwarded}</p>}
+            {m.quote && <Quote quote={m.quote} name={quoteFrom ?? name} onClick={() => acts.jump(m.quote!)} />}
+            {media?.line}
             {file && (picture ? <PeoplePicture message={{ ...m, file }} name={name} now={now} get={acts.file} bare={bare} /> : <PeopleFile message={{ ...m, file }} name={name} now={now} get={acts.file} />)}
             {m.text.trim() ? <Words text={m.text} spacer={spacer} /> : !bare && <span aria-hidden className="h-3.5" />}
           </>
         )}
         {time}
-        <button type="button" tabIndex={-1} aria-label={t.messageOptions} onClick={(e) => acts.menu(m, e.currentTarget)}
+        {menu && <button type="button" tabIndex={-1} aria-label={t.messageOptions} onClick={(e) => acts.menu(m, e.currentTarget)}
           className={cn("absolute top-1 right-1 flex size-6 items-center justify-center rounded-full bg-popover/90 text-muted-foreground opacity-0 shadow-xs group-hover/msg:opacity-100 group-focus-visible/msg:opacity-100 hover:text-foreground pointer-coarse:hidden")}>
           <ChevronDown aria-hidden className="size-4" />
-        </button>
+        </button>}
       </div>
       {failed && (
         <button type="button" onClick={() => acts.retry(m)} className="focus-ring mt-0.5 min-h-6 max-w-[85%] rounded-sm text-right text-xs font-medium [overflow-wrap:anywhere] text-tone-danger-fg hover:underline pointer-coarse:min-h-touch">
