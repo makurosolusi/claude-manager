@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { ManagersSocket } from "@/lib/managers.socket.ts";
+import { emptyLayout, panes, readLayout, select, split, sync, writeLayout, type Edge, type Layout } from "@/lib/terminal.layout.ts";
 import { apiJson, FilesError, whyFailed } from "@/lib/workspace.files.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -14,35 +15,66 @@ export type ShellHint = { kind: "port"; port: number; url: string } | { kind: "e
 
 export interface ShellsState {
   items: ShellInfo[];
-  /** The tab shown, or null before any exists. */
+  /** The list was read at least once. Until then an empty `items` says nothing, and the remembered layout is left alone. */
+  loaded: boolean;
+  /** The one place that says which shells are shown and which one has the focus. */
+  layout: Layout;
+  /** The shown tab of the focused pane (from `layout`), or null before any exists. */
   active: string | null;
-  /** True while the Terminal tab is on screen: the active shell is then in view and gets no activity dot. */
+  /** Only the focused pane is on screen (a phone, or no room for all). */
+  alone: boolean;
+  /** Asked for before it was in the list; shown once it is. */
+  wanted: Wanted | null;
+  /** True while the Terminal tab is on screen: the shown shells are then in view and get no activity dot. */
   visible: boolean;
   /** Shells with output or an exit the owner has not seen. */
   activity: Record<string, true>;
 }
+/** Where a new shell goes: a new pane on that side of `pane`. */
+export type SplitAt = { pane: string; side: Edge };
+type Wanted = { id: string; at?: SplitAt };
 export type ShellsAction =
   | { type: "list"; items: ShellInfo[] }
-  | { type: "select"; id: string }
+  | ({ type: "select" } & Wanted)
+  | { type: "arrange"; change: (layout: Layout) => Layout }
+  | { type: "alone"; on: boolean }
   | { type: "visible"; on: boolean }
   | { type: "data"; id: string }
   | { type: "exit"; id: string; code: number | null; signal: string | null }
   | { type: "hint"; id: string; hint: ShellHint };
 
-export const emptyShells = (): ShellsState => ({ items: [], active: null, visible: false, activity: {} });
+const activeOf = (layout: Layout) => panes(layout).find((p) => p.id === layout.focus)?.active ?? null;
+export const emptyShells = (layout: Layout = emptyLayout()): ShellsState => ({ items: [], loaded: false, layout, active: activeOf(layout), alone: false, wanted: null, visible: false, activity: {} });
 
-const seen = (a: ShellsState["activity"], id: string | null) => (id && a[id] ? Object.fromEntries(Object.entries(a).filter(([k]) => k !== id)) : a);
-const mark = (s: ShellsState, id: string): ShellsState => ((s.visible && s.active === id) || s.activity[id] || !s.items.some((i) => i.id === id) ? s : { ...s, activity: { ...s.activity, [id]: true } });
+const without = (a: ShellsState["activity"], ids: readonly (string | null)[]) => (ids.some((id) => id && a[id]) ? Object.fromEntries(Object.entries(a).filter(([k]) => !ids.includes(k))) : a);
+const shown = (s: ShellsState) => (s.alone ? [s.active] : panes(s.layout).map((p) => p.active));
+/** What the owner has in front of him counts as seen. */
+const seen = (s: ShellsState): ShellsState => (s.visible ? { ...s, activity: without(s.activity, shown(s)) } : s);
+const arranged = (s: ShellsState, layout: Layout): ShellsState => (layout === s.layout ? s : seen({ ...s, layout, active: activeOf(layout) }));
+const show = (layout: Layout, w: Wanted) => select(w.at ? split(layout, w.at.pane, w.at.side, w.id) : layout, w.id);
+const mark = (s: ShellsState, id: string): ShellsState => ((s.visible && shown(s).includes(id)) || s.activity[id] || !s.items.some((i) => i.id === id) ? s : { ...s, activity: { ...s.activity, [id]: true } });
 const patch = (s: ShellsState, id: string, f: (i: ShellInfo) => ShellInfo): ShellsState => ({ ...s, items: s.items.map((i) => (i.id === id ? f(i) : i)) });
 
 export function reduceShells(s: ShellsState, a: ShellsAction): ShellsState {
   switch (a.type) {
     case "list": {
-      const active = a.items.some((i) => i.id === s.active) ? s.active : (a.items[0]?.id ?? null);
-      return { ...s, items: a.items, active, activity: Object.fromEntries(Object.entries(s.activity).filter(([id]) => a.items.some((i) => i.id === id))) };
+      const has = (id: string) => a.items.some((i) => i.id === id);
+      const activity = Object.fromEntries(Object.entries(s.activity).filter(([id]) => has(id)));
+      // one an agent opened meanwhile: marked, as it takes neither the focus nor a shown tab
+      if (s.loaded) for (const i of a.items) if (i.owner && !s.items.some((o) => o.id === i.id)) activity[i.id] = true;
+      const synced = sync(s.layout, a.items);
+      const layout = s.wanted && has(s.wanted.id) ? show(synced, s.wanted) : synced;
+      return seen({ ...s, items: a.items, loaded: true, wanted: null, layout, active: activeOf(layout), activity });
     }
-    case "select": return { ...s, active: a.id, activity: seen(s.activity, a.id) };
-    case "visible": return { ...s, visible: a.on, activity: a.on ? seen(s.activity, s.active) : s.activity };
+    case "select": {
+      const { id, at } = a;
+      if (!s.loaded || !s.items.some((i) => i.id === id)) return { ...s, wanted: { id, at } };
+      const next = arranged({ ...s, wanted: null }, show(s.layout, a));
+      return { ...next, activity: without(next.activity, [id]) };
+    }
+    case "arrange": return arranged(s, a.change(s.layout));
+    case "alone": return s.alone === a.on ? s : seen({ ...s, alone: a.on });
+    case "visible": return seen({ ...s, visible: a.on });
     case "data": return mark(s, a.id);
     case "exit": return mark(patch(s, a.id, (i) => ({ ...i, state: "exited", exit: { code: a.code, signal: a.signal } })), a.id);
     case "hint": {
@@ -88,7 +120,7 @@ export const endTitle = (command: string): string => SAY().ask(command);
 
 /** The shells of one project. Idle (no fetch, no subscriptions) until `enabled`; `visible` says the Terminal tab is on screen. */
 export function useShells(socket: ManagersSocket, root: string, enabled: boolean, visible: boolean) {
-  const [state, dispatch] = useReducer(reduceShells, undefined, emptyShells);
+  const [state, dispatch] = useReducer(reduceShells, undefined, () => emptyShells(readLayout(root)));
   const [error, setError] = useReducer((_: string | null, e: string | null) => e, null);
   const subscribed = useRef(new Set<string>());
 
@@ -124,12 +156,19 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
 
   useEffect(() => dispatch({ type: "visible", on: visible }), [visible]);
 
-  /** Starts a shell (a plain login shell when `command` is empty) and shows it. */
-  const create = async (command?: string): Promise<string | null> => {
+  const saved = useRef(state.layout);
+  useEffect(() => {
+    if (!state.loaded || saved.current === state.layout) return;
+    saved.current = state.layout;
+    writeLayout(root, state.layout);
+  }, [root, state.loaded, state.layout]);
+
+  /** Starts a shell (a plain login shell when `command` is empty) and shows it, `at` in a new pane. A failed start changes no layout. */
+  const create = async (command?: string, at?: SplitAt): Promise<string | null> => {
     try {
       const made = await apiJson<ShellInfo>("POST", `${BASE}?${q(root)}`, { json: command ? { command } : {} });
       await reload();
-      dispatch({ type: "select", id: made.id });
+      dispatch({ type: "select", id: made.id, at });
       return made.id;
     } catch (e) { setError(SAY().start(whyFailed(e))); return null; }
   };
@@ -148,5 +187,9 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
     try { await apiJson("PATCH", `${BASE}?${q(root)}&id=${encodeURIComponent(id)}`, { json: { dismiss: suggestionId } }); await reload(); }
     catch (e) { setError(SAY().dismiss(whyFailed(e))); }
   };
-  return { state, error, create, close, rename, dismissSuggestion, select: (id: string) => dispatch({ type: "select", id }) };
+  return { state, error, create, close, rename, dismissSuggestion, select: (id: string) => dispatch({ type: "select", id }),
+    /** Changes what is shown and where; `change` is one of the functions of terminal.layout.ts. */
+    arrange: useCallback((change: (layout: Layout) => Layout) => dispatch({ type: "arrange", change }), []),
+    /** The screen says whether only the focused pane is drawn. */
+    setAlone: useCallback((on: boolean) => dispatch({ type: "alone", on }), []) };
 }

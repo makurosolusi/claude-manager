@@ -76,11 +76,11 @@ export { PANEL_ID, PANEL_TOGGLE_ID };
 const START_WAIT_MS = 60_000;
 const START_POLL_MS = 400;
 
-interface Props { ctl: PanelController; rootId: string; /** The open chat: the agent browser of this chat is the one the Browser tab follows. */ chatId?: string | null; changes: ChangesState; onMention: (path: string) => void; /** A selection's "Mention in chat": chips in the composer. */ onMentionItems: (items: Mention[]) => void; /** "Ask Claude to fix": puts the text in the chat box; the owner presses send. */ onAsk: (text: string) => void }
+interface Props { ctl: PanelController; rootId: string; /** The open chat: the agent browser of this chat is the one the Browser tab follows. */ chatId?: string | null; changes: ChangesState; onMention: (path: string) => void; /** A selection's "Mention in chat": chips in the composer. */ onMentionItems: (items: Mention[]) => void; /** "Ask Claude to fix": puts the text in the chat box; the owner presses send. */ onAsk: (text: string) => void; /** "Go to terminal" asked for this one; kept until the panel has it. */ wantShell?: string | null; onWantedShell?: () => void }
 
 /** Files / Editor / Changes beside the chat from 1024 px, a full-screen sheet below. It is built on first open and then only hidden,
  *  and every open file keeps its own editor, so unsaved edits survive closing the panel and switching files. */
-export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention, onMentionItems, onAsk }: Props) {
+export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention, onMentionItems, onAsk, wantShell = null, onWantedShell }: Props) {
   const wide = useWide();
   const [built, setBuilt] = useState(ctl.open);
   const [files, setFiles] = useState<string[]>([]);
@@ -108,6 +108,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
   const setDirtyFor = useCallback((p: string, d: boolean) => setDirtyMap((m) => (!!m[p] === d ? m : { ...m, [p]: d })), []);
 
   usePanelShortcuts(ctl, () => void shells.create());
+  useEffect(() => { if (wantShell) { shells.select(wantShell); onWantedShell?.(); } }, [wantShell]);
   useEffect(() => { if (open) setBuilt(true); }, [open]);
   useEffect(() => { if (built) warmMonaco(); }, [built]);
   useAgentInputToast(socket, built, setToast);

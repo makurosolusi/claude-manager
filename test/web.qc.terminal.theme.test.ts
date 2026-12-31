@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
 // workspace.shell.tsx:70-72 lacks it (the first case fails on purpose). A fix also listens to matchMedia("(prefers-color-scheme: dark)") "change" and re-themes.
 // Source-level pin: the component files have no layout to render in this runner.
 
-const FILES = ["src/web/components/workspace.shell.tsx", "src/web/components/manager.session.terminal.ts"];
+const FILES = ["src/web/components/workspace.shell.view.tsx", "src/web/components/manager.session.terminal.ts"];
 
 describe("Terminal colours follow the system colour scheme", () => {
   for (const file of FILES) {

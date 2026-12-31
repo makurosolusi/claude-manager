@@ -10,6 +10,7 @@ import { DEFAULTS, hears, isChanged, pressFor, pressOf, useKeyLabel, type Action
 import { answerKeyOf, APP_NEW_CHAT, isAnswerFocusKey, isFilesKey, isHelpKey, isNewChatKey, isSearchKey, isSpeechPauseKey, messageKeyOf, type Press } from "./shortcuts.ts";
 import { FLOAT_LABEL, isAltShift } from "./workspace.floats.ts";
 import { isOpenFolderKey } from "./workspace.folders.ts";
+import { layoutKey, type LayoutKey } from "./terminal.layout.keys.ts";
 import { tabForAltKey } from "./workspace.panel.ts";
 import { sidebarKey } from "./workspace.sidebar.keys.ts";
 import { trayKey } from "./workspace.tray.ts";
@@ -42,6 +43,8 @@ const SAY = words(
     answer: "Allow or refuse, on that approval", message: "Next or previous message", newest: "Newest message", speech: "Pause or go on with the reply being read aloud", minimize: "Minimize the chat",
     dictate: "Dictate (tap, or hold while you talk)", conversation: "Start or pause a conversation", endConversation: "End the conversation", replies: "Voice replies on or off",
     box: "Go to the message box", question: "Just a question, or do it", attach: "Attach a file",
+    splitRight: "In a terminal: split right", splitDown: "In a terminal: split down", paneBack: "In a terminal: previous pane", paneNext: "In a terminal: next pane",
+    moveTerminal: "In a terminal: move it, then use the arrow keys", joinPanes: "In a terminal: join panes",
   },
   {
     search: "Cari semuanya", newChat: "Chat baru", findProject: "Cari proyek", nextNeeds: "Chat berikutnya yang menunggu Anda", files: "File dan tool", notes: "Notes",
@@ -51,6 +54,8 @@ const SAY = words(
     answer: "Izinkan atau tolak, di persetujuan itu", message: "Pesan berikutnya atau sebelumnya", newest: "Pesan terbaru", speech: "Jeda atau lanjutkan balasan yang dibacakan", minimize: "Kecilkan chat",
     dictate: "Dikte (tekan sebentar, atau tahan sambil bicara)", conversation: "Mulai atau jeda percakapan", endConversation: "Akhiri percakapan", replies: "Nyalakan atau matikan balasan suara",
     box: "Ke kotak pesan", question: "Hanya bertanya, atau kerjakan", attach: "Lampirkan file",
+    splitRight: "Di terminal: bagi ke kanan", splitDown: "Di terminal: bagi ke bawah", paneBack: "Di terminal: bagian sebelumnya", paneNext: "Di terminal: bagian berikutnya",
+    moveTerminal: "Di terminal: pindah, lalu tombol panah", joinPanes: "Di terminal: gabungkan bagian",
   },
 );
 
@@ -66,6 +71,12 @@ export function useAllKeys(): void { for (const id of ACTION_IDS) useKeyLabel(id
 const item = (label: keyof ReturnType<typeof SAY>, rest: Omit<Shortcut, "what">): Shortcut => ({ get what() { return SAY()[label]; }, ...rest });
 /** A row of the key table: its press is the key the action has when the row is drawn. */
 const action = (id: Exclude<ActionId, "jobs">, heard: Shortcut["heard"]): Shortcut => item(id, { id, press: (mac) => pressOf(id, mac), heard });
+
+/** A key that arranges terminals (terminal.layout.keys.ts), heard only with the focus in the terminal area. */
+const terminal = (label: keyof ReturnType<typeof SAY>, press: Shortcut["press"], is: (k: LayoutKey) => boolean): Shortcut =>
+  item(label, { press, heard: (e, mac) => { const k = layoutKey({ ...e, type: "keydown", code: e.code ?? "" }, mac); return !!k && is(k); } });
+const ALT_SHIFT = { altKey: true, shiftKey: true };
+const bracket = (code: "BracketLeft" | "BracketRight"): Shortcut["press"] => (mac) => pressFor({ code, mod: true, ...(mac ? {} : { shift: true }) }, mac);
 
 const NEW_CHAT = action("newChat", (e) => isNewChatKey(e, false));
 
@@ -112,6 +123,12 @@ export const MORE_SHORTCUTS: readonly Shortcut[] = [
   action("box", (e) => hears("box", e)),
   action("question", (e) => hears("question", e)),
   action("attach", (e) => hears("attach", e)),
+  terminal("splitRight", (mac) => pressFor({ code: "KeyD", mod: true, ...(mac ? {} : { shift: true }) }, mac), (k) => k.kind === "split" && k.side === "right"),
+  terminal("splitDown", (mac) => pressFor({ code: mac ? "KeyD" : "KeyE", mod: true, shift: true }, mac), (k) => k.kind === "split" && k.side === "down"),
+  terminal("paneBack", bracket("BracketLeft"), (k) => k.kind === "cycle" && k.by === -1),
+  terminal("paneNext", bracket("BracketRight"), (k) => k.kind === "cycle" && k.by === 1),
+  terminal("moveTerminal", plain("k", ALT_SHIFT), (k) => k.kind === "move"),
+  terminal("joinPanes", plain("x", ALT_SHIFT), (k) => k.kind === "join"),
 ];
 
 /** The keys of a press as the owner reads them: ["⌘", "⇧", "O"] on a Mac, ["Ctrl", "Shift", "O"] elsewhere; none for an empty press. */

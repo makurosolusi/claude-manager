@@ -1,0 +1,1 @@
+**See several terminals at once.** In the project page's Terminal tab, drag a tab to the side or below another terminal, or right-click and choose Split right or Split down; drag the bar between them to resize. It is all in the same place after a reload, and running programs keep going. [Open Projects](#/workspace)

@@ -1,5 +1,9 @@
-import { describe, expect, test } from "bun:test";
-import { NO_CHAT, NO_SELECTION, terminalMenuItems, type Say } from "../src/web/components/terminal.menu.tsx";
+import { afterEach, describe, expect, test } from "bun:test";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { layoutHints, MENU_SAY, terminalMenuItems, type Arrange, type Say } from "../src/web/components/terminal.menu.tsx";
+import { MORE_SHORTCUTS } from "../src/web/lib/shortcuts.list.ts";
+
+afterEach(() => setCurrentLang("en"));
 
 const make = (selection: string, chat: string | null, written: string[] = []) => {
   const calls: string[] = [];
@@ -17,13 +21,13 @@ describe("terminal context menu", () => {
   });
   test("with nothing selected the selection entries are disabled, the rest are not", () => {
     const { byId } = make("", "m1");
-    for (const id of ["copy", "ask", "mention"]) expect(byId(id).disabled).toBe(NO_SELECTION);
+    for (const id of ["copy", "ask", "mention"]) expect(byId(id).disabled).toBe(MENU_SAY().noSelection);
     for (const id of ["paste", "all", "clear", "rename"]) expect(byId(id).disabled).toBeUndefined();
   });
   test("manager entries need an open chat", () => {
     const { byId } = make("text", null);
-    expect(byId("ask").disabled).toBe(NO_CHAT);
-    expect(byId("mention").disabled).toBe(NO_CHAT);
+    expect(byId("ask").disabled).toBe(MENU_SAY().noChat);
+    expect(byId("mention").disabled).toBe(MENU_SAY().noChat);
     expect(byId("copy").disabled).toBeUndefined();
   });
   test("copy writes the selection and says Copied", async () => {
@@ -44,5 +48,39 @@ describe("terminal context menu", () => {
     byId("clear").onSelect();
     byId("rename").onSelect();
     expect(calls).toEqual(["paste:pasted", "focus", "all", "clear", "rename"]);
+  });
+});
+
+describe("arranging from the menu", () => {
+  const did: string[] = [];
+  const arrange = (over: Partial<Arrange> = {}): Arrange => ({ mac: true, room: () => true, split: (s) => did.push(`split ${s}`), moves: [], move: (s) => did.push(`move ${s}`), ...over });
+  const entries = (a: Arrange, tab = false) => terminalMenuItems({ term: null, chat: null, say: () => {}, rename: () => {}, tab, arrange: a, clipboard: undefined as never });
+
+  test("one terminal offers the two splits; moves and join come with what they can change", () => {
+    expect(entries(arrange(), true).map((i) => i.id)).toEqual(["rename", "split-right", "split-down"]);
+    const all = entries(arrange({ moves: [{ side: "left", room: true }, { side: "down", room: false }], join: () => did.push("join") }));
+    expect(all.slice(-5).map((i) => [i.label, i.disabled])).toEqual([["Split right", undefined], ["Split down", undefined], ["Move left", undefined], ["Move down", "Not enough room"], ["Join panes", undefined]]);
+    for (const id of ["split-right", "split-down", "move-left", "join"]) all.find((i) => i.id === id)!.onSelect();
+    expect(did).toEqual(["split right", "split down", "move left", "join"]);
+  });
+
+  test("in a narrow part only the side without room is off, and says why; Indonesian words", () => {
+    setCurrentLang("id");
+    const items = entries(arrange({ room: (s) => s === "down" }));
+    expect(items.slice(-2).map((i) => [i.label, i.disabled])).toEqual([["Bagi ke kanan", "Ruangnya tidak cukup"], ["Bagi ke bawah", undefined]]);
+  });
+
+  test("the keys beside the entries are the keys that work", () => {
+    for (const mac of [true, false]) {
+      const hint = layoutHints(mac);
+      for (const [label, words] of [["Split right", hint.splitRight], ["Split down", hint.splitDown], ["Join panes", hint.join], ["Move it", hint.left.slice(0, -2)]] as const) {
+        const row = MORE_SHORTCUTS.find((s) => s.what.toLowerCase().includes(label.toLowerCase()))!;
+        const press = row.press(mac);
+        const keys = [press.metaKey && "⌘", press.ctrlKey && "Ctrl", press.altKey && (mac ? "⌥" : "Alt"), press.shiftKey && (mac ? "⇧" : "Shift")].filter(Boolean);
+        for (const k of keys) expect(words).toContain(k as string);
+        expect(words.endsWith((press.code ?? press.key).replace("Key", "").toUpperCase())).toBe(true);
+        expect(row.heard?.({ ...press, key: press.key || press.code!.slice(3).toLowerCase() } as never, mac)).toBe(true);
+      }
+    }
   });
 });

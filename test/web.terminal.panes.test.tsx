@@ -1,0 +1,279 @@
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { ShellTab } from "../src/web/components/workspace.shell.tsx";
+import { dragBar, landingAt, landingRect, moveTarget, PANE_GAP_PX, TERMINAL_DRAG_TYPE } from "../src/web/components/workspace.shell.panes.tsx";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { isMacPlatform } from "../src/web/lib/terminal.keys.ts";
+import { emptyLayout, fits, move, panes, readLayout, rects, select, split, sync, type Layout } from "../src/web/lib/terminal.layout.ts";
+import { useShells, type ShellInfo } from "../src/web/lib/workspace.shells.ts";
+import { XTERM_URL } from "../src/server/xterm.asset.ts";
+import { installTinyDom, layout as dom, press, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
+
+const SIZE = { w: 800, h: 600 };
+const HEAD = 36;
+const ids = (...all: string[]) => all.map((id) => ({ id }));
+const where = (l: Layout) => panes(l).map((p) => `${p.tabs.join(",")}:${p.active}${p.id === l.focus ? "*" : ""}`);
+
+describe("where a dragged tab lands", () => {
+  const one = sync(emptyLayout(), ids("a", "b", "c"));
+  const two = split(one, one.focus, "right", "c"); // a,b | c
+  const land = (l: Layout, shell: string, x: number, y: number, size = SIZE, middles: number[] = []) => {
+    const drawn = rects(l, size.w, size.h, PANE_GAP_PX).panes;
+    return landingAt(l, shell, { x, y }, drawn, Object.fromEntries(drawn.map((p) => [p.id, HEAD])), size, () => middles);
+  };
+  const [left, right] = panes(two).map((p) => p.id) as [string, string];
+
+  test("a quarter splits, the middle joins, the strip gives the place between tabs", () => {
+    expect(land(two, "a", 600, 590)).toEqual({ pane: right, side: "down" });
+    expect(land(two, "a", 600, 300)).toEqual({ pane: right, side: "center" });
+    expect(land(one, "a", 150, 10, SIZE, [100, 200])).toEqual({ pane: one.focus, side: "center", index: 1 });
+  });
+  test("where nothing would change, and outside, nothing lands", () => {
+    expect(land(two, "c", 600, 300)).toBeNull();
+    expect(land(two, "c", 600, 590)).toBeNull(); // the only tab of its part
+    expect(land(one, "a", 50, 10, SIZE, [100, 200])).toBeNull();
+    expect(land(two, "a", -5, 300)).toBeNull();
+  });
+  test("320 px wide: no left and right, but up and down", () => {
+    const narrow = { w: 320, h: 600 };
+    expect([land(one, "a", 5, 300, narrow), land(one, "a", 315, 300, narrow)]).toEqual([null, null]);
+    expect(land(one, "a", 160, 590, narrow)).toEqual({ pane: one.focus, side: "down" });
+    expect(land(one, "a", 160, 50, narrow)).toEqual({ pane: one.focus, side: "up" });
+  });
+  test("the lit area is the half it takes", () => {
+    expect(landingRect({ x: 10, y: 20, w: 100, h: 200 }, "down")).toEqual({ x: 10, y: 120, w: 100, h: 100 });
+    expect(landingRect({ x: 10, y: 20, w: 100, h: 200 }, "center")).toEqual({ x: 10, y: 20, w: 100, h: 200 });
+  });
+  test("a move goes into the neighbour, else beside; none where it changes nothing", () => {
+    expect(moveTarget(two, "a", "right")).toEqual({ pane: right, side: "center" });
+    expect(moveTarget(two, "a", "left")).toEqual({ pane: left, side: "left" });
+    expect(moveTarget(two, "c", "down")).toBeNull();
+    expect(moveTarget(two, "none", "down")).toBeNull();
+  });
+  test("a bar stops where a part would get too small", () => {
+    const bar = (two.root as { id: string }).id;
+    const length = SIZE.w - PANE_GAP_PX;
+    const far = dragBar(two, bar, 5, length, SIZE);
+    expect(fits(far, SIZE.w, SIZE.h, PANE_GAP_PX)).toBe(true);
+    expect(Math.round(rects(far, SIZE.w, SIZE.h, PANE_GAP_PX).panes[0]!.w)).toBeLessThan(243);
+    expect(dragBar(two, "gone", 5, length, SIZE)).toBe(two);
+  });
+});
+
+// The whole tab in the tiny page, with a counted xterm in place of the real one.
+type El = HTMLElement & { childNodes: El[] };
+type Handlers = Record<string, (e: unknown) => void>;
+const made: { el: El | null; gone: boolean; focused: number }[] = [];
+const items: ShellInfo[] = [];
+let listFails = false;
+let startFails = false;
+let phone = false;
+let root: Root | null = null;
+let box: El;
+const undo: (() => void)[] = [];
+const sent: object[] = [];
+const heard = new Map<string, Set<(f: unknown) => void>>();
+const socket = {
+  shSend: (f: object) => (sent.push(f), true), shSubscribe() {}, shUnsubscribe() {}, fsSubscribe() {}, fsUnsubscribe() {},
+  on: (type: string, fn: (f: unknown) => void) => { const all = heard.get(type) ?? new Set(); heard.set(type, all.add(fn)); return () => all.delete(fn); },
+} as never;
+const shell = (id: string, over: Partial<ShellInfo> = {}): ShellInfo => ({ id, root: "proj", title: id, command: null, startedAt: "2026-12-11T00:00:00Z", state: "running", ports: [], ...over });
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+
+const propsOf = (el: El) => Object.entries(el).find(([k]) => k.startsWith("__reactProps$"))![1] as unknown as Handlers;
+const every = (el: El, is: (e: El) => boolean): El[] => el.childNodes.flatMap((c) => (c.nodeType === 1 ? [...(is(c) ? [c] : []), ...every(c, is)] : []));
+const attr = (name: string, value?: string) => every(box, (e) => (value === undefined ? e.hasAttribute(name) : e.getAttribute(name) === value));
+const area = () => attr("data-terminal-area")[0]!;
+const strips = () => attr("role", "tablist").map((s) => every(s, (e) => e.hasAttribute("data-shell")).map((e) => e.getAttribute("data-shell")).join(","));
+const views = () => every(box, (e) => /^Terminal /.test(e.getAttribute("aria-label") ?? "") && e.tagName === "DIV");
+const inView = () => views().filter((v) => !v.hasAttribute("hidden")).map((v) => v.getAttribute("aria-label")!.slice(9));
+
+function Tab() { return <ShellTab socket={socket} shells={useShells(socket, "proj", true, true)} />; }
+async function open() {
+  box = tinyBox() as El;
+  root = createRoot(box);
+  await act(async () => root!.render(<Tab />));
+  await settle();
+}
+const key = async (code: string, k: string, over: object = {}, target = "TEXTAREA") => {
+  const taken = { is: false };
+  const e = { type: "keydown", code, key: k, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...over };
+  await act(async () => propsOf(area()).onKeyDownCapture!({ ...e, nativeEvent: e, target: { tagName: target }, preventDefault() { taken.is = true; }, stopPropagation() {} }));
+  await settle();
+  return taken.is;
+};
+const SPLIT = isMacPlatform() ? { metaKey: true } : { ctrlKey: true, shiftKey: true };
+const splitKey = () => key("KeyD", "d", SPLIT);
+
+beforeAll(() => {
+  undo.push(installTinyDom(), stubDialog());
+  const g = globalThis as Record<string, unknown>;
+  const put = (name: string, value: unknown) => { const old = Object.getOwnPropertyDescriptor(g, name); Object.defineProperty(g, name, { value, configurable: true, writable: true }); undo.push(() => { if (old) Object.defineProperty(g, name, old); else delete g[name]; }); };
+  const store = new Map<string, string>();
+  put("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k), clear: () => store.clear() });
+  put("IS_REACT_ACT_ENVIRONMENT", true);
+  put("MutationObserver", class { observe() {} disconnect() {} });
+  put("matchMedia", (q: string) => ({ matches: q.includes("max-width") && phone, addEventListener() {}, removeEventListener() {} }));
+  put("getComputedStyle", () => ({ getPropertyValue: () => "" }));
+  put("fetch", async (url: string, init?: RequestInit) => {
+    if (url === "/api/session") return Response.json({ token: "t", readOnly: false });
+    if (init?.method === "POST") {
+      if (startFails) return Response.json({ error: "no more terminals" }, { status: 500 });
+      const s = shell(`n${items.length}`);
+      items.push(s);
+      return Response.json(s);
+    }
+    if (init?.method === "DELETE") { items.splice(items.findIndex((i) => url.endsWith(`&id=${i.id}`)), 1); return Response.json({ closed: true }); }
+    return listFails ? Response.json({ error: "busy" }, { status: 503 }) : Response.json({ items: [...items] });
+  });
+  const width = dom.clientWidth;
+  dom.clientWidth = () => SIZE.w;
+  const create = document.createElement;
+  document.createElement = ((name: string) => Object.assign(create(name), { clientHeight: SIZE.h, offsetHeight: HEAD, getContext: () => null, remove() {} })) as never;
+  undo.push(() => { dom.clientWidth = width; document.createElement = create; });
+  resetSession();
+  mock.module(XTERM_URL, () => ({
+    Terminal: class {
+      own = { el: null as El | null, gone: false, focused: 0 };
+      cols = 80; rows = 24; options = {}; buffer = { active: { type: "normal" } };
+      constructor() { made.push(this.own); }
+      open(el: El) { this.own.el = el; }
+      focus() { this.own.focused = Date.now() + made.reduce((n, m) => n + m.focused, 1); }
+      dispose() { this.own.gone = true; }
+      attachCustomKeyEventHandler() {} onData() { return { dispose() {} }; } onBinary() { return { dispose() {} }; }
+      getSelection() { return ""; } resize() {} reset() {} write() {} selectAll() {} clear() {} paste() {}
+    },
+  }));
+});
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = null;
+  made.length = 0;
+  sent.length = 0;
+  listFails = startFails = phone = false;
+  localStorage.clear();
+});
+afterAll(() => { resetSession(); undo.reverse().forEach((f) => f()); });
+
+const start = async (...all: ShellInfo[]) => { items.splice(0, items.length, ...all); await open(); };
+const lastFocused = () => [...made].sort((a, b) => b.focused - a.focused)[0]!.el!.getAttribute("aria-label");
+
+describe("the split Terminal tab", () => {
+  test("one part looks as before: one strip, a New button with its word, no bar", async () => {
+    await start(shell("a"), shell("b"));
+    expect([strips(), inView(), attr("role", "separator").length]).toEqual([["a,b"], ["a"], 0]);
+    expect(every(box, (e) => e.tagName === "BUTTON" && e.textContent === "New").length).toBe(1);
+    expect(attr("data-landing").length).toBe(0);
+  });
+
+  test("split right: the new terminal is in the right half with the keyboard, the left one is not drawn anew", async () => {
+    await start(shell("a"));
+    const before = views()[0];
+    expect(await splitKey()).toBe(true);
+    expect([strips(), inView(), lastFocused()]).toEqual([["a", "n1"], ["a", "n1"], "Terminal n1"]);
+    expect([views()[0] === before, made.length, made[0]!.gone]).toEqual([true, 2, false]);
+    expect(attr("role", "separator").length).toBe(1);
+    expect(sent.filter((f) => (f as { type: string }).type === "shin")).toEqual([]);
+  });
+
+  test("dragged to the lower quarter of another part: it lights up, then sits there, with the same element and xterm", async () => {
+    await start(shell("a"), shell("api"));
+    await splitKey();
+    const node = views().find((v) => v.getAttribute("aria-label") === "Terminal api");
+    const count = made.length;
+    const data = new Map<string, string>();
+    const at = (x: number, y: number) => ({ clientX: x, clientY: y, preventDefault() {}, dataTransfer: { setData: (k: string, v: string) => data.set(k, v) }, currentTarget: area(), relatedTarget: null });
+    const drag = () => act(async () => propsOf(attr("data-shell", "api")[0]!).onDragStart!(at(0, 0)));
+    const over = (x: number, y: number) => act(async () => propsOf(area()).onDragOver!(at(x, y)));
+    await drag();
+    expect([...data.keys()]).toEqual([TERMINAL_DRAG_TYPE]); // no plain text: a text box takes nothing
+    await over(600, 590);
+    expect(attr("data-landing", "area").length).toBe(1);
+    await act(async () => propsOf(attr("data-shell", "api")[0]!).onDragEnd!({})); // Escape, or let go outside
+    expect([attr("data-landing").length, strips()]).toEqual([0, ["a,api", "n2"]]);
+    await drag();
+    await over(600, 590);
+    await act(async () => propsOf(area()).onDrop!(at(600, 590)));
+    await settle();
+    expect([strips(), inView(), attr("data-landing").length]).toEqual([["a", "n2", "api"], ["a", "api", "n2"], 0]);
+    expect([views().find((v) => v.getAttribute("aria-label") === "Terminal api") === node, made.length, made.some((m) => m.gone)]).toEqual([true, count, false]);
+    expect(lastFocused()).toBe("Terminal api");
+    expect(attr("role", "status")[0]!.textContent).toBe("Moved api down");
+  });
+
+  test("the move key waits for an arrow; join brings all back to one part; no xterm is made again", async () => {
+    await start(shell("a"), shell("b"));
+    await key("KeyK", "k", { altKey: true, shiftKey: true });
+    expect(await key("ArrowDown", "ArrowDown")).toBe(true);
+    expect(strips()).toEqual(["b", "a"]);
+    await key("KeyX", "x", { altKey: true, shiftKey: true });
+    expect([strips().length, made.length]).toEqual([1, 2]);
+    expect(await key("ArrowDown", "ArrowDown")).toBe(false); // nothing waits any more: the shell's own key
+  });
+
+  test("Ctrl+D is the shell's own; a name being typed takes no terminal key", async () => {
+    await start(shell("a"));
+    expect(await key("KeyD", "d", { ctrlKey: true })).toBe(false);
+    expect(await key("KeyD", "d", SPLIT, "INPUT")).toBe(false);
+    expect(strips()).toEqual(["a"]);
+  });
+
+  test("the last tab of a part closed: the part is gone", async () => {
+    await start(shell("a"));
+    await splitKey();
+    await act(async () => press(box, "Close n1"));
+    await settle();
+    expect([strips(), inView(), attr("role", "separator").length]).toEqual([["a"], ["a"], 0]);
+  });
+
+  test("a failed start shows the error and leaves no empty half", async () => {
+    await start(shell("a"));
+    startFails = true;
+    await splitKey();
+    expect(strips()).toEqual(["a"]);
+    expect(attr("role", "alert")[0]!.textContent).toContain("Couldn't start a terminal.");
+  });
+
+  test("after a reload the arrangement is back, also when the list fails at first; it is never overwritten by an empty one", async () => {
+    await start(shell("a"));
+    await splitKey();
+    const kept = readLayout("proj");
+    expect(where(kept)).toEqual(["a:a", "n1:n1*"]);
+    await act(async () => root!.unmount());
+    listFails = true;
+    await open();
+    expect([readLayout("proj"), attr("role", "alert").length, strips()]).toEqual([kept, 1, [""]]);
+    listFails = false;
+    await act(async () => heard.get("connection")!.forEach((f) => f({ up: true })));
+    await settle();
+    expect([strips(), readLayout("proj")]).toEqual([["a", "n1"], kept]);
+  });
+
+  test("on a phone one terminal at a time with every tab in one strip; the arrangement is kept", async () => {
+    await start(shell("a"));
+    await splitKey();
+    const kept = readLayout("proj");
+    await act(async () => root!.unmount());
+    phone = true;
+    await open();
+    expect([strips(), inView(), attr("role", "separator").length]).toEqual([["a,n1"], ["n1"], 0]);
+    await act(async () => propsOf(attr("id", "shell-tab-a")[0]!).onClick!({}));
+    expect([inView(), panes(readLayout("proj")).length]).toEqual([["a"], 2]);
+    expect(where(select(readLayout("proj"), "n1"))).toEqual(where(kept));
+  });
+
+  test("a terminal an agent opens leaves the focus and the shown tabs, and its tab is marked", async () => {
+    await start(shell("a"));
+    await splitKey();
+    items.push(shell("x", { owner: { managerId: "m", name: "kiwi" } }));
+    await act(async () => heard.get("sh.list")!.forEach((f) => f({ root: "proj", items: [...items] })));
+    await settle();
+    expect([inView(), lastFocused(), attr("data-marker", "activity").length]).toEqual([["a", "n1"], "Terminal n1", 1]);
+  });
+});
+
+test("a move keeps every shell exactly once", () => {
+  const l = sync(emptyLayout(), ids("a", "b"));
+  expect(where(move(l, "b", l.focus, "right"))).toEqual(["a:a", "b:b*"]);
+});

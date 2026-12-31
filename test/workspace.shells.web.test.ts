@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { createShellLink } from "../src/web/components/workspace.shell.tsx";
+import { createShellLink } from "../src/web/components/workspace.shell.view.tsx";
 import { ManagersSocket, type ShellSend, type SocketLike } from "../src/web/lib/managers.socket.ts";
+import { panes, split, type Layout } from "../src/web/lib/terminal.layout.ts";
 import { closeShell, emptyShells, endTitle, reduceShells, shellStatus, type ShellInfo, type ShellsAction, type ShellsState } from "../src/web/lib/workspace.shells.ts";
 
 // test-only fixtures
@@ -63,8 +64,8 @@ describe("one view of a shell (size holder and replay)", () => {
     const t = {
       cols: 80, rows: 24, buffer: { active: { type: over.alternate ? "alternate" : "normal" } },
       resize(cols: number, rows: number) { this.cols = cols; this.rows = rows; },
-      reset() {},
-      write(_d: Uint8Array, done?: () => void) { state.parsed = () => done?.(); },
+      wrote: [] as string[],
+      write(d: Uint8Array | string, done?: () => void) { this.wrote.push(typeof d === "string" ? d : new TextDecoder().decode(d)); state.parsed = () => done?.(); },
     };
     const link = createShellLink({ t, socket: { shSend: (f) => (sent.push(f), true) }, id: "a", isLog: () => !!over.log, grid: () => state.box, onMine: (m) => (state.mine = m) });
     const take = () => sent.splice(0).map((f) => (f.type === "shin" ? `in ${atob(f.data)}` : `${f.cols}x${f.rows}${f.claim ? " claim" : ""}`));
@@ -105,6 +106,13 @@ describe("one view of a shell (size holder and replay)", () => {
     expect(v.take()).toEqual([]); // not full screen: no redraw nudge
     v.link.input("x");
     expect(v.take()).toEqual(["in x"]);
+  });
+
+  test("two snapshots right after each other: the second empties the terminal in its turn, so nothing stands there twice", () => {
+    const v = view();
+    v.link.snapshot({ data: btoa("hello"), cols: 100, rows: 30 });
+    v.link.snapshot({ data: btoa("hello"), cols: 100, rows: 30 });
+    expect(v.t.wrote).toEqual(["\x1bc", "hello", "\x1bc", "hello"]);
   });
 
   test("a full-screen program at an unchanged size is made to draw again; a changed size is enough by itself", () => {
@@ -162,6 +170,52 @@ describe("closing a shell (X4)", () => {
     } finally {
       globalThis.fetch = real;
     }
+  });
+});
+
+describe("what is shown where", () => {
+  const list = (...items: ShellInfo[]): ShellsAction => ({ type: "list", items });
+  const where = (l: Layout) => panes(l).map((p) => `${p.tabs.join(",")}:${p.active}${p.id === l.focus ? "*" : ""}`);
+  const [a, b, c] = [shell("a"), shell("b"), shell("c")];
+  const one = run(emptyShells(), { type: "visible", on: true }, list(a, b));
+  const two = run(one, list(a, b, c), { type: "select", id: "c", at: { pane: one.layout.focus, side: "right" } });
+
+  test("a new shell asked for beside a pane gets its own part and the focus; the other stays shown", () => {
+    expect([where(two.layout), two.active]).toEqual([["a,b:a", "c:c*"], "c"]);
+  });
+
+  test("the layout from before stays untouched until the list was read, then it takes the living shells", () => {
+    const start = emptyShells(two.layout);
+    expect([start.loaded, start.active, run(start, { type: "data", id: "a" }).layout === two.layout]).toEqual([false, "c", true]);
+    const read = run(start, list(a, b, c));
+    expect([read.loaded, read.layout === two.layout]).toEqual([true, true]);
+    expect(where(run(read, list(a, b)).layout)).toEqual(["a,b:a*"]); // the last tab of a part ended: the part goes, the neighbour takes over
+  });
+
+  test("a shell asked for before it is listed is shown once it is, and only that once", () => {
+    const early = run(emptyShells(), { type: "select", id: "b" });
+    expect(early.active).toBeNull();
+    const read = run(early, list(a, b));
+    expect([read.active, read.wanted]).toEqual(["b", null]);
+    expect(run(one, { type: "select", id: "gone" }, list(a, b), list(a, b, shell("gone"))).active).toBe("a");
+  });
+
+  test("a terminal an agent opens changes no focus and no shown tab, and its tab is marked", () => {
+    const s = run(two, list(a, b, c, shell("d", { owner: { managerId: "m", name: "x" } })));
+    expect([where(s.layout), s.activity]).toEqual([["a,b:a", "c,d:c*"], { d: true }]);
+    expect(run(emptyShells(), list(shell("d", { owner: { managerId: "m", name: "x" } }))).activity).toEqual({}); // there before: not new
+  });
+
+  test("every shown shell counts as seen, but only the focused one while the others have no room", () => {
+    expect(run(two, { type: "data", id: "a" }, { type: "data", id: "b" }, { type: "data", id: "c" }).activity).toEqual({ b: true });
+    const alone = run(two, { type: "alone", on: true }, { type: "data", id: "a" });
+    expect(alone.activity).toEqual({ a: true });
+    expect(run(alone, { type: "alone", on: false }).activity).toEqual({});
+  });
+
+  test("an arrangement that changes nothing keeps the state", () => {
+    expect(run(two, { type: "arrange", change: (l) => l })).toBe(two);
+    expect(where(run(two, { type: "arrange", change: (l) => split(l, l.focus, "down", "b") }).layout)).toEqual(["a:a", "c:c", "b:b*"]);
   });
 });
 

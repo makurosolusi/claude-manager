@@ -29,6 +29,7 @@ import { ManagersApiError, rename, whyOf } from "@/lib/managers.client.ts";
 import { hasNativeBridge, rootForOpened } from "@/lib/native.bridge.ts";
 import { isOpenFolderKey } from "@/lib/workspace.folders.ts";
 import { useLine } from "@/lib/line.ts";
+import { onTerminalShow } from "@/lib/terminal.goto.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { isPassing } from "@/lib/read.retry.ts";
 import { useChanges } from "@/lib/workspace.changes.ts";
@@ -155,6 +156,10 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const changes = useChanges(root?.id, showPanel);
   const [mention, setMention] = useQuoteInsert();
   usePanelLink(ctl, root?.id, params);
+  // "Go to terminal": the panel may still have to download, so the wanted shell waits here for it.
+  const [wantShell, setWantShell] = useState<string | null>(null);
+  const { setTab, setMin, setOpen: setPanelOpen } = ctl;
+  useEffect(() => (showPanel ? onTerminalShow((shell) => { setTab("terminal"); setMin(false); setPanelOpen(true); setWantShell(shell); }) : undefined), [showPanel, setTab, setMin, setPanelOpen]);
   // Who answers a new chat: the link's `agent`, the owner's pick for this project, its default team, else Manager (never plain by fallback).
   const { agent, waits: agentWaits, pick: pickAgent, divisions } = useNewChatAgent(root?.id, params.get("agent"));
   const { auth, signIn, setSignIn, openSignIn, gate } = useSignIn(readOnly);
@@ -283,7 +288,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       chat={chatMenu()}
       newChatHref={workspaceHref(root?.id)}
       notice={tidy.toast && <UndoToast toast={tidy.toast} onUndo={tidy.toast.undo && tidy.undo} onClose={tidy.dismiss} />}
-      panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, max: ctl.max && (ctl.tab === "preview" || ctl.tab === "terminal"), min: ctl.min && ctl.tab === "terminal", node: <WorkspacePanel key={here.id} ctl={ctl} rootId={here.id} chatId={chat ?? null} changes={changes} onMention={(path) => { const text = mentionToken(path); if (text) setMention((m) => ({ text, n: (m?.n ?? 0) + 1 })); }} onMentionItems={(items) => setMention((m) => ({ items, n: (m?.n ?? 0) + 1 }))} onAsk={(text) => setMention((m) => ({ text, n: (m?.n ?? 0) + 1 }))} /> } : undefined}
+      panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, max: ctl.max && (ctl.tab === "preview" || ctl.tab === "terminal"), min: ctl.min && ctl.tab === "terminal", node: <WorkspacePanel key={here.id} ctl={ctl} rootId={here.id} chatId={chat ?? null} changes={changes} wantShell={wantShell} onWantedShell={() => setWantShell(null)} onMention={(path) => { const text = mentionToken(path); if (text) setMention((m) => ({ text, n: (m?.n ?? 0) + 1 })); }} onMentionItems={(items) => setMention((m) => ({ items, n: (m?.n ?? 0) + 1 }))} onAsk={(text) => setMention((m) => ({ text, n: (m?.n ?? 0) + 1 }))} /> } : undefined}
       tasks={place === "panel" && roots ? { docked: tasksDocked, node: tasksDocked ? <TasksPanel place="panel" params={params}>{tasksView}</TasksPanel> : <TasksDrawer params={params}><TasksPanel place="panel" params={params} autoFocus>{tasksView}</TasksPanel></TasksDrawer> } : undefined}
       rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={() => { close(); first.close(); }} onChanged={recents.reload} onRootsChanged={reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} onFolder={onFolder} />}
     >
