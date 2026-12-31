@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, MousePointer2 } from "lucide-react";
 import { useState } from "react";
 import { VoiceChip } from "@/components/pointing.chip.tsx";
 import { END_ICON, endLine, Steps } from "@/components/quick.row.tsx";
@@ -11,8 +11,8 @@ import type { QuickPast } from "../../voice/quick.types.ts";
 // An ended voice order where he said it in the chat (T-2373): his words, how it ended, its steps.
 
 const SAY = words(
-  { chip: "Voice order", onMac: (ended: string, mac: string) => `${ended} on ${mac}` },
-  { chip: "Perintah suara", onMac: (ended, mac) => `${ended} di ${mac}` },
+  { chip: "Voice order", typed: "On screen", onMac: (ended: string, mac: string) => `${ended} on ${mac}` },
+  { chip: "Perintah suara", typed: "Di layar", onMac: (ended, mac) => `${ended} di ${mac}` },
 );
 
 export function QuickPastRow({ order, name }: { order: QuickPast; name?: string }) {
@@ -31,15 +31,16 @@ export function QuickPastRow({ order, name }: { order: QuickPast; name?: string 
     </>
   );
   return (
-    <section aria-label={t.chip} className="flex min-w-0 flex-col gap-2">
+    <section aria-label={order.typed ? t.typed : t.chip} className="flex min-w-0 flex-col gap-2">
       <div className="min-w-0">
         {order.words && <UserBubble>{order.words}</UserBubble>}
         <div className="mt-1 flex min-w-0 flex-wrap items-center justify-end gap-2">
-          <VoiceChip label={t.chip} />
+          {order.typed ? <VoiceChip label={t.typed} icon={MousePointer2} /> : <VoiceChip label={t.chip} />}
           {hasHisLine(order.at) && <HisLine at={order.at} />}
         </div>
       </div>
       <div className="flex min-w-0 flex-col items-start gap-1 text-xs text-muted-foreground">
+        {order.said && <p className="max-w-full text-sm break-words whitespace-pre-wrap text-foreground">{order.said}</p>}
         {did.length > 0 ? (
           <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex max-w-full min-w-0 items-start gap-1.5 rounded-sm text-left hover:underline focus-ring max-sm:min-h-11 max-sm:items-center">
             {line}

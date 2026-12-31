@@ -5,7 +5,7 @@ import { takeEscape } from "@/lib/escape.ts";
 
 const GAP_PX = 4;
 const EDGE_PX = 8;
-const ITEMS = "[role=menuitem]:not(:disabled),[role=menuitemradio]:not(:disabled)";
+const ITEMS = "[role=menuitem]:not(:disabled),[role=menuitemradio]:not(:disabled),[role=menuitemcheckbox]:not(:disabled)";
 
 /** Index the focus moves to for a menu key, or null for other keys (wraps at both ends). */
 export function menuStep(key: string, at: number, count: number): number | null {

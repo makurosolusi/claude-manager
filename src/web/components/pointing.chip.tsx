@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { AudioLines, MousePointer2, X } from "lucide-react";
+import { AudioLines, MousePointer2, X, type LucideIcon } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
 import { SentMatter } from "@/components/matter.again.tsx";
 import { AnotherChat } from "@/components/pointing.need.tsx";
@@ -19,7 +19,7 @@ import { splitReply, type Reply as ReplyQuote } from "../../tasks/reply.line.ts"
 
 const SAY = words(
   {
-    byVoice: "With a note on the voice order",
+    byVoice: "With a note on this order",
     pointing: "Pointing at", maybe: "May be pointing at", about: "About", remove: "Remove what you point at",
     quoted: (quote: string) => `Go to what you quoted: ${quote}`,
     ownMessage: "Your message", managerMessage: "The manager's message", toMessage: (start: string) => `Go to that message: ${start}`,
@@ -28,7 +28,7 @@ const SAY = words(
     quickNeed: ["Explain simply", "What do you advise?", "What if I wait?"],
   },
   {
-    byVoice: "Disertai catatan perintah suara",
+    byVoice: "Disertai catatan perintah ini",
     pointing: "Menunjuk", maybe: "Mungkin menunjuk", about: "Tentang", remove: "Hapus yang Anda tunjuk",
     quoted: (quote) => `Buka bagian yang Anda kutip: ${quote}`,
     ownMessage: "Pesan Anda", managerMessage: "Pesan manager", toMessage: (start) => `Ke pesan itu: ${start}`,
@@ -181,11 +181,11 @@ function ByVoice({ note }: { note: string }) {
   return <VoiceChip label={SAY().byVoice} title={note} />;
 }
 
-/** The quiet chip under his words that says they were spoken. */
-export function VoiceChip({ label, title }: { label: string; title?: string }) {
+/** The quiet chip under his words that says they were spoken; `icon` for one that says something else. */
+export function VoiceChip({ label, title, icon: Icon = AudioLines }: { label: string; title?: string; icon?: LucideIcon }) {
   return (
     <span title={title} className={`${CHIP} px-2`}>
-      <AudioLines aria-hidden className="size-3 flex-none" />
+      <Icon aria-hidden className="size-3 flex-none" />
       <span className="truncate">{label}</span>
     </span>
   );
