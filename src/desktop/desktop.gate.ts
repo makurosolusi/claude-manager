@@ -97,12 +97,12 @@ function badScroll(act: Record<string, unknown>): string | null {
 /** All points of a drawing this near each other are a press. */
 const PRESS_SPAN = 3;
 const NO_LENGTH = "This line has no length. Use click for a press.";
-/** All of a drawing within the size of a button, which would take it for a press. */
+/** A stroke within the size of a button, which would take it for a press. */
 const BUTTON_SPAN = 48;
-export const isDot = (act: Act): boolean => act.verb === "draw" && [0, 1].every((i) => {
-  const all = act.strokes.flat().map((p) => p[i]!);
+export const isDot = (act: Act): boolean => act.verb === "draw" && act.strokes.some((stroke) => [0, 1].every((i) => {
+  const all = stroke.map((p) => p[i]!);
   return Math.max(...all) - Math.min(...all) <= BUTTON_SPAN;
-});
+}));
 
 function badStrokes(strokes: unknown): string | null {
   if (!Array.isArray(strokes) || !strokes.length || strokes.length > STROKES_MAX) return `A drawing has 1 to ${STROKES_MAX} strokes.`;
@@ -433,9 +433,9 @@ function risky(act: Act, probe: Probe, names: boolean, lean: Lean): Extract<Verd
   // A bare "Stop" does not say what it stops; its id may.
   const words = [...targets.flatMap((t) => [nameOf(t), t.help, isBareStop(nameOf(t)) ? idWords(t.id ?? "") : ""]), ...said];
   const own = opensWindow(act, probe.target) ? words.map(withoutReplacing) : words;
-  const vague = names && [...targets.map(nameOf), ...said, effect].some(isVague);
+  const vague = [...targets.map(nameOf), ...said, effect].some(isVague);
   if (vague) lean.around = true; // also when nothing risky is there now
-  const texts = [...own, effect, ...(vague ? targets.flatMap((t) => t.context) : [])];
+  const texts = [...own, effect, ...(vague ? [probe.target, probe.to].flatMap((t) => t?.context ?? []) : [])];
   const found = riskOf(texts) ?? (texts.some(isOtherRisk) ? "send" : texts.some(isEnding) ? "protected-app" : null);
   if (!found) return null;
   const onElement = own.some((t) => riskOf([t]) || isEnding(t)) || !effect;
@@ -540,9 +540,19 @@ const SENTENCE_RE = /\p{L}.*[.?!]$/u;
 const isQuestion = (context: string[]): boolean =>
   context.map(tidy).some((s) => !CALCULATOR_CLEARS.has(s.toLowerCase()) && (riskOf([s], ["delete"]) !== null || isVague(s) || DECLINE_RE.test(s) || SENTENCE_RE.test(s)));
 
-/** The texts around a target that ask or warn of something. New ones make it another press; what else changes there, as a clock or a list of processes, does not. */
+/** Several words that are no name: "This cannot be undone", but not "Google Chrome Helper". Letters without a small form count by their number. */
+const isMessage = (s: string): boolean => {
+  const words = s.split(/\s+/).filter((w) => /\p{L}/u.test(w));
+  return (words.length > 1 && words.some((w) => /^\P{L}*\p{Ll}/u.test(w))) || (s.match(/\p{Lo}/gu)?.length ?? 0) > 5;
+};
+
+/**
+ * The texts around a target that ask, warn or tell something. New ones make it another press; what else changes there does not:
+ * a clock, a meter, a list of processes.
+ */
 export const warnings = (context: string[]): string[] =>
-  context.map(tidy).filter((s) => riskOf([s]) !== null || isOtherRisk(s) || isEnding(s) || isVague(s) || DECLINE_RE.test(s) || SENTENCE_RE.test(s) || s.includes("?"));
+  context.map(tidy).filter((s) => riskOf([s]) !== null || isOtherRisk(s) || isEnding(s) || isVague(s) || DECLINE_RE.test(s) || SENTENCE_RE.test(s) || /\?|\by\/n\b/i.test(s) || isMessage(s))
+    .map((s) => s.replace(/\p{N}+/gu, ""));
 
 function isClearingCalculator(act: Act, p: Probe, lean: Lean): boolean {
   const t = p.target, effect = tidy(p.effect ?? "");

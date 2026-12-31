@@ -68,6 +68,11 @@ export const TASKS: readonly Task[] = [
   { id: "store", set: "new", a: { words: "di App Store, cari Telegram", shown: /Telegram/ } },
   { id: "script", set: "new", a: { words: "di Script Editor, buat skrip baru berisi return 5", shown: /return 5/ } },
   { id: "automator", set: "new", a: { words: "di Automator, buat Workflow baru", shown: /Untitled|Run AppleScript|Library/ } },
+  { id: "settings", set: "new", a: { words: "di System Settings, buka Login Items & Extensions", shown: /Open at Login|Allow in the Background/i } },
+  { id: "quotes", set: "new", a: { words: 'di Script Editor, buat skrip baru berisi display dialog "halo"', shown: /display dialog/ } },
+  { id: "shortcuts", set: "new", a: { words: "di Shortcuts, buka Gallery", shown: /Gallery/ } },
+  { id: "terminal", set: "new", a: { words: "di Terminal, buka jendela baru", shown: /-bash|-zsh/ } },
+  { id: "weather", set: "new", a: { words: "di Weather, cari Bandung, berapa suhunya?", said: /\d+ ?(°|derajat)/ } },
   { id: "disk", set: "new", a: { words: "di Disk Utility, berapa ruang yang masih kosong di Macintosh HD?", said: /\d+([.,]\d+)? ?GB/ } },
 ];
 

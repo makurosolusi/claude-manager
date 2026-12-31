@@ -107,7 +107,9 @@ describe("a protected program", () => {
   });
 
   test("a new warning around the target needs a new look, other words that change do not", async () => {
-    for (const [context, looks] of [[["$ ls", "Delete all files? (y/N)"], 2], [["$ ls", "Really stop now?"], 2], [["$ ls", "12:41", "node 14%"], 1]] as const) {
+    for (const [context, looks] of [[["$ ls", "Delete all files? (y/N)"], 2], [["$ ls", "Really stop now?"], 2],
+      [["$ ls", "All data on this disk will be lost"], 2], [["$ ls", "This cannot be undone"], 2], [["$ ls", "Proceed (y/n)"], 2], [["$ ls", "Semua data akan hilang"], 2], [["$ ls", "すべてのデータが消えます"], 2],
+      [["$ ls", "12:41", "node 14%"], 1], [["$ ls", "Google Chrome Helper (Renderer)", "com.apple.WebKit.Networking"], 1], [[], 1]] as const) {
       const r = makeRig(), before = shell({ around: "a-1", target: target("shell", { role: "AXTextArea", context: ["$ ls"] }) });
       r.rig.probe = before;
       r.rig.second.word = "none";
@@ -181,12 +183,20 @@ describe("a protected program", () => {
       expect([name, verdict(key("cmd+p"), on(NEW, name, "AXTextArea"))]).toEqual([name, { unknown: "shortcut", name }]);
       expect(verdict(key("cmd+p"), on(NEW, name, "AXTextArea", { effect: "Delete" }))).toMatchObject({ ask: "delete" });
     }
+    // "OK" in the menu or as the default button says nothing: what stands around it does.
+    for (const effect of ["Continue", "OK"]) for (const role of ["AXTextArea", "AXList"]) {
+      expect([effect, role, verdict(key("cmd+shift+k"), on(NEW, "", role, { effect }, { context: ["Delete all files?"] }))]).toMatchObject([effect, role, { ask: "delete" }]);
+    }
     expect(verdict(key("cmd+enter"), on(NEW, "Pay", "AXTextField"))).toMatchObject({ ask: "pay" });
   });
 
   test("a drawing no larger than a button is a press for it: what has no name is looked at", async () => {
     const draw = (...stroke: [number, number][]): Step => ({ verb: "draw", at, strokes: [stroke] }), group = on(NEW, "", "AXGroup");
     expect(verdict(draw([5, 5], [8, 8]), group)).toEqual({ unknown: "unnamed", name: "" });
+    // Each stroke is a press of its own, however far from the next.
+    expect(verdict({ verb: "draw", at, strokes: [[[10, 10]], [[200, 10]]] }, group)).toEqual({ unknown: "unnamed", name: "" });
+    expect(verdict({ verb: "draw", at, strokes: [[[0, 0], [200, 0]], [[90, 90], [95, 95]]] }, group)).toEqual({ unknown: "unnamed", name: "" });
+    expect(verdict({ verb: "draw", at, strokes: [[[0, 0], [200, 0]], [[0, 50], [0, 150]]] }, group)).toEqual({ go: true });
     expect(verdict(draw([5, 5], [90, 8]), group)).toEqual({ go: true });
     const done = await go(group, draw([5, 5], [8, 8]), NONE, "none");
     expect(told(done)).toEqual(GOES);

@@ -851,11 +851,15 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const aimed = () => (seen.meant ??= traits(probe)) === traits(probe) && probe.spot === aim.spot;
     /** The title he saw, once a part of a drawing went out with his Yes. */
     let yesTitle: string | undefined;
-    /** The second look's last word, and what it was about: the place, the title and the warnings around it. A clock that changes around a button costs no new one. */
-    let word: { about: string; leads: Consequence | null } | undefined;
+    /** The second look's last word, and what it was about: the place with its title, and the warnings around it. */
+    let word: { place: string; warned: string[]; leads: Consequence | null } | undefined;
+    /** A part of the drawing went out: it changes the title and what lies under the next part. */
+    let drawn = false;
     /** How many second looks there were, and how long they took: that is not the target's changing. */
     let looks = 0, lookedMs = 0;
-    const about = () => JSON.stringify([probe.hash, probe.title, [probe.target, probe.to].flatMap((t) => (t ? warnings(t.context) : []))]);
+    const about = () => ({ place: JSON.stringify([probe.hash, probe.title]), warned: [probe.target, probe.to].flatMap((t) => (t ? warnings(t.context) : [])) });
+    /** Its word holds while nothing new is said around the same place. A clock that changes around a button costs no new look. */
+    const holds = (w: NonNullable<typeof word>, now = about()) => (drawn || w.place === now.place) && now.warned.every((s) => w.warned.includes(s));
     /** Every rule on `probe`, then the witnesses. `lean`: it may go only while what is around the target stays the same too. `lost`: not what was meant. `look`: the second look is to be asked. */
     const weigh = (): { end: { ok: true; note: string } | Refusal } | ({ key: string } & Extract<Settled, { ask: unknown }>) | { look: true } | { lean: boolean; yes: boolean; said: Pick<DesktopAudit, "leads" | "by"> } | { lost: true } => {
       let key: string;
@@ -883,7 +887,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
         const own = tidying === "discard" && whole.verb === "click" && "ask" in verdict && verdict.ask === "delete" && tidy.mayDiscard(turn, nameOf(probe.target));
         return own ? { lean: true, yes: false, said: {} } : { end: no("denied") };
       }
-      const r = settled(verdict, { act: whole, probe, claim, yes: yes.has(key), choice: settings().asks, seen: word?.about === about() ? word.leads : undefined });
+      const r = settled(verdict, { act: whole, probe, claim, yes: yes.has(key), choice: settings().asks, seen: word && holds(word) ? word.leads : undefined });
       if ("refuse" in r) return { end: no(r.refuse, r.what) };
       if ("look" in r) return r;
       if ("go" in r) return { lean: r.lean ?? leansOnAround(whole, probe, yes, agent), yes: yes.has(key), said: r.by ? { leads: r.leads, by: r.by } : {} };
@@ -897,7 +901,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       const asked = about(), since = deps.now();
       const leads = await secondWord(turn, whole, probe);
       lookedMs += deps.now() - since;
-      word = { about: asked, leads };
+      word = { ...asked, leads };
       return recheck(turn) ?? (turn.gone() ? nobodyWaits() : null);
     };
     /** The same, and what the rules cannot tell goes to the second look, a question to the owner: always about the probe whose picture is shown. */
@@ -1008,6 +1012,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
         differ(before);
         if (end) return end;
       }
+      drawn = true;
       if (i === 0 && "yes" in goes && goes.yes) yesTitle = probe.title;
       sync();
       if (epoch !== was.epoch) {
