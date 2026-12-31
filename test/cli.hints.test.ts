@@ -13,7 +13,7 @@ const FAST_PATHS: Record<string, string> = { hook: "", mcp: "Usage: claude-manag
 const HINT = /(?:^[ \t]*|["'`>(]|\b(?:run|Run|with|with:|Run:|Usage:|see:|pair:|then|use) )claude-manager ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?/gm;
 /** Quoted messages that start with the product name ("`claude-manager host is not running`") are prose, not hints. */
 // ponytail: a word list, not a parser; add a word when a new message trips it
-const PROSE = new Set(["is", "isn", "does", "did", "by", "closed", "exited", "restart", "was", "has", "will", "can", "settings", "asks", "installs"]);
+const PROSE = new Set(["is", "isn", "does", "did", "by", "closed", "exited", "restart", "was", "has", "will", "can", "settings", "asks", "installs", "on", "di"]);
 /**
  * A message in any language whose subject is the product: the quote opens on its name and plain words follow up to a mark
  * that ends a sentence. A quoted command ends at its quote instead, has a flag or a placeholder, or stands alone ("x ...").
