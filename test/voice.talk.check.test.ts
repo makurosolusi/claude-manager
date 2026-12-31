@@ -1,14 +1,14 @@
-// The pure parts of scripts/voice.talk.check.ts: when a sound is laid, what the microphone file holds, and what a case's events say.
+// The pure parts of scripts/voice.talk.check.ts: when a sound is laid, when a turn begins, and what a case's events say.
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CASES, casesOf, lay, overReply, sceneOf, type Case, type Step } from "../scripts/voice.talk/cases.ts";
+import { CASES, casesOf, lay, overFrom, overReply, sceneOf, type Case, type Step } from "../scripts/voice.talk/cases.ts";
 import { askedWords, kindOf, promptsOf, QUICK_BEGIN, quickAnswer, readLog, shimText } from "../scripts/voice.talk/claude.ts";
 import { publicEnv } from "../scripts/voice.talk/home.ts";
-import { alike, heardSounds, judge, lastIsWhole, ownWords, REPLY, replyAt, replyCell, seconds, turnsOf, type PageEvent, type Played } from "../scripts/voice.talk/judge.ts";
-import { speechEvent } from "../scripts/voice.talk/page.ts";
-import { isSpeech, level, RATE, readWav, recordings, render, shape, wavOf } from "../scripts/voice.talk/sounds.ts";
+import { alike, heardSounds, judge, lastIsWhole, micUse, ownWords, REPLY, replyAt, replyCell, seconds, turnsOf, type PageEvent, type Played } from "../scripts/voice.talk/judge.ts";
+import { reads, speechEvent, turnTeller } from "../scripts/voice.talk/page.ts";
+import { gainOf, isSpeech, level, RATE, readWav, recordings, room, shape, wavOf } from "../scripts/voice.talk/sounds.ts";
 import { toneResult } from "../scripts/voice.talk/tones.ts";
 import { QUICK_SYSTEM } from "../src/voice/quick.words.ts";
 
@@ -45,12 +45,116 @@ describe("sounds", () => {
     expect(() => level(new Float32Array(RATE))).toThrow("silent");
   });
 
-  test("a microphone hears what comes after it opened, the rest of what sounds already, and the room", () => {
-    const at = (x: Float32Array, second: number) => rms(x.subarray(second * RATE, (second + 1) * RATE));
-    const x = render([{ at: 0, samples: tone(2) }, { at: 3000, samples: tone(1) }], 1000, 4);
-    expect([0, 1, 2, 3].map((s) => at(x, s) > 0.1)).toEqual([true, false, true, false]);
-    expect(at(x, 3)).toBeGreaterThan(0.0005);
-    expect(at(x, 3)).toBeLessThan(0.003);
+  test("the room is never silent, far below a voice, and the same at every run", () => {
+    const x = room(2);
+    expect(x.length).toBe(2 * RATE);
+    expect(20 * Math.log10(rms(x))).toBeCloseTo(-58, 0);
+    expect(room(2)).toEqual(x);
+  });
+});
+
+describe("when a turn begins, and whether it is over a reply", () => {
+  /** A page and its clock: `at` is told what happens when. */
+  const page = (make = turnTeller) => {
+    let time = 0;
+    const waits: { at: number; work(): void }[] = [], told: { t: number; ev: "mic"; id: number; over: boolean }[] = [];
+    const turns = make((e) => told.push(e), () => time, (work, ms) => waits.push({ at: time + ms, work }));
+    const until = (t: number) => {
+      for (const w of waits.filter((w) => w.at <= t)) { time = w.at; waits.splice(waits.indexOf(w), 1); w.work(); }
+      time = t;
+    };
+    return { turns, at: (t: number, work: () => void) => { until(t); work(); }, end: () => { until(time + 1000); return told.map((e) => [e.t, e.over]); } };
+  };
+  /** An order, a reply of two clips with a turn over it, and a turn after it; `streamOf` gives the stream of each turn. */
+  const conversation = async (streamOf: (turn: number) => object, make = turnTeller) => {
+    const { turns, at, end } = page(make);
+    const steps: [number, () => void][] = [
+      [1000, () => turns.recorderStarts(streamOf(1))],
+      [4000, () => { turns.recorderStops(streamOf(1)); turns.posted(); }],
+      [5000, () => turns.clipAsked("a")],
+      [5400, () => turns.clipBegins(1, "a", 3000)],
+      [5700, () => turns.recorderStarts(streamOf(2))],
+      [6000, () => turns.clipAsked("b")],
+      [8400, () => turns.clipEnds(1)],
+      [8450, () => turns.clipBegins(2, "b", 2000)],
+      [10_450, () => { turns.clipEnds(2); turns.recorderStops(streamOf(2)); }],
+      [11_000, () => turns.recorderStarts(streamOf(3))],
+    ];
+    for (const [t, work] of steps) {
+      at(t, work);
+      await Promise.resolve(); // each one is a task of its own in the page
+    }
+    return end();
+  };
+  const TURNS = [[1000, false], [5700, true], [11_000, false]];
+
+  test("a page with a microphone per turn and one that keeps it are told alike", async () => {
+    const kept = {}, own = [{}, {}, {}, {}];
+    expect(await conversation((n) => own[n]!)).toEqual(TURNS);
+    expect(await conversation(() => kept)).toEqual(TURNS);
+  });
+  test("a recorder that is stopped and started in one go goes on with its turn; later it is a new one", async () => {
+    const { turns, at, end } = page(), s = {};
+    at(0, () => turns.recorderStarts(s));
+    at(3000, () => { turns.recorderStops(s); turns.recorderStarts(s); });
+    at(6000, () => turns.recorderStops(s));
+    await Promise.resolve();
+    at(6000, () => turns.recorderStarts(s));
+    expect(end()).toEqual([[0, false], [6000, false]]);
+  });
+  test("dictation is no turn", () => {
+    const { turns, at, end } = page(), s = {};
+    turns.dictates(s);
+    at(0, () => turns.recorderStarts(s));
+    expect(end()).toEqual([]);
+  });
+  test("the reply may begin just after the recorder, or be on its way", () => {
+    const soon = page();
+    soon.at(0, () => soon.turns.recorderStarts({}));
+    soon.at(100, () => soon.turns.clipBegins(1, "a", 3000));
+    expect(soon.end()).toEqual([[0, true]]);
+    const due = page();
+    due.at(0, () => due.turns.clipAsked("a"));
+    due.at(10, () => due.turns.recorderStarts({}));
+    due.at(2000, () => due.turns.clipBegins(1, "a", 3000));
+    expect(due.end()).toEqual([[10, true]]);
+  });
+  test("a clip that was fetched ahead and never sounds makes no turn one over the reply", () => {
+    const after = (last: (t: ReturnType<typeof turnTeller>) => void) => {
+      const { turns, at, end } = page();
+      at(0, () => turns.clipBegins(1, "a", 3000));
+      at(100, () => turns.clipAsked("b"));
+      at(1000, () => last(turns));
+      at(2000, () => turns.recorderStarts({}));
+      return end();
+    };
+    expect(after((t) => t.clipEnds(1))).toEqual([[2000, false]]); // cut short
+    expect(after((t) => { t.posted(); t.clipEnds(1); })).toEqual([[2000, false]]);
+    const whole = page();
+    whole.at(0, () => whole.turns.clipAsked("a"));
+    whole.at(10, () => whole.turns.clipLost("a"));
+    whole.at(20, () => whole.turns.recorderStarts({}));
+    expect(whole.end()).toEqual([[20, false]]);
+  });
+  test("the level is read from the microphone, also behind nodes that change the sound, never from the reply", () => {
+    const [mic, compressor, analyser, reply, other] = [{}, {}, {}, {}, {}];
+    const inputs = new Map<object, Set<object>>([[analyser!, new Set([compressor!])], [compressor!, new Set([mic!, analyser!])], [other!, new Set([reply!])]]);
+    expect([mic, analyser, other].map((n) => reads(n!, new Set([mic!]), inputs))).toEqual([true, true, false]);
+  });
+  test("what is given to the page as text needs nothing of its file", async () => {
+    const alone = <T,>(f: T) => new Function(`return (${String(f)})`)() as T;
+    expect(await conversation(() => TURNS, alone(turnTeller))).toEqual(TURNS);
+    const mic = {};
+    expect(alone(reads)(mic, new Set([mic]), new Map())).toBe(true);
+  });
+  test("a sound over the reply counts from when both the turn and the reply had begun", () => {
+    expect(overFrom(5700, 5400)).toBe(5730);
+    expect(overFrom(9000, 5400)).toBe(9000);
+  });
+  test("a run tells how many microphones were opened and the loudest level the page heard", () => {
+    const events: PageEvent[] = [{ t: 0, ev: "open", id: 1 }, { t: 100, ev: "level", rms: 0.08 }, { t: 900, ev: "open", id: 2 }, { t: 9000, ev: "level", rms: 0.001 }];
+    expect(micUse(events, [played({})])).toEqual({ opened: 2, loudest: 0.08 });
+    expect(micUse(events.slice(0, 1), [played({})])).toEqual({ opened: 1, loudest: null });
   });
 });
 
@@ -339,15 +443,14 @@ describe("the television", () => {
     const gain = 10 ** (-12 / 20);
     expect(loud.every((y, i) => Math.abs(soft[i]! - y * gain) < 1e-6)).toBe(true);
   });
-  test("two sounds at once add up, and are never cut off", () => {
-    const at = (amps: number[], shift = 0) => render(amps.map((a, i) => ({ at: i * shift, samples: tone(1, a) })), 0, 2);
-    const near = (x: Float32Array, a: number) => tone(1, a).every((y, i) => Math.abs(x[i]! - y) < 0.01);
-    expect(near(at([0.3, 0.4]), 0.7)).toBe(true);
-    const high = at([0.9, 0.9]);
-    expect(high.reduce((m, y) => Math.max(m, Math.abs(y)), 0)).toBeLessThanOrEqual(1);
-    expect(near(high, 1)).toBe(true); // the same wave, only softer
+  test("two sounds at once are softer only when they would be cut off", () => {
+    const gain = (amps: number[], shift = 0) => gainOf(amps.map((a, i) => ({ at: i * shift, samples: tone(1, a) })));
+    expect(gain([0.3, 0.4])).toBe(1);
+    expect(gain([0.9, 0.9]) * 1.8).toBeLessThanOrEqual(1);
+    expect(gain([0.9, 0.9]) * 1.8).toBeGreaterThan(0.99);
     // One after the other nothing is touched.
-    expect(at([1, 1], 1000).subarray(0, RATE)).toEqual(at([1]).subarray(0, RATE));
+    expect(gain([1, 1], 1000)).toBe(1);
+    expect(gainOf([])).toBe(1);
   });
 
   describe("19: he speaks while it goes on", () => {

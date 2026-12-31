@@ -67,23 +67,28 @@ export function level(x: Float32Array, whole = false): Float32Array {
 
 export interface Placed { at: number; samples: Float32Array }
 
-/** What a microphone opened at `from` (ms) hears for `seconds`: the rest of what sounds already, what comes later, and the room. */
-export function render(placed: readonly Placed[], from: number, seconds: number): Float32Array {
-  const out = new Float32Array(Math.round(seconds * RATE));
+const ROOM_TOP = amp(ROOM_DB) * Math.sqrt(3);
+
+/** The quiet noise of the room: a microphone never hears nothing. */
+export function room(seconds: number): Float32Array {
   let seed = 1;
-  for (let i = 0; i < out.length; i++) {
+  return new Float32Array(Math.round(seconds * RATE)).map(() => {
     seed = (seed * 48_271) % 2_147_483_647; // the same noise at every run
-    out[i] = (seed / 1_073_741_823.5 - 1) * amp(ROOM_DB) * Math.sqrt(3);
-  }
+    return (seed / 1_073_741_823.5 - 1) * ROOM_TOP;
+  });
+}
+
+/** How loud all of `placed` may sound: two sounds at once may be louder than a recording can hold, then all are softer, so nothing is cut off. */
+export function gainOf(placed: readonly Placed[]): number {
+  const endOf = (p: Placed) => p.at + (p.samples.length / RATE) * 1000;
+  if (!placed.some((a, i) => placed.slice(i + 1).some((b) => a.at < endOf(b) && b.at < endOf(a)))) return 1;
+  const from = Math.min(...placed.map((p) => p.at));
+  const sum = new Float32Array(Math.ceil(((Math.max(...placed.map(endOf)) - from) / 1000) * RATE) + 1);
   for (const { at, samples } of placed) {
     const shift = Math.round(((at - from) / 1000) * RATE);
-    for (let i = Math.max(0, -shift); i < samples.length && i + shift < out.length; i++) out[i + shift]! += samples[i]!;
+    samples.forEach((y, i) => { sum[i + shift]! += y; });
   }
-  const endOf = (p: Placed) => p.at + (p.samples.length / RATE) * 1000;
-  if (!placed.some((a, i) => placed.slice(i + 1).some((b) => a.at < endOf(b) && b.at < endOf(a)))) return out;
-  // Two sounds at once may be louder than a file can hold: then all of it is softer, so nothing is cut off.
-  const top = out.reduce((m, y) => Math.max(m, Math.abs(y)), 0);
-  return top > 1 ? out.map((y) => y / top) : out;
+  return 1 / Math.max(1, sum.reduce((m, y) => Math.max(m, Math.abs(y)), 0) + ROOM_TOP);
 }
 
 export function wavOf(x: Float32Array): Uint8Array {

@@ -1,9 +1,12 @@
 // One page of the dashboard in a real Chrome, driven through CDP. A small script runs in the page before the app's own: it tells
-// when the microphone opens, what was heard and sent, what the held line shows and what the reply does. It changes nothing but
-// one thing: the microphone waits a moment until the sound file for it is written.
+// when a turn begins, what was heard and sent, what the held line shows and what the reply does. It changes nothing but one thing:
+// it is the microphone. Every request for one gets a stream of its own with the same running sound: the room, and what is laid into it.
 import type { PageEvent } from "./judge.ts";
+import { RATE, wavOf } from "./sounds.ts";
 
 const CALL_MS = 15_000;
+/** Each request for a microphone is answered after this long, as Chrome's own took (the median of 270 openings). */
+const OPEN_MS = 330;
 const HELD_LABEL = "Terdengar, tidak dikirim", BAR_LABEL = "Subtitel";
 const START = 'button[aria-label="Percakapan"]', END = 'button[aria-label="Akhiri percakapan"]';
 
@@ -13,11 +16,73 @@ export function speechEvent(path: string, j: Record<string, unknown> | null): Re
   return j && { ev: "words", by: "clip", text: String(j.text ?? ""), error: j.error ?? null };
 }
 
+/**
+ * Tells when a turn begins, and whether it is one over the reply: the same for a page that opens a microphone for each turn and for one
+ * that keeps it. Each turn has a new recorder, so its start is the begin. The reply tells the rest: a clip of it sounds, is on its way,
+ * or begins right after the recorder. Runs in the page too.
+ */
+export function turnTeller(tell: (e: { t: number; ev: "mic"; id: number; over: boolean }) => void, now: () => number, later: (work: () => void, ms: number) => void) {
+  /** A clip that is ready begins this soon after the recorder for talking over it. */
+  const SOON_MS = 150;
+  /** A clip that is stopped this long before its end was cut short. */
+  const CUT_MS = 50;
+  const dictation = new WeakSet<object>();
+  const sounding = new Map<number, number>(); // a clip and when it ends
+  const due = new Set<string>(); // clips the page asked for that did not sound yet
+  let turns = 0;
+  let stopped: object | null = null;
+  let open: { t: number; id: number } | null = null; // not known yet whether it is over a reply
+  const decide = (over: boolean) => {
+    if (open) tell({ t: open.t, ev: "mic", id: open.id, over });
+    open = null;
+  };
+  return {
+    /** This stream is for dictation, not for the conversation. */
+    dictates: (stream: object) => void dictation.add(stream),
+    recorderStops(stream: object) {
+      stopped = stream;
+      queueMicrotask(() => { stopped = null; });
+    },
+    recorderStarts(stream: object) {
+      if (dictation.has(stream) || stream === stopped) return; // stopped and started in one go: the same turn, with a fresh recording
+      decide(false);
+      const mine = (open = { t: now(), id: ++turns });
+      if (sounding.size || due.size) decide(true);
+      else later(() => { if (open === mine) decide(false); }, SOON_MS);
+    },
+    clipAsked: (id: string) => void due.add(id),
+    clipLost: (id: string) => void due.delete(id),
+    clipBegins(clip: number, id: string, ms: number) {
+      due.delete(id);
+      sounding.set(clip, now() + ms);
+      decide(true);
+    },
+    clipEnds(clip: number) {
+      const end = sounding.get(clip);
+      sounding.delete(clip);
+      if (end !== undefined && now() < end - CUT_MS) due.clear(); // what was fetched ahead may never sound now
+    },
+    /** A message went out: what was to be said before it is not said any more. */
+    posted: () => due.clear(),
+  };
+}
+
+/** Whether what `node` reads comes from one of `sources`, through whatever lies between; `inputs`: what is connected to each node. Runs in the page too. */
+export function reads(node: object, sources: { has(n: object): boolean }, inputs: { get(n: object): Iterable<object> | undefined }): boolean {
+  const seen = new Set<object>([node]);
+  for (const n of seen) {
+    if (sources.has(n)) return true;
+    for (const i of inputs.get(n) ?? []) seen.add(i);
+  }
+  return false;
+}
+
 /** Runs in the page: it must not use anything from outside. */
-function hook(heldLabel: string, endSelector: string, companion: string, barLabel: string, headerEnd: string, eventOf: typeof speechEvent): void {
+function hook(heldLabel: string, endSelector: string, companion: string, barLabel: string, headerEnd: string, rate: number, openMs: number, eventOf: typeof speechEvent, turnsOf: typeof turnTeller, comesFrom: typeof reads): void {
   const w = window as unknown as Record<string, unknown> & { talkEvent(s: string): void };
-  if (w.talkOpen) return;
+  if (w.talkPlay) return;
   const tell = (e: Record<string, unknown>) => w.talkEvent(JSON.stringify({ t: Date.now(), ...e }));
+  const turns = turnsOf(tell, Date.now, (work, ms) => void setTimeout(work, ms));
   try {
     localStorage.setItem("cm-theme", "dark");
     localStorage.setItem("cm-lang", "id");
@@ -25,37 +90,66 @@ function hook(heldLabel: string, endSelector: string, companion: string, barLabe
     localStorage.setItem("cm.voice.companion.v2", "1");
   } catch { return; } // about:blank has no storage and no app
   // The microphone.
-  const opens = new Map<number, () => void>();
   const streams: MediaStream[] = [];
-  let mics = 0;
-  w.talkOpen = (id: number) => opens.get(id)?.();
+  const sounds: AudioBuffer[] = [];
+  let room: { ctx: AudioContext; all: GainNode } | null = null, mics = 0;
+  const into = (from: AudioNode, to: AudioNode) => void connect.call(from, to); // not one of the page's own connections
+  /** Takes a WAV and returns its number; the first one is the room itself and sounds from now on, again and again. */
+  w.talkSound = async (wav: string): Promise<number> => {
+    if (!room) {
+      const ctx = new AudioContext({ sampleRate: rate });
+      room = { ctx, all: new GainNode(ctx) };
+      await ctx.resume();
+    }
+    const n = sounds.push(await decode.call(room.ctx, Uint8Array.from(atob(wav), (c) => c.charCodeAt(0)).buffer)) - 1;
+    if (n === 0) {
+      const noise = new AudioBufferSourceNode(room.ctx, { buffer: sounds[0], loop: true });
+      into(noise, room.all);
+      start.call(noise);
+    }
+    return n;
+  };
+  /** Sound `n` begins at `at`, the time of day. Returns how many ms too late that is; what should have sounded by then is left out. */
+  w.talkPlay = (n: number, at: number, gain: number): number => {
+    if (!room) throw new Error("the microphone has no sound yet");
+    const node = new AudioBufferSourceNode(room.ctx, { buffer: sounds[n] }), loud = new GainNode(room.ctx, { gain });
+    into(node, loud);
+    into(loud, room.all);
+    const wait = (at - Date.now()) / 1000;
+    start.call(node, room.ctx.currentTime + Math.max(0, wait), Math.max(0, -wait));
+    return Math.max(0, -wait * 1000);
+  };
   const devices = navigator.mediaDevices;
   const open = devices.getUserMedia.bind(devices);
   devices.getUserMedia = async (c) => {
     if (!c?.audio) return open(c);
-    const id = ++mics;
-    const over = typeof c.audio === "object" && c.audio.autoGainControl === false;
-    await new Promise((r) => setTimeout(r, 40)); // the held line is drawn first
-    await new Promise<void>((r) => { opens.set(id, r); tell({ ev: "mic", id, over }); });
-    const s = await open(c);
+    const id = ++mics, asked = typeof c.audio === "object" ? c.audio : {};
+    await new Promise((r) => setTimeout(r, openMs));
+    if (!room) throw new Error("the microphone has no sound yet");
+    const mouth = new MediaStreamAudioDestinationNode(room.ctx, { channelCount: 1, channelCountMode: "explicit" });
+    into(room.all, mouth);
+    const s = mouth.stream, track = s.getAudioTracks()[0]!;
+    // One and the same device each time: the page forgets his voice when he takes another microphone.
+    track.getSettings = () => ({ deviceId: "default", groupId: "talk", sampleRate: rate, channelCount: 1, echoCancellation: asked.echoCancellation !== false, noiseSuppression: asked.noiseSuppression !== false, autoGainControl: asked.autoGainControl !== false });
+    if (c.audio === true) turns.dictates(s);
     streams.push(s);
     tell({ ev: "open", id });
     return s;
   };
-  // The level the page's own detector reads.
-  const nodes = new WeakSet<object>();
+  // The level the page's own detector reads, also behind nodes that change the sound.
+  const sources = new WeakSet<object>(), inputs = new WeakMap<object, Set<object>>();
   const source = AudioContext.prototype.createMediaStreamSource;
-  AudioContext.prototype.createMediaStreamSource = function (s) { const n = source.call(this, s); nodes.add(n); return n; };
+  AudioContext.prototype.createMediaStreamSource = function (s) { const n = source.call(this, s); sources.add(n); return n; };
   const connect = AudioNode.prototype.connect as (...a: unknown[]) => AudioNode;
   AudioNode.prototype.connect = function (this: AudioNode, ...a: unknown[]) {
-    if (nodes.has(this) && a[0] instanceof AnalyserNode) nodes.add(a[0]);
+    if (a[0] instanceof AudioNode) inputs.set(a[0], (inputs.get(a[0]) ?? new Set()).add(this));
     return connect.apply(this, a);
   } as AudioNode["connect"];
   const read = AnalyserNode.prototype.getFloatTimeDomainData;
   let top = 0, since = 0;
   AnalyserNode.prototype.getFloatTimeDomainData = function (b) {
     read.call(this, b);
-    if (!nodes.has(this)) return;
+    if (!comesFrom(this, sources, inputs)) return;
     top = Math.max(top, Math.sqrt(b.reduce((s, y) => s + y * y, 0) / b.length));
     if (Date.now() - since < 250) return;
     tell({ ev: "level", rms: Math.round(top * 10_000) / 10_000 });
@@ -76,19 +170,22 @@ function hook(heldLabel: string, endSelector: string, companion: string, barLabe
   }).catch((err: unknown) => console.error("the speech detector is not watched", err));
   const record = MediaRecorder.prototype.start, done = MediaRecorder.prototype.stop;
   const since2 = new WeakMap<MediaRecorder, number>();
-  MediaRecorder.prototype.start = function (ms?: number) { since2.set(this, Date.now()); return record.call(this, ms); };
-  MediaRecorder.prototype.stop = function () { tell({ ev: "clipMade", ms: Date.now() - (since2.get(this) ?? Date.now()) }); return done.call(this); };
+  MediaRecorder.prototype.start = function (ms?: number) { since2.set(this, Date.now()); record.call(this, ms); turns.recorderStarts(this.stream); };
+  MediaRecorder.prototype.stop = function () { tell({ ev: "clipMade", ms: Date.now() - (since2.get(this) ?? Date.now()) }); done.call(this); turns.recorderStops(this.stream); };
   // The reply: only clips that were fetched, not the tones.
   const clips = new WeakMap<object, number>();
   const says = new Map<string, string>(); // the id of a clip and its words, as the server gives them
   const wordsOf = new WeakMap<object, string>(); // the same for its bytes, and then for its sound
+  const idOf = new WeakMap<object, string>(); // and its id
+  const over = (clip: number) => { turns.clipEnds(clip); tell({ ev: "clipOver", clip }); };
   let made = 0;
   const decode = BaseAudioContext.prototype.decodeAudioData;
   BaseAudioContext.prototype.decodeAudioData = async function (b: ArrayBuffer) {
-    const text = wordsOf.get(b) ?? "";
-    const a = await decode.call(this, b);
+    const text = wordsOf.get(b) ?? "", id = idOf.get(b) ?? "";
+    const a = await decode.call(this, b).catch((err: unknown) => { turns.clipLost(id); throw err; });
     clips.set(a, ++made);
     wordsOf.set(a, text);
+    idOf.set(a, id);
     return a;
   };
   const start = AudioBufferSourceNode.prototype.start;
@@ -97,14 +194,15 @@ function hook(heldLabel: string, endSelector: string, companion: string, barLabe
     if (clip) {
       clips.set(this, clip);
       tell({ ev: "clip", clip, from: from ?? 0, seconds: this.buffer!.duration, text: wordsOf.get(this.buffer!) ?? "" });
-      this.addEventListener("ended", () => tell({ ev: "clipOver", clip }));
+      turns.clipBegins(clip, idOf.get(this.buffer!) ?? "", (this.buffer!.duration - (from ?? 0)) * 1000);
+      this.addEventListener("ended", () => over(clip));
     }
     return start.call(this, when, from);
   };
   const stop = AudioScheduledSourceNode.prototype.stop;
   AudioScheduledSourceNode.prototype.stop = function (when) {
     const clip = clips.get(this);
-    if (clip) tell({ ev: "clipOver", clip });
+    if (clip) over(clip);
     return stop.call(this, when);
   };
   const value = Object.getOwnPropertyDescriptor(AudioParam.prototype, "value")!;
@@ -119,15 +217,17 @@ function hook(heldLabel: string, endSelector: string, companion: string, barLabe
     const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
     const post = (init?.method ?? "GET") === "POST";
     const body = typeof init?.body === "string" ? init.body : "";
-    if (post && /^\/api\/managers\/[^/]+\/messages$/.test(path)) tell({ ev: "post", text: String((JSON.parse(body) as { text?: string }).text ?? "") });
+    if (post && /^\/api\/managers\/[^/]+\/messages$/.test(path)) { turns.posted(); tell({ ev: "post", text: String((JSON.parse(body) as { text?: string }).text ?? "") }); }
     const asked = Date.now();
-    const res = await ask(input, init);
     const clip = /^\/api\/voice\/clip\/([^/]+)$/.exec(path)?.[1];
+    if (clip) turns.clipAsked(clip);
+    const res = await ask(input, init).catch((err: unknown) => { if (clip) turns.clipLost(clip); throw err; });
+    if (clip && !res.ok) turns.clipLost(clip);
     if (clip) {
       const blob = res.blob.bind(res);
       res.blob = async () => {
         const b = await blob(), bytes = b.arrayBuffer.bind(b);
-        b.arrayBuffer = async () => { const x = await bytes(); wordsOf.set(x, says.get(decodeURIComponent(clip)) ?? ""); return x; };
+        b.arrayBuffer = async () => { const x = await bytes(); wordsOf.set(x, says.get(decodeURIComponent(clip)) ?? ""); idOf.set(x, clip); return x; };
         return b;
       };
     }
@@ -191,8 +291,10 @@ export interface TalkPage {
   /** Presses what `selector` finds, `times` times, as a mouse does; `name` is what must be written on it. Fails when something else lies over it. */
   press(selector: string, times?: number, name?: string): Promise<void>;
   waitFor(selector: string, ms: number): Promise<void>;
-  /** The microphone `id` may open now. */
-  letOpen(id: number): Promise<void>;
+  /** Gives the microphone a sound and returns its number; the first one is the room, which sounds from then on. */
+  load(samples: Float32Array): Promise<number>;
+  /** Sound `n` begins at `at` for every microphone that is open then, `gain` times as loud; returns how many ms too late it was laid. */
+  play(n: number, at: number, gain: number): Promise<number>;
   /** To another page, where no chat is on screen. */
   goElsewhere(): Promise<void>;
   picture(path: string, width: number, height: number): Promise<void>;
@@ -242,7 +344,7 @@ export async function openPage(o: PageOptions): Promise<TalkPage> {
   await call("Page.enable");
   await call("Runtime.enable");
   await call("Runtime.addBinding", { name: "talkEvent" });
-  await call("Page.addScriptToEvaluateOnNewDocument", { source: `(${hook.toString()})(${[HELD_LABEL, END, o.companion, BAR_LABEL, SELECTORS.headerEnd].map((s) => JSON.stringify(s)).join(", ")}, ${speechEvent.toString()});` });
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: `(${hook.toString()})(${[HELD_LABEL, END, o.companion, BAR_LABEL, SELECTORS.headerEnd, RATE, OPEN_MS].map((s) => JSON.stringify(s)).join(", ")}, ${[speechEvent, turnTeller, reads].join(", ")});` });
   await size(WIDE.width, WIDE.height);
   await call("Page.navigate", { url });
 
@@ -265,7 +367,8 @@ export async function openPage(o: PageOptions): Promise<TalkPage> {
       const at = { x: it.x, y: it.y };
       for (let i = 0; i < times; i++) for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: i + 1 });
     },
-    letOpen: (id) => evaluate(`window.talkOpen(${id})`),
+    load: (samples) => evaluate(`window.talkSound("${Buffer.from(wavOf(samples)).toString("base64")}")`),
+    play: (n, at, gain) => evaluate(`window.talkPlay(${n}, ${at}, ${gain})`),
     goElsewhere: () => evaluate(`void (location.hash = "#/tasks")`),
     async picture(path, width, height) {
       await size(width, height);

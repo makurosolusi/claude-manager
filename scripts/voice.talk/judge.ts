@@ -13,8 +13,8 @@ export type Place = "row" | "balloon" | "notice";
 
 /** What the page tells, and the presses of the check itself; `t` is the time of day in ms. */
 export type PageEvent = { t: number } & (
-  | { ev: "mic"; id: number; over: boolean }
-  | { ev: "open"; id: number }
+  | { ev: "mic"; /** A turn began: the page records anew. */ id: number; /** It listens over the reply. */ over: boolean }
+  | { ev: "open"; /** The page was given a microphone. */ id: number }
   | { ev: "level"; rms: number }
   | { ev: "clip"; clip: number; from: number; seconds: number; /** What it says; "" when the page was not told. */ text: string }
   | { ev: "clipOver"; clip: number }
@@ -284,6 +284,12 @@ export function heardSounds(events: readonly PageEvent[], played: readonly Omit<
   });
 }
 
+/** How many microphones the page opened, and the loudest level its detector read while something sounded; null: it read none then. */
+export function micUse(events: readonly PageEvent[], played: readonly Pick<Played, "from" | "to">[]): { opened: number; loudest: number | null } {
+  const levels = events.flatMap((e) => (e.ev === "level" && played.some((p) => e.t >= p.from && e.t <= p.to + LEVEL_LATE_MS) ? [e.rms] : []));
+  return { opened: events.filter((e) => e.ev === "open").length, loudest: levels.length ? Math.max(...levels) : null };
+}
+
 export function judge(expect: Expect, events: readonly PageEvent[], played: readonly Played[], prompts: readonly Prompt[], logRuns: boolean): Outcome {
   const why: string[] = [];
   if (!logRuns) why.push("the stand-in's log did not run, so nothing about sending is proved");
@@ -354,7 +360,7 @@ export function judge(expect: Expect, events: readonly PageEvent[], played: read
   return { result: why.length ? "FAIL" : slow ? "SLOW" : "PASS", why, slow, sent, held, reply, answerMs, sentMs };
 }
 
-/** One turn of the microphone: what the page heard, what the small model was asked and said, and what became of it. */
+/** One turn, with a microphone of its own or a kept one: what the page heard, what the small model was asked and said, and what became of it. */
 export interface Turn { from: number; live: string[]; final: string | null; asked: { text: string; answer: string }[]; sent: string[]; held: string[] }
 
 export function turnsOf(events: readonly PageEvent[], quick: readonly { at: number; asked: string; answer: string }[]): Turn[] {

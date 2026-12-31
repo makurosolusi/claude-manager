@@ -7,8 +7,8 @@ const TONES = "/System/Library/PrivateFrameworks/ToneLibrary.framework/Versions/
 
 /**
  * When a sound begins, `gap` ms after:
- * listen: the first microphone after the button; over: the microphone that listens over the reply; replied: the first ordinary
- * microphone after a reply; mic: the next ordinary microphone after the sounds before this one; previous: the end of the one before.
+ * listen: the first turn after the button; over: the page listens over the reply (overFrom); replied: the first ordinary turn after a
+ * reply; mic: the next ordinary turn after the sounds before this one; previous: the end of the one before.
  */
 export type After = "listen" | "over" | "replied" | "mic" | "previous";
 export interface Step { name: string; sound: Sound; after: After; gap: number }
@@ -22,7 +22,7 @@ export interface Case {
   thinkMs?: number;
   /** Goes to another page while the reply plays, with the companion shown, minimized or switched off. */
   elsewhere?: "on" | "min" | "off";
-  /** Presses Jeda this long after the microphone over the reply opened, and Lanjutkan this long after the last sound. */
+  /** Presses Jeda this long after the page listens over the reply, and Lanjutkan this long after the last sound. */
   pause?: { afterMs: number; goOnMs: number };
   /** Presses Kirim in the held line this many times, once it shows. */
   pressSend?: number;
@@ -96,7 +96,6 @@ export const casesOf = (tv: readonly Sound[]): readonly Case[] => [
   { id: "14b", title: "held on another page, companion minimized", steps: [order, friend(LUNCH_2)], expect: { sent: [ORDER_TEXT], held: [LUNCH_2], place: "notice", header: true }, elsewhere: "min" },
   { id: "14c", title: "held on another page, companion off, then End in the header", steps: [order, friend(LUNCH_2)], expect: { sent: [ORDER_TEXT], held: [LUNCH_2], place: "notice", header: true, ended: true }, elsewhere: "off" },
   { id: "15", title: "a very long sentence is held", steps: [order, friend(LONG)], expect: { sent: [ORDER_TEXT], held: [LONG] } },
-  // The microphone over the reply opens about 0.5 s after the reply begins.
   { id: "16", title: "television through a whole reply", steps: [order, ...television(tv, NEWS_LONG, { after: "over", gap: 500 })], expect: { sent: [ORDER_TEXT], during: "news 1", reply: "went on" } },
   { id: "17", title: "a friend repeats himself", steps: [order, friend(LUNCH_2), { name: "the same again", sound: say(FRIEND, LUNCH_2), after: "mic", gap: 2000 }], expect: { sent: [ORDER_TEXT], held: [LUNCH_2], heldOnce: LUNCH_2 } },
   { id: "18", title: 'held words, then he says "kirim"', steps: [order, friend(LUNCH_2), { name: "send it", sound: say(OWNER, "Kirim."), after: "mic", gap: 1000 }], expect: { sent: [ORDER_TEXT, LUNCH_2], held: [LUNCH_2], rowGone: true } },
@@ -119,6 +118,11 @@ export function overReply(steps: readonly Step[], step: Step): boolean {
   const i = steps.indexOf(step);
   return step.after === "over" || (step.after === "previous" && i > 0 && overReply(steps, steps[i - 1]!));
 }
+
+/** A microphone that is opened for a reply listens this long after the first clip begins (the median of 74 replies). */
+const OVER_AFTER_MS = 330;
+/** From when a sound over a reply is counted: `turn`, when the page began to listen, or later, so that a page whose microphone is open already hears it at the same place of the reply, whose first clip began at `clip`. */
+export const overFrom = (turn: number, clip: number): number => Math.max(turn, clip + OVER_AFTER_MS);
 
 export interface Moments { listen?: number; over?: number; replied?: number; mics: readonly number[] }
 export interface Slot { step: Step; from: number; to: number }
