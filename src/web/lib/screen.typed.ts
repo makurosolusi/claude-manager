@@ -79,14 +79,14 @@ export async function runTyped(order: TypedOrder, deps: TypedDeps = DEPS): Promi
   const before = getQuickRow();
   // The last typed order's row, over and with its words in the chat, makes room as a spoken one does on the next sentence.
   if (before?.typed && before.inTurn && before.end) setQuickRow(null);
-  const gone = Symbol("no answer");
-  let out: QuickOut | typeof gone = gone;
+  /** Null: no answer came. */
+  let out: QuickOut | null = null;
   try {
-    out = await Promise.race([ask(deps, { do: "go", managerId, turn: n, text, typed: true }), deps.wait(ANSWER_MS).then(() => gone)]);
+    out = await Promise.race([ask(deps, { do: "go", managerId, turn: n, text, typed: true }), deps.wait(ANSWER_MS).then(() => null)]);
   } catch (err) {
     console.warn(`screen: turn ${n} of ${managerId} was not judged`, err);
   }
-  if (out === gone) {
+  if (!out) {
     // What may have begun under this turn is cancelled, so the order can't run beside the message.
     if (!refused) void tell(deps, "leave", managerId, n);
     return pass(order);
