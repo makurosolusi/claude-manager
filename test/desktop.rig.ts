@@ -2,7 +2,7 @@ import type { DesktopAudit } from "../src/desktop/desktop.audit.ts";
 import { type Helper, HelperError, type HelperEvent, type HelperMethod } from "../src/desktop/desktop.client.ts";
 import type { DisableResult, EnableResult } from "../src/desktop/desktop.install.ts";
 import type { WindowId } from "../src/desktop/desktop.windows.ts";
-import type { Act, ActResult, Agent, DesktopNote, Grants, Node, Probe, Reason, Target } from "../src/desktop/desktop.types.ts";
+import { type Act, type ActResult, type Agent, type DesktopNote, type Grants, type Node, type Probe, type Reason, SPEAKS, type Target } from "../src/desktop/desktop.types.ts";
 import type { FoundApp } from "../src/server/desktop.apps.ts";
 import { createDesktopBroker } from "../src/server/desktop.broker.ts";
 import type { BrokerDeps } from "../src/server/desktop.deps.ts";
@@ -218,6 +218,124 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
 }
 
 export type Rig = ReturnType<typeof makeRig>;
+
+/** A window of the fake Mac below. `tabs`: a browser's, by title. `text`: what was typed and not saved. */
+export interface Win { id: number; pid: number; title: string; tabs?: string[]; on?: number; text?: string }
+const PROGRAMS: Record<number, { app: string; bundleId: string }> = {
+  1: { app: "Mail", bundleId: "com.apple.mail" }, 10: { app: "TextEdit", bundleId: "com.apple.TextEdit" },
+  20: { app: "Safari", bundleId: "com.apple.Safari" }, 30: { app: "Finder", bundleId: "com.apple.finder" },
+};
+/**
+ * Makes the rig a small Mac whose windows, front to back in `wins`, do what is sent to them. As on a real one, cmd+w and typing reach the
+ * program's own main window: the frontmost of that program, whichever window was meant.
+ */
+export function desk(r: Rig, wins: Win[]) {
+  const mac = {
+    wins,
+    /** What was sent, with the window it reached: "cmd+n 5". */
+    sent: [] as string[],
+    /** The window list cannot be read. */
+    blind: false,
+    /** Every window asks before it closes, typed in or not. */
+    asks: false,
+    /** The windows a program makes when it starts. */
+    starts: [] as Omit<Win, "id" | "pid">[],
+    ids: () => mac.wins.map((w) => w.id),
+    tabs: (id: number) => mac.wins.find((w) => w.id === id)?.tabs,
+    raise: (id: number) => void (mac.wins = [...mac.wins.filter((w) => w.id === id), ...mac.wins.filter((w) => w.id !== id)]),
+    open: (w: Omit<Win, "id">) => void mac.wins.unshift({ ...w, id: next++ }),
+    /** The owner clicks this window. */
+    ownerClicks(id: number) {
+      mac.raise(id);
+      r.rig.emit({ ev: "owner" });
+    },
+  };
+  let next = 100, sheet: number | null = null, typed = "";
+  const names: string[] = [];
+  const drop = (id: number) => void (mac.wins = mac.wins.filter((w) => w.id !== id));
+  const title = (w: Win) => (w.tabs ? w.tabs[w.on ?? 0]! : w.text ? `${w.title} — Edited` : w.title);
+  const front = (w: Win): Front => ({ pid: w.pid, windowId: w.id, title: title(w), ...PROGRAMS[w.pid]! });
+  const main = (pid: number) => mac.wins.find((w) => w.pid === pid)!;
+  function pick({ behind }: Record<string, unknown>): Win {
+    const { windowId } = (typeof behind === "object" ? behind : {}) as { windowId?: number };
+    const w = behind === undefined ? mac.wins[0] : mac.wins.find((x) => (windowId === undefined ? PROGRAMS[x.pid]!.app === behind : x.id === windowId));
+    if (w) return w;
+    throw windowId === undefined ? new HelperError("bad-input", `"${behind}" has no window on the screen.`) : new HelperError("changed", "The window is gone.");
+  }
+  const shown = (w: Win, name?: string) => ({ snap: { id: `look-${r.rig.calls.length}`, ...front(w), display: {}, nodes: name === undefined ? [] : [{ ...node(names.push(name) - 1), name }] } });
+  function close(w: Win): Reply {
+    if (!w.text && !mac.asks) return drop(w.id), {};
+    sheet = w.id;
+    return { asks: { text: "Do you want to keep this document?", buttons: ["Delete", "Cancel", "Save"] } };
+  }
+  function press(keys: string, w: Win): Reply {
+    if (keys === "cmd+n") mac.open({ pid: w.pid, title: w.pid === 30 ? "Recents" : w.tabs ? "" : "Untitled", ...(w.tabs ? { tabs: ["Start Page"] } : {}) });
+    else if (keys === "cmd+t") w.on = w.tabs!.push("Start Page") - 1;
+    else if (keys === "cmd+s") Object.assign(w, { title: "Report.txt", text: undefined });
+    else if (keys === "esc") sheet = null;
+    else if (keys === "enter" && w.tabs) w.tabs[w.on ?? 0] = typed === "youtube.com" ? "YouTube" : typed;
+    else if (keys === "cmd+w") {
+      if (!w.tabs) return close(w);
+      w.tabs.splice(w.on ?? 0, 1);
+      w.on = 0;
+      if (!w.tabs.length) drop(w.id);
+    }
+    return {};
+  }
+  Object.assign(r.rig.on, {
+    hello: () => ({ version: r.rig.helperVersion, grants: { ...r.rig.grants }, speaks: SPEAKS }),
+    front: (f) => ({ front: front(pick(f)) }),
+    see(f) {
+      const w = pick(f);
+      return shown(w, sheet === w.id ? "Delete" : undefined);
+    },
+    place({ place }) {
+      const fits = mac.wins.filter((w) => title(w) === (place as { title: string }).title);
+      if (fits.length !== 1) throw new HelperError(fits.length ? "ambiguous" : "not-found", "Not one window.");
+      mac.raise(fits[0]!.id);
+      return { on: { at: "window", pid: fits[0]!.pid, windowId: fits[0]!.id }, front: front(fits[0]!) };
+    },
+    find(f) {
+      const w = pick(f), { name, kind } = f.named as { name: string; kind?: string };
+      const fits = (kind === "tab" ? (w.tabs ?? []) : sheet === w.id ? ["Delete", "Cancel", "Save"] : []).filter((n) => n.toLowerCase() === name.toLowerCase());
+      if (fits.length !== 1) throw new HelperError(fits.length ? "ambiguous" : "not-found", "Not one of that name.");
+      return shown(w, fits[0]);
+    },
+    probe(f) {
+      const w = pick(f), a = f.act as Act;
+      const ref = "at" in a && a.at && "ref" in a.at ? names[a.at.ref]! : null;
+      const field = w.tabs ? target("Address and search", { role: "AXTextField" }) : target("", { role: "AXTextArea" });
+      const it = ref === null ? field : target(ref);
+      const { app, bundleId } = PROGRAMS[w.pid]!;
+      const effect = a.verb === "key" && a.keys.startsWith("cmd+") ? "Menu item" : null;
+      return { probe: { ...probeOf(it.name), hash: `${w.id} ${it.name} ${title(w)}`, spot: `${w.id} ${it.name}`, pid: w.pid, app, bundleId, title: title(w), target: it, effect, ...(w.tabs ? { enterIn: { web: false, text: typed } } : {}) } };
+    },
+    act(f) {
+      const w = pick(f), a = f.act as Act;
+      const to = a.verb === "key" || a.verb === "type" ? main(w.pid) : w;
+      mac.sent.push(`${a.verb === "key" ? a.keys : a.verb === "window" ? a.op : a.verb} ${to.id}`);
+      if (a.verb === "key") return press(a.keys, to);
+      if (a.verb === "window") return close(w);
+      if (a.verb === "type") {
+        if (to.tabs) typed = a.text;
+        else to.text = a.text;
+      }
+      const name = a.verb === "click" && "ref" in a.at ? names[a.at.ref]! : "";
+      if (w.tabs?.includes(name)) w.on = w.tabs.indexOf(name);
+      if (name === "Delete" && sheet === w.id) drop(w.id);
+      return {};
+    },
+  } satisfies Rig["rig"]["on"]);
+  r.deps.windows = () => (mac.blind ? null : mac.wins.map(({ id, pid }) => ({ id, pid })));
+  r.deps.openApp = async (path) => {
+    const pid = Number(Object.keys(PROGRAMS).find((p) => PROGRAMS[+p]!.app === path));
+    if (!r.rig.running.includes(PROGRAMS[pid]!.bundleId)) mac.starts.forEach((w) => mac.open({ ...w, pid }));
+    const w = main(pid);
+    if (w) mac.raise(w.id);
+  };
+  for (const { app, bundleId } of Object.values(PROGRAMS)) r.rig.apps[app] = { name: app, path: app, bundleId };
+  return mac;
+}
 
 export const why = (r: ActResult): Reason | "ok" | "held" => (r.ok ? "ok" : "held" in r ? "held" : r.refused);
 export const click = (snap: string, ref = 1): Act => ({ verb: "click", snap, at: { ref } });

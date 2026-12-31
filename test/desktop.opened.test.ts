@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { createOpened, isBlank, type Now, type Opened, opener, plan, siteOf } from "../src/desktop/desktop.opened.ts";
+import { createOpened, isBlank, type Now, type Opened, opener, plan, siteAhead, siteOf, staysInTab, writes } from "../src/desktop/desktop.opened.ts";
+import type { Step, StepAct } from "../src/desktop/desktop.types.ts";
 
 const entry = (over: Partial<Opened> = {}): Opened => ({ agent: "agent-a", kind: "window", pid: 10, bundleId: "com.apple.TextEdit", app: "TextEdit", windowId: 5, title: "Untitled", wrote: false, his: false, start: false, told: false, ...over });
 const now = (over: Partial<Now> = {}): Now => ({ frontId: 1, titles: [{ id: 5, title: "Untitled" }], protectedApp: false, ...over });
@@ -30,7 +31,20 @@ test("which steps open a tab or a window", () => {
   expect(opener({ verb: "type", text: "cmd+t" })).toBeNull();
 });
 
-test("a changed title clears `wrote`; the same one, the unsaved mark and no title do not", () => {
+test("which steps stay in the tab, which write, and the site the next two go to", () => {
+  const act = (a: StepAct, over: object = {}) => ({ line: 1, text: "", do: "act", act: a, ...over }) as Step;
+  const key = (keys: string) => act({ verb: "key", keys });
+  const text = act({ verb: "type", text: "youtube.com" });
+  expect([text, key("enter"), key("cmd+l")].map(staysInTab)).toEqual([true, true, true]);
+  expect([key("ctrl+tab"), key("cmd+1"), act({ verb: "click", at: { name: "News" } })].map(staysInTab)).toEqual([false, false, false]);
+  expect([text, key("cmd+v"), key("shift+a")].map(writes)).toEqual([true, true, true]);
+  expect([key("cmd+a"), key("enter"), key("ctrl+a")].map(writes)).toEqual([false, false, false]);
+  expect(siteAhead([text, key("enter")])).toBe("youtube");
+  const elsewhere = act({ verb: "type", text: "youtube.com" }, { place: { at: "window", title: "News" } });
+  for (const steps of [[], [text], [text, key("tab")], [key("enter"), text], [elsewhere, key("enter")]]) expect(siteAhead(steps)).toBeNull();
+});
+
+test("a changed title clears `wrote`;the same one, the unsaved mark and no title do not", () => {
   const opened = createOpened();
   opened.add(entry());
   const only = () => opened.of("agent-a")[0]!;

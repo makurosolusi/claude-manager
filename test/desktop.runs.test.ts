@@ -4,9 +4,11 @@ import { badSteps } from "../src/desktop/desktop.gate.ts";
 import type { ActResult, Agent, Ask, Named, Probe, Reason, RunView, Step, StepAct } from "../src/desktop/desktop.types.ts";
 import { runText } from "../src/desktop/desktop.look.ts";
 import { REFUSAL_TEXT } from "../src/desktop/desktop.words.ts";
+import { markActor } from "../src/server/access.guard.ts";
+import { desktopApiDeps, desktopModule } from "../src/server/desktop.api.ts";
 import { halfDone, inList, lookBehind as toldBehind, refusal } from "../src/server/desktop.say.ts";
 import { STILL_THERE } from "../src/server/desktop.step.ts";
-import { A, B, makeRig, moving, NEVER, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
+import { A, B, desk, makeRig, moving, NEVER, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Lists of steps on the real broker with a fake helper and clock. The numbers are the cases of the brief (task #326).
@@ -1975,6 +1977,126 @@ test("#363: a helper of another version, which would send the whole display, is 
   expect(old.broker.view()).toMatchObject({ state: "working", behind: null });
   await old.broker.frame();
   expect(frames(old)).toEqual([{}]);
+});
+
+// ---- what is open is used (docs/plans/desktop-reuse-tidy-2026-12.md; the numbers are its cases) ----
+
+const VOICE: Agent = { id: "quick-voice", name: "Voice" };
+const key = (keys: string): Step => doing({ verb: "key", keys });
+const write = (text: string): Step => doing({ verb: "type", text });
+const youtube = () => [key("cmd+t"), write("youtube.com"), key("enter")];
+const letGo = (r: Rig, agent = A) => r.broker.agent({ agent, do: "release", close: true });
+const notes = (v: RunView) => v.done.map((d) => d.note);
+const safari = (...tabs: string[]) => ({ id: 8, pid: 20, title: "", tabs });
+
+test("tidy 1: what the owner opens by voice is never closed", async () => {
+  const r = makeRig(), mac = desk(r, [{ id: 7, pid: 1, title: "Inbox" }]);
+  r.rig.running = ["com.apple.mail"];
+  mac.starts = [safari("Start Page")];
+  await run(r, [step({ do: "app", name: "Safari" }, "app"), key("cmd+n"), step({ do: "app", name: "Mail" }, "app")], { agent: VOICE });
+  expect(await letGo(r, VOICE)).toEqual({ ok: true });
+  await r.rig.advance(700_000, 10_000);
+  expect(mac.wins).toHaveLength(3);
+  expect(r.rig.ended).toEqual([]);
+});
+
+test("tidy 2: a tab with that site is used, by voice and by an agent, and a release leaves it", async () => {
+  for (const agent of [VOICE, A]) {
+    const r = makeRig(), mac = desk(r, [safari("News", "YouTube")]);
+    const got = listOf(await run(r, youtube(), { agent }));
+    expect(notes(got)).toEqual(['the tab "YouTube" was already open and is used; no new tab', "not needed", "not needed"]);
+    expect([mac.wins[0]!.on, mac.sent]).toEqual([1, ["click 8"]]);
+    expect(await letGo(r, agent)).toEqual({ ok: true });
+    expect(mac.tabs(8)).toEqual(["News", "YouTube"]);
+  }
+});
+
+test("tidy 3, 4: on an empty page an agent gets no new tab, the voice does", async () => {
+  for (const [agent, sent, note] of [[VOICE, "cmd+t 8", undefined], [A, "cmd+l 8", "this page was empty and is used; no new tab"]] as const) {
+    const r = makeRig(), mac = desk(r, [safari("Start Page")]);
+    expect(notes(listOf(await run(r, [key("cmd+t")], { agent })))).toEqual([note]);
+    expect(mac.sent).toEqual([sent]);
+    expect(await letGo(r, agent)).toEqual({ ok: true }); // the page was the owner's
+    expect(mac.wins).toHaveLength(1);
+  }
+});
+
+test("tidy 5: the empty window of a program just started is used; one that ran already says what is in front", async () => {
+  const r = makeRig(), mac = desk(r, [{ id: 7, pid: 1, title: "Inbox" }]);
+  mac.starts = [{ title: "Untitled" }];
+  const open = () => step({ do: "app", name: "TextEdit" }, "app");
+  expect(notes(listOf(await run(r, [open(), key("cmd+n")])))).toEqual([undefined, "the window you opened is still empty and is used; no new window"]);
+  expect(mac.ids()).toEqual([100, 7]);
+  const s = makeRig(), other = desk(s, [{ id: 7, pid: 1, title: "Inbox" }, { id: 6, pid: 10, title: "Letter" }]);
+  s.rig.running = ["com.apple.TextEdit"];
+  expect(notes(listOf(await run(s, [open(), key("cmd+n")])))).toEqual(['it was already running; "Letter" is in front: work there instead of opening another', undefined]);
+  expect(other.ids()).toEqual([100, 6, 7]);
+});
+
+test("tidy 11: a window the owner opens during the list is never recorded", async () => {
+  const r = makeRig(), mac = desk(r, [{ id: 6, pid: 10, title: "Notes" }]);
+  const going = run(r, [key("cmd+l"), rest(1_000), key("cmd+l")]);
+  await settle();
+  mac.open({ pid: 10, title: "Untitled" });
+  r.rig.emit({ ev: "owner" });
+  await r.rig.advance(2_000);
+  expect(reason(listOf(await going))).toBe("paused");
+  await r.rig.advance(6_000);
+  await run(r, [key("cmd+l")]);
+  expect(await letGo(r)).toEqual({ ok: true });
+  expect(mac.ids()).toEqual([100, 6]);
+});
+
+test("tidy 20: without the window list, or when nobody can say what runs, the steps work as before and nothing is closed", async () => {
+  const r = makeRig(), mac = desk(r, [{ id: 7, pid: 1, title: "Inbox" }]);
+  mac.starts = [{ title: "Untitled" }];
+  r.deps.isRunning = () => Promise.reject(new Error("no answer"));
+  const open = () => step({ do: "app", name: "TextEdit" }, "app");
+  expect(notes(listOf(await run(r, [open()])))).toEqual([undefined]);
+  expect(await letGo(r)).toEqual({ ok: true });
+  mac.blind = true;
+  expect(notes(listOf(await run(r, [key("cmd+n"), key("cmd+n")])))).toEqual([undefined, undefined]);
+  expect(await letGo(r)).toEqual({ ok: true });
+  expect(mac.wins).toHaveLength(4);
+  expect(r.rig.ended).toEqual([]);
+});
+
+test("tidy 21: a fourth window beside three with the agent's text is refused, and nothing is sent", async () => {
+  const r = makeRig(), mac = desk(r, [{ id: 6, pid: 10, title: "Notes" }]);
+  const got = listOf(await run(r, [1, 2, 3].flatMap((n) => [key("cmd+n"), write(`text ${n}`)]).concat(key("cmd+n"))));
+  expect(got.done).toHaveLength(6);
+  expect(got.stop!.why).toMatchObject({ refused: "bad-input", message: 'You left 3 windows with your text open in TextEdit. Work in one of them, or close them with "claude-manager desktop release --close". Nothing was sent.' });
+  expect(mac.sent).toHaveLength(6);
+  expect(await letGo(r)).toEqual({ ok: true, tidied: ["Closed 3 windows you had opened."] });
+  expect(mac.ids()).toEqual([6]);
+});
+
+test("tidy 26: an HTTP call that says `tidy` never drops text: the owner is asked", async () => {
+  const r = makeRig(), mac = desk(r, [{ id: 6, pid: 10, title: "Notes" }]);
+  const before = { ...desktopApiDeps };
+  const base = "http://127.0.0.1:4569", path = "/api/desktop/agent", token = "k".repeat(64); // test-only values
+  const post = async (body: object) => {
+    const req = new Request(`${base}${path}`, { method: "POST", headers: { origin: base, "x-cm-token": token, "content-type": "application/json" }, body: JSON.stringify({ agent: A, tidy: "discard", ...body }) });
+    markActor(req, "manager:abcdef123456");
+    return (await (await desktopModule.write(req, undefined as never, path, { token, readOnly: false }, 4569)).json()) as Record<string, any>;
+  };
+  desktopApiDeps.broker = r.broker;
+  desktopApiDeps.elsewhere = () => false;
+  try {
+    expect((await post({ do: "run", steps: [key("cmd+n"), write("a test"), doing({ verb: "window", op: "close" })] })).run.done).toHaveLength(3);
+    const press = { verb: "click", at: { name: "Delete", kind: "button" }, tidy: "discard" };
+    const { snap } = await post({ do: "see", image: false });
+    expect(await post({ do: "act", act: { ...press, snap: snap.id, at: { ref: snap.nodes[0].ref } } })).toMatchObject({ held: { risk: "delete", name: "Delete" } });
+    r.broker.answer(r.broker.view().ask!.id, false);
+    const listed = await post({ do: "run", steps: [{ line: 1, text: "", tidy: "discard", do: "act", act: press }] });
+    expect(listed.run.stop.why.refused).toBe("denied"); // his No holds for a list too
+    expect(mac.ids()).toEqual([100, 6]);
+    await post({ do: "release", close: "yes" });
+    expect(mac.ids()).toEqual([100, 6]);
+    expect(mac.sent.filter((s) => s.startsWith("click"))).toEqual([]);
+  } finally {
+    Object.assign(desktopApiDeps, before);
+  }
 });
 
 test("the rest is gone after 10 minutes, a new list, a locked screen or a lost connection", async () => {

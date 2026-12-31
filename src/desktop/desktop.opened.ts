@@ -1,5 +1,5 @@
 import { parseKeys } from "./desktop.gate.ts";
-import type { Act, StepAct } from "./desktop.types.ts";
+import type { Act, Step, StepAct } from "./desktop.types.ts";
 import { tidy } from "./desktop.words.ts";
 
 // What each chat opened itself, and what of it may be closed again. Pure: no clock, no effects.
@@ -10,7 +10,7 @@ export interface Now { frontId: number | null; titles: { id: number; title: stri
 
 const BLANK = new Set(["untitled", "start page", "new tab", "favorites", "tanpa judul", "halaman awal", "tab baru"]);
 /** macOS puts it on a window with unsaved changes. */
-const unedited = (title: string): string => tidy(title).replace(/\s*— Edited$/i, "");
+export const unedited = (title: string): string => tidy(title).replace(/\s*— Edited$/i, "");
 
 export const isBlank = (title: string): boolean => BLANK.has(unedited(title).replace(/\s+\d+$/, "").toLowerCase());
 
@@ -36,6 +36,28 @@ export function opener(act: Act | StepAct): "tab" | "window" | null {
   const item = tidy(act.path.at(-1) ?? "").toLowerCase();
   if (item === "new tab") return "tab";
   return item === "new window" || item === "new" ? "window" : null;
+}
+
+const keysOf = (step: Step) => (step.do === "act" && step.act.verb === "key" ? parseKeys(step.act.keys) : null);
+const isEnter = (step: Step | undefined): boolean => !!step && !step.place && keysOf(step)?.key === "enter" && !keysOf(step)!.mods.length;
+/** The tab in front stays the same one through these, so a new title is that of its new page. */
+export function staysInTab(step: Step): boolean {
+  if (step.do !== "act") return step.do !== "draw";
+  const { act } = step;
+  return act.verb === "type" || act.verb === "fill" || act.verb === "scroll" || isEnter(step) || (act.verb === "key" && act.keys.toLowerCase() === "cmd+l");
+}
+/** This step may put text or lines of its own into the window. */
+export function writes(step: Step): boolean {
+  if (step.do !== "act") return step.do === "draw";
+  if (step.act.verb === "type" || step.act.verb === "fill") return true;
+  const pressed = keysOf(step);
+  if (!pressed) return false;
+  return pressed.mods.join() === "cmd" ? pressed.key === "v" : pressed.key.length === 1 && !pressed.mods.includes("cmd") && !pressed.mods.includes("ctrl");
+}
+/** The site that the two steps after a new tab go to. */
+export function siteAhead([address, enter]: Step[]): string | null {
+  if (address?.do !== "act" || address.place || (address.act.verb !== "type" && address.act.verb !== "fill")) return null;
+  return isEnter(enter) ? siteOf(address.act.text) : null;
 }
 
 /** "discard": close it and drop the text the agent typed there. */
@@ -65,6 +87,9 @@ export function createOpened() {
       if (entry.kind === "tab" || !entries.some(known)) entries.push({ ...entry });
     },
     of: (agent: string): Opened[] => entries.filter((e) => e.agent === agent),
+    /** Every agent's, oldest first; `inWindow`: those of one window. */
+    all: (): Opened[] => [...entries],
+    inWindow,
     drop(entry: Opened): void {
       const at = entries.indexOf(entry);
       if (at >= 0) entries.splice(at, 1);

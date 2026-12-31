@@ -10,7 +10,9 @@ import { FINDER_ID, SPOTLIGHT_ID } from "../desktop/desktop.zones.ts";
 import { type FoundApp, plainName } from "./desktop.apps.ts";
 import { type BrokerDeps, errorText } from "./desktop.deps.ts";
 import { askPlace, type Comes, type Found, isIt, isNeverWindow, missingIn, ZONE_NAME, zoneOf } from "./desktop.place.ts";
+import type { Book } from "./desktop.record.ts";
 import { refusal, type Refusal } from "./desktop.say.ts";
+import type { Tidy } from "./desktop.tidy.ts";
 
 // Does one step of a list (docs/plans/desktop-fast-t2140.md, sections 3, 5 and 6). What touches the Mac's mouse goes through
 // `act` of the broker, as a single command does; here a name becomes a place, and an app comes to the front.
@@ -48,6 +50,8 @@ export interface ActOptions {
   first?: { meant?: string };
   /** A drawing goes out in these parts; it is judged once, as a whole. */
   send?: { gapMs: number; parts: { strokes: Strokes; timeoutMs: number }[] };
+  /** Closing what an agent opened: the owner is never asked, and his hand ends it. "discard": it may drop the text the agent typed there. Set by desktop.tidy.ts only, never from a call. */
+  tidy?: true | "discard";
 }
 export type NotDone = Exclude<ActResult, { ok: true }>;
 /**
@@ -68,6 +72,8 @@ export interface StepHost {
   cuttable<T>(work: Promise<T>): Promise<T>;
   failed(m: HelperMethod, err: unknown, turn: Turn): Refusal;
   act(turn: Turn, act: Act, options?: ActOptions): Promise<Acted>;
+  /** What the agent opened, and what is open already. */
+  tidy: Pick<Tidy, "ran" | "came" | "reuse">;
   /** The agent's own look with this id, while it is the last one and good for this turn. */
   lookOf(turn: Turn, id: string | undefined): Snap | null;
   /** The place of macOS itself that look was made of. */
@@ -98,6 +104,10 @@ export interface Job {
   stirred: boolean;
   /** When its time is over. */
   until: number;
+  /** What it knows of the windows; none when nothing is recorded. */
+  book?: Book;
+  /** So many steps after this one are not needed any more. */
+  skip?: number;
 }
 export type Stopped = { why: NotDone; near?: Near; numbers?: LookNumbers };
 export type Stepped = ({ note?: string; proof?: string; comes?: Comes } & Pick<DoneStep, "numbers" | "text" | "more" | "again">) | Stopped;
@@ -428,7 +438,11 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     if (no) return { why: no };
     host.show(turn, "app", it.name, it.name);
     job.stirred = true;
+    let ran: boolean | null;
     try {
+      ran = await host.cuttable(host.tidy.ran(job, it.bundleId));
+      const no = ended(job);
+      if (no) return { why: no };
       await host.cuttable(deps.openApp(it.path));
       log("allow", it.name);
     } catch (err) {
@@ -447,7 +461,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
         const no = ended(job);
         if (no) return { why: no };
         bindTo(job, got.front);
-        return {};
+        return host.tidy.came(job, got.front, ran);
       }
       if (deps.now() >= end) return { why: { ...refusal("other-app"), message: `${it.name} did not come to the front within ${APP_WAIT_MS / 1000} s.` } };
       await sleep(APP_POLL_MS);
@@ -551,7 +565,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     }
   }
 
-  async function inWindow(job: Job, step: Exclude<Step, { do: "app" }>): Promise<Stepped> {
+  async function inWindow(job: Job, step: Exclude<Step, { do: "app" }>, ahead: Step[] = []): Promise<Stepped> {
     const named = step.place && !isZone(step.place.at) ? step.place : job.due;
     delete job.due;
     await goBack(job);
@@ -562,7 +576,10 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     const no = named ? await toWindow(job, named, step.do === "front" ? true : undefined) : null;
     if (no) return no;
     if (step.do === "front") return named ? {} : toFront(job, job.bound!);
-    const r = await doStep(job, step);
+    const reuse = await host.tidy.reuse(job, step, ahead);
+    if (reuse && "done" in reuse) return reuse.done;
+    const r = await doStep(job, reuse?.send ?? step);
+    if (reuse && !("why" in r)) return { ...r, note: reuse.note };
     if (!untouched(r) || ended(job)) return r;
     // Another program in front is told as that: the way on is another one.
     const got = await front(job.turn);
@@ -683,15 +700,15 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     }
   }
 
-  /** One step. Its place, the rules and the Mac's state are looked at anew, whatever the step before it found. */
-  async function step(job: Job, s: Step): Promise<Stepped> {
+  /** One step. Its place, the rules and the Mac's state are looked at anew, whatever the step before it found. `ahead`: the steps after it. */
+  async function step(job: Job, s: Step, ahead: Step[]): Promise<Stepped> {
     if (s.do === "app") {
       delete job.due;
       return app(job, s.name);
     }
     if (s.do === "act" && s.end) return across(job, s, s.end);
     const zone = zoneOf(s, host.lookedOn(job.turn, job.snap));
-    const r = zone && s.do !== "front" ? await inZone(job, s, zone) : await inWindow(job, s);
+    const r = zone && s.do !== "front" ? await inZone(job, s, zone) : await inWindow(job, s, ahead);
     if ("why" in r || !r.comes) return r;
     if (r.comes !== "any") {
       const note = await arrive(job, r.comes.opens);

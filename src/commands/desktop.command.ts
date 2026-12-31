@@ -72,7 +72,7 @@ One action per call, in the window in front:
   desktop type "<text>" --snap <id>   (or file "<path>": answer the Open or Save window in front)
   desktop key cmd+s --snap <id>   Press keys, such as enter, tab or cmd+s
   desktop wait [--timeout 90s]    Wait (10m unless you say) until the owner, another agent or a put-away window lets you go on
-  desktop release                 Give the Mac to the next agent
+  desktop release [--close]       Give the Mac to the next agent; closes what you opened (--close: also in front or with text you typed)
 <n> is an element of see, or --px x,y a pixel of the picture (also as --to x,y). --snap is the id that see printed.
 Exit codes: 0 done or sent, 75 try later, 1 refused.`;
 
@@ -138,7 +138,7 @@ const OPTIONS = {
   "no-image": { type: "boolean" }, snap: { type: "string" }, px: { type: "string" }, to: { type: "string" }, by: { type: "string" },
   right: { type: "boolean" }, double: { type: "boolean" }, timeout: { type: "string" },
   json: { type: "boolean" }, zoom: { type: "string" }, rest: { type: "boolean" },
-  behind: { type: "string" }, in: { type: "string" }, screen: { type: "boolean" },
+  behind: { type: "string" }, in: { type: "string" }, screen: { type: "boolean" }, close: { type: "boolean" },
 } as const;
 
 function parse(args: string[]) {
@@ -381,12 +381,13 @@ export async function runDesktop(args: string[], io: DesktopIo): Promise<number>
   const agent = agentOf(io.caller);
   if (parsed.values.behind !== undefined && verb !== "do" && verb !== "see") throw usageError("desktop", "--behind works with see and do only", USAGE);
   if ((parsed.values.in !== undefined || parsed.values.screen) && verb !== "see") throw usageError("desktop", "--in and --screen work with see only; a step names its place itself, as in 'click \"Save\" in \"Settings\"'", USAGE);
+  if (parsed.values.close && verb !== "release") throw usageError("desktop", "--close works with release only", USAGE);
   if (verb === "wait") return wait(agent, parsed.values.timeout ?? WAIT_DEFAULT, io);
   if (verb === "do") return doSteps(agent, parsed, io);
   if (verb === "picture") return picture(agent, io);
   let call: AgentCall;
   if (verb === "see") call = lookCall(agent, parsed);
-  else if (verb === "release") call = { agent, do: "release" };
+  else if (verb === "release") call = { agent, do: "release", ...(parsed.values.close ? { close: true } : {}) };
   else if (verb === "click" || verb === "drag" || verb === "scroll" || verb === "type" || verb === "key" || verb === "file") call = { agent, do: "act", act: actOf(verb, parsed) };
   else throw usageError("desktop", verb ? `unknown verb ${JSON.stringify(verb.slice(0, 40))}` : "which verb?", USAGE);
   const r = await send(io.api(), call);
@@ -400,7 +401,7 @@ export async function runDesktop(args: string[], io: DesktopIo): Promise<number>
   const { snap, typed, presses, unseen, unconfirmed } = r;
   const unsure = unsureText(r);
   const typing = typed !== undefined ? `: ${typed} characters typed` : presses !== undefined ? `: pressed ${timesText(presses)}` : "";
-  if (verb === "release") io.out("Released.");
+  if (verb === "release") io.out(["Released.", ...(r.tidied ?? [])].join("\n"));
   else if (snap && parsed.values.json) printJson({ ...saved(snap, agent), ...(unseen && { unseen }), ...(unconfirmed && { unconfirmed }) }, io);
   else {
     if (r.asks) io.out(`Sent; ${r.asks}.`);

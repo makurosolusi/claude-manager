@@ -16,6 +16,7 @@ import { ANSWER_MS, createRuns } from "./desktop.runs.ts";
 import { allowTitle, askTitle, detailLine, counted, countOf, halfDone, lookBehind, refusal, type Refusal, tooOld } from "./desktop.say.ts";
 import { createSetup } from "./desktop.setup.ts";
 import { actLimitMs, type Acted, type ActOptions, type Mark, pinned, type Turn } from "./desktop.step.ts";
+import { createTidy, newReport } from "./desktop.tidy.ts";
 
 // Decides whether an agent may use this Mac's mouse and keyboard right now (docs/plans/desktop-build-t2081.md, section 10).
 // Everything is in memory except the Stop. A doubt refuses: nothing here ever lets an action go because a check failed.
@@ -33,6 +34,8 @@ const AGAIN_GAP_MS = 60;
 /** How long `type` waits for a text field to get the keyboard, and between two looks for it. */
 const FIELD_MS = 2_000;
 const FIELD_GAP_MS = 100;
+/** The longest a release keeps the Mac to close what its agent opened. */
+const TIDY_MS = 8_000;
 /** How many times a question is prepared while its target changes. */
 const ASK_ROUNDS = 3;
 const NO_STATE = "This is no checkbox or switch, so it cannot be checked or unchecked. Use click.";
@@ -367,6 +370,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   /** Ends all work now. Nothing in here waits. */
   function halt() {
     epoch++;
+    tidy.clear();
     asks.clear();
     allowCard = drawnOn = null;
     lock = createLock(deps.now);
@@ -543,6 +547,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
 
   /** The owner's hand. `there`: the helper refused a step behind for it, so he is in that very program and everything ends. */
   function pause(there = false) {
+    tidy.hand();
     if (!lock.holder()) return;
     hands++;
     pausedUntil = deps.now() + QUIET_MS;
@@ -737,7 +742,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   /** Probed, checked, judged, sent; all of it again while the target changes and nothing went out. `differed` gets the names of what did. */
-  async function tried(turn: Turn, given: Act, { set, relook, send, unique, first: seen = {} }: ActOptions, differed: Set<string>): Promise<Acted> {
+  async function tried(turn: Turn, given: Act, { set, relook, send, unique, first: seen = {}, tidy: tidying }: ActOptions, differed: Set<string>): Promise<Acted> {
     const { agent, was } = turn;
     let whole = given;
     /** What goes out in one message: all of it, or a part of a drawing. */
@@ -800,6 +805,11 @@ export function createDesktopBroker(deps: BrokerDeps) {
         if (probe.on === undefined) return { end: no("bad-input", NO_STATE) };
         if (!set && probe.target.role === "AXRadioButton") return { end: no("bad-input", RADIO_OFF) };
         if (probe.on === set) return { end: { ok: true, note: "already so" } };
+      }
+      // The one exception to "ask before text is lost": `release --close` drops what this agent typed in the very window it opened. Closing never asks the owner anything else.
+      if (tidying && "ask" in verdict) {
+        const own = tidying === "discard" && whole.verb === "click" && verdict.ask === "delete" && tidy.mayDiscard(turn, nameOf(probe.target));
+        return own ? { lean: true, yes: false } : { end: no("denied") };
       }
       return "ask" in verdict ? { key, ...verdict } : { lean: leansOnAround(whole, probe, yes, agent), yes: yes.has(key) };
     };
@@ -978,7 +988,48 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return recheck(turn);
   }
 
-  function release(agent: Agent): ActResult {
+  /** Closes what this agent opened while it holds the Mac. Never throws, and never takes longer than TIDY_MS. What it reads comes back. */
+  async function tidied(agent: Agent, close: boolean): Promise<string[]> {
+    const report = newReport();
+    let over = false;
+    const turn: Turn = { agent, was: mark(), gone: () => over };
+    const work = inTurn(turn, async () => {
+      if (over) return;
+      await cuttable(link.ensure());
+      turn.was = mark();
+      await tidy.run(turn, close, report);
+    }).catch((err) => console.error(`desktop: close what ${agent.id} opened: ${errorText(err)}`));
+    let off = () => {};
+    await Promise.race([work, new Promise<void>((resolve) => (off = deps.after(TIDY_MS, resolve)))]);
+    off();
+    over = true;
+    if (acting?.agent.id === agent.id) cancel(acting);
+    return tidy.words(agent.id, report);
+  }
+
+  /** For an agent that never released. While the Mac is in use nothing is done. */
+  async function late(agent: Agent): Promise<void> {
+    const free = () => {
+      sync();
+      return !blocked() && (lock.holder()?.id ?? agent.id) === agent.id && busy === 0 && !asks.open() && !runs.waits() && !isPaused(false);
+    };
+    if (!free()) return;
+    wake();
+    await link.ensure();
+    if (!free()) return;
+    lock.take(agent);
+    holderChanged();
+    await tidied(agent, false);
+    letGo(agent);
+  }
+
+  function letGo(agent: Agent) {
+    lock.release(agent);
+    holderChanged();
+    syncNote();
+  }
+
+  function release(agent: Agent, close: boolean): ActResult | Promise<ActResult> {
     sync();
     if (!deps.supported() || !on()) return refusal(deps.supported() ? "off" : "unsupported");
     const q = asks.open();
@@ -991,10 +1042,19 @@ export function createDesktopBroker(deps: BrokerDeps) {
     askedBehind.delete(agent.id);
     workers.delete(agent.id);
     away.drop(agent.id);
-    lock.release(agent);
+    const free = (lock.holder()?.id ?? agent.id) === agent.id;
+    if (!free || blocked() || !tidy.has(agent.id, close)) {
+      letGo(agent);
+      return { ok: true };
+    }
+    lock.take(agent);
     holderChanged();
-    syncNote();
-    return { ok: true };
+    interrupt("see-first"); // a list of its own that still runs ends now
+    return tidied(agent, close).then((lines) => {
+      letGo(agent);
+      tidy.renew(agent);
+      return { ok: true, ...(lines.length ? { tidied: lines } : {}) };
+    });
   }
 
   /** Its request was closed: nothing is done for it, and nobody reads this. */
@@ -1016,7 +1076,9 @@ export function createDesktopBroker(deps: BrokerDeps) {
   async function agentCall(call: AgentCall, signal?: AbortSignal): Promise<ActResult> {
     if (on()) wake();
     const agent = known(call.agent);
-    if (call.do === "release") return release(agent);
+    if (call.do === "release") return release(agent, call.close === true);
+    tidy.renew(agent);
+    if (call.do === "act") tidy.loosen();
     if (call.do === "wait") return waitFor(agent);
     const by = deps.now() + ANSWER_MS;
     if (call.do === "more") {
@@ -1091,10 +1153,12 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return mine;
   }
 
+  const foundIn = (turn: Turn, id: string) => void (found = { id, behind: isBehind(turn), on: turn.on });
+  const tidy = createTidy({ deps, mark, recheck, request, act, late, found: foundIn, busy: () => busy > 0, live: () => link.live() !== null });
   const runs = createRuns({
-    deps, mark, recheck, inTurn, request, cuttable, failed, act, cancel, take, lookOf, show, blocked, putAway,
+    deps, mark, recheck, inTurn, request, cuttable, failed, act, cancel, take, lookOf, show, blocked, putAway, tidy,
     newest: (turn) => foundFor(turn) ?? lookOf(turn, look?.snap.id)?.id ?? null,
-    found: (turn, id) => void (found = { id, behind: isBehind(turn), on: turn.on }), lookedOn,
+    found: foundIn, lookedOn,
     touch: (agent) => lock.touch(agent), hinted,
   });
 

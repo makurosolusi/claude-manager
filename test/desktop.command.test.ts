@@ -95,6 +95,16 @@ describe("what is sent", () => {
     expect(await runDesktop(["release"], { ...f.io, caller: { agent: false, id: null, by: "cli" } })).toBe(0);
     expect(f.sent).toEqual([{ agent: { id: "owner-shell", name: "You" }, do: "release" }]);
     expect(agentOf({ ...agent, managerAgent: "frontend-manager" }).name).toBe("frontend-manager");
+    expect(f.out).toEqual(["Released."]);
+  });
+
+  test("release --close, and what it says of the windows; no other verb takes --close", async () => {
+    const f = fake([{ ok: true, tidied: ["Closed 1 window you had opened.", 'Left open: "Notes" in TextEdit, the owner used it.'] }]);
+    expect(await runDesktop(["release", "--close"], f.io)).toBe(0);
+    expect(f.sent).toEqual([{ agent: who, do: "release", close: true }]);
+    expect(f.out).toEqual(['Released.\nClosed 1 window you had opened.\nLeft open: "Notes" in TextEdit, the owner used it.']);
+    await expect(runDesktop(["see", "--close"], f.io)).rejects.toThrow("--close works with release only");
+    expect(f.sent).toHaveLength(1);
   });
 });
 

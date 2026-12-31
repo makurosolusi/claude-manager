@@ -5,6 +5,7 @@ import { restOf } from "./desktop.away.ts";
 import { errorText } from "./desktop.deps.ts";
 import { behindName, inList, refusal, type Refusal } from "./desktop.say.ts";
 import { createStepper, type Filled, type Front, type Job, type Mark, RUN_MAX_MS, type StepHost, type Stopped, TEXT_ONCE, type Turn } from "./desktop.step.ts";
+import type { Tidy } from "./desktop.tidy.ts";
 
 // Lists of steps (`desktop do`; docs/plans/desktop-fast-t2140.md, section 3): one step after the other, ended by the first that does
 // not fit. What is left can go on after the owner's answer. A list never takes the Mac by itself: whatever breaks its turn ends it.
@@ -22,6 +23,7 @@ const NOT_BEGUN = "Nothing of this list was done: the owner is still asked about
 const NO_REST_AFTER: ReadonlySet<Reason> = new Set<Reason>(["helper", "stopped", "locked"]);
 
 export interface RunHost extends StepHost {
+  tidy: Pick<Tidy, "ran" | "came" | "reuse" | "begin" | "before" | "after" | "end">;
   mark(): Mark;
   inTurn<T>(turn: Turn, work: () => Promise<T>): Promise<T>;
   take(turn: Turn): Promise<{ snap: Snap } | { no: Refusal }>;
@@ -168,6 +170,7 @@ export function createRuns(host: RunHost) {
       const next = run.steps[run.done.length];
       if (next) run.stop ??= { line: next.line, why: { ...refusal("helper"), message: "This step failed and may have happened.", began: true } };
     }
+    await host.tidy.end(run.job).catch((err) => console.error(`desktop: list ${run.id}: look at what it opened: ${errorText(err)}`));
     const { behind, app } = run.job.turn;
     if (run.stop) run.stop.why = inList(run.stop.why, behind === undefined ? undefined : app);
     run.over = deps.now();
@@ -176,6 +179,7 @@ export function createRuns(host: RunHost) {
   async function stepAll(run: Run): Promise<Stopped | null> {
     const { job, steps: list } = run;
     const { turn } = job;
+    job.book = host.tidy.begin(turn);
     if (run.from && !opensOwn(list[0]!, turn)) {
       const no = await sameWindow(run, run.from);
       if (no) return { why: no };
@@ -190,7 +194,9 @@ export function createRuns(host: RunHost) {
       if (no) return { why: no };
       host.touch(turn.agent);
       const later = isFill(list[i + 1]) ? run.fills.filter((f) => f.once).length : undefined;
-      const r = await steps.step(job, isFill(s) ? { ...s, act: { ...s.act, later } } : s);
+      await host.tidy.before(job, i === 0);
+      const r = await steps.step(job, isFill(s) ? { ...s, act: { ...s.act, later } } : s, list.slice(i + 1));
+      await host.tidy.after(job, s, r);
       const cut = "why" in r ? restOf(s, r.why, turn.app ?? "") : null;
       if (cut && cut !== "done") {
         run.steps = run.steps.with(i, cut.step);
@@ -201,6 +207,7 @@ export function createRuns(host: RunHost) {
       const done = { line: s.line, ...("note" in r && r.note ? { note: r.note } : {}), ...("proof" in r && r.proof ? { proof: r.proof } : {}), ...("numbers" in r && r.numbers ? { numbers: r.numbers } : {}), ...read };
       if (isFill(s)) run.fills.push({ step: s, done, once: done.proof === TEXT_ONCE });
       else run.done.push(done);
+      for (; job.skip; job.skip--) run.done.push({ line: list[++i]!.line, note: "not needed" });
     }
     return null;
   }

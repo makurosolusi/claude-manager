@@ -133,7 +133,7 @@ export interface RunView { id: string; of: number; done: DoneStep[]; ms: number;
 /** How far a step got: characters typed, or, for the verb `key`, presses of the key. Never both. */
 export interface Count { typed?: number; presses?: number }
 /** began: a button or key went out. A list that started always answers ok, also when it stopped. unseen, unconfirmed: sent, but nothing proves that it worked (`unsureText`). asks: what the window asks after a `file`, left unanswered. elsewhere: what is `away` is a window the step named, not the one at work: waiting does not bring it. */
-export type ActResult = ({ ok: true; snap?: Snap; screen?: ScreenView; unseen?: true; unconfirmed?: true; proof?: string; numbers?: LookNumbers; asks?: string; run?: RunView } & Count) | { ok: false; held: Ask } | ({ ok: false; refused: Reason; message: string; began?: true; elsewhere?: true; numbers?: LookNumbers } & Count);
+export type ActResult = ({ ok: true; snap?: Snap; screen?: ScreenView; unseen?: true; unconfirmed?: true; proof?: string; numbers?: LookNumbers; asks?: string; run?: RunView; tidied?: string[] } & Count) | { ok: false; held: Ask } | ({ ok: false; refused: Reason; message: string; began?: true; elsewhere?: true; numbers?: LookNumbers } & Count);
 export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Reason; what?: string };
 export type State = "unsupported" | "off" | "needs-grant" | "ready" | "working" | "paused" | "asking" | "stopped" | "locked";
 export interface DesktopStatus {
@@ -150,7 +150,8 @@ export interface DesktopStatus {
 export type AgentCall = { agent: Agent; do: "see"; image: boolean; area?: { snap: string; px: Box }; behind?: string } | { agent: Agent; do: "picture" }
   // Its own call, so that an older server refuses it whole. A place that is a window comes to the front unless `behind` is given.
   | { agent: Agent; do: "look"; what: "screen" } | { agent: Agent; do: "look"; what: Place; image: boolean; behind?: string }
-  | { agent: Agent; do: "act"; act: Act } | { agent: Agent; do: "wait" | "release" }
+  // close: also what it opened that is in front or holds text it typed.
+  | { agent: Agent; do: "act"; act: Act } | { agent: Agent; do: "wait" } | { agent: Agent; do: "release"; close?: true }
   // after: how many done entries the command already has.
   // behind: the running program that is looked at, or that the whole list works in, whatever is in front.
   | { agent: Agent; do: "run"; steps: (Step | Needs)[]; snap?: string; behind?: string } | { agent: Agent; do: "rest" } | { agent: Agent; do: "more"; run: string; after: number };

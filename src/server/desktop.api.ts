@@ -107,8 +107,9 @@ function agentCallOf(body: unknown): AgentCall | string {
     case "more":
       if (!isShort(body.run)) return "run: expected the id of a list.";
       return Number.isInteger(body.after) && (body.after as number) >= 0 ? { agent, do: "more", run: body.run, after: body.after as number } : "after: expected a whole number of 0 or more.";
-    case "wait":
     case "release":
+      return { agent, do: "release", ...(body.close === true ? { close: true } : {}) };
+    case "wait":
     case "picture":
     case "rest":
       return { agent, do: body.do };
