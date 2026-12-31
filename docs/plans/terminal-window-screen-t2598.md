@@ -7,10 +7,10 @@ He uses Chrome on a Mac, dark theme, Indonesian, often over a slow network. He d
 ## Slice 5: by button, menu and key
 
 ### In the panel
-- **Button:** one icon in the strip at the top right, before Minimize: `SquareArrowOutUpRight`, "Move to a new window" / "Pindah ke jendela baru". It takes the
-  terminal in focus. The same is in the menu (after Rename, before Split) and on Alt+Shift+O. Not on a phone and not without a terminal.
+- **Button:** one icon in each part's strip, after the split button: `SquareArrowOutUpRight`, "Move to a new window" / "Pindah ke jendela baru". It takes the
+  terminal in front in that part. The same is in the menu (after Rename, before Split) and on Alt+Shift+O. Not on a phone and not without a terminal.
 - **While it is away:** its tab stays where it is, with a small window mark instead of the state mark. Its place shows one centred compact state:
-  "In another window" / "Ada di jendela lain", with "Bring it back" / "Kembalikan ke sini". The button at the top right becomes
+  "In another window" / "Ada di jendela lain", with "Bring it back" / "Kembalikan ke sini". That button becomes
   "Show the window" / "Tampilkan jendelanya", which brings that window to the front. The layout keeps its place, so it returns to where it was.
 - "Go to terminal" of the Overview card, and "Show" in notices, bring the window to the front when the terminal is away.
 - Splitting, dragging and renaming other terminals work as before. An away terminal can be moved to another part, renamed and closed as usual; closing
