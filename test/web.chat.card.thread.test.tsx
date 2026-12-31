@@ -100,7 +100,7 @@ beforeAll(() => {
     const log = this.closest<El>("[role=log]");
     const at = this.getAttribute("role") === "log" || !log ? 0 : kids(log, "[data-seq]").indexOf(this) * ROW_PX - log.scrollTop;
     const height = this.getAttribute("role") === "log" ? BOX_PX : ROW_PX;
-    return { left: 0, right: 0, width: 0, top: at, bottom: at + height, height };
+    return { left: 0, right: 300, width: 300, top: at, bottom: at + height, height };
   });
   const create = document.createElement.bind(document);
   fn(document, "createElement", (name: string) => {
@@ -276,6 +276,24 @@ test("the shared bubble and box are as before without the new props", () => {
   const box = renderToStaticMarkup(h(PeopleComposer, { device: "d", name: "Nabila", reply: null, onCancelReply() {}, onSend() {}, onFiles() {}, onPick() {}, noFiles: null }));
   expect(box).toContain('aria-label="Attach"');
   expect(html([])).not.toContain('aria-label="Attach"');
+});
+
+describe("a bubble says nothing untrue", () => {
+  const acts = { menu() {}, jump() {}, retry() {}, file: async () => new Blob([]) };
+  const bubble = (m: ShownChatMessage) => renderToStaticMarkup(h(PeopleBubble, { message: m, name: "Ana", tight: false, tail: true, flash: false, stop: false, menu: false, acts }));
+  const buttons = (out: string) => [...out.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1]!.replace(/<[^>]*>/g, ""));
+  test("a quote without a message to go to is no button", () => {
+    const quote = { id: "", mine: false, text: "when?", fileName: null, gone: false };
+    const none = bubble(msg(5, { quote }));
+    expect(none).toContain("when?");
+    expect(none).not.toContain("<button");
+    expect(buttons(bubble(msg(5, { quote: { ...quote, id: "12" } })))).toEqual(["Anawhen?"]);
+  });
+  test("failed: Not sent and why; when that is not known, only what is", () => {
+    const failed = (error: string, unsure?: boolean): ShownChatMessage => ({ ...msg(5, { mine: true, state: "failed" }), local: { key: "k", progress: null, error, url: null, unsure } });
+    expect(buttons(bubble(failed("It may have been sent. Check again", true)))).toEqual(["It may have been sent. Check again"]);
+    expect(buttons(bubble(failed("No network.")))).toEqual(["Not sent. Try again (No network)"]);
+  });
 });
 
 // ------------------------------------------------------------ what his keys and clicks do
@@ -479,6 +497,16 @@ describe("moving through it", () => {
     for (const f of listeners.get("focus") ?? []) f();
     await Bun.sleep(300);
     expect(s.calls.filter((c) => c.startsWith("read"))).toEqual(["read a 5"]);
+  });
+  test("unread or only marked, with no first unread message known: read; neither: never", async () => {
+    for (const [o, read] of [[{ unread: 2 }, ["read a 5"]], [{ marked: true }, ["read a 5"]], [{}, []]] as const) {
+      const s = server({ a: range(1, 5) }, [row("a", o)]);
+      await page(s, "a");
+      await Bun.sleep(300);
+      expect(s.calls.filter((c) => c.startsWith("read"))).toEqual([...read]);
+      flushSync(() => root!.unmount());
+      root = null;
+    }
   });
 });
 

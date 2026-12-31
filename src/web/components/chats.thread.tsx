@@ -77,7 +77,7 @@ function Thread({ view, thread, store, onBack, backClass, onExpand }: ChatsThrea
   const readOnly = row !== null && !canWrite;
   const onOlder = useCallback(() => void store.older(), [store]);
   const onSeen = useCallback((seq: number) => store.seen(chat, seq), [store, chat]);
-  const scroll = useChatScroll({ messages, loaded, firstUnread, more, older, onOlder, onSeen });
+  const scroll = useChatScroll({ messages, loaded, firstUnread, unread: row !== null && (row.unread > 0 || row.marked), more, older, onOlder, onSeen });
 
   // By the section, not by the page: the large layer can show the same conversation over the card.
   const rowOf = (key: string): HTMLElement | null => [...(section?.querySelectorAll<HTMLElement>("[data-people-msg]") ?? [])].find((el) => el.dataset.peopleMsg === key) ?? null;

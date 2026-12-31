@@ -104,7 +104,7 @@ export const PeopleBubble = memo(function PeopleBubble({ message: m, name, tight
           <>
             {from && !tight && <p dir="auto" data-from="" title={from.name} className={cn("truncate px-0.5 text-xs font-semibold", from.color)}>{from.name}</p>}
             {forwarded && <p dir="auto" title={forwarded} className="truncate px-0.5 text-xs text-muted-foreground italic">{forwarded}</p>}
-            {m.quote && <Quote quote={m.quote} name={quoteFrom ?? name} onClick={() => acts.jump(m.quote!)} />}
+            {m.quote && <Quote quote={m.quote} name={quoteFrom ?? name} onClick={m.quote.id ? () => acts.jump(m.quote!) : undefined} />}
             {media?.line}
             {file && (picture ? <PeoplePicture message={{ ...m, file }} name={name} now={now} get={acts.file} bare={bare} /> : <PeopleFile message={{ ...m, file }} name={name} now={now} get={acts.file} />)}
             {m.text.trim() ? <Words text={m.text} spacer={spacer} /> : !bare && <span aria-hidden className="h-3.5" />}
@@ -118,7 +118,7 @@ export const PeopleBubble = memo(function PeopleBubble({ message: m, name, tight
       </div>
       {failed && (
         <button type="button" onClick={() => acts.retry(m)} className="focus-ring mt-0.5 min-h-6 max-w-[85%] rounded-sm text-right text-xs font-medium [overflow-wrap:anywhere] text-tone-danger-fg hover:underline pointer-coarse:min-h-touch">
-          {t.notSent}{m.local?.error ? ` (${m.local.error.replace(/[.\s]+$/, "")})` : ""}
+          {m.local?.unsure && m.local.error ? m.local.error : <>{t.notSent}{m.local?.error ? ` (${m.local.error.replace(/[.\s]+$/, "")})` : ""}</>}
         </button>
       )}
     </li>
