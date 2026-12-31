@@ -71,12 +71,17 @@ The button, the menu entry and the key stay; dragging is a second way to the sam
 ### Out
 - A tab can be dragged as soon as the terminal may be moved to a window (`own.can`), also when it is the only one and while one part is maximized. Landing on the parts
   stays as it is today (more than one terminal, no part maximized).
-- Letting go **outside this browser window** moves it to a new window whose top left corner is a little above and left of the pointer, as large as its part.
+- Two places move it to a new window, whose top left corner is a little above and left of the pointer, as large as its part: **the chat beside the panel**, and
+  anywhere **outside this browser window**. The chat counts because a browser window that fills the screen has no outside; it is also the surer of the two, since a drop
+  is a press for the browser and a pop-up is then allowed.
+- The chat shows it as it does for a file dragged onto it (`MentionDropZone` in `workspace.mention.chips.tsx`: dashed frame, one line in the middle): the window mark and
+  "Drop to open in its own window" / "Lepaskan untuk membukanya di jendela sendiri". Only while the pointer is over the chat: whoever just moves a tab from part to part
+  never sees it. No chat on the page (the panel fills it): only the outside is left.
   Outside = the point of `dragend` (`screenX`, `screenY`) is not within `window.screenX/screenY` and `outerWidth/outerHeight`, and `dropEffect` is "none".
   Both 0 = the browser does not tell the point (old Firefox): nothing happens.
-- Letting go inside the browser window but on nothing (the chat, the address bar) changes nothing, as today.
+- Letting go anywhere else inside the browser window (the lists on the left, the panel's own bar, the address bar) changes nothing, as today.
 - A terminal that is away already: its window comes to the front, nothing else.
-- **A slow drag.** `dragend` is no press for the browser, and the press that began the drag counts for 5 s only. So `navigator.userActivation.isActive` is asked first.
+- **A slow drag to the outside.** `dragend` is no press for the browser, and the press that began the drag counts for 5 s only. So `navigator.userActivation.isActive` is asked first.
   When it is false, or `open` answers "blocked", the notice says "Let go outside: open it in its own window?" with one button "Open window" /
   "Dilepas di luar: buka di jendela sendiri?" with "Buka jendela"; that press opens it at the same place. No notice about pop-ups in that case, unless this press is blocked too.
 - Escape cannot be told apart from letting go when the pointer is outside at that moment: the window opens then. One press brings it back.
