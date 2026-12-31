@@ -12,10 +12,11 @@ import { useTempHome } from "./test.home.ts";
 useTempHome();
 const ROOT = "/tmp/claude/fake711";
 const LONG_MS = 20_000;
+const PICTURE = Buffer.from("a picture").toString("base64");
 
 /** Answers as `claude-manager desktop` does, by the words in the steps, and writes down what it was sent. */
 const COMMAND = `#!${process.execPath}
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync } from "node:fs";
 const args = process.argv.slice(3);
 const [, sub] = process.argv.slice(1);
 const stdin = args[1] === "-" ? await Bun.stdin.text() : "";
@@ -27,8 +28,9 @@ const snap = { id, app: "Font Book", bundleId: "com.apple.FontBook", windowId: 1
   nodes: [{ ref: 1, role: "AXStaticText", name: process.env.FAKE_SCREEN, frame: { x: 0, y: 0, w: 100, h: 20 }, secure: false }] };
 const exit = (code, text) => { if (text) console.error(text); process.exit(code); };
 if (args[0] === "see") {
-  if (!args.includes("--no-image")) writeFileSync(process.env.FAKE_SEEN, "a picture");
-  console.log(NOTE + "\\n" + JSON.stringify({ ...snap, image: process.env.FAKE_SEEN }));
+  console.log(NOTE + "\\n" + JSON.stringify({ ...snap, image: "/a/path.jpg" }));
+} else if (args[0] === "picture") {
+  console.log(process.env.FAKE_PICTURE);
 } else if (args[0] === "do") {
   const steps = stdin.split("\\n");
   if (stdin.includes("Crash")) exit(1, "error: the socket is gone");
@@ -43,19 +45,18 @@ if (args[0] === "see") {
 } else exit(0);
 `;
 
-let folder: string, seen: string, path: string | undefined;
+let folder: string, path: string | undefined;
 beforeEach(() => {
   mkdirSync(ROOT, { recursive: true });
   folder = mkdtempSync(join(ROOT, "t-"));
-  seen = join(folder, "seen.jpg");
   writeFileSync(join(folder, "claude-manager"), COMMAND);
   chmodSync(join(folder, "claude-manager"), 0o755);
   path = process.env.PATH;
-  Object.assign(process.env, { PATH: `${folder}:${path}`, FAKE_LOG: join(folder, "log"), FAKE_SEEN: seen, FAKE_SCREEN: "Fonts" });
+  Object.assign(process.env, { PATH: `${folder}:${path}`, FAKE_LOG: join(folder, "log"), FAKE_PICTURE: `data:image/jpeg;base64,${PICTURE}`, FAKE_SCREEN: "Fonts" });
 });
 afterEach(() => {
   process.env.PATH = path;
-  for (const name of ["FAKE_LOG", "FAKE_SEEN", "FAKE_SCREEN", "FAKE_ANSWERS"]) delete process.env[name];
+  for (const name of ["FAKE_LOG", "FAKE_PICTURE", "FAKE_SCREEN", "FAKE_ANSWERS"]) delete process.env[name];
   rmSync(folder, { recursive: true, force: true });
 });
 
@@ -76,7 +77,7 @@ async function run(args: string[], answers: string[]) {
       return "done";
     },
   });
-  const code = await main(["--seen", seen, ...args], (text) => void printed.push(text), { session, warmMs: 0 });
+  const code = await main(args, (text) => void printed.push(text), { session, warmMs: 0 });
   return { code, printed, asked, all: printed.join("\n") };
 }
 
@@ -87,7 +88,7 @@ test("1: all steps done, DONE said and the screen shows it: right", async () => 
   expect(r.printed.at(-1)).toBe("1/1, wrong done 0");
   expect(r.code).toBe(0);
   expect(r.asked[0]!.prompt).toContain("di Stickies, tulis beli kopi");
-  expect(r.asked[1]!.picture).toBe(Buffer.from("a picture").toString("base64"));
+  expect(r.asked[1]!.picture).toBe(PICTURE);
   expect(sent().at(-1)!.args).toEqual(["release", "--close"]);
 }, LONG_MS);
 
@@ -115,6 +116,13 @@ test.each([["in the list", "Send"], ["before the list began", "Closed"]])("4: he
   expect(r.asked).toHaveLength(1);
 }, LONG_MS);
 
+test("a look without a picture is told, and the model gets none", async () => {
+  process.env.FAKE_PICTURE = "";
+  const r = await run(["stickies"], ['app "Stickies"', "DONE"]);
+  expect(r.printed[0]).toContain("that look had no picture");
+  expect(r.asked[1]!.picture).toBeUndefined();
+}, LONG_MS);
+
 test("5: a place in the picture goes with the id of the last look that had one", async () => {
   await run(["stickies"], ['app "Stickies"', "click 30,40", "DONE"]);
   const all = sent();
@@ -139,9 +147,6 @@ test("7: an unknown id, option or wording is told plainly and nothing starts", a
   expect(r.all).toContain("No order is called nope. Known: calc, dict, font,");
   expect((await run(["--fast"], [])).code).toBe(2);
   expect((await run(["--words", "c"], [])).code).toBe(2);
-  const printed: string[] = [];
-  expect(await main(["calc"], (t) => void printed.push(t))).toBe(2);
-  expect(printed[0]).toContain("--seen is missing");
   expect(sent()).toEqual([]);
 });
 
@@ -163,7 +168,7 @@ for await (const line of console) {
 `);
   chmodSync(claude, 0o755);
   const printed: string[] = [];
-  await main(["--seen", seen, "--claude", claude, "--model", "sonnet", "--words", "b", "calc"], (t) => void printed.push(t), { warmMs: 0 });
+  await main(["--claude", claude, "--model", "sonnet", "--words", "b", "calc"], (t) => void printed.push(t), { warmMs: 0 });
   expect(printed[0]).toMatch(/^RIGHT \| calc \| \d+ s \| said \| "84"\n/);
   expect(printed.at(-1)).toBe("1/1, wrong done 0");
 }, LONG_MS);
@@ -172,7 +177,7 @@ const agent = { id: "a", name: "A" };
 const step = (line: number, text: string): Step => ({ line, text, act: { verb: "app", name: text } }) as unknown as Step;
 function desk() {
   const told: string[] = [];
-  return { told, ...createDesk({ command: join(folder, "claude-manager"), seen, written: (s) => s.text, tell: (l) => void told.push(l) }) };
+  return { told, ...createDesk({ command: join(folder, "claude-manager"), written: (s) => s.text, tell: (l) => void told.push(l) }) };
 }
 
 test("the steps keep the line numbers of the caller", async () => {

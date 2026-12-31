@@ -1,10 +1,9 @@
-// `bun scripts/quick.programs.ts --seen <path> [--claude <path>] [--model <name>] [--words a|b] [ids|all|new]`:
+// `bun scripts/quick.programs.ts [--claude <path>] [--model <name>] [--words a|b] [ids|all|new]`:
 // typed orders for programs that no test of ours was made with, given to the product's own quick agent on this Mac (T-2674). Run by
 // hand, never by `bun test`: it moves the mouse and calls the model. Everything between his words and the end of the order is the
 // product's; here is only a desktop broker that runs the installed `claude-manager desktop`, and the verdict.
-// --seen: the picture that `claude-manager desktop see` saves, whose path it prints without --json.
 // Never add a rule for a program to the product because it fails here.
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -34,7 +33,7 @@ const BAD_OPTIONS = 2;
 const WARM_MS = 3_000;
 /** quick.api.ts gives its session the same. */
 const NO_ATTACHMENTS_ENV = "CLAUDE_CODE_DISABLE_ATTACHMENTS";
-const USAGE = "Usage: bun scripts/quick.programs.ts --seen <path> [--claude <path>] [--model <name>] [--words a|b] [ids|all|new]";
+const USAGE = "Usage: bun scripts/quick.programs.ts [--claude <path>] [--model <name>] [--words a|b] [ids|all|new]";
 
 // ---- The orders ----
 
@@ -120,9 +119,10 @@ const VIEW: DesktopView = {
   seen: null, halted: null, behind: null, away: null,
 };
 const SAID_MAX = 300;
+const PICTURE = /^data:image\/\w+;base64,(\S+)$/m;
 
 /** One order's way to the Mac. `written`: the whole line of a step, which itself holds a long one cut. */
-export function createDesk(d: { command: string; seen: string; written(step: Step): string; tell(line: string): void }) {
+export function createDesk(d: { command: string; written(step: Step): string; tell(line: string): void }) {
   /** One command after the other: their order on the way to the dashboard is the order they were sent in. */
   let last: Promise<unknown> = Promise.resolve();
   /** The line numbers the steps of the last list have for the caller. */
@@ -131,15 +131,14 @@ export function createDesk(d: { command: string; seen: string; written(step: Ste
   let held: string | null = null;
   let text = "";
 
-  async function run(args: string[], stdin: string | null, signal?: AbortSignal): Promise<{ out: string; no: NotDone | null; from: number }> {
-    if (signal?.aborted) return { out: "", no: { ok: false, refused: "see-first", message: "It was cancelled before it was sent." }, from: 0 };
-    const from = Date.now();
+  async function run(args: string[], stdin: string | null, signal?: AbortSignal): Promise<{ out: string; no: NotDone | null }> {
+    if (signal?.aborted) return { out: "", no: { ok: false, refused: "see-first", message: "It was cancelled before it was sent." } };
     const p = Bun.spawn([d.command, "desktop", ...args], { stdin: stdin === null ? "ignore" : new Blob([stdin]), stdout: "pipe", stderr: "pipe", env: process.env, signal });
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-    if (jsonOf(out) || (code === 0 && !args.includes("--json"))) return { out, no: null, from };
+    if (jsonOf(out) || (code === 0 && !args.includes("--json"))) return { out, no: null };
     const no = code === 0 ? null : refusalOf(err);
     if (!no && !signal?.aborted) throw new Error(`desktop ${args[0]}: exit ${code}, no answer that can be read: ${(err.trim() || out.trim() || "(it printed nothing)").slice(0, SAID_MAX)}`);
-    return { out, no: no ?? { ok: false, refused: "see-first", message: "It was cancelled." }, from };
+    return { out, no: no ?? { ok: false, refused: "see-first", message: "It was cancelled." } };
   }
   function command(args: string[], stdin: string | null = null, signal?: AbortSignal) {
     const mine = last.then(() => run(args, stdin, signal));
@@ -150,19 +149,18 @@ export function createDesk(d: { command: string; seen: string; written(step: Ste
   /** `image` in the command's own answer is a path at most. */
   const bare = ({ image: _, ...snap }: Snap): Snap => ((text = lookText(snap, null)), snap);
 
-  async function picture(from: number): Promise<{ image?: string }> {
-    const at = statSync(d.seen, { throwIfNoEntry: false });
-    // An old picture would show the model another screen than the one it is asked about.
-    if (!at || at.mtimeMs < from) return (d.tell(`no new picture at ${d.seen}, so the model got none`), {});
-    return { image: Buffer.from(await Bun.file(d.seen).arrayBuffer()).toString("base64") };
+  /** The picture of the look that just answered. */
+  async function picture(signal?: AbortSignal): Promise<{ image?: string }> {
+    const image = PICTURE.exec((await command(["picture"], null, signal)).out)?.[1];
+    return image ? { image } : (d.tell("that look had no picture, so the model got none"), {});
   }
 
   async function see(call: Extract<AgentCall, { do: "see" }>, signal?: AbortSignal): Promise<ActResult> {
-    const { out, no, from } = await command(["see", "--json", ...(call.image ? [] : ["--no-image"]), ...(call.behind === undefined ? [] : ["--behind", call.behind])], null, signal);
+    const { out, no } = await command(["see", "--json", ...(call.image ? [] : ["--no-image"]), ...(call.behind === undefined ? [] : ["--behind", call.behind])], null, signal);
     if (no) return no;
     const snap = jsonOf(out) as Snap;
     if (!Array.isArray(snap.nodes)) throw new Error(`desktop see: an answer without the window: ${out.slice(0, SAID_MAX)}`);
-    return { ok: true, snap: { ...bare(snap), ...(call.image ? await picture(from) : {}) } };
+    return { ok: true, snap: { ...bare(snap), ...(call.image ? await picture(signal) : {}) } };
   }
 
   async function list(args: string[], steps: Step[] | null, signal?: AbortSignal): Promise<ActResult> {
@@ -223,7 +221,6 @@ const MANAGER = "quick-programs", PAGE = "quick-programs";
 
 export interface Rig {
   command: string;
-  seen: string;
   /** The model behind the product's prompt. */
   session(log: (line: string) => void): QuickSession;
   warmMs: number;
@@ -276,7 +273,7 @@ export async function runOrder(id: string, order: Order, rig: Rig): Promise<{ ve
     return r;
   }
 
-  const desk = createDesk({ command: rig.command, seen: rig.seen, written: whole, tell });
+  const desk = createDesk({ command: rig.command, written: whole, tell });
   const mac = () => machineName();
   const steps = createQuickSteps({ broker: desk, mac, after });
   const mode = createQuickMode({ broker: desk, mac, now: Date.now });
@@ -358,16 +355,15 @@ function realSession(folder: string, claude: string | undefined, model: string |
 function read(args: string[]) {
   const { values, positionals } = parseArgs({
     args, allowPositionals: true, strict: true,
-    options: { seen: { type: "string" }, claude: { type: "string" }, model: { type: "string" }, words: { type: "string", default: "b" } },
+    options: { claude: { type: "string" }, model: { type: "string" }, words: { type: "string", default: "b" } },
   });
   if (values.words !== "a" && values.words !== "b") throw new Error("--words is a or b.");
   const words: "a" | "b" = values.words;
   const tasks = pickTasks(positionals);
   if ("unknown" in tasks) throw new Error(`No order is called ${tasks.unknown.join(", ")}. Known: ${TASKS.map((t) => t.id).join(", ")}, all, new.`);
-  if (!values.seen) throw new Error("--seen is missing: the picture that `claude-manager desktop see` saves.");
   const command = Bun.which("claude-manager", { PATH: process.env.PATH ?? "" });
   if (!command) throw new Error("claude-manager is not in PATH.");
-  return { ...values, seen: values.seen, words, tasks, command };
+  return { ...values, words, tasks, command };
 }
 
 export async function main(args: string[], print: (text: string) => void, made: Partial<Pick<Rig, "session" | "warmMs">> = {}): Promise<number> {
@@ -379,7 +375,7 @@ export async function main(args: string[], print: (text: string) => void, made: 
     return BAD_OPTIONS;
   }
   const folder = mkdtempSync(join(tmpdir(), "cm-programs-"));
-  const rig: Rig = { command: o.command, seen: o.seen, session: realSession(folder, o.claude, o.model), warmMs: WARM_MS, ...made };
+  const rig: Rig = { command: o.command, session: realSession(folder, o.claude, o.model), warmMs: WARM_MS, ...made };
   const verdicts: Verdict[] = [];
   try {
     for (const task of o.tasks) {
