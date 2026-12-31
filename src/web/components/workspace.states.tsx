@@ -63,6 +63,9 @@ export function Strip({ tone, icon: Icon, children, action, role = "status" }: {
   );
 }
 
+/** A message that fills the chat pane. In the middle, so a floating notice at the top right does not lie over it. */
+export const PAGE_MESSAGE = "mx-auto flex w-full max-w-[560px] min-h-[70dvh] flex-col items-center justify-center gap-3 px-4 py-6 text-center";
+
 /** A `Strip` icon while something connects. */
 export const ConnectingMark = () => <ActMark act="web" size={16} className="text-current" />;
 
@@ -95,7 +98,7 @@ export function HostDownCard({ cause, stoppedByOwner, canStart, onStarted }: { c
   const capped = [failure, stoppedByOwner ? null : cause].find((t) => t && isStartCap(t)) ?? null;
   const t = SAY();
   return (
-    <div className="mx-auto flex w-full max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
+    <div className={PAGE_MESSAGE}>
       <WifiOff aria-hidden className="size-8 text-muted-foreground" />
       <h2 className="text-lg font-medium">{t.down}</h2>
       <p className="text-sm text-muted-foreground">{capped ? t.capped : stoppedByOwner ? t.stopped : t.off}</p>
@@ -199,7 +202,7 @@ export function CapCard({ max, onRetry }: { max: number; onRetry: () => void }) 
 /** The chat is gone (removed, or open outside the dashboard): a way to start a new one. */
 export function Gone({ root }: { root: WorkspaceRoot | undefined }) {
   return (
-    <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
+    <div className={PAGE_MESSAGE}>
       <h2 className="text-lg font-medium">{SAY().gone}</h2>
       <p className="text-sm text-muted-foreground">{SAY().goneBody}</p>
       <a href={workspaceHref(root?.id)} className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground max-sm:min-h-11">{SAY().fresh}</a>

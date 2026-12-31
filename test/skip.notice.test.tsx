@@ -72,7 +72,7 @@ const sent = (method: string) => calls.filter((c) => c.startsWith(method));
 
 test("fresh and moved say what happened, with the button, the close and one link to Protection", async () => {
   await draw();
-  for (const s of ["Agents work without asking", "You can change this any time in Protection.", "Use Auto instead"]) expect(text()).toContain(s);
+  for (const s of ["Agents work without asking", "Auto checks each step and asks now and then. You can change this any time in Protection.", "Use Auto instead"]) expect(text()).toContain(s);
   for (const s of ["Go back", "terminal"]) expect(text()).not.toContain(s);
   expect(markupOf(page())).toContain('aria-label="Dismiss notice"');
   expect(markupOf(page()).match(/href="#\/settings\/protection"/g)).toHaveLength(1);
@@ -80,19 +80,19 @@ test("fresh and moved say what happened, with the button, the close and one link
   told = "moved";
   read("/api/policy/presets", { force: true });
   await settle();
-  for (const s of ["Agents now work without asking", "Before, Claude Code could stop to ask you.", "Go back to AutoProtection"]) expect(text()).toContain(s);
-  expect(text()).not.toContain("any time");
+  for (const s of ["Agents now work without asking", "Until now, Auto checked each step and asked now and then. You can change this any time in Protection.", "Go back to Auto"]) expect(text()).toContain(s);
+  expect(markupOf(page()).match(/href="#\/settings\/protection"/g)).toHaveLength(1);
 });
 
 test("Indonesian, except the mode name", async () => {
   setCurrentLang("id");
   await draw();
-  for (const s of ["Agent bekerja tanpa bertanya", "Anda bisa mengubahnya kapan saja di Protection.", "Pakai Auto saja"]) expect(text()).toContain(s);
+  for (const s of ["Agent bekerja tanpa bertanya", "Auto memeriksa tiap langkah dan sesekali bertanya. Anda bisa mengubahnya kapan saja di Protection.", "Pakai Auto saja"]) expect(text()).toContain(s);
   expect(text()).not.toContain("terminal");
   told = "moved";
   read("/api/policy/presets", { force: true });
   await settle();
-  for (const s of ["Sekarang agent bekerja tanpa bertanya", "Sebelumnya Claude Code bisa berhenti untuk bertanya.", "Kembali ke AutoProtection"]) expect(text()).toContain(s);
+  for (const s of ["Sekarang agent bekerja tanpa bertanya", "Sebelumnya, Auto memeriksa tiap langkah dan sesekali bertanya. Anda bisa mengubahnya kapan saja di Protection.", "Kembali ke Auto"]) expect(text()).toContain(s);
   for (const s of ["Agents", "Proteksi", "Go back", "Use Auto"]) expect(text()).not.toContain(s);
 });
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ConnectingSkeleton } from "@/components/workspace.states.tsx";
+import { ConnectingSkeleton, PAGE_MESSAGE } from "@/components/workspace.states.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { reopenChat, type ReopenResult } from "@/lib/chat.reopen.ts";
 import { words } from "../../lang/lang.ts";
@@ -21,7 +21,7 @@ const SAY = words(
 export function ReopenProblem({ why, root }: { why: string; root: string | undefined }) {
   const t = SAY();
   return (
-    <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
+    <div className={PAGE_MESSAGE}>
       <h2 className="text-lg font-medium">{why}</h2>
       <p className="text-sm text-muted-foreground">{t.still}</p>
       <div className="flex flex-wrap justify-center gap-2">

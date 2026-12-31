@@ -97,7 +97,7 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
         <ScrollPane scroll={standing ? { ...scroll, atBottom: true } : scroll} className="overscroll-contain">
           <div className={`${CHAT_COLUMN} ${READING_LINES} py-6`}>
             {!act.earlier.before && <GoesOnFrom from={m.continuedFrom} hidePaths={hidePaths} />}
-            {f.empty && !orders.length ? (!f.startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters central={f.central} onPick={(text) => setFill((p) => ({ text, n: (p?.n ?? 0) + 1 }))} /></div>) : (
+            {f.empty && !orders.length ? (!f.startup && <div className="flex flex-col gap-5 pt-[max(12vh,10rem)]"><Greeting /><Starters central={f.central} onPick={(text) => setFill((p) => ({ text, n: (p?.n ?? 0) + 1 }))} /></div>) : (
               <ChatThread
                 chatId={readOnly ? undefined : m.id} view={view} topics={d.board.board?.topics} only={focus?.id} restarts={between} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} running={f.turnRuns} newAt={d.newAt}
                 crew={f.crew} sys={sys} connection={m.conn?.name} fates={d.board.board?.fates} cards={requests.cards} unreadSince={requests.unreadSince} onGo={requests.go} onShowCard={(uuid) => void d.locator.locate({ kind: "user", uuid })} footer={d.changesOf} answered={f.cards.approvals.filter((x) => x.status !== "pending")} after={after}

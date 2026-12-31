@@ -15,14 +15,17 @@ const PRESETS = "/api/policy/presets";
 const SAY = words(
   {
     fresh: "Agents work without asking", moved: "Agents now work without asking",
-    change: "You can change this any time in ", before: "Before, Claude Code could stop to ask you.",
+    // What Auto is, said to someone who has it behind him (moved) or only as the other choice (fresh).
+    auto: { fresh: "Auto checks each step and asks now and then.", moved: "Until now, Auto checked each step and asked now and then." },
+    change: "You can change this any time in ",
     place: "Protection", failed: "Could not switch to Auto. Try again.",
     // A new user never had Auto, so there is nothing to "go back" to.
     button: { fresh: "Use Auto instead", moved: "Go back to Auto" },
   },
   {
     fresh: "Agent bekerja tanpa bertanya", moved: "Sekarang agent bekerja tanpa bertanya",
-    change: "Anda bisa mengubahnya kapan saja di ", before: "Sebelumnya Claude Code bisa berhenti untuk bertanya.",
+    auto: { fresh: "Auto memeriksa tiap langkah dan sesekali bertanya.", moved: "Sebelumnya, Auto memeriksa tiap langkah dan sesekali bertanya." },
+    change: "Anda bisa mengubahnya kapan saja di ",
     place: "Protection", failed: "Gagal pindah ke Auto. Coba lagi.", // the page's name in both languages
     button: { fresh: "Pakai Auto saja", moved: "Kembali ke Auto" },
   },
@@ -72,11 +75,10 @@ export function SkipNotice({ tick }: { tick: number }) {
   return (
     <Toast tone="info" autoDismissMs={0} onClose={close}>
       <span className="block font-medium">{t[told]}</span>
-      <span className="block">{told === "fresh" ? <>{t.change}{place}.</> : t.before}</span>
+      <span className="block">{t.auto[told]} {t.change}{place}.</span>
       {failed && <span role="alert" className="block text-tone-danger-fg">{t.failed}</span>}
       <span className="mt-2 flex flex-wrap items-center gap-3">
         <Button type="button" size="xs" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => void goBack()}>{t.button[told]}</Button>
-        {told === "moved" && <span className="inline-flex items-center max-sm:min-h-11">{place}</span>}
       </span>
     </Toast>
   );

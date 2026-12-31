@@ -21,7 +21,7 @@ import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
 import { TasksDrawer, TasksPanel, useTasksDocked } from "@/components/tasks.panel.tsx";
 import { WorkspaceRail } from "@/components/workspace.rail.tsx";
 import { SignInSheet } from "@/components/workspace.signin.tsx";
-import { ConnectingSkeleton, HostDownCard, ProblemCard, Strip } from "@/components/workspace.states.tsx";
+import { ConnectingSkeleton, HostDownCard, PAGE_MESSAGE, ProblemCard, Strip } from "@/components/workspace.states.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { chatHeader, isCentralChat, isCentralRow } from "@/lib/central.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
@@ -236,7 +236,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     : <ProblemCard readOnly={readOnly} problem={classifyProblem(error.message)} detail={error.message} passing={isPassing(error)} onRetry={reload} onSignIn={openSignIn && (() => openSignIn(reload))} />;
   else if (!roots || restoring || finding || awaitingOpen || toCentral) body = <ConnectingSkeleton />;
   else if (absent) body = (
-    <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
+    <div className={PAGE_MESSAGE}>
       <h2 className="text-lg font-medium">{SAY().noProject}</h2>
       <p className="text-sm text-muted-foreground">{SAY().noProjectLine}</p>
       <a href={workspaceHref(root!.id)} className={`${CTA} bg-primary text-primary-foreground`}>{SAY().openProject(root!.name)}</a>
@@ -250,7 +250,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   else if (chat && wantsReopen(params) && recents.fresh && !readOnly && !(recents.all ?? recents.live).some((m) => m.id === chat)) body = <ReopenChat key={chat} chat={chat} root={root?.id} locate={params.get("locate")} />;
   else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={here} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} signInGate={gate} onNext={onNext} />;
   else if (!root) body = (
-    <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
+    <div className={PAGE_MESSAGE}>
       <h2 className="text-lg font-medium">{SAY().empty}</h2>
       <p className="text-sm text-muted-foreground">{SAY().emptyLine}</p>
       {onFolder && (
