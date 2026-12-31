@@ -119,7 +119,7 @@ function keptPictures(data: unknown): unknown {
 
 /** Not kept, with all below them; `NEVER_OLD` (api.store.ts) is added to these. */
 export const NEVER: readonly string[] = [
-  "/api/config", "/api/people-chat", "/api/peers", "/api/telegram", "/api/workspace/files", "/api/workspace/changes/diff",
+  "/api/config", "/api/people-chat", "/api/peers", "/api/telegram", "/api/messages", "/api/workspace/files", "/api/workspace/changes/diff",
   "/api/whatsnew", "/api/update", "/api/autopilot", "/api/decisions", "/api/budget", "/api/claude/mcp", "/api/claude/binary",
   // About this very moment, or what a tool said.
   "/api/since/now", "/api/managers/outside", "/api/machine/processes", "/api/nodes", "/api/remotes", "/api/windows", "/api/tools/recent",
@@ -160,7 +160,7 @@ const RULES: Readonly<Record<string, TabRule>> = {
   "card:checked": "keep", "card:changes": "keep", "card:archived": "keep", "card:timeline.projects": "keep",
   "card:requests": noWorkingRequest, "card:timeline": noWorkingRequest, "card:browsers": keptBrowsers, "card:request.cards": stillCard, "card:pictures": keptPictures,
   // Held between pages only: private, running now, or his messages with a helper's steps.
-  "card:people": "never", "card:telegram": "never", "card:managers": "never", "card:now.hints": "never",
+  "card:people": "never", "card:telegram": "never", "card:messages": "never", "card:managers": "never", "card:now.hints": "never",
   "card:request.detail": "never", "card:task.messages": "never",
 };
 

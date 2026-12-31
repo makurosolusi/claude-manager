@@ -3,6 +3,7 @@ import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { TelegramBubble } from "@/components/telegram.bubble.tsx";
 import { cardCount, NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { hasApps, isUnread, MessagesApps, tallyCount, tallyText, useMessages } from "@/components/workspace.dock.messages.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET, ShowMore } from "@/components/show.more.tsx";
 import { fmtInt } from "@/lib/format.ts";
@@ -33,13 +34,13 @@ const SAY = words(
     loadFailed: "Couldn't load Telegram", load: "load the conversation", retry: "Try again", unchecked: "Not checked yet", off: "The background service is off", again: "Retry",
     unlinked: "Telegram is not linked", setUp: "Set up", latest: "Latest Telegram messages", empty: "No messages yet. Send /status to your bot.", seeAll: "See all",
     one: "message not sent", many: "messages not sent", unsentCount: (n: number) => `${n} ${n === 1 ? "message" : "messages"} could not be sent`,
-    unsentList: "Telegram messages that could not be sent", stale: "Telegram", none: "No messages",
+    unsentList: "Telegram messages that could not be sent", stale: "Telegram", none: "No messages", bot: "claude-manager on Telegram",
   },
   {
     loadFailed: "Telegram tidak bisa dimuat", load: "memuat percakapan", retry: "Coba lagi", unchecked: "Belum dicek", off: "Layanan latar belakang mati", again: "Coba lagi",
     unlinked: "Telegram belum terhubung", setUp: "Siapkan", latest: "Pesan Telegram terbaru", empty: "Belum ada pesan. Kirim /status ke bot Anda.", seeAll: "Lihat semua",
     one: "pesan tidak terkirim", many: "pesan tidak terkirim", unsentCount: (n) => `${fmtInt(n)} pesan tidak terkirim`,
-    unsentList: "Pesan Telegram yang tidak terkirim", stale: "Telegram", none: "Belum ada pesan",
+    unsentList: "Pesan Telegram yang tidak terkirim", stale: "Telegram", none: "Belum ada pesan", bot: "claude-manager di Telegram",
   },
 );
 
@@ -87,19 +88,37 @@ export function UnsentView({ rows }: { rows: readonly ChatMsg[] }) {
   );
 }
 
-/** The Telegram card: what could not be sent, then the latest messages. */
+/** The closed line: his unread messages, then those the bot could not send; with neither, the bot's last message. */
+function closedLine(apps: { text: string; news: boolean }, page: TgHistoryPage | null, failed: number): string {
+  const news = [apps.news ? apps.text : "", failed ? unsentText(failed) : ""].filter(Boolean).join(" · ");
+  const quiet = page?.linked ? widgetMeta(page) || apps.text : apps.text || widgetMeta(page);
+  return news || quiet || SAY().none;
+}
+
+const BotHeading = () => <h3 className="text-xs font-medium text-muted-foreground">{SAY().bot}</h3>;
+
+/** The Messages card: his chat apps, then the bot's part: what could not be sent and the latest messages. */
 export function useTelegramCard(on: boolean): CardView {
+  const messages = useMessages(on);
+  const { data, tally } = messages;
   const { data: page, fail, okAt, reload } = useDockRead(readRecent, { on, ms: TELEGRAM_WIDGET_POLL_MS, name: "card:telegram" });
   const failed = unsent(page, useNow());
-  const facts = { loading: on && !page && !fail, fail, okAt };
-  const count = fail ? undefined : telegramCount(failed);
+  const facts = { fail, okAt };
+  const apps = data && tally ? tallyText(data, tally) : { text: "", news: false };
   return {
-    facts: { ...facts, content: !!page?.linked && chatRows(page).length > 0, still: failed.length === 0 },
-    count,
+    facts: {
+      ...(fail || !messages.fail ? facts : { fail: messages.fail, okAt: messages.okAt }),
+      loading: on && ((!page && !fail) || (!data && !messages.fail)),
+      content: (!!page?.linked && chatRows(page).length > 0) || !!tally?.rows.length,
+      still: failed.length === 0 && !tally?.rows.some(isUnread),
+    },
+    count: (tally && !messages.fail ? tallyCount(tally) : undefined) ?? (fail ? undefined : telegramCount(failed)),
     unread: SAY().unchecked,
-    meta: failed.length ? unsentText(failed.length) : widgetMeta(page) || SAY().none,
+    meta: closedLine(apps, page, failed.length),
     body: (
       <>
+        <MessagesApps messages={messages} />
+        {hasApps(messages) && <BotHeading />}
         {page && <StaleNote what={SAY().stale} facts={facts} onRetry={() => void reload()} />}
         {failed.length > 0 && <UnsentView rows={failed} />}
         <TelegramWidgetView page={page} error={fail && !fail.offline ? fail.message : null} onRetry={() => void reload()} />
@@ -108,7 +127,14 @@ export function useTelegramCard(on: boolean): CardView {
   };
 }
 
-/** The expanded layer: the full conversation, composer included. */
+/** The expanded layer: the chat apps, then the bot's full conversation, composer included. */
 export function TelegramPanel() {
-  return <div className="flex h-[min(80dvh,48rem)] min-h-0 flex-col overflow-hidden rounded-lg bg-card"><TelegramView /></div>;
+  const messages = useMessages(true);
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <MessagesApps messages={messages} />
+      {hasApps(messages) && <BotHeading />}
+      <div className="flex h-[min(80dvh,48rem)] min-h-0 flex-col overflow-hidden rounded-lg bg-card"><TelegramView /></div>
+    </div>
+  );
 }

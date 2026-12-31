@@ -48,11 +48,11 @@ export type DockItemId = (typeof DOCK_ITEM_IDS)[number];
 export const dockTitles = words(
   {
     session: "This chat", video: "Video", needs:"Needs you", since: "Since you left", work: "Tasks", requests: "My requests", now: "Working now", terminal: "Terminal", coming: "Reminders", people: "People",
-    browser: "Browser", files: "Results", notes: "Notes", telegram: "Telegram", learning: "Learning",
+    browser: "Browser", files: "Results", notes: "Notes", telegram: "Messages", learning: "Learning",
   },
   {
     session: "Chat ini", video: "Video", needs: "Menunggu Anda", since: "Sejak pergi", work: "Tasks", requests: "My requests", now: "Sedang berjalan", terminal: "Terminal", coming: "Reminders", people: "People",
-    browser: "Browser", files: "Results", notes: "Notes", telegram: "Telegram", learning: "Learning",
+    browser: "Browser", files: "Results", notes: "Notes", telegram: "Pesan", learning: "Learning",
   },
 );
 /** The English titles; what is drawn takes `dockTitles()`. */

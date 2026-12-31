@@ -135,7 +135,7 @@ test("a late answer and a late failure of the old key do not reach the new one",
   expect([draws.at(-1)!.data, draws.at(-1)!.fail]).toEqual([null, null]);
 });
 
-test.each(["card:people", "card:telegram", "card:managers", "card:now.hints", "card:request.detail", "card:task.messages", "card:not.decided"])(
+test.each(["card:people", "card:telegram", "card:messages", "card:managers", "card:now.hints", "card:request.detail", "card:task.messages", "card:not.decided"])(
   "%s stays between pages but is absent from the tab copy",
   async (name) => {
     await filled(name);

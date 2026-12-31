@@ -1,0 +1,346 @@
+// The Messages card: the chat apps' unread numbers over the bot's part, what it says in each state, and what a click does.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import type { MessagesAnswer, MessagesApp } from "../src/messages/messages.apps.ts";
+import { countText, type CardView } from "../src/web/components/workspace.dock.cards.tsx";
+import { badgeText, tallyOf } from "../src/web/components/workspace.dock.messages.tsx";
+import { useTelegramCard } from "../src/web/components/workspace.dock.telegram.tsx";
+import { resetStore } from "../src/web/lib/api.store.ts";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { forgetWindows } from "../src/web/lib/messages.window.ts";
+import { dockTitles } from "../src/web/lib/workspace.layout.ts";
+import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
+
+// test-only fixtures
+const app = (id: string, name: string, badge: string | null): MessagesApp => ({ id, name, badge, count: badge && /^\d+$/.test(badge) ? Number(badge) : null });
+const wa = (badge: string | null) => app("net.whatsapp.WhatsApp", "WhatsApp", badge);
+const mail = (badge: string | null) => app("com.apple.mail", "Mail", badge);
+const slack = (badge: string | null) => app("com.tinyspeck.slackmacgap", "Slack", badge);
+const tg = (badge: string | null) => app("ru.keepcoder.Telegram", "Telegram", badge);
+const signal = (badge: string | null) => app("org.whispersystems.signal-desktop", "Signal", badge);
+const line = (badge: string | null) => app("jp.naver.line.mac", "LINE", badge);
+const ok = (apps: MessagesApp[], over: Partial<MessagesAnswer> = {}): MessagesAnswer => ({ state: "ok", at: Date.now(), here: true, apps, ...over });
+const chat = (id: number, over: object = {}) => ({ id, at: new Date(Date.now() - 60_000).toISOString(), from: "owner", kind: "message", text: "Hello bot", replyTo: null, media: null, buttons: [], forwarded: false, viaDashboard: false, status: "received", ...over });
+const bot = (over: object = {}) => ({ messages: [], more: false, queued: [], linked: true, bot: { name: "Bot", username: "bot" }, ...over });
+const UNLINKED = bot({ linked: false, bot: null });
+const LINKED = bot({ messages: [chat(1)] });
+const UNSENT = bot({ messages: [chat(1), chat(2, { from: "bot", status: "dropped", text: "The report" })] });
+
+const NAMES = ["localStorage", "sessionStorage", "fetch", "matchMedia"] as const;
+const real = NAMES.map((n) => [n, Object.getOwnPropertyDescriptor(globalThis, n)] as const);
+const boxes = new Map<string, string>();
+let storageBlocked = false;
+let touch = false;
+let answer: MessagesAnswer | number | "offline" | "waits";
+let botAnswer: object;
+let posts: unknown[] = [];
+let postAnswer: () => Promise<Response>;
+let restore = () => {};
+let root: Root | null = null;
+let box: HTMLElement;
+let card: CardView;
+let warned: ReturnType<typeof spyOn>;
+
+beforeAll(() => {
+  restore = installTinyDom();
+  const guard = () => { if (storageBlocked) throw new Error("storage blocked"); };
+  const storage = { getItem: (k: string) => { guard(); return boxes.get(k) ?? null; }, setItem: (k: string, v: string) => { guard(); boxes.set(k, v); }, removeItem: (k: string) => void boxes.delete(k) };
+  const put = (n: string, value: unknown) => Object.defineProperty(globalThis, n, { configurable: true, writable: true, value });
+  put("localStorage", storage);
+  put("sessionStorage", storage);
+  put("matchMedia", () => ({ matches: touch, addEventListener() {}, removeEventListener() {} }));
+  put("fetch", async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    if (url.startsWith("/api/session")) return Response.json({ token: "test-only", write: true });
+    if (url === "/api/messages/open") { posts.push(JSON.parse(String(init!.body))); return postAnswer(); }
+    if (url === "/api/messages") {
+      if (answer === "offline") throw new TypeError("Failed to fetch");
+      if (answer === "waits") return new Promise<Response>(() => {});
+      return typeof answer === "number" ? Response.json({ error: "broken" }, { status: answer }) : Response.json(answer);
+    }
+    return Response.json(botAnswer);
+  });
+});
+beforeEach(() => {
+  boxes.clear(); storageBlocked = false; touch = false; answer = ok([]); botAnswer = UNLINKED; posts = [];
+  postAnswer = async () => Response.json({ ok: true });
+  resetSession(); forgetWindows();
+  warned = spyOn(console, "warn").mockImplementation(() => {});
+});
+afterEach(() => { close(); resetStore(); setCurrentLang("en"); warned.mockRestore(); });
+afterAll(async () => {
+  await Bun.sleep(20);
+  restore();
+  for (const [n, d] of real) if (d) Object.defineProperty(globalThis, n, d); else delete (globalThis as Record<string, unknown>)[n];
+});
+
+function Card() { card = useTelegramCard(true); return <>{card.body}</>; }
+const settle = async () => { await Bun.sleep(10); flushSync(() => {}); };
+async function open(a: typeof answer, b: object = botAnswer) {
+  answer = a; botAnswer = b;
+  box = tinyBox();
+  root = createRoot(box);
+  flushSync(() => root!.render(<Card />));
+  await settle();
+}
+function close() { flushSync(() => root?.unmount()); root = null; }
+/** The same page some time later: the store keeps what was read. */
+async function later(a: typeof answer) { close(); await open(a); }
+const click = (text: string) => flushSync(() => press(box, text));
+const said = () => box.textContent!;
+const rows = (): string[] => [...markupOf(box).matchAll(/class="truncate text-sm">([^<]*)</g)].map((m) => m[1]!);
+const count = () => card.count && countText(card.count);
+
+test("the card's title in both languages", () => {
+  expect(dockTitles().telegram).toBe("Messages");
+  setCurrentLang("id");
+  expect(dockTitles().telegram).toBe("Pesan");
+});
+
+describe("the numbers", () => {
+  test("the sum of the counts, unread apps first by number, then by name", async () => {
+    await open(ok([slack(""), wa("3"), mail("12")]));
+    expect(rows()).toEqual(["Mail", "WhatsApp", "Slack"]);
+    expect([count(), card.meta]).toEqual(["15", "15 unread"]);
+    expect(said()).toContain("Slack" + "No unread badge");
+    expect([card.facts.content, card.facts.still, card.facts.loading]).toEqual([true, false, false]);
+  });
+
+  test("what each badge says, in both languages", () => {
+    const five = [wa("3"), slack("99+"), slack("•"), slack(""), slack(null), { ...slack("0"), count: 0 }];
+    expect(five.map(badgeText)).toEqual(["3 unread", "99+ unread", "New messages", "No unread badge", "Couldn't be read", "No unread badge"]);
+    setCurrentLang("id");
+    expect(five.map(badgeText)).toEqual(["3 belum dibaca", "99+ belum dibaca", "Ada pesan baru", "Tanpa angka baru", "Tidak terbaca", "Tanpa angka baru"]);
+  });
+
+  test("a badge without a number stands among the unread ones", () => {
+    expect(tallyOf([slack(""), wa("3"), tg("•"), mail("99+")], []).rows.map((a) => a.name)).toEqual(["Mail", "WhatsApp", "Telegram", "Slack"]);
+  });
+
+  test("an app that could not be read makes the sum a lower bound", async () => {
+    await open(ok([wa("3"), tg(null)]));
+    expect([count(), card.meta]).toEqual(["3+", "at least 3 unread"]);
+    setCurrentLang("id");
+    await later(ok([wa("3"), slack("99+")]));
+    expect([count(), card.meta]).toEqual(["3+", "sedikitnya 3 belum dibaca"]);
+  });
+
+  test("no number where none was read, and never a zero", async () => {
+    await open(ok([tg(null)]));
+    expect([count(), card.meta]).toEqual([undefined, "Couldn't be read"]);
+    await later(ok([slack("•"), wa("")]));
+    expect([count(), card.meta]).toEqual([undefined, "New messages"]);
+    await later(ok([wa(""), { ...slack("0"), count: 0 }]));
+    expect([count(), card.meta, card.facts.still]).toEqual([undefined, "No unread badge", true]);
+    expect(said()).not.toMatch(/\b0 unread/);
+  });
+
+  test("a number past 999", async () => {
+    await open(ok([mail("12345")]));
+    expect([count(), card.meta]).toEqual(["999+", "12,345 unread"]);
+  });
+});
+
+describe("hiding an app", () => {
+  test("it does not count, comes back with one press, and is not told once it stopped running", async () => {
+    await open(ok([slack(""), wa("3"), mail("12")]));
+    click("Hide"); // the first row's: Mail
+    expect(rows()).toEqual(["WhatsApp", "Slack"]);
+    expect([count(), said().includes("1 hidden")]).toEqual(["3", true]);
+    await later(ok([wa("3"), mail("12")]));
+    expect(rows()).toEqual(["WhatsApp"]);
+    await later(ok([wa("3")]));
+    expect(said()).not.toContain("hidden");
+    await later(ok([wa("3"), mail("12")]));
+    click("1 hidden");
+    expect([rows(), count(), said().includes("hidden")]).toEqual([["Mail", "WhatsApp"], "15", false]);
+  });
+
+  test("a hidden app that cannot be read does not make the sum a lower bound", () => {
+    expect(tallyOf([wa("3"), tg(null)], [tg(null).id])).toMatchObject({ sum: 3, least: false, hidden: [tg(null).id] });
+  });
+
+  test("all hidden: only the line that brings them back", async () => {
+    await open(ok([mail("12")]));
+    click("Hide");
+    expect([rows(), count(), said().includes("1 hidden"), said().includes("No chat app")]).toEqual([[], undefined, true, false]);
+  });
+
+  test("blocked storage only loses the memory", async () => {
+    storageBlocked = true;
+    await open(ok([wa("3"), mail("12")]));
+    click("Hide");
+    expect(rows()).toEqual(["WhatsApp"]);
+    click("1 hidden");
+    expect(rows()).toEqual(["Mail", "WhatsApp"]);
+    storageBlocked = false;
+    click("Hide"); // written again: nothing is left over for the next test
+    click("1 hidden");
+  });
+});
+
+describe("the states, with the bot not linked, linked and with an unsent message", () => {
+  const at = new Date(new Date().setHours(14, 2, 0, 0)).getTime();
+  const states: [string, MessagesAnswer, string, string][] = [
+    ["off", ok([], { state: "off", at: null }), "Turn on Mouse & keyboard to see unread numbers.", "Nyalakan Mouse dan keyboard untuk melihat angka belum dibaca."],
+    ["permission", ok([wa(null)], { state: "permission", at }), "Accessibility is off, so the numbers can't be read.", "Accessibility mati, jadi angkanya tidak bisa dibaca."],
+    ["failed after a good one", ok([wa(null)], { state: "failed", at }), "Not known since 14:02.", "Tidak diketahui sejak 14"],
+    ["failed from the start", ok([], { state: "failed", at: null }), "Not read yet.", "Belum terbaca."],
+    ["no app runs", ok([]), "No chat app is running on this Mac.", "Tidak ada aplikasi chat yang berjalan di Mac ini."],
+  ];
+  const bots: [string, object, string, string][] = [["not linked", UNLINKED, "Telegram is not linked", "Telegram belum terhubung"], ["linked", LINKED, "Hello bot", "Hello bot"], ["unsent", UNSENT, "1 message could not be sent", "1 pesan tidak terkirim"]];
+  for (const [state, a, en, id] of states) for (const [name, b, botEn, botId] of bots) {
+    test(`${state}, the bot ${name}`, async () => {
+      await open(a, b);
+      for (const words of [en, "claude-manager on Telegram", botEn]) expect(said()).toContain(words);
+      expect(markupOf(box).includes('href="#/desktop"')).toBe(state === "off" || state === "permission");
+      const unread = a.state === "failed" || a.state === "permission";
+      expect(card.meta!.startsWith("Couldn't be read")).toBe(unread);
+      if (name === "unsent") expect(card.meta).toBe(unread ? "Couldn't be read · 1 message could not be sent" : "1 message could not be sent");
+      expect(count()).toBe(name === "unsent" ? "1" : undefined);
+      setCurrentLang("id");
+      await later(a);
+      for (const words of [id, "claude-manager di Telegram", botId]) expect(said()).toContain(words);
+    });
+  }
+
+  test("a reading of another day is told with its date", async () => {
+    await open(ok([wa(null)], { state: "failed", at: new Date(2026, 0, 5, 14, 2).getTime() }));
+    expect(said()).toMatch(/Not known since .*5.*14:02\./);
+  });
+
+  test("not for this computer, or not for this page: the card is the bot's alone, as before", async () => {
+    for (const a of [ok([], { state: "unsupported", at: null }), 403]) {
+      await open(a, LINKED);
+      expect(said()).not.toMatch(/chat app|claude-manager on Telegram|Couldn't check/);
+      expect(card.meta).toContain("Hello bot");
+      expect(card.facts.fail).toBeNull();
+      close(); resetStore();
+    }
+  });
+
+  test("who only uses the bot is asked nothing on the closed card", async () => {
+    await open(ok([], { state: "off", at: null }), LINKED);
+    expect(card.meta).toContain("Hello bot");
+    expect(card.facts.still).toBe(true);
+  });
+
+  test("unread messages and an unsent one stand side by side", async () => {
+    await open(ok([wa("3")]), UNSENT);
+    expect([count(), card.meta]).toEqual(["3", "3 unread · 1 message could not be sent"]);
+  });
+});
+
+describe("the read", () => {
+  test("until it landed the card says nothing about messages", async () => {
+    await open("waits", LINKED);
+    expect([card.facts.loading, card.unread]).toEqual([true, "Not checked yet"]);
+    expect(said()).not.toMatch(/chat app/);
+  });
+
+  test("a refused read keeps the last rows and says they may be old", async () => {
+    await open(ok([wa("3")]), LINKED);
+    await later(500);
+    expect(said()).toContain("Couldn't check your chat apps. This may be old.");
+    expect(rows()).toEqual(["WhatsApp"]);
+    expect([count(), card.facts.fail?.offline, typeof card.facts.okAt]).toEqual([undefined, false, "number"]);
+    answer = ok([wa("4")]);
+    click("Try again");
+    await settle();
+    expect([count(), said().includes("Couldn't check")]).toEqual(["4", false]);
+  });
+
+  test("offline: the rows stay, and the column says why", async () => {
+    await open(ok([wa("3")]), LINKED);
+    await later("offline");
+    expect([rows(), count(), card.facts.fail?.offline]).toEqual([["WhatsApp"], undefined, true]);
+    expect(said()).not.toContain("Couldn't check");
+  });
+});
+
+describe("a click", () => {
+  const WHATSAPP = "WWhatsApp3 unread";
+  class Fake { closed = false; opener: unknown = 1; focused = 0; location = { href: "" }; focus() { this.focused++; } }
+  let made: Fake[] = [];
+  let blocks = false;
+  beforeEach(() => {
+    made = []; blocks = false;
+    (window as unknown as { open: unknown }).open = () => { if (blocks) return null; made.push(new Fake()); return made.at(-1); };
+  });
+  afterEach(() => { delete (window as unknown as { open?: unknown }).open; });
+
+  test("on the Mac brings the app forward, once for two quick clicks", async () => {
+    await open(ok([wa("3")]));
+    click(WHATSAPP); click(WHATSAPP);
+    await settle();
+    expect([posts, made.length]).toEqual([[{ id: "net.whatsapp.WhatsApp" }], 0]);
+    click(WHATSAPP);
+    await settle();
+    expect(posts).toHaveLength(2);
+  });
+
+  test("a refusal is told at the row and goes with the next good click", async () => {
+    postAnswer = async () => Response.json({ error: "open exited with 1" }, { status: 502 });
+    await open(ok([wa("3")]));
+    click(WHATSAPP);
+    await settle();
+    expect(said()).toContain("Couldn't open WhatsApp. open exited with 1");
+    postAnswer = async () => Response.json({ ok: true });
+    click(WHATSAPP);
+    await settle();
+    expect(said()).not.toContain("Couldn't open");
+  });
+
+  test("elsewhere on a computer opens one small window, brought forward by the next click", async () => {
+    await open(ok([wa("3")], { here: false }));
+    expect(markupOf(box)).not.toContain("Open again");
+    click(WHATSAPP); click(WHATSAPP);
+    expect([made.length, made[0]!.focused, made[0]!.opener, made[0]!.location.href, posts.length]).toEqual([1, 1, null, "https://web.whatsapp.com", 0]);
+    expect(markupOf(box)).toContain('title="WhatsApp · Open again"');
+    made[0]!.closed = true; // WhatsApp cuts the reference as it loads
+    click(WHATSAPP);
+    expect(made).toHaveLength(1);
+  });
+
+  test("a blocked window is told with a plain link", async () => {
+    blocks = true;
+    await open(ok([wa("3")], { here: false }));
+    click(WHATSAPP);
+    expect(said()).toContain("Your browser blocked the window. Open WhatsApp");
+    expect(markupOf(box)).toMatch(/<A [^>]*href="https:\/\/web\.whatsapp\.com"/);
+    blocks = false;
+    click(WHATSAPP);
+    expect(said()).not.toContain("blocked");
+  });
+
+  test("on a touch screen the row is a link: the phone's app, else the web page in a new tab", async () => {
+    touch = true;
+    await open(ok([wa("3"), mail("2"), line("1"), signal("")], { here: false }));
+    const html = markupOf(box);
+    expect(html).toMatch(/<A [^>]*href="whatsapp:\/\/"[^>]*>/);
+    expect(/<A [^>]*href="whatsapp:\/\/"[^>]*>/.exec(html)![0]).not.toContain("_blank");
+    expect(/<A [^>]*href="https:\/\/www\.icloud\.com\/mail"[^>]*>/.exec(html)![0]).toContain('target="_blank"');
+    expect(html).toContain('href="https://line.me/R/nv/chat"');
+    expect(said()).toContain("SignalOpen it on the Mac");
+  });
+
+  test("an app without an address elsewhere is no button", async () => {
+    await open(ok([signal("2"), app("com.example.chat", "Example", "1")], { here: false }));
+    expect(said().match(/Open it on the Mac/g)).toHaveLength(2);
+    expect(() => click("SSignalOpen it on the Mac2 unread")).toThrow();
+    close();
+    await open(ok([signal("2")]));
+    expect(said()).not.toContain("Open it on the Mac");
+  });
+});
+
+test("many apps go on pages of five, and a long or empty name keeps its row", async () => {
+  const long = "A chat app with a name that goes on and on ".repeat(4).trim();
+  await open(ok([app("com.example.long", long, "30"), app("com.example.none", " ", "29"), ...Array.from({ length: 18 }, (_, n) => app(`com.example.${n}`, `App ${n}`, ""))]));
+  expect(rows()).toHaveLength(5);
+  expect(rows().slice(0, 2)).toEqual([long, "com.example.none"]);
+  expect(said()).toContain("1–5 of 20");
+  expect(markupOf(box)).toContain(`title="${long}"`);
+});
