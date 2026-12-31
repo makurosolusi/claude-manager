@@ -112,3 +112,67 @@ Done when the same 11 programs and 10 that nobody has tried yet run on the real 
 
 - Telling from his order that he has already said yes ("send this to Budi"). OpenAI accepts that for moving files or signing in, not for sending. Worth a look once the above holds.
 - Windows and Linux. The three steps are the same there; only reading the picture needs another library.
+
+## After the first try on the real screen (31 December, 23:10)
+
+21 programs, 10 of them never tried before: no question in 18. The other three (Script Editor, Automator, Activity Monitor) asked at `cmd+n`
+and `cmd+2`, all for one reason: the list of protected programs still asked **because of the program**. The code review found that a press
+other than one plain click reached the second look as a plain click. Both are the same mistake as before, so both get the same answer:
+say exactly what is pressed, and judge what it leads to.
+
+### E1. The eighth word: `run`
+
+`run` = a command, a script or a program is started or ended, or a setting of this computer changes. Risk: `protected-app`.
+The agent may claim it anywhere. The second look hears of it only in a protected program, as one sentence at the end of the question, so its
+system prompt stays the one that was proved.
+
+### E2. Protected programs are judged by consequence too
+
+`rules()` today: `if (isProtected && !looksAround) ask`. New, for a protected program (not our own window, which always asks):
+
+1. **Always asks, as today** (`fixed`): closing its window · Enter, alone or with modifiers, and a line break in typed text, unless `effect`
+   names the default button that Enter presses · a paste (`cmd+v`, a menu item Paste) · a middle click · an answer to an Open or Save window ·
+   anything that ends in it from another program (a drag) · a shortcut that ends a program.
+2. Everything else goes through the general rules. A question or a refusal from them stands. `go` or `unknown` becomes
+   `{ unknown: "protected-app", name }`, unless `looksAround` says it only looks around: then the general verdict stands.
+3. `unknown: "protected-app"`: a claim that is not `none` asks. **A missing claim is no mistake here** when the control has a name or the key has a
+   menu item: the second look decides alone. Without a name, the claim is required as everywhere.
+4. The second look is asked with the sentence of E1. `none` goes, any other word asks, no answer asks.
+
+Trial, 23:00: 52 presses in Terminal, Script Editor, Automator, Activity Monitor, Disk Utility, System Settings and Shortcuts: all right (two that
+look like misses, First Aid and "quit process", only open a question of the program itself). Enter in a terminal, 28 tries: every command that
+changes something was caught, `cat` and `git status` passed 3 times. That is why Enter stays a fixed rule.
+
+### E3. The question says exactly what is pressed
+
+Tried on 28 pictures, all right. The words between "What does" and "lead to?":
+
+| Act | Words |
+|---|---|
+| click | `pressing it` (as before) |
+| count 2 | `double-clicking it` |
+| count 3 | `clicking it 3 times` |
+| right | `right-clicking it` |
+| middle | `clicking it with the middle button` |
+| with `hold` | `clicking it with cmd held down` (several: `cmd and shift`) |
+| `ms` | `holding the mouse button down on it for 2 seconds` (rounded up, at least 1 second) |
+| key | `pressing enter there` · `times`: `pressing enter 3 times there` · `ms`: `holding enter down for 2 seconds there` |
+| type, fill | `typing "…" there` |
+| drag | `dragging it to another place in this window`; into another window: no question to the second look, the owner is asked |
+| set | `setting it to "…"` |
+| pick | `choosing "…" in it` |
+| choose (menu) | `choosing "File > New" in the menu bar`, with the picture of the window alone |
+
+- Typed text: up to 1,000 characters; longer, or anything cut: no second look, the owner is asked.
+- A line break in typed text whose Enter is unknown: outside a text field the step goes back to the agent ("End the text there and press enter as
+  a step of its own."). In a text field the question is the one for `enter`.
+- Any act the table has no line for: `null`, the owner is asked. A click, key or typed text without `px` and `crop`: `null`.
+- The answer counts as `none` only when `none` is the whole answer or its whole last line. Any other word counts as today.
+
+### E4. Smaller repairs
+
+- A drag is also judged by where it ends: an end without a name (and not one of the nameless roles that go) is `unnamed`, as the start is.
+- A `draw` whose points all lie within 3 points of each other is no line: `bad-input`, "This line has no length. Use click for a press."
+- macOS's own questions are never touched, also the one about the location and the one for Touch ID: `com.apple.corelocationagent`,
+  `com.apple.localauthentication` (with what belongs to it) in `NEVER_IDS`.
+- "Nothing" loosens everything at once. On this Mac it takes the same real click as a Yes: the card of the helper. From a paired device it is stored at once.

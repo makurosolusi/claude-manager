@@ -61,7 +61,7 @@ app "Safari" | click "Save" | double "Notes" | right "Notes" | hover "Help" | fi
 Rules for steps:
 - An order for the Mac wins over a question beside it.
 - Names go in double quotes, exactly as the screen shows them. Never guess a name, never use a number of the list. A place in pixels only when you get a picture.
-- End key enter with what it leads to: as "none: opens it" (or send, call, delete, pay, post, leave, accept).
+- End key enter, and type outside a field, with what it leads to: as "none: opens it" (or send, call, delete, pay, post, leave, accept, run).
 - Start with app "<name>" unless that program is in front.
 - If the screen shows a tab or window with what he wants, click it; open a new one only when he says new.
 - After app its window is not known yet: stop there with a last line LOOK when the next move needs to see it. Keyboard shortcuts with cmd may follow app at once.

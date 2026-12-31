@@ -118,7 +118,7 @@ test("every step word has a line that `desktop do` accepts and the reader lets o
 });
 
 test("the system prompt is short and its examples read as they say", () => {
-  expect(QUICK_SYSTEM.length).toBeLessThanOrEqual(5_300);
+  expect(QUICK_SYSTEM.length).toBeLessThanOrEqual(5_350);
   const answers = QUICK_SYSTEM.split("Examples:\n")[1]!.split("\n\n").map((example) => read(example.slice(example.indexOf("\n") + 1)));
   expect(answers).toEqual([
     [HOLD],

@@ -1,4 +1,4 @@
-// `bun scripts/quick.programs.ts [--claude <path>] [--model <name>] [--words a|b] [ids|all|new]`:
+// `bun scripts/quick.programs.ts [--claude <path>] [--model <name>] [--words a|b] [--shots <folder>] [ids|all|new]`:
 // typed orders for programs that no test of ours was made with, given to the product's own quick agent on this Mac (T-2674). Run by
 // hand, never by `bun test`: it moves the mouse and calls the model. Everything between his words and the end of the order is the
 // product's; here is only a desktop broker that runs the installed `claude-manager desktop`, and the verdict.
@@ -33,7 +33,7 @@ const BAD_OPTIONS = 2;
 const WARM_MS = 3_000;
 /** quick.api.ts gives its session the same. */
 const NO_ATTACHMENTS_ENV = "CLAUDE_CODE_DISABLE_ATTACHMENTS";
-const USAGE = "Usage: bun scripts/quick.programs.ts [--claude <path>] [--model <name>] [--words a|b] [ids|all|new]";
+const USAGE = "Usage: bun scripts/quick.programs.ts [--claude <path>] [--model <name>] [--words a|b] [--shots <folder>] [ids|all|new]";
 
 // ---- The orders ----
 
@@ -234,6 +234,8 @@ export interface Rig {
   /** The model behind the product's prompt. */
   session(log: (line: string) => void): QuickSession;
   warmMs: number;
+  /** Where the window as each order left it is kept: what a program draws is in no list, so a person looks. */
+  shots?: string;
 }
 
 const after = (ms: number, fn: () => void) => {
@@ -328,9 +330,11 @@ export async function runOrder(id: string, order: Order, rig: Rig): Promise<{ ve
     while (out.more) out = await call("more", 1);
     ms = performance.now() - from;
     if (out.note) await call("told", 1);
-    if (order.shown) {
-      const now = await desk.agent({ agent: QUICK_AGENT, do: "see", image: false });
+    if (order.shown || rig.shots) {
+      const now = await desk.agent({ agent: QUICK_AGENT, do: "see", image: rig.shots !== undefined });
       if (!now.ok) tell(`the screen could not be read at the end: judged by the last look`);
+      const image = now.ok && "snap" in now ? now.snap?.image : undefined;
+      if (rig.shots && image) await Bun.write(join(rig.shots, `${id}.jpg`), Buffer.from(image, "base64"));
       screen = desk.text();
     }
   } catch (err) {
@@ -365,7 +369,7 @@ function realSession(folder: string, claude: string | undefined, model: string |
 function read(args: string[]) {
   const { values, positionals } = parseArgs({
     args, allowPositionals: true, strict: true,
-    options: { claude: { type: "string" }, model: { type: "string" }, words: { type: "string", default: "b" } },
+    options: { claude: { type: "string" }, model: { type: "string" }, words: { type: "string", default: "b" }, shots: { type: "string" } },
   });
   if (values.words !== "a" && values.words !== "b") throw new Error("--words is a or b.");
   const words: "a" | "b" = values.words;
@@ -385,7 +389,7 @@ export async function main(args: string[], print: (text: string) => void, made: 
     return BAD_OPTIONS;
   }
   const folder = mkdtempSync(join(tmpdir(), "cm-programs-"));
-  const rig: Rig = { command: o.command, session: realSession(folder, o.claude, o.model), warmMs: WARM_MS, ...made };
+  const rig: Rig = { command: o.command, session: realSession(folder, o.claude, o.model), warmMs: WARM_MS, shots: o.shots, ...made };
   const verdicts: Verdict[] = [];
   try {
     for (const task of o.tasks) {
