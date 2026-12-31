@@ -64,6 +64,14 @@ describe("PanelTabBar", () => {
     expect(html.indexOf("data-divider")).toBeLessThan(html.indexOf('aria-label="Close panel"'));
     expect(html).not.toContain('role="tab" aria-label="Close panel"');
   });
+
+  test("what is given to stand before the close button goes between the divider and the X, and only where the X is", () => {
+    const given = <button type="button">extra</button>;
+    const html = bar({ beforeClose: given });
+    expect(html.indexOf("data-divider")).toBeLessThan(html.indexOf(">extra<"));
+    expect(html.indexOf(">extra<")).toBeLessThan(html.indexOf('aria-label="Close panel"'));
+    expect(bar({ beforeClose: given, back: true })).not.toContain(">extra<");
+  });
 });
 
 describe("nextTab", () => {

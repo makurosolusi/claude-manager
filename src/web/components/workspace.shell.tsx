@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { Maximize2, Minimize2, Minus, Plus, SquareTerminal } from "lucide-react";
+import { Columns2, Plus, SquareTerminal } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import type { Terminal } from "@xterm/xterm";
@@ -12,7 +12,8 @@ import { cyclePane, fits, focusPane, join, move, paneOf, panes, rects, roomFor, 
 import { layoutKey } from "@/lib/terminal.layout.keys.ts";
 import { copySelection, readCopyOnSelect } from "@/lib/selection.actions.ts";
 import { checkName } from "@/lib/terminal.names.ts";
-import { MENU_SAY, TerminalMenu, type Arrange, type Say } from "@/components/terminal.menu.tsx";
+import { MENU_SAY, splitItems, TerminalMenu, type Arrange, type Say } from "@/components/terminal.menu.tsx";
+import { ContextMenu } from "@/components/workspace.context.menu.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { landingAt, LandingArea, landingRect, movedText, moveTarget, PANE_GAP_PX, PaneDivider, PaneHead, Tab, TabLine, useTabDrag, type Landing } from "@/components/workspace.shell.panes.tsx";
 import { ShellView } from "@/components/workspace.shell.view.tsx";
@@ -28,26 +29,26 @@ const MODIFIERS = ["Alt", "Shift", "Control", "Meta"];
 
 const SAY = words(
   {
-    copied: "Copied", terminals: "Terminals", fresh: "New", freshHere: "New terminal", minimize: "Minimize terminal", restore: "Restore terminal size", maximize: "Maximize terminal",
+    copied: "Copied", terminals: "Terminals", fresh: "New", freshHere: "New terminal",
     none: "No terminal yet", open: "Open a shell in this project.", newShell: "New shell", noCopy: "Couldn't copy; select the command and copy it.",
     closing: (name: string) => `Closing the terminal ${name} stops it for good.`, end: "End it", keep: "Keep it running",
     arrow: (name: string) => `Use the arrow keys to move ${name}.`,
   },
   {
-    copied: "Tersalin", terminals: "List terminal", fresh: "Baru", freshHere: "Terminal baru", minimize: "Kecilkan terminal", restore: "Kembalikan ukuran terminal", maximize: "Besarkan terminal",
+    copied: "Tersalin", terminals: "List terminal", fresh: "Baru", freshHere: "Terminal baru",
     none: "Belum ada terminal", open: "Buka shell di proyek ini.", newShell: "Shell baru", noCopy: "Tidak bisa menyalin; pilih perintahnya lalu salin.",
     closing: (name) => `Menutup terminal ${name} menghentikannya untuk selamanya.`, end: "Akhiri", keep: "Biarkan berjalan",
     arrow: (name) => `Pakai tombol panah untuk memindah ${name}.`,
   },
 );
 
-interface Props { socket: ManagersSocket; shells: ReturnType<typeof useShells>; chatId?: string | null; max?: boolean; onMax?: () => void; canMax?: boolean; onMin?: () => void }
+interface Props { socket: ManagersSocket; shells: ReturnType<typeof useShells>; chatId?: string | null }
 
 /**
  * The Terminal tab: one or more panes, each a strip of shells and the shown one's xterm. What is shown where stands in
  * `state.layout` only. The xterms are flat siblings that get a place, so no move draws one anew.
  */
-export function ShellTab({ socket, shells, chatId = null, max = false, onMax, canMax = false, onMin }: Props) {
+export function ShellTab({ socket, shells, chatId = null }: Props) {
   const { state, error, create, close, select, rename, dismissSuggestion, arrange, setAlone } = shells;
   const { layout } = state;
   const byId = new Map(state.items.map((s) => [s.id, s]));
@@ -61,7 +62,9 @@ export function ShellTab({ socket, shells, chatId = null, max = false, onMax, ca
   };
   const [editing, setEditing] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; id: string; tab: boolean } | null>(null);
-  const [ending, setEnding] = useState<{ id: string; name: string; command: string } | null>(null);
+  /** The strip's split button that is open: the terminal it splits and the button that gets the focus back. */
+  const [splitMenu, setSplitMenu] = useState<{ at: { x: number; y: number }; id: string; from: HTMLElement } | null>(null);
+  const [ending, setEnding] =useState<{ id: string; name: string; command: string } | null>(null);
   const [say, setSay] = useState<Say | null>(null);
   const [said, setSaid] = useState("");
   const closeSay = useCallback(() => setSay(null), []);
@@ -100,7 +103,6 @@ export function ShellTab({ socket, shells, chatId = null, max = false, onMax, ca
   }, [layout, alone, size.w]);
   const drawn: { panes: PaneRect[]; dividers: DividerRect[] } = alone ? { panes: [{ id: layout.focus, x: 0, y: 0, ...size }], dividers: [] } : rects(layout, size.w, size.h, PANE_GAP_PX);
   const whole = drawn.panes.length === 1;
-  const corner = drawn.panes.filter((p) => p.y === 0).reduce((a, b) => (b.x > a.x ? b : a)).id;
   const rectOf = (pane: string) => drawn.panes.find((p) => p.id === pane);
   const tabsOf = (pane: string) => all.filter((p) => alone || p.id === pane).flatMap((p) => p.tabs).flatMap((id) => byId.get(id) ?? []);
 
@@ -189,8 +191,10 @@ export function ShellTab({ socket, shells, chatId = null, max = false, onMax, ca
         {whole
           ? <button type="button" onClick={() => void create()} className={`inline-flex h-7 flex-none items-center gap-1 rounded-md px-2 text-[13px] text-muted-foreground hover:text-foreground max-sm:min-h-11 ${FOCUS}`}><Plus aria-hidden className="size-3.5" />{t.fresh}</button>
           : <IconButton label={t.freshHere} onClick={() => { arrange((l) => focusPane(l, pane)); void create(); }} className="size-7"><Plus aria-hidden className="size-3.5" /></IconButton>}
-        {pane === corner && onMin && <IconButton label={t.minimize} onClick={onMin} className="size-7"><Minus aria-hidden className="size-3.5" /></IconButton>}
-        {pane === corner && canMax && onMax && <IconButton label={max ? t.restore : t.maximize} pressed={max} onClick={onMax} className="size-7">{max ? <Minimize2 aria-hidden className="size-3.5" /> : <Maximize2 aria-hidden className="size-3.5" />}</IconButton>}
+        {!phone && front && byId.has(front) && (
+          <IconButton label={MENU_SAY().split} aria-haspopup="menu" aria-expanded={splitMenu?.id === front} className="size-7"
+            onClick={(e) => { const from = e.currentTarget; const r = from.getBoundingClientRect(); setSplitMenu({ at: { x: r.left, y: r.bottom }, id: front, from }); }}><Columns2 aria-hidden className="size-3.5" /></IconButton>
+        )}
       </div>
     );
   };
@@ -223,6 +227,8 @@ export function ShellTab({ socket, shells, chatId = null, max = false, onMax, ca
       <p role="status" className="sr-only">{said}</p>
       <TerminalMenu at={menu?.at ?? null} ctx={menu && { term: terms.current.get(menu.id) ?? null, chat: chatId, say: setSay, rename: () => setEditing(menu.id), tab: menu.tab, arrange: arrangeOf(menu.id) }}
         onClose={() => { if (menu?.tab) document.getElementById(`shell-tab-${menu.id}`)?.focus(); else if (menu) terms.current.get(menu.id)?.focus(); setMenu(null); }} />
+      <ContextMenu at={splitMenu?.at ?? null} label={MENU_SAY().split} items={splitMenu ? splitItems(arrangeOf(splitMenu.id)) : []}
+        onClose={() => { splitMenu?.from.focus(); setSplitMenu(null); }} />
       <ConfirmDialog open={ending !== null} destructive title={endTitle(ending?.command ?? "")} body={t.closing(ending?.name ?? "")} confirmLabel={t.end} cancelLabel={t.keep}
         onCancel={() => setEnding(null)} onConfirm={() => { const e = ending; setEnding(null); if (e) void close(e.id, true); }} />
       {say && <Toast tone={say.tone} autoDismissMs={TOAST_MS} onClose={closeSay}>{say.text}</Toast>}

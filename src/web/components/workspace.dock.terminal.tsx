@@ -1,6 +1,6 @@
 // The open Terminal card: the last lines and the state of one shell, read over the page's shared connection. Loaded on demand.
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, CircleCheck, CircleHelp, CirclePlay, SquareTerminal, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, CircleCheck, CircleHelp, CirclePlay,SquareTerminal, TriangleAlert } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { StaleNote } from "@/components/workspace.dock.cards.tsx";
@@ -260,7 +260,7 @@ export function TerminalWidget({ root, list, onLeave }: { root?: string; list: D
               {shell.owner && <span title={t.opener(personName(shell.owner.name))} className="min-w-0 truncate rounded bg-primary/15 px-1">{personName(shell.owner.name)}</span>}
               {shell.ports[0] !== undefined && <span className="shrink-0 rounded bg-primary/15 px-1 tabular-nums">:{shell.ports[0]}</span>}
               {/* The span, since the button sits in its tooltip's own box and cannot push itself to the edge. */}
-              <span className="ml-auto flex shrink-0"><IconButton label={t.go} onClick={() => go(shell.id)} className="size-7 max-sm:size-11"><SquareTerminal aria-hidden className="size-3.5" /></IconButton></span>
+              <span className="ml-auto flex shrink-0"><IconButton label={t.go} onClick={() => go(shell.id)} className="size-7 max-sm:size-11"><ChevronRight aria-hidden className="size-3.5" /></IconButton></span>
             </div>
             {view!.lines.length ? (
               // Pointer only: the button above is the keyboard's way to the same place.

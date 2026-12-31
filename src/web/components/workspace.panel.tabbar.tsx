@@ -1,4 +1,4 @@
-import type { KeyboardEvent, Ref } from "react";
+import type { KeyboardEvent, ReactNode, Ref } from "react";
 import { ArrowLeft, FileCode, Folder, GitCompareArrows, Globe, SquareTerminal, X, type LucideIcon } from "lucide-react";
 import { IconButton } from "@/components/workspace.panel.ui.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
@@ -77,10 +77,12 @@ interface Props {
   /** The agent's browser shows a page error or a failed request. */
   browserAlert?: boolean;
   tabs?: typeof PANEL_TABS;
+  /** Drawn between the divider and the close X; not shown where the X is not. */
+  beforeClose?: ReactNode;
 }
 
 /** Icon-only tabs (roving tabindex, arrows move between them) with a tooltip each, then a divider and the close button. */
-export function PanelTabBar({ panelId, tab, onSelect, onClose, back, listRef, count, openFiles, unsaved, previewError, previewUp, unseenShell, browserAlert, tabs = PANEL_TABS }: Props) {
+export function PanelTabBar({ panelId, tab, onSelect, onClose, back, listRef, count, openFiles, unsaved, previewError, previewUp, unseenShell, browserAlert, tabs = PANEL_TABS, beforeClose }: Props) {
   const onKey = (e: KeyboardEvent) => {
     const to = nextTab(e.key, tab);
     if (!to) return;
@@ -111,7 +113,7 @@ export function PanelTabBar({ panelId, tab, onSelect, onClose, back, listRef, co
           );
         })}
       </div>
-      {!back && <><span aria-hidden data-divider className="ml-auto h-5 w-px flex-none bg-border" /><IconButton label={t.close} onClick={onClose}><X aria-hidden /></IconButton></>}
+      {!back && <><span aria-hidden data-divider className="ml-auto h-5 w-px flex-none bg-border" />{beforeClose}<IconButton label={t.close} onClick={onClose}><X aria-hidden /></IconButton></>}
     </>
   );
 }

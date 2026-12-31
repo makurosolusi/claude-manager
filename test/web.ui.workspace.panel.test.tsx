@@ -1,13 +1,17 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { act, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TruncateView } from "../src/web/components/ui/truncate.tsx";
 import { EDITOR_HINT, NoFileOpen } from "../src/web/components/workspace.editor.tsx";
+import { WorkspacePanel } from "../src/web/components/workspace.panel.tsx";
 import { PanelTabBar } from "../src/web/components/workspace.panel.tabbar.tsx";
+import * as loader from "../src/web/lib/workspace.monaco.load.ts";
+import type { PanelTab, PanelController } from "../src/web/lib/workspace.panel.ts";
+import { installTinyDom, press, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
 
 const html = (el: React.ReactElement) => renderToStaticMarkup(el);
 const g = globalThis as Record<string, unknown>;
-const savedDocument = g.document;
-afterEach(() => { if (savedDocument === undefined) delete g.document; else g.document = savedDocument; });
 
 describe("workspace panel (phase C)", () => {
   test("the tab bar uses the hit size and the shared inset focus ring", () => {
@@ -38,6 +42,8 @@ describe("workspace panel (phase C)", () => {
 });
 
 describe("leaving Monaco with Esc", () => {
+  const savedDocument = g.document;
+  afterEach(() => { if (savedDocument === undefined) delete g.document; else g.document = savedDocument; });
   test("focuses the file tab named by the enclosing tabpanel; nothing to focus is reported", async () => {
     const { leaveEditor } = await import("../src/web/components/workspace.monaco.ts").catch(() => ({ leaveEditor: null }));
     // Monaco itself cannot load without a DOM; the helper is covered where the module imports, else skipped here.
@@ -85,5 +91,71 @@ describe("panel flow below 1024 px, keys, palette and summary", () => {
     expect(ran).toBe(1);
     off();
     expect(paletteActions()).toEqual([]);
+  });
+});
+
+describe("the terminal's size buttons in the panel bar", () => {
+  const realLoader = { ...loader };
+  let root: Root | null = null;
+  let box: HTMLElement;
+  let wide = true;
+  const undo: (() => void)[] = [];
+  const asked = { min: false };
+
+  beforeAll(() => {
+    undo.push(installTinyDom(), stubDialog());
+    const put = (name: string, value: unknown) => { const old = Object.getOwnPropertyDescriptor(g, name); Object.defineProperty(g, name, { value, configurable: true, writable: true }); undo.push(() => { if (old) Object.defineProperty(g, name, old); else delete g[name]; }); };
+    put("IS_REACT_ACT_ENVIRONMENT", true);
+    put("matchMedia", () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }));
+    put("MutationObserver", class { observe() {} disconnect() {} });
+    put("getComputedStyle", () => ({ getPropertyValue: () => "" }));
+    put("localStorage", { getItem: () => null, setItem() {}, removeItem() {} });
+    put("WebSocket", class { send() {} close() {} addEventListener() {} removeEventListener() {} });
+    put("fetch", async (url: string) => Response.json(url === "/api/session" ? { token: "t", readOnly: false } : url.includes("/detect?") ? { ports: [], scripts: [], staticEntry: null } : { items: [] }));
+    void mock.module("../src/web/lib/workspace.monaco.load.ts", () => ({ ...realLoader, warmMonaco() {} }));
+    undo.push(() => void mock.module("../src/web/lib/workspace.monaco.load.ts", () => realLoader));
+  });
+  afterEach(async () => { await act(async () => root?.unmount()); root = null; wide = true; asked.min = false; });
+  afterAll(async () => {
+    await new Promise((r) => setTimeout(r, 50)); // React's last scheduled work still wants the page
+    undo.reverse().forEach((f) => f());
+  });
+
+  function Harness({ tab }: { tab: PanelTab }) {
+    const [max, setMax] = useState(false);
+    const ctl = { open: true, setOpen() {}, tab, setTab() {}, file: null, setFile() {}, entry: null, max, setMax, min: false, setMin: (v: boolean) => { asked.min = v; } } as unknown as PanelController;
+    return <WorkspacePanel ctl={ctl} rootId="p" changes={{ entries: [], reload() {} } as never} onMention={() => {}} onMentionItems={() => {}} onAsk={() => {}} />;
+  }
+  const show = async (tab: PanelTab) => {
+    box = tinyBox();
+    root = createRoot(box);
+    await act(async () => root!.render(<Harness tab={tab} />));
+  };
+  type El = { childNodes: El[]; getAttribute?(k: string): string | null };
+  const all = (n: El): El[] => [n, ...n.childNodes.flatMap(all)];
+  /** The named buttons of the panel's bar, left to right. */
+  const bar = () => {
+    const list = all(box as unknown as El).find((n) => n.getAttribute?.("aria-label") === "Panel") as El & { parentNode: El };
+    return all(list.parentNode).filter((n) => !all(list).includes(n)).map((n) => n.getAttribute?.("aria-label")).filter(Boolean);
+  };
+  const button = (name: string) => all(box as unknown as El).find((n) => n.getAttribute?.("aria-label") === name)!;
+
+  test("Terminal in front, wide: Minimize and Maximize stand before the X and work as before", async () => {
+    await show("terminal");
+    expect(bar()).toEqual(["Minimize terminal", "Maximize terminal", "Close panel"]);
+    expect(button("Maximize terminal").getAttribute!("aria-pressed")).toBe("false");
+    await act(async () => press(box, "Maximize terminal"));
+    expect(button("Restore terminal size").getAttribute!("aria-pressed")).toBe("true");
+    await act(async () => press(box, "Minimize terminal"));
+    expect(asked.min).toBe(true);
+  });
+
+  test("another tab, or a narrow window: neither is in the bar", async () => {
+    await show("files");
+    expect(bar()).toEqual(["Close panel"]);
+    await act(async () => root!.unmount());
+    wide = false;
+    await show("terminal");
+    expect(bar()).toEqual(["Back to chat"]);
   });
 });

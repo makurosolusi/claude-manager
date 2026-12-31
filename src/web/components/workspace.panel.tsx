@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { ChangesTab } from "@/components/workspace.changes.tsx";
 import { EditorPane, NoFileOpen } from "@/components/workspace.editor.tsx";
-import { ChevronsLeft } from "lucide-react";
+import { ChevronsLeft, Maximize2, Minimize2, Minus } from "lucide-react";
 import { IconButton, PANEL_ID, PANEL_TOGGLE_ID, PanelToast, type ToastSpec } from "@/components/workspace.panel.ui.tsx";
 import { PANEL_TABS, PanelTabBar } from "@/components/workspace.panel.tabbar.tsx";
 import { EditorTabs, fileTabId } from "@/components/workspace.tabs.tsx";
@@ -41,6 +41,7 @@ const SAY = words(
     openLine: (file: string, line: number) => `Open ${file} line ${line}`,
     aside: "Files and changes",
     restoreTerminal: "Restore terminal",
+    minimize: "Minimize terminal", restoreSize: "Restore terminal size", maximize: "Maximize terminal",
     closeTitle: (name: string) => `Close "${name}" without saving?`,
     closeBody: "Your edits to this file will be lost.",
     closeConfirm: "Close without saving",
@@ -60,6 +61,7 @@ const SAY = words(
     openLine: (file, line) => `Buka ${file} baris ${line}`,
     aside: "File dan perubahan",
     restoreTerminal: "Kembalikan terminal",
+    minimize: "Kecilkan terminal", restoreSize: "Kembalikan ukuran terminal", maximize: "Besarkan terminal",
     closeTitle: (name) => `Tutup "${name}" tanpa menyimpan?`,
     closeBody: "Editan Anda di file ini akan hilang.",
     closeConfirm: "Tutup tanpa menyimpan",
@@ -217,12 +219,19 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
   const shell = wide ? "relative min-w-0 flex-1" : `fixed inset-0 ${Z.overlay} bg-background`;
   const t = SAY();
   const closing = asking[0];
+  // They act on the whole panel, so they stand in its bar, beside the X.
+  const sizeButtons = wide && tab === "terminal" && (
+    <>
+      <IconButton label={t.minimize} onClick={() => ctl.setMin(true)}><Minus aria-hidden /></IconButton>
+      <IconButton label={ctl.max ? t.restoreSize : t.maximize} pressed={!!ctl.max} onClick={() => ctl.setMax(!ctl.max)}>{ctl.max ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}</IconButton>
+    </>
+  );
   return (
     <aside id={PANEL_ID} aria-label={t.aside}hidden={!open} className={`flex min-h-0 flex-col bg-background pt-[env(safe-area-inset-top)] ${shell}`}>
       {slim && <IconButton label={t.restoreTerminal}side="right" onClick={() => ctl.setMin(false)} className="mx-auto mt-2"><ChevronsLeft aria-hidden className="size-4" /></IconButton>}
       <div className={slim ? "hidden" : "contents"}> {/* minimized: hidden, not unmounted, so the shells keep running */}
       <div className="flex h-11 flex-none items-center gap-2 border-b px-2 max-sm:h-14">
-        <PanelTabBar panelId={PANEL_ID} tab={tab} onSelect={setTab} onClose={close} back={!wide} listRef={tabs} count={count} openFiles={files.length} unsaved={dirty} previewError={previewError} previewUp={previewUp} unseenShell={unseenShell} browserAlert={browser.alert} />
+        <PanelTabBar panelId={PANEL_ID} tab={tab} onSelect={setTab} onClose={close} back={!wide} listRef={tabs} count={count} openFiles={files.length} unsaved={dirty} previewError={previewError} previewUp={previewUp} unseenShell={unseenShell} browserAlert={browser.alert} beforeClose={sizeButtons} />
       </div>
       <p data-panel-summary className="flex-none truncate border-b px-3 py-1 text-meta text-muted-foreground">{panelSummary({ changes: count, openFiles: files.length, previewUp, shells: shells.state.items.length })}</p>
       {built && PANEL_TABS.map((p) => (
@@ -239,7 +248,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
               ))}
             </>
           )}
-          {p.id === "terminal" &&<ShellTab socket={socket} shells={shells} chatId={chatId} max={!!ctl.max} onMax={() => ctl.setMax(!ctl.max)} canMax={wide} onMin={wide ? () => ctl.setMin(true) : undefined} />}
+          {p.id === "terminal" &&<ShellTab socket={socket} shells={shells} chatId={chatId} />}
           {p.id === "preview" &&<WorkspaceBrowser source={ctl.source ?? "app"} onSource={ctl.setSource} visible={open && tab === "preview"} wb={browser} chatId={chatId} max={!!ctl.max} onMax={() => ctl.setMax(!ctl.max)} canMax={wide} onToast={onToast}
             preview={{ pv, entry: pv.detect?.staticEntry ?? null, onError: (m, f) => onPreviewError(m, f, m.source?.line), onOpenFile: showLine, onAsk: ask }} />}
           {p.id === "changes" &&<ChangesTab root={rootId} state={changes} focusEntry={ctl.entry} onToast={onToast} />}

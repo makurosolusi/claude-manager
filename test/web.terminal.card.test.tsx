@@ -289,6 +289,9 @@ describe("the card beside the panel", () => {
     const slow = new Promise<void>((r) => { loaded = r; });
     mock.module(XTERM_URL, () => ({ Terminal: Watched, then: (ok: (m: object) => void) => void slow.then(() => ok({ Terminal: Watched })) }));
     await show({ panel: true });
+    const icon = (n: any): string => [n.getAttribute?.("class") ?? "", ...n.childNodes.map(icon)].join(" ");
+    const find = (n: any): any => (n.getAttribute?.("aria-label") === "Go to terminal" ? n : n.childNodes.map(find).find(Boolean));
+    expect(icon(find(box))).toContain("lucide-chevron-right");
     await go();
     expect(focus()).toEqual([]);
     loaded();

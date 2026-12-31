@@ -17,13 +17,13 @@ export const MENU_SAY = words(
     menu: "Terminal", noSelection: "Select text in the terminal first", noChat: "Open a chat first", noComposer: "Open a chat to mention into it.",
     sent: "Sent to the manager", notSent: (why: string) => `Could not send: ${why}`, noPaste: "Could not paste. Press Ctrl/Cmd+V in the terminal.", copied: "Copied",
     copy: "Copy", paste: "Paste", all: "Select all", clear: "Clear", ask: "Ask manager", mention: "Mention to manager", rename: "Rename terminal…",
-    splitRight: "Split right", splitDown: "Split down", left: "Move left", right: "Move right", up: "Move up", down: "Move down", join: "Join panes", noRoom: "Not enough room",
+    split: "Split terminal", splitRight: "Split right", splitDown: "Split down", left: "Move left", right: "Move right", up: "Move up", down: "Move down", join: "Join panes", noRoom: "Not enough room",
   },
   {
     menu: "Terminal", noSelection: "Pilih teks di terminal dulu", noChat: "Buka chat dulu", noComposer: "Buka chat untuk menyebutnya di sana.",
     sent: "Terkirim ke manager", notSent: (why) => `Tidak bisa dikirim: ${why}`, noPaste: "Tidak bisa menempel. Tekan Ctrl/Cmd+V di terminal.", copied: "Tersalin",
     copy: "Salin", paste: "Tempel", all: "Pilih semua", clear: "Bersihkan", ask: "Tanya manager", mention: "Sebut ke manager", rename: "Ganti nama terminal…",
-    splitRight: "Bagi ke kanan", splitDown: "Bagi ke bawah", left: "Pindah ke kiri", right: "Pindah ke kanan", up: "Pindah ke atas", down: "Pindah ke bawah", join: "Gabungkan bagian", noRoom: "Ruangnya tidak cukup",
+    split: "Bagi terminal", splitRight: "Bagi ke kanan", splitDown: "Bagi ke bawah", left: "Pindah ke kiri", right: "Pindah ke kanan", up: "Pindah ke atas", down: "Pindah ke bawah", join: "Gabungkan bagian", noRoom: "Ruangnya tidak cukup",
   },
 );
 
@@ -60,12 +60,23 @@ interface Ctx {
 
 const MOVE_ICONS = { left: ArrowLeft, right: ArrowRight, up: ArrowUp, down: ArrowDown };
 
-function arrangeItems(a: Arrange): MenuItem[] {
+/** The two splits, shared by the right-click menu and the strip's split button. */
+export function splitItems(a: Arrange): MenuItem[] {
   const t = MENU_SAY();
   const hint = layoutHints(a.mac);
   return [
-    { id: "split-right", label: t.splitRight, icon: <Columns2 aria-hidden />, hint: hint.splitRight, separated: true, disabled: a.room("right") ? undefined : t.noRoom, onSelect: () => a.split("right") },
+    { id: "split-right", label: t.splitRight, icon: <Columns2 aria-hidden />, hint: hint.splitRight, disabled: a.room("right") ? undefined : t.noRoom, onSelect: () => a.split("right") },
     { id: "split-down", label: t.splitDown, icon: <Rows2 aria-hidden />, hint: hint.splitDown, disabled: a.room("down") ? undefined : t.noRoom, onSelect: () => a.split("down") },
+  ];
+}
+
+function arrangeItems(a: Arrange): MenuItem[] {
+  const t = MENU_SAY();
+  const hint = layoutHints(a.mac);
+  const [right, down] = splitItems(a);
+  return [
+    { ...right!, separated: true },
+    down!,
     ...a.moves.map(({ side, room }) => {
       const Icon = MOVE_ICONS[side];
       return { id: `move-${side}`, label: t[side], icon: <Icon aria-hidden />, hint: hint[side], disabled: room ? undefined : t.noRoom, onSelect: () => a.move(side) };

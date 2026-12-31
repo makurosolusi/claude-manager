@@ -285,6 +285,98 @@ describe("the split Terminal tab", () => {
   });
 });
 
+describe("the strip's split button", () => {
+  const buttons = () => attr("aria-label", "Split terminal").filter((e) => e.tagName === "BUTTON");
+  const menus = () => every(box, (e) => e.getAttribute("role") === "menu" && e.getAttribute("aria-label") === "Split terminal");
+  const entries = () => every(menus()[0]!, (e) => e.getAttribute("role") === "menuitem");
+  const entry = (name: string) => entries().find((e) => e.textContent.startsWith(name))!;
+  const focusedButtons: El[] = [];
+  /** A click on the split button of the `n`-th strip; the button records each time it gets the focus back. */
+  const openMenu = async (n = 0) => {
+    const button = buttons()[n]!;
+    button.focus = () => void focusedButtons.push(button);
+    await act(async () => propsOf(button).onClick!({ currentTarget: button }));
+    return button;
+  };
+  const choose = async (name: string, times = 1) => {
+    const el = entry(name);
+    await act(async () => { for (let i = 0; i < times; i++) propsOf(el).onClick!({}); });
+    await settle();
+  };
+
+  beforeAll(() => {
+    // The native popover, as far as the menu uses it: closing it (Escape, or a choice) tells the toggle handler afterwards.
+    const proto = Object.getPrototypeOf(tinyBox()) as Record<string, unknown>;
+    Object.assign(proto, {
+      matches: () => false, showPopover() {},
+      hidePopover(this: El) { queueMicrotask(() => propsOf(this).onToggle?.({ newState: "closed" })); },
+    });
+    Object.assign(globalThis, { innerWidth: SIZE.w, innerHeight: SIZE.h });
+    undo.push(() => { delete proto.matches; delete proto.showPopover; delete proto.hidePopover; const g = globalThis as Record<string, unknown>; delete g.innerWidth; delete g.innerHeight; });
+  });
+  afterEach(() => { focusedButtons.length = 0; });
+
+  test("it opens a menu with exactly the two splits and their keys", async () => {
+    await start(shell("a"));
+    expect([buttons().length, menus().length]).toEqual([1, 0]);
+    await openMenu();
+    const hint = isMacPlatform() ? ["⌘D", "⌘⇧D"] : ["Ctrl+Shift+D", "Ctrl+Shift+E"];
+    expect(entries().map((e) => e.textContent)).toEqual([`Split right${hint[0]}`, `Split down${hint[1]}`]);
+    expect(every(menus()[0]!, (e) => e.getAttribute("role") === "separator").length).toBe(0);
+  });
+
+  test("with three parts, each has its own button and splits its own terminal, not the focused one", async () => {
+    dom.clientWidth = () => 1600;
+    try {
+      await start(shell("a"));
+      await splitKey();
+      await splitKey();
+      expect([strips(), buttons().length, lastFocused()]).toEqual([["a", "n1", "n2"], 3, "Terminal n2"]);
+      await openMenu(1);
+      await choose("Split down");
+      expect([where(readLayout("proj")), lastFocused()]).toEqual([["a:a", "n1:n1", "n3:n3*", "n2:n2"], "Terminal n3"]);
+    } finally {
+      dom.clientWidth = () => SIZE.w;
+    }
+  });
+
+  test("no room to the right: that entry is off and says why, the other one works", async () => {
+    dom.clientWidth = () => 300;
+    try {
+      await start(shell("a"));
+      await openMenu();
+      expect(entries().map((e) => [e.hasAttribute("disabled"), e.getAttribute("title")])).toEqual([[true, "Not enough room"], [false, null]]);
+      await choose("Split down");
+      expect(strips()).toEqual(["a", "n1"]);
+    } finally {
+      dom.clientWidth = () => SIZE.w;
+    }
+  });
+
+  test("none on a phone, and none without a terminal", async () => {
+    await start();
+    expect(buttons().length).toBe(0);
+    await act(async () => root!.unmount());
+    phone = true;
+    await start(shell("a"));
+    expect([strips(), buttons().length]).toEqual([["a"], 0]);
+  });
+
+  test("Escape closes the menu and puts the focus back on the button", async () => {
+    await start(shell("a"));
+    const button = await openMenu();
+    await act(async () => (menus()[0] as unknown as { hidePopover(): void }).hidePopover());
+    expect([menus().length, focusedButtons, strips()]).toEqual([0, [button], ["a"]]);
+  });
+
+  test("a choice, even made twice at once, opens one terminal beside it with the focus", async () => {
+    await start(shell("a"));
+    await openMenu();
+    await choose("Split right", 2);
+    expect([strips(), menus().length, lastFocused()]).toEqual([["a", "n1"], 0, "Terminal n1"]);
+  });
+});
+
 test("a move keeps every shell exactly once", () => {
   const l = sync(emptyLayout(), ids("a", "b"));
   expect(where(move(l, "b", l.focus, "right"))).toEqual(["a:a", "b:b*"]);

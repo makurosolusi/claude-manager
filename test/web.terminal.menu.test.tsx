@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { setCurrentLang } from "../src/lang/lang.ts";
-import { layoutHints, MENU_SAY, terminalMenuItems, type Arrange, type Say } from "../src/web/components/terminal.menu.tsx";
+import { layoutHints, MENU_SAY, splitItems, terminalMenuItems,type Arrange, type Say } from "../src/web/components/terminal.menu.tsx";
 import { MORE_SHORTCUTS } from "../src/web/lib/shortcuts.list.ts";
 
 afterEach(() => setCurrentLang("en"));
@@ -68,6 +68,16 @@ describe("arranging from the menu", () => {
     setCurrentLang("id");
     const items = entries(arrange({ room: (s) => s === "down" }));
     expect(items.slice(-2).map((i) => [i.label, i.disabled])).toEqual([["Bagi ke kanan", "Ruangnya tidak cukup"], ["Bagi ke bawah", undefined]]);
+  });
+
+  test("the split button's entries are the menu's own two, without a separator; its name in both languages", () => {
+    const a = arrange({ moves: [{ side: "left", room: true }], join: () => {} });
+    const two = splitItems(a);
+    expect(two.map((i) => [i.id, i.separated])).toEqual([["split-right", undefined], ["split-down", undefined]]);
+    expect(entries(a, true).slice(1, 3).map((i) => [i.label, i.hint, i.separated])).toEqual([[two[0]!.label, two[0]!.hint, true], [two[1]!.label, two[1]!.hint, undefined]]);
+    expect(MENU_SAY().split).toBe("Split terminal");
+    setCurrentLang("id");
+    expect(MENU_SAY().split).toBe("Bagi terminal");
   });
 
   test("the keys beside the entries are the keys that work", () => {
