@@ -238,7 +238,7 @@ describe("the states, with the bot not linked, linked and with an unsent message
     ["failed from the start", ok([], { state: "failed", at: null }), "Not read yet.", "Belum terbaca."],
     ["no app runs", ok([]), "No chat app is running on this Mac.", "Tidak ada aplikasi chat yang berjalan di Mac ini."],
   ];
-  const bots: [string, object, string, string][] = [["not linked", UNLINKED, "Telegram is not linked", "Telegram belum terhubung"], ["linked", LINKED, "Hello bot", "Hello bot"], ["unsent", UNSENT, "1 message could not be sent", "1 pesan tidak terkirim"]];
+  const bots: [string, object, string, string][] = [["not linked", UNLINKED, "The Telegram bot is not linked", "Bot Telegram belum terhubung"], ["linked", LINKED, "Hello bot", "Hello bot"], ["unsent", UNSENT, "1 message could not be sent", "1 pesan tidak terkirim"]];
   for (const [state, a, en, id] of states) for (const [name, b, botEn, botId] of bots) {
     test(`${state}, the bot ${name}`, async () => {
       await open(a, b);
