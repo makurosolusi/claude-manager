@@ -65,6 +65,7 @@ beforeAll(() => {
       return typeof answer === "number" ? Response.json({ error: "broken" }, { status: answer }) : Response.json(answer);
     }
     if (answer === "offline") throw new TypeError("Failed to fetch");
+    if (url === "/api/chats") return Response.json({ error: "Only the owner can do this.", code: "agent" }, { status: 403 }); // the card without his Telegram conversations; with them: web.chat.card.card.test.tsx
     return typeof botAnswer === "number" ? Response.json({ error: "broken" }, { status: botAnswer }) : Response.json(botAnswer);
   });
 });
