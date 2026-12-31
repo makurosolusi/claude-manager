@@ -116,7 +116,7 @@ describe("every road ends at this computer, whatever is saved", () => {
     await h.flush();
     expect(await h.handlers["voice.test"]({ where: "here" })).toMatchObject({ ok: true });
     expect(await h.handlers["voice.preview"]({ voice: "M2" })).toMatchObject({ ok: true });
-    expect(await h.makeAudio("Halo.", "id")).toHaveProperty("audio");
+    expect(await h.makeAudio("Halo.")).toHaveProperty("audio");
     expect(net.calls.map((c) => c.voice)).toEqual(["F3", "F3", "M2", "F3"]);
     onlyHere(["/audio/speech", "/audio/speech", "/audio/speech", "/audio/speech"]);
     h.dispose();
@@ -162,7 +162,7 @@ describe("every road ends at this computer, whatever is saved", () => {
     expect(readRecording(NOTE).segs).toMatchObject([{ state: "new", tries: 0 }]);
     expect((await call(makeSpeechModule(deps()), "POST", "/api/speech/transcribe", AUDIO)).body).toEqual({ error: SAY.cantHere, notice: null, code: "failed" });
     expect(await hostTranscriber(() => {}, { fetch: net.fetch, files })(AUDIO, "audio/ogg", { seconds: 4 })).toMatchObject({ why: SAY.cantHere });
-    expect(await host().makeAudio("Halo.", "id")).toHaveProperty("why");
+    expect(await host().makeAudio("Halo.")).toHaveProperty("why");
     onlyHere([]);
   });
 

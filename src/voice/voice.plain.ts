@@ -1,10 +1,11 @@
 // Turns the machine tokens our own system forces into a manager's reply into plain words, for what the owner sees (web chat,
 // Telegram). Display only: the stored text keeps the literal marker the verify gate reads. Nothing else is touched.
 
-export type PlainLang = "id" | "en";
+import { plainLang, type PlainLang } from "./voice.which.ts";
+
+export { plainLang, type PlainLang };
 
 const NOTE: Record<PlainLang, string> = { id: "(belum dicek ulang)", en: "(not double-checked yet)" };
-const ID_HINT = /\b(yang|dan|sudah|belum|tidak|untuk|dengan|ini|itu|saya|kamu|bisa)\b/i;
 /** A report id as the gate writes it (UNVERIFIED_RE). */
 const RID = "r-[0-9a-z]{4,40}";
 /** An unverified marker with one or more ids ("[unverified r-a, r-b]"). */
@@ -36,9 +37,6 @@ const VERIFY_LINE_RE = /^[ \t]*\[verify r-[0-9a-z]{4,40}\b[^\]\n]*\][ \t]*(?:\n|
 const CODE_ID_RE = /[ \t]*`[ \t]*r-[0-9a-f]{6,40}[ \t]*`/gi;
 /** A bare report id: "r-" plus 6 or more hex digits, with the space before it (and a wrapping bracket pair). */
 const BARE_ID_RE = /[ \t]*\(?\br-[0-9a-f]{6,40}\b\)?/gi;
-
-/** The language of `text`: Indonesian when it holds a common Indonesian word, else English. */
-export const plainLang = (text: string): PlainLang => (ID_HINT.test(text) ? "id" : "en");
 
 /**
  * `[unverified r-…]` becomes a short note in the message's language at the end of its sentence ("Done (not double-checked yet).");

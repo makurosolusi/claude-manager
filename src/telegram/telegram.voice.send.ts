@@ -72,7 +72,7 @@ export function createVoiceSend(d: VoiceSendDeps): VoiceSend {
     const timer = setInterval(recording, ACTION_EVERY_MS);
     try {
       if (!d.makeAudio) return "no voice is available on this host";
-      const spoken = await d.makeAudio(text, lang);
+      const spoken = await d.makeAudio(text);
       if ("why" in spoken) return spoken.why;
       const out = await toVoiceFile(spoken.audio);
       if ("why" in out) return out.why;

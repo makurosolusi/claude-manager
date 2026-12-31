@@ -59,7 +59,8 @@ export interface StreamDeps {
 
 /** One turn id on the wire. A stream has one, and a new one only after the floor was taken from it: the tabs have retired the old id. */
 interface Lane { turn: string; seq: number; where: Where; cfg: SpeakAs; follows: boolean; cut: boolean; last: Msg; timing: TurnTiming }
-interface Ctx { cfg: SpeakAs; redact: (t: string) => string; lead: string; leadCfg: SpeakAs | null }
+/** `ours`: the bridge's language. `before`: that of the message's last chunk. */
+interface Ctx { s: VoiceSettings; redact: (t: string) => string; lead: string; ours: string; before?: string }
 interface Msg {
   /** undefined = not opened yet; null = it cannot speak. */
   ctx?: Ctx | null;
@@ -165,7 +166,7 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     l.timing.firstClipSentAt ??= c.now();
   }
 
-  /** Settled at a message's first chunk, in order: readiness, its one cap hit, its language and voice, and the floor (voice.floor.ts). */
+  /** Settled at a message's first chunk, in order: readiness, its one cap hit, its voice, and the floor (voice.floor.ts). */
   async function open(m: Msg, first: string): Promise<Ctx | null> {
     await before; // the floor is asked for again between two messages, so another manager that waits gets its turn there
     const r = await d.ready(scope);
@@ -189,8 +190,7 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
       d.floor.take(l.turn, (reason, unheard, all) => ((l.cut = true), drop(reason, unheard, all ? undefined : l)), managerId, () => closed);
       const ours = c.langOf(r.s); // the bridge is in the owner's language (voice.lang, else ownerLanguage)
       const lead = cut && (o.bridge || !begins) ? `${BRIDGE[ours]} ` : "";
-      // A reply in a language the bridge doesn't exist in: the bridge is spoken on its own, in its own language.
-      ctx = { cfg, redact, lead, leadCfg: lead && cfg.lang !== "id" && cfg.lang !== "en" ? { voice: r.s.voice, lang: ours } : null };
+      ctx = { s: r.s, redact, lead, ours };
     });
     return ctx;
   }
@@ -214,11 +214,13 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     }
     if (!text) return;
     m.chars += text.length;
-    const { lead, leadCfg } = m.ctx;
-    m.ctx.lead = "";
-    if (lead && leadCfg) queue(m, m.lane!, lead.trim(), leadCfg, 0);
+    const { s, lead, ours, before } = m.ctx;
+    const cfg = { voice: s.voice, lang: c.textLang(s, m.ctx.redact(chunk), before) };
+    Object.assign(m.ctx, { lead: "", before: cfg.lang });
+    // A chunk in another language than the bridge: the bridge is spoken on its own, in its own language.
+    if (lead && cfg.lang !== ours) queue(m, m.lane!, lead.trim(), { voice: s.voice, lang: ours }, 0);
     else text = lead + text; // the bridge rides in the first chunk's own speech request
-    queue(m, m.lane!, text, m.ctx.cfg, chunk.length);
+    queue(m, m.lane!, text, cfg, chunk.length);
   }
 
   const crowded = () => d.floor.ahead(managerId) > BACKLOG_MS;

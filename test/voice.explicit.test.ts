@@ -235,7 +235,7 @@ describe("openReply (streamed spoken replies)", () => {
     const unread: [number, string][] = [];
     const s = h.x.openReply("web", "m1", { onUnread: (n, why) => void unread.push([n, why]) });
     s.say(`Tokennya ${SECRET} sudah diganti.`);
-    for (let i = 0; i < 110; i++) s.say(`${"kata ".repeat(40)}akhir${i}.`);
+    for (let i = 0; i < 110; i++) s.say(`${"kata ".repeat(40)}akhir.`); // no digits: the engine gets them written out, longer than what the cap counts
     s.end();
     await s.done;
     expect(h.speech[0]!.input).not.toContain(SECRET);
@@ -389,8 +389,8 @@ describe("samples", () => {
     // On this computer each sample plays sentence by sentence: "Ini suara nomor N, ..." then the greeting.
     expect(h.played).toBe(20);
     expect(h.speech.map((s) => s.voice)).toEqual(FALLBACK_VOICES.flatMap((id) => [id, id]));
-    expect(h.speech[0]!.input).toBe("Ini suara nomor 1, perempuan.");
-    expect(h.speech[10]!.input).toBe("Ini suara nomor 6, laki-laki.");
+    expect(h.speech[0]!.input).toBe("Ini suara nomor satu, perempuan."); // the engine gets numbers as words (T-2560)
+    expect(h.speech[10]!.input).toBe("Ini suara nomor enam, laki-laki.");
   });
 
   test("the match picks the gender only; one call per 30 seconds", async () => {

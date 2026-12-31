@@ -429,7 +429,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   });
   // Made here, not by Telegram: the owner's toolbox verbs need it also when Telegram cannot start.
   const dashboardKey = bootDashboardKey(log, o.telegram?.dashboardKey);
-  tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers, ...asked.handlers }), watching: (id) => subscribers.has(id), log, voice: (i) => voice?.offerItem(i), makeAudio: async (text, lang) => (voice ? voice.makeAudio(text, lang) : { why: "the voice is still starting" }), voiceWords: (id, text) => replies?.ownerText(id, text, "telegram").line ?? null,
+  tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers, ...asked.handlers }), watching: (id) => subscribers.has(id), log, voice: (i) => voice?.offerItem(i), makeAudio: async (text) => (voice ? voice.makeAudio(text) : { why: "the voice is still starting" }), voiceWords: (id, text) => replies?.ownerText(id, text, "telegram").line ?? null,
     osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)), ...o.telegram, dashboardKey });
   // The manager voice (on every machine, nodes too): late-bound to Telegram, which started first; a clip for the dashboard tabs is a broadcast event.
   voice = startVoiceFor({ list: () => reg.list(), telegram: () => tg, sleeping, recording: notes.isRecording, claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, notice, withdraw, log, toBrowser: (c) => subscribers.emit({ type: "voice", ...c }), ...o.voice });

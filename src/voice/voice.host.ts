@@ -22,7 +22,7 @@ import { SAY } from "../speech/speech.listen.ts";
 import { CantSpeakLang, FilesComing, speakChain, type SpeakAs, type SpeakDeps } from "../speech/speech.speak.ts";
 import { audioType, TtsError, type TtsOptions } from "./voice.tts.ts";
 import { listenLang } from "../telegram/telegram.lang.ts";
-import { plainLang } from "./voice.plain.ts";
+import { clearLang } from "./voice.which.ts";
 import type { BrowserClip, VoiceItem, VoiceLang, VoiceRoute, VoiceStatus, VoiceTelegram } from "./voice.types.ts";
 
 // The voice engine: collects owner notices, decides where (if anywhere) to speak them, writes a short summary, makes the
@@ -97,7 +97,7 @@ export interface VoiceHost {
    * The audio of `text` for a voice note: nothing is played, it works with voice off and does not count towards the
    * hourly cap. Never throws; `why` says why there is no audio.
    */
-  makeAudio(text: string, lang: VoiceLang): Promise<{ audio: Uint8Array } | { why: string }>;
+  makeAudio(text: string): Promise<{ audio: Uint8Array } | { why: string }>;
   /** Speaks what is queued now (tests, and a host that stops). */
   flush(): Promise<void>;
   dispose(): void;
@@ -155,9 +155,10 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   }
   /** The language of our own sentences, which exist in two: voice.lang when it is one of them, else the owner's (English when that is another one). */
   const langOf = (s: VoiceSettings): VoiceLang => named(s) ?? d.lang();
-  /** The code sent with `text` a manager wrote: voice.lang ("ja" for "ja-JP"), else the managers' own language, else (Indonesian, English or none set) what the text is in. */
-  const textLang = (s: VoiceSettings, text: string): string =>
-    (s.lang ? named(s) ?? (/^([a-z]{2,3})(?:[-_]|$)/i.exec(s.lang)?.[1]?.toLowerCase() || d.lang()) : s.ownerLang ?? plainLang(text));
+  /** The code sent with `text` a manager wrote: voice.lang ("ja" for "ja-JP"), else the managers' own language, else (Indonesian, English or
+   *  none set) what the text is clearly in, else `before` (the sentence before it), else the owner's. */
+  const textLang = (s: VoiceSettings, text: string, before?: string): string =>
+    (s.lang && s.lang.toLowerCase() !== "auto" ? named(s) ?? (/^([a-z]{2,3})(?:[-_]|$)/i.exec(s.lang)?.[1]?.toLowerCase() || d.lang()) : s.ownerLang ?? clearLang(text) ?? before ?? d.lang());
 
   const ttsOptions = (): TtsOptions => ({ fetch: d.fetch, signal: abort.signal });
   async function tts(cfg: SpeakAs, input: string): Promise<Uint8Array<ArrayBuffer>> {
@@ -236,14 +237,13 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     return true;
   }
 
-  async function makeAudio(text: string, lang: VoiceLang): Promise<{ audio: Uint8Array } | { why: string }> {
+  async function makeAudio(text: string): Promise<{ audio: Uint8Array } | { why: string }> {
     try {
       const secrets = await masks.values().catch(() => [] as string[]); // an unreadable vault still gets the pattern masking
       const input = createRedactor(() => secrets)(text);
       const s = d.settings();
-      const code = s.lang && s.lang.toLowerCase() !== "auto" ? textLang(s, input) : lang; // a language he set wins, as in the dashboard
       if ((await d.token()) === null) return { why: SAY.cantHere };
-      return { audio: await tts({ voice: s.voice, lang: code }, input) };
+      return { audio: await tts({ voice: s.voice, lang: textLang(s, input) }, input) };
     } catch (err) {
       const why = (err instanceof Error ? err.message : String(err)).slice(0, 200);
       d.log(`voice: note failed: ${why}`);

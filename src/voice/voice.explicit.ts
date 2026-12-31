@@ -78,7 +78,7 @@ export interface ExplicitCore {
   /** The language of our own sentences (test, preview, samples, bridge). */
   langOf: (s: VoiceSettings) => VoiceLang;
   /** The code sent with `text` a manager wrote. */
-  textLang: (s: VoiceSettings, text: string) => string;
+  textLang: (s: VoiceSettings, text: string, before?: string) => string;
   /** One delivery with the engine's failure rules; true when it was spoken. */
   guarded: (where: Where, cfg: SpeakAs, text: string, o?: DeliverOptions) => Promise<boolean>;
   /** Runs `fn` after what the engine is speaking now. */

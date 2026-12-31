@@ -51,8 +51,8 @@ function rig(over: Partial<VoiceDeps> = {}, settings: Partial<VoiceSettings> = {
 describe("makeAudio", () => {
   test("makes audio on this computer with voice off, masked, unplayed and outside the hourly cap", async () => {
     const { r, host } = rig({}, { enabled: false, maxPerHour: 1 });
-    expect(await host.makeAudio("Halo vault-value-1234567890.", "id")).toEqual({ audio: WAV });
-    expect(await host.makeAudio("Lagi.", "id")).toEqual({ audio: WAV });
+    expect(await host.makeAudio("Halo vault-value-1234567890.")).toEqual({ audio: WAV });
+    expect(await host.makeAudio("Lagi.")).toEqual({ audio: WAV });
     expect(r.urls).toEqual([`${LOCAL_BASE}/audio/speech`, `${LOCAL_BASE}/audio/speech`]);
     expect(r.inputs[0]).not.toContain("vault-value");
     expect(r.usage.map((u) => [u.id, u.role, u.ok, u.usd])).toEqual([["local", "speak", true, 0], ["local", "speak", true, 0]]);
@@ -63,7 +63,7 @@ describe("makeAudio", () => {
   test("while its files are missing they start to come, and the machine's own voice speaks at once", async () => {
     const { r, host } = rig();
     r.files.there = false;
-    expect(await host.makeAudio("Halo.", "id")).toEqual({ audio: OWN_AUDIO });
+    expect(await host.makeAudio("Halo.")).toEqual({ audio: OWN_AUDIO });
     expect([r.urls, r.files.asked]).toEqual([[], ["speak id"]]);
   });
 
@@ -73,18 +73,18 @@ describe("makeAudio", () => {
       const langs: string[] = [];
       const builtIn: MacVoice = { speak: async (_input, lang) => (langs.push(lang), OWN_AUDIO), lacks: async () => false };
       const { host } = rig({ speech: { builtIn, files: fakeFiles() } }, { lang: set });
-      await host.makeAudio("Halo.", "id");
+      await host.makeAudio("Halo.");
       expect([set, langs]).toEqual([set, [want]]);
       host.dispose();
     }
   });
 
   test("never throws: nothing that can speak and a failing engine give a plain why", async () => {
-    expect(await rig({ token: async () => null }, {}, false).host.makeAudio("Halo.", "id")).toEqual({ why: SAY.cantHere });
+    expect(await rig({ token: async () => null }, {}, false).host.makeAudio("Halo.")).toEqual({ why: SAY.cantHere });
     host?.dispose();
     const down = rig({}, {}, false);
     down.r.status = 400;
-    expect(await down.host.makeAudio("Halo.", "id")).toEqual({ why: expect.any(String) });
+    expect(await down.host.makeAudio("Halo.")).toEqual({ why: expect.any(String) });
     expect(down.r.usage.map((u) => [u.id, u.ok])).toEqual([["local", false]]);
   });
 });

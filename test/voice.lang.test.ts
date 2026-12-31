@@ -67,6 +67,51 @@ describe("what a manager wrote", () => {
   });
 });
 
+describe("each chunk of a reply in the language it is written in", () => {
+  /** `chunks` as one streamed message and each as a voice note: the codes the engine was given. */
+  async function heard(chunks: string[], saved: string | null = null, owner: VoiceLang = "id") {
+    const h = await rig(saved, owner);
+    got = [];
+    const r = h.x.openReply("web", "m1");
+    for (const chunk of chunks) r.say(chunk);
+    r.end();
+    await r.done;
+    const streamed = langs();
+    got = [];
+    for (const chunk of chunks) await h.host.makeAudio(chunk);
+    return { streamed, notes: langs() };
+  }
+
+  test("no telling word, or only one English one: the owner's language", async () => {
+    expect((await heard(["Dugaan Anda benar, Malik.", "Siap sekitar pukul 10.00."])).streamed).toEqual(["id", "id"]);
+    for (const text of ["Terbukti.", "10.00", "OK.", "Done."]) expect(await heard([text])).toEqual({ streamed: ["id"], notes: ["id"] });
+    expect(await heard(["Done."], null, "en")).toEqual({ streamed: ["en"], notes: ["en"] });
+    expect(await heard(["Dugaan Anda benar."], null, "en")).toEqual({ streamed: ["id"], notes: ["id"] });
+  });
+
+  test("the language changes with the chunk, and stays where a chunk does not say", async () => {
+    expect((await heard(["The build is ready.", "10.00", "Saya pasang sekarang.", "OK."])).streamed).toEqual(["en", "en", "id", "id"]);
+  });
+
+  test("voice.lang wins for every chunk", async () => {
+    const chunks = ["The build is ready.", "Saya pasang sekarang."];
+    for (const [saved, lang] of [["ja-JP", "ja"], ["id", "id"]] as const) expect(await heard(chunks, saved)).toEqual({ streamed: [lang, lang], notes: [lang, lang] });
+  });
+
+  test("the bridge before an English chunk is spoken on its own in the owner's language", async () => {
+    const h = await rig(null);
+    const a = h.x.openReply("web", "m1");
+    a.say("Satu.");
+    a.next();
+    await Bun.sleep(20);
+    const b = h.x.openReply("web", "m2", { bridge: true });
+    b.say("The build is ready.");
+    b.end();
+    await b.done;
+    expect(got.map((g) => [g.input, g.lang])).toEqual([["Satu.", "id"], [BRIDGE.id, "id"], ["The build is ready.", "en"]]);
+  });
+});
+
 describe("our own sentences", () => {
   test("a summary is written and spoken in the owner's language when voice.lang is another one", async () => {
     for (const [saved, owner, lang] of [["ja", "id", "id"], ["ja", "en", "en"], ["en", "id", "en"], [null, "id", "id"]] as const) {
