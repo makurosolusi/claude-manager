@@ -109,25 +109,27 @@ async function check(task: Task, name: string, answerFile: string | undefined, m
   }
 }
 
-/** Under the task's folder, or not open when the task was prepared. In doubt it was open before. */
-function fromThisRun(doc: Doc, dir: string, before: Doc[] | undefined): boolean {
-  // macOS names /tmp also /private/tmp.
-  if (doc.path?.replace(/^\/private(?=\/tmp\/)/, "").startsWith(`${dir}/`)) return true;
-  if (!before) return false;
-  return !before.some((was) => (was.path && doc.path ? was.path === doc.path : was.name === doc.name));
-}
+/** macOS names /tmp also /private/tmp. */
+const inFolder = (doc: Doc, dir: string) => doc.path?.replace(/^\/private(?=\/tmp\/)/, "").startsWith(`${dir}/`) === true;
+/** Not open when the task was prepared. In doubt, and without a list, it was open before. */
+const isNew = (doc: Doc, before: Doc[] | undefined) => before !== undefined && !before.some((was) => (was.path && doc.path ? was.path === doc.path : was.name === doc.name));
 
-/** Closes what this run opened in a program that ran before; returns how many. */
-async function closeOwn(mac: Mac, program: string, dir: string, before: Doc[] | undefined): Promise<number> {
+/**
+ * Closes what this run opened in a program that ran before. Outside the task's folder a new document may be
+ * his own, so only an empty unsaved one is closed; the others are returned as left open.
+ */
+async function closeOwn(mac: Mac, program: string, dir: string, before: Doc[] | undefined): Promise<{ closed: number; left: Doc[] }> {
   // A program that was quit meanwhile has nothing open, and is not started again.
-  if (!(await pidsOf(mac, program)).length) return 0;
-  const own = async () => (await documents(mac, program)).filter((doc) => fromThisRun(doc, dir, before));
-  const found = await own();
-  if (!found.length) return 0;
-  await closeDocuments(mac, program, found);
-  const left = (await own()).length;
-  if (left) throw new Unjudged(`${left} of its documents did not close`);
-  return found.length;
+  if (!(await pidsOf(mac, program)).length) return { closed: 0, left: [] };
+  const mine = (doc: Doc) => inFolder(doc, dir) || (isNew(doc, before) && !doc.path && !doc.modified);
+  const all = await documents(mac, program);
+  const found = all.filter(mine);
+  if (found.length) {
+    await closeDocuments(mac, program, found);
+    const still = (await documents(mac, program)).filter(mine).length;
+    if (still) throw new Unjudged(`${still} of its documents did not close`);
+  }
+  return { closed: found.length, left: all.filter((doc) => !mine(doc) && isNew(doc, before)) };
 }
 
 async function clean(task: Task, name: string, mac: Mac): Promise<number> {
@@ -148,8 +150,9 @@ async function clean(task: Task, name: string, mac: Mac): Promise<number> {
       else if (!before.length) (await pidsOf(mac, program)).forEach(end);
       else if (DOCUMENT_PROGRAMS.includes(program)) {
         try {
-          const closed = await closeOwn(mac, program, dir, run.documents?.[program]);
+          const { closed, left } = await closeOwn(mac, program, dir, run.documents?.[program]);
           mac.say(`${program} ran before and is left open; documents of this task closed: ${closed}.`);
+          for (const doc of left) mac.say(`left open: "${doc.name.replace(/\s+/g, " ")}" (not saved, close it yourself if it was only a trial)`);
         } catch (e) {
           failed = true;
           mac.say(`The documents of this task in ${program} could not be closed: ${(e as Error).message}.`);

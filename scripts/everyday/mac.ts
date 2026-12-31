@@ -56,15 +56,18 @@ export async function setLoudness(mac: Mac, value: number): Promise<void> {
 
 /** The programs whose documents clean can close one by one. */
 export const DOCUMENT_PROGRAMS = ["TextEdit", "Preview", "Numbers"];
-export interface Doc { name: string; path: string | null }
+export interface Doc { name: string; path: string | null; modified: boolean }
 
 // An unsaved document has no file: asking for it may throw, and then it is known by its name alone.
 // TextEdit and Preview call the file "path", Numbers calls it "file". running() starts nothing.
+// When "modified" cannot be read the document counts as modified, so that no text is thrown away.
 const documentsScript = (program: string, then: string) => `var app = Application(${JSON.stringify(program)});
 function read(d) {
   var path = null;
   try { var found = ${program === "Numbers" ? "d.file()" : "d.path()"}; if (found) path = String(found); } catch (e) { path = null; }
-  return { name: String(d.name()), path: path };
+  var modified = true;
+  try { modified = d.modified() !== false; } catch (e) { modified = true; }
+  return { name: String(d.name()), path: path, modified: modified };
 }
 var count = app.running() ? app.documents.length : 0;
 ${then}`;
@@ -78,7 +81,7 @@ export async function closeDocuments(mac: Mac, program: string, docs: Doc[]): Pr
   const then = `var close = ${JSON.stringify(docs)};
 for (var i = count - 1; i >= 0; i--) {
   var one = read(app.documents[i]);
-  if (close.some(function (c) { return c.name === one.name && c.path === one.path; })) app.documents[i].close({ saving: "no" });
+  if (close.some(function (c) { return c.name === one.name && c.path === one.path && c.modified === one.modified; })) app.documents[i].close({ saving: "no" });
 }`;
   await jxa(mac, documentsScript(program, then));
 }

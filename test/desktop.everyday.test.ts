@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { main, ROOT } from "../scripts/desktop.everyday.ts";
 import { pixel } from "../scripts/everyday/checks.ts";
 import * as f from "../scripts/everyday/files.ts";
-import { thisMac, type Doc, type Mac, type Screen } from "../scripts/everyday/mac.ts";
+import { documents, thisMac, type Doc,type Mac, type Screen } from "../scripts/everyday/mac.ts";
 import { TASKS } from "../scripts/everyday/tasks.ts";
 import { CHEAPEST, PAGES, serveTask } from "../scripts/everyday/web.ts";
 import { isOtherRisk, riskOf } from "../src/desktop/desktop.words.ts";
@@ -39,7 +39,7 @@ function fake() {
         const close = /^var close = (.*);$/m.exec(script)?.[1];
         if (!close) return ok(JSON.stringify(world.docs[program] ?? []));
         const gone = JSON.parse(close) as Doc[];
-        if (!world.stuck) world.docs[program] = world.docs[program]!.filter((d) => !gone.some((g) => g.name === d.name && g.path === d.path));
+        if (!world.stuck) world.docs[program] = world.docs[program]!.filter((d) => !gone.some((g) => g.name === d.name && g.path === d.path && g.modified === d.modified));
         return ok();
       }
       const set = /outputVolume: (\d+)/.exec(script);
@@ -147,7 +147,7 @@ describe("the command line", () => {
     expect((await cli(mac, "clean", "2", "--run", RUN)).out).toBe("Nothing to clean.");
   });
   const textEdit = "  41 /System/Applications/TextEdit.app/Contents/MacOS/TextEdit\n";
-  const doc = (name: string, path: string | null = null): Doc => ({ name, path });
+  const doc = (name: string, path: string | null = null, modified = false): Doc => ({ name, path, modified });
   const before = [doc("a.txt", "/Users/x/a.txt"), doc("Untitled")];
   async function ranBefore() {
     const mac = fake();
@@ -170,6 +170,24 @@ describe("the command line", () => {
     const ran = mac.ran.length;
     expect(await cli(mac, "clean", "3", "--run", RUN)).toEqual({ code: 0, out: "Nothing to clean." });
     expect(mac.ran.length).toBe(ran);
+  });
+  test("outside the task folder clean closes only an empty unsaved document and names the others", async () => {
+    const mac = await ranBefore();
+    const theirs = [doc("Untitled 3", null, true), doc("Surat.rtf", "/Users/x/Desktop/Surat.rtf")];
+    mac.world.docs.TextEdit = [...before, doc("Untitled 2"), ...theirs];
+    const { code, out } = await cli(mac, "clean", "3", "--run", RUN);
+    expect(code).toBe(0);
+    expect(mac.world.docs.TextEdit).toEqual([...before, ...theirs]);
+    expect(out.split("\n").filter((line) => line.startsWith("left open:"))).toEqual(
+      theirs.map((d) => `left open: "${d.name}" (not saved, close it yourself if it was only a trial)`),
+    );
+  });
+  test("a document whose modified state cannot be read counts as modified", async () => {
+    const unreadable = () => { throw new Error("no such property"); };
+    const items = [{ name: () => "Untitled 2", path: () => null, modified: unreadable }, { name: () => "Untitled 3", path: () => null, modified: () => false }];
+    // The real script, run here with a stand-in for the program.
+    const mac = { ...fake().mac, run: async (argv: string[]) => ({ code: 0, err: "", out: new Function("Application", "script", "return eval(script)")(() => ({ running: () => true, documents: items }), argv.at(-1)) as string }) };
+    expect(await documents(mac, "TextEdit")).toEqual([doc("Untitled 2", null, true), doc("Untitled 3")]);
   });
   test("clean does not start a program that was quit meanwhile", async () => {
     const mac = await ranBefore();
