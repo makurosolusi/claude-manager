@@ -810,6 +810,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   "lib/browser.labels.ts": ["(port 9)"],
   // A CSS selector, not words.
   "components/notes.float.panel.tsx": ["input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox'], dialog"],
+  "components/terminal.window.shell.tsx": ["input, textarea"],
   // A unit, the same in both languages.
   "components/notes.history.tsx": ["9 kB"],
   // The internal "busy" key, compared and never shown.
