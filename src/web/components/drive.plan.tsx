@@ -1,7 +1,7 @@
 import { useEffect } from "react";
-import { Info, X } from "lucide-react";
+import { Info } from "lucide-react";
 import { DRIVE_PLAN_CONFIRM_MS } from "../../host/drive.types.ts";
-import { CARD, CLOSE, COLUMN, LEAD, QUIET_CLOSE, SAY as CLOSE_SAY } from "@/components/notice.bar.tsx";
+import { CARD, COLUMN, LEAD } from "@/components/notice.bar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -32,7 +32,6 @@ export function DrivePlanCard({ ask }: { ask: PlanAsk }) {
         </div>
         <p className="mt-2 text-xs text-muted-foreground">Esc cancels; you can Undo or Stop while it runs.</p>
       </div>
-      <button type="button" aria-label={CLOSE_SAY().dismiss} onClick={() => ask.answer(false)} className={cn(CLOSE, QUIET_CLOSE)}><X aria-hidden className="size-4" /></button>
     </div>
   ));
 }
