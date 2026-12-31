@@ -50,8 +50,8 @@ export async function procsUnder(dir: string): Promise<LeftProc[]> {
   // macOS: -E appends the environment the process started with. Match on that, but report from a listing without it.
   const found = (await ps("-axEww")).filter((p) => p.command.includes(dir) && !p.command.startsWith("ps "));
   if (!found.length) return [];
-  const argv = new Map((await ps("-axww")).map((p) => [p.pid, p.command]));
-  // One missing from the second listing ended by itself in between, on a busy machine: nothing was left running.
+  const argv = new Map((await ps("-axww")).filter((p) => p.command !== "<defunct>").map((p) => [p.pid, p.command]));
+  // One missing from the second listing, or already dead there and only not collected yet, ended by itself in between: nothing was left running.
   return found.flatMap((p) => (argv.has(p.pid) ? [{ ...p, command: commandSummary(argv.get(p.pid)!, COMMAND_MAX) }] : []));
 }
 
