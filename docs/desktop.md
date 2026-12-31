@@ -101,6 +101,20 @@ and a half after you stop talking, without waiting for the manager's turn. There
 - What needs thinking, or could not be finished, goes to the manager together with what was already done.
 - Ask "what are you doing?" while the manager is busy and you hear a short answer at once; the manager still gets your words.
 
+## On screen: go on in the same program
+
+Once a program was opened or used for you from a chat, that chat goes on with it. After "open Calculator", "10 x 9" is worked out
+in Calculator, and the answer it shows comes back to the chat. This works by voice and by typing.
+
+- A small sign above the message box says so: **On screen · Calculator · Studio**, with the name of the Mac. Its **×** ends it.
+  It also ends when you say or type "done", "selesai" or "cukup", when the program is quit, and after 5 minutes without an order.
+- You can start it yourself: **On screen** in the **+** menu of the message box.
+- Typed words go there only when they are short and about the program; "open Safari" and "buka Safari" do so at any time.
+  Everything else goes to the manager as before, and so does what the quick agent is not sure about. No message is lost.
+- Typed orders work in the program's window without bringing it to the front where that is possible, so you can go on typing.
+- Messages with a picture, with an @ or a /, longer ones and work on files or code always go to the manager. From a phone every
+  message does.
+
 ## Over Screen Sharing
 
 Your mouse and keyboard over Screen Sharing count as yours: they pause the agent, and your click on the card counts.
