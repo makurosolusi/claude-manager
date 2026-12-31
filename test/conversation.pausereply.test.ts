@@ -8,7 +8,7 @@ import { resetLiveOptions } from "../src/web/lib/live.options.ts";
 import type { VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { pauseSpeech, resetSpeechStop, resumeSpeech } from "../src/web/lib/voice.stop.ts";
 import type { QuickCall, QuickOut } from "../src/voice/quick.types.ts";
-import { advance, allReleased, Ctx, deliver, fx, LOUD, M, openMic, QUIET, useConversationFakes } from "./conversation.harness.ts";
+import { advance, allReleased, Ctx, deliver, fx, LOUD, M, openMic, QUIET, recording, useConversationFakes } from "./conversation.harness.ts";
 
 // T-2488: a voice over a spoken reply pauses it; it plays on by itself unless the owner said something to the manager.
 
@@ -355,14 +355,14 @@ describe("case 9: ended or paused while the reply is paused", () => {
     }
   });
 
-  test("the pause-voice key: the reply waits, silent and with the mic closed, until he goes on", async () => {
+  test("the pause-voice key: the reply waits, silent and with nothing recorded, until he goes on", async () => {
     const h = await heldReply();
     expect(pauseSpeech()).toBe(true);
     fx.transcript = "";
     fx.level = QUIET;
     await advance(5000);
     expect(playing()).toHaveLength(0);
-    expect(openMic()).toBeNull();
+    expect(recording()).toEqual([]);
     expect(resumeSpeech()).toBe(true);
     await advance(0);
     expect(h.state()).toBe("speaking");

@@ -63,7 +63,7 @@ export function SoundCuesView({ prefs, busy, error, onSave: save, play }: {
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3" data-spot="voice-cues-set">
         <span className="flex flex-col gap-0.5">
           <span className="text-sm font-medium text-foreground">All cues</span>
-          <span className="text-xs text-muted-foreground">The sounds of conversation mode. They play before the mic opens, so they are never recorded.</span>
+          <span className="text-xs text-muted-foreground">The sounds of conversation mode. They are never taken for your words.</span>
         </span>
         <Segments label="All cues" value={prefs.set} options={CUE_CHOICES} disabled={busy} onPick={(v) => save(CUE_SET_KEY, v)} />
       </div>

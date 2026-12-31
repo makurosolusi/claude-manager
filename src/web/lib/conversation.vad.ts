@@ -38,7 +38,7 @@ export const CONV = {
   REPLY_WAIT_MS: 30_000,
   /** The manager never started working within this: its turn counts as over. */
   REPLY_START_MS: 20_000,
-  /** Pause after a reply played before the mic opens again (iOS switches audio routes late). */
+  /** Pause after a reply played before his turn begins again (iOS switches audio routes late). */
   POST_PLAY_MS: 300,
   /** A reply that never reports its end counts as played this long after its length (a held AudioContext on iOS). */
   PLAY_GRACE_MS: 2000,
@@ -141,6 +141,9 @@ export interface Vad {
   /** One reading at time `t` (ms): "quiet" before speech, "speech" during it, "end" after `endMs` of closing silence
    *  (END_SILENCE_MS by default), "idle" when nothing was said for IDLE_RESTART_MS, "max" when the turn hits TURN_MAX_MS. */
   feed(h: number | Hear, t: number, endMs?: number): VadResult;
+  /** The page's own sound may still be heard at `t`, so nothing is read. Speech right after it began meanwhile: its first piece reaches
+   *  back to the start of the recording. */
+  skip(t: number): void;
   /** Milliseconds of speech so far (first to last speech frame). */
   heard(): number;
   /** Milliseconds of clear voice since the speech began (addClear); null when the model did not run all that time. */
@@ -163,6 +166,7 @@ export function createVad(t0: number, floor: number | null = null, speechAt: num
   let was = false; // the last reading was speech (the probability's hysteresis)
   let clear = clearSoFar;
   let last: number | null = null; // the previous reading
+  let deafTo = -Infinity; // the last time nothing was read (skip)
   const segs: Span[] = speechAt === null ? [] : [{ from: speechAt, to: speechAt }];
   const extend = (from: number, t: number) => {
     const last = segs.at(-1);
@@ -182,7 +186,7 @@ export function createVad(t0: number, floor: number | null = null, speechAt: num
         if (!loud) run = null;
         else {
           run ??= t;
-          if (t - run >= CONV.SPEECH_START_MS || (clear ?? 0) >= CONV.CLEAR_MS) { started = run; lastLoud = t; extend(run, t); return "speech"; }
+          if (t - run >= CONV.SPEECH_START_MS || (clear ?? 0) >= CONV.CLEAR_MS) { started = run; lastLoud = t; extend(run - deafTo <= CONV.SEGMENT_GAP_MS ? t0 : run, t); return "speech"; }
         }
         return t - t0 >= CONV.IDLE_RESTART_MS ? "idle" : "quiet";
       }
@@ -190,6 +194,7 @@ export function createVad(t0: number, floor: number | null = null, speechAt: num
       if (t - started >= CONV.TURN_MAX_MS) return "max";
       return t - lastLoud >= endMs ? "end" : "speech";
     },
+    skip: (t) => { deafTo = t; },
     heard: () => (started === null ? 0 : lastLoud - started),
     clear: () => clear,
     quiet: (t) => (started === null ? null : t - lastLoud),

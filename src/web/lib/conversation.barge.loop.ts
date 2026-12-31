@@ -1,7 +1,7 @@
-import { keepStream } from "@/lib/mic.record.ts";
 import { type ConvState, createVad, CONV, type Hear, type Vad } from "@/lib/conversation.vad.ts";
 import type { BarVoice, Heard } from "@/lib/conversation.voice.ts";
-import { bargeStream, type Clip, hear, levelOf, loadClip, micReport, type Mic, openClip, transcribe } from "@/lib/conversation.mic.ts";
+import { type Clip, hear, levelOf, loadClip, micReport, type Mic, type MicRead, openClip, transcribe } from "@/lib/conversation.mic.ts";
+import type { createKept } from "@/lib/conversation.kept.ts";
 import { createReplyOut, type ReplyOut } from "@/lib/conversation.out.ts";
 import { traceInfo, traceTick } from "@/lib/voice.trace.ts";
 import { BARGE, type BargeDecision, createBargeIn } from "@/lib/conversation.bargein.ts";
@@ -16,7 +16,7 @@ import type { ClipQueue } from "@/lib/voice.queue.ts";
 import { tabAudio } from "@/lib/voice.unlock.ts";
 
 // The reply side of the conversation loop (conversation.loop.ts): playing the manager's clips in turn, and the talk-over wiring (T-877,
-// conversation.bargein.ts) that keeps a mic open while a reply plays: a voice ducks the reply, sustained speech through the duck pauses
+// conversation.bargein.ts) that reads the mic while a reply plays: a voice ducks the reply, sustained speech through the duck pauses
 // it at once (`held`) and his turn listens. Once the turn is over the loop knows what was said: his own words cut the reply for good and
 // tell the host (confirmCut), anything else plays it on (resumeReply). A sound too brief to pause it is written down while the reply plays
 // (`check`). What the words of either do is decided in conversation.outcome.ts. The loop owns the mic, the turn and the state; this owns the
@@ -51,6 +51,8 @@ export interface BargeEnv {
   managerId: string;
   queue: ClipQueue;
   ctx: () => AudioContext | null;
+  /** The conversation's one microphone. */
+  kept: ReturnType<typeof createKept>;
   mic: () => Mic | null;
   setMic: (m: Mic) => void;
   state: () => ConvState;
@@ -67,7 +69,7 @@ export interface BargeEnv {
   paused: () => boolean;
   working: () => boolean;
   note: (note: string | null) => void;
-  record: (m: Pick<Mic, "stream"> & Partial<Mic>) => Mic;
+  record: (m: MicRead) => Mic;
   closeMic: (keep: boolean) => Promise<unknown>;
   restart: (m: Mic) => void;
   listen: (sound?: CueName) => Promise<void>;
@@ -81,6 +83,8 @@ export interface BargeEnv {
   atBar: () => BarVoice;
   /** A clip begins to play. */
   plays: (audio: AudioBuffer) => void;
+  /** A clip of the reply made its last sound now. */
+  sounded: () => void;
   /** Keeps his words, said in session `g`, on the screen: heard, not sent. */
   row: (text: string, g: number) => void;
   /** Words of his for this manager wait there already. */
@@ -154,6 +158,7 @@ export function createBarge(e: BargeEnv) {
       if (e.barge() && !e.paused()) void openBarge();
       else e.nextTurn(); // a listen() still waiting for its microphone is over
     }
+    if (!e.barge()) e.kept.drop(); // a phone plays through its loudspeaker, at full volume, only while no microphone is open
     const audio = await next.audio;
     const c = e.ctx();
     if (e.stale(g) || !c || k !== r.cuts) return; // ended, or the owner cut (or paused) the reply meanwhile
@@ -161,7 +166,7 @@ export function createBarge(e: BargeEnv) {
     r.ahead ??= load();
     if (next.at === undefined) { saying(next.id); e.plays(audio); }
     clipState(next.id, "start");
-    r.play = playClip(c, audio, () => { clipState(next.id, "end"); r.play = null; r.cur = null; r.playing = false; void playNext(); }, next.id, next.at ?? 0);
+    r.play = playClip(c, audio, () => { e.sounded(); clipState(next.id, "end"); r.play = null; r.cur = null; r.playing = false; void playNext(); }, next.id, next.at ?? 0);
     r.play.volume(r.vol);
   }
 
@@ -174,33 +179,32 @@ export function createBarge(e: BargeEnv) {
     r.out = o;
   }
 
-  /** Keeps a mic open while the reply plays, for talking over it; a refused mic only means no talk-over this time. */
+  /** Reads the mic while the reply plays, for talking over it; a refused mic only means no talk-over this time. */
   async function openBarge(): Promise<void> {
     const my = e.nextTurn();
     let stream: MediaStream;
     try {
-      stream = await bargeStream();
+      stream = await e.kept.open();
     } catch (err) {
       warn("the mic could not stay open while the reply plays")(err);
       return;
     }
     const c = e.ctx();
-    if (!keepStream(stream, () => my !== e.turn() || e.state() !== "speaking" || !e.ctx()) || !c) return;
+    if (my !== e.turn() || e.state() !== "speaking" || !c) return;
     e.setMic(e.record(levelOf(c, stream)));
     r.det = createBargeIn(r.reply.bar, r.reply.tone);
     traceInfo("open", { ...micReport(stream), out: r.out?.mode ?? "direct" });
     // A dead or silent mic (a system-audio tap that ended, R1 of the plan) is logged; an ended one stops talk-over for this reply.
-    stream.getAudioTracks().forEach((t) => {
-      t.onended = () => {
-        if (e.mic()?.stream !== stream) return;
+    e.kept.use({
+      ended: () => {
         traceInfo("mic ended", { ...micReport(stream) });
         if (e.state() === "speaking") shut(); // else the reply is paused: the quiet that follows ends his turn, which plays it on
-      };
-      t.onmute = () => { if (e.mic()?.stream === stream) traceInfo("mic muted", { ...micReport(stream) }); };
+      },
+      muted: () => traceInfo("mic muted", { ...micReport(stream) }),
     });
   }
 
-  /** No talking over the reply from now on: its volume is back and the mic for it closed (or not opened any more). */
+  /** No talking over the reply from now on: its volume is back and the mic is not read any more. */
   function shut(): void {
     r.det = r.stretch = null;
     r.vol = 1;
@@ -226,6 +230,7 @@ export function createBarge(e: BargeEnv) {
     r.interrupted = true;
     r.cuts++;
     report();
+    if (r.play) e.sounded();
     r.play?.stop();
     r.play = null;
     r.cur = null;
@@ -467,7 +472,7 @@ export function createBarge(e: BargeEnv) {
   function afterPlay(): void {
     // The reply's end frame came and its last clip played: the owner's turn starts now, even while the manager still works.
     // Only a message in the middle of the work was read (T-2345): he may add to it, on an open mic without a tone.
-    // Paused, the mic goes back to waiting for "manager lanjut" with no tone. The mic kept open for talking over it closes.
+    // Paused, the mic goes back to waiting for "manager lanjut" with no tone. The mic is not read for talking over it any more.
     // While more sentences of it may come it is the same reply, so a "stop" known only then still stops the rest.
     if (!e.queue.open()) r.reply = newReply();
     const cuts = r.cuts;

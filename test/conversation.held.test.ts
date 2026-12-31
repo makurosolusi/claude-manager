@@ -11,7 +11,7 @@ import { withNote } from "../src/web/lib/quick.client.ts";
 import type { VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { stopAllSpeech } from "../src/web/lib/voice.stop.ts";
 import type { QuickCall, QuickOut } from "../src/voice/quick.types.ts";
-import { advance, clip, deliver, fx, LOUD, M, openMic, QUIET, recordTones, useConversationFakes } from "./conversation.harness.ts";
+import { advance, clip, deliver, devicesChange, fx, LOUD, M, openMic, QUIET, recordTones, useConversationFakes } from "./conversation.harness.ts";
 
 // T-2469: words that are not meant for the manager are not sent; they wait as the row "Heard, not sent".
 
@@ -811,6 +811,7 @@ describe("the microphone opens though his words go out meanwhile", () => {
     answers = [{ kind: "steps", mac: "Studio", did: [], more: false, note: "It did not work." }];
     await h.speak("buka Safari");
     const grant = holdMic();
+    devicesChange(); // so the next turn asks for a new one
     const written = Promise.withResolvers<void>();
     fx.transcribeGate = written.promise;
     await advance(3_000);
@@ -849,29 +850,29 @@ describe("the microphone opens though his words go out meanwhile", () => {
 });
 
 describe("the sent tone", () => {
-  test("sending does not wait for it, the mic does", async () => {
+  test("sending does not wait for it, the next recording does", async () => {
     const h = await later({ live: false });
     const sentAt = () => tones.at[tones.hz.indexOf(SENT_CUE.hz[0])]!;
-    let at = 0, streams = 0;
+    let at = 0, recs = 0;
     await h.speak("buka laporan kemarin");
-    while (!h.sent.length) { streams = fx.streams.length; at = fx.now; await advance(10); }
+    while (!h.sent.length) { recs = fx.recs.length; at = fx.now; await advance(10); }
     expect(sentAt()).toBeGreaterThanOrEqual(at);
     expect(h.state()).toBe("sending");
-    expect(fx.streams).toHaveLength(streams);
+    expect(fx.recs).toHaveLength(recs);
     await advance(500);
-    expect(fx.streams).toHaveLength(streams + 1);
+    expect(fx.recs).toHaveLength(recs + 1);
     h.c.stop(null);
   });
 
-  test("a fast order: the tone, then the mic", async () => {
+  test("a fast order: the tone, then the next recording", async () => {
     const h = await later();
     answers = [{ kind: "steps", mac: "Studio", did: ['app "Safari"'], more: false }];
     await h.speak("buka Safari");
-    const streams = fx.streams.length;
+    const recs = fx.recs.length;
     while (!sentTones()) await advance(10);
-    expect(fx.streams).toHaveLength(streams);
+    expect(fx.recs).toHaveLength(recs);
     await advance(500);
-    expect(fx.streams).toHaveLength(streams + 1);
+    expect(fx.recs).toHaveLength(recs + 1);
     expect(h.state()).toBe("listening");
     h.c.stop(null);
   });

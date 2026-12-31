@@ -1,8 +1,9 @@
-import { keepStream, MIC_SAY, micError, SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
+import { MIC_SAY, micError, SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
 import { claimClips, isClipId, noteInput, type VoiceEvent } from "@/lib/voice.browser.ts";
 import { putReplies } from "@/lib/voice.replies.ts";
 import { CONV, CONV_SAY, countdownOf, endWords, phantomThanks, type ConvState, type Span } from "@/lib/conversation.vad.ts";
-import { hear, levelOf, record as recordOn, releaseMic, transcribe, type Clip, type Mic } from "@/lib/conversation.mic.ts";
+import { hear, liftedOf, record as recordOn, releaseMic, transcribe, type Clip, type Mic, type MicRead } from "@/lib/conversation.mic.ts";
+import { createKept } from "@/lib/conversation.kept.ts";
 import { BARGE, INTERRUPT_MARK } from "@/lib/conversation.bargein.ts";
 import { outcomeOf } from "@/lib/conversation.outcome.ts";
 import { pauseWords } from "@/lib/conversation.pause.ts";
@@ -23,17 +24,18 @@ import { createQuickTurns } from "@/lib/conversation.quick.turn.ts";
 import { createVoices, type TurnVoice } from "@/lib/conversation.voice.ts";
 import { addsNothing, callsName, gateOf, replaces, sendsIt } from "@/lib/conversation.gate.ts";
 import { getHeld, keepHeld, sendHeld, sentSince, setHeld, type HeldRow } from "@/lib/held.client.ts";
-import { playCueSound } from "@/lib/conversation.cue.ts";
+import { goneMs, playCueSound } from "@/lib/conversation.cue.ts";
 import { addSpeechPlayer, speechChanged, stopAllSpeech, whileHeTalks } from "@/lib/voice.stop.ts";
 
 // The conversation mic (docs/plans/conversation-mic-t756.md): listen until the owner stops talking, write it down and send it, wait for the
-// manager, play its spoken reply in this tab, listen again, until the owner turns it off. The mic is closed while the reply plays (iOS sends
-// playback to the earpiece while a mic is live) and opened again for each listening turn. Replies play through one AudioContext made in the
+// manager, play its spoken reply in this tab, listen again, until the owner turns it off. One microphone stays open from the first turn to
+// the end (T-2593, conversation.kept.ts); each turn reads and records it anew, made louder. Only with "Interrupt by talking" off is it
+// closed while the reply plays (iOS sends playback to the earpiece while a mic is live). Replies play through one AudioContext made in the
 // start click, which is what unlocks sound in Safari. A turn ends after a 3 s pause, 1.5 s after a finished sentence (T-827) (counted down on screen, or sent at once with sendNow);
 // while the manager works on it the mic stays open ("adding"), and anything more the owner says goes as another message (T-819).
 // "manager jeda" pauses it (T-833, conversation.pause.ts): nothing is sent, only short clips are written down until "manager lanjut".
 // With "Interrupt by talking" on (the default, T-877, conversation.barge.loop.ts) the reply plays through a loopback peer connection and the
-// mic stays open while it plays: a voice ducks the reply, a voice that keeps its level pauses it, and his words become the next turn. Only
+// mic is read while it plays: a voice ducks the reply, a voice that keeps its level pauses it, and his words become the next turn. Only
 // words of his own (not empty, not the reply's echo, not held as meant for someone else) cut the reply, tell the host and mark the message;
 // otherwise the reply resumes. "Stop" over a reply stops the reply; with no reply it ends the conversation.
 // `interrupt()` (Space, Esc, a tap on the companion or the subtitle bar) cuts a reply at once and listens.
@@ -97,7 +99,11 @@ export function createConversation(d: ConvDeps) {
   let named = false; // a clip naming its manager was seen: this host names them all, so an unnamed clip (a notice) is not a reply
   const queue = new ClipQueue(); // this manager's reply clips in turn order (voice.queue.ts)
   let startedAt = 0, quietSince = 0, thinkAt = 0, errors = 0, sendFails = 0;
-  let overAt: number | null = null, sawWorking = false, wasOn: boolean | null = null, floor: number | null = null;
+  let overAt: number | null = null, sawWorking = false, wasOn: boolean | null = null;
+  const kept = createKept();
+  // The room's noise, carried from one detector to the next: in his turn it is measured on the louder sound, over a reply on the raw one.
+  const floor = { lifted: null as number | null, raw: null as number | null };
+  let soundEnd = 0, deafTo = 0; // when the page's own last sound ends; until when this turn's detector hears nothing
   let replyDue = false; // the owner's words were sent and the manager's turn on them runs: listening then adds to them, without a tone
   let left: number | null = null; // the pause countdown on screen
   let cues: CuePrefs = DEFAULT_CUE_PREFS;
@@ -128,21 +134,22 @@ export function createConversation(d: ConvDeps) {
     talkOver: (on) => { if (!on) b.shut(); else if (barge && !hushed && !mic) void b.openBarge(); } });
 
   // Timeslices: a server preview can send what was recorded so far.
-  const record = (m: Pick<Mic, "stream"> & Partial<Mic>): Mic => {
-    voices.mic(m.stream);
-    return recordOn(m, d.onLive ? LIVE_FALLBACK.sliceMs : undefined, (b) => preview?.add(b), floor);
+  const record = (m: MicRead & Partial<Mic>): Mic => {
+    voices.mic(m.real);
+    deafTo = 0;
+    return recordOn(m, d.onLive ? LIVE_FALLBACK.sliceMs : undefined, (b) => preview?.add(b), m.room ? floor.lifted : floor.raw);
   };
-  const cue = (name: CueName): Promise<void> => (ctx ? playCueSound(ctx, name, cueChoiceOf(cues, name)) : Promise.resolve());
+  const cue = (name: CueName): Promise<void> => (ctx ? playCueSound(ctx, name, cueChoiceOf(cues, name), (at) => { soundEnd = at; }) : Promise.resolve());
   // Quick answers (T-2373): early question while he speaks; a say or steps end his turn at once.
   const quick = createQuickTurns({ managerId: d.managerId, cut: endTurn, send: d.send, sent: orderSent, otherMs: () => voices.otherMs() });
   const voices = createVoices(); // whose voice is heard (conversation.voice.ts)
   let whose = voices.begin(false); // the voice of the turn being spoken
   // Replies: playing the clips and the talk-over wiring (conversation.barge.loop.ts); `r` is the reply's own state.
   const b = createBarge({
-    managerId: d.managerId, queue, ctx: () => ctx, mic: () => mic, setMic: (m) => { mic = m; }, state: () => state, go, live, stale, gen: () => gen,
+    managerId: d.managerId, queue, ctx: () => ctx, kept, mic: () => mic, setMic: (m) => { mic = m; }, state: () => state, go, live, stale, gen: () => gen,
     nextTurn: () => ++turn, turn: () => turn, barge: () => barge, paused: () => paused.on, working: d.working, note: (n) => d.onNote(n, null),
     record, closeMic, restart, listen, startPreview, think, row: holdBack, rowed: () => rowText() !== null,
-    sendRow: () => sendHeld(d.managerId), pause: () => paused.pause(), plays: voices.plays,
+    sendRow: () => sendHeld(d.managerId), pause: () => paused.pause(), plays: voices.plays, sounded: () => { soundEnd = Date.now(); },
     atBar: voices.atBar,
     hearing: (now, underBar, his) => {
       began(underBar);
@@ -153,7 +160,7 @@ export function createConversation(d: ConvDeps) {
   });
   const r = b.r;
 
-  /** Releases the mic; with `keep`, resolves to what was recorded; `only`: cut to this speech. */
+  /** Ends this turn's reading and recording, the microphone stays open; with `keep`, resolves to what was recorded; `only`: cut to this speech. */
   function closeMic(keep: boolean, only: Span[] | null = null): Promise<Clip | null> {
     turn++;
     countdown(null);
@@ -163,12 +170,14 @@ export function createConversation(d: ConvDeps) {
     if (!keep) d.onLive?.("");
     const m = mic;
     mic = null;
+    kept.free();
     if (!m) return Promise.resolve(null);
-    floor = m.vad.floor();
+    floor.raw = (m.room ?? m.vad).floor();
+    if (m.room) floor.lifted = m.vad.floor();
     return releaseMic(m, keep, only ?? undefined);
   }
 
-  /** Opens the mic for the owner's turn; `sound` plays a cue first: "turn" when the turn really changed (start, or the reply is over; not
+  /** Reads and records the mic for the owner's turn, opened when it is not yet; `sound` plays a cue first: "turn" when the turn really changed (start, or the reply is over; not
    *  a retry, nor while a reply is due: then the owner adds to what was sent), "pause" or "resume" when the owner paused or resumed; none
    *  while he holds the key that says "this is for the manager".
    *  While paused the mic listens only for a resume phrase, with no "your turn" tone and no live words. */
@@ -176,7 +185,7 @@ export function createConversation(d: ConvDeps) {
     if (!live() || !ctx || r.playing) return;
     if (queue.pending() && !hushed && !holding) return b.playNext();
     if (sound === "turn") replyDue = false;
-    if (mic) void closeMic(false); // he paused while a turn waited for its verdict or its send: that mic would stay on unseen
+    if (mic) void closeMic(false); // he paused while a turn waited for its verdict or its send: that one would record on unseen
     go(paused.on ? "paused" : replyDue ? "adding" : "listening");
     quietSince = Date.now();
     const my = ++turn;
@@ -186,21 +195,22 @@ export function createConversation(d: ConvDeps) {
     heardAt = null;
     r.cutText = null; // this turn does not begin over a reply
     if (sound && !holding && !(paused.on && sound === "turn")) { // with the key down he speaks already
-      await cue(sound); // ended before the mic opens so it is neither recorded nor heard as speech
+      await cue(sound); // ended before the turn begins
       if (!wanted()) return;
     }
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      stream = await kept.open();
     } catch (err) {
       if (wanted()) end(micError(err));
       return;
     }
-    if (!keepStream(stream, () => !wanted())) return;
-    mic = record(levelOf(ctx, stream));
+    if (!wanted()) return;
+    mic = record(liftedOf(ctx, stream, floor.raw));
+    deafTo = soundEnd + goneMs(ctx); // the room still has the end of the tone or of the reply: his words in it are recorded all the same
     if (press && !paused.on) press.until ??= Date.now() + PRESS_MS;
     // The mic was unplugged or the system took it (iOS): end now instead of waiting out the quiet limit.
-    stream.getAudioTracks().forEach((t) => { t.onended = () => { if (my === turn) end(MIC_SAY.failed); }; });
+    kept.use({ ended: () => end(MIC_SAY.failed) });
     return startPreview(my);
   }
 
@@ -524,7 +534,7 @@ export function createConversation(d: ConvDeps) {
   /** The conversation's key: pauses, or goes on. The state alone does not tell a pause pressed while a reply speaks. */
   const togglePause = (): void => (paused.on ? resumeByHand() : pause());
 
-  /** The owner paused the voice (T-1141): the reply stays where it is, with the mic closed, so silence is not taken for his turn. A turn
+  /** The owner paused the voice (T-1141): the reply stays where it is, with nobody listening, so silence is not taken for his turn. A turn
    *  he is speaking goes on; a reply it paused then waits here too. */
   function hush(): void {
     if (hushed || !live()) return;
@@ -538,7 +548,7 @@ export function createConversation(d: ConvDeps) {
     b.shut();
   }
 
-  /** Go on: the reply from the same place, with the mic open again for talking over it; or the reply that came meanwhile. */
+  /** Go on: the reply from the same place, with the mic read again for talking over it; or the reply that came meanwhile. */
   function unhush(): void {
     if (!hushed) return;
     hushed = false;
@@ -581,6 +591,7 @@ export function createConversation(d: ConvDeps) {
     }
     if (state === "speaking") return b.bargeTick(now);
     const m = mic;
+    if (m && now < deafTo) { m.probe.read(); m.vad.skip(now); return; } // read and forgotten, or the tone would count in the next reading
     if (m && state === "paused") return paused.tick(m, now);
     if (!m || (state !== "listening" && state !== "adding" && state !== "hearing")) return;
     // The pause that ends this turn, from the live words so far; measured before this frame, which only matters if loud (then no pause).
@@ -630,8 +641,8 @@ export function createConversation(d: ConvDeps) {
     return true; // hearing or sending: held until the owner's words are sent
   }
 
-  /** Plays what is queued now (hearing, writing down or sending: once the owner's words are sent). The mic he was to speak or add on
-   *  closes (nothing said yet). */
+  /** Plays what is queued now (hearing, writing down or sending: once the owner's words are sent). His turn, or his adding to
+   *  one, ends (nothing said yet). */
   function startReply(): void {
     if (state === "transcribing" || state === "sending") return;
     if (state === "listening" || state === "adding" || state === "paused") void closeMic(false);
@@ -653,6 +664,7 @@ export function createConversation(d: ConvDeps) {
     r.cur = null;
     r.held = null;
     b.shut();
+    kept.drop();
     whileHeTalks("go on");
     r.saying = [];
     r.tail = "";
@@ -702,7 +714,7 @@ export function createConversation(d: ConvDeps) {
     press = { until: null };
     paused.clear();
     liveSeen = false;
-    floor = null;
+    floor.lifted = floor.raw = null;
     d.onNote(null, null);
     go("starting");
     quick.start();

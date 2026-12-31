@@ -11,7 +11,7 @@ import { advance, Ctx, DEFAULT_SETTINGS, fx, LOUD, M, QUIET, speak, useConversat
 useConversationFakes();
 
 const g = globalThis as Record<string, unknown>;
-const saved = { WebSocket: g.WebSocket, AudioWorkletNode: g.AudioWorkletNode, location: Object.getOwnPropertyDescriptor(globalThis, "location"), source: Ctx.prototype.createMediaStreamSource };
+const saved = { WebSocket: g.WebSocket, AudioWorkletNode: g.AudioWorkletNode, location: Object.getOwnPropertyDescriptor(globalThis, "location"), louder: Ctx.prototype.createDynamicsCompressor };
 /** How the host answers: a text for each commit, or an end instead of taking the session. */
 let host: { final?: string; end?: LiveServerFrame; dropOnCommit?: boolean };
 let lines: Line[];
@@ -51,13 +51,14 @@ beforeEach(() => {
   g.WebSocket = Line;
   g.AudioWorkletNode = Node;
   Object.defineProperty(globalThis, "location", { configurable: true, value: { protocol: "http:", host: "127.0.0.1:4777" } });
-  Ctx.prototype.createMediaStreamSource = () => ({ connect() {}, disconnect() {}, context: { sampleRate: 24_000, audioWorklet: { addModule: async () => {} } } });
+  // The live words listen where his turn is made louder; the microphone's own node has no context here, so they could not start on it.
+  Ctx.prototype.createDynamicsCompressor = function () { return Object.assign(saved.louder.call(this), { context: { sampleRate: 24_000, audioWorklet: { addModule: async () => {} } } }); };
 });
 afterEach(() => {
   g.WebSocket = saved.WebSocket;
   if (saved.AudioWorkletNode === undefined) delete g.AudioWorkletNode; else g.AudioWorkletNode = saved.AudioWorkletNode;
   if (saved.location) Object.defineProperty(globalThis, "location", saved.location); else delete g.location;
-  Ctx.prototype.createMediaStreamSource = saved.source;
+  Ctx.prototype.createDynamicsCompressor = saved.louder;
   resetLiveOptions();
   resetLiveWords();
 });

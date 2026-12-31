@@ -6,7 +6,7 @@ import type { VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { SEQ_WAIT_MS } from "../src/web/lib/voice.queue.ts";
 import { LIVE_FALLBACK } from "../src/web/lib/live.fallback.ts";
 import { resetLiveOptions } from "../src/web/lib/live.options.ts";
-import { CUE, SENT_CUE } from "../src/web/lib/conversation.cue.ts";
+import { CUE, SENT_CUE, SOUND_GONE } from "../src/web/lib/conversation.cue.ts";
 import { advance, allReleased, clip, deliver, fx, LOUD, M, openMic, QUIET, recordTones, setup, speak, useConversationFakes } from "./conversation.harness.ts";
 
 // The conversation loop's state machine against fake browser parts (conversation.harness.ts).
@@ -27,18 +27,18 @@ describe("conversation loop", () => {
     expect(h.states.indexOf("sending")).toBeGreaterThan(h.states.indexOf("transcribing"));
     expect(h.sent).toEqual(["hello there"]);
     expect(h.state()).toBe("adding");
-    expect(fx.streams[0]!.tracks[0]!.stopped).toBe(true); // the sent turn's mic is closed; a new one listens for more
-    expect(openMic()).toBe(fx.streams[1]!);
+    expect(fx.recs.map((r) => r.state)).toEqual(["inactive", "recording"]); // the sent turn's recording ended; a new one listens for more
+    expect(openMic()).toBe(fx.streams[0]!); // on the same mic
     expect(deliver(clip("c1", M))).toBe(true);
     await advance(0);
     expect(h.state()).toBe("speaking");
-    expect(allReleased()).toBe(true); // the mic is closed while the reply plays
+    expect(allReleased()).toBe(true); // the mic is closed while the reply plays, as talking over it is off
     expect(fx.sources).toHaveLength(1);
     expect(fx.sources[0]!.started).toBe(true);
     fx.sources[0]!.onended!();
     await advance(CONV.POST_PLAY_MS);
     expect(h.state()).toBe("listening");
-    expect(fx.streams).toHaveLength(3);
+    expect(fx.streams).toHaveLength(2);
     h.c.stop(CONV_SAY.stopped);
     expect(h.state()).toBe("off");
     expect(allReleased()).toBe(true);
@@ -393,7 +393,7 @@ describe("conversation loop", () => {
     c.stop(null);
   });
 
-  test("a turn tone plays on the conversation's context before the mic opens, at the start and after a reply", async () => {
+  test("a turn tone plays on the conversation's context before his turn is recorded, at the start and after a reply", async () => {
     const tones = recordTones();
     try {
       const h = setup();
@@ -402,11 +402,12 @@ describe("conversation loop", () => {
       expect([h.state(), tones.at.length, fx.streams.length]).toEqual(["listening", 1, 0]); // the tone first, the mic still closed
       await advance(CUE.waitMs);
       expect(fx.streams).toHaveLength(1);
+      await advance(SOUND_GONE.ROOM_MS); // the tone has left the room
       fx.level = LOUD; await advance(CONV.SPEECH_START_MS + 50); // a short noise: too little speech, the turn is retried
       fx.level = QUIET; await advance(CONV.END_SILENCE_MS + 100);
-      expect([h.state(), tones.at.length, fx.streams.length]).toEqual(["listening", 1, 2]); // the retry opens the mic again without a tone
+      expect([h.state(), tones.at.length, fx.recs.length]).toEqual(["listening", 1, 2]); // the retry records again without a tone
       await speak();
-      expect([h.state(), tones.at.length, fx.streams.length]).toEqual(["adding", 3, 3]); // the sent tone, then listening for more without a ting
+      expect([h.state(), tones.at.length, fx.recs.length]).toEqual(["adding", 3, 3]); // the sent tone, then listening for more without a ting
       deliver(clip("c1", M));
       await advance(0);
       fx.sources[0]!.onended!();
@@ -414,9 +415,9 @@ describe("conversation loop", () => {
       // one sent tone (two notes) for the real turn, none for the dropped clip, and a different pitch from the turn tone
       expect(tones.hz.slice(1, 3)).toEqual([...SENT_CUE.hz]);
       expect(SENT_CUE.hz).not.toContain(CUE.hz);
-      expect([tones.at.length, fx.streams.length]).toEqual([4, 3]);
+      expect([tones.at.length, fx.recs.length]).toEqual([4, 3]);
       await advance(CUE.waitMs);
-      expect(fx.streams).toHaveLength(4);
+      expect(fx.recs).toHaveLength(4);
       h.c.stop(null);
     } finally {
       tones.restore();

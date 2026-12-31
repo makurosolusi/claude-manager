@@ -10,7 +10,7 @@ import { loadVad, resetVad } from "../src/web/lib/vad.silero.ts";
 import type { VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { resetSpeechStop } from "../src/web/lib/voice.stop.ts";
 import type { QuickCall, QuickOut } from "../src/voice/quick.types.ts";
-import { advance, clip, Ctx, deliver, fx, LOUD, M, openMic, QUIET, useConversationFakes } from "./conversation.harness.ts";
+import { advance, clip, Ctx, deliver, devicesChange, fx, LOUD, M, openMic, QUIET, recording, useConversationFakes } from "./conversation.harness.ts";
 // [ms, speech probability] of each 32 ms frame: two macOS tones and three spoken words (word1 "Terima kasih.", word2 "Ya.", word3 "Sampai
 // mana?"), as the page's own detector heard them in a silent room, two runs each; probabilities cut to two decimals.
 import heardSeries from "./voice.series.fixture.json";
@@ -423,18 +423,18 @@ describe("in a conversation", () => {
       h.c.stop(null);
     });
 
-    test("8: the Pause button closes the mic over a reply; Resume while it plays opens it again", async () => {
+    test("8: after the Pause button nobody listens over a reply; Resume while it plays listens again", async () => {
       const h = await speaking();
       await voice("Stop.", 300);
       h.c.pause();
       await advance(0);
-      expect(openMic()).toBeNull();
+      expect(recording()).toEqual([]);
       await voice("tunda rilis", 3_000);
       await quiet();
       playsOn(h);
       h.c.resume();
       await advance(500);
-      expect(openMic()).not.toBeNull();
+      expect(recording()).toHaveLength(1);
       await voice("tunda rilis", 1_500);
       await quiet();
       expect(h.sent).toEqual([`tunda rilis\n\n${INTERRUPT_MARK}`]);
@@ -560,6 +560,7 @@ describe("in a conversation", () => {
       const media = navigator.mediaDevices, real = media.getUserMedia;
       const granted = Promise.withResolvers<void>();
       media.getUserMedia = async (o) => { await granted.promise; return real.call(media, o); };
+      devicesChange(); // so the next turn asks for a new one
       const n = fx.streams.length;
       await voice("Kirim.", 200);
       await pause();

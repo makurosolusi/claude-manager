@@ -21,8 +21,18 @@ export const LOUD = 0.2;
 export const QUIET = 0.002;
 export const M = "m1";
 
-class Track { stopped = false; onended: (() => void) | null = null; stop() { this.stopped = true; } getSettings() { return { deviceId: fx.device }; } }
-export class Stream { tracks = [new Track()]; getTracks() { return this.tracks; } getAudioTracks() { return this.tracks; } }
+class Track {
+  stopped = false;
+  readyState = "live";
+  device = fx.device;
+  onended: (() => void) | null = null;
+  stop() { this.stopped = true; this.readyState = "ended"; }
+  getSettings() { return { deviceId: this.device }; }
+  /** The microphone is unplugged, or the system takes it. */
+  gone() { this.readyState = "ended"; this.onended?.(); }
+}
+/** `lifted`: what comes out of the chain that makes his turn louder, not a microphone. */
+export class Stream { lifted = false; tracks = [new Track()]; getTracks() { return this.tracks; } getAudioTracks() { return this.tracks; } }
 /** `from`: the offset in seconds it started at (a resumed clip plays on from where it paused). */
 export interface Source { started: boolean; stopped: boolean; from: number; onended: (() => void) | null }
 interface Timer { id: number; at: number; every: number | null; fn: () => void }
@@ -33,6 +43,12 @@ export const fx = {
   now: 0,
   /** The mic's (and the reply's) level now; a function is read on every tick. */
   level: QUIET as number | (() => number),
+  /** How many times louder the sound is behind the chain of his turn (1: as if it did nothing). */
+  lift: 1,
+  /** The output's delay in seconds, as the AudioContext says it. */
+  latency: 0,
+  /** Who listens for a change of the devices. */
+  deviceEars: new Set<() => void>(),
   peers: [] as Peer[],
   /** The loopback's peers connect. */
   pairs: true,
@@ -63,7 +79,7 @@ export const fx = {
   voice: NO_PRINT,
 };
 /** The soft cue set, whose tones the older tests count (the default robot set is tested on its own), and talk-over off: the older tests
- *  check the mic is closed while a reply plays (talk-over, on by default, is tested in conversation.bargein.loop.test.ts). */
+ *  check that the mic is closed while a reply plays (talk-over, on by default, is tested in conversation.bargein.loop.test.ts). */
 export const DEFAULT_SETTINGS = [{ key: "speech.cues.set", value: "soft" }, { key: "speech.bargeIn", value: false }];
 
 // ---- clock and timers -----------------------------------------------------------------------------------------------------------
@@ -94,7 +110,7 @@ export async function advance(ms: number): Promise<void> {
 // ---- mic ------------------------------------------------------------------------------------------------------------------------
 export class Rec {
   static isTypeSupported = () => true;
-  constructor() { fx.recs.push(this); }
+  constructor(readonly stream: Stream) { fx.recs.push(this); }
   state = "inactive";
   mimeType = "audio/webm";
   ondataavailable: ((e: { data: Blob }) => void) | null = null;
@@ -112,15 +128,28 @@ export class Rec {
 
 // ---- audio out ------------------------------------------------------------------------------------------------------------------
 const levelNow = () => (typeof fx.level === "function" ? fx.level() : fx.level);
+/** An audio node that knows whether the sound reaching it was made louder. */
+class Sound {
+  constructor(public lifted = false) {}
+  connect(to?: { lifted?: boolean }) { if (to instanceof Sound && this.lifted) to.lifted = true; }
+  disconnect() {}
+}
 export class Ctx {
+  get outputLatency() { return fx.latency; }
   closed = false;
   destination = {};
   constructor() { fx.contexts.push(this); }
   resume() { return fx.resumeHangs ? new Promise<void>(() => {}) : Promise.resolve(); }
   close() { this.closed = true; return Promise.resolve(); }
-  createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
-  createAnalyser() { return { fftSize: 0, getFloatTimeDomainData: (b: Float32Array) => b.fill(levelNow()), connect() {}, disconnect() {} }; }
-  createMediaStreamDestination() { return { stream: { getAudioTracks: () => [{ kind: "audio" }] } }; }
+  createMediaStreamSource() { return new Sound(); }
+  createDynamicsCompressor() {
+    return Object.assign(new Sound(true), { threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 0 }, attack: { value: 0 }, release: { value: 0 } });
+  }
+  createAnalyser() {
+    const node = Object.assign(new Sound(), { fftSize: 0, getFloatTimeDomainData: (b: Float32Array) => b.fill(levelNow() * (node.lifted ? fx.lift : 1)) });
+    return node;
+  }
+  createMediaStreamDestination() { return Object.assign(new Sound(), { channelCount: 2, stream: Object.assign(new Stream(), { lifted: true }) }); }
   decodeAudioData() { return Promise.resolve({ duration: 1 }); }
   createBufferSource() {
     const s: Source & Record<string, unknown> = { buffer: null, started: false, stopped: false, from: 0, onended: null, connect() {},
@@ -185,7 +214,7 @@ async function fakeFetch(input: unknown, init?: RequestInit): Promise<Response> 
 export function useConversationFakes(): void {
   const saved = { window: g.window, MediaRecorder: g.MediaRecorder, RTCPeerConnection: g.RTCPeerConnection, Audio: g.Audio, fetch: g.fetch, setTimeout: g.setTimeout, clearTimeout: g.clearTimeout, setInterval: g.setInterval, clearInterval: g.clearInterval, nav: Object.getOwnPropertyDescriptor(globalThis, "navigator"), dateNow: Date.now };
   beforeEach(() => {
-    Object.assign(fx, { now: 1_000_000, level: QUIET, peers: [], pairs: true, streams: [], recs: [], sources: [], contexts: [], puts: [], fetched: [],
+    Object.assign(fx, { now: 1_000_000, level: QUIET, lift: 1, latency: 0, deviceEars: new Set(),peers: [], pairs: true, streams: [], recs: [], sources: [], contexts: [], puts: [], fetched: [],
       transcript: "hello there", transcribeGate: null, transcribeFail: null, repliesFail: false, repliesOn: false, putFail: false, putGate: null, resumeHangs: false, settings: [...DEFAULT_SETTINGS], liveHere: "waiting", device: "mic-1", voice: NO_PRINT });
     timers = [];
     resetCuePrefs();
@@ -194,7 +223,10 @@ export function useConversationFakes(): void {
     Object.assign(g, { window: { AudioContext: Ctx, dispatchEvent: () => true }, MediaRecorder: Rec, RTCPeerConnection: Peer, Audio: El, fetch: fakeFetch,
       setTimeout: (fn: () => void, ms?: number) => addTimer(fn, ms, false), clearTimeout: clearTimer,
       setInterval: (fn: () => void, ms?: number) => addTimer(fn, ms, true), clearInterval: clearTimer });
-    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { mediaDevices: { getUserMedia: async () => { const s = new Stream(); fx.streams.push(s); return s; } } } });
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { mediaDevices: {
+      getUserMedia: async () => { const s = new Stream(); fx.streams.push(s); return s; }, // a new one for each call: asking twice shows
+      addEventListener: (_type: "devicechange", fn: () => void) => { fx.deviceEars.add(fn); },
+      removeEventListener: (_type: "devicechange", fn: () => void) => { fx.deviceEars.delete(fn); } } } });
     Date.now = () => fx.now;
     resetVoiceBrowser();
     setHeld(null); // its timer runs on this test's clock
@@ -266,6 +298,10 @@ export function recordTones() {
   const restore = () => { for (const k of ["currentTime", "createGain", "createOscillator"]) delete (Ctx.prototype as unknown as Record<string, unknown>)[k]; };
   return { at, hz, restore };
 }
+/** What records now: one recorder in his turn or over a reply, none when nobody listens though the microphone is open. */
+export const recording = (): Rec[] => fx.recs.filter((r) => r.state === "recording");
+/** The browser says a microphone or loudspeaker came or went. */
+export const devicesChange = (): void => { for (const fn of [...fx.deviceEars]) fn(); };
 export const allReleased =() => fx.streams.every((s) => s.tracks.every((t) => t.stopped));
 /** The mic that is open now (the last one granted, not yet released); null when none is. */
 export const openMic = (): Stream | null => { const s = fx.streams.at(-1); return s && !s.tracks[0]!.stopped ? s : null; };

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { CONV, CONV_SAY, countdownOf } from "../src/web/lib/conversation.vad.ts";
 import { CUE } from "../src/web/lib/conversation.cue.ts";
 import { pauseLabel, sendsNow } from "../src/web/components/conversation.button.tsx";
-import { advance, allReleased, clip, deliver, fx, LOUD, M, openMic, QUIET, recordTones, setup, speak, useConversationFakes } from "./conversation.harness.ts";
+import { advance, allReleased, clip, deliver, fx, LOUD, M, openMic, QUIET, recording, recordTones, setup, speak, useConversationFakes } from "./conversation.harness.ts";
 
 // T-819: the owner's turn ends after a 3 s pause that counts down on screen (or at once on click/Enter), and the mic stays open while
 // the manager works so more words go as another message, until the reply starts playing.
@@ -139,19 +139,19 @@ describe("adding more while the manager works", () => {
     expect(allReleased()).toBe(true);
   });
 
-  test("no reply after the manager's turn: the note, the mic reopened for the owner's turn", async () => {
+  test("no reply after the manager's turn: the note, a new recording for the owner's turn", async () => {
     const h = setup();
     h.c.start();
     await advance(0);
     await speak();
     expect(h.state()).toBe("adding");
-    const adding = openMic()!;
+    const adding = recording()[0]!;
     await advance(CONV.REPLY_START_MS + CONV.REPLY_WAIT_MS + 100);
     expect(h.notes).toContain(CONV_SAY.noReply);
     expect(h.state()).toBe("listening");
-    expect(adding.tracks[0]!.stopped).toBe(true);
-    expect(openMic()).not.toBe(adding);
-    expect(openMic()).not.toBeNull();
+    expect(adding.state).toBe("inactive");
+    expect(recording()).toHaveLength(1);
+    expect(openMic()).toBe(fx.streams[0]!); // the same mic
     h.c.stop(null);
   });
 });

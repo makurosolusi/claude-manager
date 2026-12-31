@@ -10,7 +10,7 @@ import { withNote } from "../src/web/lib/quick.client.ts";
 import { loadVad, resetVad } from "../src/web/lib/vad.silero.ts";
 import { addSpeechPlayer, pauseSpeech, speechChanged } from "../src/web/lib/voice.stop.ts";
 import type { QuickCall, QuickOut } from "../src/voice/quick.types.ts";
-import { advance, clip, Ctx, deliver, fx, LOUD, M, QUIET, useConversationFakes } from "./conversation.harness.ts";
+import { advance, clip, Ctx, deliver, devicesChange, fx, LOUD, M, QUIET, useConversationFakes } from "./conversation.harness.ts";
 
 // T-2469: another person's voice is not sent as his. Every print here is made up; none comes from a person.
 
@@ -359,6 +359,7 @@ describe("in a conversation", () => {
   test("case 11: another microphone starts a new sample", async () => {
     const h = await talk();
     fx.device = "mic-2";
+    devicesChange();
     is(HIS);
     await say("tutup laporan"); // spoken into the old one; the next opens after it
     is(TV); // the same person sounds like this in the new one
@@ -592,6 +593,7 @@ describe("in a conversation", () => {
     for (let t = 0; t < 4_000; t += CONV.TICK_MS) { frame(0.55); await advance(CONV.TICK_MS); } // speech, but not enough to duck the reply
     expect(looked).toBe(0);
     fx.device = "mic-2"; // the microphone that opens when the reply plays on
+    devicesChange();
     await barred(h);
     is(HIS);
     await voice("tunda rilis", 4_000);
