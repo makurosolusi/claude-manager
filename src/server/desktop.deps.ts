@@ -8,7 +8,7 @@ import { findApp, type FoundApp } from "./desktop.apps.ts";
 import { connectHelper, type Helper, type HelperEvent } from "../desktop/desktop.client.ts";
 import { defaultDesktopDeps, desktopSupported, disableDesktop, type DisableResult, enableDesktop, type EnableResult, oldRowOn, resetGrant, resetLeft } from "../desktop/desktop.install.ts";
 import { clearDesktopNote, writeDesktopNote } from "../desktop/desktop.note.ts";
-import type { Agent, DesktopNote, Which } from "../desktop/desktop.types.ts";
+import type { Agent, AskChoice, DesktopNote, Which } from "../desktop/desktop.types.ts";
 import { listWindows, type WindowId } from "../desktop/desktop.windows.ts";
 import { personName } from "../host/manager.people.ts";
 import { loadState } from "../host/host.state.ts";
@@ -32,7 +32,7 @@ export interface BrokerDeps {
   /** The name the owner knows this agent by, else the sent one. Throws when the host's records cannot be read. */
   nameOf(agent: Agent): string;
   /** Throws when config.json cannot be read. */
-  config(): { enabled: boolean; lang: Lang };
+  config(): { enabled: boolean; lang: Lang; asks?: AskChoice };
   connect(onEvent: (event: HelperEvent) => void): Promise<Helper>;
   /** The helper version this program carries; null when it carries none. */
   version(): string | null;
@@ -95,7 +95,7 @@ export const realBrokerDeps = (): BrokerDeps => ({
   },
   config() {
     const config = loadConfigSync();
-    return { enabled: config.desktop?.enabled === true, lang: langOf(managersSettings(config).settings.ownerLanguage) };
+    return { enabled: config.desktop?.enabled === true, lang: langOf(managersSettings(config).settings.ownerLanguage), asks: config.desktop?.ask };
   },
   connect: (onEvent) => connectHelper(onEvent),
   version() {

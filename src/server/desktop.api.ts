@@ -1,6 +1,7 @@
 import { OLD_DASHBOARD } from "../desktop/desktop.controls.ts";
+import { badClaim } from "../desktop/desktop.claim.ts";
 import { badAppName, badInput, badPlace, badSteps, BEHIND_ONLY } from "../desktop/desktop.gate.ts";
-import type { Act, ActResult, Agent, AgentCall, Box, DesktopStatus, Needs, Place, Step, Which } from "../desktop/desktop.types.ts";
+import type { Act, ActResult, Agent, AgentCall, Box, Claim, DesktopStatus, Needs, Place, Step, Which } from "../desktop/desktop.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { desktop, type DesktopBroker, type DesktopView } from "./desktop.broker.ts";
@@ -102,7 +103,7 @@ function agentCallOf(body: unknown): AgentCall | string {
       return { agent, do: "look", what: place, image: image as boolean, ...(behind === undefined ? {} : { behind: behind as string }) };
     }
     case "act":
-      return badInput(body.act) ?? { agent, do: "act", act: body.act as Act };
+      return badInput(body.act) ?? badClaim(body.claim) ?? { agent, do: "act", act: body.act as Act, ...(body.claim === undefined ? {} : { claim: body.claim as Claim }) };
     case "run": {
       const bad = badSteps(body.steps, body.snap, body.behind);
       if (bad) return bad.line ? `Line ${bad.line}: ${bad.what}` : bad.what;

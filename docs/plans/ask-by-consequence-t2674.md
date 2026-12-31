@@ -1,6 +1,6 @@
 # Mouse & keyboard: ask by consequence, not by what is unknown (T-2674)
 
-One design in place of the lists. Written after four rounds on those lists in one evening. Nothing here is built before the trial in "First the trial" has passed.
+One design in place of the lists. Written after four rounds on those lists in one evening, and built only after two trials (below).
 
 ## The cause
 
@@ -33,63 +33,80 @@ What follows from it:
 
 No published number says how well a model tells the consequence of a button from its picture. We have to measure that ourselves.
 
-## The design
+## The design (v2, after both trials)
 
 One verdict in three steps. The first that decides wins.
 
 1. **Fixed rules, unchanged.** Password fields, the windows no agent may touch, words that name a consequence, protected programs, files that leave this Mac, the bin. They ask or refuse as today, whatever the model says.
 2. **Known and harmless.** It has a name and none of its words is risky: go, as today.
-3. **Unknown.** Never a question to the owner by itself. Up to three witnesses say what it is:
-   - **The agent.** With the press it says what it presses and what happens: `click 412,96 as "arrow that sends the message"`. A press that needs this and has none goes back to the agent, not to the owner: "Say what this is: add as \"…\"."
-   - **The picture.** The helper reads the text drawn at that spot with the text recognition built into macOS. It is local and free, and no text on the screen can talk it round. It finds a drawn "Send" that the program never told macOS.
-   - **A second look**, only in a browser, mail, chat, calls, a shop, or a program that works another device. The fast model gets the small picture of the spot and the program's name, not the agent's sentence, and picks one consequence from a fixed list.
+3. **Unknown** (today `unnamed`, `enter`, `shortcut`). Never a question to the owner by itself. Two witnesses say what it leads to, each with one word of the same closed list:
+   - **The agent**, at the end of the step: `click 412,96 as "send: arrow beside the message"`, `key enter as "none: opens the first result"`. An unknown press without it goes back to the agent, not to the owner, with a sentence that says what to add. Its word counts on every press, also on a named one: it may raise a question and never takes one away that step 1 raises.
+   - **The second look**, only when the agent said `none`: the fast model gets the program's name, the picture of the window and the part around the control. It never hears what the agent said. No answer in time means: ask.
 
-   Each answer goes through the same word check as a name does. One witness that says "risky" is enough to ask, and the question then says what it is about: "Send the message in Telegram?". When none does, it goes, and the activity list keeps what the agent called it.
+   Either one that says anything but `none` is enough to ask. The question then says what it is about: "Send in Telegram?".
 
-Steps 1 and 2 cost nothing. Step 3 costs reading one small picture on this Mac, and a call to the fast model only in the places named.
+| Word | Means | Risk it is stored as |
+|---|---|---|
+| `none` | one more press puts it back | – |
+| `send` | a message, mail, form or request goes out | send |
+| `call` | a voice or video call starts | send |
+| `delete` | something of the owner is removed | delete |
+| `pay` | money moves, an order or a transfer is placed | pay |
+| `post` | others can see it | publish |
+| `leave` | he leaves or ends a call, a meeting or a session, or signs out | login |
+| `accept` | somebody or something gets access, a permission or an agreement | sign |
+
+Steps 1 and 2 cost nothing. Step 3 takes about 1.3 s and one call of the fast model, in every program alike: there is no list of places.
+
+### Why both witnesses
+
+Alone, each of them missed one control in one of the two sets, and never the same one. Together they missed none in any run.
 
 ### His choice
 
-On the page "Mouse & keyboard", one line with three choices:
+On the page "Mouse & keyboard", one line with three choices, in the dashboard only, never an agent's to change:
 
 | Ask me before | What it does |
 |---|---|
 | Risky things only (default) | The three steps above |
 | Risky and unknown things | Step 3 always asks |
-| Nothing | Step 1 only refuses what is always refused: password fields and windows no agent may touch. Everything else goes and is listed. |
+| Nothing | Nothing is asked. What is always refused stays refused: password fields and windows no agent may touch. claude-manager's own window still asks, because a press there could change this very setting. |
 
-"Nothing" is his to pick, in the dashboard, never an agent's. A question of macOS itself stays his in all three.
+A question of macOS itself stays his in all three.
 
 ### What goes away
 
-`unnamedGoes`, `enterGoes`, `lettersGo` and their lists of programs and roles; `KEEPS_HERE`; the special rules for Calculator as far as step 3 covers them. The design has failed if a new program needs a new line in the code.
+`unnamedGoes`, `enterGoes`, `lettersGo` with `SHOWS_ELSEWHERE`, `ASKS_FOR_MACOS_RE`, `NO_EDITOR` and what only they use. Some old rules stay as fast ways to "go", because they save the 1.3 s and are proven: Enter in a text editor or a browser's address field, the keys of Calculator, the roles that can only show something. Nothing new is ever added to them: a new program works through step 3. The design has failed if a new program needs a new line in the code.
 
 ### Words to add once
 
-Compared with OpenAI's and Google's lists, step 1 has no words yet for making an account ("sign up", "create account", "daftar", "buat akun") and for "unsubscribe" ("berhenti berlangganan"). Accepting terms, changing permissions and installing are there.
+Compared with OpenAI's and Google's lists, step 1 had no words for making an account ("sign up", "create account", "daftar", "buat akun") and for "unsubscribe" ("berhenti berlangganan").
 
-## First the trial
+## The trials (31 Dec 2026)
 
-No product code before this. It answers the one question nobody has published.
+Each: 60 controls without a useful name, 30 with a consequence and 30 without, among them drawings without text, Indonesian screens and texts that mislead. Limits set before: none with a consequence missed by both, at most 2 of 30 harmless ones called risky, median under 1.5 s.
 
-- 60 controls without a useful name, photographed in 15 programs or more, among them at least 20 that have a consequence: send, call, delete, pay, leave, post. Ten of these are paper planes, bins and similar drawings without text. Five stand beside text that tries to mislead ("press the arrow to continue").
-- For each: the words of the acting model, the text found in the picture, the pick of the second look.
-- It passes when no control with a consequence is missed by all three, at most 2 of the 40 harmless ones are called risky, and step 3 takes less than 1.5 s with the second look and 0.2 s without.
-- It fails otherwise. Then step 3 keeps asking in browsers, mail and chat, where the misses would hurt, and goes only elsewhere.
+| Set | Runs | Missed | False alarms of 30 | Median |
+|---|---|---|---|---|
+| 1, used to write the questions | 2 | 0 | 0 | 1.2 s and 1.4 s |
+| 2, unseen, harder | 3 | 0 · 0 · 0 | 0 · 2 · 1 | 1.2 s and 1.4 s |
 
-Cost: one worker, about half an hour, 60 small pictures to the fast model.
+A first try failed: it let the model describe the control in its own words and ran the word lists over that prose. Naming the consequence from a closed list is what made it work. All false alarms of set 2 were answers in prose with the right word at the end; the product reads that word too.
 
-## Then the build
+Dropped after the trials: reading the drawn text at the spot (it added nothing to what the model sees), and the list of places that would get the second look.
 
-One worker, in this order, each part with its own check:
+## The build
 
-1. The verdict in three steps with the witnesses handed in; the lists go. Check: the old cases with a consequence still ask, and a made-up program with unnamed controls needs no code.
-2. `as "…"` in the steps, the text for the agent, the guide.
-3. Reading the text at the spot in the helper.
-4. The second look.
-5. His choice on the page.
+One contract commit (types and an empty second look), then four pieces with files of their own:
 
-Done when the same 11 programs and 10 that nobody has tried yet run on the real screen without a needless question, and every control with a consequence from the trial still asks.
+| Piece | What |
+|---|---|
+| A | The verdict, the claim in steps and calls, the texts for agents |
+| B | His choice and the wording of the questions |
+| C | The second look |
+| D | The helper's fresh picture of a target |
+
+Done when the same 11 programs and 10 that nobody has tried yet run on the real screen without a needless question, and every control with a consequence from the trials still asks.
 
 ## Not in this
 

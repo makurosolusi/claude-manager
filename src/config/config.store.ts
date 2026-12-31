@@ -101,8 +101,8 @@ export interface Config extends Partial<ManagersSettings> {
   shortcuts?: string[];
   /** The voice shortcuts also work while another app is in front; absent = on. */
   shortcutsOutside?: boolean;
-  /** The Desktop feature (src/desktop); absent = off. Only `enableDesktop` turns it on. */
-  desktop?: { enabled: boolean };
+  /** The Desktop feature (src/desktop); absent = off. Only `enableDesktop` turns it on. ask: before what it asks him, absent = risky things only; owner-only. */
+  desktop?: { enabled: boolean; ask?: import("../desktop/desktop.types.ts").AskChoice };
   /** Default migrations already run (`key@version`, src/config/config.migrate.ts); a stored old default is unset only the first time. */
   migrations?: string[];
 }

@@ -62,8 +62,21 @@ export type Spot = Point | Named;
 /** Where a drag into another window ends when nothing there is named. */
 export interface Middle { middle: true }
 export type StepAct = Exclude<Act, { verb: "draw" }> extends infer A ? A extends Act ? { [K in keyof A as K extends "snap" ? never : K]: A[K] extends Point ? (K extends "to" ? Spot | Middle : Spot) : A[K] } : never : never;
+/**
+ * What a press leads to. none: one more press puts it back. send: something goes out to somebody. call: a call starts. delete: something of
+ * the owner is removed. pay: money moves or an order is placed. post: others can see it. leave: he leaves or ends a call, a meeting or a
+ * session. accept: somebody or something gets access, a permission or an agreement.
+ */
+export const CONSEQUENCES = ["none", "send", "call", "delete", "pay", "post", "leave", "accept"] as const;
+export type Consequence = (typeof CONSEQUENCES)[number];
+/** The agent's own word on a press, the end of a step: `as "send: arrow beside the message"`. It may raise a question and never takes one away. what: "" when it said none. */
+export interface Claim { leads: Consequence; what: string }
+export const CLAIM_MAX = 120;
+/** What the owner wants to be asked before: what has a consequence (also when nothing is stored), that and whatever nobody knows, or nothing. */
+export const ASK_CHOICES = ["risky", "unknown", "nothing"] as const;
+export type AskChoice = (typeof ASK_CHOICES)[number];
 /** text: the line as written. It may hold typed text: it goes back to the agent only, never to a log, the audit or the page. */
-export type Step = { line: number; text: string; place?: Place } & (
+export type Step = { line: number; text: string; place?: Place; claim?: Claim } & (
   | { do: "app"; name: string }
   | { do: "front" } // brings the window `place`, or the one at work, to the front, also one that is minimised
   // set: check (true) and uncheck (false), sent as a click. end: where a drag ends that begins in `place`.
@@ -106,13 +119,19 @@ export interface Probe { hash: string; around?: string; spot: string; pid: numbe
   // Part of the hash: the folder a paste, move or drop in Finder goes into, and in an Open or Save window what is chosen or pressed there. Missing: not
   // known. For the rules and the yes key only: never log, store or show it.
   paths?: string[];
+  /**
+   * Only when the probe asked for it (`view: true`), taken anew, secrets black, and never part of the hash. image: the window (JPEG, base64), `size` in
+   * its pixels. px: the middle of the target there, for keys that of what has the keyboard; crop: 300x200 points around it. Both are missing without
+   * such a place. An older helper sends no view. For the second look only: never log, store or show it.
+   */
+  view?: { image: string; size: [number, number]; px?: [number, number]; crop?: string };
   /** Set by the server, never by the helper: the place it was looked at in. Missing: the window in front. */
   where?: Zone | "behind" }
 export type Risk = "pay" | "send" | "publish" | "delete" | "login" | "install" | "sign" | "protected-app" | "unnamed" | "enter" | "shortcut";
 export interface Agent { id: string; name: string }
 /** What the owner is told besides the name: the typed text or the file, the key pressed, where a drag ends, or the value, rows or menu path chosen. */
 export interface AskDetail { kind: "text" | "keys" | "to" | "value"; text: string }
-export interface Ask { id: string; key: string; agent: Agent; verb: Act["verb"]; risk: Risk; name: string; app: string; detail?: AskDetail; crop?: string; at: number; until: number }
+export interface Ask { id: string; key: string; agent: Agent; verb: Act["verb"]; risk: Risk; /** What it leads to when no name says so but the agent or the second look does; never "none". */ leads?: Consequence; name: string; app: string; detail?: AskDetail; crop?: string; at: number; until: number }
 export type Reason = "off" | "unsupported" | "permission" | "locked" | "busy" | "paused" | "asking" | "stopped" | "see-first" | "changed" | "secure" | "never" | "denied" | "helper" | "bad-input"
   | "not-found" | "ambiguous" | "covered" | "disabled" | "not-as-typed" | "other-app" | "away";
 /** Something that nearly fits a name. A window also says its program, its number, where it lies ("left top") and its size ("700x500"). */
@@ -148,14 +167,16 @@ export interface DesktopStatus {
   behind: string | null;
   /** While `paused` because the holder's window is minimised, hidden or on another desktop: its program's own name; else null. */
   away: string | null;
+  /** What he wants to be asked before; missing: "risky". */
+  asks?: AskChoice;
 }
 export type AgentCall = { agent: Agent; do: "see"; image: boolean; area?: { snap: string; px: Box }; behind?: string } | { agent: Agent; do: "picture" }
   // Its own call, so that an older server refuses it whole. A place that is a window comes to the front unless `behind` is given.
   | { agent: Agent; do: "look"; what: "screen" } | { agent: Agent; do: "look"; what: Place; image: boolean; behind?: string }
   // close: also what it opened that is in front or holds text it typed.
-  | { agent: Agent; do: "act"; act: Act } | { agent: Agent; do: "wait" } | { agent: Agent; do: "release"; close?: true }
+  | { agent: Agent; do: "act"; act: Act; claim?: Claim } | { agent: Agent; do: "wait" } | { agent: Agent; do: "release"; close?: true }
   // after: how many done entries the command already has.
   // behind: the running program that is looked at, or that the whole list works in, whatever is in front.
   | { agent: Agent; do: "run"; steps: (Step | Needs)[]; snap?: string; behind?: string } | { agent: Agent; do: "rest" } | { agent: Agent; do: "more"; run: string; after: number };
 /** ~/.claude-manager/desktop/note.json, 0600: display only, never an answer. */
-export interface DesktopNote { kind: "ask" | "grant"; id: string; agent: Agent | null; verb: Act["verb"] | null; name: string; app: string; at: number }
+export interface DesktopNote { kind: "ask" | "grant"; id: string; agent: Agent | null; verb: Act["verb"] | null; /** As in Ask. */ leads?: Consequence; name: string; app: string; at: number }
