@@ -113,13 +113,13 @@ export function TerminalWindowShell({ socket, address, gone, onBack }: { socket:
       <header className="flex h-9 flex-none items-center gap-2 border-b bg-muted/40 pr-1 pl-3 text-[13px]">
         {editing
           ? <NameBox name={shell.title} onDone={(name) => { setEditing(false); term.current?.focus(); if (name !== null) void named(name); }} />
-          : <Tooltip content={shell.title} side="bottom"><h1 className="min-w-0 truncate font-medium" onDoubleClick={() => !exited && setEditing(true)}>{shell.title}</h1></Tooltip>}
+          : <Tooltip content={shell.title} side="bottom" className="min-w-0"><h1 className="min-w-0 truncate font-medium" onDoubleClick={() => !exited && setEditing(true)}>{shell.title}</h1></Tooltip>}
         <OwnerMark shell={shell} />
         <span role="status" className="inline-flex flex-none items-center gap-1 text-xs whitespace-nowrap text-muted-foreground">
           {exited ? <><CircleCheck aria-hidden className="size-3 flex-none" />{t.ended(shell.exit?.code, shell.exit?.signal)}</> : <span className="sr-only">{shellStatus(shell, false)}</span>}
         </span>
         <AwayChip away={lost} wide />
-        <IconButton label={t.back} onClick={onBack} className="ml-auto size-7"><PanelRightClose aria-hidden className="size-4" /></IconButton>
+        <span className="ml-auto flex flex-none"><IconButton label={t.back} onClick={onBack} className="size-7"><PanelRightClose aria-hidden className="size-4" /></IconButton></span>
       </header>
       <ShellView socket={socket} shell={shell} shown onTerm={onTerm} onMenu={setMenu} onSelected={copied} />
       <ContextMenu at={menu} label={TEXT_SAY().menu} items={menu ? [copyItem(ctx), ...screenItems(ctx), ...(exited ? [] : [renameItem(() => setEditing(true))])] : []}
