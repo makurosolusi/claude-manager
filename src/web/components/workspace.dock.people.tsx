@@ -249,7 +249,7 @@ export function usePeopleCard(on: boolean): CardView {
   const count = !s.read.data || s.read.fail ? undefined : peopleCount(open, s.contacts);
   return {
     facts: peopleFacts({ peers: s.read.data?.peers ?? null, talks: open, contacts: s.contacts, loading: on && !s.read.data && !s.read.fail, fail: s.read.fail, okAt: s.read.okAt }),
-    count, meta: peopleMeta(open, s.contacts, !!s.read.data && s.chatsRead), unread: SAY().unchecked, body: <PeopleBody s={s} />,
+    count, meta: peopleMeta(open, s.contacts, !!s.read.data && s.chatsRead), privateMeta: true, unread: SAY().unchecked, body: <PeopleBody s={s} />,
   };
 }
 

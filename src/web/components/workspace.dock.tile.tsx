@@ -18,6 +18,8 @@ export interface TileProps {
   id: DockCardId; title: string; head?: ReactNode;
   /** The one live fact while folded, its own number included; absent while it is still read. */
   fact?: string;
+  /** The fact can name people: it is kept from a manager who reads this page. */
+  privateMeta?: boolean;
   /** Beside the title once open, as on a big card. */
   count?: CardCount;
   warn?: boolean;
@@ -33,7 +35,7 @@ export interface TileProps {
   children: ReactNode;
 }
 
-export function DockTile({ id, title, head, fact, count, warn, open, wide, onToggle, tool, menu, reorder, pending, children }: TileProps) {
+export function DockTile({ id, title, head, fact, privateMeta, count, warn, open, wide, onToggle, tool, menu, reorder, pending, children }: TileProps) {
   const slot = useRef<HTMLDivElement>(null);
   const height = useHeld<number>(heldName("ui:card.height", id));
   const keepHeight = height.hold;
@@ -65,7 +67,7 @@ export function DockTile({ id, title, head, fact, count, warn, open, wide, onTog
                 <TitleRow title={title} wraps>{head}</TitleRow>
               </span>
               <span className="flex min-w-0 items-center gap-1">
-                {fact === undefined ? <SkeletonBar className="h-3.5 w-2/3" /> : <span title={fact} className={cn("line-clamp-2 min-w-0 flex-1 text-sm break-words", warn && TONE_CLASSES.warning.text)}>{factMarks(fact)}</span>}
+                {fact === undefined ? <SkeletonBar className="h-3.5 w-2/3" /> : <span data-drive={privateMeta ? "private" : undefined} title={fact} className={cn("line-clamp-2 min-w-0 flex-1 text-sm break-words", warn && TONE_CLASSES.warning.text)}>{factMarks(fact)}</span>}
                 <ChevronRight aria-hidden className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
               </span>
             </>

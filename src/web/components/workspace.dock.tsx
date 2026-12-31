@@ -180,13 +180,13 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
           {drawn.map((id) => {
             if (listed(id)) return <NeedsListedTile key={id} title={titles[id]} count={brief.count} wide={full.has(id)} menu={menu(id)} reorder={reorderFor(id, drawn)} />;
             const open = isOpen(id);
-            const { head, count, meta, warn, tool, facts, body } = cards[id];
+            const { head, count, meta, privateMeta, warn, tool, facts, body } = cards[id];
             if (shown.includes(id)) return (
-              <DockCard key={id} id={id} title={titles[id]} count={count} meta={meta} head={head} tool={tool} menu={menu(id)}
+              <DockCard key={id} id={id} title={titles[id]} count={count} meta={meta} privateMeta={privateMeta} head={head} tool={tool} menu={menu(id)}
                 collapsed={!open} onToggle={toggle} reorder={reorderFor(id, drawn)} chat={data.run.managerId} unread={facts.unread}>{body}</DockCard>
             );
             return (
-              <DockTile key={id} id={id} title={titles[id]} head={head} fact={fact(id)} count={count} warn={warn ?? count?.warn} open={open} wide={full.has(id)} onToggle={toggle} pending={facts.loading}
+              <DockTile key={id} id={id} title={titles[id]} head={head} fact={fact(id)} privateMeta={privateMeta} count={count} warn={warn ?? count?.warn} open={open} wide={full.has(id)} onToggle={toggle} pending={facts.loading}
                 tool={open ? tool : undefined} menu={menu(id)} reorder={reorderFor(id, drawn)}>
                 {body}
               </DockTile>

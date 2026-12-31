@@ -59,6 +59,8 @@ export interface CardView {
   count?: CardCount;
   /** One line beside the title while the card is closed. */
   meta?: string;
+  /** `meta` can name people: it is kept from a manager who reads this page. */
+  privateMeta?: boolean;
   /** A tile's fact until the first read: one neutral line instead of a grey bar. */
   unread?: string;
   /** Somebody waits for him though the count does not say so: a tile's fact takes the warning tone. */
@@ -150,8 +152,8 @@ export const WidgetHead = ({ id, title, children }: { id: DockCardId; title: str
 };
 
 /** A block of the Overview: a full-width `<details>` with news in it; its open state is the owner's, remembered. */
-export function DockCard({ id, title, count, meta, head, tool, menu, collapsed, onToggle, reorder, chat, unread, children }: {
-  id: DockCardId; title: string; count?: CardCount; meta?: string; /** Beside the title, open or closed. */ head?: ReactNode; tool?: ReactNode; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
+export function DockCard({ id, title, count, meta, privateMeta, head, tool, menu, collapsed, onToggle, reorder, chat, unread, children }: {
+  id: DockCardId; title: string; count?: CardCount; meta?: string; privateMeta?: boolean; /** Beside the title, open or closed. */ head?: ReactNode; tool?: ReactNode; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
   /** Reorder by drag (the handle) or keyboard (arrow keys on the handle); absent: no handle. */ reorder?: CardReorder;
   /** The "⋯" menu. */ menu?: ReactNode;
   /** Whose column it is in, and whether the card was not read yet: until then it is as tall as it was. */ chat?: string; unread?: boolean;
@@ -166,7 +168,7 @@ export function DockCard({ id, title, count, meta, head, tool, menu, collapsed, 
     <details ref={card} id={dockCardDomId(id)} style={{ minHeight }} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className={WIDGET_CARD}>
       <summary className={cn(WIDGET_HEAD, HEADER_ROOM[[tool, reorder, menu].filter(Boolean).length])}>
         <WidgetHead id={id} title={title}><CountMark count={count} />{head}</WidgetHead>
-        {meta && <span title={beside(meta, count)} className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{factMarks(beside(meta, count))}</span>}
+        {meta && <span data-drive={privateMeta ? "private" : undefined} title={beside(meta, count)} className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{factMarks(beside(meta, count))}</span>}
       </summary>
       <div className={WIDGET_BODY}>{children}</div>
     </details>

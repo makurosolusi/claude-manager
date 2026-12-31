@@ -164,6 +164,7 @@ export function useTelegramCard(on: boolean): CardView {
     count: tallyCount({ sum: (counted?.sum ?? 0) + (known?.unread ?? 0), least: !!counted?.least }) ?? (fail ? undefined : telegramCount(failed)),
     unread: SAY().unchecked,
     meta: line || (told ? last || SAY().unknown : quiet || SAY().none),
+    privateMeta: true,
     warn: !!counted?.rows.some(isUnread) || wrote.length > 0,
     body: <ChatsCard><MessagesApps messages={messages} />{above ? <div className={BOT_PART}>{bot}</div> : bot}</ChatsCard>,
   };
