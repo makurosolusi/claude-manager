@@ -39,6 +39,7 @@ const SAY = words(
     list: "Chat apps", apps: "your chat apps", onMac: "Open it on the Mac", again: "Open again", open: (name: string) => `Open ${name}`,
     blocked: "Your browser blocked the window.", failed: (name: string) => `Couldn't open ${name}.`, retry: "Try again",
     actions: (name: string) => `Actions for ${name}`, hide: "Hide", hidden: (n: number) => `${n} hidden · Show`,
+    onOther: (mac: string) => `on ${mac}`, asOf: (at: string) => `as of ${at}`,
   },
   {
     unread: (n) => `${n} belum dibaca`, fresh: "Ada pesan baru", none: "Tidak ada tanda baru", unreadable: "Belum diketahui",
@@ -48,6 +49,7 @@ const SAY = words(
     list: "Aplikasi chat", apps: "aplikasi chat Anda", onMac: "Buka di Mac-nya", again: "Buka lagi", open: (name) => `Buka ${name}`,
     blocked: "Browser memblokir jendelanya.", failed: (name) => `${name} tidak bisa dibuka.`, retry: "Coba lagi",
     actions: (name) => `Aksi untuk ${name}`, hide: "Sembunyikan", hidden: (n) => `${fmtInt(n)} disembunyikan · Tampilkan`,
+    onOther: (mac) => `di ${mac}`, asOf: (at) => `per ${at}`,
   },
 );
 
@@ -74,9 +76,13 @@ export interface Tally {
 
 /** A badge that says something but no number, such as "99+" or a dot. */
 const unnumbered = (a: MessagesApp): boolean => !!a.badge && a.count === null;
-export const isUnread = (a: MessagesApp): boolean => !!a.count || unnumbered(a);
+/** The other Mac has not told its number for a while: it is shown with its time, and counts as no news. */
+const isOld = (a: MessagesApp): boolean => !!a.from && a.from.since !== null;
+export const isUnread = (a: MessagesApp): boolean => !isOld(a) && (!!a.count || unnumbered(a));
 const nameOf = (a: MessagesApp): string => a.name.trim() || a.id;
-/** What puts an app above the others: its number, and a badge without one above none. */
+/** Two other Macs may both have the app. */
+const rowKey = (a: MessagesApp): string => (a.from ? `${a.id} ${a.from.name}` : a.id);
+/** What puts an app above the others: its number, and a badge without one above none. An old number keeps its place, so no row jumps as it gets old. */
 const rank = (a: MessagesApp): number => a.count ?? (unnumbered(a) ? Number.parseInt(a.badge!, 10) || 0.5 : 0);
 const PLACE = new Map(CHAT_APPS.map((a, at) => [a.id, at]));
 const place = (a: MessagesApp): number => PLACE.get(a.id) ?? PLACE.size;
@@ -85,7 +91,7 @@ export function tallyOf(apps: readonly MessagesApp[], hidden: readonly string[])
   const rows = apps.filter((a) => !hidden.includes(a.id)).sort((a, b) => rank(b) - rank(a) || place(a) - place(b) || nameOf(a).localeCompare(nameOf(b)));
   return {
     rows, hidden: apps.filter((a) => hidden.includes(a.id)).map((a) => a.id),
-    sum: rows.reduce((n, a) => n + (a.count ?? 0), 0), least: rows.some((a) => a.badge === null || unnumbered(a)),
+    sum: rows.reduce((n, a) => n + (isOld(a) ? 0 : a.count ?? 0), 0), least: rows.some((a) => !isOld(a) && (a.badge === null || unnumbered(a))),
   };
 }
 
@@ -106,12 +112,12 @@ export function tallyText({ state, apps }: MessagesAnswer, { rows }: Tally): { t
   const wrote = rows.filter(isUnread);
   const more = wrote.length - CLOSED_NAMES;
   if (wrote.length) return { text: [...wrote.slice(0, CLOSED_NAMES).map(withNumber), ...(more > 0 ? [`+${fmtInt(more)}`] : [])].join(" · "), news: true };
-  if (rows.some((a) => a.badge === null) || (!apps.length && (state === "failed" || state === "permission"))) return { text: state === "permission" ? t.permission.short : t.unreadable, news: true };
+  if (rows.some((a) => a.badge === null) || (apps.every((a) => a.from) && (state === "failed" || state === "permission"))) return { text: state === "permission" ? t.permission.short : t.unreadable, news: true };
   return { text: rows.length ? t.none : "", news: false };
 }
 
 /** Why the closed card has no app to speak of; "" when all of them are hidden. */
-export const noAppsText = ({ state, apps, here }: MessagesAnswer): string => (state === "off" ? SAY().off.line : apps.length ? "" : here ? SAY().noApps : SAY().noAppsAway);
+export const noAppsText = ({ state, apps, here }: MessagesAnswer): string => (apps.length ? "" : state === "off" ? SAY().off.line : here ? SAY().noApps : SAY().noAppsAway);
 
 export const tallyCount = ({ sum, least }: Tally): CardCount | undefined => cardCount(sum, SAY().one, SAY().many, { more: least, warn: true });
 
@@ -136,6 +142,9 @@ export function useMessages(on: boolean): Messages {
 const QUIET = "text-xs text-muted-foreground";
 export const LINK = "focus-ring rounded-sm underline underline-offset-4";
 
+/** The time of a reading, with its date when that was not today. */
+const stamp = (at: number): string => (new Date(at).toDateString() === new Date().toDateString() ? clockAt(at) : fmtTime(at));
+
 function StateLine({ state, at, apps, here }: MessagesAnswer) {
   const t = SAY();
   if (state === "off" || state === "permission") return (
@@ -144,10 +153,7 @@ function StateLine({ state, at, apps, here }: MessagesAnswer) {
       <a href={DESKTOP_HREF} className={cn(buttonVariants({ size: "xs", variant: "outline" }), TAP)}>{t[state].go}</a>
     </div>
   );
-  if (state === "failed") {
-    const today = at !== null && new Date(at).toDateString() === new Date().toDateString();
-    return <p className={QUIET}>{at === null ? t.never : t.since(today ? clockAt(at) : fmtTime(at))}</p>;
-  }
+  if (state === "failed") return <p className={QUIET}>{at === null ? t.never : t.since(stamp(at))}</p>;
   return apps.length ? null : <p className={QUIET}>{here ? t.noApps : t.noAppsAway}</p>;
 }
 
@@ -158,9 +164,10 @@ const END = "flex w-3.5 shrink-0 justify-end pointer-fine:w-10.5 pointer-fine:ma
 /** With a mouse the "⋯" stands left of the chevron, never over it: a click on the chevron must open the app, not the menu. For a finger it is always there, after the row. */
 const MORE = "shrink-0 pointer-fine:absolute pointer-fine:right-4.5 pointer-fine:opacity-0 pointer-fine:group-focus-within/app:opacity-100 pointer-fine:group-hover/app:opacity-100";
 
-/** The app's own icon; its first letter until that has loaded, and where there is none. */
-function AppIcon({ id, name }: { id: string; name: string }) {
-  const [icon, setIcon] = useState<"waits" | "shown" | "none">("waits");
+/** The app's own icon; its first letter until that has loaded, and where there is none. `far`: this dashboard's Mac need not have the app, so it is not asked. */
+function AppIcon({ id, name, far }: { id: string; name: string; far: boolean }) {
+  const [state, setIcon] = useState<"waits" | "shown" | "none">("waits");
+  const icon = far ? "none" : state;
   const shown = icon === "shown";
   return (
     <span aria-hidden className={cn("relative flex size-5 shrink-0 items-center justify-center rounded text-xs text-muted-foreground", !shown && "bg-muted")}>
@@ -173,7 +180,7 @@ function AppIcon({ id, name }: { id: string; name: string }) {
   );
 }
 
-function AppRow({ app, here, unread, main, onHide }: { app: MessagesApp; here: boolean; /** What its badge says; "" says nothing. */ unread: string; /** Gets the row's main part, which can take the focus. */ main: (el: HTMLElement | null) => void; onHide: () => void }) {
+function AppRow({ app, here, unread, main, onHide }: { app: MessagesApp; /** The page is on the Mac that runs this app. */ here: boolean; /** What its badge says; "" says nothing. */ unread: string; /** Gets the row's main part, which can take the focus. */ main: (el: HTMLElement | null) => void; onHide: () => void }) {
   const t = SAY();
   const name = nameOf(app);
   const { web = null, phone = null } = KNOWN.get(app.id) ?? {};
@@ -206,24 +213,42 @@ function AppRow({ app, here, unread, main, onHide }: { app: MessagesApp; here: b
   const touch = touchScreen();
   const link = here || !touch ? null : phone ?? web;
   const press = here ? () => void openHere() : !touch && web ? () => openWindow(web) : null;
-  const under = !press && !link ? t.onMac : again && press && !here ? t.again : null;
-  const face = (
+  const reopens = again && !!press && !here;
+  const mac = app.from ? t.onOther(app.from.name) : null;
+  const old = app.from && app.from.since !== null ? t.asOf(stamp(app.from.since)) : null;
+  const under = mac ? null : !press && !link ? t.onMac : reopens ? t.again : null;
+  /** On another Mac the second line says where it is, so what a click does is in the tooltip and the label. */
+  const does = !mac || (!press && !link) ? [name] : reopens ? [name, t.again] : [t.open(name)];
+  const title = [...does, mac, old].filter(Boolean).join(" · ");
+  const label = mac ? [...does, unread, mac, old].filter(Boolean).join(" · ") : undefined;
+  const head = (
     <>
-      <AppIcon id={app.id} name={name} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-sm">{name}</span>
         {under && <span className={cn(QUIET, "truncate")}>{under}</span>}
       </span>
       {unread && <span className={cn("shrink-0 text-xs tabular-nums", isUnread(app) ? "font-medium" : "text-muted-foreground")}>{unread}</span>}
+    </>
+  );
+  const face = (
+    <>
+      <AppIcon id={app.id} name={name} far={!!mac} />
+      {mac ? (
+        // As wide as the name and the number together: beside a long name of the Mac the time has to stay in view.
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex min-w-0 items-center gap-2">{head}</span>
+          <span className={cn(QUIET, "flex min-w-0")}><span className="truncate">{mac}</span>{old && <span className="shrink-0 whitespace-pre"> · {old}</span>}</span>
+        </span>
+      ) : head}
       <span aria-hidden className={END}>{(press || link) && <ChevronRight className="size-3.5 text-muted-foreground" />}</span>
     </>
   );
   return (
     <li className="min-w-0">
       <div className="group/app relative flex min-w-0 items-center">
-        {press ? <button ref={takeMain} type="button" title={name} onClick={press} className={PRESS}>{face}</button>
-          : link ? <a ref={takeMain} href={link} title={name} {...(link === phone ? {} : { target: "_blank", rel: "noopener noreferrer" })} className={PRESS}>{face}</a>
-          : <div ref={takeMain} tabIndex={-1} title={name} className={ROW}>{face}</div>}
+        {press ? <button ref={takeMain} type="button" title={title} aria-label={label} onClick={press} className={PRESS}>{face}</button>
+          : link ? <a ref={takeMain} href={link} title={title} aria-label={label} {...(link === phone ? {} : { target: "_blank", rel: "noopener noreferrer" })} className={PRESS}>{face}</a>
+          : <div ref={takeMain} tabIndex={-1} title={title} className={ROW}>{face}</div>}
         <Popover label={t.actions(name)} align="end" trigger={(p) => <button {...p} type="button" aria-label={t.actions(name)} className={cn(CONTROL_BTN, MORE)}><Ellipsis aria-hidden className="size-3.5" /></button>}>
           <MenuRows label={t.actions(name)} items={[{ label: t.hide, icon: EyeOff, onClick: onHide }]} />
         </Popover>
@@ -239,8 +264,8 @@ function AppRow({ app, here, unread, main, onHide }: { app: MessagesApp; here: b
   );
 }
 
-/** Whether this computer can have the numbers at all; until that is known, nothing is said. */
-export const hasApps = (m: Messages): boolean => !!m.data && m.data.state !== "unsupported";
+/** Whether there can be numbers at all, of this Mac or of his other one; until that is known, nothing is said. */
+export const hasApps = (m: Messages): boolean => !!m.data && (m.data.state !== "unsupported" || m.data.apps.length > 0);
 
 /** The apps, or nothing where no computer of his can read them. */
 export function MessagesApps({ messages: m }: { messages: Messages }) {
@@ -259,18 +284,20 @@ export function MessagesApps({ messages: m }: { messages: Messages }) {
   const stale = <StaleNote what={t.apps} facts={m} onRetry={() => void m.reload()} />;
   if (!m.data || !m.tally || !hasApps(m)) return stale;
   const { data: { apps, here, state }, tally: { rows, hidden } } = m;
-  // Nothing could be read, and the line above the rows says why: not once more in every row.
-  const mute = (state === "permission" || state === "failed") && apps.every((a) => a.badge === null);
-  const hide = (id: string) => {
-    const at = rows.findIndex((a) => a.id === id);
-    next.current = { row: (rows[at + 1] ?? rows[at - 1])?.id ?? null };
-    writeHidden([...hiddenIds(), id]);
+  // Nothing of this Mac could be read, and the line above the rows says why: not once more in every row of its own.
+  const mute = (state === "permission" || state === "failed") && apps.every((a) => a.from || a.badge === null);
+  const hide = (app: MessagesApp) => {
+    const at = rows.indexOf(app);
+    const stays = (a: MessagesApp) => a.id !== app.id;
+    const to = rows.slice(at).find(stays) ?? rows.slice(0, at).findLast(stays);
+    next.current = { row: to ? rowKey(to) : null };
+    writeHidden([...hiddenIds(), app.id]);
   };
   const showAll = () => {
     const left = hiddenIds().filter((id) => !hidden.includes(id));
     const all = tallyOf(apps, left).rows;
     const first = all.findIndex((a) => hidden.includes(a.id));
-    next.current = { row: all[first]!.id };
+    next.current = { row: rowKey(all[first]!) };
     pager.onPage(Math.floor(first / pager.size));
     writeHidden(left);
   };
@@ -279,7 +306,7 @@ export function MessagesApps({ messages: m }: { messages: Messages }) {
       {stale}
       <StateLine {...m.data} />
       {visible.length > 0 && <ul aria-label={t.list} className="flex min-w-0 flex-col">{visible.map((a) => (
-        <AppRow key={a.id} app={a} here={here} unread={mute ? "" : badgeText(a)} onHide={() => hide(a.id)} main={(el) => { if (el) mains.current.set(a.id, el); else mains.current.delete(a.id); }} />
+        <AppRow key={rowKey(a)} app={a} here={here && !a.from} unread={mute && !a.from ? "" : badgeText(a)} onHide={() => hide(a)} main={(el) => { if (el) mains.current.set(rowKey(a), el); else mains.current.delete(rowKey(a)); }} />
       ))}</ul>}
       <Pager {...pager} label={t.list} />
       {hidden.length > 0 && <button ref={showButton} type="button" onClick={showAll} className={cn(QUIET, LINK, TAP, TAP_SPACE, "self-start")}>{t.hidden(hidden.length)}</button>}

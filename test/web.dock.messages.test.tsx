@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { MessagesAnswer, MessagesApp } from "../src/messages/messages.apps.ts";
 import { countText, type CardView } from "../src/web/components/workspace.dock.cards.tsx";
-import { badgeText, tallyOf } from "../src/web/components/workspace.dock.messages.tsx";
+import { badgeText, tallyOf, useMessages } from "../src/web/components/workspace.dock.messages.tsx";
 import { useTelegramCard } from "../src/web/components/workspace.dock.telegram.tsx";
 import { resetStore } from "../src/web/lib/api.store.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
@@ -354,6 +354,116 @@ describe("the states, with the bot not linked, linked and with an unsent message
   test("unread messages and an unsent one stand side by side", async () => {
     await open(ok([wa("3")]), UNSENT);
     expect([count(), card.meta]).toEqual(["3", "WhatsApp 3 · 1 message could not be sent"]);
+  });
+});
+
+describe("apps on his other Mac", () => {
+  const at = new Date(new Date().setHours(14, 5, 0, 0)).getTime();
+  let reread = async () => {};
+  function Reader() { reread = useMessages(true).reload; return null; }
+  const far = (a: MessagesApp, since: number | null = null, name = "air-malik"): MessagesApp => ({ ...a, from: { name, since } });
+  const titleOf = (name: string) => new RegExp(`title="([^"]*${name}[^"]*)"`).exec(markupOf(box))?.[1];
+
+  test("a second line says on which Mac, and a fresh number counts", async () => {
+    await open(ok([wa("3"), far(tg("2"))]));
+    expect([count(), card.meta, card.warn]).toEqual(["5", "WhatsApp 3 · Telegram 2", true]);
+    expect(said()).toContain("Telegram2 unreadon air-malik");
+    expect(said().match(/on air-malik/g)).toHaveLength(1);
+    setCurrentLang("id");
+    await later(ok([wa("3"), far(tg("2"))]));
+    expect(said()).toContain("Telegram2 belum dibacadi air-malik");
+  });
+
+  test("an old number stays, quiet and with its time, and counts nowhere", async () => {
+    await open(ok([wa("3"), far(tg("2"), at)]));
+    expect([count(), card.meta]).toEqual(["3", "WhatsApp 3"]);
+    expect(said()).toContain("Telegram2 unreadon air-malik · as of 14:05");
+    expect(/<SPAN class="([^"]*)">2 unread</.exec(markupOf(box))![1]).toContain("text-muted-foreground");
+    await later(ok([far(tg("2"), at), far(slack("99+"), at)]));
+    expect([count(), card.meta, card.warn, card.facts.still]).toEqual([undefined, "No unread badge", false, true]);
+    setCurrentLang("id");
+    await later(ok([far(tg("2"), at)]));
+    expect(said()).toContain("di air-malik · per 14:05");
+    expect(card.meta).toBe("Tidak ada tanda baru");
+  });
+
+  test("an old number of another day is told with its date", async () => {
+    await open(ok([far(tg("2"), new Date(2026, 0, 5, 14, 5).getTime())]));
+    expect(said()).toMatch(/on air-malik · as of .*5.*14:05/);
+  });
+
+  test("a dot stays a dot", async () => {
+    await open(ok([far(slack("•"))]));
+    expect([card.meta, count(), said().includes("New messages")]).toEqual(["Slack", undefined, true]);
+  });
+
+  test("this Mac's own line stays above the other's rows, with its button", async () => {
+    for (const [state, line, closed] of [["permission", "This Mac doesn't allow reading the numbers yet.Open the permission", "Needs a permission"], ["off", "The numbers show while Mouse & keyboard is on.Open Mouse & keyboard", "No unread badge"], ["failed", "Not read yet.", "Couldn't be read"], ["unsupported", "", "No unread badge"]] as const) {
+      await open(ok([far(tg("2"))], { state, at: null }));
+      expect(said()).toStartWith(`${line}TTelegram2 unreadon air-malik`);
+      expect([rows(), count(), card.meta]).toEqual([["Telegram"], "2", "Telegram 2"]);
+      expect(said()).toContain("The claude-manager bot is not linked."); // the one line, not the big empty state
+      await later(ok([far(tg(""))], { state, at: null }));
+      expect(card.meta).toBe(closed);
+      close(); resetStore();
+    }
+  });
+
+  test("own apps nobody may read stay silent, the other Mac's keep their words", async () => {
+    await open(ok([wa(null), far(tg(null))], { state: "permission", at: null }));
+    expect(said()).toContain("WWhatsAppHideTTelegramCouldn't be readon air-malik");
+  });
+
+  test("a click opens the web page, never the app on this Mac, and its label says so", async () => {
+    const opened: { closed: boolean; opener: unknown; location: { href: string }; focus: () => void }[] = [];
+    (window as unknown as { open: unknown }).open = () => { opened.push({ closed: false, opener: 1, location: { href: "" }, focus() {} }); return opened.at(-1); };
+    try {
+      await open(ok([far(tg("2"), at), far(signal("1"))]));
+      expect(titleOf("Telegram")).toBe("Open Telegram · on air-malik · as of 14:05");
+      click("Open Telegram · 2 unread · on air-malik · as of 14:05");
+      expect([opened.map((w) => w.location.href), posts]).toEqual([["https://web.telegram.org"], []]);
+      expect(titleOf("Telegram")).toBe("Telegram · Open again · on air-malik · as of 14:05");
+      expect(titleOf("Signal")).toBe("Signal · on air-malik");
+      expect(markupOf(box).match(/lucide-chevron-right/g)).toHaveLength(1);
+    } finally {
+      delete (window as unknown as { open?: unknown }).open;
+    }
+  });
+
+  test("its icon is not asked for", async () => {
+    await open(ok([wa("3"), far(tg("2"))]));
+    expect(markupOf(box).match(/\/api\/messages\/icon/g)).toHaveLength(1);
+    expect(said()).toContain("TTelegram");
+  });
+
+  test("a number that gets old while he looks changes the words, not the row or its place", async () => {
+    const buttons = (n: Node): Node[] => [...(n.nodeName === "BUTTON" && n.textContent!.includes("Telegram") ? [n] : []), ...[...n.childNodes].flatMap(buttons)];
+    await open(ok([wa("3"), far(tg("12"))]));
+    const other = createRoot(tinyBox());
+    flushSync(() => other.render(<Reader />));
+    await settle();
+    const before = buttons(box)[0];
+    answer = ok([wa("3"), far(tg("12"), at)]);
+    await reread();
+    await settle();
+    flushSync(() => other.unmount());
+    expect(said()).toContain("on air-malik · as of 14:05");
+    expect([buttons(box)[0] === before, rows()]).toEqual([true, ["Telegram", "WhatsApp"]]);
+  });
+
+  test("a Mac's name is plain text, and a long one is whole in the title", async () => {
+    const name = `<b>"${"x".repeat(54)}"`;
+    await open(ok([far(tg("2"), at, name)]));
+    expect(said()).toContain(`on ${name} · as of 14:05`);
+    expect(markupOf(box)).not.toMatch(/<B>/);
+    expect(markupOf(box)).toContain(`title="Open Telegram · on ${name} · as of 14:05"`);
+  });
+
+  test("the same app on two other Macs is two rows, hidden together", async () => {
+    await open(ok([far(tg("2")), far(tg("1"), null, "mini"), wa("")]));
+    expect(rows()).toEqual(["Telegram", "Telegram", "WhatsApp"]);
+    click("Hide");
+    expect(rows()).toEqual(["WhatsApp"]);
   });
 });
 
