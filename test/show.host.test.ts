@@ -137,10 +137,12 @@ describe("the dashboard side", () => {
     expect(went).toEqual(["#/settings/notifications?focus=sounds", "spot:sounds"]);
   });
 
-  test("the toast names the manager and the label, with Show me and Dismiss", () => {
+  test("the toast names the manager and the label, with Show me; only the cross dismisses", () => {
     const html = renderToStaticMarkup(createElement(ShowOfferToast, { offer: OFFER, onClose: () => {} }));
     expect(html).toContain("Otter wants to show you: <strong>Notification sounds</strong>");
     expect(html).toContain(">Show me</button>");
-    expect(html).toContain(">Dismiss</button>");
+    expect(html).not.toContain(">Dismiss</button>");
+    expect(html.match(/<button/g)).toHaveLength(2); // Show me and the cross
+    expect(html).toContain('aria-label="Dismiss notice"');
   });
 });

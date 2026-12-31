@@ -11,8 +11,8 @@ import { usePrivacy } from "@/lib/privacy.ts";
 import { refreshCounts } from "@/lib/use.nav.live.ts";
 import { words } from "../../lang/lang.ts";
 
-/** How many cards are on screen; older ones wait under "N more in Inbox". */
-export const CARDS_MAX = 3;
+/** How many cards are on screen; older ones wait under "N more in Inbox". One place of the three stays for another notice. */
+export const CARDS_MAX = 2;
 /** After a page is opened: by then the conversation has been read, so the unread count can be read again. */
 const READ_SETTLE_MS = 1_000;
 
@@ -39,7 +39,7 @@ const SAY = words(
 /** A phone shows one card; the others wait behind this. */
 export function FoldedCount({ count, onExpand }: { count: number; onExpand: () => void }) {
   return (
-    <button type="button" style={{ order: 1 }} onClick={onExpand}
+    <button type="button" onClick={onExpand}
       className="focus-ring pointer-events-auto flex min-h-11 shrink-0 items-center justify-center rounded-xl border bg-card text-sm font-medium shadow-lg">
       {SAY().more(count)}
     </button>
@@ -103,7 +103,14 @@ export function PeerNotices() {
   const visible = onScreen(stack, replying, folded ? 1 : CARDS_MAX);
   const top = stack.reduce((a, b) => (b.seq > a.seq ? b : a));
   const offer = offerFor(permission, prefs.system, () => void askPermission());
-  return inToaster("messages", (
+  const rest = folded ? <FoldedCount count={count - 1} onExpand={() => setAll(true)} />
+    : count > CARDS_MAX ? (
+      <a href={conversationHref()} onClick={() => { addKeys(CLOSED_KEY, cards.flatMap((c) => c.keys)); people.cards.forEach(people.close); }}
+        className="focus-ring pointer-events-auto flex min-h-11 shrink-0 items-center justify-center rounded-xl border bg-card text-sm font-medium shadow-lg">
+        {SAY().moreInInbox(count - CARDS_MAX)}
+      </a>
+    ) : null;
+  const messages = inToaster("messages", (
     <>
       {people.cards.map((c) => {
         const thread = personThread(c);
@@ -117,13 +124,7 @@ export function PeerNotices() {
           replying={replying === c.thread} offer={c.thread === top.thread ? offer : null} onReply={() => setReplying((t) => (t === c.thread ? null : c.thread))}
           onClose={(card) => { setReplying((t) => (t === card.thread ? null : t)); close(card); }} />
       ))}
-      {folded && <FoldedCount count={count - 1} onExpand={() => setAll(true)} />}
-      {!folded && count > CARDS_MAX && (
-        <a href={conversationHref()} style={{ order: 1 }} onClick={() => { addKeys(CLOSED_KEY, cards.flatMap((c) => c.keys)); people.cards.forEach(people.close); }}
-          className="focus-ring pointer-events-auto flex min-h-11 shrink-0 items-center justify-center rounded-xl border bg-card text-sm font-medium shadow-lg">
-          {SAY().moreInInbox(count - CARDS_MAX)}
-        </a>
-      )}
     </>
   ), top.seq);
+  return <>{messages}{rest && inToaster("more", rest)}</>;
 }

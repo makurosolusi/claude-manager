@@ -33,6 +33,7 @@ describe("the card", () => {
     const html = view();
     for (const s of ["Peacock asks: run the checks</h2>", 'class="min-w-0 truncate">office</span></span> · ','data-animal="peacock"', "⟨U+202E⟩", "Hidden characters found"]) expect(html).toContain(s);
     expect(html).not.toContain("<a ");
+    expect(html).not.toContain("lucide-message-square"); // the face fills the slot
     // A system notification and a card with hidden text don't say what is asked.
     expect(cardTitle(details)).toBe("Peacock asks for work");
     expect(cardTitle({ ...details, review: { ...details.review!, ask: null } }, true)).toBe("Peacock wrote to Parrot");
@@ -57,8 +58,8 @@ describe("the card", () => {
 
   test("a request is an alertdialog with the Inbox card's buttons and no countdown; a handled one is a status", () => {
     const needs = view();
-    for (const s of ['role="alertdialog"', "lucide-triangle-alert", ">Do it<", ">No<", ">Reply<", ">Open<"]) expect(needs).toContain(s);
-    for (const s of ["border-tone-warning", "border-2"]) expect(needs).not.toContain(s);
+    for (const s of ['role="alertdialog"', ">Do it<", ">No<", ">Reply<", ">Open<"]) expect(needs).toContain(s);
+    for (const s of ["lucide-triangle-alert", "border-tone-warning", "border-2"]) expect(needs).not.toContain(s);
     // Small buttons as in a toast; only the yes is filled.
     expect(buttons(needs)).toEqual([["Do it", "default", "xs"], ["No", "outline", "xs"], ["Reply", "outline", "xs"], ["Open", "outline", "xs"]]);
     for (const s of ["Send to", "Yes, let", "Another manager", ">Block<"]) expect(needs).not.toContain(s);
@@ -100,12 +101,19 @@ describe("the card", () => {
     expect(view({ details: { ...details, hasThread: false } })).not.toContain(">Reply<");
   });
 
+  test("every card: slot, one text column, then the cross; a sender without a face gets the message icon", () => {
+    const plain = view({ details: frameDetails(MSG), replying: true, error: "Couldn't send", offer: { onAsk: noop }, left: 5 });
+    expect(plain).toMatch(/<section[^>]*items-start gap-3[^>]*><span class="flex size-6 shrink-0 items-center justify-center"><svg[^>]*lucide-message-square[^>]*text-tone-info-fg/);
+    // Everything but the icon and the cross is inside the column.
+    expect(plain).toMatch(/<\/svg><\/span><div class="min-w-0 flex-1 pt-0.5 [^"]*flex flex-col gap-2"><header>.*<\/div><button[^>]*aria-label="Dismiss notice"[^>]*>(?:(?!<\/button>).)*<\/button><\/section>$/);
+  });
+
   test("targets are 44px on a phone, the box is top right or a top sheet and leaves the page clickable", () => {
     const html = view({ offer: { onAsk: noop } });
     const all = html.match(/<button[^>]*>/g)!;
-    expect(all).toHaveLength(6); // X, Do it, No, Reply, Open, Turn on
+    expect(all).toHaveLength(6); // Do it, No, Reply, Open, Turn on, X
     for (const b of all) expect(b).toContain("max-sm:min-h-11");
-    expect(all[0]).toContain("max-sm:min-w-11");
+    expect(all.at(-1)).toContain("max-sm:min-w-11");
     for (const s of ["pointer-events-none", "sm:right-0", "sm:w-[25.5rem]", "max-h-[65dvh]"]) expect(TOASTER_REGION).toContain(s);
   });
 
@@ -237,10 +245,10 @@ describe("a phone with several cards", () => {
 describe("several cards", () => {
   const many = ["a", "b", "c", "d"].reduce((all, t) => addCard(all, { ...MSG, id: `DEV:${t}`, threadId: t }), [] as readonly PopupCard[]);
 
-  test("the newest three show, and the one being replied to is never pushed out", () => {
-    expect(CARDS_MAX).toBe(3);
-    expect([...onScreen(many, null)].sort()).toEqual(["b", "c", "d"]);
-    expect([...onScreen(many, "a")].sort()).toEqual(["a", "c", "d"]);
+  test("the newest two show, and the one being replied to is never pushed out", () => {
+    expect(CARDS_MAX).toBe(2);
+    expect([...onScreen(many, null)].sort()).toEqual(["c", "d"]);
+    expect([...onScreen(many, "a")].sort()).toEqual(["a", "d"]);
   });
 
   test("closed in one tab: gone in the others and after a repeated frame", () => {

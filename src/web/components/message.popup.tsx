@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { SendHorizontal, TriangleAlert, X } from "lucide-react";
+import { MessageSquare, SendHorizontal, X } from "lucide-react";
 import { hasFace, ManagerAvatar } from "@/components/manager.avatar.tsx";
-import { CARD, CLOSE, QUIET_CLOSE, SAY as CLOSE_SAY } from "@/components/notice.bar.tsx";
+import { CARD, CLOSE, COLUMN, LEAD, QUIET_CLOSE, SAY as CLOSE_SAY } from "@/components/notice.bar.tsx";
 import { RequestAnswer } from "@/components/inbox.request.tsx";
 import { DeviceName } from "@/components/name.mark.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -109,55 +109,56 @@ export function MessagePopupView(p: MessagePopupViewProps) {
   };
   return (
     <section role={needs ? "alertdialog" : "status"} aria-label={title} data-companion-row="never"
-      className={cn("pointer-events-auto flex w-full min-w-0 flex-col gap-2 text-sm", CARD, "motion-safe:transition motion-safe:duration-200 motion-safe:starting:-translate-y-3 motion-safe:starting:opacity-0")}>
-      <header className="flex items-start gap-3">
-        {hasFace(d.animal) ? <ManagerAvatar animal={d.animal} call={d.name} size={24} />
-          : <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">{d.name.charAt(0).toUpperCase()}</span>}
-        <div className="min-w-0 flex-1">
-          <h2 className="font-medium [overflow-wrap:anywhere]">{needs && <TriangleAlert aria-hidden className={cn("mr-1.5 inline size-4 align-text-bottom", TONE_CLASSES.warning.text)} />}{title}</h2>
-          <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+      className={cn("pointer-events-auto flex w-full min-w-0 items-start gap-3 text-sm", CARD, "motion-safe:transition motion-safe:duration-200 motion-safe:starting:-translate-y-3 motion-safe:starting:opacity-0")}>
+      <span className={LEAD}>
+        {hasFace(d.animal) ? <ManagerAvatar animal={d.animal} call={d.name} size={24} /> : <MessageSquare aria-hidden className={cn("size-4", TONE_CLASSES.info.text)} />}
+      </span>
+      <div className={cn(COLUMN, "flex flex-col gap-2")}>
+        <header>
+          <h2 className="font-medium">{title}</h2>
+          <p className="text-xs text-muted-foreground">
             {d.device && d.device !== d.name && <><DeviceName name={d.device} className="max-w-full align-bottom" /> · </>}<Stamp at={new Date(card.latest.at).toISOString()} />{card.ids.length > 1 && !newer ? ` · ${SAY().newMessages(card.ids.length)}` : ""}
           </p>
-        </div>
-        <button type="button" aria-label={CLOSE_SAY().dismiss} onClick={p.onClose} className={cn(CLOSE, QUIET_CLOSE)}><X aria-hidden className="size-4" /></button>
-      </header>
-      {expanded ? null : !p.showText ? <p className="text-muted-foreground">{SAY().textHidden}</p>
-        // A short text is never clamped, so it cannot be cut at any width.
-        : words.text && <p className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", long && "line-clamp-3")}>{words.text}</p>}
-      {!expanded && p.showText && words.hidden && <p className="text-xs text-tone-warning-fg">{SAY().hiddenNote}</p>}
-      {newer > 0 && <p className="text-xs font-medium">{SAY().newer(newer)}</p>}
-      {onlyRead && !p.done && <p className="text-xs font-medium">{SAY().onlyRead(d.manager?.name ?? CENTRAL_NAME)}</p>}
-      {p.done ? <p role="status" className="text-muted-foreground">{p.done}</p> : (
-        <>
-          {asks ? (
-            <RequestAnswer card from={d.name} text={d.stored ? d.text : null} file={p.showText || expanded ? d.file : null} able={d.manager !== null} opened={expanded}
-              unread={!expanded && (!p.showText || long || !!d.file)} busy={p.busy} onRead={p.onReadAll} onDecide={p.onDecide}>{more}</RequestAnswer>
-          ) : <div className="flex flex-wrap gap-2">{more}</div>}
-          {p.replying && d.hasThread && (
-            <div className="flex items-center gap-1">
-              <input autoFocus value={p.draft} aria-label={SAY().replyTo(d.name)} placeholder={SAY().writeReply} onChange={(e) => p.onDraft(e.target.value)} onKeyDown={onKey}
-                className="focus-ring h-11 min-w-0 flex-1 rounded-md border border-input bg-transparent px-3 text-base sm:h-9 sm:text-sm" />
-              <Button type="button" size="icon" variant="outline" className="size-11 shrink-0 sm:size-9" aria-label={SAY().sendReply} disabled={p.busy || !p.draft.trim()} onClick={p.onSend}><SendHorizontal aria-hidden /></Button>
-            </div>
-          )}
-        </>
-      )}
-      {p.error && <p role="alert" className="text-xs text-tone-danger-fg">{p.error}</p>}
-      {p.offer && !p.done && (
-        <p className="flex flex-wrap items-center gap-x-2 pt-2 text-xs text-muted-foreground">
-          {p.offer.note ?? OFFER_LINE()}
-          {p.offer.onAsk && <Button type="button" size="xs" variant="outline" onClick={p.offer.onAsk}>{SAY().turnOn}</Button>}
-        </p>
-      )}
-      {p.left !== null && !p.done && (
-        <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-          <span aria-hidden className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
-            <span className="block h-full bg-primary transition-[width] duration-1000 ease-linear motion-reduce:transition-none" style={{ width: `${(p.left / CARD_SECONDS) * 100}%` }} />
-          </span>
-          {/* Not announced: a status that changes every second would be read every second. */}
-          <span aria-hidden className="tabular-nums">{SAY().closesIn(p.left)}</span>
-        </div>
-      )}
+        </header>
+        {expanded ? null : !p.showText ? <p className="text-muted-foreground">{SAY().textHidden}</p>
+          // A short text is never clamped, so it cannot be cut at any width.
+          : words.text && <p className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", long && "line-clamp-3")}>{words.text}</p>}
+        {!expanded && p.showText && words.hidden && <p className="text-xs text-tone-warning-fg">{SAY().hiddenNote}</p>}
+        {newer > 0 && <p className="text-xs font-medium">{SAY().newer(newer)}</p>}
+        {onlyRead && !p.done && <p className="text-xs font-medium">{SAY().onlyRead(d.manager?.name ?? CENTRAL_NAME)}</p>}
+        {p.done ? <p role="status" className="text-muted-foreground">{p.done}</p> : (
+          <>
+            {asks ? (
+              <RequestAnswer card from={d.name} text={d.stored ? d.text : null} file={p.showText || expanded ? d.file : null} able={d.manager !== null} opened={expanded}
+                unread={!expanded && (!p.showText || long || !!d.file)} busy={p.busy} onRead={p.onReadAll} onDecide={p.onDecide}>{more}</RequestAnswer>
+            ) : <div className="flex flex-wrap gap-2">{more}</div>}
+            {p.replying && d.hasThread && (
+              <div className="flex items-center gap-1">
+                <input autoFocus value={p.draft} aria-label={SAY().replyTo(d.name)} placeholder={SAY().writeReply} onChange={(e) => p.onDraft(e.target.value)} onKeyDown={onKey}
+                  className="focus-ring h-11 min-w-0 flex-1 rounded-md border border-input bg-transparent px-3 text-base sm:h-9 sm:text-sm" />
+                <Button type="button" size="icon" variant="outline" className="size-11 shrink-0 sm:size-9" aria-label={SAY().sendReply} disabled={p.busy || !p.draft.trim()} onClick={p.onSend}><SendHorizontal aria-hidden /></Button>
+              </div>
+            )}
+          </>
+        )}
+        {p.error && <p role="alert" className="text-xs text-tone-danger-fg">{p.error}</p>}
+        {p.offer && !p.done && (
+          <p className="flex flex-wrap items-center gap-x-2 pt-2 text-xs text-muted-foreground">
+            {p.offer.note ?? OFFER_LINE()}
+            {p.offer.onAsk && <Button type="button" size="xs" variant="outline" onClick={p.offer.onAsk}>{SAY().turnOn}</Button>}
+          </p>
+        )}
+        {p.left !== null && !p.done && (
+          <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+            <span aria-hidden className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
+              <span className="block h-full bg-primary transition-[width] duration-1000 ease-linear motion-reduce:transition-none" style={{ width: `${(p.left / CARD_SECONDS) * 100}%` }} />
+            </span>
+            {/* Not announced: a status that changes every second would be read every second. */}
+            <span aria-hidden className="tabular-nums">{SAY().closesIn(p.left)}</span>
+          </div>
+        )}
+      </div>
+      <button type="button" aria-label={CLOSE_SAY().dismiss} onClick={p.onClose} className={cn(CLOSE, QUIET_CLOSE)}><X aria-hidden className="size-4" /></button>
     </section>
   );
 }

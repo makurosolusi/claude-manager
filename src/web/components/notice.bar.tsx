@@ -49,6 +49,10 @@ interface Props {
 const ICONS = { success: CircleCheck, info: Info, warning: TriangleAlert, danger: CircleAlert } as const;
 // The look of every floating card; the message cards use these too.
 export const CARD = "rounded-xl border bg-card p-3 text-card-foreground shadow-lg";
+// The one layout of a floating card: this slot (face or icon), gap-3, one text column, then the cross. The column's `pt-0.5`
+// centres its first line on the slot.
+export const LEAD = "flex size-6 shrink-0 items-center justify-center";
+export const COLUMN = "min-w-0 flex-1 pt-0.5 [overflow-wrap:anywhere]";
 export const CLOSE = "flex shrink-0 items-center justify-center p-0.5 outline-hidden max-sm:min-h-11 max-sm:min-w-11 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 export const QUIET_CLOSE = "rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:-my-3 max-sm:-mr-3";
 
@@ -84,8 +88,8 @@ export function NoticeBar({ tone, children, onClose, autoDismissMs, action, floa
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hold("focus", false); }}
       className={`flex items-start gap-3 text-sm ${floating ? CARD : `rounded-md px-3 py-2 ${TONE_CLASSES[tone].badge}`}`}
     >
-      {floating && <Icon aria-hidden className={`mt-0.5 size-4 shrink-0 ${TONE_CLASSES[tone].text}`} />}
-      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</div>
+      {floating && <span aria-hidden className={LEAD}><Icon className={`size-4 ${TONE_CLASSES[tone].text}`} /></span>}
+      <div className={floating ? COLUMN : "min-w-0 flex-1 [overflow-wrap:anywhere]"}>{children}</div>
       {action && (action.href
         ? <a href={action.href} onClick={action.onClick} className={ACTION}>{action.label}</a>
         : <button type="button" onClick={action.onClick} className={ACTION}>{action.label}</button>)}

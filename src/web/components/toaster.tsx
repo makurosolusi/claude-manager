@@ -14,12 +14,14 @@ export const TOASTER_ID = "cm-toaster";
 // (phones: 0.5rem from each side).
 export const TOASTER_REGION = `pointer-events-none fixed top-[calc(3rem+env(safe-area-inset-top))] right-0 bottom-auto left-0 m-0 flex h-auto max-h-[65dvh] w-auto max-w-none flex-col gap-2 overflow-y-auto border-0 bg-transparent px-2 pt-2 pb-6 ${Z.toast} sm:right-0 sm:left-auto sm:max-h-[calc(100dvh-13rem)] sm:w-[25.5rem] sm:pr-4`;
 
-/** The two parts of the region, in this order: message cards, then toasts and the drive plan card. */
-export type ToasterSlotName = "messages" | "toasts";
-// Toasts: newest on top, at most 3 show (older ones wait until a newer one closes); the drive plan card is never hidden.
+/** The parts of the region, one list in this order: message cards, toasts and the drive plan card, the count of waiting messages. */
+export type ToasterSlotName = "messages" | "toasts" | "more";
+// At most three boxes: with a message card (PeerNotices shows up to two) one toast; without one three toasts, on a phone two.
+// Newest on top (older ones wait until a newer one closes); the drive plan card is never hidden.
 export const SLOT_CLASSES: Record<ToasterSlotName, string> = {
   messages: "flex shrink-0 flex-col gap-2 empty:hidden",
-  toasts: "flex shrink-0 flex-col-reverse gap-2 empty:hidden [&>*:nth-last-child(n+4):not([role=alertdialog])]:hidden",
+  toasts: "flex shrink-0 flex-col-reverse gap-2 empty:hidden [&>*:nth-last-child(n+4):not([role=alertdialog])]:hidden max-sm:[&>*:nth-last-child(n+3):not([role=alertdialog])]:hidden [[data-slot=messages]:not(:empty)+&>*:nth-last-child(n+2):not([role=alertdialog])]:hidden",
+  more: "flex shrink-0 flex-col gap-2 empty:hidden",
 };
 
 /** The region once made: a dialog removed from the page takes it along, and it is put back. */
@@ -38,12 +40,12 @@ function region(): HTMLElement {
   el.setAttribute("aria-label", "Notifications");
   el.className = TOASTER_REGION;
   el.setAttribute("popover", "manual");
-  for (const name of ["messages", "toasts"] as const) {
+  for (const name of ["messages", "toasts", "more"] as const) {
     const slot = document.createElement("div");
     slot.className = SLOT_CLASSES[name];
     slot.setAttribute("data-slot", name);
     if (name === "messages") slot.setAttribute("aria-label", "Messages");
-    else slot.setAttribute("aria-live", "polite");
+    else if (name === "toasts") slot.setAttribute("aria-live", "polite");
     el.appendChild(slot);
   }
   document.body.append(el);

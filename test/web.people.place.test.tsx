@@ -98,6 +98,8 @@ describe("a new message", () => {
     expect(view(false)).not.toContain("see you");
     expect(view(false)).toContain("New message from Nabila");
     expect(view(true, { replying: true })).toContain('aria-label="Reply to Nabila"');
+    // The face in the slot, all the rest in the one column, then the cross.
+    expect(out).toMatch(/<span class="flex size-6 shrink-0 items-center justify-center"><span[^>]*data-people-face=""[^>]*>[^<]*<\/span><\/span><div class="min-w-0 flex-1 pt-0.5 [^"]*"><header>.*<\/div><button[^>]*aria-label="Dismiss notice"[^>]*>(?:(?!<\/button>).)*<\/button><\/section>$/);
   });
   test("someone joined: the card says it once, with Say hello and Block, whether or not texts show", () => {
     const joined: PeopleCard = { chat: chat({ unread: 1, last: said("Nabila", NOW, { kind: "joined" }) }), seq: 1 };
@@ -116,11 +118,11 @@ describe("a new message", () => {
       const all = out.match(/<button[^>]*>/g)!;
       expect(all).toHaveLength(3);
       for (const b of all) expect(b).toContain("max-sm:min-h-11");
-      for (const b of all.slice(1)) expect(b).toContain('data-variant="outline" data-size="xs"');
+      for (const b of all.slice(0, -1)) expect(b).toContain('data-variant="outline" data-size="xs"');
     }
     expect(view(true, { card: joined })).toMatch(/text-tone-danger-fg[^>]*>Block</);
   });
-  test("people's and managers' cards share one stack: newest on top, three at most, one per person", () => {
+  test("people's and managers' cards share one stack: newest on top, two at most, one per person", () => {
     const ranks = new Map();
     rankCards(ranks, [{ thread: "a", seq: 1 }]);
     rankCards(ranks, [{ thread: "a", seq: 1 }, { thread: "p:d1", seq: 1 }]);
@@ -128,7 +130,7 @@ describe("a new message", () => {
     expect(again.map((c) => c.seq)).toEqual([1, 2, 3]);
     const later = rankCards(ranks, [{ thread: "a", seq: 1 }, { thread: "p:d1", seq: 2 }, { thread: "b", seq: 2 }, { thread: "p:d2", seq: 3 }]);
     expect(later.map((c) => c.seq)).toEqual([1, 4, 3, 5]); // the person's second message moves their one card up
-    expect([...onScreen(later, null)].sort()).toEqual(["b", "p:d1", "p:d2"]);
+    expect([...onScreen(later, null)].sort()).toEqual(["p:d1", "p:d2"]);
   });
   test("the browser's own notification names nobody, comes once, and never while the tab is in front", async () => {
     const kept = new Map<string, string>();

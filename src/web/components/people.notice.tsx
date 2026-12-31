@@ -4,7 +4,7 @@ import { TEXT_MAX_CHARS, type ChatSummary } from "../../people/people.types.ts";
 import { CHAT_RING } from "../../sounds/sounds.ring.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { peopleDraftKey } from "@/components/people.composer.tsx";
-import { CARD, CLOSE, QUIET_CLOSE, SAY as CLOSE_SAY } from "@/components/notice.bar.tsx";
+import { CARD, CLOSE, COLUMN, LEAD, QUIET_CLOSE, SAY as CLOSE_SAY } from "@/components/notice.bar.tsx";
 import { openPeopleChat } from "@/components/people.float.tsx";
 import { PeopleFace } from "@/components/people.list.tsx";
 import { CARD_SECONDS } from "@/components/message.popup.tsx";
@@ -86,39 +86,39 @@ export function PeopleCardView(p: PeopleCardViewProps) {
   const title = joined ? t.joined(name) : t.newFrom(name);
   return (
     <section role="status" aria-label={title} data-drive="private" data-companion-row="never"
-      className={cn("pointer-events-auto flex w-full min-w-0 flex-col gap-2 text-sm", CARD, "motion-safe:transition motion-safe:duration-200 motion-safe:starting:-translate-y-3 motion-safe:starting:opacity-0")}>
-      <header className="flex items-start gap-3">
-        <PeopleFace chat={chat} size={24} />
-        <div className="min-w-0 flex-1">
-          <h2 className="line-clamp-2 font-medium [overflow-wrap:anywhere]">{title}</h2>
+      className={cn("pointer-events-auto flex w-full min-w-0 items-start gap-3 text-sm", CARD, "motion-safe:transition motion-safe:duration-200 motion-safe:starting:-translate-y-3 motion-safe:starting:opacity-0")}>
+      <span className={LEAD}><PeopleFace chat={chat} size={24} /></span>
+      <div className={cn(COLUMN, "flex flex-col gap-2")}>
+        <header>
+          <h2 className="line-clamp-2 font-medium">{title}</h2>
           <p className="text-xs text-muted-foreground">{listTime(chat.last?.at ?? p.now, p.now)}{chat.unread > 1 && ` · ${unreadLine(chat.unread)}`}</p>
-        </div>
-        <button type="button" aria-label={CLOSE_SAY().dismiss} onClick={p.onClose} className={cn(CLOSE, QUIET_CLOSE)}><X aria-hidden className="size-4" /></button>
-      </header>
-      {joined ? <p className="text-muted-foreground">{t.canWrite}</p>
-        : p.showText ? <p dir="auto" className="line-clamp-3 [overflow-wrap:anywhere]">{lastLine(chat.last)}</p> : <p className="text-muted-foreground">{t.textHidden}</p>}
-      {joined ? (
-        <div className="flex gap-2">
-          <Button type="button" size="xs" variant="outline" onClick={p.onOpen}>{t.sayHello}</Button>
-          <Button type="button" size="xs" variant="outline" className="text-tone-danger-fg" disabled={p.busy} onClick={p.onBlock}>{t.block}</Button>
-        </div>
-      ) : p.done ? <p role="status" className="text-muted-foreground">{t.sent}</p> : (
-        <>
+        </header>
+        {joined ? <p className="text-muted-foreground">{t.canWrite}</p>
+          : p.showText ? <p dir="auto" className="line-clamp-3 [overflow-wrap:anywhere]">{lastLine(chat.last)}</p> : <p className="text-muted-foreground">{t.textHidden}</p>}
+        {joined ? (
           <div className="flex gap-2">
-            {chat.link === "linked" && <Button type="button" size="xs" variant="outline" aria-expanded={p.replying} onClick={p.onReply}>{t.reply}</Button>}
-            <Button type="button" size="xs" variant="outline" onClick={p.onOpen}>{t.open}</Button>
+            <Button type="button" size="xs" variant="outline" onClick={p.onOpen}>{t.sayHello}</Button>
+            <Button type="button" size="xs" variant="outline" className="text-tone-danger-fg" disabled={p.busy} onClick={p.onBlock}>{t.block}</Button>
           </div>
-          {p.replying && (
-            <div className="flex items-center gap-1">
-              <input autoFocus value={p.draft} maxLength={TEXT_MAX_CHARS} aria-label={t.replyTo(name)} placeholder={t.messageTo(name)} onChange={(e) => p.onDraft(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); p.onSend(); } }}
-                className="focus-ring h-11 min-w-0 flex-1 rounded-full border border-input bg-transparent px-4 text-base sm:h-9 sm:text-sm" />
-              <Button type="button" size="icon" variant="outline" className="size-11 shrink-0 rounded-full sm:size-9" aria-label={t.sendReply} disabled={p.busy || !p.draft.trim()} onClick={p.onSend}><SendHorizontal aria-hidden /></Button>
+        ) : p.done ? <p role="status" className="text-muted-foreground">{t.sent}</p> : (
+          <>
+            <div className="flex gap-2">
+              {chat.link === "linked" && <Button type="button" size="xs" variant="outline" aria-expanded={p.replying} onClick={p.onReply}>{t.reply}</Button>}
+              <Button type="button" size="xs" variant="outline" onClick={p.onOpen}>{t.open}</Button>
             </div>
-          )}
-        </>
-      )}
-      {p.error && <p role="alert" className="text-xs text-tone-danger-fg">{p.error}</p>}
+            {p.replying && (
+              <div className="flex items-center gap-1">
+                <input autoFocus value={p.draft} maxLength={TEXT_MAX_CHARS} aria-label={t.replyTo(name)} placeholder={t.messageTo(name)} onChange={(e) => p.onDraft(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); p.onSend(); } }}
+                  className="focus-ring h-11 min-w-0 flex-1 rounded-full border border-input bg-transparent px-4 text-base sm:h-9 sm:text-sm" />
+                <Button type="button" size="icon" variant="outline" className="size-11 shrink-0 rounded-full sm:size-9" aria-label={t.sendReply} disabled={p.busy || !p.draft.trim()} onClick={p.onSend}><SendHorizontal aria-hidden /></Button>
+              </div>
+            )}
+          </>
+        )}
+        {p.error && <p role="alert" className="text-xs text-tone-danger-fg">{p.error}</p>}
+      </div>
+      <button type="button" aria-label={CLOSE_SAY().dismiss} onClick={p.onClose} className={cn(CLOSE, QUIET_CLOSE)}><X aria-hidden className="size-4" /></button>
     </section>
   );
 }

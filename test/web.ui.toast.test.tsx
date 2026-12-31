@@ -50,9 +50,12 @@ describe("one place for every notice", () => {
     for (const c of ["px-2", "pt-2", "pb-6", "sm:pr-4", "sm:w-[25.5rem]"]) expect(TOASTER_REGION.split(" ")).toContain(c);
     expect(await Bun.file(new URL("../src/web/components/toaster.tsx", import.meta.url)).text()).not.toContain("data-composer-stack");
   });
-  test("newest toast on top, older than three hidden, the drive plan card never", () => {
+  test("newest toast on top, at most three boxes, the drive plan card never hidden", () => {
     expect(SLOT_CLASSES.toasts).toContain("flex-col-reverse");
-    expect(SLOT_CLASSES.toasts).toContain("[&>*:nth-last-child(n+4):not([role=alertdialog])]:hidden");
+    const rules = SLOT_CLASSES.toasts.split(" ");
+    expect(rules).toContain("[&>*:nth-last-child(n+4):not([role=alertdialog])]:hidden");
+    expect(rules).toContain("max-sm:[&>*:nth-last-child(n+3):not([role=alertdialog])]:hidden"); // a phone: two
+    expect(rules).toContain("[[data-slot=messages]:not(:empty)+&>*:nth-last-child(n+2):not([role=alertdialog])]:hidden"); // beside message cards: one
   });
 
   /** A page with a body and at most one open modal dialog, for the shared element to move between. */
@@ -109,10 +112,11 @@ describe("one look", () => {
     expect(out).not.toContain(`bg-tone-${tone}`);
     expect(out.match(/<svg/g)).toHaveLength(2); // the tone's icon and the ×
     expect(out).toContain(`role="${tone === "danger" ? "alert" : "status"}"`);
+    expect(out).toContain('<span aria-hidden="true" class="flex size-6 shrink-0 items-center justify-center"><svg');
   });
   test("a long word wraps and the × stays; empty text is fine", () => {
     const out = html(<Toast tone="info" onClose={noop}>{"x".repeat(500)}</Toast>);
-    expect(out).toContain("min-w-0 flex-1 [overflow-wrap:anywhere]");
+    expect(out).toContain("min-w-0 flex-1 pt-0.5 [overflow-wrap:anywhere]");
     expect(out).toContain('aria-label="Dismiss notice"');
     expect(html(<Toast tone="info" onClose={noop}>{""}</Toast>)).toContain('role="status"');
   });
