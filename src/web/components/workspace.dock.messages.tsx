@@ -31,27 +31,29 @@ const DESKTOP_HREF = hashHref("/desktop");
 const KNOWN = new Map(CHAT_APPS.map((a) => [a.id, a]));
 /** "99+": more than the icon can say. */
 const OVER = /^\d[\d.,]*\+$/;
+/** The Mac by its name, in Indonesian; an answer kept from before an update has none. */
+const macId = (name: string): string => (name ? `Mac ${name}` : "Mac");
 
 const SAY = words(
   {
     unread: (n: string) => `${n} unread`, fresh: "New messages", none: "No unread badge", unreadable: "Couldn't be read",
     one: "unread message", many: "unread messages",
-    off: { line: "The numbers show while Mouse & keyboard is on.", go: "Open Mouse & keyboard" }, permission: { line: "This Mac doesn't allow reading the numbers yet.", away: "The Mac this dashboard runs on doesn't allow reading the numbers yet.", go: "Open the permission", short: "Needs a permission" },
-    since: (at: string) => `Not known since ${at}.`, never: "Not read yet.", noApps: "No chat app is running on this Mac.", noAppsAway: "No chat app is running on the Mac this dashboard runs on.",
-    list: "Chat apps", apps: "your chat apps", onMac: "Open it on the Mac", again: "Open again", open: (name: string) => `Open ${name}`,
+    off: { line: "The numbers show while Mouse & keyboard is on.", go: "Open Mouse & keyboard" }, permission: { line: "This Mac doesn't allow reading the numbers yet.", away: (mac: string) => `${mac || "The Mac"} doesn't allow reading the numbers yet.`, go: "Open the permission", short: "Needs a permission" },
+    since: (at: string) => `Not known since ${at}.`, never: "Not read yet.", noApps: "No chat app is running on this Mac.", noAppsAway: (mac: string) => `No chat app is running on ${mac || "the Mac"}.`,
+    list: "Chat apps", apps: "your chat apps", onMac: (mac: string) => `Open it on ${mac || "the Mac"}`, again: "Open again", open: (name: string) => `Open ${name}`,
     blocked: "Your browser blocked the window.", failed: (name: string) => `Couldn't open ${name}.`, retry: "Try again",
     actions: (name: string) => `Actions for ${name}`, hide: "Hide", hidden: (n: number) => `${n} hidden · Show`,
-    onOther: (mac: string) => `on ${mac}`, asOf: (at: string) => `as of ${at}`,
+    onOther: (mac: string) => `on ${mac || "the Mac"}`, asOf: (at: string) => `as of ${at}`,
   },
   {
     unread: (n) => `${n} belum dibaca`, fresh: "Ada pesan baru", none: "Tidak ada tanda baru", unreadable: "Belum diketahui",
     one: "pesan belum dibaca", many: "pesan belum dibaca",
-    off: { line: "Angka pesan terlihat saat Mouse dan keyboard menyala.", go: "Buka Mouse dan keyboard" }, permission: { line: "Mac ini belum mengizinkan angka pesan dibaca.", away: "Mac tempat dashboard ini berjalan belum mengizinkan angka pesan dibaca.", go: "Buka izinnya", short: "Perlu izin" },
-    since: (at) => `Tidak diketahui sejak ${at}.`, never: "Belum terbaca.", noApps: "Tidak ada aplikasi chat yang berjalan di Mac ini.", noAppsAway: "Tidak ada aplikasi chat yang berjalan di Mac tempat dashboard ini berjalan.",
-    list: "Aplikasi chat", apps: "aplikasi chat Anda", onMac: "Buka di Mac-nya", again: "Buka lagi", open: (name) => `Buka ${name}`,
+    off: { line: "Angka pesan terlihat saat Mouse dan keyboard menyala.", go: "Buka Mouse dan keyboard" }, permission: { line: "Mac ini belum mengizinkan angka pesan dibaca.", away: (mac) => `${macId(mac)} belum mengizinkan angka pesan dibaca.`, go: "Buka izinnya", short: "Perlu izin" },
+    since: (at) => `Tidak diketahui sejak ${at}.`, never: "Belum terbaca.", noApps: "Tidak ada aplikasi chat yang berjalan di Mac ini.", noAppsAway: (mac) => `Tidak ada aplikasi chat yang berjalan di ${macId(mac)}.`,
+    list: "Aplikasi chat", apps: "aplikasi chat Anda", onMac: (mac) => `Buka di ${macId(mac)}`, again: "Buka lagi", open: (name) => `Buka ${name}`,
     blocked: "Browser memblokir jendelanya.", failed: (name) => `${name} tidak bisa dibuka.`, retry: "Coba lagi",
     actions: (name) => `Aksi untuk ${name}`, hide: "Sembunyikan", hidden: (n) => `${fmtInt(n)} disembunyikan · Tampilkan`,
-    onOther: (mac) => `di ${mac}`, asOf: (at) => `per ${at}`,
+    onOther: (mac) => `di ${mac || "Mac"}`, asOf: (at) => `per ${at}`,
   },
 );
 
@@ -108,18 +110,26 @@ export function badgeText(a: MessagesApp): string {
 /** "Telegram 12"; a badge that is no number leaves the name alone. */
 const withNumber = (a: MessagesApp): string => [nameOf(a), a.count ? fmtInt(a.count) : OVER.test(a.badge ?? "") ? a.badge : ""].filter(Boolean).join(" ");
 
+/** The first few apps with their numbers, the others as "+n". */
+function named(apps: readonly MessagesApp[]): string {
+  const more = apps.length - CLOSED_NAMES;
+  return [...apps.slice(0, CLOSED_NAMES).map(withNumber), ...(more > 0 ? [`+${fmtInt(more)}`] : [])].join(" · ");
+}
+
 /** The closed card's words about the apps: who wrote, most first. `news`: they come before what the bot says. */
 export function tallyText({ state, apps }: MessagesAnswer, { rows }: Tally): { text: string; news: boolean } {
   const t = SAY();
   const wrote = rows.filter(isUnread);
-  const more = wrote.length - CLOSED_NAMES;
-  if (wrote.length) return { text: [...wrote.slice(0, CLOSED_NAMES).map(withNumber), ...(more > 0 ? [`+${fmtInt(more)}`] : [])].join(" · "), news: true };
+  if (wrote.length) return { text: named(wrote), news: true };
   if (rows.some((a) => a.badge === null) || (apps.every((a) => a.from) && (state === "failed" || state === "permission"))) return { text: state === "permission" ? t.permission.short : t.unreadable, news: true };
+  // An old number is not "nothing new": it is told with the time of the oldest one.
+  const old = rows.filter((a) => isOld(a) && (a.count || unnumbered(a)));
+  if (old.length) return { text: `${named(old)} · ${t.asOf(stamp(Math.min(...old.map((a) => a.from!.since!))))}`, news: false };
   return { text: rows.length ? t.none : "", news: false };
 }
 
 /** Why the closed card has no app to speak of; "" when all of them are hidden. */
-export const noAppsText = ({ state, apps, here }: MessagesAnswer): string => (apps.length ? "" : state === "off" ? SAY().off.line : here ? SAY().noApps : SAY().noAppsAway);
+export const noAppsText = ({ state, apps, here, mac }: MessagesAnswer): string => (apps.length ? "" : state === "off" ? SAY().off.line : here ? SAY().noApps : SAY().noAppsAway(mac ?? ""));
 
 export const tallyCount = ({ sum, least }: Tally): CardCount | undefined => cardCount(sum, SAY().one, SAY().many, { more: least, warn: true });
 
@@ -128,7 +138,7 @@ async function readMessages(): Promise<MessagesAnswer> {
   try {
     return await apiJson<MessagesAnswer>("GET", "/api/messages");
   } catch (e) {
-    if (e instanceof FilesError && e.status === FORBIDDEN) return { state: "unsupported", at: null, here: false, apps: [] };
+    if (e instanceof FilesError && e.status === FORBIDDEN) return { state: "unsupported", at: null, here: false, mac: "", apps: [] };
     throw e;
   }
 }
@@ -153,16 +163,16 @@ export const LINK = "focus-ring rounded-sm underline underline-offset-4";
 /** The time of a reading, with its date when that was not today. */
 const stamp = (at: number): string => (new Date(at).toDateString() === new Date().toDateString() ? clockAt(at) : fmtTime(at));
 
-function StateLine({ state, at, apps, here }: MessagesAnswer) {
+function StateLine({ state, at, apps, here, mac = "" }: MessagesAnswer) {
   const t = SAY();
   if (state === "off" || state === "permission") return (
     <div className={cn("flex flex-wrap items-center gap-2 pb-1", TAP_ROW)}>
-      <p className={QUIET}>{state === "permission" && !here ? t.permission.away : t[state].line}</p>
+      <p className={QUIET}>{state === "permission" && !here ? t.permission.away(mac) : t[state].line}</p>
       <a href={DESKTOP_HREF} className={cn(buttonVariants({ size: "xs", variant: "outline" }), TAP)}>{t[state].go}</a>
     </div>
   );
   if (state === "failed") return <p className={QUIET}>{at === null ? t.never : t.since(stamp(at))}</p>;
-  return apps.length ? null : <p className={QUIET}>{here ? t.noApps : t.noAppsAway}</p>;
+  return apps.length ? null : <p className={QUIET}>{here ? t.noApps : t.noAppsAway(mac)}</p>;
 }
 
 const ROW = "focus-ring flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded px-1 py-1 text-left max-sm:min-h-11 pointer-coarse:min-h-11";
@@ -188,7 +198,7 @@ function AppIcon({ id, name, far }: { id: string; name: string; far: boolean }) 
   );
 }
 
-function AppRow({ app, here, unread, main, onHide }: { app: MessagesApp; /** The page is on the Mac that runs this app. */ here: boolean; /** What its badge says; "" says nothing. */ unread: string; /** Gets the row's main part, which can take the focus. */ main: (el: HTMLElement | null) => void; onHide: () => void }) {
+function AppRow({ app, here, home, beside, unread, main, onHide }: { app: MessagesApp; /** The page is on the Mac that runs this app. */ here: boolean; /** The name of the dashboard's Mac. */ home: string; /** Apps of another Mac are listed too. */ beside: boolean;/** What its badge says; "" says nothing. */ unread: string; /** Gets the row's main part, which can take the focus. */ main: (el: HTMLElement | null) => void; onHide: () => void }) {
   const t = SAY();
   const name = nameOf(app);
   const { web = null, phone = null } = KNOWN.get(app.id) ?? {};
@@ -222,10 +232,11 @@ function AppRow({ app, here, unread, main, onHide }: { app: MessagesApp; /** The
   const link = here || !touch ? null : phone ?? web;
   const press = here ? () => void openHere() : !touch && web ? () => openWindow(web) : null;
   const reopens = again && !!press && !here;
-  const mac = app.from ? t.onOther(app.from.name) : null;
+  // From elsewhere a click opens a web page, so beside another Mac's rows this Mac's own say which one they are of.
+  const mac = app.from ? t.onOther(app.from.name) : !here && beside && web ? t.onOther(home) : null;
   const old = app.from && app.from.since !== null ? t.asOf(stamp(app.from.since)) : null;
-  const under = mac ? null : !press && !link ? t.onMac : reopens ? t.again : null;
-  /** On another Mac the second line says where it is, so what a click does is in the tooltip and the label. */
+  const under = mac ? null : !press && !link ? t.onMac(home) : reopens ? t.again : null;
+  /** Where the second line says on which Mac it is, so what a click does is in the tooltip and the label. */
   const does = !mac || (!press && !link) ? [name] : reopens ? [name, t.again] : [t.open(name)];
   const title = [...does, mac, old].filter(Boolean).join(" · ");
   const label = mac ? [...does, unread, mac, old].filter(Boolean).join(" · ") : undefined;
@@ -293,7 +304,8 @@ export function MessagesApps({ messages: m }: { messages: Messages }) {
   });
   const stale = <StaleNote what={t.apps} facts={m} onRetry={() => void m.reload()} />;
   if (!m.data || !m.tally || !hasApps(m)) return stale;
-  const { data: { apps, here, state }, tally: { rows, hidden } } = m;
+  const { data: { apps, here, state, mac = "" }, tally: { rows, hidden } } = m;
+  const beside = apps.some((a) => a.from);
   // Nothing of this Mac could be read, and the line above the rows says why: not once more in every row of its own.
   const mute = (state === "permission" || state === "failed") && apps.every((a) => a.from || a.badge === null);
   const hide = (app: MessagesApp) => {
@@ -316,7 +328,7 @@ export function MessagesApps({ messages: m }: { messages: Messages }) {
       {stale}
       <StateLine {...m.data} />
       {visible.length > 0 && <ul aria-label={t.list} className="flex min-w-0 flex-col">{visible.map((a) => (
-        <AppRow key={rowKey(a)} app={a} here={here && !a.from} unread={mute && !a.from ? "" : badgeText(a)} onHide={() => hide(a)} main={(el) => { if (el) mains.current.set(rowKey(a), el); else mains.current.delete(rowKey(a)); }} />
+        <AppRow key={rowKey(a)} app={a} here={here && !a.from} home={mac} beside={beside} unread={mute && !a.from ? "" : badgeText(a)} onHide={() => hide(a)} main={(el) => { if (el) mains.current.set(rowKey(a), el); else mains.current.delete(rowKey(a)); }} />
       ))}</ul>}
       <Pager {...pager} label={t.list} />
       {hidden.length > 0 && <button ref={showButton} type="button" onClick={showAll} className={cn(QUIET, LINK, TAP, TAP_SPACE, "self-start")}>{t.hidden(hidden.length)}</button>}

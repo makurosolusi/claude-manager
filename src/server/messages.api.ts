@@ -1,5 +1,6 @@
 import { HelperError } from "../desktop/desktop.client.ts";
 import { hostCall } from "../host/host.client.ts";
+import { machineName } from "../host/manager.label.ts";
 import { CHAT_APPS, countOf, type MessagesAnswer, type MessagesApp, type MessagesState, type OtherMac } from "../messages/messages.apps.ts";
 import { joinApps, otherMacs } from "../messages/messages.join.ts";
 import { readDashboardKey } from "../telegram/telegram.dashkey.ts";
@@ -35,7 +36,7 @@ const KNOWN = new Map(CHAT_APPS.map((a) => [a.id, a.name]));
 const OWNER_ONLY = "Only the owner's page reads or opens chat apps.";
 
 type Broker = Pick<DesktopBroker, "enabled" | "view" | "badges">;
-type Reading = Omit<MessagesAnswer, "here">;
+type Reading = Omit<MessagesAnswer, "here" | "mac">;
 interface Badges {
   apps: { id: string; name: string; badge: string; social: boolean }[];
   unread: string[];
@@ -138,8 +139,8 @@ export const messagesIcons = makeIcons();
 const picture = (png: Uint8Array): Response =>
   new Response(Buffer.from(png), { headers: { "content-type": "image/png", "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff" } });
 
-/** The module; the broker, the command runner, the platform, the clock, the icon maker, the other Macs and the reader are injectable for tests. */
-export function makeMessagesModule(broker: Broker = desktop, start: RunCommand = run, platform: string = process.platform, now: () => number = Date.now, icons: Icons = makeIcons(), others: () => Promise<OtherMac[]> = makeOthers(), reader = makeReader(broker, now)): ApiModule {
+/** The module; the broker, the command runner, the platform, the clock, the icon maker, the other Macs, the reader and this Mac's name are injectable for tests. */
+export function makeMessagesModule(broker: Broker = desktop, start: RunCommand = run, platform: string = process.platform, now: () => number = Date.now, icons: Icons = makeIcons(), others: () => Promise<OtherMac[]> = makeOthers(), reader = makeReader(broker, now), mac: () => string = machineName): ApiModule {
 
   /** What the last GET /api/messages heard of the other Macs: their icons are served from it. */
   let macs: OtherMac[] = [];
@@ -169,7 +170,7 @@ export function makeMessagesModule(broker: Broker = desktop, start: RunCommand =
     if (denied) return denied;
     const [reading, heard] = await Promise.all([reader.read(), others()]);
     macs = heard;
-    return Response.json({ ...reading, apps: joinApps(reading.apps, heard, now()), here: isLocal(req, url, port) } satisfies MessagesAnswer);
+    return Response.json({ ...reading, apps: joinApps(reading.apps, heard, now()), here: isLocal(req, url, port), mac: mac() } satisfies MessagesAnswer);
   }
 
   async function open(req: Request, session: WriteSession, port: number): Promise<Response> {

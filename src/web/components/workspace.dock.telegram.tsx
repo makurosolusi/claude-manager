@@ -34,13 +34,13 @@ const NO_MORE = () => {};
 const SAY = words(
   {
     loadFailed: "Couldn't load Telegram", load: "load the conversation", retry: "Try again", unchecked: "Not checked yet", off: "The background service is off", again: "Retry",
-    unlinked: "The Telegram bot is not linked", botUnlinked: "The claude-manager bot is not linked.", setUp: "Set up", latest: "Latest Telegram messages", empty: "No messages yet. Send /status to your bot.", seeAll: "See all",
+    unlinked: "The Telegram bot is not linked", botUnlinked: "Your agents can also reach you in Telegram.", setUp: "Set up", latest: "Latest Telegram messages", empty: "No messages yet. Send /status to your bot.", seeAll: "See all",
     one: "message not sent", many: "messages not sent", unsentCount: (n: number) => `${n} ${n === 1 ? "message" : "messages"} could not be sent`,
     unsentList: "Telegram messages that could not be sent", stale: "Telegram", none: "No messages", unknown: "Couldn't check", bot: "claude-manager on Telegram",
   },
   {
     loadFailed: "Telegram tidak bisa dimuat", load: "memuat percakapan", retry: "Coba lagi", unchecked: "Belum dicek", off: "Layanan latar belakang mati", again: "Coba lagi",
-    unlinked: "Bot Telegram belum terhubung", botUnlinked: "Bot claude-manager belum terhubung.", setUp: "Siapkan", latest: "Pesan Telegram terbaru", empty: "Belum ada pesan. Kirim /status ke bot Anda.", seeAll: "Lihat semua",
+    unlinked: "Bot Telegram belum terhubung", botUnlinked: "Kabar dari agent juga bisa masuk ke Telegram Anda.", setUp: "Siapkan", latest: "Pesan Telegram terbaru", empty: "Belum ada pesan. Kirim /status ke bot Anda.", seeAll: "Lihat semua",
     one: "pesan tidak terkirim", many: "pesan tidak terkirim", unsentCount: (n) => `${fmtInt(n)} pesan tidak terkirim`,
     unsentList: "Pesan Telegram yang tidak terkirim", stale: "Telegram", none: "Belum ada pesan", unknown: "Tidak bisa memeriksa", bot: "claude-manager di Telegram",
   },

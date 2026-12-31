@@ -25,6 +25,7 @@ function rig(platform = "darwin", exit = 0) {
     png: (): Uint8Array | null => new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
     asks: [] as unknown[],
     host: (): Promise<unknown> => Promise.resolve({ devices: [] }),
+    mac: "office",
   };
   const others = makeOthers((async (req: unknown, opts: unknown) => (r.asks.push([req, opts]), r.host())) as never, async () => "dash-key", 20);
   const broker = {
@@ -32,7 +33,7 @@ function rig(platform = "darwin", exit = 0) {
     view: () => ({ state: r.state }),
     badges: async () => (r.calls++, r.reply()),
   };
-  const mod = makeMessagesModule(broker as never, async (argv) => (r.ran.push(argv), exit), platform, () => r.now, async (id) => (r.asked.push(id), r.png()), others);
+  const mod = makeMessagesModule(broker as never, async (argv) => (r.ran.push(argv), exit), platform, () => r.now, async (id) => (r.asked.push(id), r.png()), others, undefined, () => r.mac);
   const request = (path: string, init: RequestInit, agent?: boolean) => {
     const req = new Request(`${BASE}${path}`, init);
     if (agent) markActor(req, "manager:abcdef123456");
@@ -99,7 +100,7 @@ describe("GET /api/messages with another Mac", () => {
       if (state === "off") r.on = false;
       if (state === "unsupported") r.state = state;
       if (state === "permission" || state === "failed") r.reply = () => Promise.reject(new HelperError(state === "failed" ? "helper" : state, "no"));
-      expect(await r.read()).toEqual({ state, at: null, here: true, apps: [theirs] });
+      expect(await r.read()).toEqual({ state, at: null, here: true, mac: "office", apps: [theirs] });
     }
   });
 
@@ -194,7 +195,7 @@ describe("GET /api/messages", () => {
     for (const [badge, count] of cases) {
       const r = rig();
       r.reply = () => ({ apps: [app(WA, "WhatsApp", badge)], unread: [] });
-      expect(await r.read()).toEqual({ state: "ok", at: r.now, here: true, apps: [{ id: WA, name: "WhatsApp", badge, count }] });
+      expect(await r.read()).toEqual({ state: "ok", at: r.now, here: true, mac: "office", apps: [{ id: WA, name: "WhatsApp", badge, count }] });
     }
   });
 
@@ -230,14 +231,14 @@ describe("GET /api/messages", () => {
       await r.read();
       r.now += 5000;
       r.reply = reply;
-      expect(await r.read()).toEqual({ state, at, here: true, apps: [{ id: WA, name: "WhatsApp", badge: null, count: null }] } as MessagesAnswer);
+      expect(await r.read()).toEqual({ state, at, here: true, mac: "office", apps: [{ id: WA, name: "WhatsApp", badge: null, count: null }] } as MessagesAnswer);
     }
   });
 
   test("case 5: a failure before any good reading", async () => {
     const r = rig();
     r.reply = () => Promise.reject(new HelperError("helper", "gone"));
-    expect(await r.read()).toEqual({ state: "failed", at: null, here: true, apps: [] });
+    expect(await r.read()).toEqual({ state: "failed", at: null, here: true, mac: "office", apps: [] });
   });
 
   test("case 6: off and unsupported never call the helper, and forget the apps", async () => {
@@ -245,7 +246,7 @@ describe("GET /api/messages", () => {
     await r.read();
     r.on = false;
     r.state = "off";
-    expect(await r.read()).toEqual({ state: "off", at: null, here: true, apps: [] });
+    expect(await r.read()).toEqual({ state: "off", at: null, here: true, mac: "office", apps: [] });
     expect((await r.open({ id: WA })).status).toBe(400);
     r.state = "unsupported";
     expect((await r.read()).state).toBe("unsupported");
@@ -313,6 +314,13 @@ describe("GET /api/messages", () => {
     expect((await r.get({ agent: true })).status).toBe(403);
     expect((await r.get({ headers: { "x-cm-token": "wrong" } })).status).toBe(403);
     expect(r.calls).toBe(0);
+  });
+
+  test("the answer names the Mac the dashboard runs on, as it is called at this reading", async () => {
+    const r = rig();
+    expect((await r.read()).mac).toBe("office");
+    r.mac = "studio";
+    expect((await r.read()).mac).toBe("studio");
   });
 
   test("here is false for another device", async () => {

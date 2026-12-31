@@ -22,7 +22,7 @@ const tg = (badge: string | null) => app("ru.keepcoder.Telegram", "Telegram", ba
 const discord = (badge: string | null) => app("com.hnc.Discord", "Discord", badge);
 const signal = (badge: string | null) => app("org.whispersystems.signal-desktop", "Signal", badge);
 const line = (badge: string | null) => app("jp.naver.line.mac", "LINE", badge);
-const ok = (apps: MessagesApp[], over: Partial<MessagesAnswer> = {}): MessagesAnswer => ({ state: "ok", at: Date.now(), here: true, apps, ...over });
+const ok = (apps: MessagesApp[], over: Partial<MessagesAnswer> = {}): MessagesAnswer => ({ state: "ok", at: Date.now(), here: true, mac: "office", apps, ...over });
 const chat = (id: number, over: object = {}) => ({ id, at: new Date(Date.now() - 60_000).toISOString(), from: "owner", kind: "message", text: "Hello bot", replyTo: null, media: null, buttons: [], forwarded: false, viaDashboard: false, status: "received", ...over });
 const bot = (over: object = {}) => ({ messages: [], more: false, queued: [], linked: true, bot: { name: "Bot", username: "bot" }, ...over });
 const UNLINKED = bot({ linked: false, bot: null });
@@ -243,7 +243,7 @@ describe("hiding an app", () => {
   test("the focus goes to the next row, else the one before, else the line that brings them back, then to the first row back", async () => {
     await open(ok([mail("12"), wa("3"), signal("")], { here: false }));
     hideRow("WhatsApp");
-    expect(focused).toEqual(["SSignalNo unread badgeOpen it on the Mac"]);
+    expect(focused).toEqual(["SSignalNo unread badgeOpen it on office"]);
     hideRow("Signal");
     expect(focused.at(-1)).toBe("MMail12 unread");
     hideRow("Mail");
@@ -277,7 +277,7 @@ describe("the states, with the bot not linked, linked and with an unsent message
     ["failed from the start", ok([], { state: "failed", at: null }), "Not read yet.", "Belum terbaca."],
     ["no app runs", ok([]), "No chat app is running on this Mac.", "Tidak ada aplikasi chat yang berjalan di Mac ini."],
   ];
-  const bots: [string, object, string, string][] = [["not linked", UNLINKED, "The claude-manager bot is not linked. Set up", "Bot claude-manager belum terhubung. Siapkan"], ["linked", LINKED, "Hello bot", "Hello bot"], ["unsent", UNSENT, "1 message could not be sent", "1 pesan tidak terkirim"]];
+  const bots: [string, object, string, string][] = [["not linked", UNLINKED, "Your agents can also reach you in Telegram. Set up", "Kabar dari agent juga bisa masuk ke Telegram Anda. Siapkan"], ["linked", LINKED, "Hello bot", "Hello bot"], ["unsent", UNSENT, "1 message could not be sent", "1 pesan tidak terkirim"]];
   for (const [state, a, en, id] of states) for (const [name, b, botEn, botId] of bots) {
     test(`${state}, the bot ${name}`, async () => {
       await open(a, b);
@@ -319,8 +319,8 @@ describe("the states, with the bot not linked, linked and with an unsent message
   });
 
   for (const [lang, permission, noApps] of [
-    ["en", "The Mac this dashboard runs on doesn't allow reading the numbers yet.", "No chat app is running on the Mac this dashboard runs on."],
-    ["id", "Mac tempat dashboard ini berjalan belum mengizinkan angka pesan dibaca.", "Tidak ada aplikasi chat yang berjalan di Mac tempat dashboard ini berjalan."],
+    ["en", "office doesn't allow reading the numbers yet.", "No chat app is running on office."],
+    ["id", "Mac office belum mengizinkan angka pesan dibaca.", "Tidak ada aplikasi chat yang berjalan di Mac office."],
   ] as const) {
     test(`from another computer the words name the Mac that the dashboard runs on (${lang})`, async () => {
       setCurrentLang(lang);
@@ -383,11 +383,58 @@ describe("apps on his other Mac", () => {
     expect(said()).toContain("Telegram2 unreadon air-malik · as of 14:05");
     expect(/<SPAN class="([^"]*)">2 unread</.exec(markupOf(box))![1]).toContain("text-muted-foreground");
     await later(ok([far(tg("2"), at), far(slack("99+"), at)]));
-    expect([count(), card.meta, card.warn, card.facts.still]).toEqual([undefined, "No unread badge", false, true]);
+    expect([count(), card.meta, card.warn, card.facts.still]).toEqual([undefined, "Slack 99+ · Telegram 2 · as of 14:05", false, true]);
     setCurrentLang("id");
     await later(ok([far(tg("2"), at)]));
     expect(said()).toContain("di air-malik · per 14:05");
+    expect(card.meta).toBe("Telegram 2 · per 14:05");
+    await later(ok([far(tg(""), at)]));
     expect(card.meta).toBe("Tidak ada tanda baru");
+  });
+
+  test("the closed card tells old numbers only while nothing fresh is there: three names, the oldest time", async () => {
+    await open(ok([far(wa("5"), at), far(tg(""), at), slack("2")]));
+    expect(card.meta).toBe("Slack 2");
+    await later(ok([far(wa("5"), at), far(tg(""), at)]));
+    expect([card.meta, card.warn]).toEqual(["WhatsApp 5 · as of 14:05", false]);
+    await later(ok([far(wa("5"), at), far(tg("4"), at - 60_000), far(slack("•"), at), far(mail("1"), at)]));
+    expect(card.meta).toBe("WhatsApp 5 · Telegram 4 · Mail 1 · +1 · as of 14:04");
+  });
+
+  const messages = app("com.apple.MobileSMS", "Messages", "1");
+  /** A row is read as name, number, second line; "Hide" is its closed menu. */
+  const says = (...rows: string[]) => { for (const row of rows) expect(said()).toContain(row); };
+
+  test("from another computer every row says which Mac is meant", async () => {
+    await open(ok([messages, slack("2"), far(wa("3"))], { here: false }));
+    says("Messages1 unreadOpen it on office", "Slack2 unreadon office", "WhatsApp3 unreadon air-malik");
+    expect(markupOf(box)).toContain('title="Open Slack · on office"');
+    expect(markupOf(box)).toContain('aria-label="Open Slack · 2 unread · on office"');
+    setCurrentLang("id");
+    await later(ok([messages, slack("2"), far(wa("3"))], { here: false }));
+    expect(said()).toContain("Buka di Mac office");
+    expect(said()).toContain("di office");
+    expect(said()).not.toContain("Mac Mac");
+  });
+
+  test("on the Mac itself its own rows say no Mac", async () => {
+    await open(ok([messages, slack("2"), far(wa("3"))]));
+    says("Messages1 unreadHide", "Slack2 unreadHide", "WhatsApp3 unreadon air-malik");
+  });
+
+  test("from another computer with no other Mac, a row with a web page has no second line", async () => {
+    await open(ok([messages, slack("2")], { here: false }));
+    says("Messages1 unreadOpen it on office", "Slack2 unreadHide");
+  });
+
+  test("an answer without the Mac's name says just \"Mac\"", async () => {
+    const { mac: _, ...kept } = ok([messages, slack("2"), far(wa("3"))], { here: false });
+    await open(kept as MessagesAnswer);
+    says("Messages1 unreadOpen it on the Mac", "Slack2 unreadon the Mac");
+    setCurrentLang("id");
+    await later(kept as MessagesAnswer);
+    says("Messages1 belum dibacaBuka di Mac", "Slack2 belum dibacadi Mac");
+    expect(said()).not.toMatch(/undefined|Mac Mac|  /);
   });
 
   test("an old number of another day is told with its date", async () => {
@@ -405,7 +452,7 @@ describe("apps on his other Mac", () => {
       await open(ok([far(tg("2"))], { state, at: null }));
       expect(said()).toStartWith(`${line}TTelegram2 unreadon air-malik`);
       expect([rows(), count(), card.meta]).toEqual([["Telegram"], "2", "Telegram 2"]);
-      expect(said()).toContain("The claude-manager bot is not linked."); // the one line, not the big empty state
+      expect(said()).toContain("Your agents can also reach you in Telegram."); // the one line, not the big empty state
       await later(ok([far(tg(""))], { state, at: null }));
       expect(card.meta).toBe(closed);
       close(); resetStore();
@@ -677,16 +724,16 @@ describe("a click", () => {
     expect(/<A [^>]*href="whatsapp:\/\/"[^>]*>/.exec(html)![0]).not.toContain("_blank");
     expect(/<A [^>]*href="https:\/\/www\.icloud\.com\/mail"[^>]*>/.exec(html)![0]).toContain('target="_blank"');
     expect(html).toContain('href="https://line.me/R/nv/chat"');
-    expect(said()).toContain("SignalNo unread badgeOpen it on the Mac");
+    expect(said()).toContain("SignalNo unread badgeOpen it on office");
   });
 
   test("an app without an address elsewhere is no button", async () => {
     await open(ok([signal("2"), app("com.example.chat", "Example", "1")], { here: false }));
-    expect(said().match(/Open it on the Mac/g)).toHaveLength(2);
-    expect(() => click("SSignal2 unreadOpen it on the Mac")).toThrow();
+    expect(said().match(/Open it on office/g)).toHaveLength(2);
+    expect(() => click("SSignal2 unreadOpen it on office")).toThrow();
     close();
     await open(ok([signal("2")]));
-    expect(said()).not.toContain("Open it on the Mac");
+    expect(said()).not.toContain("Open it on");
   });
 });
 

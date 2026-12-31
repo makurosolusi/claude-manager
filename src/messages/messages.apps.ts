@@ -63,6 +63,8 @@ export interface MessagesAnswer {
   at: number | null;
   /** The page is on the Mac that has the apps. */
   here: boolean;
+  /** The name of the Mac this dashboard runs on; "" when it is not known. */
+  mac: string;
   apps: MessagesApp[];
 }
 
