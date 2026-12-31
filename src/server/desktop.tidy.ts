@@ -34,8 +34,8 @@ export function createTidy(host: TidyHost) {
   const reuse = createReuse(host, record);
   /** The window that is being closed now, when its text may go with it. */
   let dropping: Opened | null = null;
-  /** These asked before closing, and nobody saw the question go. */
-  const standing = new WeakSet<Opened>();
+  /** These asked before closing, and nobody saw the question go. `asked`: as in `buttons`, while it stood; null: not known. */
+  const standing = new WeakMap<Opened, { asks: string; asked: number | null }>();
   const timers = new Map<string, () => void>();
 
   const isGone = (turn: Turn): Promise<boolean> => host.request("front", pinned(turn)).then(() => false, (err) => err instanceof HelperError && err.code === "changed");
@@ -77,6 +77,7 @@ export function createTidy(host: TidyHost) {
     const now = await look(pin);
     if (!now) return (await isGone(pin)) ? "gone" : "kept";
     if (now.pid !== e.pid || now.windowId !== e.windowId) return "kept";
+    if (standing.has(e)) await wentAway(e, pin); // it may have been answered since
     const active = e.kind === "window" || (e.title !== "" && now.title === e.title);
     const tab = e.kind === "window" ? null : e.title ? await find(pin, { name: e.title, kind: "tab" }) : "unsure";
     if (tab === "none" && !active) return "gone"; // it shows another page by now, or is closed: nobody can tell, so it is left alone
@@ -88,8 +89,7 @@ export function createTidy(host: TidyHost) {
     dropping = what === "discard" ? e : null;
     const r = await host.act(pin, { verb: "window", snap: "", op: "close" }, { relook: true, tidy: true });
     if (!r.ok) return "kept";
-    if (r.asks) standing.add(e);
-    if (r.asks && !(what === "discard" && (await discard(pin, r.asks)))) return (await takeBack(e, pin, r.asks)) || !(await isGone(pin)) ? "kept" : "closed";
+    if (r.asks && !(what === "discard" && (await discard(e, pin, r.asks)))) return (await takeBack(e, pin, r.asks)) || !(await isGone(pin)) ? "kept" : "closed";
     return (await closed(pin)) ? "closed" : "kept";
   }
 
@@ -103,27 +103,37 @@ export function createTidy(host: TidyHost) {
       const [one, more] = all.filter((n) => names.includes(n.name.trim()));
       return one && !more ? { ref: one.ref, snap: id, inIt: inIt(one) } : null;
     };
-    return { id, only, asked: all.filter(inIt).length };
+    return { id, only, asked: all.filter(inIt).length, areas: nodes.filter((n) => n.role === "AXTextArea").length };
   }
 
-  /** Only in the question about saving. A look does not say what belongs to it, so the whole window must hold exactly one button of each kind. */
-  async function discard(pin: Turn, asks: string): Promise<boolean> {
+  /**
+   * Only in the question about saving. A look does not say what belongs to it, so the whole window must hold exactly one button of each kind,
+   * and the one a program started with still the one text area that was seen to be empty.
+   */
+  async function discard(e: Opened, pin: Turn, asks: string): Promise<boolean> {
+    standing.set(e, { asks, asked: null });
     const got = await buttons(pin, asks), button = got?.only(DISCARD);
-    if (!got || !button?.inIt || !got.only(SAVE) || !got.only(CANCEL)) return false;
+    if (!got || !button?.inIt || !got.only(SAVE) || !got.only(CANCEL) || (e.start && got.areas !== 1)) return false;
     host.found(pin, got.id);
     return (await click(pin, button, "discard")).ok;
   }
 
   /** Takes the question back, so that none stays on the screen; true: it was seen to go. The helper sends no esc to a question behind other windows, so its own button goes first. */
   async function takeBack(e: Opened, pin: Turn, asks: string): Promise<boolean> {
+    standing.set(e, { asks, asked: null });
     const was = await buttons(pin, asks), cancel = was?.only(CANCEL);
+    standing.set(e, { asks, asked: was?.asked ?? null });
     if (was && cancel?.inIt) {
       host.found(pin, was.id);
       await click(pin, cancel);
     } else await press(pin, "esc");
     await calm(pin);
-    const now = await buttons(pin, asks);
-    return !!now && (was ? now.asked < was.asked : now.asked === 0) && standing.delete(e);
+    return wentAway(e, pin);
+  }
+  /** Looks whether the question that stood in this window is gone. */
+  async function wentAway(e: Opened, pin: Turn): Promise<boolean> {
+    const { asks, asked } = standing.get(e)!, now = await buttons(pin, asks);
+    return !!now && (asked === null ? now.asked === 0 : now.asked < asked) && standing.delete(e);
   }
 
   /** `former`: the title of the tab that is in front now, when that is another one. */
@@ -135,10 +145,8 @@ export function createTidy(host: TidyHost) {
     let end: End = "kept";
     if ((await look(pin))?.title === e.title && (await isMain())) { // again: a pop-up may have come since
       const r = await press(pin, "cmd+w");
-      if (r.ok && r.asks) {
-        standing.add(e);
-        await takeBack(e, pin, r.asks);
-      } else if (r.ok && ((await closed(pin)) || (await find(pin, { name: e.title, kind: "tab" })) === "none")) end = "closed";
+      if (r.ok && r.asks) await takeBack(e, pin, r.asks);
+      else if (r.ok && ((await closed(pin)) || (await find(pin, { name: e.title, kind: "tab" })) === "none")) end = "closed";
     }
     const back = former ? await find(pin, { name: former, kind: "tab" }) : "none";
     if (typeof back === "object") await click(pin, back);
@@ -152,7 +160,7 @@ export function createTidy(host: TidyHost) {
     const more = his ? ", the owner or another agent may have used it."
       : stays ? `${close ? "" : ", with text you typed"}. It may also hold text of the owner, so nothing in it is dropped.`
       : close ? "." : wrote ? `, with text you typed. If it was only a test: ${CLOSE_TOO}` : inFront ? `, in front. If the owner did not ask for it: ${CLOSE_TOO}` : ".";
-    return `Left open: ${title ? quoted(title) : `a ${kind}`} in ${app}${more}${standing.has(e) ? " Its question before closing may still be on the screen: look, and press Cancel." : ""}`;
+    return `Left open: ${title ? quoted(title) : `a ${kind}`} in ${app}${more}${standing.has(e) ? " Its question before closing may still be on the screen: look, and cancel it." : ""}`;
   }
   /** What the agent reads after its release, also of what there was no time for. */
   function words(agent: string, report: Report): string[] {

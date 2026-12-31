@@ -1,1 +1,1 @@
-**Agents clean up their test windows on your Mac.** An empty window that came with a program an agent started is now closed again with the agent's text, and no "save?" question is left open. If the window may hold text of yours, it stays.
+**Agents clean up their test windows in TextEdit.** The empty window that opens when an agent starts TextEdit is now closed again with the agent's text, and the "save?" question is taken back when a window stays. If the window may hold text of yours, it stays.

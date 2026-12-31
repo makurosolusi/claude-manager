@@ -202,6 +202,45 @@ test("a step before the look, of this agent or another, leaves nothing to prove"
   await stays(other, 'Left open: "Untitled" in TextEdit, the owner or another agent may have used it.');
 });
 
+test("only TextEdit's empty text area is believed; another program's window stays", async () => {
+  const { r, mac } = start(NOTES);
+  mac.starts = [{ title: "Untitled" }];
+  await list(r, [app("Mail"), type("x")]);
+  expect(reads(r)).toBe(0);
+  expect(await close(r)).toEqual({ ok: true, tidied: ['Left open: "Untitled" in Mail. It may also hold text of the owner, so nothing in it is dropped.'] });
+  expect([mac.ids(), mac.sent.at(-1), asking(r, 100)]).toEqual([[100, 6], "cancel 100", false]);
+});
+
+const menuTab = { do: "act", act: { verb: "choose", path: ["File", "New Tab"] } };
+for (const [how, opens] of [["cmd+t", key("cmd+t")], ["the menu", menuTab]] as const) {
+  test(`a tab opened with ${how} hides the first one, which may hold text of the owner: the window stays`, async () => {
+    // Before the agent typed anything, and after the window was seen to be empty.
+    for (const steps of [[opens, type("x")], [type("x"), opens, type("y")]]) {
+      const { r, mac } = fresh();
+      mac.starts = [{ title: "", tabs: ["Untitled"], ...(steps.length === 2 ? { text: "his draft" } : {}) }];
+      mac.asks = true;
+      await list(r, [app("TextEdit"), ...steps]);
+      expect(mac.tabs(100)).toHaveLength(2);
+      expect(reads(r)).toBe(steps.length - 2);
+      expect(JSON.stringify(await close(r))).toContain("It may also hold text of the owner");
+      expect([mac.ids(), mac.tabs(100)?.[0], clicks(mac.sent), asking(r, 100)]).toEqual([[100, 7], "Untitled", [], false]);
+    }
+  });
+}
+
+test("a second text area when it is closed: the question is taken back", async () => {
+  const d = fresh();
+  await list(d.r, [app("TextEdit"), type("x")]);
+  expect(reads(d.r)).toBe(1);
+  const look = d.r.rig.on.see!;
+  d.r.rig.on.see = async (f) => {
+    const { snap } = (await look(f)) as unknown as { snap: Snap };
+    return { snap: { ...snap, nodes: [...snap.nodes, { ...AREA, ref: 901 }] } };
+  };
+  await stays(d, 'Left open: "Untitled" in TextEdit.');
+  expect(d.mac.sent.at(-1)).toBe("cancel 100");
+});
+
 test("a list with the numbers of an older look gets no second one", async () => {
   const d = fresh();
   await list(d.r, [app("TextEdit")]);

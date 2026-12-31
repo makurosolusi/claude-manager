@@ -7,7 +7,7 @@ import { A, desk, makeRig, node, type Rig, type Win } from "./desktop.rig.ts";
 
 export const NOTES: Win = { id: 6, pid: 10, title: "Notes" };
 export const MAIL: Win = { id: 7, pid: 1, title: "Inbox" };
-/** The text area of a window without tabs. As with the real helper a look does not tell what is in it: that is read. */
+/** The text area of a window; with tabs, of the one in front, and `text` is in the first. As with the real helper a look does not tell what is in it: that is read. */
 export const AREA: Node = { ...node(900), role: "AXTextArea", name: "" };
 /** A desk whose windows have a text area, and whose question behaves as the real helper's: behind other windows it gets no esc, and its Cancel takes it back, which `sent` calls "cancel 5". */
 export function start(...wins: Win[]) {
@@ -18,15 +18,16 @@ export function start(...wins: Win[]) {
     async see(f) {
       const { snap } = (await see!(f)) as unknown as { snap: Snap };
       for (const n of snap.nodes) names.set(`${snap.id} ${n.ref}`, n.name);
-      return { snap: { ...snap, nodes: at(f).tabs ? snap.nodes : [...snap.nodes, AREA] } };
+      return { snap: { ...snap, nodes: [...snap.nodes, AREA] } };
     },
-    read: (f) => ({ text: ((f.at as { ref?: number } | undefined)?.ref === AREA.ref && at(f).text) || "" }),
+    read: (f) => ({ text: ((f.at as { ref?: number } | undefined)?.ref === AREA.ref && !at(f).on && at(f).text) || "" }),
     probe(f) {
       if (f.behind !== undefined && (f.act as { keys?: string }).keys === "esc" && asking(r, at(f).id)) throw new HelperError("not-found", "Nothing in this window has the keyboard.");
       return probe!(f);
     },
     act(f) {
       const a = f.act as Act, w = at(f);
+      if (a.verb === "choose" && a.path.at(-1) === "New Tab") return act!({ ...f, act: { verb: "key", keys: "cmd+t" } });
       const name = a.verb === "click" && "ref" in a.at ? names.get(`${a.snap} ${a.at.ref}`) : undefined;
       if (!["Cancel", "Batal"].includes(name ?? "") || !(mac.blind || asking(r, w.id))) return act!(f);
       const got = act!({ ...f, act: { verb: "key", keys: "esc" } });

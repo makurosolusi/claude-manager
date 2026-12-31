@@ -9,7 +9,7 @@ import { tidy } from "./desktop.words.ts";
  * with both may text be dropped: `made`, the agent's own step to open a window made it; `sure`, since then the owner's hand was watched
  * without a gap and no other agent worked in it. `young`: an agent's list started its program, which may bring back a draft of the owner
  * late, in the very step that should open a window. Then one window too many turns up, and that takes `made` away. `empty`: the proof of
- * a `start` window in place of `made`: nothing was in it directly before the agent's first step there.
+ * a `start` window in place of `made`: nothing was in it directly before the agent's first step there, and no tab was opened in it.
  */
 export interface Opened { agent: string; kind: "window" | "tab"; pid: number; bundleId: string; app: string;
   windowId: number; title: string; wrote: boolean; his: boolean; start: boolean; told: boolean; made: boolean; sure: boolean; young: boolean; empty: boolean }
@@ -21,6 +21,10 @@ export const unedited = (title: string): string => tidy(title).replace(/\s*— E
 export const isEdited = (title: string): boolean => unedited(title) !== tidy(title);
 
 export const isBlank = (title: string): boolean => BLANK.has(unedited(title).replace(/\s+\d+$/, "").toLowerCase());
+
+/** Only here a text area that reads "" has nothing in it: web and code editors keep an empty hidden one beside the real text, and a read that failed says "" too. */
+const READS_TRUE = new Set(["com.apple.textedit"]);
+export const readsTrue = (bundleId: string): boolean => READS_TRUE.has(bundleId.toLowerCase());
 
 /** In "bbc.co.uk" the name stands before two endings. */
 const SECOND_LEVEL = new Set(["co", "com", "net", "org", "ac", "or", "go", "web"]);

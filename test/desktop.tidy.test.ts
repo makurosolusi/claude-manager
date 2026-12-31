@@ -126,8 +126,23 @@ test("13: without one Cancel it gets esc, and a question that still stands is to
     const { r, mac } = start(NOTES, OWN);
     await list(r, [key("cmd+n"), to("Notes")]);
     Object.assign(mac, { asks: true, buttons, page });
-    expect(await release(r)).toEqual({ ok: true, tidied: ['Left open: "Untitled" in TextEdit. Its question before closing may still be on the screen: look, and press Cancel.'] });
+    expect(await release(r)).toEqual({ ok: true, tidied: ['Left open: "Untitled" in TextEdit. Its question before closing may still be on the screen: look, and cancel it.'] });
     expect([mac.sent.at(-1), asking(r, 100), escs(r)]).toEqual(["close 100", true, 1]);
+  }
+});
+
+test("13: a question that went away by itself is not told again, one that still stands is", async () => {
+  for (const gone of [true, false]) {
+    const { r, mac } = start(NOTES, OWN);
+    await list(r, [key("cmd+n"), to("Notes")]);
+    Object.assign(mac, { asks: true, page: ["Cancel"] });
+    expect(JSON.stringify(await release(r))).toContain("cancel it");
+    mac.ownerClicks(100);
+    if (gone) await r.rig.on.act!({ act: { verb: "key", keys: "esc" } });
+    await r.rig.advance(6_000);
+    expect(asking(r, 100)).toBe(!gone);
+    const line = gone ? ", the owner or another agent may have used it." : ". Its question before closing may still be on the screen: look, and cancel it.";
+    expect(await release(r, true)).toEqual({ ok: true, tidied: [`Left open: "Untitled" in TextEdit${line}`] });
   }
 });
 

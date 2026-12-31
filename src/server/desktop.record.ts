@@ -1,7 +1,7 @@
 import { HelperError } from "../desktop/desktop.client.ts";
 import { BROWSER_IDS } from "../desktop/desktop.gate.ts";
 import { cut } from "../desktop/desktop.look.ts";
-import { createOpened, isBlank, isEdited, type Opened, opener, staysInTab, unedited, writes } from "../desktop/desktop.opened.ts";
+import { createOpened, isBlank, isEdited, type Opened, opener, readsTrue, staysInTab, unedited, writes } from "../desktop/desktop.opened.ts";
 import { type Act, type Named, QUIET_MS, type ReadAnswer, type Snap, type Step } from "../desktop/desktop.types.ts";
 import { createCount } from "./desktop.count.ts";
 import { type BrokerDeps, errorText } from "./desktop.deps.ts";
@@ -124,14 +124,20 @@ export function createRecord(host: RecordHost) {
   const windowOf = ({ behind }: Turn): number | null => (typeof behind === "object" ? behind.windowId : behind === undefined ? top() : null);
   /** Before an act of any agent is sent. A window that another agent opened counts as used from then on. */
   function acted(turn: Turn, act: Act) {
-    if ((!opened.size() && !young.size) || opener(act)) return; // a young program's window may be there and not be listed yet
+    const makes = opener(act);
+    if ((!opened.size() && !young.size) || makes === "window") return; // a young program's window may be there and not be listed yet
     const { agent, behind, pid } = turn, at = windowOf(turn);
     if (at !== null) touched.add(at);
+    // Behind, keys and menus go to the program's own main window, whichever is meant.
+    const main = behind !== undefined && (makes === "tab" || act.verb === "key" || act.verb === "type");
+    for (const e of opened.all()) {
+      if (e.windowId !== at && !((main || at === null) && (pid === undefined || e.pid === pid))) continue;
+      touched.add(e.windowId);
+      if (makes === "tab") e.empty = false; // a look shows only the tab in front, and another may hold text of the owner
+    }
+    if (makes) return;
     opened.others(agent.id, at, pid ?? null);
-    // Behind, keys go to the program's own main window, whichever is meant.
-    const main = behind !== undefined && (act.verb === "key" || act.verb === "type");
     if (main) opened.others(agent.id, null, pid ?? null);
-    if (main || at === null) for (const e of opened.all()) if (pid === undefined || e.pid === pid) touched.add(e.windowId);
   }
 
   /**
@@ -141,7 +147,7 @@ export function createRecord(host: RecordHost) {
    */
   async function blank({ book, turn, snap: older }: Job, step: Step): Promise<void> {
     if (!book || older !== undefined || !(step.do === "draw" || (step.do === "act" && !opener(step.act)))) return;
-    const mine = opened.of(turn.agent.id).filter((o) => o.start && !touched.has(o.windowId));
+    const mine = opened.of(turn.agent.id).filter((o) => o.start && readsTrue(o.bundleId) && !touched.has(o.windowId));
     const at = mine.length ? windowOf(turn) : null, e = mine.find((o) => o.windowId === at);
     if (!e) return;
     touched.add(e.windowId);

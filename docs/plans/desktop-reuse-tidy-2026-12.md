@@ -6,7 +6,7 @@ Two wishes: use the tab, window or program that is already open; close again wha
 
 Decided by the manager on top of the design below:
 - No program is ever ended: without a window it is in nobody's way, and ending it can stop a download or music.
-- `release --close` drops text only when all of this is proven: the agent's own step (cmd+n, New, New Window) made the window, only that agent typed in it, and the owner's hand was watched the whole time and never used it. Otherwise the window is closed in the ordinary way; when macOS asks to save: esc, and it stays.
+- `release --close` drops text only when all of this is proven: the agent's own step (cmd+n, New, New Window) made the window, only that agent typed in it, and the owner's hand was watched the whole time and never used it. Otherwise the window is closed in the ordinary way; when macOS asks to save: Cancel, and it stays. A window that came with the start of its program: see `empty` below.
 - The native helper (`native/`) is not touched.
 - When a fact is missing (no window list, no title, two equal titles) nothing is recorded or closed: a window left open is a smaller fault than a window of the owner closed.
 
@@ -37,8 +37,9 @@ isBlank(title); siteOf(text); opener(act): "tab"|"window"|null; plan(entry, now,
 - `opener`: cmd+t, cmd+n, or a menu path ending in New Tab / New Window / New.
 - `titled`: a changed title clears `wrote` (saved, or page loaded).
 - `sample`: `his = true` when the entry is in front while the owner's hand is active, or came to the front without a step.
-- `start`: a window a newly started app brought itself. It closes only if blank, is never used instead of a new one, and its text is never dropped: TextEdit brings back the owner's unsaved "Untitled" that way.
-- `made`: the agent's own step to open a window made it. `sure`: since then the owner's hand was watched without a gap and no other agent worked in it. Text is dropped only with both. `young`: a list started the program, so a draft of the owner may come back in the step of cmd+n; one window more than the steps opened, or one that nobody recorded, takes `made` away. Only windows that were once on the screen count (programs hold others that never are), and the last count is just before the close step.
+- `start`: a window a newly started app brought itself. It closes only if blank, is never used instead of a new one, and its text is dropped only with `empty`: TextEdit brings back the owner's unsaved "Untitled" that way.
+- `empty`: the proof of a `start` window in place of `made`, only in TextEdit. Directly before the agent's first step there, one look and one read of its single text area found nothing, under a blank title without "Edited". A tab opened in the window takes it away, and a second text area at the close keeps the window.
+- `made`: the agent's own step to open a window made it. `sure`: since then the owner's hand was watched without a gap and no other agent worked in it. Text is dropped only with both (in a `start` window: with `empty` and `sure`). `young`: a list started the program, so a draft of the owner may come back in the step of cmd+n; one window more than the steps opened, or one that nobody recorded, takes `made` away. Only windows that were once on the screen count (programs hold others that never are), and the last count is just before the close step.
 - `others`: another agent worked in the window, so it counts as used by somebody else (`his`); that agent never gets it as its own.
 
 **A2. `desktop.windows.ts`:** `listWindows(onScreen: boolean): {id, pid}[] | null`. `bun:ffi` on `CGWindowListCopyWindowInfo`, layer 0 only, front to back; no titles. Null on any failure: then nothing is recorded or closed. Run it 100 times on this Mac: over 10 ms per call, stop and report. Also check with `desktop see` that a YouTube tab is a `tab` named "YouTube".
@@ -57,11 +58,11 @@ Files: new `src/server/desktop.tidy.ts`, `desktop.broker.ts`, `desktop.step.ts`,
 - cmd+n with 3 typed windows of this agent in that app: refuse.
 
 **B3. Tidy (`createTidy(host).run(agent, close)`).** `release` becomes async and tidies in `inTurn` before `lock.release`, at most 8 s. Each entry is pinned with `behind: {pid, windowId}`.
-- Window: `window close`. If the answer has `asks`: `key esc`, keep.
+- Window: `window close`. If the answer has `asks`: click its one Cancel / Batal, else `key esc` (the helper refuses that behind other windows), and keep. A question not seen to go is told.
 - Tab: click it by its unique title, check the title and, directly before the press, that its window is still the program's main one; cmd+w, click the former tab again.
 - Keep if: in front at the end, `his`, `wrote`, title not found, or a protected program.
 - New `ActOptions.tidy: true | "discard"`, handled in `weigh`: a verdict `ask` becomes a refusal, so the owner is never asked. "discard" lets only risk `delete` pass.
-- `desktop release --close` (`AgentCall` release gets `close?: true`) also closes the agent's kept front window and its typed, untouched ones. With every proof (`mayDrop`) it presses Delete / Don't Save / Hapus / Jangan Simpan, and only when the look holds exactly one such button, one Save and one Cancel; else esc. Never `his`.
+- `desktop release --close` (`AgentCall` release gets `close?: true`) also closes the agent's kept front window and its typed, untouched ones. With every proof (`mayDrop`) it presses Delete / Don't Save / Hapus / Jangan Simpan, and only when the look holds exactly one such button, one Save and one Cancel; else the question is taken back as above. Never `his`.
 - Kept entries become `told`; a later plain release ignores them.
 
 **B4. A chat that forgets or dies:** one `deps.after(600_000)` per agent, renewed by each call, runs the same tidy. Mac busy, paused or locked: again after 60 s, 10 times, then drop. Sampling every 2 s runs only while entries exist. The helper stops watching the owner's hand 130 s after its last request, so for these 10 minutes at most the sampling sends `settle {fills: true}` once a minute (it reads and touches nothing); a time without watching takes `sure` from every entry, and what is in front then is `his`. End of a list or turn closes nothing, as the chat may go on.
@@ -98,7 +99,7 @@ Files: `src/guide/guide.desktop.ts`, `src/voice/quick.words.ts`, `scripts/deskto
 | 10 | Chat opened YouTube, in front | stays, told |
 | 11 | Owner opens a window during the list | never recorded |
 | 12 | Owner clicked the agent's window | stays, also with `--close` |
-| 13 | Close asks to save | esc, stays |
+| 13 | Close asks to save | Cancel, stays |
 | 14 | Agent never releases | same tidy after 10 min |
 | 15 | Another agent works then | retried after 60 s |
 | 16 | App started by agent, no window left | the program stays |
