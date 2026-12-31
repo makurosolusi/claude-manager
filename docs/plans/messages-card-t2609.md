@@ -120,6 +120,13 @@ Laptop → node: a stdin line `{"watch":true}` or `{"badges":[…]}`. Node → l
 - Our Mac is off, without permission or not a Mac: its line stays as it is, and the other Mac's rows still show.
 - A row of the other Mac says "on air-malik", and "on air-malik · as of 14:05" when old. A click opens the web page, as today from another computer.
 
+### Icons of the other Mac's apps
+The office Mac has neither Telegram nor WhatsApp, so without this every row there shows a letter.
+- `SharedApp` gains `icon?`: the app's 64 px PNG in base64. It goes over the line once per watch and app, never with every number.
+- From the wire: at most 16,384 characters an icon and 131,072 in one list, and it must start like a PNG; what does not fit is dropped and the app stays, with its letter. A line with badges may be 163,840 bytes.
+- The hub keeps an icon as long as the app's numbers. The page is told by `from.icon: true` that there is one, and `GET /api/messages/icon` serves it.
+- Making an icon never delays the numbers by more than 2 s: they go without it, and it follows with the next reading.
+
 ### Cases
 1. Laptop asleep: "as of" after 150 s, gone after 30 min.
 2. An old version on one side: only this Mac's apps, no error and no log line.
