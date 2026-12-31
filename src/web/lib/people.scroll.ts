@@ -170,14 +170,19 @@ export function useChatScroll({ messages, loaded, firstUnread, unread = false, m
   return { box, inner, onScroll, toBottom, show, line, atBottom, unseen: atBottom ? 0 : theirsFrom(messages, seen + 1) };
 }
 
+/** How much of an element ending at `bottom` a phone's keyboard covers. What the page keeps below the window is not covered: it scrolls into sight. */
+export function coveredBelow(bottom: number, windowHeight: number, view: Pick<VisualViewport, "height" | "offsetTop" | "scale">): number {
+  return view.scale > 1.01 ? 0 : Math.max(0, Math.round(Math.min(bottom, windowHeight) - (view.offsetTop + view.height)));
+}
+
 /** Lifts the element's content over a phone's keyboard, which covers the page instead of shrinking it. */
 export function useAboveKeyboard(el: HTMLElement | null): void {
   useEffect(() => {
     const view = window.visualViewport;
     if (!view || !el) return;
     const fit = () => {
-      const covered = view.scale > 1.01 ? 0 : el.getBoundingClientRect().bottom - (view.offsetTop + view.height);
-      el.style.paddingBottom = covered > 1 ? `${Math.round(covered)}px` : "";
+      const covered = coveredBelow(el.getBoundingClientRect().bottom, document.documentElement.clientHeight, view);
+      el.style.paddingBottom = covered > 1 ? `${covered}px` : "";
     };
     fit();
     view.addEventListener("resize", fit);

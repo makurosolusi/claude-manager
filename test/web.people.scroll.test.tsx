@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { createElement as h } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { useChatScroll } from "../src/web/lib/people.scroll.ts";
+import { coveredBelow, useChatScroll } from "../src/web/lib/people.scroll.ts";
 import type { ShownMessage } from "../src/web/lib/people.text.ts";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -263,4 +263,16 @@ test("a browser without IntersectionObserver: a new message and scrolling still 
     await r.wait();
     expect(r.seen).toEqual([5, 6]);
   } finally { globalThis.IntersectionObserver = had; }
+});
+
+test("only what a phone's keyboard covers is lifted, not what the page keeps below the window", () => {
+  const all = { height: 800, offsetTop: 0, scale: 1 };
+  const keyboard = { height: 500, offsetTop: 0, scale: 1 };
+  expect(coveredBelow(700, 800, all)).toBe(0);
+  expect(coveredBelow(1180, 800, all)).toBe(0); // the card is half under the fold: no keyboard
+  expect(coveredBelow(800, 800, keyboard)).toBe(300);
+  expect(coveredBelow(1180, 800, keyboard)).toBe(300);
+  expect(coveredBelow(800, 800, { ...keyboard, offsetTop: 100 })).toBe(200); // the phone moved the page up itself
+  expect(coveredBelow(450, 800, keyboard)).toBe(0);
+  expect(coveredBelow(800, 800, { ...keyboard, scale: 1.6 })).toBe(0); // zoomed in
 });
