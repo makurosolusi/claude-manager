@@ -14,9 +14,9 @@ import { copySelection, readCopyOnSelect } from "@/lib/selection.actions.ts";
 import { checkName } from "@/lib/terminal.names.ts";
 import { MENU_SAY, splitItems, TerminalMenu, type Arrange, type Say } from "@/components/terminal.menu.tsx";
 import { ContextMenu } from "@/components/workspace.context.menu.tsx";
-import { Toast } from "@/components/toaster.tsx";
+import { ACTION_TOAST_MS, Toast } from "@/components/toaster.tsx";
 import { AwayPlace, useShellWindows } from "@/components/workspace.shell.away.tsx";
-import { landingAt,LandingArea, landingRect, movedText, moveTarget, PANE_GAP_PX, PaneDivider, PaneHead, Tab, TabLine, useTabDrag, type Landing } from "@/components/workspace.shell.panes.tsx";
+import { landingAt, LandingArea, landingRect, movedText, moveTarget, PANE_GAP_PX, PaneDivider, PaneHead, Tab, TabLine, useTabDrag, type Landing } from "@/components/workspace.shell.panes.tsx";
 import { ShellView } from "@/components/workspace.shell.view.tsx";
 import { liveSuggestions, SuggestionChips } from "@/components/workspace.suggestions.tsx";
 import { endTitle, type Suggestion, type useShells } from "@/lib/workspace.shells.ts";
@@ -66,7 +66,7 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
   /** The strip's split button that is open: the terminal it splits and the button that gets the focus back. */
   const [splitMenu, setSplitMenu] = useState<{ at: { x: number; y: number }; id: string; from: HTMLElement } | null>(null);
   const [ending, setEnding] = useState<{ id: string; name: string; command: string } | null>(null);
-  const [say, setSay] = useState<(Say & { stays?: true }) | null>(null);
+  const [say, setSay] = useState<(Say & { long?: true }) | null>(null);
   const [said, setSaid] = useState("");
   const closeSay = useCallback(() => setSay(null), []);
   const terms = useRef(new Map<string, Terminal>());
@@ -108,7 +108,7 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
   const tabsOf = (pane: string) => all.filter((p) => alone || p.id === pane).flatMap((p) => p.tabs).flatMap((id) => byId.get(id) ?? []);
 
   const own = useShellWindows({
-    root: shells.root, off: phone, blocked: (text) => setSay({ tone: "info", text, stays: true }), // he has to do something about it
+    root: shells.root, off: phone, blocked: (text) => setSay({ tone: "info", text, long: true }), // something to do, but it lies over the button he then presses again
     sizeOf: (id) => rectOf(paneOf(layout, id)?.id ?? layout.focus) ?? size,
   });
 
@@ -245,7 +245,7 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
         onClose={() => { splitMenu?.from.focus(); setSplitMenu(null); }} />
       <ConfirmDialog open={ending !== null} destructive title={endTitle(ending?.command ?? "")} body={t.closing(ending?.name ?? "")} confirmLabel={t.end} cancelLabel={t.keep}
         onCancel={() => setEnding(null)} onConfirm={() => { const e = ending; setEnding(null); if (e) void close(e.id, true); }} />
-      {say && <Toast tone={say.tone} autoDismissMs={say.stays ? undefined : TOAST_MS} onClose={closeSay}>{say.text}</Toast>}
+      {say && <Toast tone={say.tone} autoDismissMs={say.long ? ACTION_TOAST_MS : TOAST_MS} onClose={closeSay}>{say.text}</Toast>}
     </>
   );
 }

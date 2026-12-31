@@ -148,15 +148,15 @@ test("typing reaches the terminal; an agent's shows its name, and its log takes 
   expect([text().includes("Rima"), typed()]).toEqual([true, 0]);
 });
 
-test("Bring it back is one button in the bar, in both languages", async () => {
+test("Back to the dashboard is one button in the bar, in both languages", async () => {
   await open([shell()]);
-  await act(async () => press(box, "Bring it back"));
+  await act(async () => press(box, "Back to the dashboard"));
   expect(backs).toBe(1);
   await act(async () => root!.unmount());
   setCurrentLang("id");
   await open([shell({ state: "exited", exit: { code: 2, signal: null } })]);
   expect(text()).toContain("Berhenti dengan kode 2");
-  await act(async () => press(box, "Kembalikan ke sini"));
+  await act(async () => press(box, "Kembalikan ke dashboard"));
   expect(backs).toBe(2);
 });
 

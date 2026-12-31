@@ -25,8 +25,8 @@ const TOAST_MS = 1800;
 const UNKNOWN_ROOT = [400, 404];
 
 const SAY = words(
-  { back: "Bring it back", again: "Try again", ended: (code: number | null | undefined, signal: string | null | undefined) => `Ended${code != null ? ` with code ${code}` : signal ? ` by ${signal}` : ""}` },
-  { back: "Kembalikan ke sini", again: "Coba lagi", ended: (code, signal) => `Berhenti${code != null ? ` dengan kode ${code}` : signal ? ` oleh ${signal}` : ""}` },
+  { back: "Back to the dashboard", again: "Try again", ended: (code: number | null | undefined, signal: string | null | undefined) => `Ended${code != null ? ` with code ${code}` : signal ? ` by ${signal}` : ""}` },
+  { back: "Kembalikan ke dashboard", again: "Coba lagi", ended: (code, signal) => `Berhenti${code != null ? ` dengan kode ${code}` : signal ? ` oleh ${signal}` : ""}` },
 );
 
 /** One shell of a project, as the panel's list has it. Unlike `useShells` it knows no layout, so the panel's stored one stays as it is. */

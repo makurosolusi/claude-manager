@@ -21,7 +21,7 @@ He uses Chrome on a Mac, dark theme, Indonesian, often over a slow network. He d
 - Address `#/terminal?root=<id>&shell=<id>&pop=1`. `src/web/main.tsx` decides before the app is drawn: this address draws only the terminal window. None of the
   app's parts runs there: no side bar, no voice, no reply sounds, no notices, no companion, no offers, no kept view (`writeTab`, `keepScroll`).
 - One bar of 36 px: the terminal's name (cut, whole in its tooltip), its state as on the tab, the agent's name when an agent opened it, and on the right one
-  icon "Bring it back" / "Kembalikan ke sini" (`PanelRightClose` or what the panel uses for the like). Below it the terminal fills the window.
+  icon "Back to the dashboard" / "Kembalikan ke dashboard" (`PanelRightClose` or what the panel uses for the like). Below it the terminal fills the window.
 - The browser window's title is "<terminal> · <project>", so that he finds it in Mission Control.
 - Right-click menu as in the panel, without the entries for places and for the open chat. The same keys for copy, paste and clear.
 - Theme and language follow the app, also when he changes them in the other window.

@@ -455,7 +455,7 @@ describe("a terminal in a window of its own", () => {
     expect([places(), inView(), asked, held[0]!.place()]).toEqual([[], ["a"], ["a"], "back"]);
   });
 
-  test("blocked: one notice that stays, and nothing moves", async () => {
+  test("blocked: one notice, and nothing moves", async () => {
     await start(shell("a"));
     blocks = true;
     await act(async () => press(box, WINDOW));

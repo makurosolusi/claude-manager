@@ -101,7 +101,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
   const shells = useShells(socket, rootId, built, open && tab === "terminal");
   /** A notice's "Show terminal": where the terminal is now. */
   const showShell = (id: string) => { if (!shells.toFront(id)) { shells.select(id); setTab("terminal"); } };
-  const unseenShell =Object.keys(shells.state.activity).length > 0;
+  const unseenShell = Object.keys(shells.state.activity).length > 0;
   const onToast = useCallback((t: string) => setToast({ text: t }), []);
   const hideToast = useCallback(() => setToast(null), []);
   const pv = usePreviews(rootId, built && open, open && tab === "preview");

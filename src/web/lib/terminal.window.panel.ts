@@ -39,7 +39,7 @@ export function createTerminalWindows(env: WindowsEnv) {
   const opening = new Map<string, ReturnType<typeof setTimeout>>();
   /** Asked back by the person, still held. */
   const asked = new Set<string>();
-  /** Just let go. The window's own word that he pressed "Bring it back" may come after its lock is free. */
+  /** Just let go. The window's own word that he pressed "Back to the dashboard" may come after its lock is free. */
   const left = new Set<string>();
   /** The projects on this page, each with how many parts of it look. */
   const roots = new Map<string, number>();
