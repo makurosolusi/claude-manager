@@ -31,7 +31,7 @@ const TRASH_RE = /\b(?:trash|bin|tong sampah|sampah)\b/i;
 /** Dots at the end only say that something goes on, as in "Loading...". */
 const isSentence = (s: string): boolean => /\p{L}.*(?:\?|[.!]$)/u.test(s) && !(s.endsWith("...") && !s.includes("?"));
 /** "deleteButton" and "quit-btn" as the words "delete" and "quit". */
-export const idWords =(id: string): string =>
+export const idWords = (id: string): string =>
   id.replace(/([\p{Ll}\d])(\p{Lu})/gu, "$1 $2").replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2").replace(/[^\p{L}\d]+/gu, " ").replace(/\b(?:button|btn|icon|image|item|control)\b/gi, " ");
 
 const isHarmless = (text: string): boolean => {
