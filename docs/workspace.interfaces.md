@@ -211,9 +211,10 @@ All routes need `?root=<id from /roots>`. GETs use `checkRead`, writes use `chec
 | Client to server | Notes |
 |---|---|
 | `fsub{root}` / `funsub{root}` | Watch a project (id). Needed before any `shsub` for its shells. 404 for an unknown project. |
-| `shsub{id}` / `shunsub{id}` | A repeat `shsub` resends a fresh snapshot. 403 until the project's `fsub`. |
+| `shsub{id, acks?}` / `shunsub{id}` | A repeat `shsub` resends a fresh snapshot. 403 until the project's `fsub`. With `acks: true` the page reports what it has drawn (`shack`): more than 512 KiB behind it is skipped, and gets a fresh snapshot once at most 64 KiB is left. Without it the page gets everything, and a socket that falls too far behind is closed. |
+| `shack{id, bytes}` | Raw bytes of the shell drawn since the last `shack` (or `shsub`). Say it once drawn, not at receipt. |
 | `shin{id, data}` | base64, at most `MAX_TIN_BYTES` (64 KiB). |
-| `shresize{id, cols, rows}` | 1-500 x 1-200; last writer wins. |
+| `shresize{id, cols, rows, claim?}` | 1-500 x 1-200. Counts from the view that holds the size; `claim: true` takes the hold. |
 
 | Server to client | Notes |
 |---|---|
