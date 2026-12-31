@@ -79,4 +79,6 @@ Changed against "Decided" above:
 
 **Checked since:** bundle ids, web pages and phone links are in the research note, section 8. WhatsApp and Slack cut our reference to their window, so a second click would open a second one. Therefore: on the Mac where the real app runs, a click brings the real app forward (`open`), no window. Elsewhere the page remembers for this visit that it opened that app and the button says "Open again", so a second window is his choice, never a surprise.
 
+**As built:** `here` counts only a loopback address (`isLocal`), not another address of this Mac: a page opened over the network gets the web address or "Open it on the Mac".
+
 **Still to check:** the phone links on a real iPhone and Android.

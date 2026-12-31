@@ -113,7 +113,7 @@ describe("the numbers", () => {
     const five = [wa("3"), slack("99+"), slack("•"), slack(""), slack(null), { ...slack("0"), count: 0 }];
     expect(five.map(badgeText)).toEqual(["3 unread", "99+ unread", "New messages", "No unread badge", "Couldn't be read", "No unread badge"]);
     setCurrentLang("id");
-    expect(five.map(badgeText)).toEqual(["3 belum dibaca", "99+ belum dibaca", "Ada pesan baru", "Tanpa angka baru", "Tidak terbaca", "Tanpa angka baru"]);
+    expect(five.map(badgeText)).toEqual(["3 belum dibaca", "99+ belum dibaca", "Ada pesan baru", "Tidak ada tanda baru", "Belum diketahui", "Tidak ada tanda baru"]);
   });
 
   test("a badge without a number stands among the unread ones", () => {
@@ -364,7 +364,7 @@ describe("a click", () => {
     await open(ok([wa("3")]));
     click(WHATSAPP);
     await settle();
-    expect(said()).toContain("Couldn't open WhatsApp. open exited with 1");
+    expect(said()).toContain("Couldn't open WhatsApp. Try again, or open it on the Mac itself.");
     expect(warned.mock.calls).toEqual([["messages card: opening an app failed: open exited with 1"]]);
     postAnswer = async () => Response.json({ ok: true });
     click(WHATSAPP);

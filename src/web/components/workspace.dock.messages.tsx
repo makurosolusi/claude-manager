@@ -34,16 +34,16 @@ const SAY = words(
     off: ["Turn on Mouse & keyboard", " to see unread numbers."], permission: ["Accessibility is off", ", so the numbers can't be read."],
     since: (at: string) => `Not known since ${at}.`, never: "Not read yet.", noApps: "No chat app is running on this Mac.",
     list: "Chat apps", apps: "your chat apps", onMac: "Open it on the Mac", again: "Open again", open: (name: string) => `Open ${name}`,
-    blocked: "Your browser blocked the window.", failed: (name: string, why: string) => `Couldn't open ${name}. ${why}`,
+    blocked: "Your browser blocked the window.", failed: (name: string) => `Couldn't open ${name}. Try again, or open it on the Mac itself.`,
     actions: (name: string) => `Actions for ${name}`, hide: "Hide", hidden: (n: number) => `${n} hidden · Show`,
   },
   {
-    unread: (n) => `${n} belum dibaca`, atLeast: (n) => `sedikitnya ${n} belum dibaca`, fresh: "Ada pesan baru", none: "Tanpa angka baru", unreadable: "Tidak terbaca",
+    unread: (n) => `${n} belum dibaca`, atLeast: (n) => `sedikitnya ${n} belum dibaca`, fresh: "Ada pesan baru", none: "Tidak ada tanda baru", unreadable: "Belum diketahui",
     one: "pesan belum dibaca", many: "pesan belum dibaca",
     off: ["Nyalakan Mouse dan keyboard", " untuk melihat angka belum dibaca."], permission: ["Accessibility mati", ", jadi angkanya tidak bisa dibaca."],
     since: (at) => `Tidak diketahui sejak ${at}.`, never: "Belum terbaca.", noApps: "Tidak ada aplikasi chat yang berjalan di Mac ini.",
     list: "Aplikasi chat", apps: "aplikasi chat Anda", onMac: "Buka di Mac-nya", again: "Buka lagi", open: (name) => `Buka ${name}`,
-    blocked: "Browser memblokir jendelanya.", failed: (name, why) => `${name} tidak bisa dibuka. ${why}`,
+    blocked: "Browser memblokir jendelanya.", failed: (name) => `${name} tidak bisa dibuka. Coba lagi, atau buka langsung di Mac-nya.`,
     actions: (name) => `Aksi untuk ${name}`, hide: "Sembunyikan", hidden: (n) => `${fmtInt(n)} disembunyikan · Tampilkan`,
   },
 );
@@ -154,7 +154,7 @@ function AppRow({ app, here, main, onHide }: { app: MessagesApp; here: boolean; 
       setWrong(null);
     } catch (e) {
       console.warn(`messages card: opening an app failed: ${whyFailed(e)}`);
-      setWrong({ text: t.failed(name, whyFailed(e)) });
+      setWrong({ text: t.failed(name) });
     } finally {
       opening.current = false;
     }
