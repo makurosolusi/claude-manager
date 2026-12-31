@@ -5,7 +5,7 @@ import { resetAppConversation } from "../src/web/lib/conversation.app.ts";
 import { ClipPlayer, type AudioLike, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { SEQ_WAIT_MS } from "../src/web/lib/voice.queue.ts";
 import { getSpeech, pauseSpeech, resetSpeechStop, resumeSpeech, stopAllSpeech } from "../src/web/lib/voice.stop.ts";
-import { advance, Ctx, deliver, fx, LOUD, M, openMic, QUIET, setup, speak, useConversationFakes } from "./conversation.harness.ts";
+import { advance, Ctx, deliver, fx, LOUD, M, openMic, QUIET, recording, setup, speak, useConversationFakes } from "./conversation.harness.ts";
 
 // Pause and go on for a voice that speaks (T-1141), in the app-wide clip player and in a conversation. No sound: fake players only.
 
@@ -228,46 +228,53 @@ describe("in a conversation", () => {
     h.c.stop();
   });
 
-  test("a pause while the mic is open for talking over the reply closes it", async () => {
+  test("a pause while he can talk over the reply: the mic stays open, but nothing records or reads it until go on", async () => {
     fx.settings = [{ key: "speech.cues.set", value: "soft" }]; // talk-over on (the default)
     const h = await speaking();
-    expect(openMic()).not.toBeNull();
+    expect(recording()).toHaveLength(1);
     pauseSpeech();
     await advance(0);
-    expect(openMic()).toBeNull();
+    expect(openMic()).not.toBeNull();
+    expect(recording()).toHaveLength(0);
     fx.level = LOUD; await advance(BARGE.TRIGGER_MS + BARGE.CONFIRM_MS + 1000);
     expect(h.state()).toBe("speaking");
+    expect(recording()).toHaveLength(0);
     fx.level = QUIET;
     resumeSpeech();
     await advance(0);
+    expect(recording()).toHaveLength(1);
     fx.level = LOUD; await advance(BARGE.TRIGGER_MS + BARGE.CONFIRM_MS + 3 * CONV.TICK_MS);
     expect(fx.sources).toHaveLength(2); // still the resumed sentence
     expect(h.state()).toBe("hearing");
     expect(told).toBe(0);
     fx.level = QUIET; await advance(CONV.END_SILENCE_MS + 200);
     expect(told).toBe(1); // his words
+    expect(fx.streams).toHaveLength(1); // asked for once
     h.c.stop();
   });
 
   test("pause twice, go on: one open mic, also when the next sentence starts", async () => {
     fx.settings = [{ key: "speech.cues.set", value: "soft" }];
     const h = await speaking();
-    const open = () => fx.streams.filter((s) => !s.tracks[0]!.stopped).length;
     pauseSpeech();
     expect(pauseSpeech()).toBe(false); // paused already
     resumeSpeech();
-    pauseSpeech(); // before the mic was granted
+    pauseSpeech(); // before the reply is listened over again
     await advance(100);
-    expect(open()).toBe(0);
+    expect(openMic()).not.toBeNull();
+    expect(recording()).toHaveLength(0);
+    fx.level = LOUD; await advance(BARGE.TRIGGER_MS + BARGE.CONFIRM_MS + 1000);
+    expect(h.state()).toBe("speaking");
+    fx.level = QUIET;
     resumeSpeech();
     expect(resumeSpeech()).toBe(false);
     await advance(100);
-    expect(open()).toBe(1);
-    const asked = fx.streams.length;
+    expect(recording()).toHaveLength(1);
     fx.sources.at(-1)!.onended!();
     await advance(100);
     expect(h.state()).toBe("speaking");
-    expect([open(), fx.streams.length]).toEqual([1, asked]);
+    expect(recording()).toHaveLength(1);
+    expect(fx.streams).toHaveLength(1); // asked for once
     h.c.stop();
   });
 
