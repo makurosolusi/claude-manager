@@ -11,7 +11,10 @@ import { APP_PAGE, APP_PREFIX, buildApp, compress } from "../src/server/app.asse
 // demand), rounded up to the next 1,000.
 // 1,013,000: measured 1,012,128 with Desktop's menu entry, icon and "Needs you" words (all on the opening page, so not on
 // demand), rounded up to the next 1,000.
-const MAX_FIRST_LOAD_GZIP_BYTES = 1_013_000;
+// 1,028,000: measured 1,026,071 with the conversation that survives interruptions, the voice keys (also outside the
+// dashboard) and the held-request card (a voice key must answer the first press on any page, so not on demand), rounded up to
+// the next 1,000 plus 1,000.
+const MAX_FIRST_LOAD_GZIP_BYTES = 1_028_000;
 /** Text only these libraries' code carries: recharts' class names and Monaco's global. */
 const HEAVY = { recharts: "recharts-cartesian-axis", monaco: "MonacoEnvironment" };
 

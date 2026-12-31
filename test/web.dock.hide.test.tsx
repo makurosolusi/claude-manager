@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TOASTER_ID } from "../src/web/components/toaster.tsx";
 import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
 import { forgetReads } from "../src/web/lib/api.client.ts";
 import { DOCK_HIDDEN_KEY, DOCK_KEPT_KEY } from "../src/web/lib/workspace.dock.order.ts";
@@ -51,6 +52,11 @@ test("on a phone the headline comes first, the cost line under it, Customize wid
 
 test("a card's menu hides it, and Undo puts it back as it was", async () => {
   const restore = installTinyDom();
+  // Toasts land in the one shared region; here it is a box the test can read.
+  const notices = tinyBox();
+  const doc = document as unknown as { getElementById: (id: string) => HTMLElement | null };
+  const byId = doc.getElementById;
+  doc.getElementById = (id) => (id === TOASTER_ID ? notices : null);
   forgetReads();
   store.set(DOCK_KEPT_KEY, "needs"); // shown also with nothing waiting
   // Nothing answers while the menu is used. Each read is failed at the end: the page's shared stores wait for the one on
@@ -65,19 +71,20 @@ test("a card's menu hides it, and Undo puts it back as it was", async () => {
     const menu = menuOf(box, "Actions for Notes")!;
     flushSync(() => press(menu, "Hide"));
     expect(store.get(DOCK_HIDDEN_KEY)).toBe("notes");
-    expect(box.textContent).toContain("Notes hidden");
+    expect(notices.textContent).toContain("Notes hidden");
     expect(menuOf(box, "Actions for Notes")).toBeNull();
     expect(menuOf(box, "Actions for Needs you")!.textContent).toContain("Move"); // drawn, with a menu
     expect(menuOf(box, "Actions for Needs you")!.textContent).not.toContain("Hide");
-    flushSync(() => press(box, "Undo"));
+    flushSync(() => press(notices, "Undo"));
     expect(store.has(DOCK_HIDDEN_KEY)).toBe(false);
     expect(store.get(DOCK_KEPT_KEY)).toBe("needs");
-    expect(box.textContent).not.toContain("Notes hidden");
+    expect(notices.textContent).not.toContain("Notes hidden");
   } finally {
     flushSync(() => root.unmount());
     for (const fail of held) fail(new Error("the test is over"));
     await Bun.sleep(20); // React's own scheduled work needs the page
     g.fetch = real.fetch;
+    doc.getElementById = byId;
     restore();
     forgetReads();
   }

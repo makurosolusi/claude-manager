@@ -117,7 +117,7 @@ describe("jobs panel rows", () => {
     let retried = 0;
     const err = renderToStaticMarkup(<JobsLoadError message="offline" retry={() => retried++} />);
     expect(err).toContain('role="alert"');
-    expect(err).toContain("offline");
+    expect(err).toContain("Couldn&#x27;t load the jobs. Offline. Try again.");
     expect(err).toContain(">Retry</button>");
     expect(retried).toBe(0);
     const sk = renderToStaticMarkup(<JobsLoading />);

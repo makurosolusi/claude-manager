@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ManagerRow } from "../src/server/managers.types.ts";
+import { TOASTER_ID } from "../src/web/components/toaster.tsx";
 import { LazyTreeChats, ProjectsPane } from "../src/web/components/workspace.projects.tsx";
 import { latestChats, LatestChats } from "../src/web/components/workspace.rail.latest.tsx";
 import { LiveRow } from "../src/web/components/workspace.recents.tsx";
@@ -38,12 +39,18 @@ let failing = "";
 
 beforeAll(async () => {
   restores.push(installTinyDom(), stubDialog());
+  // Toasts land in the one shared region; here it is a box the test can read.
+  const notices = tinyBox();
+  const doc = document as unknown as { getElementById: (id: string) => HTMLElement | null };
+  const byId = doc.getElementById;
+  doc.getElementById = (id) => (id === TOASTER_ID ? notices : null);
+  restores.push(() => { doc.getElementById = byId; });
   const saved = { fetch: globalThis.fetch, WebSocket: globalThis.WebSocket };
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     calls.push({ url: String(url), body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined });
     if (failing && String(url).includes(failing)) return Response.json({ error: "disk is full" }, { status: 500 });
-    // `approvals` and `requests`: the app keeps the inbox it read for the whole process, so later test files see this answer.
-    return Response.json({ doc: emptySidebar(), etag: "e1", items: [], managers: [], roots: [], workers: [], approvals: [], requests: [] });
+    // `approvals`, `requests` and `closed`: the app keeps the inbox it read for the whole process, so later test files see this answer.
+    return Response.json({ doc: emptySidebar(), etag: "e1", items: [], managers: [], roots: [], workers: [], approvals: [], requests: [], closed: [] });
   }) as never;
   globalThis.WebSocket = class { addEventListener() {} send() {} close() {} } as never;
   restores.push(() => Object.assign(globalThis, saved));
@@ -181,9 +188,10 @@ describe("the chat rows of the tree", () => {
     await p.pick("b1", "Archive");
     expect(calls.find((c) => c.url.endsWith("/chats/archive"))?.body).toEqual({ ids: ["b1"], open: [{ id: "b1", sessionId: "b1" }] });
     expect(location.hash).toBe(here);
-    expect(p.html()).toContain("Archived 1 chat.");
+    const notices = document.getElementById(TOASTER_ID)!; // the box set up in beforeAll
+    expect(notices.textContent).toContain("Archived 1 chat.");
     calls.length = 0;
-    flushSync(() => press(p.box, "Undo"));
+    flushSync(() => press(notices, "Undo"));
     await wait();
     expect(calls.some((c) => c.url.includes("archive") && JSON.stringify(c.body).includes("b1"))).toBe(true);
     await p.close();

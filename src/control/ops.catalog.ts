@@ -145,6 +145,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/tasks/:id/comments", reason: "dashboard only: the owner's own comment on a task, sent to the manager as a note; a manager's notes live in the task's history through its worker reports" },
   { method: "POST", path: "/api/tasks/:id/decide", reason: "dashboard only: the owner's own answer on a request (put off, continue, drop), recorded as the owner and sent to the manager as a note" },
   { method: "POST", path: "/api/policy/requests/:id", reason: CONSENT },
+  { method: "POST", path: "/api/policy/presets/seen", reason: "dashboard only: the owner's click that ends the one-time notice about the default mode; it changes no permission, and the mode itself is set through the existing operation" },
   { method: "POST", path: "/api/agents/:name/upstream", reason: "dashboard only in v1: keep mine / take upstream is a review of a diff the owner reads on the agent page" },
   { method: "POST", path: "/api/devices/pair", reason: "pairing: the phone sends its one-time code" },
   { method: "POST", path: "/api/market/publish", reason: "owner only: it uploads the owner's agents under their market account; an agent publishes through the CLI's `market publish` with the saved token (it never reads it), unless the owner turned marketAgentPublish off; this route is the dashboard's" },

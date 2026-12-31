@@ -174,7 +174,7 @@ describe("plugins", () => {
     const out = panel({ view: { ...pv({ cli: "failed",installed: [], available: [] }), message: "boom" }, onRetry: noop });
     expect(out).toContain('role="alert"');
     expect(out).toContain("lucide-triangle-alert");
-    expect(out).toContain("boom");
+    expect(out).toContain("Couldn&#x27;t list plugins. Boom. Try again.");
     expect(out).toContain(">Retry</button>");
   });
 

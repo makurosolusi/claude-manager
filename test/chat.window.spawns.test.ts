@@ -23,6 +23,7 @@ const NOT_CHATS = [
   "host/job.light.ts", // one scheduled question, answered by one `oneshot` call
   "jobs/job.read.ts", // reads one sentence as a schedule, by one `oneshot` call
   "notes/notes.rec.summary.ts", "peers/peers.desk.ts", "policy/policy.hook.ts", "server/claude.bin.api.ts", "server/side.question.api.ts",
+  "policy/preset.facts.ts", // only asks Claude's version
   "server/quick.api.ts", // only looks up the claude binary for quick.session.ts
   "server/quick.session.ts", // answers spoken words: `claude -p` with no tools, MCP, settings or saved session
   "server/since.summary.ts", "server/workspace.shells.ts", "setup/setup.state.ts",

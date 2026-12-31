@@ -16,8 +16,6 @@ import { setHolderCheck } from "../src/browser/browser.profiles.ts";
 import { AGENT_BROWSER_PIN } from "../src/browser/browser.pin.ts";
 import { ensureAgentBrowser } from "../src/browser/browser.install.ts";
 import { closeById, execVerb, openSession } from "../src/browser/browser.session.ts";
-import { HELD_EXIT } from "../src/browser/browser.gate.ts";
-import { gateRoute } from "../src/server/browser.gate.ts";
 import { start, type PageServer } from "./browser/page.server";
 
 const chrome = await findChrome();
@@ -83,11 +81,7 @@ describe.skipIf(!chrome)("browser smoke (real Chrome)", () => {
     expect((await execVerb(first.id, ["fill", "input[name=user]", "alice"], CALLER, deps)).code).toBe(0);
     // The password goes the stored-secret way (browser.secret.ts), which is not held.
     expect((await execVerb(first.id, ["fill", "input[name=pass]"], CALLER, deps, PASSWORD)).code).toBe(0);
-    // "Sign in" is held for the owner's yes (browser.gate.ts); the owner says yes, then the same click runs.
-    const held = await execVerb(first.id, ["click", "button[type=submit]"], CALLER, deps);
-    expect(held.code).toBe(HELD_EXIT);
-    expect(held.err).toContain('"Sign in"');
-    expect((await gateRoute(first.id, { allow: true }, "127.0.0.1:4567", CALLER, Date.now())).status).toBe(200);
+    // "Sign in" is not held: the page is on this computer (browser.gate.ts, onOwnApp).
     expect((await execVerb(first.id, ["click", "button[type=submit]"], CALLER, deps)).code).toBe(0);
     const url = await execVerb(first.id, ["get", "url"], CALLER, deps);
     expect(url.out).toContain("/account");
