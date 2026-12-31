@@ -1,4 +1,4 @@
-// The address of a terminal's own browser window. Alone in this file and without imports: main.tsx reads it before anything else is loaded.
+// The address of a terminal's own browser window. Alone in this file: it is all of the window that the first load carries.
 
 /** Which terminal the window shows: the project's id and the shell's. */
 export interface TerminalAddress { root: string; shell: string }

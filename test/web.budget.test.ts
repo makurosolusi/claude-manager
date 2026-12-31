@@ -27,13 +27,6 @@ beforeAll(async () => {
   const files = await buildApp();
   const html = await files.get(APP_PAGE)!.text();
   const queue = [...html.matchAll(/<(?:script|link)\b[^>]*?(?:src|href)="([^"]+)"/g)].map((m) => m[1]!.slice(APP_PREFIX.length));
-  // The page's script only chooses: the app, or a terminal's own window. The app is the first load.
-  for (const name of queue.filter((n) => n.endsWith(".js"))) {
-    const choices = new Bun.Transpiler({ loader: "js" }).scanImports(await files.get(name)!.text()).filter((i) => i.kind === "dynamic-import").map((i) => i.path.slice(APP_PREFIX.length));
-    const texts = await Promise.all(choices.map((c) => files.get(c)!.text()));
-    expect(texts.map((t) => t.includes(TERMINAL_WINDOW)).sort()).toEqual([false, true]);
-    queue.push(...choices.filter((_, at) => !texts[at]!.includes(TERMINAL_WINDOW)));
-  }
   first = new Map();
   for (const name of queue) {
     if (first.has(name)) continue;

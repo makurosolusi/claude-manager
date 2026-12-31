@@ -8,7 +8,7 @@ import { holdTerminal, TERMINAL_CHANNEL } from "@/lib/terminal.window.ts";
 import { apiJson } from "@/lib/workspace.files.ts";
 import type { Lang } from "../../lang/lang.ts";
 
-// The page of a terminal's own browser window. main.tsx loads it instead of the app, so nothing of the app runs here: no voice, no
+// The page of a terminal's own browser window. main.tsx starts it instead of the app, so nothing of the app runs here: no voice, no
 // notices, no kept view, no install offer.
 
 startFetch();

@@ -135,5 +135,5 @@ export async function preloadAt(hash: string): Promise<void> {
   await Promise.all([pageAt(hash), ...views].map((page) => page && page.preload()));
 }
 
-// Only in the dashboard's own page: a test that imports the routes has no #root and downloads nothing.
-if (typeof document !== "undefined" && document.getElementById?.("root")) preloadPages(pageAt);
+/** Loads the pages' code ahead of need. Only the dashboard's own page asks: a test, and a terminal's own window, download nothing. */
+export const preloadLinked = (): void => preloadPages(pageAt);
