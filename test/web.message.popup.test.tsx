@@ -161,11 +161,11 @@ describe("the card", () => {
       const two = addCard(addCard([], MSG), { ...MSG, id: "DEV:m2", kind: "answer" })[0]!;
       expect(view({ card: two })).toContain("+1 pesan lebih baru");
       expect(renderToStaticMarkup(<FoldedCount count={2} onExpand={noop} />)).toContain("2 lagi");
-      expect(OFFER_LINE()).toBe("Tampilkan juga saat tab ini di latar belakang?");
+      expect(OFFER_LINE()).toBe("Tampilkan pesan juga saat tab ini di latar belakang?");
     } finally {
       setCurrentLang("en");
     }
-    expect(OFFER_LINE()).toBe("Show these also when this tab is in the background?");
+    expect(OFFER_LINE()).toBe("Show messages also while this tab is in the background?");
   });
 });
 

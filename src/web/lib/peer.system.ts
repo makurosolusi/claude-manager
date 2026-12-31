@@ -83,7 +83,7 @@ export function permissionOf(w: Win = globalThis as Win): Permission {
 export const INSECURE_LINE = secureHint("notifications") ?? secureHint("notifications", { isSecureContext: false })!;
 export const BLOCKED_LINE = "Blocked by the browser. Allow Notifications for this site (the icon left of the address), then reload.";
 export const UNSUPPORTED_LINE = "This browser has no system notifications.";
-const OFFER = words({ line: "Show these also when this tab is in the background?" }, { line: "Tampilkan juga saat tab ini di latar belakang?" });
+const OFFER = words({ line: "Show messages also while this tab is in the background?" }, { line: "Tampilkan pesan juga saat tab ini di latar belakang?" });
 export const OFFER_LINE = (): string => OFFER().line;
 
 /** Call from a click only. */
