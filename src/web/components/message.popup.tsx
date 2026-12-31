@@ -110,7 +110,7 @@ export function MessagePopupView(p: MessagePopupViewProps) {
         {!p.showText ? <p className="text-muted-foreground">{SAY().textHidden}</p>
           // A short text is never clamped, so it cannot be cut at any width.
           : words.text && <p className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", long && "line-clamp-3")}>{words.text}</p>}
-        {p.showText && words.hidden &&<p className="text-xs text-tone-warning-fg">{SAY().hiddenNote}</p>}
+        {p.showText && words.hidden && <p className="text-xs text-tone-warning-fg">{SAY().hiddenNote}</p>}
         {newer > 0 && <p className="text-xs font-medium">{SAY().newer(newer)}</p>}
         {onlyRead && !p.done && <p className="text-xs font-medium">{SAY().onlyRead(d.manager?.name ?? CENTRAL_NAME)}</p>}
         {p.done ? <p role="status" className="text-muted-foreground">{p.done}</p> : (

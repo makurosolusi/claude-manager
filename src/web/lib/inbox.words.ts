@@ -149,7 +149,7 @@ export const STATE_SAY = words(
     onIt: (m: string) => `${m} is on it.`, saidNo: "You declined.", expired: "Expired. Nothing ran.", alreadyExpired: "This request already expired. Nothing ran.",
     decided: "This was already decided.", notRead: (m: string) => `${m} isn't running here, so it has not read the message yet.`,
     notStarted: (m: string) => `${m} isn't running here, so nothing has started yet.`,
-    verb: { message: "let it in", forward: "say yes", redirect: "give it to that manager", reject: "decline","reject-block": "block them" },
+    verb: { message: "let it in", forward: "say yes", redirect: "give it to that manager", reject: "decline", "reject-block": "block them" },
   },
   {
     phoneHint: "Ini bisa dilakukan di komputer Anda.", turnOn: "Nyalakan", yourManager: "Manager Anda", resume: "Lanjutkan", goOn: "Biarkan lanjut", letIn: "Masukkan sekarang",
