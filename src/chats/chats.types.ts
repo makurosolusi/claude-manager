@@ -115,3 +115,16 @@ export interface ChatsError {
   /** wait: when it may be tried again. */
   until?: number;
 }
+
+// ---------------------------------------------------------------- what the page hears
+
+/** Sent on /api/managers/ws to every open page, at most once a CHATS_FRAME_MS: something changed, ask GET /api/chats again. Holds nothing of the messages. */
+export interface ChatsFrame { type: "chats" }
+export const CHATS_FRAME_MS = 700;
+
+// ---------------------------------------------------------------- pictures
+
+/**
+ * GET /:chat/avatar?v=<ChatRow.avatar> and GET /:chat/photo/<message> answer with the picture's bytes. Every read carries the page
+ * token, so the page fetches them itself and draws a blob; a plain link in an <img> is refused.
+ */

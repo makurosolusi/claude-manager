@@ -12,8 +12,12 @@ export const DOCTOR_PROBE_SECRET = "claude-manager-doctor-probe";
 /** The local code-signing keychain's password (install/sign.local.ts): whoever reads it can sign code that inherits the binary's macOS grants. */
 export const SIGN_KEYCHAIN_SECRET = "claude-manager-signing-keychain";
 
+/** His own Telegram account in the Messages card (src/chats/chats.vault.ts): the numbers of his registration, and the signed-in session. */
+export const CHATS_APP_SECRET = "personal-chats-app";
+export const CHATS_SESSION_SECRET = "personal-chats-session";
+
 /** Secrets only the host reads, in-process: `secret exec` and `get` refuse them for everyone, agents and owner (H2). */
-export const HOST_ONLY_SECRETS: readonly string[] = [TELEGRAM_TOKEN_SECRET, TELEGRAM_NODE_SECRET, DEVICE_TOKEN_NAME, ADMIN_TOKEN_NAME, DEVICE_MAP_NAME, READER_TOKEN_NAME, SIGN_KEYCHAIN_SECRET, TTS_TOKEN_SECRET, SPEECH_KEY_OPENAI, SPEECH_KEY_OPENROUTER, SPEECH_KEY_RETIRED];
+export const HOST_ONLY_SECRETS: readonly string[] = [CHATS_APP_SECRET, CHATS_SESSION_SECRET,TELEGRAM_TOKEN_SECRET, TELEGRAM_NODE_SECRET, DEVICE_TOKEN_NAME, ADMIN_TOKEN_NAME, DEVICE_MAP_NAME, READER_TOKEN_NAME, SIGN_KEYCHAIN_SECRET, TTS_TOKEN_SECRET, SPEECH_KEY_OPENAI, SPEECH_KEY_OPENROUTER, SPEECH_KEY_RETIRED];
 
 /**
  * Modules and helpers that read or write vault values in-process. Runtime code an agent runs (`bun -e`, a heredoc, a script
@@ -25,6 +29,8 @@ export const SECRET_CODE_NAMES: readonly string[] = [
   "pickBackend", "macStore", "headlessStore", "desktopStore", "readVaultValue", "readableVaultValues", "vaultValuesByName", "readInboxToken", "readDeviceMap", "storeSecret", "readSecret", "getSecret",
   // The private chat between people (docs/plans/people-chat.md): its modules open the chat, its keys or this device's identity keys.
   "people.crypto", "people.db", "people.store", "people.files", "people.out", "people.send", "people.receive", "people.host", "people.secret", "people.api", "peopleModule", "peers.identity", "ensureIdentity",
+  // His own Telegram conversations (docs/plans/messages-card-t2609.md, step 3): its modules read the session or the messages.
+  "chats.vault", "chats.link", "chats.api", "chatsModule",
 ];
 
 /** A secret's handle: lower-case letters, digits, `-`, `_`, `.`; 1 to 64 characters, starting with a letter or digit. */

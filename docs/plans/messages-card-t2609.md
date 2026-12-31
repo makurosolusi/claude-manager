@@ -169,11 +169,14 @@ The registration numbers stay on this computer. Shipping them with the app, so o
 ### Shapes
 `src/chats/chats.types.ts` is the contract for both sides.
 
+### How the page hears of a change
+The server sends `{ type: "chats" }` over the managers' socket, at most one per 0.7 s, without any content; the page then asks `GET /api/chats`. It is not one of the data topics (`topics.ts`): those make the whole page read again, and a busy group writes every second.
+
 ### Parts
 | Part | Files | Who |
 |---|---|---|
 | 0 contract | `src/chats/chats.types.ts` | me |
-| A server | `src/chats/chats.{vault,map,feed,link}.ts`, `src/server/chats.api.ts`, `api.routes.ts`, `ops.catalog.ts`, `topics.ts`, `view.tab.allow.ts`, `secrets.names.ts`, the two `API_RE` | one worker |
+| A server | `src/chats/chats.{vault,map,feed,link}.ts`, `src/server/chats.api.ts`, `api.routes.ts`, the frame in `managers.ws.ts` (the guard's lists are done, by me) | one worker |
 | B connect | `src/web/components/chats.connect.tsx`, `src/web/lib/chats.paste.ts`, its words | one worker |
 | C list and conversation | `src/web/lib/chats.{client,store,use,say}.ts`, `src/web/components/chats.{list,thread,view}.tsx`, small optional props on `PeopleBubble` and `PeopleComposer`, the card itself | one worker |
 
