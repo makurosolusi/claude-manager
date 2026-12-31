@@ -5,7 +5,7 @@ import { EmptyState } from "@/components/empty.state.tsx";
 import { AwayChip } from "@/components/shell.status.tsx";
 import { copyItem, renameItem, screenItems, TEXT_SAY, type Say } from "@/components/terminal.menu.text.tsx";
 import { Toast } from "@/components/toaster.tsx";
-import { IconButton } from "@/components/ui/icon.button.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ContextMenu } from "@/components/workspace.context.menu.tsx";
 import { NameBox, OwnerMark } from "@/components/workspace.shell.panes.tsx";
@@ -27,8 +27,8 @@ const TOAST_MS = 1800;
 const UNKNOWN_ROOT = [400, 404];
 
 const SAY = words(
-  { back: "Back to the dashboard", again: "Try again", ended: (code: number | null | undefined, signal: string | null | undefined) => `Ended${code != null ? ` with code ${code}` : signal ? ` by ${signal}` : ""}` },
-  { back: "Kembalikan ke dashboard", again: "Coba lagi", ended: (code, signal) => `Berhenti${code != null ? ` dengan kode ${code}` : signal ? ` oleh ${signal}` : ""}` },
+  { back: "Bring back to the dashboard", backShort: "Bring back", again: "Try again", ended: (code: number | null | undefined, signal: string | null | undefined) => `Ended${code != null ? ` with code ${code}` : signal ? ` by ${signal}` : ""}` },
+  { back: "Kembalikan ke dashboard", backShort: "Kembalikan", again: "Coba lagi", ended: (code, signal) => `Berhenti${code != null ? ` dengan kode ${code}` : signal ? ` oleh ${signal}` : ""}` },
 );
 
 /** One shell of a project, as the panel's list has it. Unlike `useShells` it knows no layout, so the panel's stored one stays as it is. */
@@ -115,7 +115,7 @@ export function TerminalWindowShell({ socket, address, gone, onBack }: { socket:
   const ctx = { term: term.current, say: setSay };
   return (
     <>
-      <header draggable={!editing} onDragStart={(e) => { if (!inTextBox(e.target)) carryTerminal(e.dataTransfer, shell.id); }} className={cn("flex h-9 flex-none items-center gap-2 border-b bg-muted/40 pr-1 pl-3 text-[13px]", !editing && "cursor-grab active:cursor-grabbing")}>
+      <header draggable={!editing} onDragStart={(e) => { if (!inTextBox(e.target)) carryTerminal(e.dataTransfer, shell.id); }} className={cn("flex min-h-9 flex-none items-center gap-2 border-b bg-muted/40 pr-1 pl-3 text-[13px]", !editing && "cursor-grab active:cursor-grabbing")}>
         {editing
           ? <NameBox name={shell.title} onDone={(name) => { setEditing(false); term.current?.focus(); if (name !== null) void named(name); }} />
           : <Tooltip content={shell.title} side="bottom" className="min-w-0"><h1 className="min-w-0 truncate font-medium" onDoubleClick={() => !exited && setEditing(true)}>{shell.title}</h1></Tooltip>}
@@ -124,7 +124,7 @@ export function TerminalWindowShell({ socket, address, gone, onBack }: { socket:
           {exited ? <><CircleCheck aria-hidden className="size-3 flex-none" />{t.ended(shell.exit?.code, shell.exit?.signal)}</> : <span className="sr-only">{shellStatus(shell, false)}</span>}
         </span>
         <AwayChip away={lost} wide />
-        <span className="ml-auto flex flex-none"><IconButton label={t.back} onClick={onBack} className="size-7"><PanelRightClose aria-hidden className="size-4" /></IconButton></span>
+        <Button type="button" variant="ghost" size="sm" aria-label={t.back} title={t.back} onClick={onBack} className="ml-auto h-7"><PanelRightClose aria-hidden className="size-4" /><span className="max-[260px]:hidden">{t.backShort}</span></Button>
       </header>
       <ShellView socket={socket} shell={shell} shown takes onTerm={onTerm} onMenu={setMenu} onSelected={copied} />
       <ContextMenu at={menu} label={TEXT_SAY().menu} items={menu ? [copyItem(ctx), ...screenItems(ctx), ...(exited ? [] : [renameItem(() => setEditing(true))])] : []}

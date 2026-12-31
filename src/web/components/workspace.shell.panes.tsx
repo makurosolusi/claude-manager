@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
-import { AppWindow, CircleCheck, Sparkles, X } from "lucide-react";
+import { AppWindow, CircleCheck, PanelRightClose, Sparkles, X } from "lucide-react";
 import { IconButton } from "@/components/workspace.panel.ui.tsx";
 import { cn } from "@/lib/cn.ts";
 import { dropSide, equalize, fits, move, neighbour, paneOf, panes, roomFor, setRatio, type DividerRect, type Edge, type Layout, type Node, type PaneRect, type Rect, type Side, type Split } from "@/lib/terminal.layout.ts";
@@ -23,6 +23,7 @@ const SAY = words(
     resize: "Resize terminals", how: "Drag to resize, double-click to make both halves equal",
     moved: { left: (name: string) => `Moved ${name} to the left`, right: (name: string) => `Moved ${name} to the right`, up: (name: string) => `Moved ${name} up`, down: (name: string) => `Moved ${name} down`, center: (name: string) => `Moved ${name} to another part` },
     placed: (name: string, at: number) => `Moved ${name} to place ${at}`,
+    bringHere: "Drop to bring it back here",
   },
   {
     rename: (name) => `Ganti nama ${name}`, tip: (name, status) => `${name}: ${status}. Klik dua kali untuk ganti nama.`, drag: "Seret untuk memindah.", opener: (name) => `Dibuka oleh ${name}`,
@@ -30,6 +31,7 @@ const SAY = words(
     resize: "Ubah ukuran terminal", how: "Seret untuk ubah ukuran, klik dua kali untuk samakan ukuran",
     moved: { left: (name) => `${name} dipindah ke kiri`, right: (name) => `${name} dipindah ke kanan`, up: (name) => `${name} dipindah ke atas`, down: (name) => `${name} dipindah ke bawah`, center: (name) => `${name} dipindah ke bagian lain` },
     placed: (name, at) => `${name} dipindah ke posisi ${at}`,
+    bringHere: "Lepaskan untuk mengembalikannya ke sini",
   },
 );
 
@@ -215,9 +217,22 @@ export function TabLine({ className }: { className?: string }) {
   return <span aria-hidden data-landing="line" className={cn("pointer-events-none h-5 w-0.5 flex-none self-center rounded-full bg-primary", className)} />;
 }
 
-/** The translucent area a dragged tab would take. */
-export function LandingArea({ rect }: { rect: Rect }) {
-  return <div aria-hidden data-landing="area" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }} className="pointer-events-none absolute z-10 rounded-md border-2 border-primary/60 bg-primary/20" />;
+/** Smallest area that holds the card with its words. */
+const WORDS_MIN = { w: 220, h: 90 };
+
+/** The area a dragged tab would take. `back`: it comes from its own window, so the area says what letting go does, as ChatDropZone. */
+export function LandingArea({ rect, back }: { rect: Rect; back?: boolean }) {
+  const style = { left: rect.x, top: rect.y, width: rect.w, height: rect.h };
+  if (!back) return <div aria-hidden data-landing="area" style={style} className="pointer-events-none absolute z-10 rounded-md border-2 border-primary/60 bg-primary/20" />;
+  const small = rect.w < WORDS_MIN.w || rect.h < WORDS_MIN.h;
+  return (
+    <div role="presentation" data-landing="area" style={style} className="pointer-events-none absolute z-10 flex items-center justify-center rounded-md border-2 border-dashed border-ring bg-primary/10">
+      <p className={cn("flex items-center gap-2 rounded-2xl border bg-card text-sm font-medium shadow-md", small ? "p-2" : "mx-2 px-4 py-3")}>
+        <PanelRightClose aria-hidden className="size-4 flex-none text-muted-foreground" />
+        <span className={small ? "sr-only" : undefined}>{SAY().bringHere}</span>
+      </p>
+    </div>
+  );
 }
 
 /** The top of a pane (its strip and what belongs under it); tells its height, so the terminal starts below it. `rect` null: the whole width. */

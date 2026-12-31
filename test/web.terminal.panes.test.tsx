@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { ShellTab } from "../src/web/components/workspace.shell.tsx";
 import { dragBar, landingAt, landingRect, moveTarget, PANE_GAP_PX } from "../src/web/components/workspace.shell.panes.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
@@ -468,13 +469,46 @@ describe("a terminal in a window of its own", () => {
     expect([places(), inView()]).toEqual([[], ["b"]]);
   });
 
-  test("blocked: one notice, and nothing moves", async () => {
-    await start(shell("a"));
-    blocks = true;
-    await act(async () => press(box, WINDOW));
-    await act(async () => press(box, WINDOW));
-    const text = "The browser blocked the window. Allow pop-ups for this page, then try again.";
-    expect([document.body.textContent!.split(text).length - 1, places(), inView()]).toEqual([1, [], ["a"]]);
+  describe("blocked", () => {
+    const text = "The browser blocked the window. Allow pop-ups for this page.";
+    const says = () => document.body.textContent!.split(text).length - 1;
+    const openIt = () => act(async () => press(document.body, "Open window"));
+    let found: typeof document.getElementById;
+    beforeAll(() => { // the notice's button looks for the terminal's tab
+      found = document.getElementById;
+      document.getElementById = ((id: string) => attr("id", id)[0] ?? null) as never;
+    });
+    afterAll(() => { document.getElementById = found; });
+    const blockedPress = async () => {
+      await start(shell("a"));
+      blocks = true;
+      await act(async () => press(box, WINDOW));
+    };
+
+    test("one notice, and nothing moves", async () => {
+      await blockedPress();
+      await act(async () => press(box, WINDOW));
+      expect([says(), places(), inView()]).toEqual([1, [], ["a"]]);
+    });
+
+    test("its button opens the window, as large as the part is then; still blocked, the same notice stays", async () => {
+      await blockedPress();
+      await openIt();
+      expect([says(), wins.length]).toEqual([1, 0]);
+      await splitKey(); // the part is half as wide now
+      blocks = false;
+      await openIt();
+      expect([says(), wins.map((w) => w.features)]).toEqual([0, ["popup,width=640,height=600"]]); // the narrowest window there is, no longer the whole 800
+    });
+
+    test("the terminal was closed meanwhile: the button does nothing", async () => {
+      await blockedPress();
+      blocks = false;
+      items.splice(0, 1);
+      await act(async () => heard.get("sh.list")!.forEach((f) => f({ root: "proj", items: [] })));
+      await openIt();
+      expect([wins.length, says()]).toEqual([0, 0]);
+    });
   });
 
   test("the key does the same; on a phone there is no button, no entry, and the key is the shell's own", async () => {
@@ -629,6 +663,54 @@ describe("a terminal in a window of its own", () => {
       const kept = readLayout("proj");
       await act(async () => propsOf(area()).onDrop!(event("b", 790, 300)));
       expect([strips(), readLayout("proj"), attr("data-landing").length]).toEqual([["a"], kept, 0]);
+    });
+
+    describe("the area a terminal comes back to", () => {
+      const WORDS = "Drop to bring it back here";
+      const lit = () => attr("data-landing", "area").map((e) => [e.textContent, e.getAttribute("class")!.includes("border-dashed")]);
+      const unseen = () => attr("data-away").map((e) => e.getAttribute("class")!.split(" ").includes("invisible"));
+      const over = (id: string, y = 590, x = 400) => act(async () => propsOf(area()).onDragOver!(event(id, x, y)));
+      const away = async () => { await start(shell("a"), shell("b")); await arrive("a"); };
+      afterEach(() => setCurrentLang("en"));
+
+      test("from its window: words, the notice behind out of sight; both as before once the drag leaves", async () => {
+        await away();
+        await over("a");
+        expect([lit(), unseen()]).toEqual([[[WORDS, true]], [true]]);
+        await act(async () => propsOf(area()).onDragLeave!(event("a", 400, 590)));
+        expect([lit(), unseen()]).toEqual([[], [false]]);
+        await over("a");
+        await act(async () => { propsOf(area()).onDrop!(event("a", 400, 590)); await Bun.sleep(30); });
+        expect([lit(), places()]).toEqual([[], []]);
+      });
+
+      test("in Indonesian", async () => {
+        setCurrentLang("id");
+        await away();
+        await over("a");
+        expect(lit()).toEqual([["Lepaskan untuk mengembalikannya ke sini", true]]);
+      });
+
+      test("a tab of this panel, also one that is away: the plain area without words", async () => {
+        await away();
+        await act(async () => propsOf(attr("data-shell", "a")[0]!).onDragStart!(event("a", 10, 10)));
+        await over("a");
+        expect([lit(), unseen()]).toEqual([[["", false]], [false]]);
+      });
+
+      for (const [name, w, h] of [["narrow", 200, 600], ["low", 800, 80]] as const) {
+        test(`a ${name} area: only the icon, the words for screen readers`, async () => {
+          const create = document.createElement;
+          document.createElement = ((tag: string) => Object.assign(create(tag), { clientHeight: h })) as never;
+          dom.clientWidth = () => w;
+          try {
+            await away();
+            await over("a", h / 2, w / 2);
+            const words = every(attr("data-landing", "area")[0]!, (e) => e.textContent === WORDS && e.tagName === "SPAN");
+            expect(words.map((e) => e.getAttribute("class"))).toEqual(["sr-only"]);
+          } finally { dom.clientWidth = () => SIZE.w; document.createElement = create; }
+        });
+      }
     });
 
     test("on a phone no tab can be dragged", async () => {

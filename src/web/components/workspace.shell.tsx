@@ -194,6 +194,7 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
   const chatZone = useChatDrop(own.can && drag.own && opens(drag.shell!), (at) => own.openAt(drag.shell!, at));
   const over = drag.over;
   const overRect = over && over.index === undefined ? rectOf(over.pane) : undefined;
+  const comingBack = !!overRect && !drag.own && own.away(drag.shell!); // a drag of this page leaves it in its window
 
   const t = SAY();
   const strip = (pane: string) => {
@@ -249,10 +250,10 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
         })}
         {state.items.filter((s) => own.away(s.id)).map((s) => {
           const r = paneShowing(s.id);
-          return r && <AwayPlace key={s.id} of={own.of(s.id)} style={bodyOf(r)} onUse={() => arrange((l) => focusPane(l, r.id))} />;
+          return r && <AwayPlace key={s.id} of={own.of(s.id)} style={bodyOf(r)} covered={comingBack && r.id === over!.pane} onUse={() => arrange((l) => focusPane(l, r.id))} />;
         })}
         {drawn.dividers.map((d) => <PaneDivider key={d.id} rect={d} layout={layout} drawn={drawn.panes} size={size} arrange={arrange} />)}
-        {over && overRect && <LandingArea rect={landingRect(overRect, over.side)} />}
+        {over && overRect && <LandingArea rect={landingRect(overRect, over.side)} back={comingBack} />}
       </div>
       <p role="status" className="sr-only">{said}</p>
       <TerminalMenu at={menu?.at ?? null} ctx={menu && { term: (!own.away(menu.id) && terms.current.get(menu.id)) || null, chat: chatId, say: setSay, rename: () => setEditing(menu.id), tab: menu.tab, arrange: arrangeOf(menu.id) }}
