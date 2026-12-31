@@ -81,7 +81,7 @@ describe("arranging from the menu", () => {
   });
 
   test("a window of its own comes right after Rename; while the terminal is in it, both ways back to it are there", () => {
-    const window = (away: boolean) => ({ away, open: () => did.push("open"), show: () => did.push("show"), back: () => did.push("back") });
+    const window = (away: boolean, canShow = true) => ({ away, canShow, open: () => did.push("open"), show: () => did.push("show"), back: () => did.push("back") });
     const here = entries(arrange({ window: window(false) }), true);
     expect(here.map((i) => i.id)).toEqual(["rename", "window", "split-right", "split-down"]);
     expect([here[1]!.label, here[1]!.hint, here[2]!.separated]).toEqual(["Move to a new window", "⌥⇧O", true]);
@@ -91,6 +91,9 @@ describe("arranging from the menu", () => {
     did.length = 0;
     for (const i of [here[1]!, there[1]!, there[2]!]) i.onSelect();
     expect(did).toEqual(["open", "show", "back"]);
+    const elsewhere = entries(arrange({ window: window(true, false) }), true);
+    expect(elsewhere.map((i) => i.id)).toEqual(["rename", "window-back", "split-right", "split-down"]);
+    expect([elsewhere[1]!.label, elsewhere[1]!.hint]).toEqual(["Kembalikan ke sini", "⌥⇧O"]);
   });
 
   test("the keys beside the entries are the keys that work", () => {

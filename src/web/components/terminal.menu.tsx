@@ -36,6 +36,8 @@ export const layoutHints = (mac: boolean) => {
 export interface Windowed {
   /** It is in one now. */
   away: boolean;
+  /** This tab opened that window, so it can bring it to the front. */
+  canShow: boolean;
   open: () => void;
   show: () => void;
   back: () => void;
@@ -80,8 +82,8 @@ function windowItems(w: Windowed, hint: string): MenuItem[] {
   const t = MENU_SAY();
   if (!w.away) return [{ id: "window", label: t.toWindow, icon: <SquareArrowOutUpRight aria-hidden />, hint, onSelect: w.open }];
   return [
-    { id: "window-show", label: t.showWindow, icon: <AppWindow aria-hidden />, hint, onSelect: w.show },
-    { id: "window-back", label: t.bringBack, icon: <PanelRightClose aria-hidden />, onSelect: w.back },
+    ...(w.canShow ? [{ id: "window-show", label: t.showWindow, icon: <AppWindow aria-hidden />, hint, onSelect: w.show }] : []),
+    { id: "window-back", label: t.bringBack, icon: <PanelRightClose aria-hidden />, hint: w.canShow ? undefined : hint, onSelect: w.back }, // the key does this then
   ];
 }
 

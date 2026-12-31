@@ -100,6 +100,9 @@ const cardText = () => partText("SECTION");
 
 const undo: (() => void)[] = [];
 const locks = fakeLocks();
+/** The shells whose windows this tab opened, as it keeps them. */
+let openedHere = '["a"]';
+
 beforeAll(() => {
   undo.push(installTinyDom(), stubDialog());
   const g = globalThis as unknown as Record<string, unknown>;
@@ -107,7 +110,7 @@ beforeAll(() => {
   const store = new Map<string, string>();
   put("navigator", { platform: navigator.platform, userAgent: navigator.userAgent, locks: locks.locks });
   put("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k), clear: () => store.clear() });
-  put("sessionStorage", { getItem: () => '["a"]', setItem() {} }); // this tab opened the window of "a"
+  put("sessionStorage", { getItem: () => openedHere, setItem() {} });
   put("IS_REACT_ACT_ENVIRONMENT", true);
   put("MutationObserver", class { observe() {} disconnect() {} });
   put("getComputedStyle", () => ({ getPropertyValue: () => "" }));
@@ -330,6 +333,26 @@ describe("the card beside the panel", () => {
     await act(async () => { free(); await Bun.sleep(20); });
     await act(async () => press(box, "Go to terminal"));
     expect([win.fronts, asked, heard]).toEqual([1, ["a"], []]);
+    off();
+    channel.close();
+  });
+
+  test("Go to terminal in a tab that did not open the window: the panel is asked, and no window", async () => {
+    openedHere = "[]";
+    await start(...three());
+    const channel = new BroadcastChannel(TERMINAL_CHANNEL);
+    let free = () => {};
+    void locks.locks.request(terminalLock({ root: "p1", shell: "a" }), {}, () => new Promise<void>((r) => { free = r; }));
+    channel.postMessage({ type: "here", root: "p1", shell: "a" });
+    const opens: string[] = [];
+    (window as unknown as { open: unknown }).open = (url: string) => (opens.push(url), null);
+    const asked: unknown[] = [];
+    const off = onTerminalShow((id) => asked.push(id));
+    await show({ card: true });
+    await act(async () => press(box, "Go to terminal"));
+    expect([asked, opens]).toEqual([["a"], []]);
+    await act(async () => { free(); await Bun.sleep(20); });
+    openedHere = '["a"]';
     off();
     channel.close();
   });

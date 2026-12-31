@@ -10,9 +10,9 @@ export const LET_GO_MS = 1_000;
 export const LOCK_PREFIX = "cm-term:";
 export const terminalLock = ({ root, shell }: TerminalAddress): string => `${LOCK_PREFIX}${root}:${shell}`;
 
-/** `here`: that window has the lock. `back`: whoever has it lets go. `show`: that window comes to the front. */
-export interface TerminalMessage extends TerminalAddress { type: "here" | "back" | "show" }
-const TYPES: readonly unknown[] = ["here", "back", "show"] satisfies TerminalMessage["type"][];
+/** `here`: that window has the lock. `back`: whoever has it lets go. */
+export interface TerminalMessage extends TerminalAddress { type: "here" | "back" }
+const TYPES: readonly unknown[] = ["here", "back"] satisfies TerminalMessage["type"][];
 
 /** A message of the channel, or null for any other shape (an older or newer page sent it). */
 export function readTerminalMessage(data: unknown): TerminalMessage | null {
@@ -29,8 +29,6 @@ export interface PlaceEnv {
   channel: Pick<BroadcastChannel, "postMessage" | "addEventListener">;
   /** Closes this window; a browser refuses it for one that no script opened. */
   close: () => void;
-  /** Brings this window to the front, as far as the browser allows it without a click in it. */
-  front?: () => void;
   letGoMs?: number;
 }
 
@@ -100,7 +98,6 @@ export function holdTerminal(address: TerminalAddress, env: PlaceEnv) {
     const m = readTerminalMessage(e.data);
     if (m?.root !== address.root || m.shell !== address.shell) return;
     if (m.type === "back") giveBack();
-    else if (m.type === "show" && place === "mine") env.front?.();
     else if (m.type === "here" && place === "back") set("elsewhere"); // it went to another window, not to the dashboard
   });
   void start();

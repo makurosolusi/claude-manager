@@ -20,10 +20,9 @@ function browser(locks: PlaceEnv["locks"] | null = undefined) {
   ear.onmessage = (e) => heard.push(e.data);
   const open = ({ deaf = false, address = AT } = {}) => {
     let closed = 0;
-    let fronts = 0;
     const channel = join();
-    const w = holdTerminal(address, { locks: locks === null ? undefined : (locks ?? own.locks), channel: deaf ? { postMessage: (m) => channel.postMessage(m), addEventListener: () => {} } : channel, close: () => void closed++, front: () => void fronts++, letGoMs: WAIT });
-    return { ...w, closed: () => closed, fronts: () => fronts };
+    const w = holdTerminal(address, { locks: locks === null ? undefined : (locks ?? own.locks), channel: deaf ? { postMessage: (m) => channel.postMessage(m), addEventListener: () => {} } : channel, close: () => void closed++, letGoMs: WAIT });
+    return { ...w, closed: () => closed };
   };
   return { ...own, open, heard, say: (m: unknown) => ear.postMessage(m) };
 }
@@ -45,7 +44,7 @@ describe("the address", () => {
 });
 
 test("a message of another shape is no message", () => {
-  for (const type of ["here", "back", "show"]) expect(readTerminalMessage({ type, ...AT })).toEqual({ type, ...AT } as never);
+  for (const type of ["here", "back"]) expect(readTerminalMessage({ type, ...AT })).toEqual({ type, ...AT } as never);
   for (const bad of [null, undefined, "back", 1, [], {}, { type: "back" }, { type: "close", ...AT }, { type: "back", root: 1, shell: "s1" }]) expect(readTerminalMessage(bad)).toBeNull();
 });
 
@@ -90,22 +89,11 @@ describe("who has the terminal", () => {
     expect([w.place(), w.closed(), b.held()]).toEqual(["back", 1, false]);
     expect(b.heard).toEqual([{ type: "here", ...AT }, { type: "back", ...AT }]); // so the dashboard gives it the keyboard
   });
-  test("asked to show itself, only the window that has the terminal comes to the front", async () => {
-    const b = browser();
-    const first = b.open();
-    await settle();
-    const second = b.open();
-    await settle();
-    b.say({ type: "show", ...AT });
-    b.say({ type: "show", root: "p1", shell: "s2" });
-    await settle(20);
-    expect([first.fronts(), second.fronts(), first.place()]).toEqual([1, 0, "mine"]);
-  });
   test("the dashboard asks for it back over the channel; a message for another terminal or of another shape does nothing", async () => {
     const b = browser();
     const w = b.open();
     await settle();
-    for (const m of [{ type: "back", root: "p1", shell: "s2" }, { type: "back", root: "p2", shell: "s1" }, "back", { type: "show", ...AT }]) b.say(m);
+    for (const m of [{ type: "back", root: "p1", shell: "s2" }, { type: "back", root: "p2", shell: "s1" }, "back", { type: "show", ...AT }]) b.say(m); // `show` is from a page of an earlier version
     await settle(20);
     expect(w.place()).toBe("mine");
     b.say({ type: "back", ...AT });

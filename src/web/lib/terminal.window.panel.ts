@@ -124,16 +124,22 @@ export function createTerminalWindows(env: WindowsEnv) {
     (err: unknown) => console.warn(`terminal window: read the locks: ${String(err)}`),
   );
 
-  /** Brings the terminal's window to the front; false when it has none. Only right in a click or key press. */
+  /**
+   * Brings the terminal's window to the front; false when this tab did not, so that the caller shows the terminal's place instead.
+   * Only the tab that opened a window can: a browser ignores one that focuses itself. Only right in a click or key press.
+   */
   function show(address: TerminalAddress): boolean {
     const name = terminalLock(address);
     if (!away.has(name)) return false;
     let win = refs.get(name);
     if (!win || win.closed) {
       win = openedHere(address) ? env.open("", windowName(address.shell)) ?? undefined : undefined; // finds the window this tab opened before it was reloaded
-      if (win?.location.href === "about:blank") { win.close(); win = undefined; remember(address.shell, false); } // a copied tab has the note, not the window
+      // A copied tab has the note, not the window; drawn again, it offers no "show" any more.
+      if (win?.location.href === "about:blank") { win.close(); win = undefined; remember(address.shell, false); set(name, true); }
     }
-    if (win) { refs.set(name, win); win.focus(); } else say("show", address);
+    if (!win) return false;
+    refs.set(name, win);
+    win.focus();
     return true;
   }
 
@@ -154,7 +160,7 @@ export function createTerminalWindows(env: WindowsEnv) {
     /** Moves the terminal to a window as large as its part. In the click itself, before anything is awaited, or the browser blocks it. */
     open(address: TerminalAddress, part: Size): "blocked" | "opened" {
       const name = terminalLock(address);
-      if (show(address)) return "opened";
+      if (away.has(name)) { if (!show(address)) this.bringBack(address); return "opened"; } // never a second window
       const coming = opening.has(name) ? refs.get(name) : undefined;
       if (coming && !coming.closed) { coming.focus(); return "opened"; }
       settled(name);

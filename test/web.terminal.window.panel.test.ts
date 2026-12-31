@@ -41,9 +41,9 @@ function browser() {
     return { ...w, returned, knows, tab, has: (a = AT) => w.away().has(terminalLock(a)) };
   };
   /** The page in the window: it takes the terminal. */
-  const load = (win: Pick<Win, "close"> & { held?: Win["held"]; focus?: () => void }, address = AT) => {
+  const load = (win: Pick<Win, "close"> & { held?: Win["held"] }, address = AT) => {
     const channel = join();
-    win.held = holdTerminal(address, { locks: own.locks, channel: state.deaf ? { postMessage: (m) => channel.postMessage(m), addEventListener: () => {} } : channel, close: () => win.close(), front: () => win.focus?.(), letGoMs: WAIT });
+    win.held = holdTerminal(address, { locks: own.locks, channel: state.deaf ? { postMessage: (m) => channel.postMessage(m), addEventListener: () => {} } : channel, close: () => win.close(), letGoMs: WAIT });
     return win.held;
   };
   return { ...own, state, opened, dashboard, load, take: (address = AT) => load({ close() {} }, address) };
@@ -186,7 +186,7 @@ describe("to the front", () => {
     expect(d.has()).toBe(true);
     expect([d.show(AT), b.opened.length, b.opened[0]!.fronts]).toEqual([true, 1, 1]);
   });
-  test("only the tab that opened it can show it: another one asks for no window at all", async () => {
+  test("only the tab that opened it can show it: another one is told no, and nothing opens or moves", async () => {
     const b = browser();
     const first = b.dashboard();
     first.open(AT, PART);
@@ -195,12 +195,30 @@ describe("to the front", () => {
     const d = b.dashboard();
     await d.ready;
     expect([first.openedHere(AT), d.openedHere(AT), d.has()]).toEqual([true, false, true]);
-    expect(d.show(AT)).toBe(true);
+    expect([d.show(AT), b.opened.length, b.opened[0]!.fronts, first.show(AT), b.opened[0]!.fronts]).toEqual([false, 1, 0, true, 1]);
+  });
+  test("the key in a tab that did not open it brings the terminal back, never a second window", async () => {
+    const b = browser();
+    const first = b.dashboard();
+    first.open(AT, PART);
+    b.load(b.opened[0]!);
     await settle();
-    expect(b.opened.map((w) => [w.name, w.closed, w.fronts])).toEqual([["cm-term-s1", false, 1]]); // the window is asked
-    d.bringBack(AT);
+    const d = b.dashboard();
+    await d.ready;
+    expect(d.open(AT, PART)).toBe("opened");
     await settle();
-    expect([d.has(), d.returned]).toEqual([false, ["s1"]]);
+    expect([b.opened.length, d.has(), d.returned]).toEqual([1, false, ["s1"]]);
+  });
+  test("its window is not there any more: false, no blank window stays, and the offer to show it goes", async () => {
+    const b = browser();
+    const before = b.dashboard();
+    before.open(AT, PART);
+    b.load(b.opened[0]!);
+    await settle();
+    b.opened[0]!.close(); // closed by hand, the lock not yet free
+    let drawn = 0;
+    before.on(() => drawn++);
+    expect([before.show(AT), b.opened.map((w) => w.closed), before.openedHere(AT), drawn]).toEqual([false, [true, true], false, 1]);
   });
   test("a tab whose storage throws counts as not having opened it, without an error", async () => {
     const b = browser();
