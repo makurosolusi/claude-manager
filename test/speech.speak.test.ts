@@ -45,6 +45,14 @@ describe("speakChain", () => {
     expect(heard).toEqual(["twenty dollars"]);
   });
 
+  test("words too long for the engine would lose their end, so the text goes as written", async () => {
+    const long = "1.250.000 ".repeat(400);
+    const r = rig();
+    await r.say(long);
+    await r.say("1.250.000");
+    expect(net.calls.map((c) => c.input)).toEqual([long, "satu juta dua ratus lima puluh ribu"]);
+  });
+
   test("a text with nothing to say in words goes as written", async () => {
     await rig().say("→ —");
     expect(net.calls[0]!.input).toBe("→ —");

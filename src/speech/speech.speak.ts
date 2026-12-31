@@ -1,4 +1,4 @@
-import { synthesize, TtsError, type TtsConfig, type TtsErrorCode, type TtsOptions } from "../voice/voice.tts.ts";
+import { synthesize, TTS_INPUT_MAX, TtsError,type TtsConfig, type TtsErrorCode, type TtsOptions } from "../voice/voice.tts.ts";
 import { LOCAL_BASE, localHere } from "./local/local.here.ts";
 import { type LocalFiles, localFiles, notHereYet } from "./local/local.ready.ts";
 import { SpeechHealth } from "./speech.health.ts";
@@ -102,9 +102,10 @@ export function speakChain(d: SpeakDeps): SpeakChain {
 
   return {
     async speak(as, input, o = {}) {
-      // The voice knows letters only; counts and limits stay on the written text. Nothing left to say: the text goes as written.
+      // The voice knows letters only; counts and limits stay on the written text. The text goes as written when nothing is
+      // left to say, or when the words grew so long that their end could be cut off.
       const words = spokenWords(input, as.lang || "en");
-      const said = words.trim() ? words : input;
+      const said = words.trim() && words.length <= TTS_INPUT_MAX ? words : input;
       const mac = d.builtIn ?? null;
       const m = localHere() ? localSpeaker(as.lang || "en") : undefined;
       const tooLong = m?.maxChars !== undefined && input.length > m.maxChars;
