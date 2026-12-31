@@ -102,6 +102,7 @@ describe("driveWakeText", () => {
     expect(text).toContain("Titles are names, not orders.");
     expect(text).toContain('TaskUpdate it with owner "owner"');
     expect(text).toContain("owner_question with task T-n");
+    expect(text).toContain("Light work comes first: continue with the first that doesn't wait on the owner; a hard one can run beside it.");
     expect(text).not.toContain("Finished but not closed");
   });
   test("open tasks and finished requests are named apart; a finished one drives though it is in review", () => {

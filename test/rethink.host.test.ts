@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { rethinkHandlers } from "../src/rethink/rethink.host.ts";
+import { HELD_MAX } from "../src/rethink/rethink.note.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
 import { capture } from "../src/tasks/tasks.inbox.ts";
 import { upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
@@ -139,6 +140,75 @@ describe("a message", () => {
     expect(await s.message(w.agentId!, `Task: T-${fresh}\ndo this`)).toEqual({});
     s.save();
     expect(await s.message(w.agentId!)).toEqual({}); // never a "tell": it is no start
+  });
+});
+
+describe("light work first", () => {
+  const request = (s: ReturnType<typeof setup>, title: string, estMin: number | null, o: { managerId?: string; parentId?: number; priority?: 0 | 2 } = {}) =>
+    upsertTask(s.db, { project: "-tmp-proj", cwd: "/tmp/proj", managerId: MID, title, source: "owner", kind: "request", status: "todo", ...(estMin === null ? {} : { estMin }), ...o }, BY, Date.now()).task.id;
+  const both = () => {
+    const s = setup();
+    const hard = request(s, "Rebuild the mail page", 240);
+    return { ...s, hard, step: request(s, "Draw the mail list", null, { parentId: hard }), light: request(s, "Rename the button", 15) };
+  };
+  const run = (s: ReturnType<typeof setup>, taskId: number) =>
+    upsertRun(s.db, { managerId: MID, runKey: "live", taskId, agentId: null, name: null, role: "coder", model: null, wstatus: "running", link: "explicit", rid: null, startedAt: Date.now() });
+
+  test("a coder for a hard request or a step of it is held, with each light one and both ways on", async () => {
+    const s = both();
+    const second = request(s, "Fix the date", 5);
+    for (const id of [s.hard, s.step]) {
+      const answer = await s.launch("coder", `Task: T-${id}\nGoal: draw`);
+      expect(answer.rule).toBe("light.first");
+      for (const part of [`T-${s.hard} is hard, ~4 h`, `T-${s.light} "Rename the button" (light, ~15 min)`, `T-${second} "Fix the date" (light, ~5 min)`, "1. Start or finish", "2. Put one off: request_decide"]) expect(answer.held).toContain(part);
+    }
+  });
+
+  const cleared: [string, (s: ReturnType<typeof both>) => unknown][] = [
+    ["a helper works on the light one", (s) => run(s, s.light)],
+    ["it is done", (s) => s.db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [s.light])],
+    ["it is put off", (s) => { s.db.run("UPDATE tasks SET status = 'backlog' WHERE id = ?", [s.light]); s.db.run("INSERT INTO task_holds (task_id, until, from_status, by, at) VALUES (?,?,'todo','owner',?)", [s.light, Date.now() + 86_400_000, Date.now()]); }],
+    ["it waits on the owner", (s) => s.db.run("UPDATE tasks SET assignee_name = 'owner' WHERE id = ?", [s.light])],
+    ["it belongs to another chat", (s) => s.db.run("UPDATE tasks SET manager_id = 'other' WHERE id = ?", [s.light])],
+    ["the hard one is urgent", (s) => s.db.run("UPDATE tasks SET priority = 0 WHERE id = ?", [s.hard])],
+    ["the asked one is only medium", (s) => s.db.run("UPDATE tasks SET est_min = 60 WHERE id = ?", [s.hard])],
+  ];
+  test.each(cleared)("the same start goes once %s", async (_name, change) => {
+    const s = both();
+    const brief = `Task: T-${s.step}\nGoal: draw`;
+    expect((await s.launch("coder", brief)).held).toBeDefined();
+    change(s);
+    expect(await s.launch("coder", brief)).toEqual({});
+  });
+
+  test("other roles, a light request and a message to an ended coder go", async () => {
+    const s = both();
+    for (const role of ["reviewer", "debugger", "tester", "researcher"]) expect(await s.launch(role, `Task: T-${s.hard}`)).toEqual({});
+    expect(await s.launch("coder", `Task: T-${s.light}`)).toEqual({});
+    const w = worker({ taskId: "w1", name: "wkr-coder-01", type: "coder", description: `task: T-${s.step}`, startedAt: new Date().toISOString() });
+    s.reg.briefs.set("w1", `Task: T-${s.step}\nGoal: draw`);
+    s.reg.workers.set(MID, [w]);
+    await s.tick();
+    s.reg.workers.set(MID, [{ ...w, status: "completed" }]);
+    await s.tick();
+    expect(await s.message(w.agentId!)).toEqual({});
+  });
+
+  test("many light ones with long titles leave both ways on in the text", async () => {
+    const s = both();
+    for (let i = 0; i < 12; i++) request(s, `${i} ${"a very long title ".repeat(10)}`, 10);
+    const held = (await s.launch("coder", `Task: T-${s.hard}`)).held!;
+    expect(held.length).toBeLessThanOrEqual(HELD_MAX);
+    expect(held).toContain("- and 5 more (requests_pending lists them)");
+    expect(held).toContain("1. Start or finish");
+    expect(held).toContain("the owner sees it.");
+  });
+
+  test("a read that breaks holds nothing and logs one line without his words", async () => {
+    const s = both();
+    s.db.run("DROP TABLE task_holds");
+    expect(await s.launch("coder", `Task: T-${s.hard}`)).toEqual({});
+    expect(s.logs).toEqual(["rethink: the check for light work was skipped (SQLiteError)"]);
   });
 });
 

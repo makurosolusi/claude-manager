@@ -14,7 +14,7 @@ import { completeGuard, step, VERIFIED_HOW, type GuardRun, type TaskEvent } from
 import { projectFiles, removedTreeInMain, treeOf } from "./tasks.proof.ts";
 import { closeAgain, rememberDone } from "./tasks.reopen.ts";
 import { addHistory, applyStep, endRun, getTask, listTasks, openRuns, refreshRun, runsOf, updateFields, upsertRun, upsertTask, type TaskPatch } from "./tasks.store.ts";
-import { OPEN_STATUSES, STUCK_WHY, workerKeyOf, type RunEvidence, type RunOutcome, type Task, type TaskRun } from "./tasks.types.ts";
+import { isOwnRequest, OPEN_STATUSES, STUCK_WHY, workerKeyOf, type RunEvidence, type RunOutcome, type Task, type TaskRun } from "./tasks.types.ts";
 
 // The run side of the task ticker (plan §1, §7, §18): folds each manager's workerList and verify records into task runs and
 // status moves, resolves lost runs and removed managers, and completes Review tasks whose guard passes. Every status change
@@ -205,11 +205,16 @@ async function launch(s: SyncCtx, m: Pick<ManagerRecord, "id" | "cwd" | "project
   const res = linkLaunch({ managerId: m.id, project: m.projectKey, scope, description: w.description, brief, name: w.name ?? null, now },
     { byId: (id) => getTask(s.db, id), byExt: (sc, ext) => mirrored(s.db, sc, ext), open: candidates(s.db, m),
       hasLiveRun: (id) => runsOf(s.db, id).some((r) => r.endedAt === null) });
-  const assignee = { assigneeName: w.name ?? null, assigneeRole: w.type, estMin: Math.round(expectedMs(w.type, brief) / MIN_MS) };
+  const assignee = { assigneeName: w.name ?? null, assigneeRole: w.type };
+  const estMin = Math.round(expectedMs(w.type, brief) / MIN_MS);
   const taskId = "create" in res
-    ? upsertTask(s.db, { project: m.projectKey, cwd: m.cwd, managerId: m.id, scope, title: res.create.title, source: "auto", status: "in_progress", ...assignee }, "host", now).task.id
+    ? upsertTask(s.db, { project: m.projectKey, cwd: m.cwd, managerId: m.id, scope, title: res.create.title, source: "auto", status: "in_progress", ...assignee, estMin }, "host", now).task.id
     : res.taskId;
-  if (!("create" in res)) assignRun(s.db, taskId, assignee, runKey, now);
+  if (!("create" in res)) {
+    // The minutes of his request are the manager's plan of the whole; one helper's share must not stand in for them.
+    const own = isOwnRequest(getTask(s.db, taskId)!);
+    assignRun(s.db, taskId, own ? assignee : { ...assignee, estMin }, runKey, now);
+  }
   upsertRun(s.db, { managerId: m.id, runKey, taskId, agentId: w.agentId, name: w.name ?? null, role: w.type, model: null, wstatus: w.status, link: res.link,
     rid: w.agentId ? ridOf(w.agentId) : null, startedAt: Date.parse(w.startedAt) || now });
   addHistory(s.db, taskId, { kind: "run", new: runKey, why: res.link, ref: w.name ?? w.type }, "host", now);

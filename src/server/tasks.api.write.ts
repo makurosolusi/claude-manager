@@ -1,5 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
+import { isMinutes, MINUTES_MAX } from "../tasks/tasks.size.ts";
 import { TASK_STATUSES, type TaskPriority, type TaskStatus } from "../tasks/tasks.types.ts";
 import { pathOfId } from "./privacy.state.ts";
 
@@ -57,7 +58,8 @@ function fileArgs(b: Record<string, unknown>, by: string): Plan | Response {
   if (b.wishes !== undefined && !(Array.isArray(b.wishes) && b.wishes.every((w) => typeof w === "string"))) return fail("wishes: expected a list of strings");
   if (b.answer !== undefined && typeof b.answer !== "string") return fail("answer: expected a string");
   if (b.stillWrong !== undefined && typeof b.stillWrong !== "boolean") return fail("stillWrong: expected true or false");
-  return { verb: "tasks.file", args: { ids, action: b.action, title: b.title, body: b.body, into: b.into, priority: b.priority as TaskPriority | undefined, force: b.force, wishes: b.wishes, answer: b.answer, stillWrong: b.stillWrong, by } };
+  if (b.minutes !== undefined && !isMinutes(b.minutes)) return fail(`minutes: expected a whole number from 1 to ${MINUTES_MAX}`);
+  return { verb: "tasks.file", args: { ids, action: b.action, title: b.title, body: b.body, into: b.into, priority: b.priority as TaskPriority | undefined, force: b.force, wishes: b.wishes, answer: b.answer, stillWrong: b.stillWrong, minutes: b.minutes, by } };
 }
 
 const DECISIONS = ["later", "keep", "continue", "drop", "reopen", "accept", "undo"] as const;

@@ -159,7 +159,7 @@ export function driveWakeText(tasks: readonly DriveTask[], afterMessage = false,
   const open = tasks.filter((t) => !t.finished);
   const finished = tasks.filter((t) => t.finished);
   const next = open.length
-    ? ` Next: ${listed(open, line)}. Continue with the first that doesn't wait on the owner. If one waits on the owner: TaskUpdate it with owner "${OWNER_ASSIGNEE}" `
+    ? ` Next: ${listed(open, line)}. Light work comes first: continue with the first that doesn't wait on the owner; a hard one can run beside it. If one waits on the owner: TaskUpdate it with owner "${OWNER_ASSIGNEE}" `
       + `(a task TaskUpdate doesn't know: owner_question with task T-n) and go on. If all do, end with one line saying so.`
     : "";
   const close = finished.length

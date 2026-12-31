@@ -11,7 +11,8 @@ import { isPlainQuestion } from "./tasks.autofile.ts";
 import { holdOf } from "./tasks.decide.ts";
 import { bestContained } from "./tasks.link.ts";
 import { repliedTask, replyOn, withdrawReply } from "./tasks.reply.ts";
-import { addHistory, applyStep, getTask, listTasks, runsOf, setLabel, setOrigin, shownProjects, updateFields, upsertTask } from "./tasks.store.ts";
+import { isMinutes, MINUTES_HELP } from "./tasks.size.ts";
+import { addHistory, applyStep, getTask, listTasks, requestOf, runsOf, setLabel, setOrigin, shownProjects, updateFields, upsertTask } from "./tasks.store.ts";
 import type { TasksHost } from "./tasks.sync.ts";
 import type { MessageTask } from "./tasks.verbs.types.ts";
 import {
@@ -180,6 +181,8 @@ export interface FileArgs {
   answer?: string;
   /** For merge: he says finished work still fails (or false: a new wish); a manager must say it after ended work. */
   stillWrong?: boolean;
+  /** For task and merge: the planned minutes of the whole request; absent from an older tool. */
+  minutes?: number;
   by: string;
 }
 export interface FileDeps {
@@ -222,6 +225,11 @@ function askStillWrong(db: Database, a: FileArgs, rows: readonly InboxItem[], in
   throw conflict("Say with stillWrong whether he means that finished work still fails (true) or asks for something new (false).", STILL_WRONG_UNSAID);
 }
 
+/** Plans the request at the given minutes; merged into a step, they are those of the request above it. */
+function planMinutes(db: Database, id: number, a: FileArgs, now: number): void {
+  if (a.minutes !== undefined) updateFields(db, requestOf(db, id)?.id ?? id, { estMin: a.minutes }, a.by, now);
+}
+
 /** The `still_wrong` column of a filed row. */
 const stillWrongColumn = (a: FileArgs): number | null => (a.stillWrong === undefined ? null : Number(a.stillWrong));
 
@@ -256,6 +264,7 @@ function answerOf(rows: readonly InboxItem[], a: FileArgs): string | null {
 export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: Task | null; label?: string; kept?: true } {
   if (typeof a.by !== "string" || !a.by) throw new CliError("by must be set");
   if (a.stillWrong !== undefined && typeof a.stillWrong !== "boolean") throw new CliError("stillWrong must be true or false");
+  if ((a.action === "task" || a.action === "merge") && a.minutes !== undefined && !isMinutes(a.minutes)) throw new CliError(MINUTES_HELP);
   const rows = openRows(d.db, a.ids, a.action);
   const first = rows[0]!;
   if ((a.action === "task" || a.action === "merge") && rows.some((r) => r.state === "filed" || r.state === "merged")) return refile(d, rows, a);
@@ -288,6 +297,7 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
       mergeWishes(d.db, into, { texts: wishes, rows, old: true }, a.by, now);
       mergedComment(d.db, into.id, rows, a, now);
       reopen(d.db, into.id, a.by, now);
+      planMinutes(d.db, into.id, a, now);
       if (label) setLabel(d.db, into.id, label);
       close("merged", into.id);
       for (const r of rows) d.db.run("UPDATE task_inbox SET still_wrong = ? WHERE id = ?", [stillWrongColumn(a), r.id]);
@@ -304,7 +314,7 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
   }
   const filed = d.db.transaction(() => {
     const { task, created } = upsertTask(d.db, { project: first.project, cwd: first.cwd, managerId: first.managerId, scope: first.project, title, body, source: "owner",
-      extId: `req:${first.id}`, kind: "request", status: "todo", ...(a.priority === undefined ? {} : { priority: a.priority }) }, a.by, now);
+      extId: `req:${first.id}`, kind: "request", status: "todo", ...(a.priority === undefined ? {} : { priority: a.priority }), ...(a.minutes === undefined ? {} : { estMin: a.minutes }) }, a.by, now);
     // The owner's own words stay on the card, whatever title the manager wrote.
     if (created) addHistory(d.db, task.id, { kind: "comment", new: text.slice(0, TASK_COMMENT_MAX), why: "owner request" }, a.by, now);
     const origin = first.channel === "telegram" ? d.originOf?.(first.managerId, first.at) : null;
@@ -343,6 +353,7 @@ function refile(d: FileDeps, rows: InboxItem[], a: FileArgs): { state: InboxStat
     if (label) setLabel(d.db, target.id, label);
     mergedComment(d.db, target.id, moved, a, now);
     if (merge) reopen(d.db, target.id, a.by, now);
+    planMinutes(d.db, target.id, a, now);
     for (const r of rows) {
       d.db.run("UPDATE task_inbox SET state = ?, task_id = ?, filed_at = ?, filed_by = ?, still_wrong = COALESCE(?, still_wrong) WHERE id = ?", [r.taskId === target.id ? "filed" : "merged", target.id, now, a.by, stillWrongColumn(a), r.id]);
     }

@@ -1,0 +1,1 @@
+**Quick things first.** The app knows how big each of your requests is and does the light ones before the hard ones, so a few minutes of work no longer wait behind hours of it. [Open My requests](#/requests)

@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { DRIVE_MAX_NO_PROGRESS, OWNER_ASSIGNEE } from "../host/drive.rules.ts";
 import { heldSql } from "./tasks.held.ts";
+import { byWork, sizeOf, spansOf, workedMs, type Ranked, type Size } from "./tasks.size.ts";
 import { OPEN_STATUSES, isMaterial, isOwnRequest, type Task, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
 
 // Whose turn every open task is (docs/plans/nothing-forgotten-t2061.md, rule R1). The one answer for every reader.
@@ -22,6 +23,12 @@ export interface HangRow {
   of: number;
   /** With turn `until`: when it comes back (epoch milliseconds). */
   until?: number;
+  /** How big its request is (tasks.size.ts), or it is itself when it belongs to none. */
+  size: Size;
+  /** Minutes that request was planned at; null when nobody said. */
+  planned: number | null;
+  /** Whole minutes helpers worked on that request and its steps, a running one until now. */
+  worked: number;
   updatedAt: number;
 }
 export interface HangCounts { open: number; working: number; manager: number; owner: number; until: number; undecided: number; material: number }
@@ -29,13 +36,17 @@ export interface Hanging { rows: HangRow[]; counts: HangCounts }
 
 /** Longest part of a blocked reason that `why` quotes. */
 const REASON_MAX = 80;
+const MIN_MS = 60_000;
 
 const OPEN_IN = OPEN_STATUSES.map((s) => `'${s}'`).join(",");
 
 interface Row {
   id: number; title: string; status: TaskStatus; priority: TaskPriority; managerId: string | null; parentId: number | null;
   project: string; source: Task["source"]; taskKind: Task["kind"]; assignee: string | null; reason: string | null; createdAt: number; updatedAt: number;
+  /** The top of its parent chain with what a step takes from it; itself for a row above all. */
+  top: number; topPriority: TaskPriority; planned: number | null; topCreatedAt: number;
 }
+interface RunSpan { top: number; startedAt: number; endedAt: number | null; resumedAt: number | null; firstEnd: number | null }
 type Verdict = Pick<HangRow, "turn" | "why" | "until">;
 
 const kindOf = (r: Row): HangKind => {
@@ -71,11 +82,24 @@ function stoppedSince(db: Database): Map<string, number> {
     .all(DRIVE_MAX_NO_PROGRESS).map((s) => [s.id, s.at]));
 }
 
+/** Each task with the top of its parent chain. */
+const TOPS = "WITH RECURSIVE tops(id, top) AS (SELECT id, id FROM tasks WHERE parent_id IS NULL UNION ALL SELECT c.id, tops.top FROM tasks c JOIN tops ON c.parent_id = tops.id)";
+
+/** Every run of a whole family, closed steps too; without the first end of a resumed run in a database from before that column. */
+function runSpans(db: Database): RunSpan[] {
+  const firstEnd = db.query("SELECT 1 FROM pragma_table_info('task_runs') WHERE name = 'ends'").get() ? "CASE WHEN json_valid(r.ends) THEN json_extract(r.ends, '$[0]') END" : "NULL";
+  return db.query<RunSpan, []>(`${TOPS} SELECT tops.top, r.started_at AS startedAt, r.ended_at AS endedAt, r.resumed_at AS resumedAt, ${firstEnd} AS firstEnd
+    FROM task_runs r JOIN tops ON tops.id = r.task_id WHERE tops.top IN (SELECT o.top FROM tops o JOIN tasks t ON t.id = o.id WHERE t.status IN (${OPEN_IN}))`).all();
+}
+
 /** Every open row with its turn, in the order of the work. A fixed number of queries, whatever the number of rows. */
-function judged(db: Database): { row: Row; hang: HangRow }[] {
-  const { rows, running, holds, questions, stopped } = db.transaction(() => ({
-    rows: db.query<Row, []>(`SELECT id, title, status, priority, manager_id AS managerId, parent_id AS parentId, project, source, kind AS taskKind,
-      assignee_name AS assignee, why AS reason, created_at AS createdAt, updated_at AS updatedAt FROM tasks WHERE status IN (${OPEN_IN})`).all(),
+function judged(db: Database, now: number): { row: Row; hang: HangRow }[] {
+  const { rows, spans, running, holds, questions, stopped } = db.transaction(() => ({
+    rows: db.query<Row, []>(`${TOPS} SELECT t.id, t.title, t.status, t.priority, t.manager_id AS managerId, t.parent_id AS parentId, t.project, t.source, t.kind AS taskKind,
+      t.assignee_name AS assignee, t.why AS reason, t.created_at AS createdAt, t.updated_at AS updatedAt,
+      top.id AS top, top.priority AS topPriority, top.est_min AS planned, top.created_at AS topCreatedAt
+      FROM tasks t LEFT JOIN tops ON tops.id = t.id JOIN tasks top ON top.id = COALESCE(tops.top, t.id) WHERE t.status IN (${OPEN_IN})`).all(),
+    spans: runSpans(db),
     // A run counts for its own row and for the row above it, whatever the status of the step.
     running: new Set(db.query<{ id: number; parent: number | null }, []>(
       "SELECT t.id, t.parent_id AS parent FROM task_runs r JOIN tasks t ON t.id = r.task_id WHERE r.ended_at IS NULL").all().flatMap((r) => [r.id, r.parent])),
@@ -84,6 +108,17 @@ function judged(db: Database): { row: Row; hang: HangRow }[] {
     questions: questionsOn(db),
     stopped: stoppedSince(db),
   }))();
+
+  const families = Map.groupBy(spans, (s) => s.top);
+  const workedOf = new Map<number, number>();
+  const sizing = (r: Row): Pick<HangRow, "size" | "planned" | "worked"> => {
+    let worked = workedOf.get(r.top);
+    if (worked === undefined) {
+      worked = Math.floor(workedMs((families.get(r.top) ?? []).flatMap((s) => spansOf(s, now)), r.topCreatedAt) / MIN_MS);
+      workedOf.set(r.top, worked);
+    }
+    return { size: sizeOf(r.planned, worked), planned: r.planned, worked };
+  };
 
   const byId = new Map(rows.map((r) => [r.id, r]));
   const steps = new Map<number, Row[]>();
@@ -113,16 +148,16 @@ function judged(db: Database): { row: Row; hang: HangRow }[] {
     return { turn: "manager", why: `${managerWhy(r)}${standing}` };
   };
 
+  const ranked = ({ row, hang }: { row: Row; hang: HangRow }): Ranked => ({
+    id: row.id, material: hang.turn === "material", urgent: row.topPriority === 0, size: hang.size, going: row.status === "in_progress", priority: row.priority, at: row.createdAt,
+  });
   return rows.map((row) => ({
     row,
     hang: {
       id: row.id, title: row.title, kind: kindOf(row), status: row.status, priority: row.priority, managerId: row.managerId,
-      parentId: row.parentId, ...turnOf(row), pos: 0, of: 0, updatedAt: row.updatedAt,
+      parentId: row.parentId, ...turnOf(row), pos: 0, of: 0, ...sizing(row), updatedAt: row.updatedAt,
     },
-  })).sort((a, b) =>
-    Number(a.hang.turn === "material") - Number(b.hang.turn === "material")
-    || Number(b.row.status === "in_progress") - Number(a.row.status === "in_progress")
-    || a.row.priority - b.row.priority || a.row.createdAt - b.row.createdAt || a.row.id - b.row.id);
+  })).sort((a, b) => byWork(ranked(a), ranked(b)));
 }
 
 /** Copies of `rows`, in their order, numbered 1 to n over the rows that are not material. */
@@ -145,7 +180,7 @@ const listOf = (rows: HangRow[]): Hanging => ({ rows: placed(rows), counts: coun
 
 /** The open rows of a project (its key as the board has it, see `canonKey`) and/or a manager. `now` is the reader's clock; a hold ends when tasks.decide returns it. */
 export function hangingOf(db: Database, a: { project?: string; managerId?: string; now: number }): Hanging {
-  return listOf(judged(db)
+  return listOf(judged(db, a.now)
     .filter(({ row }) => (a.project === undefined || row.project === a.project) && (a.managerId === undefined || row.managerId === a.managerId))
     .map((j) => j.hang));
 }

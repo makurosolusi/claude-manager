@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { CostRefs } from "../board/journey.types.ts";
 import { costRefsOf } from "../board/journey.cost.ts";
+import { workedMs } from "./tasks.size.ts";
 import { runsOf, subtasksOf, getTask } from "./tasks.store.ts";
 import { requestKind, type UsualSample } from "./tasks.usual.kind.ts";
 
@@ -11,21 +12,6 @@ export type HostSample = Omit<UsualSample, "usd"> & { costRefs?: CostRefs };
 /** Older work was done by other models and another team. */
 const WINDOW_MS = 180 * 86_400_000;
 const SAMPLES_MAX = 60;
-/** A pause up to this long between two helpers, or before the first, is the manager's own work; a longer one is waiting. */
-const GAP_MS = 10 * 60_000;
-
-/** Time worked: the spans of `runs` joined over short pauses, from `askedAt` on. */
-export function workedMs(runs: readonly { startedAt: number; endedAt: number }[], askedAt: number): number {
-  let total = 0;
-  let end = askedAt;
-  for (const r of runs.toSorted((a, b) => a.startedAt - b.startedAt)) {
-    const from = r.startedAt - end <= GAP_MS ? end : r.startedAt;
-    if (r.endedAt <= from) continue;
-    total += r.endedAt - from;
-    end = r.endedAt;
-  }
-  return total;
-}
 
 /** The newest finished requests of `project` that say what kind they are and whose helpers were all measured. */
 export function usualSamples(db: Database, project: string, now: number): HostSample[] {
