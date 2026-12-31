@@ -31,7 +31,7 @@ describe("Toast portal", () => {
     expect(appended).toHaveLength(1);
     expect(first.containerInfo).toBe(second.containerInfo);
     expect(appended[0]).toMatchObject({ id: TOASTER_ID, attrs: { "aria-label": "Notifications" } });
-    expect((appended[0]!.kids as { attrs: object }[]).map((k) => k.attrs)).toMatchObject([{ "data-slot": "messages" }, { "data-slot": "toasts", "aria-live": "polite" }]);
+    expect((appended[0]!.kids as { attrs: object }[]).map((k) => k.attrs)).toMatchObject([{ "data-slot": "messages" }, { "data-slot": "toasts", "aria-live": "polite" }, { "data-slot": "more" }]);
     expect(first.containerInfo).toMatchObject({ attrs: { "data-slot": "toasts" } });
   });
 });
