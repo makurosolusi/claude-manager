@@ -63,8 +63,31 @@ He uses Chrome on a Mac, dark theme, Indonesian, often over a slow network. He d
 Pictures (dark, Indonesian): the panel with the button; the window beside the panel with "Ada di jendela lain"; the window with vim; the ended state; a narrow window.
 
 ## Slice 6: drag out and back in
-- **Out:** letting a tab go outside the browser window moves it to a new window there (`dragend` with a point outside the window and `dropEffect` "none", and not after Escape).
-  When the browser blocks the window because the drag was slow, the notice has one button "Open window" / "Buka jendela".
-- **In:** the bar of the window can be dragged (`draggable`, the same private data type) onto the panel; the landing place shows as for a tab; on the drop it goes to that part and the window
-  closes. The panel is not asked anything.
-- Escape, or letting go over another program's window by accident: what cannot be told apart from "out" opens the window; "Kembalikan ke sini" is one click.
+
+The button, the menu entry and the key stay; dragging is a second way to the same two actions (`open`, `bringBack`), never the only one. Mouse only, not on a phone.
+
+### Out
+- A tab can be dragged as soon as the terminal may be moved to a window (`own.can`), also when it is the only one and while one part is maximized. Landing on the parts
+  stays as it is today (more than one terminal, no part maximized).
+- Letting go **outside this browser window** moves it to a new window whose top left corner is a little above and left of the pointer, as large as its part.
+  Outside = the point of `dragend` (`screenX`, `screenY`) is not within `window.screenX/screenY` and `outerWidth/outerHeight`, and `dropEffect` is "none".
+  Both 0 = the browser does not tell the point (old Firefox): nothing happens.
+- Letting go inside the browser window but on nothing (the chat, the address bar) changes nothing, as today.
+- A terminal that is away already: its window comes to the front, nothing else.
+- **A slow drag.** `dragend` is no press for the browser, and the press that began the drag counts for 5 s only. So `navigator.userActivation.isActive` is asked first.
+  When it is false, or `open` answers "blocked", the notice says "Let go outside: open it in its own window?" with one button "Open window" /
+  "Dilepas di luar: buka di jendela sendiri?" with "Buka jendela"; that press opens it at the same place. No notice about pop-ups in that case, unless this press is blocked too.
+- Escape cannot be told apart from letting go when the pointer is outside at that moment: the window opens then. One press brings it back.
+
+### In
+- The bar of the window can be dragged (`draggable`, "grab" pointer; not while its name is typed). It carries the same private type and, because a page may only read the *types* while
+  something is dragged over it, a second type `application/x-cm-terminal.<shell id>`.
+- The panel shows where it would land exactly as for its own tab, for a terminal of this project only (one its list knows). Any other: no landing, no drop.
+- The drop: the terminal goes to that place in the layout, then `bringBack`: the window closes itself and the keyboard is in the terminal.
+  A tab dragged in from a second dashboard of the same project, not away: it goes to that place in this layout, nothing else.
+- When the panel shows one terminal only or a maximized part, dropping it anywhere on the terminal area brings it back without changing the layout.
+- Letting the bar go anywhere else changes nothing: the window stays where it is.
+
+### Proof
+Tests with drag events that carry `screenX/screenY/dropEffect` and `types`; a real Chrome drives both directions by hand on the Mac (the synthetic drag of a test browser does not prove
+`dragend` outside a window). Nothing of it in the first load.
