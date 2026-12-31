@@ -1,4 +1,6 @@
 import { CHATS_BEAT_MS, type ChatMessage, type ChatRow, type ChatsState, type LinkBody } from "../../chats/chats.types.ts";
+import { clearDrafts } from "./chat.draft.ts";
+import { CHATS_SAY } from "./chats.say.ts";
 import { chatsTroubleOf, codeOf, sendFailed, type ChatsApi, type ChatsTrouble } from "./chats.client.ts";
 import { looking } from "./people.scroll.ts";
 import { sendKey } from "./people.store.ts";
@@ -10,11 +12,19 @@ import { startVisiblePoll, type PollTimers } from "./poll.visible.ts";
 
 /** While he signs in or the first list is on its way. */
 export const QUICK_MS = 2_000;
+/** While an agent's browser hides them. */
+export const WATCHED_MS = 10_000;
 /** "Read" goes out at most this often. */
 export const READ_GAP_MS = 1_000;
 export const PHOTOS_MAX = 40;
 /** Older pages fetched at most to reach one message. */
 const REACH_PAGES = 20;
+/** With more unread ones than this a conversation opens at its newest message. */
+const UNREAD_REACH = 200;
+/** How the draft keys of these conversations begin (chatDraftKeyOf in chats.thread.tsx). */
+const DRAFTS = "tg:";
+/** The typing box saves once more as it leaves; after this long it has. */
+const DRAFTS_GONE_MS = 500;
 /** Reads repeated at most because he wrote meanwhile. */
 const STEADY_TRIES = 4;
 const QUOTE_CHARS = 200;
@@ -26,7 +36,10 @@ export interface ChatThread {
   row: ChatRow | null;
   /** Oldest first; his messages still on their way are last. */
   messages: readonly ShownChatMessage[];
+  /** Null also when it is further back than what is loaded. */
   firstUnread: number | null;
+  /** It came back by itself after it was hidden; he may be busy elsewhere. */
+  returned?: boolean;
   /** False until the first page is here. */
   loaded: boolean;
   more: boolean;
@@ -45,9 +58,17 @@ export interface ChatsView {
   thread: ChatThread | null;
   /** Object URLs of the round pictures, by `faceKey`. */
   faces: ReadonlyMap<string, string>;
+  /** The conversations that hold a message that failed; "unsure": all of those may have been sent. */
+  unsent?: ReadonlyMap<string, "failed" | "unsure">;
 }
 
-interface Pending { view: ShownChatMessage; key: string; re: number | null }
+interface Pending {
+  view: ShownChatMessage; key: string; re: number | null;
+  /** The newest message known when he wrote it. */
+  after: number;
+  /** Once nobody could say whether it was sent; so until it is. */
+  unsure: boolean;
+}
 
 const NOTHING: ChatsView = { state: null, trouble: null, okAt: null, thread: null, faces: new Map() };
 const REAL_TIMERS: PollTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
@@ -84,7 +105,11 @@ export class ChatsStore {
   /** Grows when everything is forgotten: a picture asked for before that is dropped. */
   private life = 0;
   private reading = false;
+  /** The conversation that opens again when an agent's browser no longer hides them. */
+  private comeback: string | null = null;
   private pending = new Map<string, Pending[]>();
+  /** Ids of messages known to belong to one he sent here. */
+  private arrived = new Set<string>();
   private queue = new Map<string, Promise<void>>();
   private writing = new Set<Promise<unknown>>();
   private writes = 0;
@@ -128,7 +153,7 @@ export class ChatsStore {
   }
   private setPace(): void {
     const step = this.view.state?.step;
-    const pace = step && QUICK_STEPS.has(step) ? QUICK_MS : CHATS_BEAT_MS;
+    const pace = step && QUICK_STEPS.has(step) ? QUICK_MS : this.view.trouble?.kind === "watched" ? WATCHED_MS : CHATS_BEAT_MS;
     if (pace === this.pace) return;
     this.pace = pace;
     if (this.stopPoll) this.arm();
@@ -182,20 +207,36 @@ export class ChatsStore {
     if (row && row !== this.view.thread!.row) this.setThread({ row });
     if (state.step === "ready") this.dropFaces(new Set(state.chats.map(faceKey)));
     this.setPace();
+    if (state.step === "ready" && this.comeback !== null) this.open(this.comeback, true);
   }
-  /** Privacy mode takes everything away; any other failure is told by `say`. */
+  /** Privacy mode takes everything away, an agent's browser what can be read; any other failure is told by `say`. */
   private failed(e: unknown, say: (trouble: ChatsTrouble) => void): void {
     const trouble = chatsTroubleOf(e);
+    if (trouble.kind === "watched") return this.hide();
     if (trouble.kind !== "privacy" && trouble.kind !== "absent") return say(trouble);
     this.forget();
     this.set({ state: null, trouble });
     this.setPace();
   }
-  /** Conversations, pictures and messages on their way are gone; his unsent draft is not here but in the draft module. */
+  /** Messages on their way or failed stay, and which conversation was open. */
+  private hide(): void {
+    const chat = this.view.thread?.chat ?? this.comeback;
+    this.clear();
+    this.comeback = chat;
+    if (this.view.state || this.view.trouble?.kind !== "watched") this.set({ state: null, trouble: { kind: "watched" } });
+    this.setPace();
+  }
+  /** Also the messages on their way are gone; his unsent draft is not here but in the draft module. */
   private forget(): void {
+    this.clear();
+    this.pending.clear();
+    this.arrived.clear();
+    this.tellUnsent();
+  }
+  /** Conversations and pictures are gone. */
+  private clear(): void {
     this.life++;
     this.back();
-    this.pending.clear();
     this.photos.clear();
     this.askedFaces.clear();
     this.dropFaces(new Set());
@@ -204,12 +245,12 @@ export class ChatsStore {
   // ------------------------------------------------------------ the open conversation
 
   /** Opens it. The same one again changes nothing. */
-  open(chat: string): void {
+  open(chat: string, returned = false): void {
     if (this.view.thread?.chat === chat) return;
     this.leave();
     this.set({ thread: {
       chat, row: rowsOf(this.view.state).find((r) => r.id === chat) ?? null, messages: this.withPending(chat, []),
-      firstUnread: null, loaded: false, more: false, older: false, noWrite: false, trouble: null,
+      firstUnread: null, returned, loaded: false, more: false, older: false, noWrite: false, trouble: null,
     } });
     void this.loadThread(true);
   }
@@ -219,6 +260,7 @@ export class ChatsStore {
   };
   private leave(): void {
     this.visit++;
+    this.comeback = null;
     this.reading = false;
     this.readTo = this.wanted = -1;
     this.stopReadTimer();
@@ -243,11 +285,14 @@ export class ChatsStore {
       this.shownRev = a.chat.rev;
       const was = this.view.thread!;
       const { messages, more } = mergeChatPage(this.kept(), a.messages, a.more, was.more);
-      this.setThread({ row: was.row && same(was.row, a.chat) ? was.row : a.chat, messages: this.withPending(t.chat, messages), more, firstUnread: a.firstUnread, trouble: null });
+      const { firstUnread } = a;
+      const far = firstUnread !== null && more && (messages[0]?.seq ?? 0) > firstUnread;
+      this.claim(t.chat, messages);
+      this.setThread({ row: was.row && same(was.row, a.chat) ? was.row : a.chat, messages: this.withPending(t.chat, messages), more, firstUnread: far ? null : firstUnread, trouble: null });
       if (was.loaded) return;
-      // The first look starts at the first unread message, however far back it is.
-      if (a.firstUnread !== null) await this.reach((m) => m.seq <= a.firstUnread!);
-      if (visit === this.visit) this.setThread({ loaded: true });
+      // The first look starts at the first unread message, unless that is too far back.
+      const reached = far && a.chat.unread <= UNREAD_REACH && ((await this.reach((m) => m.seq <= firstUnread)) || !this.view.thread?.more);
+      if (visit === this.visit) this.setThread({ loaded: true, ...(reached && { firstUnread }) });
     } catch (e) {
       if (visit === this.visit) this.failed(e, (trouble) => this.setThread({ trouble }));
     } finally {
@@ -334,7 +379,9 @@ export class ChatsStore {
       from: null, quoteFrom: re?.from?.name ?? null, quoteMedia: re?.file ? "photo" : re?.media?.kind ?? null, forwarded: null, edited: false, media: null, event: null,
       local: { key, progress: null, error: null, url: null },
     };
-    const item: Pending = { view, key, re: re?.seq ?? null };
+    const row = rowsOf(this.view.state).find((r) => r.id === chat);
+    const newest = this.view.thread?.chat === chat ? this.kept().at(-1) : undefined;
+    const item: Pending = { view, key, re: re?.seq ?? null, after: Math.max(row?.last?.seq ?? 0, newest?.seq ?? 0), unsure: false };
     this.setPending(chat, [...(this.pending.get(chat) ?? []), item]);
     this.enqueue(chat, item);
   }
@@ -351,18 +398,47 @@ export class ChatsStore {
   private setPending(chat: string, list: Pending[]): void {
     this.pending.set(chat, list);
     if (this.view.thread?.chat === chat) this.setThread({ messages: this.withPending(chat, this.kept()) });
+    this.tellUnsent();
+  }
+  private tellUnsent(): void {
+    const unsent = new Map<string, "failed" | "unsure">();
+    for (const [chat, list] of this.pending) {
+      const failed = list.filter((p) => p.view.state === "failed");
+      if (failed.length) unsent.set(chat, failed.every((p) => p.unsure) ? "unsure" : "failed");
+    }
+    if (!same([...(this.view.unsent ?? [])], [...unsent])) this.set({ unsent });
   }
   private mark(chat: string, item: Pending, state: "waiting" | "failed", error: string | null): void {
-    item.view = { ...item.view, state, local: { ...item.view.local!, error } };
+    item.view = { ...item.view, state, local: { ...item.view.local!, error, unsure: state === "failed" && item.unsure } };
     this.setPending(chat, this.pending.get(chat) ?? []);
+  }
+  /** One that may have been sent and stands in `messages` after all is not shown a second time. */
+  private claim(chat: string, messages: readonly ChatMessage[]): void {
+    const list = this.pending.get(chat) ?? [];
+    const left = list.filter((p) => {
+      if (!p.unsure || p.view.state !== "failed") return true;
+      const there = messages.find((m) => m.mine && m.seq > p.after && m.text === p.view.text && !this.arrived.has(m.id));
+      if (there) this.arrived.add(there.id);
+      return !there;
+    });
+    if (left.length !== list.length) this.setPending(chat, left);
   }
   private enqueue(chat: string, item: Pending): void {
     this.queue.set(chat, (this.queue.get(chat) ?? Promise.resolve()).then(() => this.deliver(chat, item)));
   }
   private async deliver(chat: string, item: Pending): Promise<void> {
-    if (!this.pending.get(chat)?.includes(item)) return; // discarded while it waited
+    const gone = () => !this.pending.get(chat)?.includes(item); // discarded, or signed out
+    if (gone()) return;
+    const post = () => this.api.send(chat, { text: item.view.text, key: item.key, ...(item.re === null ? {} : { re: item.re }) });
     try {
-      const { message } = await this.write(() => this.api.send(chat, { text: item.view.text, key: item.key, ...(item.re === null ? {} : { re: item.re }) }));
+      // Nobody can say whether it was sent: asked once more by itself, with the same key. One write, so no read shows it twice in between.
+      const { message } = await this.write(() => post().catch((e: unknown) => {
+        if (codeOf(e) !== "unsure" || item.unsure) throw e;
+        item.unsure = true;
+        if (gone()) throw e;
+        return post();
+      }));
+      this.arrived.add(message.id);
       this.pending.set(chat, (this.pending.get(chat) ?? []).filter((p) => p !== item));
       if (this.view.thread?.chat === chat) {
         const kept = this.kept();
@@ -370,11 +446,11 @@ export class ChatsStore {
       }
       void this.changed();
     } catch (e) {
-      if (!this.pending.get(chat)?.includes(item)) return; // discarded, or signed out meanwhile
-      this.failed(e, () => {
-        this.mark(chat, item, "failed", sendFailed(e));
-        if (codeOf(e) === "no-write" && this.view.thread?.chat === chat) this.setThread({ noWrite: true });
-      });
+      if (gone()) return;
+      this.failed(e, () => { if (codeOf(e) === "no-write" && this.view.thread?.chat === chat) this.setThread({ noWrite: true }); });
+      if (gone()) return; // privacy mode took it
+      this.mark(chat, item, "failed", item.unsure ? CHATS_SAY().maybeSent : sendFailed(e));
+      if (this.view.thread?.chat === chat) this.claim(chat, this.kept());
     }
   }
 
@@ -383,7 +459,15 @@ export class ChatsStore {
   /** These reject with the server's refusal: the part that asked says it. */
   link = async (body: LinkBody): Promise<void> => this.take(await this.write(() => this.api.link(body)));
   password = async (password: string): Promise<void> => this.take(await this.write(() => this.api.password(password)));
-  unlink = async (): Promise<void> => this.take(await this.write(() => this.api.unlink()));
+  /** Signs out, or ends a sign-in. Only a linked account leaves drafts behind. */
+  unlink = async (): Promise<void> => {
+    const s = this.view.state;
+    const linked = s?.step === "ready" || s?.step === "connecting" || (s?.step === "trouble" && s.linked);
+    this.take(await this.write(() => this.api.unlink()));
+    if (!linked) return;
+    clearDrafts(DRAFTS);
+    this.timers.set(() => clearDrafts(DRAFTS), DRAFTS_GONE_MS);
+  };
 
   // ------------------------------------------------------------ pictures
 
@@ -397,8 +481,11 @@ export class ChatsStore {
       if (life !== this.life || !this.askedFaces.has(key)) return; // forgotten, or he has another picture now
       this.set({ faces: new Map(this.view.faces).set(key, URL.createObjectURL(blob)) });
     }, (e: unknown) => {
+      if (life !== this.life) return;
       // The initials stay. Only an unanswered call is worth another try.
-      if (life === this.life && chatsTroubleOf(e).kind === "offline") this.askedFaces.delete(key);
+      const { kind } = chatsTroubleOf(e);
+      if (kind === "watched") this.hide();
+      else if (kind === "offline") this.askedFaces.delete(key);
     });
   }
   private dropFaces(stay: ReadonlySet<string | null>): void {

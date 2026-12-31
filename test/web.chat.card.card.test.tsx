@@ -25,7 +25,7 @@ const BOT_OFF = { messages: [], more: false, queued: [], linked: false, bot: nul
 
 const NAMES = ["localStorage", "sessionStorage", "fetch"] as const;
 const real = NAMES.map((n) => [n, Object.getOwnPropertyDescriptor(globalThis, n)] as const);
-let chats: ChatsState | "privacy" | "absent" | "broken" | "offline" | "waits";
+let chats: ChatsState | "privacy" | "absent" | "watched" | "broken" | "offline" | "waits";
 let apps: MessagesApp[];
 let letGo = () => {};
 let undo: (() => void)[] = [];
@@ -64,6 +64,8 @@ beforeAll(() => {
     if (chats === "offline") throw new TypeError("Failed to fetch");
     if (chats === "waits") return new Promise<Response>(() => {});
     if (chats === "broken") return Response.json({ error: "broken" }, { status: 500 });
+    if (chats === "watched") return Response.json({ error: "No", code: "agent" }, { status: 409 });
+    if (url === "/api/chats/link") return Response.json(chats = UNLINKED);
     if (chats === "privacy" || chats === "absent") return Response.json({ error: "No", code: chats === "absent" ? "agent" : chats }, { status: 403 });
     if (url === "/api/chats") return Response.json(chats);
     const chat = chats.step === "ready" && chats.chats.find((c) => url.startsWith(`/api/chats/${c.id}?`));
@@ -164,7 +166,7 @@ describe("the closed card and its rows", () => {
     expect(text.length).toBeGreaterThan(said().length);
   });
 
-  test("linked but no list: one quiet line, the apps under it as before", async () => {
+  test("linked but no list: the heading with Disconnect over one quiet line, the apps under it as before", async () => {
     apps = [tg(12)];
     await open({ step: "connecting" });
     for (const [state, line] of [
@@ -172,7 +174,9 @@ describe("the closed card and its rows", () => {
       [{ step: "trouble", why: "wait", until: null, linked: true }, "Telegram asks to wait a moment."], [{ step: "trouble", why: "vault", until: null, linked: true }, "Your Telegram chats can't be shown right now."],
     ] as const) {
       await frame(state);
-      expect(said()).toStartWith(line);
+      expect(said()).toStartWith("Your Telegram chats");
+      expect(said()).toContain("Disconnect Telegram");
+      expect(said()).toContain(line);
       expect(said()).toContain("Telegram12 unread");
       expect(count()).toBe("12");
     }
@@ -187,6 +191,42 @@ describe("the closed card and its rows", () => {
     expect(ids()).toEqual([]);
     expect(said()).toContain("privacy mode");
     expect(said()).not.toContain("Chat 1");
+  });
+
+  test("Disconnect works without a list; refused numbers: the same heading over the form", async () => {
+    await open({ step: "trouble", why: "offline", until: null, linked: true });
+    await click("Disconnect Telegram");
+    await click("Disconnect");
+    expect(said()).toContain("Read and answer Telegram here");
+    expect(said()).not.toContain("Disconnect Telegram");
+    await frame({ step: "trouble", why: "app", until: null, linked: true });
+    expect(said()).toStartWith("Your Telegram chats");
+    expect(said()).toContain("Disconnect Telegram");
+    expect(all(box).filter((el) => el.nodeName === "TEXTAREA")).toHaveLength(1);
+    await frame({ step: "trouble", why: "app", until: null, linked: false });
+    expect(said()).not.toContain("Disconnect Telegram");
+  });
+
+  for (const [where, what] of [["card", () => <Card />], ["large layer", () => <TelegramPanel />]] as const) test(`an agent's browser is open, in the ${where}: one sentence with a link, no name left in the page, and all of it back`, async () => {
+    const ana = () => ready(many(3, (i) => ({ name: `Ana ${i}`, unread: 1 })));
+    await open(ana(), what());
+    expect([html().includes("Ana"), /\bline \d/.test(html())]).toEqual([true, true]);
+    await frame("watched");
+    expect(said()).toContain("An agent's browser is open, so your chats are hidden. They come back by themselves when it closes or you take it over. Show browsers");
+    expect(html()).toMatch(/<A[^>]*href="#\/browser"[^>]*>Show browsers</);
+    expect([html().includes("Ana"), /\bline \d/.test(html())]).toEqual([false, false]);
+    if (where === "card") expect([card.meta?.includes("Ana"), card.facts.still, card.facts.content]).toEqual([false, false, true]); // the card stays open around the sentence
+    await frame(ana());
+    expect(ids()).toEqual(["1", "2", "3"]);
+    expect(said()).not.toContain("Show browsers");
+    await openRow("2");
+    await frame("watched");
+    expect([html().includes("Ana"), conversations()]).toEqual([false, 0]);
+    await frame(ana());
+    expect(conversations()).toBe(1);
+    setCurrentLang("id");
+    await frame("watched");
+    expect(said()).toContain("Browser agent sedang terbuka, jadi chat Anda disembunyikan. Chat muncul lagi sendiri setelah browser itu ditutup atau Anda ambil alih. Lihat browser");
   });
 
   test("the card waits for the first answer about them, and a failed one lets it go on", async () => {
@@ -222,6 +262,34 @@ describe("one conversation open", () => {
     await settle();
     expect(said()).toContain("on my way");
     expect(draws).toBe(before);
+  });
+
+  test("a conversation that comes back by itself leaves the focus in the box he types in", async () => {
+    await open(ready(many(2)));
+    await openRow("1");
+    expect(focused!.nodeName).toBe("TEXTAREA");
+    await frame("watched");
+    const elsewhere = document.createElement("textarea") as unknown as El;
+    focused = elsewhere;
+    await frame(ready(many(2)));
+    expect([conversations(), focused === elsewhere]).toEqual([1, true]);
+  });
+
+  test("Disconnect beside an open conversation takes the text in its typing box out of this browser", async () => {
+    const kept = new Map([["cm.draft.chat:1", "{}"]]);
+    const old = globalThis.localStorage;
+    globalThis.localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); }, key: (i: number) => [...kept.keys()][i] ?? null, get length() { return kept.size; } } as Storage;
+    try {
+      await open(ready(many(2)), <TelegramPanel />);
+      await openRow("1");
+      const typing = propsOf(all(box).find((el) => el.nodeName === "TEXTAREA")!) as unknown as { onChange: (e: object) => void };
+      flushSync(() => typing.onChange({ target: { value: "not sent yet" } }));
+      expect([...kept.keys()]).toContain("cm.draft.tg:1");
+      await click("Disconnect Telegram");
+      await click("Disconnect");
+      await Bun.sleep(1_000);
+      expect([...kept.keys()]).toEqual(["cm.draft.chat:1"]);
+    } finally { globalThis.localStorage = old; }
   });
 
   test("he signs out on his phone: the row that links it, nothing left of the conversation", async () => {

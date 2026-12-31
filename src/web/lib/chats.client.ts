@@ -56,12 +56,13 @@ export const chatsApi: ChatsApi = {
   },
 };
 
-/** absent: this page may not see the conversations at all, so the card stays as it is without them. */
-export type ChatsTrouble = Trouble | { kind: "absent" };
+/** absent: this page may not see the conversations at all, so the card stays as it is without them. watched: hidden while an agent's browser is open. */
+export type ChatsTrouble = Trouble | { kind: "absent" } | { kind: "watched" };
 
 export const codeOf = (e: unknown): ChatsError["code"] | undefined => (e instanceof FilesError ? (e.code as ChatsError["code"] | undefined) : undefined);
 
-export const chatsTroubleOf = (e: unknown): ChatsTrouble => (codeOf(e) === "agent" ? { kind: "absent" } : troubleOf(e));
+/** 409: he asked while an agent's browser is open; 403: the asker is an agent itself. */
+export const chatsTroubleOf = (e: unknown): ChatsTrouble => (codeOf(e) !== "agent" ? troubleOf(e) : (e as FilesError).status === 409 ? { kind: "watched" } : { kind: "absent" });
 
 /** Why a message was not sent, in the owner's words. */
 export function sendFailed(e: unknown): string {
@@ -74,6 +75,7 @@ export function sendFailed(e: unknown): string {
     case "offline": return t.sendOffline;
     case "too-long": return t.tooLong;
     case "no-write": return t.onlyAdmins;
+    case "agent": return t.sendWatched;
     default: return whyFailed(e);
   }
 }

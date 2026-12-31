@@ -160,7 +160,7 @@ function Thread({ view, thread, store, onBack, backClass, onExpand }: ChatsThrea
   return (
     <section ref={setSection} aria-label={t.chatWith(name)} data-drive="private" onKeyDown={onEscape} className="relative flex h-full min-h-0 min-w-0 flex-col bg-background">
       <ChatsHeader view={view} store={store} onBack={onBack} backClass={backClass} onExpand={onExpand} />
-      {wrong && wrong.kind !== "absent" && <Notice tone={wrong.kind === "offline" ? "warning" : "danger"}>{troubleText(wrong)}</Notice>}
+      {wrong && wrong.kind !== "absent" && wrong.kind !== "watched" && <Notice tone={wrong.kind === "offline" ? "warning" : "danger"}>{troubleText(wrong)}</Notice>}
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div ref={scroll.box} tabIndex={-1} onScroll={scroll.onScroll} onKeyDown={onLogKey} onFocus={(e) => { const key = (e.target as HTMLElement).dataset.peopleMsg; if (key) setStop(key); }}
           role="log" aria-live="off" aria-busy={!loaded} aria-label={t.log(name)} className="focus-ring-inset min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-muted/50 [overflow-anchor:none]">

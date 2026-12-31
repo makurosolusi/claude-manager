@@ -45,6 +45,7 @@ export const SAY = words(
     refused: "Telegram refused the two numbers. Get them again from the page.",
     vault: "The secret store of this computer can't be used.",
     failed: "Telegram could not be connected.",
+    agent: "An agent's browser is open: close it or take it over first",
   },
   {
     offer: "Baca dan balas Telegram di sini",
@@ -89,5 +90,6 @@ export const SAY = words(
     refused: "Telegram menolak kedua nomor itu. Ambil lagi dari halamannya.",
     vault: "Penyimpanan rahasia di komputer ini tidak bisa dipakai.",
     failed: "Telegram tidak bisa dihubungkan.",
+    agent: "Browser agent sedang terbuka: tutup atau ambil alih dulu",
   },
 );

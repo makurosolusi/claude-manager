@@ -124,6 +124,7 @@ const readyOf = ({ state }: ChatsPart) => (state?.step === "ready" ? state : nul
 export function useTelegramCard(on: boolean): CardView {
   const chats = useChatsPart(on);
   const ready = readyOf(chats);
+  const watched = chats.trouble?.kind === "watched";
   // As with the apps: after a failed read the old numbers stay inside the card.
   const known = chats.trouble ? null : ready;
   const wrote = (known?.chats ?? []).filter((c) => c.unread > 0 && !c.muted).sort(newestFirst).map(unreadName);
@@ -157,9 +158,9 @@ export function useTelegramCard(on: boolean): CardView {
     facts: {
       fail: told?.fail ?? null, okAt: (told ?? facts).okAt,
       loading: on && ((!page && !fail) || (!data && !messages.fail) || (!chats.state && !chats.trouble)),
-      content: (!!page?.linked && chatRows(page).length > 0) || !!tally?.rows.length || !!ready?.chats.length,
-      // Reading the last unread message must not fold the card around the conversation he has open.
-      still: failed.length === 0 && !tally?.rows.some(isUnread) && !wrote.length && !chats.open,
+      content: (!!page?.linked && chatRows(page).length > 0) || !!tally?.rows.length || !!ready?.chats.length || watched,
+      // Reading the last unread message must not fold the card around the conversation he has open, nor hiding the chats over the reason.
+      still: failed.length === 0 && !tally?.rows.some(isUnread) && !wrote.length && !chats.open && !watched,
     },
     count: tallyCount({ sum: (counted?.sum ?? 0) + (known?.unread ?? 0), least: !!counted?.least }) ?? (fail ? undefined : telegramCount(failed)),
     unread: SAY().unchecked,

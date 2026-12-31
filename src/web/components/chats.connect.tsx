@@ -8,6 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import { clientPlatform, isMacPlatform } from "@/lib/browser.keys.ts";
+import { codeOf } from "@/lib/chats.client.ts";
 import { SAY } from "@/lib/chats.connect.say.ts";
 import { readRegistration } from "@/lib/chats.paste.ts";
 import { cn } from "@/lib/cn.ts";
@@ -18,7 +19,7 @@ import { whyFailed } from "@/lib/workspace.files.ts";
 import type { ChatsState, LinkBody } from "../../chats/chats.types.ts";
 
 export interface ChatsConnectProps {
-  /** Every state but "connecting" and "ready"; a trouble only when nothing is linked. */
+  /** Every state but "connecting" and "ready"; a trouble only when nothing is linked, or when Telegram refused the numbers. */
   state: Exclude<ChatsState, { step: "connecting" | "ready" }>;
   /** Asks for the QR code; with `id` and `hash` the registration is stored first. Rejects with a FilesError. */
   onLink: (body: LinkBody) => Promise<void>;
@@ -36,6 +37,8 @@ const HEADING = "focus-ring rounded-sm text-sm font-medium";
 const BAD = "text-xs text-tone-danger-fg";
 /** The QR code and its skeleton: 192 px of code inside a white rim, in both themes. */
 const CODE_BOX = "size-52 shrink-0 self-center rounded-md";
+
+const why = (e: unknown): string => (codeOf(e) === "agent" ? SAY().agent : whyFailed(e));
 
 const shortName = (): string => `cm${Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => NAME_LETTERS[n % NAME_LETTERS.length]).join("")}`;
 
@@ -88,7 +91,7 @@ export function ChatsConnect({ state, onLink, onPassword, onCancel }: ChatsConne
     try {
       await call();
     } catch (e) {
-      setNote({ view, text: COULDNT()(what, whyFailed(e)) });
+      setNote({ view, text: COULDNT()(what, why(e)) });
     } finally {
       sending.current = false;
       setPending(false);
@@ -103,7 +106,7 @@ export function ChatsConnect({ state, onLink, onPassword, onCancel }: ChatsConne
   const close = () => { forget(); setOpen(false); };
   const cancel = () => {
     close();
-    void onCancel().catch((e: unknown) => setNote({ view, text: COULDNT()(t.stop, whyFailed(e)) }));
+    void onCancel().catch((e: unknown) => setNote({ view, text: COULDNT()(t.stop, why(e)) }));
   };
 
   /** `whole`: it came in one piece, so what is missing can be said; while he types, only a complete pair counts. */

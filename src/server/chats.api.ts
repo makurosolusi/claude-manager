@@ -48,7 +48,11 @@ async function refusal(req: Request | undefined, session: WriteSession | undefin
   const denied = checkRead(req, session) ?? refusePeers(req!, port);
   if (denied) return denied;
   const watched = await refuseWhileAgentWatches(req!);
-  return watched && problem("agent", ((await watched.json()) as { error: string }).error, watched.status);
+  if (!watched) return null;
+  // With nothing linked there is no chat to hide: the card goes on inviting him.
+  const state = req!.method === "GET" && clean(new URL(req!.url).pathname) === BASE ? await ownChats.link.look() : null;
+  if (state?.step === "unlinked") return Response.json(state);
+  return problem("agent", ((await watched.json()) as { error: string }).error, watched.status);
 }
 
 /** Runs `fn` for the owner alone. */

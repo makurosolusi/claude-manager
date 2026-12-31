@@ -172,6 +172,11 @@ describe("pasting the page", () => {
     expect(tries).toBe(2);
     expect(d.text()).not.toContain("vault is locked");
   });
+  test("refused while an agent's browser is open: said in the page's own words", async () => {
+    const d = stepOne({ onLink: async () => { throw new FilesError("POST", "/api/chats/link", 409, "The agent's browser b-1 has this dashboard open", "agent"); } });
+    await d.paste(PAGE);
+    expect(d.said()).toBe("Couldn't connect Telegram. An agent's browser is open: close it or take it over first. Try again.");
+  });
 });
 
 describe("the code", () => {

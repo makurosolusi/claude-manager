@@ -1,14 +1,16 @@
 // Where the owner's Telegram conversations stand: first in the Messages card, and in the card's large layer.
-import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { MessagesSquare } from "lucide-react";
 import type { ChatsState } from "../../chats/chats.types.ts";
-import { ChatsConnect } from "@/components/chats.connect.tsx";
-import { ChatsList, type ChatsListProps } from "@/components/chats.list.tsx";
+import { TAP } from "@/components/card.actions.tsx";
+import { ChatsConnect, type ChatsConnectProps } from "@/components/chats.connect.tsx";
+import { ChatsHeading, ChatsList, type ChatsListProps } from "@/components/chats.list.tsx";
 import { ChatsThread, type ChatsThreadProps } from "@/components/chats.thread.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { PeopleHidden } from "@/components/people.list.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
+import { LINK } from "@/components/workspace.dock.messages.tsx";
 import { CHATS_SAY } from "@/lib/chats.say.ts";
 import { rowsOf, type ChatsStore, type ChatsView } from "@/lib/chats.store.ts";
 import { chatsStore, useChats } from "@/lib/chats.use.ts";
@@ -30,12 +32,20 @@ const Quiet = ({ children }: { children: string }) => <p role="status" className
 /** The conversations, or what stands in their place; null where nothing may be said of them: this page may not see them, or it is not known yet. */
 function firstPart({ view, store, ...list }: Omit<ChatsListProps, "state">): ReactNode {
   const { state, trouble } = view;
+  const t = CHATS_SAY();
   if (trouble?.kind === "privacy") return <PeopleHidden />;
+  if (trouble?.kind === "watched") return <p role="status" className="text-xs text-muted-foreground">{t.watched}{" "}<a href="#/browser" className={cn(LINK, TAP)}>{t.showBrowsers}</a></p>;
   if (!state || trouble?.kind === "absent") return null;
   if (state.step === "ready") return <ChatsList state={state} view={view} store={store} {...list} />;
-  if (state.step === "connecting") return <Quiet>{CHATS_SAY().connecting}</Quiet>;
-  if (state.step === "trouble" && state.linked) return <Quiet>{troubleLine(state)}</Quiet>;
-  return <ChatsConnect state={state} onLink={store.link} onPassword={store.password} onCancel={store.unlink} />;
+  const connect = (s: ChatsConnectProps["state"]) => <ChatsConnect state={s} onLink={store.link} onPassword={store.password} onCancel={store.unlink} />;
+  if (state.step !== "connecting" && !(state.step === "trouble" && state.linked)) return connect(state);
+  // Linked, but no list: the way out stands above the reason.
+  return (
+    <section aria-label={t.title} data-drive="private" className="flex min-w-0 flex-col gap-1">
+      <ChatsHeading store={store} />
+      {state.step === "connecting" ? <Quiet>{t.connecting}</Quiet> : state.why === "app" ? connect(state) : <Quiet>{troubleLine(state)}</Quiet>}
+    </section>
+  );
 }
 
 /** The conversation `here` was left: its row takes the focus, or the first one when it is on another page now. */
@@ -53,7 +63,15 @@ function useWayBack(here: string | null, view: ChatsView, mains: Map<string, HTM
 /** The open conversation. The focus comes along when it was in the list, which is hidden or covered now. */
 function Conversation({ list, className, ...thread }: ChatsThreadProps & { list: RefObject<HTMLElement | null>; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { if (list.current?.contains(document.activeElement)) box.current?.focus({ preventScroll: true }); }, [list]);
+  const returned = !!thread.view.thread?.returned;
+  const typing = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const at = document.activeElement as HTMLElement | null;
+    if (list.current?.contains(at)) box.current?.focus({ preventScroll: true });
+    typing.current = returned && at && (at.isContentEditable || ["INPUT", "TEXTAREA"].includes(at.nodeName)) ? at : null;
+  }, [list, returned]);
+  // It came back by itself and its typing box took the focus: what he types elsewhere must not land in a chat.
+  useEffect(() => { typing.current?.focus({ preventScroll: true }); }, [returned]);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget || !layerTakesEscape(e)) return; // inside it the conversation has its own Escape
     e.preventDefault();

@@ -80,6 +80,25 @@ describe("who may use it", () => {
     expect([stored.size, tg.made]).toEqual([0, 0]);
   });
 
+  test("while an agent's browser shows the dashboard: 409 agent on every route, but nothing linked is told as it is", async () => {
+    const watching = { agentShowing: async () => ({ id: "b-1", sure: true }) } as never;
+    permissionTarget.watch = watching;
+    const first = await ask("GET");
+    expect([first.status, first.body, first.res.headers.get("cache-control")]).toEqual([200, { step: "unlinked", app: false, ended: false }, "no-store"]);
+    for (const [method, path, json] of ROUTES.slice(1)) expect([method, path, ...refused(await ask(method, path, { json }))]).toEqual([method, path, 409, "agent"]);
+    expect([stored.size, tg.made]).toEqual([0, 0]);
+    permissionTarget.watch = null;
+    await ask("POST", "/link", { json: APP });
+    await step("scan");
+    permissionTarget.watch = watching;
+    expect(refused(await ask("GET"))).toEqual([409, "agent"]); // the code signs somebody in
+    permissionTarget.watch = null;
+    tg.scan();
+    await step("ready");
+    permissionTarget.watch = watching;
+    for (const [method, path, json] of ROUTES) expect([method, path, ...refused(await ask(method, path, { json }))]).toEqual([method, path, 409, "agent"]);
+  });
+
   test("without the page's token nothing is read or written", async () => {
     for (const [method, path, json] of ROUTES) {
       const { status } = await ask(method, path, { json, headers: { "x-cm-token": "" } });

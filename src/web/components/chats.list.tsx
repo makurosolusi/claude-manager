@@ -1,6 +1,6 @@
 // The owner's Telegram conversations as a list: in the Messages card and, longer, in its large layer.
 import { useRef, useState } from "react";
-import { BellOff, ChartBar, Contact, Ellipsis, ExternalLink, File, Film, Image, MapPin, MessagesSquare, Mic, Music, Paperclip, Pin, Sticker, Unplug, Video, type LucideIcon } from "lucide-react";
+import { BellOff, ChartBar, CircleAlert, Contact, Ellipsis, ExternalLink, File, Film, Image, MapPin, MessagesSquare, Mic, Music, Paperclip, Pin, Sticker, Unplug, Video, type LucideIcon } from "lucide-react";
 import type { ChatMedia, ChatRow, ChatsState } from "../../chats/chats.types.ts";
 import { ChatFace } from "@/components/chats.face.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -43,18 +43,19 @@ export function lastText({ kind, last }: Pick<ChatRow, "kind" | "last">): string
 const PRESS = "focus-ring-inset flex min-h-14 w-full min-w-0 items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left hover:bg-accent/60 aria-[current=true]:bg-accent";
 const SIGN = "size-3.5 shrink-0";
 
-interface RowProps { chat: ChatRow; faces: ChatsView["faces"]; store: ChatsStore; now: number; current: boolean; onOpen: () => void; main: (el: HTMLElement | null) => void }
+interface RowProps { chat: ChatRow; faces: ChatsView["faces"]; /** It holds a message that failed. */ unsent?: "failed" | "unsure"; store: ChatsStore; now: number; current: boolean; onOpen: () => void; main: (el: HTMLElement | null) => void }
 
-function Row({ chat, faces, store, now, current, onOpen, main }: RowProps) {
+function Row({ chat, faces, unsent, store, now, current, onOpen, main }: RowProps) {
   const t = CHATS_SAY();
   const { last, unread, marked, muted, pinned, topics } = chat;
   const title = chatTitle(chat);
   const line = lastText(chat);
   const time = last && listTime(last.at, now);
   const tick = last?.mine && !last.event ? last.state : null;
+  const lost = unsent && (unsent === "unsure" ? t.maybeNotSent : t.notSent);
   const Media = last?.media && !last.event ? MEDIA[last.media] : null;
   const news = unread > 0 ? t.unread(unread) : marked ? t.marked : null;
-  const label = [title, news, line, tick && tickLabel(tick), time, pinned && t.pinned, muted && t.muted, topics && t.outside].filter(Boolean).join(" · ");
+  const label = [title, news, line, lost || (tick && tickLabel(tick)), time, pinned && t.pinned, muted && t.muted, topics && t.outside].filter(Boolean).join(" · ");
   const pill = muted ? "bg-muted-foreground text-background" : "bg-brand text-background";
   const body = (
     <>
@@ -68,7 +69,7 @@ function Row({ chat, faces, store, now, current, onOpen, main }: RowProps) {
           {last && <time dateTime={new Date(last.at).toISOString()} className={cn("shrink-0 text-xs tabular-nums", news && !muted ? "font-medium text-brand" : "text-muted-foreground")}>{time}</time>}
         </span>
         <span className="flex min-h-5 min-w-0 items-center gap-1 text-xs text-muted-foreground">
-          {tick && <PeopleTick state={tick} />}
+          {lost ? <span role="img" aria-label={lost} title={lost} className="inline-flex shrink-0 text-tone-danger-fg"><CircleAlert aria-hidden className={SIGN} /></span> : tick && <PeopleTick state={tick} />}
           {Media && <Media aria-hidden className={SIGN} />}
           <span dir="auto" className={cn("min-w-0 flex-1 truncate text-left", last?.event && "italic")}>{line}</span>
           {unread > 0 ? <span data-unread="" className={cn("ml-1 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 font-semibold tabular-nums", pill)}>{badgeText(unread)}</span>
@@ -87,7 +88,7 @@ function Row({ chat, faces, store, now, current, onOpen, main }: RowProps) {
 }
 
 /** The heading with its "⋯": there he signs this computer out, after one question. */
-function Heading({ store }: { store: ChatsStore }) {
+export function ChatsHeading({ store }: { store: ChatsStore }) {
   const t = CHATS_SAY();
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -145,12 +146,12 @@ export function ChatsList({ state, view, store, size, onOpen, current = null, ma
   const old = state.since ?? (view.trouble ? view.okAt : null);
   return (
     <section aria-label={t.title} data-drive="private" className="flex min-w-0 flex-col gap-1">
-      <Heading store={store} />
+      <ChatsHeading store={store} />
       {old !== null && <p role="status" className="text-xs text-muted-foreground">{t.asOf(clock(old))}</p>}
       {visible.length === 0 ? <EmptyState size="compact" icon={MessagesSquare} title={t.none} line={t.noneLine} /> : (
         <ul aria-label={t.list} className="flex min-w-0 flex-col">
           {visible.map((c) => (
-            <Row key={c.id} chat={c} faces={view.faces} store={store} now={now} current={c.id === current} onOpen={() => onOpen(c.id)}
+            <Row key={c.id} chat={c} faces={view.faces} unsent={view.unsent?.get(c.id)} store={store} now={now} current={c.id === current} onOpen={() => onOpen(c.id)}
               main={(el) => { if (el) mains.set(c.id, el); else mains.delete(c.id); }} />
           ))}
         </ul>

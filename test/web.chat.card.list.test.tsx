@@ -19,6 +19,7 @@ const many = (n: number) => Array.from({ length: n }, (_, i) => row(String(i + 1
 const ready = (chats: ChatRow[], since: number | null = null): ReadyChats => ({ step: "ready", me: { id: "9", name: "Me" }, chats, unread: 0, since });
 
 let answer: ChatsState | FilesError;
+let refused: FilesError;
 let unlinks = 0;
 let unlink: () => Promise<ChatsState>;
 let store: ChatsStore;
@@ -31,7 +32,8 @@ afterAll(async () => { await Bun.sleep(20); for (const fn of undo.reverse()) fn(
 beforeEach(() => {
   unlinks = 0; opened = [];
   unlink = async () => ({ step: "unlinked", app: true, ended: false });
-  store = new ChatsStore({ async state() { if (answer instanceof FilesError) throw answer; return answer; }, unlink() { unlinks++; return unlink(); } } as unknown as ChatsApi, (() => () => {}) as never);
+  store = new ChatsStore({ async state() { if (answer instanceof FilesError) throw answer; return answer; }, unlink() { unlinks++; return unlink(); },
+    async page(id: string) { return { chat: row(id), messages: [], more: false, firstUnread: null }; }, async send() { throw refused; } } as unknown as ChatsApi, (() => () => {}) as never);
 });
 afterEach(() => { flushSync(() => root?.unmount()); root = null; setCurrentLang("en"); });
 
@@ -140,6 +142,34 @@ test("nothing there: its words; the connection away: the time over the list", as
   await frame(new FilesError("GET", "/api/chats", 0, "The dashboard did not answer", "network"));
   expect(box.textContent).toMatch(/as of \d\d:\d\d, connecting…/);
   expect(ids()).toEqual(["1"]);
+});
+
+test("a conversation with a message that failed says so in its row, in place of the tick, until it is discarded", async () => {
+  await show([row("1", { last: last({ mine: true, state: "read" }) }), row("2")]);
+  const fail = async (code: string) => {
+    refused = new FilesError("POST", "/", 502, "No", code);
+    store.open("1");
+    store.send("1", "x");
+    await settle();
+    const { key } = store.snapshot().thread!.messages.at(-1)!.local!;
+    store.back();
+    flushSync(() => {});
+    return key;
+  };
+  const says = (lang: "en" | "id", size: number) => { setCurrentLang(lang); flushSync(() => root!.render(<List size={size} current={null} />)); return label("1"); };
+  const key = await fail("failed");
+  expect(says("en", 5)).toStartWith("Chat 1 · You: hello · Not sent · ");
+  expect(html()).toMatch(/aria-label="Not sent" class="[^"]*text-tone-danger-fg/);
+  expect(html()).not.toContain("data-tick");
+  expect(label("2")).toBe("Chat 2");
+  expect(says("id", 4)).toContain(" · Tidak terkirim · ");
+  store.discard("1", key);
+  flushSync(() => {});
+  expect(says("en", 5)).not.toContain("Not sent");
+  expect(html()).toContain("data-tick");
+  await fail("unsure");
+  expect(says("en", 4)).toContain(" · May not have been sent · ");
+  expect(says("id", 5)).toContain(" · Mungkin belum terkirim · ");
 });
 
 test("Disconnect asks once; Cancel changes nothing; pressed twice it calls once", async () => {

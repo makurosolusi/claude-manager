@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { CHATS_BEAT_MS, CHAT_PAGE, type ChatMessage, type ChatRow, type ChatsError, type ChatsState, type ChatSendBody } from "../src/chats/chats.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
+import { saveDraft } from "../src/web/lib/chat.draft.ts";
 import type { ChatsApi } from "../src/web/lib/chats.client.ts";
 import { CHATS_SAY } from "../src/web/lib/chats.say.ts";
 import { ChatsStore, mergeChatPage, PHOTOS_MAX, QUICK_MS, READ_GAP_MS } from "../src/web/lib/chats.store.ts";
@@ -16,7 +17,7 @@ const NO_ANSWER = () => new FilesError("GET", "/", 0, "The dashboard did not ans
 function server(messages: Record<string, ChatMessage[]> = {}, rows = Object.keys(messages).map((id) => row(id))) {
   const s = {
     messages, rows, state: null as ChatsState | null, firstUnread: null as number | null,
-    calls: [] as string[], bodies: [] as ChatSendBody[], fail: null as unknown, sendFail: null as unknown, photos: 0,
+    calls: [] as string[], bodies: [] as ChatSendBody[], fail: null as unknown, sendFail: null as unknown, /** Refusals of the next tries, one each. */ sendFails: [] as unknown[], photos: 0,
     /** Awaited before a page or a sent message is answered. */
     hold: null as Promise<void> | null,
   };
@@ -35,7 +36,8 @@ function server(messages: Record<string, ChatMessage[]> = {}, rows = Object.keys
       say(`send ${chat}`);
       s.bodies.push(body);
       await s.hold;
-      if (s.sendFail) throw s.sendFail;
+      const refused = s.sendFails.shift() ?? s.sendFail;
+      if (refused) throw refused;
       const message = msg((s.messages[chat]!.at(-1)?.seq ?? 0) + 1, { mine: true, text: body.text, state: "sent" });
       s.messages[chat]!.push(message);
       bump(chat);
@@ -402,6 +404,274 @@ test("signing in and out take the server's answer at once", async () => {
   expect(store.snapshot().state).toMatchObject({ step: "unlinked" });
   s.fail = refuse("failed", 500);
   expect(store.password("test-only")).rejects.toThrow();
+});
+
+const WATCHED = () => refuse("agent", 409);
+const UNSURE = () => refuse("unsure", 504);
+/** The conversation "a", open. */
+async function opened(s: ReturnType<typeof server>) {
+  const all = made(s);
+  await all.store.changed();
+  all.store.open("a");
+  await settle();
+  return all;
+}
+
+test("an agent's browser is open: nothing of the chats stays, it asks every 10 s, then the same conversation is back with the message that failed", async () => {
+  const s = server({ a: range(1, 3) }, [row("a", { avatar: "v1" })]);
+  const { store, p } = await opened(s);
+  store.watch();
+  store.wantFace(s.rows[0]!);
+  s.sendFail = refuse("failed", 500);
+  store.send("a", "kept");
+  await settle();
+  const usual = p.ms;
+  s.fail = WATCHED();
+  await store.changed();
+  expect(store.snapshot()).toMatchObject({ state: null, thread: null, trouble: { kind: "watched" } });
+  expect([store.snapshot().faces.size, freed, p.ms]).toEqual([0, ["blob:0"], 10_000]);
+  await store.changed(); // still open
+  s.fail = null;
+  await store.changed();
+  await settle();
+  expect(store.snapshot()).toMatchObject({ state: { step: "ready" }, trouble: null, thread: { chat: "a", loaded: true } });
+  expect(last(store)).toMatchObject({ text: "kept", state: "failed" });
+  expect(p.ms).toBe(usual);
+});
+
+test("hidden: a conversation he had left, or left for another one meanwhile, does not open by itself", async () => {
+  const s = server({ a: range(1, 3), b: range(1, 2) });
+  const { store } = await opened(s);
+  store.back();
+  s.fail = WATCHED();
+  await store.changed();
+  expect(store.snapshot().trouble).toEqual({ kind: "watched" });
+  s.fail = null;
+  await store.changed();
+  expect(store.snapshot().thread).toBeNull();
+  store.open("a");
+  await settle();
+  s.fail = WATCHED();
+  await store.changed();
+  store.open("b");
+  await settle();
+  s.fail = null;
+  await store.changed();
+  await settle();
+  expect(store.snapshot().thread?.chat).not.toBe("a");
+});
+
+test("a round picture refused by an agent's browser is asked for again afterwards", async () => {
+  const s = server({ a: [] }, [row("a", { avatar: "v1" })]);
+  const { store } = made(s);
+  await store.changed();
+  s.fail = WATCHED();
+  store.wantFace(s.rows[0]!);
+  await settle();
+  expect(store.snapshot().trouble).toEqual({ kind: "watched" });
+  s.fail = null;
+  await store.changed();
+  store.wantFace(s.rows[0]!);
+  await settle();
+  expect(store.snapshot().faces.size).toBe(1);
+});
+
+test("sent while an agent's browser is open: not sent, with the reason, and Try again works afterwards", async () => {
+  const s = server({ a: [] });
+  const { store } = await opened(s);
+  s.sendFails = [WATCHED(), WATCHED()];
+  s.fail = null;
+  store.send("a", "one");
+  store.send("a", "two");
+  const state = s.api.state;
+  s.api.state = async () => { throw WATCHED(); };
+  await settle();
+  expect(store.snapshot()).toMatchObject({ state: null, thread: null, trouble: { kind: "watched" } });
+  s.api.state = state;
+  await store.changed();
+  await settle();
+  expect(texts(store)).toEqual(["one", "two"]);
+  expect(last(store)).toMatchObject({ state: "failed", local: { error: "An agent's browser was open" } });
+  const [one, two] = store.snapshot().thread!.messages.map((m) => m.local!.key);
+  store.retry("a", one!);
+  store.retry("a", two!);
+  await settle();
+  expect(store.snapshot().thread!.messages.map((m) => [m.text, m.state])).toEqual([["one", "sent"], ["two", "sent"]]);
+  expect(s.bodies.map((b) => b.key)).toEqual([one!, two!, one!, two!]);
+});
+
+test("privacy mode and a page that may not see them: what was open or failed does not come back", async () => {
+  for (const code of ["privacy", "agent"] as const) {
+    const s = server({ a: [] });
+    const { store } = await opened(s);
+    s.sendFail = refuse("failed", 500);
+    store.send("a", "x");
+    await settle();
+    s.fail = refuse(code, 403);
+    await store.changed();
+    expect(store.snapshot()).toMatchObject({ state: null, thread: null, trouble: { kind: code === "agent" ? "absent" : "privacy" } });
+    s.fail = null;
+    await store.changed();
+    expect(store.snapshot().thread).toBeNull();
+    store.open("a");
+    await settle();
+    expect(texts(store)).toEqual([]);
+  }
+});
+
+test("80 unread: pages back until the first unread one; 201 unread: no extra page and it opens at the newest", async () => {
+  const far = async (unread: number, firstUnread: number, n = 300) => {
+    const s = server({ a: range(1, n) }, [row("a", { unread })]);
+    s.firstUnread = firstUnread;
+    const { store } = await opened(s);
+    return { thread: store.snapshot().thread!, pages: s.calls.filter((c) => c.startsWith("page")), s, store };
+  };
+  const near = await far(80, 221);
+  expect([near.thread.firstUnread, near.thread.loaded, near.pages]).toEqual([221, true, ["page a", "page a before 251"]]);
+  expect(near.thread.messages.some((m) => m.seq === 221)).toBe(true);
+  expect((await far(200, 101)).thread.firstUnread).toBe(101);
+  const away = await far(201, 100);
+  expect([away.thread.firstUnread, away.thread.loaded, away.pages]).toEqual([null, true, ["page a"]]);
+  away.s.bump("a"); // a frame does not bring the far number back
+  await away.store.changed();
+  expect(away.store.snapshot().thread!.firstUnread).toBeNull();
+  // Nothing older exists: the number after the last read one needs no message of its own.
+  expect((await far(40, 0, 40)).thread.firstUnread).toBe(0);
+});
+
+test("the first unread one was not reached: it opens at the newest", async () => {
+  const s = server({ a: range(1, 300) }, [row("a", { unread: 120 })]);
+  s.firstUnread = 181;
+  const page = s.api.page;
+  s.api.page = async (chat, before) => { if (before !== undefined) throw refuse("offline", 503); return page(chat); };
+  const { store } = await opened(s);
+  expect(store.snapshot().thread).toMatchObject({ firstUnread: null, loaded: true });
+});
+
+test("no answer whether it was sent: asked again by itself with the same key, and he only sees the clock", async () => {
+  const s = server({ a: [] });
+  const { store } = await opened(s);
+  const seen = new Set<string>();
+  store.subscribe(() => { for (const m of store.snapshot().thread?.messages ?? []) seen.add(`${m.state}`); });
+  s.sendFails = [UNSURE()];
+  store.send("a", "one");
+  await settle();
+  expect(new Set(s.bodies.map((b) => b.key)).size).toBe(1);
+  expect([s.bodies.length, texts(store), [...seen]]).toEqual([2, ["one"], ["waiting", "sent"]]);
+});
+
+test("no answer twice: it may have been sent, and Check again uses the same key", async () => {
+  const s = server({ a: [] });
+  const { store } = await opened(s);
+  const maybe = { state: "failed", local: { unsure: true, error: "It may have been sent. Check again" } };
+  s.sendFails = [UNSURE(), UNSURE()];
+  store.send("a", "one");
+  await settle();
+  expect(last(store)).toMatchObject(maybe);
+  // Whatever stops the next try, nobody knows more than before.
+  for (const e of [UNSURE(), refuse("offline", 503)]) {
+    s.sendFails = [e];
+    store.retry("a", last(store).local!.key);
+    await settle();
+    expect(last(store)).toMatchObject(maybe);
+  }
+  expect(s.bodies).toHaveLength(4);
+  store.retry("a", last(store).local!.key);
+  await settle();
+  expect([texts(store), last(store).state, new Set(s.bodies.map((b) => b.key)).size]).toEqual([["one"], "sent", 1]);
+});
+
+test("one that may have been sent and then stands in the conversation is shown once; the same words sent otherwise do not take it away", async () => {
+  const s = server({ a: [msg(1, { mine: true, text: "ok" })] });
+  const { store } = await opened(s);
+  s.sendFails = [UNSURE(), UNSURE()];
+  store.send("a", "ok");
+  await settle();
+  store.send("a", "ok"); // a second one, which arrives
+  await settle();
+  expect(store.snapshot().thread!.messages.map((m) => m.state)).toEqual([null, "sent", "failed"]);
+  s.messages.a!.push(msg(3, { mine: true, text: "ok", state: "sent" })); // the first one was there after all
+  s.bump("a");
+  await store.changed();
+  expect(store.snapshot().thread!.messages.map((m) => [m.id, m.state])).toEqual([["1", null], ["2", "sent"], ["3", "sent"]]);
+  expect(store.snapshot().unsent?.size ?? 0).toBe(0);
+});
+
+test("discarded during the second try it stays discarded", async () => {
+  const s = server({ a: [] });
+  const { store } = await opened(s);
+  let let_go = () => {};
+  s.sendFails = [UNSURE(), UNSURE()];
+  const send = s.api.send;
+  s.api.send = async (chat, body) => { if (s.bodies.length === 1) s.hold = new Promise((r) => { let_go = r; }); return send(chat, body); };
+  store.send("a", "one");
+  await settle();
+  expect([s.bodies.length, last(store).state]).toEqual([2, "waiting"]);
+  store.discard("a", last(store).local!.key);
+  let_go();
+  await settle();
+  expect([texts(store), s.bodies.length]).toEqual([[], 2]);
+});
+
+test("the chats that hold a failed message are known wherever he is, until it is sent or discarded", async () => {
+  const s = server({ a: [], b: [] });
+  const { store } = await opened(s);
+  const marks = () => [...store.snapshot().unsent ?? []];
+  s.sendFail = refuse("failed", 500);
+  store.send("a", "one");
+  store.open("b");
+  await settle();
+  expect(marks()).toEqual([["a", "failed"]]);
+  store.back();
+  expect(marks()).toEqual([["a", "failed"]]);
+  s.sendFail = null;
+  store.open("a");
+  await settle();
+  store.retry("a", last(store).local!.key);
+  await settle();
+  expect(marks()).toEqual([]);
+  s.sendFails = [UNSURE(), UNSURE()];
+  store.send("a", "two");
+  await settle();
+  expect(marks()).toEqual([["a", "unsure"]]);
+  s.sendFails = [refuse("failed", 500)];
+  store.send("a", "three");
+  await settle();
+  expect(marks()).toEqual([["a", "failed"]]); // the surer one
+  for (const m of store.snapshot().thread!.messages) if (m.local) store.discard("a", m.local.key);
+  expect(marks()).toEqual([]);
+});
+
+test("Disconnect removes the unsent texts of these chats, also what the typing box saves as it leaves; ending a sign-in removes none", async () => {
+  const kept = new Map<string, string>();
+  const real = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); }, key: (i: number) => [...kept.keys()][i] ?? null, get length() { return kept.size; },
+  } });
+  try {
+    const drafts = () => { kept.clear(); for (const k of ["tg:a", "tg:-100", "chat:1", "people:tg:1"]) saveDraft(k, "text", []); };
+    const s = server({ a: [] });
+    const { store, waits } = await opened(s);
+    drafts();
+    await store.unlink();
+    saveDraft("tg:a", "last words", []); // the box as it leaves
+    expect(waits.every((w) => w.ms < 1_000)).toBe(true);
+    for (const w of waits.splice(0)) w.fn();
+    expect([...kept.keys()]).toEqual(["cm.draft.chat:1", "cm.draft.people:tg:1"]);
+    for (const state of [{ step: "scan", url: "tg://login", until: 1 }, { step: "trouble", why: "app", until: null, linked: false }] as ChatsState[]) {
+      drafts();
+      s.state = state;
+      await store.changed();
+      await store.unlink();
+      expect([waits.length, kept.size]).toEqual([0, 4]);
+    }
+    s.state = { step: "trouble", why: "offline", until: null, linked: true };
+    await store.changed();
+    await store.unlink();
+    expect(kept.size).toBe(2);
+  } finally {
+    if (real) Object.defineProperty(globalThis, "localStorage", real); else delete (globalThis as Record<string, unknown>).localStorage;
+  }
 });
 
 test("a page that does not reach what is loaded replaces it; a message missing in the page is gone", () => {
