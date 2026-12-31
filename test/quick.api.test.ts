@@ -60,6 +60,20 @@ test("otherMs goes through when it is a time; any other value is left out, never
   expect(calls.map((c) => c.otherMs)).toEqual([2_600, 0, undefined, undefined, undefined, undefined]);
 });
 
+test("typed, on and off go through; a program's name goes trimmed, and one no program can have is left out", async () => {
+  for (const more of [{ typed: true, app: " Notes " }, { typed: "yes", app: "a/b" }, { typed: false, app: "a".repeat(101) }, { app: 5 }]) expect((await post({ ...HINT, ...more })).status).toBe(200);
+  expect(calls).toEqual([{ ...HINT, typed: true, app: "Notes" }, HINT, HINT, HINT] as QuickCall[]);
+  for (const what of ["on", "off"]) expect((await post({ do: what, managerId: "m-1", page: "p1", turn: 0 })).status).toBe(200);
+});
+
+test("mode 12: GET tells the mode; a manager that is not there has none, an empty or very long id is a 400", async () => {
+  const mode = { managerId: "m-1", app: "Notes", mac: "Studio" };
+  const own = makeQuickModule(undefined, undefined, { of: (id) => (id === "m-1" ? mode : null) });
+  expect((await get(own, "?manager=m-1")).body).toEqual({ orders: [], open: false, mode });
+  expect(await get(own, "?manager=nobody")).toEqual({ status: 200, body: { orders: [], open: false, mode: null } });
+  for (const id of ["", "m".repeat(101), "m".repeat(5_000)]) expect((await get(own, `?manager=${id}`)).status).toBe(400);
+});
+
 test("7: an agent, another machine, a wrong token and another method are refused, and nothing is asked", async () => {
   const before = made;
   expect((await post(HINT, { agent: true })).status).toBe(409);
@@ -105,14 +119,14 @@ async function get(m: ReturnType<typeof makeQuickModule>, query: string, o: { ag
   const req = new Request(url, { headers: { "x-cm-token": o.token ?? SESSION, ...(o.from ? { "x-forwarded-for": o.from } : {}) } });
   if (o.agent) markActor(req, "manager:abc");
   const res = (await m.read(db, url, req, { readOnly: false, token: SESSION }, PORT))!;
-  return { status: res.status, body: (await res.json()) as { orders?: unknown[]; open?: boolean } };
+  return { status: res.status, body: (await res.json()) as { orders?: unknown[]; open?: boolean; mode?: unknown } };
 }
 
 test("11: GET lists a chat's orders for the owner without making the turns, and shares the store with them", async () => {
   let built = 0;
   let shared: unknown;
   const own = makeQuickModule((past) => (built++, (shared = past), { handle: async () => ({ kind: "pass", mac: "Studio" }), open: (id) => id === "m-1", stop: async () => {} }));
-  expect(await get(own, "?manager=m-1")).toEqual({ status: 200, body: { orders: [], open: false } });
+  expect(await get(own, "?manager=m-1")).toEqual({ status: 200, body: { orders: [], open: false, mode: null } });
   expect(built).toBe(0);
   const req = new Request(`http://127.0.0.1:${PORT}${PATH}`, {
     method: "POST", body: JSON.stringify(HINT),
@@ -120,8 +134,8 @@ test("11: GET lists a chat's orders for the owner without making the turns, and 
   });
   await own.write(req, db, PATH, { readOnly: false, token: SESSION }, PORT);
   (shared as { keep(id: string, item: typeof ORDER): void }).keep("m-1", ORDER);
-  expect(await get(own, "?manager=m-1")).toEqual({ status: 200, body: { orders: [ORDER], open: true } });
-  expect((await get(own, "?manager=other")).body).toEqual({ orders: [], open: false });
+  expect(await get(own, "?manager=m-1")).toEqual({ status: 200, body: { orders: [ORDER], open: true, mode: null } });
+  expect((await get(own, "?manager=other")).body).toEqual({ orders: [], open: false, mode: null });
 });
 
 test("11: GET without a good manager id is a 400; an agent, another machine and a wrong token are refused", async () => {

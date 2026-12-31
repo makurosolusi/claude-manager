@@ -172,12 +172,38 @@ export function createFacts(deps: FactsDeps): (managerId: string) => Promise<Qui
   };
 }
 
+const DESKTOP_COMMAND = /\bclaude-manager\b[^\n;&|]*\sdesktop\b/;
+const HIS_TURN_MS = 5 * 60_000;
+
+/**
+ * Whether the manager itself uses the Mac for him now. A worker's steps come under the same id, so what counts is a call of the
+ * manager's own (a worker's calls are not in `openCalls`), in a turn that his own words began a moment ago.
+ */
+export function createOwnUse(deps: Pick<FactsDeps, "status" | "rows" | "now">): (managerId: string) => Promise<boolean> {
+  return async (managerId) => {
+    const status = await deps.status(managerId);
+    const byItself = status.openCalls.some(({ input }) => {
+      const command = (input as { command?: unknown } | null)?.command;
+      return typeof command === "string" && DESKTOP_COMMAND.test(command);
+    });
+    const opener = status.events.find((e) => e.type === "user");
+    if (!byItself || opener?.type !== "user") return false;
+    const row = deps.rows(status.manager.sessionId ?? managerId).find((r) => r.id === opener.uuid);
+    return !!row && his(row) !== null && deps.now() - Date.parse(row.ts ?? "") < HIS_TURN_MS;
+  };
+}
+
+const readStatus: FactsDeps["status"] = (managerId) => hostCallAs<ManagerStatusView>({ verb: "status", args: { managerId } });
+const readRows: FactsDeps["rows"] = (sessionId) => {
+  const path = findTranscript(sessionId);
+  return path ? transcriptRows(path, sessionId) : [];
+};
+
+export const usesMacItself = createOwnUse({ status: readStatus, rows: readRows, now: Date.now });
+
 export const gatherFacts = createFacts({
-  status: (managerId) => hostCallAs<ManagerStatusView>({ verb: "status", args: { managerId } }),
-  rows: (sessionId) => {
-    const path = findTranscript(sessionId);
-    return path ? transcriptRows(path, sessionId) : [];
-  },
+  status: readStatus,
+  rows: readRows,
   openWork: (managerId) => readOpenWork(managerId),
   now: Date.now,
   log: (line) => console.error(line),

@@ -63,6 +63,7 @@ beforeEach(() => {
   };
   desktopApiDeps.broker = createDesktopBroker(deps);
   desktopApiDeps.elsewhere = () => elsewhere;
+  desktopApiDeps.itself = async () => false;
 });
 afterEach(() => {
   Object.assign(desktopApiDeps, saved);
@@ -352,6 +353,25 @@ test("a look at the whole screen or at the Dock reaches the helper", async () =>
   expect((await agent({ do: "look", what: "screen" })).body).toEqual({ ok: true, screen: replies.screen });
   expect((await agent({ do: "look", what: { at: "dock" }, image: false })).body).toEqual({ ok: true, snap: { id: "snap-1", app: "Mail", nodes: [] } });
   expect(calls.filter((c) => ["screen", "place", "see"].includes(c))).toEqual(["screen", "place", "see"]);
+});
+
+test("steps a manager does itself turn its mode on; a worker's, the quick agent's and a host that is down do not", async () => {
+  const used: unknown[] = [];
+  desktopApiDeps.mode = { use: (...args) => void used.push(args) };
+  desktopApiDeps.broker = { ...desktopApiDeps.broker, agent: async () => ({ ok: true, run: { id: "r", of: 1, ms: 1, more: false, left: [], snap: { app: "Mail" }, done: [{ line: 1 }] } }) as never };
+  const run = async (agentId: string) => {
+    expect((await agent({ agent: { id: agentId, name: "x" }, do: "run", steps: [{ line: 1, text: "wait 1s", do: "pause", ms: 1_000 }] })).body.ok).toBe(true);
+    await Bun.sleep(0);
+  };
+  await run("m1");
+  desktopApiDeps.itself = async () => { throw new Error("no host"); };
+  await run("m1");
+  expect(used).toEqual([]);
+  desktopApiDeps.itself = async () => true;
+  await run("quick-voice");
+  expect(used).toEqual([]);
+  await run("m1");
+  expect(used).toEqual([["m1", "Mail", ["wait 1s"]]]);
 });
 
 test("malformed agent calls are 200 with bad-input, and never reach the helper", async () => {

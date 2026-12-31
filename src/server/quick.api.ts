@@ -7,6 +7,7 @@ import { ONESHOT_ENV } from "../claude/claude.oneshot.ts";
 import { spawnEnv } from "../claude/connections.spawn.ts";
 import { BRAIN_RUN_ENV } from "../claude/run.env.ts";
 import { loadConfigSync } from "../config/config.store.ts";
+import { badAppName } from "../desktop/desktop.gate.ts";
 import { hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { machineName } from "../host/manager.label.ts";
@@ -18,6 +19,7 @@ import type { ApiModule } from "./api.routes.ts";
 import { desktop } from "./desktop.broker.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
 import { gatherFacts } from "./quick.facts.ts";
+import { quickMode, type QuickModeStore } from "./quick.mode.ts";
 import { createQuickPast, quickPastFile, type QuickPastStore } from "./quick.past.ts";
 import { createQuickSession } from "./quick.session.ts";
 import { createQuickSteps } from "./quick.steps.ts";
@@ -27,7 +29,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 
 // POST /api/quick QuickCall -> QuickOut : early spoken words as a sentence, steps on this Mac, or "the manager does it".
 // Owner only, from this computer or his own tunnel: it moves his Mac and speaks to him.
-// GET /api/quick?manager=<id> -> { orders: QuickPast[], open } : ended orders for his chat; the same owner only, it holds what he said.
+// GET /api/quick?manager=<id> -> { orders: QuickPast[], open, mode: QuickMode | null } : ended orders for his chat; the same owner only, it holds what he said.
 
 export const QUICK_PATH = "/api/quick";
 const TEXT_MAX = 2_000;
@@ -37,7 +39,7 @@ const ID = /^[A-Za-z0-9_-]{1,100}$/;
 const SAY_TIMEOUT_MS = 10_000;
 /** Claude Code then attaches no file that the words or the screen happen to name (claude.oneshot.ts does the same). */
 const NO_ATTACHMENTS_ENV = "CLAUDE_CODE_DISABLE_ATTACHMENTS";
-const DOES: readonly string[] = ["start", "hint", "go", "more", "drop", "leave", "stop", "told", "untold", "words"] satisfies QuickCall["do"][];
+const DOES: readonly string[] = ["start", "hint", "go", "more", "drop", "leave", "stop", "told", "untold", "words", "on", "off"] satisfies QuickCall["do"][];
 
 export type QuickTurns = ReturnType<typeof createQuickTurns>;
 
@@ -66,6 +68,7 @@ function realTurns(past: QuickPastStore): QuickTurns {
   return createQuickTurns({
     session,
     past,
+    mode: quickMode,
     steps: createQuickSteps({ broker: desktop, mac: () => machineName(), after }),
     facts: gatherFacts,
     async say(managerId, text, ownerAt) {
@@ -96,11 +99,16 @@ function callOf(body: unknown): QuickCall | string {
   if ((b.do === "hint" || b.do === "words") && !text) return "text: send his words";
   // Only a hint about the room: a value nobody can use is left out, his words must still get an answer.
   const otherMs = typeof b.otherMs === "number" && Number.isFinite(b.otherMs) && b.otherMs >= 0 ? b.otherMs : undefined;
-  return { do: b.do as QuickCall["do"], managerId: b.managerId, page: b.page, turn: b.turn, ...(text ? { text } : {}), ...(otherMs === undefined ? {} : { otherMs }) };
+  // So is a name no program can have.
+  const app = badAppName(b.app) === null ? (b.app as string).trim() : undefined;
+  return {
+    do: b.do as QuickCall["do"], managerId: b.managerId, page: b.page, turn: b.turn, ...(text ? { text } : {}), ...(otherMs === undefined ? {} : { otherMs }),
+    ...(b.typed === true ? { typed: true } : {}), ...(app ? { app } : {}),
+  };
 }
 
 /** The module; `turns` is made at the first call, so a dashboard nobody speaks to starts nothing. The store is apart: a read needs no turns. */
-export function makeQuickModule(make: (past: QuickPastStore) => QuickTurns = realTurns, makePast = realPast): ApiModule & { stop(): Promise<void> } {
+export function makeQuickModule(make: (past: QuickPastStore) => QuickTurns = realTurns, makePast = realPast, mode: Pick<QuickModeStore, "of"> = quickMode): ApiModule & { stop(): Promise<void> } {
   let turns: QuickTurns | null = null;
   let past: QuickPastStore | null = null;
   const store = () => (past ??= makePast());
@@ -116,7 +124,7 @@ export function makeQuickModule(make: (past: QuickPastStore) => QuickTurns = rea
         if (port === undefined || !ownerPlace(req!, port)) return localOnly();
         const managerId = url.searchParams.get("manager");
         if (!isId(managerId)) return fail(STATUS.badRequest, "manager: send the manager whose chat is shown");
-        return Response.json({ orders: store().list(managerId), open: turns?.open(managerId) ?? false });
+        return Response.json({ orders: store().list(managerId), open: turns?.open(managerId) ?? false, mode: mode.of(managerId) });
       } catch (err) {
         return hostFailure(err, `GET ${QUICK_PATH}`);
       }

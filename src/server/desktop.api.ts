@@ -1,6 +1,6 @@
 import { OLD_DASHBOARD } from "../desktop/desktop.controls.ts";
 import { badAppName, badInput, badPlace, badSteps, BEHIND_ONLY } from "../desktop/desktop.gate.ts";
-import type { Act, Agent, AgentCall, Box, DesktopStatus, Needs, Place, Step, Which } from "../desktop/desktop.types.ts";
+import type { Act, ActResult, Agent, AgentCall, Box, DesktopStatus, Needs, Place, Step, Which } from "../desktop/desktop.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { desktop, type DesktopBroker, type DesktopView } from "./desktop.broker.ts";
@@ -11,6 +11,9 @@ import { hostErrorResponse } from "./managers.service.ts";
 import { checkAsset } from "./notes.privacy.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
 import { isPrivacy } from "./privacy.state.ts";
+import { usesMacItself } from "./quick.facts.ts";
+import { quickMode, type QuickModeStore } from "./quick.mode.ts";
+import { QUICK_AGENT } from "./quick.steps.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
 
 // The Desktop routes (docs/plans/desktop-build-t2081.md, sections 6 and 10); every decision is made in desktop.broker.ts.
@@ -39,7 +42,8 @@ const AGENT_BODY_MAX = 24 * 1024 * 1024;
 const OWNER_ONLY = "Only the owner does this, on the Mouse & keyboard page. Ask the owner.";
 
 /** Replaced in tests. */
-export const desktopApiDeps: { broker: DesktopBroker; elsewhere: (req: Request) => boolean } = { broker: desktop, elsewhere: ownerElsewhere };
+export const desktopApiDeps: { broker: DesktopBroker; elsewhere: (req: Request) => boolean; itself: typeof usesMacItself; mode: Pick<QuickModeStore, "use"> } =
+  { broker: desktop, elsewhere: ownerElsewhere, itself: usesMacItself, mode: quickMode };
 
 const actionOf = (path: string) => ACTIONS.find((a) => path === `${BASE}/${a}`);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -118,12 +122,27 @@ function agentCallOf(body: unknown): AgentCall | string {
   }
 }
 
+/** A manager that works on the Mac for him turns the on screen mode on. Nobody waits for this, and a host that can't tell leaves it as it is. */
+async function noteUse(call: AgentCall, r: ActResult): Promise<void> {
+  const run = r.ok ? r.run : undefined;
+  if (!run?.done.length || call.agent.id === QUICK_AGENT.id) return;
+  const { itself, mode } = desktopApiDeps;
+  const steps = new Map(call.do === "run" ? call.steps.flatMap((s) => (s.do === "needs" ? [] : [[s.line, s.text] as const])) : []);
+  try {
+    if (await itself(call.agent.id)) mode.use(call.agent.id, run.behind ?? run.snap?.app ?? null, run.done.flatMap(({ line }) => steps.get(line) ?? []));
+  } catch {
+    // An agent that is no manager, or no host: then it is not his chat's use.
+  }
+}
+
 /** `signal` ends when the command stopped waiting for its answer. */
 async function agentRoute(body: unknown, signal: AbortSignal): Promise<Response> {
   const call = agentCallOf(body);
   if (typeof call === "string") return Response.json(call === OLD_DASHBOARD ? tooOld("bad-input", call) : refusal("bad-input", { what: call }));
   try {
-    return Response.json(await desktopApiDeps.broker.agent(call, signal));
+    const result = await desktopApiDeps.broker.agent(call, signal);
+    void noteUse(call, result);
+    return Response.json(result);
   } catch (err) {
     console.error(`dashboard: desktop ${call.do} failed: ${errorText(err)}`);
     return Response.json(refusal("helper"));

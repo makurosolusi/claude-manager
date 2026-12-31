@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { UiMessage } from "../src/managers/transcript.read.ts";
-import { createFacts, readOpenWork, transcriptRows, type FactsDeps, type FactsInput } from "../src/server/quick.facts.ts";
+import { createFacts, createOwnUse, readOpenWork, transcriptRows, type FactsDeps, type FactsInput } from "../src/server/quick.facts.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 
 const NOW = Date.parse("2026-12-30T10:00:00Z");
@@ -139,6 +139,19 @@ test("a command's text, its secret and a path in a description are never told", 
   expect(JSON.stringify(plain)).not.toContain(word);
   const path = await gather({ view: working({ description: "Read /Users/x/private.txt" }, [helper("Fix src/a.ts")]) }).facts();
   expect(path!.busy).toBe("running a command; helpers: a helper");
+});
+
+test("the manager's own desktop command in a turn he began just now is its own use; a worker's, an old turn's or an agent's is not", async () => {
+  const steps = { command: "claude-manager desktop run <<'E'\nclick \"9\"\nE" };
+  const own = (view: FactsInput["status"], row = user("u1", "10 x 9")) => createOwnUse({ status: async () => view, rows: () => [row], now: () => NOW })("m1");
+  expect(await own(working(steps))).toBe(true);
+  // A worker's calls are not among the manager's open calls.
+  expect(await own(status("working", { workers: [helper("Page logic")], events: [{ type: "user", uuid: "u1", text: "go" }] }))).toBe(false);
+  expect(await own(working({ command: "claude-manager task list; echo desktop" }))).toBe(false);
+  expect(await own(working(steps), user("u1", "10 x 9", { ts: ago(301) }))).toBe(false);
+  expect(await own(working(steps), user("u2", "10 x 9"))).toBe(false);
+  expect(await own(working(steps), said("u1", "10 x 9"))).toBe(false);
+  expect(await own(status("waiting"))).toBe(false);
 });
 
 test("the real readers give the last 60 rows and read a task database", () => {

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ActResult, AgentCall, Reason } from "../src/desktop/desktop.types.ts";
+import { createQuickMode } from "../src/server/quick.mode.ts";
 import { createQuickPast, withoutTyped } from "../src/server/quick.past.ts";
 import type { QuickOutcome } from "../src/server/quick.session.ts";
 import { createQuickSteps } from "../src/server/quick.steps.ts";
@@ -85,6 +86,7 @@ function rig(file = tempFile()) {
       interrupt: () => r.asks.at(-1)?.resolve("dropped"),
       stop: async () => r.asks.at(-1)?.resolve("dropped"),
     },
+    mode: createQuickMode({ broker: { view: broker.view, status: async () => broker.view() }, mac: () => "Studio", now: () => now }),
     steps: createQuickSteps({ broker, mac: () => "Studio", after }),
     facts: async () => ({ busy: "running tests", sinceMs: 1_000, unanswered: [], lastReply: null, tasks: [], name: null }),
     say: async () => true,

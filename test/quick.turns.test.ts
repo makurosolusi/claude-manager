@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QuickRowView } from "../src/web/components/quick.row.tsx";
 import type { ActResult, AgentCall, Reason, Snap } from "../src/desktop/desktop.types.ts";
+import { createQuickMode } from "../src/server/quick.mode.ts";
 import type { QuickOutcome } from "../src/server/quick.session.ts";
 import { createQuickSteps } from "../src/server/quick.steps.ts";
 import { createQuickTurns } from "../src/server/quick.turns.ts";
@@ -67,7 +68,9 @@ function rig() {
       await settle();
     },
     async call(what: QuickCall["do"], turn: number, text?: string, page = "p1", gone?: AbortSignal, otherMs?: number): Promise<QuickOut> {
-      return turns.handle({ do: what, managerId: "m1", page, turn, ...(text === undefined ? {} : { text }), ...(otherMs === undefined ? {} : { otherMs }) }, gone);
+      // The mode and the closing sentence are added to what a spoken order always got: quick.mode.test.ts.
+      const { mode: _mode, said: _said, ...out } = await turns.handle({ do: what, managerId: "m1", page, turn, ...(text === undefined ? {} : { text }), ...(otherMs === undefined ? {} : { otherMs }) }, gone);
+      return out;
     },
     /** A hint that has been answered with `answer`. */
     async hint(turn: number, text: string, answer: string, page = "p1") {
@@ -103,6 +106,7 @@ function rig() {
       interrupt: () => (r.interrupts++, r.asks.at(-1)?.resolve("dropped")),
       stop: async () => (r.stops++, r.asks.at(-1)?.resolve("dropped")),
     },
+    mode: createQuickMode({ broker: { view: broker.view, status: async () => broker.view() }, mac: () => "Studio", now: () => now }),
     steps: createQuickSteps({ broker, mac: () => "Studio", after }),
     facts: async () => (r.factReads++, r.facts),
     async say(_id, text) {

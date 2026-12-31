@@ -1,20 +1,33 @@
 import { withNeeds } from "../desktop/desktop.controls.ts";
+import { badSteps, BROWSER_IDS } from "../desktop/desktop.gate.ts";
 import { lookText } from "../desktop/desktop.look.ts";
 import { parseSteps } from "../desktop/desktop.steps.ts";
 import type { ActResult, Agent, AgentCall, Reason, Snap, Step } from "../desktop/desktop.types.ts";
 import type { QuickWhy } from "../voice/quick.types.ts";
 import { QUICK_STEPS, type QuickScreen } from "../voice/quick.words.ts";
+import { plainName } from "./desktop.apps.ts";
+import { ended as notRunning } from "./desktop.away.ts";
 import type { DesktopBroker } from "./desktop.broker.ts";
 import { errorText } from "./desktop.deps.ts";
 
-// Step lines of a spoken order, run through the desktop broker as they arrive: the first at once, later ones gathered into one
+// Step lines of a quick order, run through the desktop broker as they arrive: the first at once, later ones gathered into one
 // list. The broker decides everything about the Mac; this only sends, waits and tells what was done.
 
-/** Step texts. unsure: sent, or begun, with nothing to show it worked. failed: the one that stopped the order, begun or not; or null. */
-export interface QuickRound { did: string[]; unsure: string[]; left: string[]; failed: string | null; why: QuickWhy | null; who: string | null; screen: QuickScreen | null }
+/** `behind`: seen in a program that need not be in front. */
+export interface SeenScreen extends QuickScreen { app?: string; behind?: true; browser?: true }
+/** Step texts. unsure: sent, or begun, with nothing to show it worked. failed: the one that stopped the order, begun or not; or null.
+ *  app: the program of the last steps, when known. gone: the program to work in behind is not running. */
+export interface QuickRound { did: string[]; unsure: string[]; left: string[]; failed: string | null; why: QuickWhy | null; who: string | null; screen: SeenScreen | null; app?: string; gone?: string }
+/** `behind`: the program a typed order works in while the page he types in stays in front. */
+export interface QuickOrderHow { typed?: true; behind?: string }
 export interface QuickOrder {
   add(line: string): void;
-  rest(): Promise<QuickRound>;
+  /** `over`: no line of this round follows, so one that is held goes now. */
+  rest(over?: boolean): Promise<QuickRound>;
+  /** The line added last waits for the next one. */
+  holds(): boolean;
+  /** The program the next look belongs to; undefined: what is in front. */
+  behind(): string | undefined;
   end(): Promise<QuickRound>;
   cancel(): Promise<QuickRound>;
 }
@@ -24,8 +37,13 @@ export interface QuickStepsDeps {
   after(ms: number, fn: () => void): () => void;
 }
 
-const AGENT: Agent = { id: "quick-voice", name: "Voice" };
+export const QUICK_AGENT: Agent = { id: "quick-voice", name: "Voice" };
+const AGENT = QUICK_AGENT;
 const POLL_MS = 2_000, AWAY_POLL_MS = 1_000, WAIT_MAX_MS = 120_000;
+/** He just typed the order: his hand may still move when its first step comes. */
+const HAND_MAX_MS = 15_000;
+/** Refused behind for one of these, a list does not go in front instead. */
+const NOT_IN_FRONT: ReadonlySet<Reason> = new Set(["off", "unsupported", "permission", "busy", "locked", "stopped", "denied", "never", "secure", "paused", "asking"]);
 /** How long a cancelled call may still take to answer with what it did. */
 const GRACE_MS = 500;
 const WAITABLE: ReadonlySet<Reason> = new Set(["busy", "paused", "asking", "locked", "away"]);
@@ -36,11 +54,15 @@ const reasonOf = (no: NotDone): Reason => ("held" in no ? "asking" : no.refused)
 /** A window that only a step named does not come back by waiting. */
 const waitable = (no: NotDone) => "held" in no || (WAITABLE.has(no.refused) && !no.elsewhere);
 
-export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScreen | null>; order(): QuickOrder } {
+/** `look`: null when nothing can be seen, "gone" when `behind` is not running. */
+export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Promise<SeenScreen | "gone" | null>; order(how?: QuickOrderHow): QuickOrder } {
   /** Orders that may hold the Mac: a look must not release it under them. All use one agent. */
   let holding = 0;
 
-  const screenOf = (snap: Snap): QuickScreen => ({ mac: d.mac(), text: lookText(snap, null) });
+  const screenOf = (snap: Snap, behind?: string): SeenScreen => ({
+    mac: d.mac(), text: lookText(snap, null), app: behind ?? snap.app,
+    ...(behind === undefined ? {} : { behind: true }), ...(BROWSER_IDS.has(snap.bundleId?.toLowerCase()) ? { browser: true } : {}),
+  });
   const otherUser = (): string | null => {
     const user = d.broker.view().user;
     return user && user.id !== AGENT.id ? user.name : null;
@@ -53,15 +75,16 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
     }
   }
 
-  async function look(): Promise<QuickScreen | null> {
+  async function look(behind?: string): Promise<SeenScreen | "gone" | null> {
     let asked = false;
     try {
       const { state, grants, user } = d.broker.view();
       // Before the helper's first answer the view says needs-grant with no grant: the broker finds out, and refuses if so.
       if (user || !(state === "ready" || (state === "needs-grant" && !grants.ax && !grants.screen))) return null;
       asked = true;
-      const got = await d.broker.agent({ agent: AGENT, do: "see", image: false });
-      return got.ok && got.snap ? screenOf(got.snap) : null;
+      const got = await d.broker.agent({ agent: AGENT, do: "see", image: false, ...(behind === undefined ? {} : { behind }) });
+      if (!got.ok) return behind !== undefined && "message" in got && notRunning(got) ? "gone" : null;
+      return got.snap ? screenOf(got.snap, behind) : null;
     } catch (err) {
       console.error(`quick steps: look: ${errorText(err)}`);
       return null;
@@ -70,11 +93,18 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
     }
   }
 
-  function order(): QuickOrder {
+  function order(how: QuickOrderHow = {}): QuickOrder {
     const abort = new AbortController();
     const queue: string[] = [];
+    /** Undefined: in front, for the rest of the order. */
+    let behind = how.behind;
+    /** No line of this round was taken yet. */
+    let leading = true;
+    let app: string | undefined, gone: string | undefined;
+    /** A step of this order may have happened. */
+    let moved = false;
     let did: string[] = [], unsure: string[] = [], left: string[] = [];
-    let why: QuickWhy | null = null, who: string | null = null, screen: QuickScreen | null = null;
+    let why: QuickWhy | null = null, who: string | null = null, screen: SeenScreen | null = null;
     let failed: string | null = null, at: string | null = null; // at: where the list under way last stopped
     let used = false, released = false, started = false, closed = false, ended = false;
     let running = false, idle: Promise<void> = Promise.resolve();
@@ -122,9 +152,10 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
       });
     }
 
-    /** One list to its end. `todo` loses what was done; what stays is left. Null: all of it went. */
-    async function drive(steps: Step[], todo: Map<number, string>): Promise<QuickWhy | null> {
-      let next: AgentCall = { agent: AGENT, do: "run", steps: withNeeds(steps) };
+    /** One list to its end. `todo` loses what was done; what stays is left. Null: all of it went. "front": refused behind before anything began. */
+    async function drive(steps: Step[], todo: Map<number, string>, inside?: string): Promise<QuickWhy | "front" | null> {
+      let next: AgentCall = { agent: AGENT, do: "run", steps: withNeeds(steps), ...(inside === undefined ? {} : { behind: inside }) };
+      const all = todo.size;
       let got = 0, waited = 0;
       let waitedFor: Reason | null = null;
       /** Cancelled with the list under way: its first step not yet reported may be happening. */
@@ -146,6 +177,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
           if (!run) return "helper";
           started = true;
           got += run.done.length;
+          if (run.done.length) moved = true;
           for (const { line, note } of run.done) {
             const text = todo.get(line);
             if (text === undefined) continue;
@@ -157,7 +189,8 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
             next = { agent: AGENT, do: "more", run: run.id, after: got };
             continue;
           }
-          screen = run.snap ? screenOf(run.snap) : null;
+          screen = run.snap ? screenOf(run.snap, inside) : null;
+          app = inside ?? run.snap?.app ?? steps.flatMap((s) => (s.do === "app" && !todo.has(s.line) ? [s.name] : [])).at(-1) ?? app;
           at = run.stop ? (todo.get(run.stop.line) ?? null) : null;
           if (run.stop && "refused" in run.stop.why && run.stop.why.began) {
             // It may have happened, so it is not one to send again.
@@ -174,10 +207,17 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
           if (waitedFor && "refused" in r && r.refused === "see-first") return waitedFor;
           no = r;
         }
-        if (!started || !waitable(no)) return reasonOf(no);
+        const reason = reasonOf(no);
+        if (inside !== undefined && todo.size === all && "refused" in no && !no.began && !NOT_IN_FRONT.has(reason)) {
+          if (notRunning(no)) gone = inside;
+          return "front";
+        }
+        const hand = how.typed && reason === "paused" && !moved;
+        if (!waitable(no) || (!started && !hand)) return reason;
+        const most = hand ? HAND_MAX_MS : WAIT_MAX_MS;
         for (;;) {
           const ms = "refused" in no && no.refused === "away" ? AWAY_POLL_MS : POLL_MS;
-          if (waited >= WAIT_MAX_MS) return reasonOf(no);
+          if (waited >= most) return reasonOf(no);
           await sleep(ms);
           waited += ms;
           if (abort.signal.aborted) return "cancelled";
@@ -187,9 +227,10 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
           if (!waitable(w)) return reasonOf(w);
           no = w;
         }
+        got = 0;
+        if (hand && !r.ok && next.do === "run") continue; // the list was never taken, so there is no rest of it: it is sent again
         waitedFor = reasonOf(no);
         next = { agent: AGENT, do: "rest" };
-        got = 0;
       }
     }
 
@@ -203,6 +244,41 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
       const { state } = d.broker.view();
       if (state === "off" || state === "unsupported" || state === "locked" || state === "stopped") return state;
       return otherUser() === null ? null : "busy";
+    }
+
+    const opens = (step: Step | undefined): boolean => behind !== undefined && step?.do === "app" && plainName(step.name) === plainName(behind);
+
+    /** One list where it belongs: behind when it can, else in front. Afterwards `todo` holds what is left. */
+    async function runList(steps: Step[], todo: Map<number, string>): Promise<QuickWhy | null> {
+      const inside = behind;
+      if (inside === undefined) return (await drive(steps, todo)) as QuickWhy | null;
+      const opener = opens(steps[0]) ? steps[0]! : null;
+      if (opener && steps.length === 1) return (await drive(steps, todo)) as QuickWhy | null;
+      const body = opener ? steps.slice(1) : steps;
+      if (!badSteps(body, undefined, inside)) {
+        const from = did.length;
+        // Behind, the program is not brought forward: its line is done with the first step in it.
+        if (opener) todo.delete(opener.line);
+        const all = todo.size;
+        try {
+          const stop = await drive(body, todo, inside);
+          if (stop !== "front") return stop;
+        } finally {
+          if (opener && todo.size < all) did.splice(from, 0, opener.text);
+          else if (opener) putFirst(todo, opener);
+        }
+      }
+      behind = undefined;
+      // The page he types in is in front: without this the steps would go there.
+      const bring: Step = { line: Math.max(...steps.map((s) => s.line)) + 1, text: `app "${inside}"`, do: "app", name: inside };
+      return (await drive(steps[0]!.do === "app" ? steps : [bring, ...steps], todo)) as QuickWhy | null;
+    }
+
+    /** The step is the first of what is left again. */
+    function putFirst(todo: Map<number, string>, step: Step): void {
+      const others = [...todo];
+      todo.clear();
+      for (const [line, text] of [[step.line, step.text] as const, ...others]) todo.set(line, text);
     }
 
     async function pump(): Promise<void> {
@@ -228,7 +304,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
           let stop: QuickWhy | null;
           at = null;
           try {
-            stop = await drive(parsed.steps, todo);
+            stop = await runList(parsed.steps, todo);
           } catch (err) {
             console.error(`quick steps: run a list of ${parsed.steps.length}: ${errorText(err)}`);
             stop = "helper";
@@ -255,7 +331,8 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
     function settle(): Promise<QuickRound> {
       return (settling ??= idle.then(() => {
         settling = null;
-        const round = { did, unsure, left, failed, why, who, screen };
+        const round = { did, unsure, left, failed, why, who, screen, app, gone };
+        gone = undefined;
         did = [];
         unsure = [];
         left = [];
@@ -264,8 +341,23 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
       }));
     }
 
+    function start(): void {
+      if (running || !queue.length) return;
+      running = true;
+      leading = false;
+      idle = pump();
+    }
+
+    /** `app "<that program>"` before anything else: with a next line it is not needed, so it waits for one. */
+    function holds(): boolean {
+      if (!leading || running || behind === undefined || queue.length !== 1) return false;
+      const one = parseSteps(queue[0]!, { readSvg: () => "" });
+      return one.ok && opens(one.steps[0]);
+    }
+
     function finish(): Promise<QuickRound> {
       closed = true;
+      if (!abort.signal.aborted) start();
       return (final ??= settle().then(async (round) => {
         await free();
         ended = true;
@@ -278,11 +370,16 @@ export function createQuickSteps(d: QuickStepsDeps): { look(): Promise<QuickScre
         const lines = written.split("\n").map((l) => l.trim()).filter(Boolean);
         if (closed || why || !lines.length) return;
         queue.push(...lines);
-        if (running) return;
-        running = true;
-        idle = pump();
+        if (!holds()) start();
       },
-      rest: () => final ?? settle(),
+      rest(over = false) {
+        if (final) return final;
+        if (!over) return settle();
+        start();
+        return settle().then((round) => ((leading = true), round));
+      },
+      holds,
+      behind: () => behind,
       end: finish,
       cancel() {
         if (!ended && !abort.signal.aborted) {

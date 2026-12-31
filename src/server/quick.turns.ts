@@ -1,7 +1,8 @@
-import type { QuickCall, QuickOut } from "../voice/quick.types.ts";
+import type { QuickCall, QuickOut, QuickWhy } from "../voice/quick.types.ts";
 import { againPrompt, quickPrompt, quickReader, type QuickFacts, type QuickPart } from "../voice/quick.words.ts";
 import { errorText } from "./desktop.deps.ts";
 import { createQuickAhead } from "./quick.ahead.ts";
+import { saysDone, type QuickModeStore } from "./quick.mode.ts";
 import { LOOKS_MAX, LOST_NOTE, saidNote, waitingText } from "./quick.notes.ts";
 import { alertPieces, createOrderRun, type OrderRun, type Turn } from "./quick.order.ts";
 import type { QuickPastStore } from "./quick.past.ts";
@@ -10,6 +11,7 @@ import type { createQuickSteps } from "./quick.steps.ts";
 
 // Early spoken words become a sentence, steps on this Mac, or "the manager does it" (T-2373). Nothing moves or speaks before go, and
 // an order that moved anything never comes back as a plain pass: the manager would do it twice. No words, steps or screens in the log.
+// Typed words (T-2674) go the same way, but nothing is spoken, and they work behind the page he types in.
 
 export interface QuickTurnsDeps {
   session: QuickSession;
@@ -20,6 +22,7 @@ export interface QuickTurnsDeps {
   /** A line the manager reads with its next turn. */
   alert(managerId: string, text: string): void;
   past: Pick<QuickPastStore, "keep" | "drop" | "reword">;
+  mode: QuickModeStore;
   mac(): string;
   now(): number;
   after(ms: number, fn: () => void): () => void;
@@ -33,6 +36,11 @@ const REFUSED_MS = 50;
 const IDLE_MS = 5 * 60_000;
 /** A sentence begun later than this after go would still be on its way when the page gives up. */
 const SPEAK_BY_MS = 2_000;
+/** How long the helper may take to say whether it has its permissions. */
+const CLOSED_MAX_MS = 1_000;
+const TELLS_MODE: ReadonlySet<QuickCall["do"]> = new Set(["go", "more", "on", "off"]);
+
+const talkOf = (call: QuickCall): string => `${call.page} ${call.managerId}`;
 
 /** How the session's answer ended; "end": after its last step. */
 interface Ending { kind: QuickPart["kind"] | "end" | "failed"; text?: string }
@@ -46,6 +54,8 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
   let newest: Turn | null = null;
   /** The one order that may hold the Mac. */
   let running: OrderRun | null = null;
+  /** The manager it was given to. */
+  let runsFor = "";
   const orders = new Map<string, OrderRun>();
   /** The highest turn number of each conversation: a late hint must not revive a dropped turn. */
   const highest = new Map<string, number>();
@@ -82,7 +92,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     replace(newest);
     replaced.delete(key); // asked again with other words
     const t: Turn = {
-      key, managerId: call.managerId, page: call.page, turn: call.turn, text: call.text ?? "", goAt: null, dead: false, held: [], order: null,
+      key, managerId: call.managerId, page: call.page, turn: call.turn, text: call.text ?? "", typed: call.typed, goAt: null, dead: false, held: [], order: null,
       opened: Promise.withResolvers(), answer: Promise.withResolvers(), offDeadline: () => {},
     };
     newest = t;
@@ -97,12 +107,13 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     return t;
   }
 
-  function release(t: Turn): void {
+  /** `at`: when its go came. */
+  function release(t: Turn, at: number): void {
     if (t.goAt !== null || t.dead) return;
-    t.goAt = d.now();
-    t.offDeadline = d.after(GO_MAX_MS, () => {
+    t.goAt = at;
+    t.offDeadline = d.after(at + GO_MAX_MS - d.now(), () => {
       // It waited for the order before it: the manager is to know why nothing happened.
-      if (!t.dead) settle(t, { ...(judged.has(t) ? pass() : running ? busyPass() : latePass()), ...(running ? { note: waitingText(d.mac(), running.words) } : {}) });
+      if (!t.dead) settle(t, { ...(judged.has(t) ? pass() : running ? busyPass() : latePass()), ...(running ? { note: waitingText(d.mac(), running.words, running.typed) } : {}) });
       kill(t);
     });
     for (const line of t.held) step(t, line);
@@ -129,9 +140,13 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
   async function run(t: Turn, otherMs?: number): Promise<void> {
     while (running) await running.ended;
     if (t.dead) return;
-    const [facts, screen] = await ahead.read(t.managerId);
+    const app = t.typed ? (d.mode.works(t.managerId)?.app ?? null) : null;
+    const [facts, seen] = await (t.typed ? ahead.readTyped(t.managerId, app) : ahead.read(t.managerId));
+    if (seen === "gone") d.mode.gone(t.managerId, app!);
     if (t.dead) return;
-    const end = await ask(t, quickPrompt(facts, screen, t.text, otherMs));
+    const works = d.mode.works(t.managerId), screen = seen === "gone" ? null : seen;
+    t.more = { ...(t.typed ? { typed: true } : {}), ...(works ? { works } : {}) };
+    const end = await ask(t, quickPrompt(facts, screen, t.text, otherMs, t.more));
     // A hold is left out: replaced before its go, the turn must not come out as a pass.
     if (end.kind !== "failed" && end.kind !== "hold") judged.add(t);
     // Not one clean answer, and nothing has moved yet: the manager gets it whole, or on hold nobody does.
@@ -139,28 +154,35 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     await t.opened.promise;
     if (t.order) return follow(t, t.order, end);
     if (t.dead) return;
-    if (end.kind === "hold") return settle(t, { kind: "hold", mac: d.mac() });
+    if (end.kind === "hold" && !t.typed) return settle(t, { kind: "hold", mac: d.mac() });
     if (end.kind === "failed") return settle(t, latePass());
-    // An idle manager answers better himself.
-    const said = end.kind === "say" && !!facts && facts.busy !== null && d.now() - t.goAt! <= SPEAK_BY_MS && (await speak(t, end.text!));
+    // An idle manager answers better himself; so does any manager to typed words.
+    const said = end.kind === "say" && !t.typed && !!facts && facts.busy !== null && d.now() - t.goAt! <= SPEAK_BY_MS && (await speak(t, end.text!));
     // A turn that died while speaking was told by `speak` already.
     if (said && !t.dead) t.said = end.text;
+    // Words judged without the window they are about say nothing about the mode.
+    if (!said && !t.dead && (app === null || screen)) d.mode.passed(t.managerId);
     settle(t, said ? { kind: "say", line: end.text!, mac: d.mac(), note: saidNote(end.text!) } : pass());
   }
 
   /** The order's first answer ended as `end`: looks and goes on until it is over. */
   async function follow(t: Turn, o: OrderRun, end: Ending): Promise<void> {
     for (let looks = 1; end.kind === "look"; looks++) {
-      await o.rest();
+      await o.rest(true);
       if (o.failed() || o.closing()) break;
       if (looks > LOOKS_MAX) return o.finish({ code: "too-long" });
-      const screen = o.takeScreen() ?? (await d.steps.look());
+      const app = o.behind();
+      const screen = o.takeScreen() ?? (await d.steps.look(app));
+      if (screen === "gone") d.mode.gone(t.managerId, app!);
       if (o.closing()) break;
-      if (!screen) return o.finish({ code: "no-screen" });
-      end = await ask(t, againPrompt(t.text, screen, o.done()));
+      if (!screen || screen === "gone") return o.finish({ code: "no-screen" });
+      end = await ask(t, againPrompt(t.text, screen, o.done(), t.more));
     }
     if (o.closing()) return o.ended;
-    if (end.kind === "say" && !(await speak(t, end.text!))) return o.finish({ code: "unsaid", said: end.text! });
+    if (end.kind === "say") {
+      if (!t.typed && !(await speak(t, end.text!))) return o.finish({ code: "unsaid", said: end.text! });
+      o.say(end.text!);
+    }
     // An order that began is his: what is left of it can't be held back any more.
     await o.finish(end.kind === "pass" || end.kind === "hold" ? { code: "manager" } : end.kind === "failed" ? { code: "broke-off" } : null);
   }
@@ -177,6 +199,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     const o = (t.order ??= begin(t));
     o.add(line);
     if (first) d.after(REFUSED_MS, () => settle(t, o));
+    if (o.holds()) return; // the next line, a look or the end sends it
     void o.rest().then(async () => {
       if (o.failed() && !o.moved()) {
         if (!o.closing()) d.session.interrupt();
@@ -186,11 +209,24 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     });
   }
 
+  /** His words as his chat keeps them. */
+  const saidBy = (t: Pick<Turn, "page" | "turn" | "text" | "typed">, at: number) =>
+    ({ page: t.page, turn: t.turn, at: new Date(at).toISOString(), words: t.text, ...(t.typed ? { typed: t.typed } : {}) });
+
   function begin(t: Turn): OrderRun {
     t.offDeadline();
-    const said = { page: t.page, turn: t.turn, at: new Date(t.goAt!).toISOString(), words: t.text };
+    const said = saidBy(t, t.goAt!);
+    const app = (t.typed && t.more?.works?.app) || undefined;
+    let ends = d.mode.ends();
     const o = createOrderRun({
-      q: d.steps.order(), words: t.text, mac: d.mac, after: d.after,
+      q: d.steps.order({ typed: t.typed, behind: app }), words: t.text, typed: t.typed, mac: d.mac, after: d.after,
+      onRound(r) {
+        // An order from before he ended the mode does not bring it back.
+        if (ends !== d.mode.ends()) return;
+        if (r.gone) d.mode.gone(t.managerId, r.gone);
+        ends = d.mode.ends(); // its own steps after that do: they opened the program again
+        if (r.did.length + r.unsure.length) d.mode.use(t.managerId, r.app ?? null, [...r.did, ...r.unsure]);
+      },
       alert: (text) => alert(t.managerId, text),
       past: {
         keep: (how) => d.past.keep(t.managerId, { ...said, mac: d.mac(), ...how }),
@@ -204,6 +240,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
       },
     });
     running = o;
+    runsFor = t.managerId;
     orders.set(t.key, o);
     return o;
   }
@@ -216,14 +253,49 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     }
   }
 
+  /** Why nothing can be done on this Mac at all; "permission" as well when that can't be told in time. */
+  function closed(): Promise<QuickWhy | null> {
+    return new Promise((resolve) => {
+      const off = d.after(CLOSED_MAX_MS, () => resolve("permission"));
+      const tell = (why: QuickWhy | null) => (off(), resolve(why));
+      d.mode.closed().then(tell, (err) => (d.log(`quick turns: the state of the Mac: ${errorText(err)}`), tell("helper")));
+    });
+  }
+
+  /** He says that he is done with the program: no model and no manager is asked. */
+  async function done(call: QuickCall, key: string, text: string): Promise<QuickOut> {
+    if (newest?.key === key) kill(newest);
+    else replace(newest);
+    d.mode.end(call.managerId);
+    if (running && runsFor === call.managerId) await halt();
+    d.past.keep(call.managerId, { ...saidBy({ ...call, text }, d.now()), mac: d.mac(), end: "done", did: [], unsure: [] });
+    return { kind: "steps", mac: d.mac(), did: [], more: false };
+  }
+
+  async function turnOn(call: QuickCall): Promise<QuickOut> {
+    const why = await closed();
+    if (why) {
+      d.mode.end(call.managerId);
+      return { ...pass(), why };
+    }
+    const front = call.app !== undefined || running ? null : await ahead.front();
+    d.mode.use(call.managerId, call.app ?? (front && !front.browser ? (front.app ?? null) : null));
+    return pass();
+  }
+
   async function go(call: QuickCall, key: string, known: boolean, gone?: AbortSignal): Promise<QuickOut> {
+    const at = d.now(), last = highest.get(talkOf(call));
+    const text = call.text ?? (newest?.key === key ? newest.text : "");
+    if ((!known || newest?.key === key) && saysDone(text) && d.mode.works(call.managerId)) return done(call, key, text);
+    // His page may have given up while the Mac was asked, or a newer turn come.
+    if (call.typed && ((await closed()) || gone?.aborted || highest.get(talkOf(call)) !== last)) return pass();
     let t = newest?.key === key ? newest : null;
     if (!t && known) return replaced.has(key) ? busyPass() : pass(); // an older turn
     if (!t || (t.goAt === null && !t.dead && call.text && wordsOf(call.text) !== wordsOf(t.text))) {
       if (!call.text) return pass();
       t = open(call, key);
     }
-    release(t);
+    release(t, at);
     const got = await t.answer.promise;
     if ("kind" in got) return got;
     return !gone?.aborted && got.waive() ? pass() : got.view(gone);
@@ -274,43 +346,50 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     });
   }
 
+  async function answer(call: QuickCall, gone?: AbortSignal): Promise<QuickOut> {
+    const talk = talkOf(call), key = `${talk} ${call.turn}`;
+    if (call.do === "stop") return halt();
+    if (call.do === "on") return turnOn(call);
+    if (call.do === "off") return (d.mode.end(call.managerId), pass());
+    if (call.do === "more") {
+      const o = orders.get(key);
+      if (o) return o.more(gone);
+      lost.add(key);
+      return { ...pass(), note: LOST_NOTE };
+    }
+    if (call.do === "words") {
+      const o = orders.get(key);
+      if (o) o.reword(call.text!);
+      else d.past.reword(call.managerId, call.page, call.turn, call.text!); // forgotten at rest
+      return pass();
+    }
+    if (call.do === "start") {
+      if (call.turn === 0) highest.delete(talk); // a new conversation on the same page counts from the start
+      d.session.start();
+      ahead.begin(call.managerId, !running && !call.typed);
+      return pass();
+    }
+    if (call.do === "told" || call.do === "untold") {
+      if (lost.delete(key) && call.do === "untold") alert(call.managerId, LOST_NOTE);
+      const o = orders.get(key);
+      if (o) o[call.do]();
+      else if (call.do === "told") d.past.drop(call.managerId, call.page, call.turn); // forgotten at rest
+      return pass();
+    }
+    const known = call.turn <= (highest.get(talk) ?? 0);
+    if (!known) highest.set(talk, call.turn);
+    if (call.do === "leave") return leave(call, key);
+    if (call.do === "go") return go(call, key, known, gone);
+    if (call.do === "hint" && !known && call.text) open(call, key);
+    if (call.do === "drop" && newest?.key === key) kill(newest);
+    return pass();
+  }
+
   return {
     async handle(call, gone) {
       touch();
-      const talk = `${call.page} ${call.managerId}`, key = `${talk} ${call.turn}`;
-      if (call.do === "stop") return halt();
-      if (call.do === "more") {
-        const o = orders.get(key);
-        if (o) return o.more(gone);
-        lost.add(key);
-        return { ...pass(), note: LOST_NOTE };
-      }
-      if (call.do === "words") {
-        const o = orders.get(key);
-        if (o) o.reword(call.text!);
-        else d.past.reword(call.managerId, call.page, call.turn, call.text!); // forgotten at rest
-        return pass();
-      }
-      if (call.do === "start") {
-        if (call.turn === 0) highest.delete(talk); // a new conversation on the same page counts from the start
-        d.session.start();
-        ahead.begin(call.managerId, !running);
-        return pass();
-      }
-      if (call.do === "told" || call.do === "untold") {
-        if (lost.delete(key) && call.do === "untold") alert(call.managerId, LOST_NOTE);
-        const o = orders.get(key);
-        if (o) o[call.do]();
-        else if (call.do === "told") d.past.drop(call.managerId, call.page, call.turn); // forgotten at rest
-        return pass();
-      }
-      const known = call.turn <= (highest.get(talk) ?? 0);
-      if (!known) highest.set(talk, call.turn);
-      if (call.do === "leave") return leave(call, key);
-      if (call.do === "go") return go(call, key, known, gone);
-      if (call.do === "hint" && !known && call.text) open(call, key);
-      if (call.do === "drop" && newest?.key === key) kill(newest);
-      return pass();
+      const out = await answer(call, gone);
+      return TELLS_MODE.has(call.do) ? { ...out, mode: d.mode.of(call.managerId) } : out;
     },
     open: (managerId) => [...orders].some(([key, o]) => key.split(" ")[1] === managerId && o.open()),
     async stop() {

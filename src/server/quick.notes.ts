@@ -1,10 +1,12 @@
 import type { QuickHalt, QuickWhy } from "../voice/quick.types.ts";
 
-// What the manager is told about a voice order on the Mac, in plain words. He did not see it happen, so each text stands alone.
+// What the manager is told about a quick order on the Mac, in plain words. He did not see it happen, so each text stands alone.
 
 export interface OrderFacts {
   mac: string;
   words: string;
+  /** He typed the words. */
+  typed?: true;
   did: string[];
   unsure: string[];
   left: string[];
@@ -72,13 +74,13 @@ const shortWords = (words: string): string => (words.length > WORDS_MAX ? `${wor
 export const CUT_OFF = "cut off, it began too late; if his words also reach you as a message, do not repeat what is done";
 
 /** For words that gave up waiting: `words` are the earlier order's. */
-export const waitingText = (mac: string, words: string): string =>
-  `An earlier voice order is still running on his Mac (${mac}): "${shortWords(words)}". Nothing of these words was done.`;
+export const waitingText = (mac: string, words: string, typed?: true): string =>
+  `An earlier ${typed ? "" : "voice "}order is still running on his Mac (${mac}): "${shortWords(words)}". Nothing of these words was done.`;
 
 /** `how`: what became of it, such as "he stopped it". */
 export function orderText(o: OrderFacts, how: string): string {
   const words = shortWords(o.words);
-  const parts = [`Voice order on his Mac (${o.mac}), "${words}": ${how}.`];
+  const parts = [`${o.typed ? "Order" : "Voice order"} on his Mac (${o.mac}), "${words}": ${how}.`];
   if (o.did.length) parts.push(`Done: ${o.did.join("; ")}.`);
   if (o.unsure.length) parts.push(`Sent, not sure it worked: ${o.unsure.join("; ")}.`);
   if (!o.did.length && !o.unsure.length) parts.push("Nothing was done.");

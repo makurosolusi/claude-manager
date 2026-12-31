@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ActResult, AgentCall } from "../src/desktop/desktop.types.ts";
+import { createQuickMode } from "../src/server/quick.mode.ts";
 import { LOST_NOTE } from "../src/server/quick.notes.ts";
 import type { QuickOutcome } from "../src/server/quick.session.ts";
 import { createQuickSteps } from "../src/server/quick.steps.ts";
@@ -49,8 +50,10 @@ function rig() {
       r.asks.at(-1)!.resolve("done");
       await settle();
     },
-    call: (what: QuickCall["do"], turn: number, text?: string): Promise<QuickOut> =>
-      turns.handle({ do: what, managerId: "m1", page: "p1", turn, ...(text === undefined ? {} : { text }) }),
+    async call(what: QuickCall["do"], turn: number, text?: string): Promise<QuickOut> {
+      const { mode: _mode, said: _said, ...out } = await turns.handle({ do: what, managerId: "m1", page: "p1", turn, ...(text === undefined ? {} : { text }) }); // both: quick.mode.test.ts
+      return out;
+    },
     /** A turn with these steps, sent and answered. */
     async order(turn: number, steps: string) {
       await r.call("hint", turn, "do it");
@@ -82,6 +85,7 @@ function rig() {
       interrupt: () => (r.interrupts++, r.asks.at(-1)?.resolve("dropped")),
       stop: async () => r.asks.at(-1)?.resolve("dropped"),
     },
+    mode: createQuickMode({ broker: { view: broker.view, status: async () => broker.view() }, mac: () => "Studio", now: () => now }),
     steps: createQuickSteps({ broker, mac: () => "Studio", after }),
     facts: async () => ({ busy: "running tests", sinceMs: 1_000, unanswered: [], lastReply: null, tasks: [], name: null }),
     say: async (_id, text) => (r.said.push(text), r.say()),
