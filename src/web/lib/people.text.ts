@@ -33,8 +33,11 @@ export function cutLong(text: string): string | null {
   return cut.length < text.length ? cut.replace(/[\ud800-\udbff]$/, "") : null;
 }
 
-/** A message as the page keeps it; one still on its way to this computer's dashboard has a `local` key. */
-export type ShownMessage = MessageView & { local?: { key: string; progress: number | null; error: string | null; url: string | null } };
+/**
+ * A message as the page keeps it; one still on its way to this computer's dashboard has a `local` key. `unsure`: no answer came, so a
+ * failed one may have arrived after all; `error` is then the whole line, without "Not sent".
+ */
+export type ShownMessage = MessageView & { local?: { key: string; progress: number | null; error: string | null; url: string | null; unsure?: boolean } };
 export const rowKey = (m: Pick<ShownMessage, "id" | "mine">): string => `${m.mine ? "m" : "t"}-${m.id}`;
 
 export interface RowItem<M extends ShownMessage = ShownMessage> { id: string; at: string; msg: M }
