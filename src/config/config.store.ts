@@ -6,6 +6,7 @@ import { pickManagers, type ManagersSettings } from "./config.managers.ts";
 import { sanitizeHidden } from "../projects/projects.hidden.ts";
 import { DEFAULT_LOG_DETAIL, isLogDetail, type LogDetail } from "../policy/audit.detail.ts";
 import type { PolicyConfig } from "../policy/policy.types.ts";
+import { ASK_CHOICES } from "../desktop/desktop.types.ts";
 import { writeJson } from "../storage/json.file.ts";
 import { latestTierIds } from "../models/models.catalog.ts";
 import { isAutoTierValue, TIER_ALIAS, TIERS, type Tier } from "./config.tiers.ts";
@@ -140,6 +141,13 @@ function tierDefaults(saved: unknown, savedPinned: unknown): Pick<Config, "tiers
   return { tiers, ...(Object.keys(tiersAuto).length ? { tiersAuto } : {}), ...(tiersPinned.length ? { tiersPinned } : {}) };
 }
 
+/** Anything but `enabled: true` reads as off; his choice of what to be asked is kept also then. */
+function desktopOf(saved: Config["desktop"]): Pick<Config, "desktop"> {
+  const enabled = saved?.enabled === true;
+  const ask = ASK_CHOICES.find((c) => c === saved?.ask);
+  return enabled || ask ? { desktop: { enabled, ...(ask ? { ask } : {}) } } : {};
+}
+
 function withDefaults(stored: Partial<Config>): Config {
   const saved = migrateDefaults(stored); // a stored old default reads as unset, once (config.migrate.ts)
   const { hidden } = sanitizeHidden(saved.hiddenProjects); // hand-edited entries that are unusable are dropped (GET /api/projects/hidden reports them)
@@ -173,7 +181,7 @@ function withDefaults(stored: Partial<Config>): Config {
     ...(saved.speech !== undefined ? { speech: saved.speech } : {}), // raw; `speechSettings` validates
     ...(saved.shortcuts !== undefined ? { shortcuts: saved.shortcuts } : {}), // raw; `shortcutEntries` validates
     ...(typeof saved.shortcutsOutside === "boolean" ? { shortcutsOutside: saved.shortcutsOutside } : {}),
-    ...(saved.desktop?.enabled === true ? { desktop: { enabled: true } } : {}), // anything else reads as off
+    ...desktopOf(saved.desktop),
     ...pickManagers(saved), // raw; `managersSettings` validates
     ...(saved.migrations?.length ? { migrations: saved.migrations } : {}),
   };

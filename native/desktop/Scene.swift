@@ -93,6 +93,19 @@ func pixelPoint(_ x: CGFloat, _ y: CGFloat, picture: CGSize, of area: CGRect) th
   return CGPoint(x: area.minX + (x + 0.5) * area.width / picture.width, y: area.minY + (y + 0.5) * area.height / picture.height)
 }
 
+/// Where on the screen `Probe.view` looks: where the press will hit, for keys the middle of what has the keyboard. Nil: there is no such place.
+func viewMiddle(keys: Bool, focus: CGRect?, press: CGPoint?) -> CGPoint? {
+  guard keys else { return press }
+  return focus.flatMap { $0.isEmpty ? nil : CGPoint(x: $0.midX, y: $0.midY) }
+}
+
+/// The pixel of a picture of `area` that shows this point; nil: the picture does not show it.
+func pixelOf(_ p: CGPoint, picture: CGSize, of area: CGRect) -> [Int]? {
+  let x = (p.x - area.minX) * picture.width / area.width, y = (p.y - area.minY) * picture.height / area.height
+  guard x >= 0, y >= 0, x < picture.width, y < picture.height else { return nil }
+  return [Int(x), Int(y)]
+}
+
 /// Where to try an element. Its middle first; a checkbox can count its label in, so the left end comes second; a link over two lines
 /// has its words at the right end of the first and the left end of the last one. Of a disclosure triangle only the triangle takes a press, at the
 /// left end of what can be as wide as its text.

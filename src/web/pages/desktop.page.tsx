@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { State } from "../../desktop/desktop.types.ts";
 import { DesktopAsk } from "@/components/desktop.ask.tsx";
+import { DesktopChoice } from "@/components/desktop.choice.tsx";
 import { DesktopSetup, setupRows } from "@/components/desktop.setup.tsx";
 import { DesktopPicture, DesktopWho } from "@/components/desktop.stage.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -78,6 +79,7 @@ export function DesktopScreen({ view, run, now, lineLost = false, privacy }: { v
           </CardContent>
         </Card>
       )}
+      {!idle && <DesktopChoice asks={s.asks ?? "risky"} busy={view.pending.has("choose")} onChoose={(ask) => run("choose", { ask })} />}
       <ConfirmDialog open={askOff} title={t.offTitle} body={t.offBody} confirmLabel={t.turnOff} destructive
         onConfirm={() => { setAskOff(false); run("disable"); }} onCancel={() => setAskOff(false)} />
     </div>

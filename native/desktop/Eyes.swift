@@ -31,11 +31,11 @@ func spotOf(window: CGWindowID, _ inside: CGRect, role: String, subrole: String,
 }
 
 /// `Probe.hash`: the target itself with the words of its row and, in `place`, where it was judged. `Probe.around`: the window's title and
-/// `context`, which often change by themselves. The crop is only a picture, and a browser goes on completing an address by itself: both are in neither.
+/// `context`, which often change by themselves. The crop and the view are only pictures, and a browser goes on completing an address by itself: all are in neither.
 func hashesOf(_ probe: Json, _ place: Json) throws -> (hash: String, around: String) {
   let title = probe["title"] as? String ?? ""
   var seen = probe, around: Json = ["title": title]
-  seen["crop"] = nil; seen["title"] = nil
+  seen["crop"] = nil; seen["view"] = nil; seen["title"] = nil
   seen["ours"] = title.lowercased().contains("claude-manager") // the rules ask about every action in such a window
   if let field = probe["enterIn"] as? Json { seen["enterIn"] = ["web": field["web"]] }
   for end in ["target", "to"] {
@@ -624,6 +624,27 @@ class Eyes {
     json["spot"] = spot
     return Look(hash: hash, around: around, json: json, secure: secure, at: at, to: to, lines: lines)
   }
+  /// `Probe.view` of what `look` has just judged, from a picture taken anew. Nil: none could be taken, or it is a place of macOS, which no one window shows.
+  func view(_ act: Act, _ look: Look) -> Json? {
+    guard let front = judgedIn, front.zone == nil, let display = Display.of(front.frame, in: Display.all()) else { return nil }
+    let focus = act.goesToKeys ? judged.keyed.flatMap { Element($0.el) }?.frame : nil
+    let middle = viewMiddle(keys: act.goesToKeys, focus: focus, press: look.at)
+    let scene = { [pin] in try Scene(of: front, on: display.frame, all: windows(), behind: pin != nil) }
+    do {
+      let area = try scene().area
+      let piece = middle.flatMap { area.contains($0) ? pieceArea(of: area, around: .null, point: $0, size: CGSize(width: 300, height: 200)) : nil }
+      let shots = try camera.window(front.id, on: display.id, part: piece, wait: 0.5, scene: scene, black: { secrets(front, $0) })
+      guard near(try Front(pin, on).frame, front.frame) else { return nil } // else the pixel would point elsewhere
+      let whole = shots.whole.image
+      var out: Json = ["image": try jpeg(whole, quality: 0.7).base64EncodedString(), "size": [whole.width, whole.height]]
+      if let middle, let px = pixelOf(middle, picture: CGSize(width: whole.width, height: whole.height), of: shots.whole.scene.area) {
+        out["px"] = px
+        if let part = shots.part { out["crop"] = try jpeg(part.image, quality: 0.7).base64EncodedString() }
+      }
+      return out
+    } catch { return nil } // the probe answers without it
+  }
+
   /// Where it lies, for the hash. Nothing for an icon of a place that hides, which may come out between two looks: `find` holds it against the snap.
   private func place(of e: Element, _ front: Front) -> [Json] { front.hides(e.role) ? [] : [rect(e.frame ?? .zero)] }
 

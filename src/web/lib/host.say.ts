@@ -1,6 +1,7 @@
 import { isPermissionName } from "../../browser/browser.permissions.text.ts";
 import { CLAUDE_TESTED_FLOOR, CLAUDE_VERSION_TABLE } from "../../claude/claude.versions.ts";
 import { jobSentence, type JobNoticeFacts } from "../../commands/job.format.ts";
+import { leadTitle } from "../../desktop/desktop.titles.ts";
 import type { Warning } from "../../host/health.ts";
 import { currentLang, words } from "../../lang/lang.ts";
 import type { NeedItem, SayFacts } from "../../needs/needs.types.ts";
@@ -54,7 +55,9 @@ const DESKTOP_BARE = words<Record<string, string>>(
 );
 const desktopVerb = (t: Record<string, string>, verb: string): string => t[Object.hasOwn(t, verb) && verb !== "ax" && verb !== "screen" ? verb : "other"]!;
 /** A name that is empty or only repeats the app's is left out, as in askTitle (src/server/desktop.say.ts). */
-function desktopAsk(lang: "en" | "id", { verb = "", name, app }: { verb?: string; name: string; app: string }): string {
+function desktopAsk(lang: "en" | "id", { verb = "", name, app, leads }: { verb?: string; name: string; app: string; leads?: string }): string {
+  const led = leadTitle(leads, name, app, lang);
+  if (led) return led;
   const word = desktopVerb(DESKTOP(lang), verb), bare = DESKTOP_BARE(lang), at = lang === "en" ? "in" : "di";
   const own = name.trim().toLowerCase();
   if (own && own !== app.trim().toLowerCase()) return `${word} "${name}" ${at} ${app}?`;
@@ -75,7 +78,7 @@ export const NEED_SAY = words(
     browser: (f: { agent: string | null; why: string }) => ({ title: `${f.agent === null ? "Your browser" : `${f.agent}'s browser`} needs you`, detail: reason(f.why) }),
     "browser-click": (f: { agent: string | null; name: string }) => ({ title: `${f.agent === null ? "Your browser" : `${f.agent}'s browser`} needs you`, detail: gateQuestion(f.name) }),
     "browser-ask": (f: { agent: string | null; origin: string; wants: string }) => ({ title: `${f.agent === null ? "Your browser" : `${f.agent}'s browser`} needs you`, ...asked(f.origin, f.wants) }),
-    "desktop-click": (f: { agent: string | null; verb?: string; name: string; app: string }) => ({ title: `${f.agent ?? "An agent"} asks about this Mac`, detail: desktopAsk("en", f) }),
+    "desktop-click": (f: { agent: string | null; verb?: string; name: string; app: string; leads?: string }) => ({ title: `${f.agent ?? "An agent"} asks about this Mac`, detail: desktopAsk("en", f) }),
     "desktop-grant": (f: { which: string }) => ({ title: "Mouse & keyboard needs a permission", ...lostGrant(f.which, (name) => `macOS turned off ${name}.`, DESKTOP("en")) }),
     "question-no-permission": { detail: "Your answer does not allow a push or release by itself." },
     "task-to-check": { detail: "Finished, waits for your check." },

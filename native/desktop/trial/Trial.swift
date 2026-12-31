@@ -315,6 +315,8 @@ private final class FakeEyes: Eyes {
       return Calm(windowId: 7, title: flag("restless") ? "\(n)" : "Trial", focus: nil, picture: nil)
     }
   }
+  /// `no-picture`: macOS gives none.
+  override func view(_ act: Act, _ look: Look) -> Json? { flag("no-picture") ? nil : ["image": "BBBB", "size": [1280, 800]] }
   private var looks = ""
   /// Each one is a letter in `looks`. `turned`: the button has another name now, which only this look sees. `around`: the texts around it do.
   override func look(_ act: Act, crop: Bool = false) throws -> Look {
@@ -755,6 +757,20 @@ private func selfTest() -> Never {
   func zoomed(_ px: [Any], _ size: CGSize = CGSize(width: 1280, height: 867), scale: CGFloat = 2) throws -> CGRect { try Zoom(["snap": "s", "px": px] as Json).frame(picture: size, of: hung.area, scale: scale) }
   let odd = try! zoomed([33.3, 41, 77, 55]), all1 = try! zoomed([0, 0, 1e300, 1e300])
   out["a part lies on whole pixels, inside the picture"] = [odd.minX, odd.minY, odd.width, odd.height].allSatisfy { ($0 * 2).rounded() == $0 * 2 } && hung.area.contains(odd) && abs(odd.minX - 937.05) <= 0.25 && all1 == hung.area
+  do {
+    // A window of 1600x1000 points, sent 1280 px wide: a point is 0.8 pixels.
+    let window = CGRect(x: 100, y: 50, width: 1600, height: 1000), sent = CGSize(width: 1280, height: 800), size = CGSize(width: 300, height: 200)
+    func piece(_ p: CGPoint, _ area: CGRect = window) -> CGRect? { pieceArea(of: area, around: .null, point: p, size: size) }
+    out["view: the pixel of the sent picture"] = pixelOf(at(900, 550), picture: sent, of: window) == [640, 400] && pixelOf(at(100, 50), picture: sent, of: window) == [0, 0]
+      && pixelOf(at(964, 450), picture: CGSize(width: 1280, height: 867), of: hung.area) == [72, 361]
+    out["view: no pixel outside the picture"] = [at(99, 550), at(1700, 550), at(900, 49), at(900, 1050)].allSatisfy { pixelOf($0, picture: sent, of: window) == nil }
+    out["view: the crop is around the middle"] = piece(at(900, 550)) == CGRect(x: 750, y: 450, width: 300, height: 200)
+    out["view: the crop is moved inside at a corner"] = piece(at(104, 54)) == CGRect(x: 100, y: 50, width: 300, height: 200) && piece(at(1696, 1046)) == CGRect(x: 1400, y: 850, width: 300, height: 200)
+      && pixelOf(at(1696, 1046), picture: sent, of: window) == [1276, 796]
+    out["view: a small window is all of the crop"] = piece(at(150, 80), CGRect(x: 100, y: 50, width: 200, height: 120)) == CGRect(x: 100, y: 50, width: 200, height: 120)
+    out["view: the middle is the press, or that of what has the keyboard"] = viewMiddle(keys: false, focus: window, press: at(120, 60)) == at(120, 60) && viewMiddle(keys: false, focus: window, press: nil) == nil
+      && viewMiddle(keys: true, focus: window, press: nil) == at(900, 550) && viewMiddle(keys: true, focus: nil, press: at(1, 1)) == nil && viewMiddle(keys: true, focus: .zero, press: nil) == nil
+  }
   out["a part is never larger than on the display"] = pictureSize(CGSize(width: 250, height: 125), scale: 2, maxWidth: partWidth(CGSize(width: 250, height: 125))) == (500, 250)
     && pictureSize(CGSize(width: 250, height: 125), scale: 1, maxWidth: partWidth(CGSize(width: 250, height: 125))) == (250, 125) && pictureSize(CGSize(width: 500, height: 1000), scale: 2, maxWidth: partWidth(CGSize(width: 500, height: 1000))) == (640, 1280)
   out["not a part"] = [[0, 0, 10], [0, 0, 10, "9"], [0, 0, 10, true], [0, 0, Double.nan, 10], [0, 0, 10, Double.infinity], [-1, 0, 50, 50], [0, 0, 7.9, 50]].allSatisfy { px in code { _ = try zoomed(px) } == "bad-input" }
@@ -977,6 +993,7 @@ private func selfTest() -> Never {
   func drop(_ name: String, _ text: String) -> (hash: String, around: String) { hashes(andi, [:], ["to": ["name": name, "context": [text]] as Json]) }
   out["where a drag ends has both too"] = drop("A", "x").hash == drop("A", "y").hash && drop("A", "x").around != drop("A", "y").around && drop("A", "x").hash != drop("B", "x").hash
   func address(_ text: String) -> Json { ["enterIn": ["web": false, "text": text] as Json] }
+  out["the view is in neither"] = hashes(andi, [:], ["view": ["image": "AAAA", "size": [1, 1]] as Json]) == one
   out["the crop and the address are in neither"] = hashes(andi, [:], ["crop": "AAAA"]) == one && hashes(andi, [:], address("a")) == hashes(andi, [:], address("ab"))
   let ofTarget: [Json] = [["name": "Simpan"], ["role": "AXLink"], ["subrole": "x"], ["help": "x"], ["secure": true], ["trash": true]]
   let ofProbe: [Json] = [["pid": 2], ["bundleId": "x"], ["effect": "Send"], ["on": true], ["enabled": false], address("")]

@@ -3,7 +3,7 @@
  * of a new process (T-2373). It takes one question at a time, and a question never waits long for an answer: every
  * failure is "failed", which the caller treats as "leave it to the manager", and the next question starts a new child.
  */
-import { isolationArgs, logAiCall, sealPrompt, whyOf, type AiWhy } from "../claude/claude.oneshot.ts";
+import { isolationArgs, logAiCall, sealPrompt, whyOf, type AiPurpose, type AiWhy } from "../claude/claude.oneshot.ts";
 import { ChatProcess } from "../host/chat.process.ts";
 import type { UiEvent } from "../host/chat.events.ts";
 
@@ -33,19 +33,33 @@ export interface QuickSessionDeps {
   clearTimer?: (timer: unknown) => void;
   record?: typeof logAiCall;
   log(text: string): void;
+  /** What the work log calls each turn. */
+  purpose?: AiPurpose;
+  /** A child is replaced after this many turns. */
+  turnsPerChild?: number;
+  /** How long a question waits for its first text (without and with a picture), and a turn for its end. */
+  limits?: { firstTextMs: number; pictureMs: number; turnMs: number };
+  /** Begins each log line. */
+  name?: string;
 }
 
-export interface QuickSession {
-  start(): void;
-  /** `picture`: a JPEG in base64 that goes with the question. */
-  ask(prompt: string, onText: (chunk: string) => void, picture?: string): Promise<QuickOutcome>;
+/** One picture or a list of them, each a JPEG in base64. */
+export type QuickPictures = string | readonly string[];
+
+/** `P`: what its caller sends as pictures. */
+export interface QuickSession<P extends QuickPictures = string> {
+  /** False: no child waits and none could be started. */
+  start(): boolean | void;
+  /** `picture`: JPEGs in base64 that go with the question, in this order. */
+  ask(prompt: string, onText: (chunk: string) => void, picture?: P): Promise<QuickOutcome>;
   interrupt(): void;
-  stop(): Promise<void>;
+  /** `why`: what the work log says of a turn that this cuts off. */
+  stop(why?: AiWhy): Promise<void>;
 }
 
 interface Job {
   prompt: string;
-  picture?: string;
+  pictures: readonly string[];
   onText: (chunk: string) => void;
   resolve: (outcome: QuickOutcome) => void;
   firstText?: unknown;
@@ -58,11 +72,15 @@ interface Turn { job: Job | null; watchdog: unknown; record: ReturnType<typeof l
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-export function createQuickSession(d: QuickSessionDeps): QuickSession {
+export function createQuickSession(d: QuickSessionDeps): QuickSession<QuickPictures> {
   const spawn = d.spawn ?? ChatProcess.spawn;
   const record = d.record ?? logAiCall;
   const setTimer = d.setTimer ?? ((fn: () => void, ms: number): unknown => setTimeout(fn, ms));
   const clearTimer = d.clearTimer ?? ((t: unknown) => clearTimeout(t as ReturnType<typeof setTimeout>));
+  const name = d.name ?? "quick";
+  const log = (text: string) => d.log(`${name}: ${text}`);
+  const turnsPerChild = d.turnsPerChild ?? TURNS_PER_CHILD;
+  const limits = d.limits ?? { firstTextMs: FIRST_TEXT_MS, pictureMs: FIRST_TEXT_PICTURE_MS, turnMs: TURN_MS };
   let child: Child | null = null;
   let turn: Turn | null = null;
   /** A question not sent yet: an earlier turn still has to end. */
@@ -90,13 +108,13 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession {
       if (turn.job) settle(turn.job, "failed");
       turn = null;
     }
-    gone = Promise.all([gone, c.proc.stop().catch((err) => d.log(`quick: stopping the child failed: ${msg(err)}`))]);
+    gone = Promise.all([gone, c.proc.stop().catch((err) => log(`stopping the child failed: ${msg(err)}`))]);
   };
 
   /** The child ended, or is ending, without being asked to. */
   const lose = (c: Child, cause: string): void => {
     if (child !== c) return;
-    d.log(`quick: the child is gone: ${cause}`);
+    log(`the child is gone: ${cause}`);
     retire(c, turn?.cut ? null : "other");
     if (++exits >= EXITS_BEFORE_PAUSE && pause === undefined) pause = setTimer(() => (pause = undefined), PAUSE_MS);
     pump();
@@ -118,12 +136,12 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession {
       // An interrupted turn may end as an error; that says nothing about the child.
       const broken = e.isError && !cut;
       const why = broken ? whyOf([e.error?.text, ...(e.error?.errors ?? [])].join(" ")) : null;
-      if (why) d.log(`quick: the turn ended with an error: ${e.subtype} (${why})`);
+      if (why) log(`the turn ended with an error: ${e.subtype} (${why})`);
       ended({ why: late ? "timeout" : why, costUsd: Math.max(0, e.costUsd - c.spentUsd) });
       c.spentUsd = Math.max(c.spentUsd, e.costUsd);
       if (job) settle(job, broken ? "failed" : "done");
       if (broken) retire(c, why);
-      else if (c.turns >= TURNS_PER_CHILD) {
+      else if (c.turns >= turnsPerChild) {
         retire(c, null);
         start();
       }
@@ -131,8 +149,8 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession {
     }
   };
 
-  function start(): void {
-    if (child || pause !== undefined) return;
+  function start(): boolean {
+    if (child || pause !== undefined) return child !== null;
     try {
       const env: Record<string, string> = { ...d.env(), MAX_THINKING_TOKENS: "0" };
       const model = d.model();
@@ -146,8 +164,9 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession {
       const offExit = c.proc.onExit((exit) => lose(c, `exit ${exit.code ?? exit.signal} (${exit.reason})`));
       c.off = () => (offEvent(), offExit());
     } catch (err) {
-      d.log(`quick: starting claude failed: ${msg(err)}`);
+      log(`starting claude failed: ${msg(err)}`);
     }
+    return child !== null;
   }
 
   /** Sends the waiting question once the child is free. */
@@ -161,18 +180,18 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession {
     turn = {
       job,
       watchdog: setTimer(() => {
-        d.log(`quick: a turn did not end within ${TURN_MS} ms`);
+        log(`a turn did not end within ${limits.turnMs} ms`);
         retire(c, "timeout");
         start();
         pump();
-      }, TURN_MS),
-      record: record("voice_command", c.model, TURN_MS),
+      }, limits.turnMs),
+      record: record(d.purpose ?? "voice_command", c.model, limits.turnMs),
     };
     try {
-      const { picture } = job;
-      c.proc.send(sealPrompt(job.prompt), crypto.randomUUID(), picture ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: picture } }] : []);
+      const images = job.pictures.map((data) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data } }));
+      c.proc.send(sealPrompt(job.prompt), crypto.randomUUID(), images);
     } catch (err) {
-      d.log(`quick: sending to the child failed: ${msg(err)}`);
+      log(`sending to the child failed: ${msg(err)}`);
       retire(c, "other");
     }
   }
@@ -198,10 +217,11 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession {
     ask(prompt, onText, picture) {
       end("dropped");
       return new Promise((resolve) => {
-        const job: Job = { prompt, picture, onText, resolve };
-        const most = picture ? FIRST_TEXT_PICTURE_MS : FIRST_TEXT_MS;
+        const pictures = typeof picture === "string" ? [picture] : (picture ?? []);
+        const job: Job = { prompt, pictures, onText, resolve };
+        const most = pictures.length ? limits.pictureMs : limits.firstTextMs;
         job.firstText = setTimer(() => {
-          d.log(`quick: no text within ${most} ms`);
+          log(`no text within ${most} ms`);
           if (turn?.job === job) turn.late = true;
           end("failed");
         }, most);
@@ -210,10 +230,10 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession {
       });
     },
     interrupt: () => end("dropped"),
-    async stop() {
+    async stop(why) {
       const job = waiting ?? turn?.job;
       if (job) settle(job, "dropped");
-      if (child) retire(child, null);
+      if (child) retire(child, why ?? null);
       clearTimer(pause);
       pause = undefined;
       exits = 0;
