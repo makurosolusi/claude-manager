@@ -187,7 +187,7 @@ describe("refusals and protected windows", () => {
   });
 
   test.each([
-    ["Terminal", "com.apple.Terminal"], ["System Settings", "com.apple.systempreferences"], ["Code", "com.microsoft.VSCode"],
+    ["Terminal", "com.apple.Terminal"], ["Installer", "com.apple.installer"], ["Code", "com.microsoft.VSCode"],
   ])("%s asks for clicking, typing and scrolling", (app, bundleId) => {
     const p = probe({ name: "Body" }, { app, bundleId });
     for (const act of [click, type("ls"), { verb: "scroll", snap: "s1", at: { ref: 1 }, dx: 0, dy: 3 } as Act]) expect(run(act, p)).toEqual({ ask: "protected-app", name: "Body" });

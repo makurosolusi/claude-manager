@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { type Lean, lettersGo, looksAround, typedKey, unnamedGoes } from "./desktop.around.ts";
 import { badControl, EDGES, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from "./desktop.controls.ts";
 import { fileMayLeave, mayLeave } from "./desktop.leaves.ts";
 import { POINTS_MAX, STROKES_MAX } from "./desktop.path.ts";
@@ -6,7 +7,7 @@ import { neverApp, protectedApp } from "./desktop.programs.ts";
 import { intoRule, panelRule, pathByHand, pathRule } from "./desktop.saves.ts";
 import { startRule } from "./desktop.starts.ts";
 import { READ_FROM_MAX, SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Hold, type Kind, type Opens, type Place, type Point, type Probe, type Target, type Verdict, type WindowOp, type Zone } from "./desktop.types.ts";
-import { isOtherRisk, isVague, riskOf, tidy, withoutReplacing } from "./desktop.words.ts";
+import { isEnding, isOtherRisk, isVague, riskOf, tidy, withoutReplacing } from "./desktop.words.ts";
 import { FINDER_ID, inSpotlight, isEndingItem, isEndingKey, isMenuItem, isSwitchKey, isTab, isUnsaidEnd, keysIn, opensKnown, unsaid, zoneRule } from "./desktop.zones.ts";
 
 export { neverApp, protectedApp };
@@ -404,9 +405,6 @@ export const aboutOf = (act: Act, t: Target): string => nameOf(t) || (act.verb =
 const opensWindow = (act: Act, t: Target): boolean =>
   (act.verb === "choose" || (isPlainClick(act) && act.verb === "click" && !act.hold?.length)) && isMenuItem(t) && nameOf(t).endsWith("...");
 
-/** Set by the rules when they used what is around the target, not only the target itself. */
-interface Lean { around: boolean }
-
 /**
  * The first risky word on the elements, or in the dialog when the button's own name says nothing. With `names` false only
  * the menu command or default button (`effect`) is looked at.
@@ -420,9 +418,9 @@ function risky(act: Act, probe: Probe, names: boolean, lean: Lean): Extract<Verd
   const vague = names && [...targets.map(nameOf), ...said, effect].some(isVague);
   if (vague) lean.around = true; // also when nothing risky is there now
   const texts = [...own, effect, ...(vague ? targets.flatMap((t) => t.context) : [])];
-  const found = riskOf(texts) ?? (texts.some(isOtherRisk) ? "send" : null);
+  const found = riskOf(texts) ?? (texts.some(isOtherRisk) ? "send" : texts.some(isEnding) ? "protected-app" : null);
   if (!found) return null;
-  const onElement = own.some((t) => riskOf([t])) || !effect;
+  const onElement = own.some((t) => riskOf([t]) || isEnding(t)) || !effect;
   return { ask: found, name: (onElement ? aboutOf(act, probe.target) : effect) || effect || probe.app };
 }
 
@@ -508,7 +506,7 @@ function isCalculating(act: Act, p: Probe): boolean {
 
 /** Calculator's own buttons that take away what was typed, like the keys delete and backspace. */
 const CALCULATOR_CLEARS = new Set(["delete", "clear", "all clear", "ac", "c", "hapus", "hapus semua", "bersihkan"]);
-const DECLINE_RE = /^(?:cancel|no|batal|batalkan|tidak)$/i;
+export const DECLINE_RE = /^(?:cancel|no|batal|batalkan|tidak)$/i;
 const SENTENCE_RE = /\p{L}.*[.?!]$/u;
 
 /**
@@ -530,10 +528,10 @@ function isClearingCalculator(act: Act, p: Probe, lean: Lean): boolean {
 const NAMELESS_ROLES = new Set(["textfield", "textarea", "combobox", "searchfield", "scrollarea", "scrollbar", "tabgroup", "tab", "row"]);
 const NAMELESS_SUBROLES = new Set(["searchfield", "securetextfield", "tabbutton", "tablerow", "outlinerow"]);
 
-function unnamed(act: Act, probe: Probe): Verdict {
+function unnamed(act: Act, probe: Probe, lean: Lean): Verdict {
   const t = probe.target;
   // A drawing on something a press would trigger is refused before this.
-  if (nameOf(t) || act.verb === "scroll" || act.verb === "draw" || NAMELESS_ROLES.has(kind(t.role)) || NAMELESS_SUBROLES.has(kind(t.subrole))) return { go: true };
+  if (nameOf(t) || act.verb === "scroll" || act.verb === "draw" || NAMELESS_ROLES.has(kind(t.role)) || NAMELESS_SUBROLES.has(kind(t.subrole)) || unnamedGoes(act, probe, lean)) return { go: true };
   return { ask: "unnamed", name: "an unnamed control" };
 }
 
@@ -552,17 +550,17 @@ function namesCount(act: Act, t: Target): boolean {
   if (mods.join() === "cmd") return !EDIT_KEYS.has(key);
   if (mods.some((m) => m !== "shift")) return true;
   // In a text field these edit what is typed there; a space is a typed character.
-  return !(PLAIN_KEYS.has(key) || ((DELETE_KEYS.has(key) || key === "space") && isTextField(t)));
+  return !(PLAIN_KEYS.has(key) || ((DELETE_KEYS.has(key) || key === "space" || typedKey(act) !== null) && isTextField(t)));
 }
 
 /** Space, alone or with shift, after the word check: it types, presses what has the keyboard as a click does, or scrolls. */
-function space(act: Act & { verb: "key" }, probe: Probe): Verdict {
+function space(act: Act & { verb: "key" }, probe: Probe, lean: Lean): Verdict {
   const t = probe.target;
   if (isTextField(t)) return { go: true };
   if (hasNoFocus(t)) return tidy(probe.effect ?? "") ? { go: true } : { ask: "shortcut", name: act.keys };
   // It scrolls or previews there.
   if (LISTS.has(kind(t.role)) || kind(t.role) === "webarea") return { go: true };
-  return unnamed(act, probe);
+  return unnamed(act, probe, lean);
 }
 
 const TAB_LEAVES = "A Tab leaves this field. End the text there, look again and type the rest.";
@@ -574,11 +572,13 @@ const NO_KEYS_FIELD = "No text field has the keyboard. Click the field first, th
 
 /** Controls that take no typed text; letters are commands there. Any other role may be an editor the program draws itself. "browser" is the column view. */
 const TAKES_NO_TEXT = new Set(["list", "outline", "browser", "row", "button", "checkbox", "radiobutton", "popupbutton", "menubutton", "menu", "menuitem", "tabgroup", "toolbar",
-  "image", "statictext", "link", "disclosuretriangle", "slider"]);
+  "statictext", "link", "disclosuretriangle", "slider"]);
+/** Files in Finder; elsewhere a table may be a spreadsheet and an image a canvas. */
+const NO_TEXT_IN_FINDER = new Set(["table", "image"]);
 function takesNoText(text: string, p: Probe): boolean {
   const role = kind(p.target.role);
   if (isTextField(p.target) || (DIGIT_FIELDS.has(role) && DIGITS_RE.test(text.trim()))) return false;
-  return TAKES_NO_TEXT.has(role) || (role === "table" && keysIn(p) === FINDER_ID); // elsewhere a table may be a spreadsheet
+  return TAKES_NO_TEXT.has(role) || (NO_TEXT_IN_FINDER.has(role) && keysIn(p) === FINDER_ID);
 }
 
 /** `fill` reads the field back, so it must still be in it at the end: no Tab, and a line break only where it is text. */
@@ -637,7 +637,7 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
     return { go: true };
   }
   if (act.verb === "window") return { ask: "protected-app", name: probe.app }; // never its title
-  if (isProtected(probe) || isOurWindow(probe)) return { ask: "protected-app", name: (act.verb === "file" ? "" : aboutOf(act, probe.target)) || probe.app };
+  if ((isProtected(probe) && !looksAround(act, probe)) || isOurWindow(probe)) return { ask: "protected-app", name: (act.verb === "file" ? "" : aboutOf(act, probe.target)) || probe.app };
   if (act.verb === "file") {
     // Saving keeps the file on this Mac.
     if (probe.panel!.kind === "open" && fileMayLeave(probe)) return { ask: "send", name: probe.app };
@@ -663,21 +663,23 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   const word = risky(act, probe, names, lean);
   if (word) return word;
   if (switches) return { go: true };
-  if (inSpotlight(probe) && typing(act)) return { go: true }; // it only searches; what Enter opens is judged by the place
+  const char = typedKey(act), types = typing(act) || char !== null;
+  if (inSpotlight(probe) && types) return { go: true }; // it only searches; what Enter opens is judged by the place
   if (isPickInList(act, probe.target)) return { go: true };
   // Typing into a field sends nothing by itself, but a login is the owner's to start.
-  if (typing(act) && !names && riskOf([nameOf(probe.target), probe.target.help], ["login"])) return { ask: "login", name: nameOf(probe.target) || probe.app };
+  if (types && !names && riskOf([nameOf(probe.target), probe.target.help], ["login"])) return { ask: "login", name: nameOf(probe.target) || probe.app };
   if (isCalculating(act, probe)) return { go: true };
   if (act.verb === "key") {
     const keys = parseKeys(act.keys)!, { mods, key } = keys;
     const held = mods.filter((m) => m !== "shift");
     if (movesCaret(keys, probe.target)) return { go: true };
     if (key === "enter") return enter(probe, held.length > 0);
-    if (!held.length && key === "space") return space(act, probe);
+    if (!held.length && key === "space") return space(act, probe, lean);
     if (!held.length && DELETE_KEYS.has(key)) return isTextField(probe.target) ? { go: true } : { ask: "delete", name: nameOf(probe.target) || probe.app };
     if ((!held.length && PLAIN_KEYS.has(key)) || (mods.join() === "cmd" && EDIT_KEYS.has(key))) return { go: true };
     // "Open" in Finder that has no menu item of its own; what runs was asked about before.
     if (mods.join() === "cmd" && key === "down" && keysIn(probe) === FINDER_ID && opensKnown(probe.opens)) return { go: true };
+    if (char !== null && (isTextField(probe.target) || lettersGo(char, probe, lean))) return { go: true };
     return tidy(probe.effect ?? "") ? { go: true } : { ask: "shortcut", name: act.keys };
   }
   if (typing(act)) {
@@ -688,9 +690,9 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
     }
     if (DIGIT_FIELDS.has(kind(t.role)) && DIGITS_RE.test(act.text)) return { go: true };
     // Outside a text field single letters are commands.
-    if (!isTextField(t)) return { ask: "shortcut", name: nameOf(t) || probe.app };
+    if (!isTextField(t)) return lettersGo(act.text, probe, lean) ? { go: true } : { ask: "shortcut", name: nameOf(t) || probe.app };
   }
-  return unnamed(act, probe);
+  return unnamed(act, probe, lean);
 }
 
 // ---- what the owner is shown ----
@@ -763,9 +765,10 @@ export function judge(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent
 /** True when a `type` only lacks a text field with the keyboard: one may still be coming, as after a menu item that renames. */
 export function missesField(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent): boolean {
   if (act.verb !== "type") return false;
+  const lean: Lean = { around: false };
   try {
-    const verdict = rules(act, probe, yesKeys, agent);
-    return "ask" in verdict ? verdict.ask === "shortcut" : "refuse" in verdict && verdict.what === NO_KEYS_FIELD;
+    const verdict = rules(act, probe, yesKeys, agent, lean);
+    return "ask" in verdict ? verdict.ask === "shortcut" : "refuse" in verdict ? verdict.what === NO_KEYS_FIELD : !!lean.letters;
   } catch {
     return false; // `judge` refuses this probe
   }

@@ -24,8 +24,8 @@ export const isMenuItem = (t: Target): boolean => kind(t.role) === "menuitem";
 const ENDING_RE = /^(?:sleep|lock screen|force quit|tidur(?:kan)?|kunci layar|paksa keluar)[ .]*$/i;
 export const isEndingItem = (act: Act, t: Target): boolean => (act.verb === "choose" || (act.verb === "click" && isMenuItem(t))) && ENDING_RE.test(aboutOf(act, t));
 
-/** The shortcuts of macOS itself for that and for logging out; no menu need say so. */
-const ENDING_KEYS = new Set(["cmd+ctrl+q", "alt+cmd+esc", "alt+cmd+esc+shift", "cmd+q+shift", "alt+cmd+q+shift"]);
+/** The shortcuts of macOS itself for that and for logging out, and alt+cmd+q, which ends the chosen process in Activity Monitor; no menu need say so. */
+const ENDING_KEYS = new Set(["cmd+ctrl+q", "alt+cmd+q","alt+cmd+esc", "alt+cmd+esc+shift", "cmd+q+shift", "alt+cmd+q+shift"]);
 export function isEndingKey(act: Act, { effect }: Probe): boolean {
   const keys = act.verb === "key" ? parseKeys(act.keys) : null;
   return !!keys && (ENDING_KEYS.has([...keys.mods, keys.key].sort().join("+")) || ENDING_RE.test(tidy(effect ?? "")));

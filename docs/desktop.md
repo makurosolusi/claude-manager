@@ -28,8 +28,12 @@ macOS may later turn a permission off, or ask about Screen Recording again. The 
 ## When it asks
 
 An agent asks before it pays, sends, calls, publishes, deletes, logs in, installs or signs something; before it acts in
-System Settings, a terminal, a code editor, a launcher such as Raycast, Installer, Disk Utility, Activity Monitor or
-this app itself; and when it cannot tell what a button, Enter or a shortcut will do. It also asks before it
+System Settings, a terminal, a code editor, a launcher such as Raycast, Installer, Disk Utility or
+this app itself; before it ends a program or process, as with Quit or Force Quit in Activity Monitor or a button that only says Stop; and when it cannot tell what Enter
+or a shortcut will do. In System Settings and Disk Utility looking around goes without a question: choosing a row or tab, scrolling and typing in the search field.
+
+A button without a name is asked about in a web page, a browser, mail, chat, a program the app does not know, and wherever a risky word or a question stands
+around it. Elsewhere it is pressed. Letters typed where no text field is known follow the same rule. It also asks before it
 
 - opens a script, an installer or a file nobody can name, by a double click, Open, cmd+O or cmd+down in Finder, "Open with …" in
   Quick Look, a stack in the Dock, Spotlight or a click in a browser's downloads. An ordinary file opens without a question. In your Desktop, Documents, Downloads and Library folders and on other disks only the name is looked at;
@@ -162,7 +166,7 @@ The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `f
 
 - `type "Report"` types where the keyboard is. When no text field has it yet, as just after `menu "File > New Folder"`, it waits up to
   2 seconds for one. If a list, a button or another control that takes no text still has it then, the step is refused and you are not
-  asked; where a program may draw its own editor, you are asked.
+  asked; where a program may draw its own editor, it types, and asks you first in a web page, a browser, mail, chat or a program the app does not know.
 - `read "Notes"` gives the agent the whole text of that element, also what is not in view; `read` alone that of the document, page, table or list at work. One answer holds 20,000 characters (`--from 20000` goes on), one list 60,000. The text is not kept in the audit, on the page or anywhere else.
 
 - `select "Notes" "Monday"` marks a text, `select "Notes" "Dear" to "Regards"` all between two; `#2` takes the second one.

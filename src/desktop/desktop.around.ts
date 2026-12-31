@@ -1,0 +1,97 @@
+import { DECLINE_RE, isPlainClick, isTextField, nameOf, NEWLINE_RE, parseKeys } from "./desktop.gate.ts";
+import { fileMayLeave } from "./desktop.leaves.ts";
+import { isOf } from "./desktop.programs.ts";
+import type { Act, Probe, Target } from "./desktop.types.ts";
+import { isEnding, isOtherRisk, isVague, riskOf, tidy } from "./desktop.words.ts";
+import { isTab } from "./desktop.zones.ts";
+
+// What the place and the words around a target say when the target itself says nothing. Pure. What cannot be read here never lets an action go.
+
+const kind = (s: string) => s.toLowerCase().replace(/^ax/, "");
+
+/** Set by the rules. around: they used what is around the target, not only the target itself. letters: they let text go to a place that is no known text field. */
+export interface Lean { around: boolean; letters?: true }
+
+/** Programs of macOS that show pages or a shop, call, or work another device: what a control does there is not told by this Mac. */
+const SHOWS_ELSEWHERE = [
+  "com.apple.appstore", "com.apple.music", "com.apple.tv", "com.apple.ibooksx", "com.apple.ibooks", "com.apple.news", "com.apple.podcasts", "com.apple.helpviewer", "com.apple.safariviewservice", "com.apple.webkit",
+  "com.apple.screensharing", "com.apple.remotedesktop", "com.apple.screencontinuity", "com.apple.iphonesimulator", "com.apple.home", "com.apple.mobilephone", "com.apple.phone",
+];
+/** The helper does not say that a target is in a web page; these roles are used only there, or say nothing. */
+const isWebOrUnknown = (role: string): boolean => ["", "unknown", "webarea", "link"].includes(role);
+const isWebPart = (subrole: string): boolean => /^(?:landmark|document|application)/.test(subrole);
+
+/** A window of a program that is known to keep to this Mac: no browser, mail, chat, web page or panel, and none that nobody knows. */
+const isNativePlace = (p: Probe): boolean =>
+  !!p.bundleId && !fileMayLeave(p) && ![p, p.owner].some((q) => q && isOf(q.bundleId.toLowerCase(), SHOWS_ELSEWHERE)) && !p.enterIn?.web &&
+  !isWebOrUnknown(kind(p.target.role)) && !isWebPart(kind(p.target.subrole)) && (p.where === undefined || p.where === "behind") && !p.panel && !p.opens && !p.end && !p.to && !p.target.trash;
+
+const TRASH_RE = /\b(?:trash|bin|tong sampah|sampah)\b/i;
+/** Dots at the end only say that something goes on, as in "Loading...". */
+const isSentence = (s: string): boolean => /\p{L}.*(?:\?|[.!]$)/u.test(s) && !(s.endsWith("...") && !s.includes("?"));
+/** "deleteButton" and "quit-btn" as the words "delete" and "quit". */
+const idWords = (id: string): string =>
+  id.replace(/([\p{Ll}\d])(\p{Lu})/gu, "$1 $2").replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2").replace(/[^\p{L}\d]+/gu, " ").replace(/\b(?:button|btn|icon|image|item|control)\b/gi, " ");
+
+const isHarmless = (text: string): boolean => {
+  const s = tidy(text);
+  return !riskOf([s]) && !isOtherRisk(s) && !isEnding(s) && !isVague(s) && !DECLINE_RE.test(s) && !TRASH_RE.test(s) && !isSentence(s);
+};
+/** Without any text around it nothing is known about it. */
+const isQuietAround = ({ context, help, row, id }: Target, also: string[]): boolean => context.some((s) => tidy(s)) && [...context, help, ...(row ?? []), idWords(id ?? ""), ...also].every(isHarmless);
+
+const UNNAMED_ROLES = new Set(["popupbutton", "menubutton", "disclosuretriangle", "slider", "incrementor", "stepper", "image", "button", "radiobutton", "checkbox", "switch", "colorwell", "cell"]);
+
+/** One press as a mouse or the space bar does it, or a value put in. Any other click, a hold and a drag do what nobody can foresee. */
+const isOnePress = (act: Act): boolean =>
+  (act.verb === "click" && isPlainClick(act) && !act.hold?.length) || act.verb === "set" || act.verb === "pick" ||
+  (act.verb === "key" && act.times === undefined && act.ms === undefined && parseKeys(act.keys)?.mods.length === 0);
+
+/** Whether a control without a name may be pressed: by its kind, its place and the words around it. */
+export function unnamedGoes(act: Act, p: Probe, lean: Lean): boolean {
+  if (!isOnePress(act) || !UNNAMED_ROLES.has(kind(p.target.role)) || !isNativePlace(p)) return false;
+  lean.around = true;
+  return isQuietAround(p.target, [p.effect ?? "", ...(act.verb === "set" ? [act.value] : act.verb === "pick" ? act.rows : [])]);
+}
+
+/** A key that types one character, alone or with shift; not held down. */
+export function typedKey(act: Act): string | null {
+  if (act.verb !== "key" || act.ms !== undefined) return null;
+  const { mods, key } = parseKeys(act.keys)!;
+  return key.length === 1 && mods.every((m) => m === "shift") ? key : null;
+}
+
+/** Lists and controls, in which a letter is a command, and windows that ask something. */
+const NO_EDITOR = new Set(["list", "outline", "browser", "row", "button", "checkbox", "switch", "radiobutton", "popupbutton", "menubutton", "menu", "menuitem", "menubar", "menubaritem", "tabgroup", "tab", "toolbar",
+  "statictext", "disclosuretriangle", "slider", "incrementor", "datefield", "timefield", "sheet", "dialog"]);
+
+/** Whether letters may go to a place that is no known text field: a program may draw its own editor, and in a native one a letter does nothing that cannot be undone. */
+export function lettersGo(text: string, p: Probe, lean: Lean): boolean {
+  const { role, subrole } = p.target;
+  // A Tab moves on to something nobody judged, and a space alone presses what has the keyboard.
+  if (text.includes("\t") || !text.trim() || NO_EDITOR.has(kind(role)) || kind(subrole).endsWith("dialog") || !isNativePlace(p)) return false;
+  lean.around = true;
+  if (!isQuietAround(p.target, [])) return false;
+  lean.letters = true;
+  return true;
+}
+
+/** Protected programs in which looking around changes nothing. */
+const LOOKED_AT = ["com.apple.systempreferences", "com.apple.diskutility"];
+const ROWS = new Set(["row", "tablerow", "outlinerow"]), IN_ROWS = new Set(["cell", "statictext"]);
+const TURNED_BY_WHEEL = new Set(["slider", "incrementor", "stepper", "popupbutton"]);
+const SEARCH_RE = /^(?:search|cari|pencarian)$/i;
+const isSearchField = (t: Target): boolean => [t.role, t.subrole].some((r) => kind(r) === "searchfield") || (isTextField(t) && SEARCH_RE.test(nameOf(t)));
+
+/** Whether a step in System Settings or Disk Utility only looks around: it chooses a row or tab, scrolls or searches. The general rules still judge it. */
+export function looksAround(act: Act, p: Probe): boolean {
+  const t = p.target, role = kind(t.role);
+  if (!isOf(p.bundleId.toLowerCase(), LOOKED_AT) || p.owner || p.end || p.to || p.panel || (p.where !== undefined && p.where !== "behind")) return false;
+  if (act.verb === "scroll") return !act.hold?.length && !!role && !TURNED_BY_WHEEL.has(role);
+  if (act.verb === "type" || act.verb === "fill") return isSearchField(t) && !NEWLINE_RE.test(act.text) && !act.text.includes("\t");
+  if (typedKey(act) !== null) return isSearchField(t);
+  if (act.verb !== "click" || !isPlainClick(act) || act.hold?.length) return false;
+  if (isTab(t)) return true;
+  // With a state it is a switch, whatever it is drawn as.
+  return typeof p.on !== "boolean" && p.on !== null && (ROWS.has(role) || ROWS.has(kind(t.subrole)) || (IN_ROWS.has(role) && !!t.row?.length));
+}
