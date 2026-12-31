@@ -215,5 +215,7 @@ chat whose step asked may answer it with `claude-manager desktop yes <id> --why 
    gets through is closing a program, and it stands in the log. The route `answer` still refuses every agent's Yes.
 4. The question reads "Quit Terminal?" or "Close a window of Terminal?" ("Tutup aplikasi Terminal?", "Tutup satu jendela di Terminal?") wherever it is shown.
 5. Known: a worker works under its manager's id, so the manager may also answer a closing question that its worker's step raised.
+6. A Yes to a closing question is for the program (its process), or the window, and the command: not for the texts around it. In Activity Monitor the
+   list changes every second, so before this every Yes was old at once and the same question came again (found on the owner's Mac, 1 January).
 
 Left as it is: `fill` is told as "typing", and the named end of a drag is not told to the second look (both ends are judged by the rules).

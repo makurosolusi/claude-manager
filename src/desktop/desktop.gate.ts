@@ -365,7 +365,10 @@ export function askKey(agent: Agent, act: Act, probe: Probe): string {
   const t = probe.target;
   const name = nameOf(t);
   const input = typing(act) ? act.text : act.verb === "key" ? act.keys : "";
-  const click = act.verb === "click" ? [act.button ?? "left", act.count ?? 1] : null;
+  // What only closes does the same whatever stands around it, and a list that changes every second would make each yes old at once. The spot holds the window.
+  const closes = closesOnly(act, probe);
+  if (closes) return sha256(["closes", closes, agent.id, probe.pid, probe.bundleId, act.verb, input, probe.effect ?? null, act.verb === "choose" ? name : null, closes === "program" ? null : probe.spot]);
+  const click =act.verb === "click" ? [act.button ?? "left", act.count ?? 1] : null;
   const hold = "hold" in act ? [...(act.hold ?? [])].sort() : [];
   // How often, how long and where to: a yes for one press never covers five, nor a click a hold.
   const { times, ms, pauseMs, edge, until } = act as { times?: number; ms?: number; pauseMs?: number; edge?: string; until?: unknown };
@@ -678,7 +681,7 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   const pressed = act.verb === "draw" ? notCanvas(probe.target) ?? (probe.to && notCanvas(probe.to)) : undefined;
   if (pressed) return { refuse: "bad-input", what: `Draw on a canvas, not on a ${pressed}.` };
   if (yesKeys.has(askKey(agent, act, probe))) {
-    lean.around = true;
+    lean.around = !closesOnly(act, probe);
     return { go: true };
   }
   const ours = isOurWindow(probe) && { ours: true as const };
