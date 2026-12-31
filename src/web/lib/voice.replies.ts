@@ -59,19 +59,29 @@ export const putReplies = (managerId: string, on: boolean) =>
   sendJson<{ state: RepliesState }>("PUT", REPLIES_API, { scope: "web", managerId, on }, ANY);
 
 /** Voice replies of one manager chat: read once, then kept live by `voiceMode` frames. `view` is null while unknown or when the host can't do it. */
-export function useVoiceReplies(managerId: string | undefined): { view: RepliesView | null; /** A press here turned replies on, but voice does not work. */ unready: boolean; turnOn: () => void; turnOff: () => void; dismiss: () => void } {
+export function useVoiceReplies(managerId: string | undefined): { view: RepliesView | null; /** `view` is null only because the read has not ended yet. */ loading: boolean; /** A press here turned replies on, but voice does not work. */ unready: boolean; turnOn: () => void; turnOff: () => void; dismiss: () => void } {
   const socket = useManagersSocket();
   const [view, setView] = useState<RepliesView | null>(null);
+  const [none, setNone] = useState(false); // the read ended without a state: it failed, or the host can't do it
   const [unready, setUnready] = useState(false);
   // Gone for good: voice breaking again later does not bring it back.
   useEffect(() => { if (!view?.on || view.ready) setUnready(false); }, [view]);
   useEffect(() => {
     setView(null);
+    setNone(false);
     if (!managerId) return;
     const ctrl = new AbortController();
     getReplies(ctrl.signal).then(
-      (s) => { if (!ctrl.signal.aborted) setView((cur) => cur ?? (s ? viewOf(s, managerId) : null)); },
-      (err: unknown) => { if (!ctrl.signal.aborted) console.warn(`voice replies: could not read the state of ${managerId}: ${(err as Error).message}`); }, // the chip stays hidden
+      (s) => {
+        if (ctrl.signal.aborted) return;
+        setView((cur) => cur ?? (s ? viewOf(s, managerId) : null));
+        setNone(!s);
+      },
+      (err: unknown) => {
+        if (ctrl.signal.aborted) return;
+        setNone(true); // the chip stays hidden
+        console.warn(`voice replies: could not read the state of ${managerId}: ${(err as Error).message}`);
+      },
     );
     const off = socket.on("voiceMode" as SocketEvent, (ev: unknown) => setView((cur) => applyFrame(cur, ev, managerId)));
     return () => { ctrl.abort(); off(); };
@@ -95,5 +105,5 @@ export function useVoiceReplies(managerId: string | undefined): { view: RepliesV
   const turnOn = useCallback(() => setOn(true), [setOn]);
   const turnOff = useCallback(() => setOn(false), [setOn]);
   const dismiss = useCallback(() => { setUnready(false); setView((v) => (v ? { ...v, idle: false } : v)); }, []);
-  return { view, unready, turnOn, turnOff, dismiss };
+  return { view, loading: !!managerId && !view && !none, unready, turnOn, turnOff, dismiss };
 }

@@ -7,7 +7,7 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { ManagersSocket } from "../src/web/lib/managers.socket.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
-import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
+import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 import { VoiceButton, VoiceMenu, VoiceNote, VoiceToggles } from "../src/web/components/voice.button.tsx";
 import { applyFrame, REPLIES_SAY, viewOf,VOICE_KEY_HREF, type RepliesState, type RepliesView } from "../src/web/lib/voice.replies.ts";
 
@@ -207,6 +207,110 @@ describe("the first press says what is missing", () => {
       frames(frame({ ready: false }));
       await settle();
       expect(note(box)).toEqual([]);
+    }
+  });
+});
+
+describe("the speaker's room while its state is read", () => {
+  const roots: Root[] = [];
+  const realFetch = globalThis.fetch;
+  let restore = () => {};
+  let answer: (res: Response) => void = noop;
+  let frames: (ev: unknown) => void = noop;
+  let listen: { mockRestore: () => void };
+  const settle = async () => { await Bun.sleep(10); flushSync(noop); };
+
+  beforeAll(() => {
+    restore = installTinyDom();
+    const real = ManagersSocket.prototype.on;
+    listen = spyOn(ManagersSocket.prototype, "on").mockImplementation(function (this: ManagersSocket, event, cb) {
+      if ((event as string) === "voiceMode") frames = cb as (ev: unknown) => void;
+      return real.call(this, event, cb);
+    });
+  });
+  beforeEach(() => {
+    resetSession();
+    // The state is answered only when the test says so.
+    globalThis.fetch = (async (url: string) => {
+      if (String(url).includes("/api/session")) return Response.json({ write: true, token: "t" }); // test-only token
+      if (!String(url).includes("/voice/replies")) return Response.json({ error: "not found" }, { status: 404 });
+      return new Promise<Response>((resolve) => { answer = resolve; });
+    }) as unknown as typeof fetch;
+  });
+  afterEach(() => flushSync(() => { for (const r of roots.splice(0)) r.unmount(); }));
+  afterAll(async () => { await Bun.sleep(20); listen.mockRestore(); globalThis.fetch = realFetch; resetSession(); closeManagersSocket(); restore(); });
+
+  const element = (o: { managerId?: string; canSwitch?: boolean } = {}) =>
+    createElement(VoiceButton, { managerId: "m1", canConverse: true, canSwitch: true, working: false, send: () => undefined, onText: noop, ...o });
+  /** The empty boxes: hidden from screen readers and from the eye, and not buttons. */
+  const rooms = (html: string) => (html.match(/<span\b[^>]*>/gi) ?? []).filter((t) => t.includes('aria-hidden="true"') && /class="[^"]*(?<![\w-])invisible(?![\w-])/.test(t));
+  /** What stands after the conversation button, in order: the empty box or the speaker. */
+  const after = (html: string) => html.slice(html.indexOf('aria-label="Conversation"'));
+  async function open() {
+    const box = tinyBox();
+    const root = createRoot(box);
+    roots.push(root);
+    flushSync(() => root.render(element()));
+    await settle();
+    return { box, root };
+  }
+
+  test("as the page opens an empty box of the button's size stands after Conversation: no button, not focusable", () => {
+    const html = renderToStaticMarkup(element());
+    const [room, ...more] = rooms(after(html));
+    expect(more).toEqual([]);
+    expect(room).toContain("h-8 min-w-8");
+    expect(room).toContain("max-sm:h-11 max-sm:min-w-11");
+    expect(room).not.toContain("tabindex");
+    expect(html).not.toContain('aria-label="Voice replies');
+  });
+
+  test("on a phone, where the speaker is hidden, the box takes no room", () => {
+    expect(rooms(renderToStaticMarkup(element()))[0]).toMatch(/(?<![\w-])max-sm:hidden/);
+  });
+
+  test("replies that can't be switched here, or no manager, have no box and no button", () => {
+    expect(rooms(renderToStaticMarkup(element()))).toHaveLength(1);
+    for (const o of [{ canSwitch: false }, { managerId: undefined }]) {
+      const html = renderToStaticMarkup(element(o));
+      expect(rooms(html)).toEqual([]);
+      expect(html).not.toContain('aria-label="Voice replies');
+    }
+  });
+
+  test("the state arrives: the button takes the box's place", async () => {
+    const { box } = await open();
+    expect(rooms(after(markupOf(box)))).toHaveLength(1);
+    answer(Response.json({ state: { web: {}, ready: true, why: null } }));
+    await settle();
+    expect(rooms(markupOf(box))).toEqual([]);
+    expect(after(markupOf(box))).toContain('aria-label="Voice replies: off"');
+  });
+
+  test("another chat: the box holds the room again until its state is read", async () => {
+    const { box, root } = await open();
+    answer(Response.json({ state: null }));
+    await settle();
+    flushSync(() => root.render(element({ managerId: "m2" })));
+    await settle();
+    expect(rooms(markupOf(box))).toHaveLength(1);
+  });
+
+  test("a read that fails, or a host that can't do it, leaves no gap; a later frame brings the button", async () => {
+    for (const res of [new Response("broken", { status: 500 }), Response.json({ state: null })]) {
+      const warn = spyOn(console, "warn").mockImplementation(noop);
+      try {
+        const { box } = await open();
+        expect(rooms(markupOf(box))).toHaveLength(1);
+        answer(res);
+        await settle();
+        expect(rooms(markupOf(box))).toEqual([]);
+        expect(markupOf(box)).not.toContain('aria-label="Voice replies');
+        expect(warn.mock.calls.filter(([m]) => String(m).startsWith("voice replies:"))).toHaveLength(res.ok ? 0 : 1);
+        frames(frame({ on: false }));
+        await settle();
+        expect(markupOf(box)).toContain('aria-label="Voice replies: off"');
+      } finally { warn.mockRestore(); }
     }
   });
 });

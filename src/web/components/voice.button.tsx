@@ -56,7 +56,7 @@ export function VoiceNote({ text, href, onDismiss }: { text: string; href: strin
 interface MenuProps {
   /** Left out where no conversation can be held. `busy`: the mic is in use, so none can start. */
   conversation?: { busy: boolean; start: () => void };
-  replies: Pick<ReturnType<typeof useVoiceReplies>, "view" | "turnOn" | "turnOff">;
+  replies: Pick<ReturnType<typeof useVoiceReplies>, "view" | "turnOn" | "turnOff"> & Partial<Pick<ReturnType<typeof useVoiceReplies>, "loading">>;
   /** Where voice is set up; only while it is not. */
   setUp?: string;
 }
@@ -122,6 +122,8 @@ export function VoiceToggles({ conversation: c, replies, dictating = false }: Pi
           <button type="button" data-focus-skip="" aria-label={t.conv} aria-keyshortcuts={ariaKeys("conversation")} disabled={c.busy || dictating} onClick={c.start} className={cn(VOICE_BTN, WAITING, !phone.wave && "max-sm:hidden")}><AudioLines aria-hidden className="size-4" /></button>
         </Tooltip>
       )}
+      {/* The speaker's room while its state is read, so the button before it does not move when it comes. */}
+      {!view && replies.loading && <span aria-hidden className={cn(VOICE_BTN, "invisible", !phone.speaker && "max-sm:hidden")} />}
       {view && state && (
         <Tooltip side="top" content={<Tip text={state} id="replies" />}>
           <button type="button" data-focus-skip="" aria-label={state} aria-keyshortcuts={ariaKeys("replies")} aria-pressed={heard} disabled={dictating} onClick={() => pressReplies(replies)}
