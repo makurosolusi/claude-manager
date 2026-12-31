@@ -1,6 +1,7 @@
 import type { DesktopAudit } from "../src/desktop/desktop.audit.ts";
 import { type Helper, HelperError, type HelperEvent, type HelperMethod } from "../src/desktop/desktop.client.ts";
 import type { DisableResult, EnableResult } from "../src/desktop/desktop.install.ts";
+import type { WindowId } from "../src/desktop/desktop.windows.ts";
 import type { Act, ActResult, Agent, DesktopNote, Grants, Node, Probe, Reason, Target } from "../src/desktop/desktop.types.ts";
 import type { FoundApp } from "../src/server/desktop.apps.ts";
 import { createDesktopBroker } from "../src/server/desktop.broker.ts";
@@ -115,6 +116,11 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
     /** The apps on this Mac, and the paths that were opened. */
     apps: {} as Record<string, FoundApp>,
     opened: [] as string[],
+    /** The windows macOS lists, front to back; null: the list cannot be read. */
+    windows: [] as WindowId[] | null,
+    /** The bundle ids of the running programs, and the pids that were asked to quit. */
+    running: [] as string[],
+    ended: [] as number[],
   };
   const defaults: Record<HelperMethod, (fields: Record<string, any>) => Reply> = {
     front: () => ({ front: { ...rig.front } }),
@@ -145,6 +151,9 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
     },
     findApp: async (name) => rig.apps[name] ?? { similar: [] },
     openApp: async (path) => void rig.opened.push(path),
+    windows: () => rig.windows && [...rig.windows],
+    isRunning: async (bundleId) => rig.running.includes(bundleId),
+    endApp: (pid) => (rig.ended.push(pid), true),
     supported: () => true,
     supervised: () => true,
     nameOf: (agent) => agent.name,

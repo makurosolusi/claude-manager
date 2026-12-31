@@ -50,7 +50,7 @@ beforeEach(() => {
     see: { snap: { id: "snap-1", app: "Mail", nodes: [], image: Buffer.from("jpeg").toString("base64") } }, probe: { probe: PROBE },
   };
   const deps: BrokerDeps = {
-    now: () => 1_000_000, every: () => () => {}, after: () => () => {}, findApp: async () => ({ similar: [] }), openApp: async () => {}, supported: () => supported, supervised: () => true, nameOf: (agent) => agent.name, config: () => ({ enabled, lang: "en" }), version: () => "1",
+    now: () => 1_000_000, every: () => () => {}, after: () => () => {}, findApp: async () => ({ similar: [] }), openApp: async () => {}, windows: () => [], isRunning: async () => false, endApp: () => false, supported: () => supported, supervised: () => true, nameOf: (agent) => agent.name, config: () => ({ enabled, lang: "en" }), version: () => "1",
     async connect(onEvent) {
       connects++;
       emit = onEvent;

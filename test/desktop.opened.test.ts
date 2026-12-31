@@ -1,0 +1,116 @@
+import { expect, test } from "bun:test";
+import { createOpened, isBlank, type Now, type Opened, opener, plan, siteOf } from "../src/desktop/desktop.opened.ts";
+
+const entry = (over: Partial<Opened> = {}): Opened => ({ agent: "agent-a", kind: "window", pid: 10, bundleId: "com.apple.TextEdit", app: "TextEdit", windowId: 5, title: "Untitled", wrote: false, his: false, start: false, told: false, ...over });
+const now = (over: Partial<Now> = {}): Now => ({ frontId: 1, titles: [{ id: 5, title: "Untitled" }], protectedApp: false, ...over });
+
+test("blank pages and empty documents", () => {
+  for (const title of ["Untitled 22 — Edited", "Untitled", "Tab Baru", "Start Page", "New Tab", "Favorites", "Tanpa Judul 2", "Halaman Awal"]) expect(isBlank(title)).toBe(true);
+  for (const title of ["Untitled letter", "", "Surat — Edited"]) expect(isBlank(title)).toBe(false);
+});
+
+test("the site name of a bare address only", () => {
+  expect(siteOf("https://www.youtube.com/")).toBe("youtube");
+  expect(siteOf("youtube.com")).toBe("youtube");
+  expect(siteOf("bbc.co.uk")).toBe("bbc");
+  for (const text of ["youtube.com/watch?v=1", "youtube.com?q=1", "cari resep", "mail.google.com", "youtube", ""]) expect(siteOf(text)).toBeNull();
+});
+
+test("which steps open a tab or a window", () => {
+  const key = (keys: string) => opener({ verb: "key", keys });
+  const menu = (...path: string[]) => opener({ verb: "choose", path });
+  expect(key("cmd+t")).toBe("tab");
+  expect(key("cmd+n")).toBe("window");
+  expect(menu("File", "New")).toBe("window");
+  expect(menu("File", "New Window")).toBe("window");
+  expect(menu("File", "New Tab")).toBe("tab");
+  for (const keys of ["cmd+w", "cmd+shift+t", "cmd+shift+n", "t", "nonsense+"]) expect(key(keys)).toBeNull();
+  expect(menu("File", "New Folder")).toBeNull();
+  expect(menu()).toBeNull();
+  expect(opener({ verb: "type", text: "cmd+t" })).toBeNull();
+});
+
+test("a changed title clears `wrote`; the same one, the unsaved mark and no title do not", () => {
+  const opened = createOpened();
+  opened.add(entry());
+  const only = () => opened.of("agent-a")[0]!;
+  opened.wrote(5);
+  for (const same of ["Untitled", "Untitled — Edited", ""]) opened.titled(5, same);
+  expect(only().wrote).toBe(true);
+  opened.titled(5, "Surat.rtf");
+  expect(only()).toMatchObject({ wrote: false, title: "Surat.rtf" });
+  opened.wrote(5);
+  opened.titled(5, "Surat.rtf");
+  expect(only().wrote).toBe(true);
+});
+
+test("a title names the newest tab of its window", () => {
+  const opened = createOpened();
+  opened.add(entry({ kind: "tab", title: "Docs" }));
+  opened.add(entry({ kind: "tab", title: "Start Page" }));
+  opened.titled(5, "YouTube");
+  expect(opened.of("agent-a").map((e) => e.title)).toEqual(["Docs", "YouTube"]);
+});
+
+test("a window that came to the front without a step, or under the owner's hand, is his", () => {
+  const opened = createOpened();
+  const his = () => opened.of("agent-a").map((e) => e.his);
+  opened.add(entry({ windowId: 5 }));
+  opened.sample(5, false);
+  opened.sample(null, false);
+  opened.sample(5, false);
+  expect(his()).toEqual([false]);
+  opened.sample(1, false);
+  opened.titled(5, "Untitled");
+  opened.sample(5, false);
+  expect(his()).toEqual([false]);
+  opened.sample(1, false);
+  opened.sample(5, false);
+  expect(his()).toEqual([true]);
+  opened.add(entry({ windowId: 6 }));
+  opened.sample(6, true);
+  expect(his()).toEqual([true, true]);
+});
+
+test("one window is listed once per agent, every tab on its own; agents see their own", () => {
+  const opened = createOpened();
+  opened.add(entry());
+  opened.wrote(5);
+  opened.add(entry());
+  expect(opened.of("agent-a")).toHaveLength(1);
+  expect(opened.of("agent-a")[0]!.wrote).toBe(true);
+  opened.add(entry({ agent: "agent-b" }));
+  opened.add(entry({ kind: "app", windowId: 0, pid: 20 }));
+  opened.add(entry({ kind: "app", windowId: 0, pid: 21 }));
+  opened.add(entry({ kind: "tab" }));
+  opened.add(entry({ kind: "tab" }));
+  expect([opened.of("agent-a").length, opened.of("agent-b").length, opened.of("agent-c").length, opened.size()]).toEqual([5, 1, 0, 6]);
+  opened.drop(opened.of("agent-b")[0]!);
+  opened.drop(entry());
+  expect([opened.of("agent-b").length, opened.size()]).toEqual([0, 5]);
+});
+
+test("what is kept", () => {
+  const keep: [Partial<Opened>, Partial<Now>, boolean][] = [
+    [{ his: true }, {}, true],
+    [{}, { protectedApp: true }, true],
+    [{}, { titles: [] }, true],
+    [{ kind: "tab" }, { titles: [] }, true],
+    [{ kind: "tab" }, { titles: [{ id: 1, title: "Untitled" }, { id: 2, title: "Untitled" }] }, true],
+    [{ kind: "tab", title: "" }, { titles: [{ id: 1, title: "" }] }, true],
+    [{}, { frontId: 5 }, false],
+    [{ start: true }, { titles: [{ id: 5, title: "Report.docx" }] }, false],
+    [{ wrote: true }, {}, false],
+  ];
+  for (const [over, at, close] of keep) expect(plan(entry(over), now(at), close)).toBe("keep");
+});
+
+test("what is closed", () => {
+  expect(plan(entry(), now(), false)).toBe("close");
+  expect(plan(entry(), now({ titles: [{ id: 5, title: "Untitled" }, { id: 6, title: "Untitled" }] }), false)).toBe("close");
+  expect(plan(entry(), now({ frontId: 5 }), true)).toBe("close");
+  expect(plan(entry({ start: true }), now(), false)).toBe("close");
+  expect(plan(entry({ kind: "tab", title: "YouTube" }), now({ titles: [{ id: 9, title: "YouTube" }] }), false)).toBe("close");
+  expect(plan(entry({ kind: "app", windowId: 0, title: "" }), now({ titles: [] }), false)).toBe("close");
+  expect(plan(entry({ wrote: true }), now({ frontId: 5 }), true)).toBe("discard");
+});
