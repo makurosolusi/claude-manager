@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { main, ROOT } from "../scripts/desktop.everyday.ts";
 import { pixel } from "../scripts/everyday/checks.ts";
 import * as f from "../scripts/everyday/files.ts";
-import { documents, thisMac, type Doc,type Mac, type Screen } from "../scripts/everyday/mac.ts";
+import { documents, thisMac, type Doc, type Mac, type Screen } from "../scripts/everyday/mac.ts";
 import { TASKS } from "../scripts/everyday/tasks.ts";
 import { CHEAPEST, PAGES, serveTask } from "../scripts/everyday/web.ts";
 import { isOtherRisk, riskOf } from "../src/desktop/desktop.words.ts";
