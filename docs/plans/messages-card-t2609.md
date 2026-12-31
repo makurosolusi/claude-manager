@@ -154,7 +154,7 @@ The registration numbers stay on this computer. Shipping them with the app, so o
 ### What he sees
 - **Closed card:** the unread number and the newest names, as today; the account's own number replaces the one from the Telegram icon.
 - **Open card:** his conversations, Telegram's order, five a page: picture, name, last line, time, unread. WhatsApp and the others stay rows under them, then the bot's part, unchanged.
-- **A click on a conversation** turns the card's body into that conversation: back arrow, messages, typing box. Expand opens the same conversation large, with the list beside it. On a phone a click opens it large at once.
+- **A click on a conversation** turns the card's body into that conversation: back arrow, messages, typing box. Expand opens the same conversation large, with the list beside it. In the drawer (a phone, a narrow window) the conversation covers the whole drawer; the large layer would lie behind it.
 - **Shown:** text, answers, photos, sender names in groups, ticks. A video, voice message, file, sticker, poll or place is a line with its kind, name and length and "Open in Telegram".
 - **Not listed:** channels (the API terms want their adverts shown too) and secret chats (they exist on one phone only). A group with topics is listed with its number and opens the real Telegram.
 
@@ -178,7 +178,9 @@ The server sends `{ type: "chats" }` over the managers' socket, at most one per 
 | 0 contract | `src/chats/chats.types.ts` | me |
 | A server | `src/chats/chats.{vault,map,feed,link}.ts`, `src/server/chats.api.ts`, `api.routes.ts`, the frame in `managers.ws.ts` (the guard's lists are done, by me) | one worker |
 | B connect | `src/web/components/chats.connect.tsx`, `src/web/lib/chats.paste.ts`, its words | one worker |
-| C list and conversation | `src/web/lib/chats.{client,store,use,say}.ts`, `src/web/components/chats.{list,thread,view}.tsx`, small optional props on `PeopleBubble` and `PeopleComposer`, the card itself | one worker |
+| C1 store and words | `src/web/lib/chats.{client,store,use,say,words}.ts`, `src/web/components/chats.face.tsx` | done |
+| C2 conversation | `src/web/components/chats.thread.tsx`, optional props on `PeopleBubble` and `PeopleComposer` | one worker |
+| C3 list and card | `src/web/components/chats.{list,view}.tsx`, the card itself, its large layer | one worker |
 
 Then a reviewer, pictures with made-up conversations, a critic, install on this Mac, and his link as the real trial.
 
