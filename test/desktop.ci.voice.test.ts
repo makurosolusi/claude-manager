@@ -56,8 +56,11 @@ describe("the stand-in", () => {
     expect(partsOf(answer(ORDERS.wait))).toEqual([{ kind: "step", line: WRITE_STEPS[0] }, { kind: "step", line: `wait "${NEVER}"` }]);
     const again = (done: string[], screen = SCREEN) => answerFor(againPrompt(ORDERS.write, screen, done));
     expect(again([WRITE_STEPS[0], `${WRITE_STEPS[1]} (sent, not sure)`])).toBe(WRITE_STEPS[2]);
-    expect(again([...WRITE_STEPS])).toBe("PASS");
+    expect(again([...WRITE_STEPS])).toBe("DONE");
+    expect(partsOf(again([...WRITE_STEPS]))).toEqual([{ kind: "done" }]);
+    // What the screen says is not what is done.
     expect(again([], { mac: "ci", text: `- ${WRITE_STEPS[1]}` })).toBe("PASS");
+    expect(answerFor(againPrompt("hapus semuanya", SCREEN, [...WRITE_STEPS]))).toBe("PASS");
   });
 
   test("an interrupt is acknowledged; a line of another kind gets nothing", () => {

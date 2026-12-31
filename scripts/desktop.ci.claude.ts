@@ -14,13 +14,14 @@ export const NEVER = "Tidak pernah ada";
 
 const [APP, NEW, TYPE] = WRITE_STEPS;
 
-/** By his words; a later round of an order ends with "Go on", and is known by what is done. */
+/** By his words; a later round of an order begins with "Done:", and is answered by what is listed there. */
 export function answerFor(prompt: string): string {
-  if (/Go on with his order\.\s*$/.test(prompt)) {
-    const done = /^Done:([\s\S]*?)\n\n/.exec(prompt)?.[1] ?? "";
-    return done.includes(`- ${NEW}`) && !done.includes(`- ${TYPE}`) ? TYPE : "PASS";
-  }
   const words = [...prompt.matchAll(/<<<([\s\S]*?)>>>/g)].at(-1)?.[1]?.trim();
+  const done = /^Done:([\s\S]*?)\n\n/.exec(prompt)?.[1];
+  if (done !== undefined) {
+    if (words !== ORDERS.write || !done.includes(`- ${NEW}`)) return "PASS";
+    return done.includes(`- ${TYPE}`) ? "DONE" : TYPE;
+  }
   if (words === ORDERS.write) return `${APP}\n${NEW}\nLOOK`;
   if (words === ORDERS.wait) return `${APP}\nwait "${NEVER}"`;
   return "PASS";

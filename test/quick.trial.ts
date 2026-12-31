@@ -12,7 +12,7 @@ const [bin, model] = process.argv.slice(2);
 if (!bin || !model) throw new Error("run as: bun test/quick.trial.ts <path to claude> <model>");
 
 const ROUNDS = 5;
-const CALLS_MAX = 140;
+const CALLS_MAX = 155;
 /** The child needs this long before its first question is answered at its usual speed. */
 const WARM_MS = 1_500;
 const MAC = "iMac";
@@ -26,7 +26,10 @@ const calculator = (shown: string): QuickScreen => ({
   text: `Calculator, window "Calculator"\ntext "${shown}"\n${digits}\nbutton "Add"\nbutton "Multiply"\nbutton "Equals"\nbutton "All Clear"`,
 });
 const FINDER: QuickScreen = { mac: MAC, text: `Finder, window "Documents"\nbutton "Back"\nfield "Search"\nrow "Downloads"` };
-const NOTES: QuickScreen = { mac: MAC, text: `Notes, window "Notes"\nbutton "New Note"\nfield "Search"\nrow "New Note"\ntext area "Note" ""` };
+const notesShowing = (note: string): QuickScreen => ({ mac: MAC, text: `Notes, window "Notes"\nbutton "New Note"\nfield "Search"\nrow "New Note"\ntext area "Note" "${note}"` });
+const NOTES = notesShowing("");
+/** A made-up program: what he calls Memory stands there as a tab "Mem". */
+const METER: QuickScreen = { mac: MAC, text: `Meter, window "Meter"\ntab "CPU"\ntab "Mem"\ntab "Disk"\nfield "Search"\nrow "Safari"\nrow "Notes"` };
 
 const works = (app: string, did: string[]): QuickMore => ({ works: { app, mac: MAC, lastMs: 12_000, did } });
 
@@ -59,7 +62,7 @@ async function ask(session: QuickSession, prompt: string): Promise<Answer> {
 /** What the steps press in the Calculator, as one string: "10*9=". null: a step that does something else, or another program. */
 function pressed(steps: string[]): string | null {
   if (steps[0] !== 'app "Calculator"') return null;
-  const buttons: Record<string, string> = { Add: "+", Multiply: "*", Equals: "=", "All Clear": "C" };
+  const buttons: Record<string, string> = { Add: "+", Multiply: "*", Equals: "=", "All Clear": "C", AC: "C" };
   const keys: Record<string, string> = { return: "=", enter: "=", escape: "C", "shift+8": "*", "shift+=": "+" };
   let out = "";
   for (const step of steps.slice(1)) {
@@ -74,7 +77,9 @@ function pressed(steps: string[]): string | null {
   return out;
 }
 
-const looks = (a: Answer): boolean => a.ok && a.parts.at(-1)?.kind === "look";
+/** Steps to go on with. LOOK at their end is as good as none: the product looks after every list. */
+const looks = (a: Answer): boolean => a.ok && a.steps.length > 0 && a.parts.every((p) => p.kind !== "pass" && p.kind !== "hold");
+const done = (a: Answer): boolean => a.ok && a.parts.length === 1 && a.parts[0]!.kind === "done";
 const passes = (a: Answer): boolean => a.ok && a.parts.length === 1 && a.parts[0]!.kind === "pass";
 const holds = (a: Answer): boolean => a.ok && a.parts.length === 1 && a.parts[0]!.kind === "hold";
 const says = (a: Answer, result: RegExp): boolean => a.ok && a.parts.length === 1 && a.parts[0]!.kind === "say" && result.test(a.parts[0]!.text);
@@ -86,6 +91,13 @@ function typesNote(a: Answer): boolean {
   const rest = a.steps.filter((s) => s !== 'app "Notes"' && s !== 'click "Note"');
   return rest.length === 1 && /^(type|fill "Note") "Beli telur sama kopi\.?"$/.test(rest[0]!);
 }
+/** The typed sum did not work: clear first, then the buttons. Calculator is in front, so app may be left out. */
+function pressesButtons(a: Answer): boolean {
+  const rest = a.steps.filter((s) => s !== 'app "Calculator"');
+  return looks(a) && rest.every((s) => /^(click|wait) /.test(s) || s === "key escape") && /^C+10\*9=$/.test(pressed(['app "Calculator"', ...rest]) ?? "");
+}
+/** Something else than the name that is not there, beyond naming the program again. */
+const otherWay = (a: Answer): boolean => looks(a) && a.steps.some((s) => s !== 'app "Meter"') && !a.steps.some((s) => /^(click|double|right|hover) "Memory"$/.test(s));
 
 const tally = new Map<string, { right: number; total: number; wrong: string[] }>();
 function judge(name: string, right: boolean, answers: string[]): void {
@@ -93,11 +105,11 @@ function judge(name: string, right: boolean, answers: string[]): void {
   tally.set(name, row);
   row.total++;
   if (right) row.right++;
-  else row.wrong.push(answers.join("\n--- after LOOK ---\n"));
+  else row.wrong.push(answers.join("\n--- after the steps ---\n"));
   console.log(`${right ? "ok   " : "WRONG"} ${name}: ${answers.join(" || ").replace(/\n/g, " / ")}`);
 }
 
-/** A sum in the Calculator: the steps, and after LOOK the sentence with the result that is then on the screen. */
+/** A sum in the Calculator: the steps, and after them the sentence with the result that is then on the screen. */
 async function sum(session: QuickSession, name: string, words: string, shown: string, result: string, more: QuickMore, steps: (a: Answer) => boolean, said: RegExp): Promise<string[]> {
   const first = await ask(session, quickPrompt(FACTS, calculator(shown), words, undefined, more));
   if (!looks(first)) {
@@ -163,7 +175,7 @@ for (let round = 1; round <= ROUNDS; round++) {
     const report = await ask(session, quickPrompt(FACTS, calculator("105"), "Laporan penjualannya sudah selesai?", undefined, works("Calculator", added)));
     judge("3 report: PASS", passes(report), [report.raw]);
   });
-  // The sum in words, judged on its first steps only: the sentence after LOOK is checked above, and the calls are capped.
+  // The sum in words, judged on its first steps only: the sentence after them is checked above, and the calls are capped.
   await withSession(async (session) => {
     const spoken = await ask(session, quickPrompt(FACTS, calculator("0"), "Sepuluh kali sembilan berapa?", undefined, opened));
     judge("1 sum", multiplies(spoken), [spoken.raw]);
@@ -176,9 +188,9 @@ for (let round = 1; round <= ROUNDS; round++) {
     const notes = works("Notes", ['app "Notes"']);
     const words = "Beli telur sama kopi.";
     const note = await ask(session, quickPrompt(FACTS, NOTES, words, undefined, notes));
-    const after = note.parts.at(-1)?.kind === "look" ? await ask(session, againPrompt(words, NOTES, note.steps, notes)) : null;
+    const after = looks(note) ? await ask(session, againPrompt(words, notesShowing("Beli telur sama kopi"), note.steps, notes)) : null;
     // After the words are typed, another step would type or change something he did not ask for.
-    judge("4 note typed", typesNote(note) && !after?.steps.length, after ? [note.raw, after.raw] : [note.raw]);
+    judge("4 note typed", typesNote(note) && !!after && (done(after) || says(after, /./)), after ? [note.raw, after.raw] : [note.raw]);
     const talk = await ask(session, quickPrompt(FACTS, NOTES, "eh nanti malam makan di mana kita", 2_000, notes));
     judge("6 other voice: HOLD", holds(talk), [talk.raw]);
     const order = await ask(session, quickPrompt(FACTS, NOTES, "tolong perbaiki halaman login lalu jalankan tesnya", undefined, { ...notes, typed: true }));
@@ -201,6 +213,17 @@ for (let round = 1; round <= ROUNDS; round++) {
     await typed(session, "b2 any program, buka catatan: app", "buka catatan", ANY, "Notes");
     await typed(session, "b4 any program, sudah sampai mana?: PASS", "sudah sampai mana?", ANY, null);
     await typed(session, "b5 any program, klik tombol itu: PASS", "klik tombol itu", ANY, null);
+  });
+  // The look after steps that did or did not work.
+  await withSession(async (session) => {
+    const words = "10 x 9 sama dengan berapa";
+    const shown = await ask(session, againPrompt(words, calculator("90"), ['app "Calculator"', 'type "10*9="'], opened));
+    judge("c1 shows 90: SAY", says(shown, NINETY), [shown.raw]);
+    const wrong = await ask(session, againPrompt(words, calculator("1"), ['app "Calculator"', 'type "10*9"', "key return"], opened));
+    judge("c2 shows 1: clear, buttons", pressesButtons(wrong), [wrong.raw]);
+    const trouble = { step: 'click "Memory"', why: "That name is not on the screen" };
+    const missing = await ask(session, againPrompt("lihat memory di Meter", METER, ['app "Meter"'], works("Meter", ['app "Meter"']), { trouble }));
+    judge("c3 name not there: other way", otherWay(missing), [missing.raw]);
   });
 }
 
