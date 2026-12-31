@@ -30,7 +30,13 @@ export async function createReplyOut(ctx: AudioContext, el: HTMLAudioElement): P
     el.pause();
     el.srcObject = null;
   };
-  try {
+  let over = false; // given up: a step that settles later must change nothing
+  const step = async <T>(pending: Promise<T>): Promise<T> => {
+    const value = await pending;
+    if (over) throw new Error("the loopback was given up");
+    return value;
+  };
+  const exchange = async () => {
     const pass = (to: RTCPeerConnection) => (e: RTCPeerConnectionIceEvent) => {
       if (e.candidate) to.addIceCandidate(e.candidate).catch((err: unknown) => console.debug("[voice] loopback candidate dropped:", err));
     };
@@ -46,30 +52,33 @@ export async function createReplyOut(ctx: AudioContext, el: HTMLAudioElement): P
         else if (b.connectionState === "failed" || b.connectionState === "closed") reject(new Error(`loopback ${b.connectionState}`));
       };
     });
-    const offer = await a.createOffer();
-    await a.setLocalDescription(offer);
-    await b.setRemoteDescription(offer);
-    const answer = await b.createAnswer();
-    await b.setLocalDescription(answer);
-    await a.setRemoteDescription(answer);
+    const offer = await step(a.createOffer());
+    await step(a.setLocalDescription(offer));
+    await step(b.setRemoteDescription(offer));
+    const answer = await step(b.createAnswer());
+    await step(b.setLocalDescription(answer));
+    await step(a.setRemoteDescription(answer));
     const params = sender.getParameters();
     if (params.encodings?.length) {
       params.encodings[0]!.maxBitrate = LOOPBACK_BITRATE;
-      await sender.setParameters(params).catch((err: unknown) => console.warn("[voice] loopback bitrate kept at default:", err));
+      await step(sender.setParameters(params).catch((err: unknown) => console.warn("[voice] loopback bitrate kept at default:", err)));
     }
-    const ready = Promise.all([received.then((s) => { el.srcObject = mine = s; }), connected]).then(() => el.play());
-    ready.catch((err: unknown) => console.debug("[voice] loopback settled late:", err)); // after the timeout nobody waits for it
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    await step(Promise.all([received.then((s) => { if (!over) el.srcObject = mine = s; }), connected]));
+    await el.play();
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const done = exchange();
+    done.catch((err: unknown) => console.debug("[voice] loopback settled late:", err)); // after the timeout nobody waits for it
     const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`loopback not playing after ${LOOPBACK_WAIT_MS} ms`)), LOOPBACK_WAIT_MS); });
-    try {
-      await Promise.race([ready, late]);
-    } finally {
-      clearTimeout(timer);
-    }
+    await Promise.race([done, late]);
   } catch (err) {
+    over = true;
     console.warn("[voice] reply plays directly, loopback failed:", err);
     shut();
     return DIRECT;
+  } finally {
+    clearTimeout(timer);
   }
   tap.disconnect(ctx.destination);
   tap.connect(sink);

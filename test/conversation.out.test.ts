@@ -9,6 +9,10 @@ import { resetMouth } from "../src/web/lib/companion.mouth.ts";
 const g = globalThis as Record<string, unknown>;
 let pairs = true;
 let peers: FakePeer[] = [];
+let offerGate: Promise<void> | null = null;
+let paramsGate: Promise<void> | null = null;
+let described = 0; // calls of setLocalDescription
+const never = new Promise<void>(() => {});
 
 class FakePeer {
   connectionState = "new";
@@ -20,10 +24,10 @@ class FakePeer {
   onconnectionstatechange: (() => void) | null = null;
   tracks: unknown[] = [];
   constructor() { peers.push(this); if (peers.length % 2 === 0) { this.other = peers.at(-2)!; this.other.other = this; } }
-  addTrack(track: unknown) { this.tracks.push(track); return { getParameters: () => this.params, setParameters: async (p: typeof this.params) => { this.params = p; } }; }
-  async createOffer() { return { type: "offer", sdp: "o" }; }
+  addTrack(track: unknown) { this.tracks.push(track); return { getParameters: () => this.params, setParameters: async (p: typeof this.params) => { await paramsGate; this.params = p; } }; }
+  async createOffer() { await offerGate; return { type: "offer", sdp: "o" }; }
   async createAnswer() { return { type: "answer", sdp: "a" }; }
-  async setLocalDescription() {}
+  async setLocalDescription() { described++; if (this.closed) throw new Error("the peer is closed"); }
   async setRemoteDescription(d: { type: string }) {
     if (d.type === "offer") this.ontrack?.({ streams: [{ id: "remote" }], track: this.other!.tracks[0] });
     if (d.type === "answer" && pairs) queueMicrotask(() => { const b = this.other!; b.connectionState = "connected"; b.onconnectionstatechange?.(); });
@@ -56,6 +60,8 @@ beforeEach(() => {
   pairs = true;
   peers = [];
   timers = [];
+  offerGate = paramsGate = null;
+  described = 0;
   resetMouth();
   Object.assign(g, {
     RTCPeerConnection: FakePeer,
@@ -120,6 +126,48 @@ test("closing the loopback of an ended talk leaves the element that now plays th
   ended.close();
   expect(el.srcObject).toBe(stream);
   expect(el.playing).toBe(true);
+});
+
+/** Opens a loopback on `el` and lets the time limit pass; what it came to, null while it still waits. */
+async function timedOut(el: ReturnType<typeof fakeEl>) {
+  const f = fakeCtx();
+  let mode: string | null = null;
+  void createReplyOut(f.ctx, el as unknown as HTMLAudioElement).then((o) => { mode = o.mode; });
+  await settle();
+  timers.find((t) => t.ms === LOOPBACK_WAIT_MS)?.fn();
+  await settle();
+  return { f, mode: mode as string | null };
+}
+
+for (const step of ["createOffer", "setParameters"] as const) {
+  test(`${step} that never settles: after the wait the reply goes to the speakers, with both peers closed`, async () => {
+    if (step === "createOffer") offerGate = never;
+    else paramsGate = never;
+    const el = fakeEl();
+    const { f, mode } = await timedOut(el);
+    expect(mode).toBe("direct");
+    expect([...f.analyser.to]).toEqual([f.destination]);
+    expect(peers.map((p) => p.closed)).toEqual([true, true]);
+    expect(el.playing).toBe(false);
+    expect(el.srcObject).toBeNull();
+  });
+}
+
+test("an offer that comes after the wait does nothing more and leaves the element to its newer user", async () => {
+  let release = () => {};
+  offerGate = new Promise<void>((res) => { release = res; });
+  const el = fakeEl();
+  const { f, mode } = await timedOut(el);
+  expect(mode).toBe("direct");
+  const newer = { id: "newer" };
+  el.srcObject = newer;
+  el.playing = true;
+  release();
+  await settle();
+  expect(described).toBe(0);
+  expect(el.srcObject).toBe(newer);
+  expect(el.playing).toBe(true);
+  expect([...f.analyser.to]).toEqual([f.destination]);
 });
 
 test("without RTCPeerConnection the reply stays direct", async () => {

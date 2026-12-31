@@ -123,7 +123,6 @@ export function createBarge(e: BargeEnv) {
     said: new Map<string, string>(), // clip id -> its words, for the echo check
     turns: new Map<string, string>(), // clip id -> the turn it belongs to: a reply is the clips of one turn
     began: null as string | null, // the turn of the reply that began last
-    deaf: false, // its loopback was to open and did not: it plays directly and is not listened over
   };
   const checks = new Set<Check>(); // the ones not done yet, also of an older detector
   /** One of them may be the "Kirim." that sends the held row, so it waits for them; for none of a talk that ended. */
@@ -204,7 +203,6 @@ export function createBarge(e: BargeEnv) {
     const turn = r.turns.get(id);
     if (turn === undefined ? e.queue.open() || e.queue.pending() : turn === r.began) return;
     if (turn !== undefined) r.began = turn;
-    r.deaf = false;
     if (!e.takeBarge()) return;
     if (!e.barge()) {
       if (e.mic()) { shut(); report(); } // the reply before it was listened over until now
@@ -212,14 +210,13 @@ export function createBarge(e: BargeEnv) {
       r.out = null;
       return;
     }
-    const g = e.gen(), began = r.began;
-    void openOut(g).then(() => { if (r.began === began) r.deaf = r.out?.mode !== "loopback"; });
+    void openOut(e.gen());
   }
 
   /** Reads the mic while the reply plays, for talking over it; a refused mic only means no talk-over this time. */
   async function openBarge(): Promise<void> {
     const my = e.nextTurn();
-    if (r.deaf) return;
+    if (r.out?.mode !== "loopback") return; // on the speakers the mic would hear our own voice
     let stream: MediaStream;
     try {
       stream = await e.kept.open();

@@ -735,7 +735,6 @@ export function createConversation(d: ConvDeps) {
       cues = p.cues;
       barge = p.bargeIn;
       r.began = null;
-      r.deaf = false;
       if (barge) void resumed.then(() => b.openOut(g)).catch(warn("the reply loopback could not open"));
       claimClips(onClip);
       offStop ??= addSpeechPlayer({ active: () => state === "speaking" || r.held !== null || (hushed && queue.pending()), stop: cutReply,

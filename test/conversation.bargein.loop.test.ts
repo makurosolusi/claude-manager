@@ -404,11 +404,52 @@ describe("the setting changed during a conversation", () => {
     await advance(LOOPBACK_WAIT_MS);
     expect(fx.sources).toHaveLength(1);
     expect(fx.sources[0]!.started).toBe(true);
+    await playsUnheard(h);
+    fx.level = QUIET;
+    await replyEnds("t1");
+    await speak();
+    await reply("t2");
+    await playsUnheard(h);
+  });
+
+  /** The reply's clip is heard, the microphone is not read, and his voice over it does nothing. */
+  async function playsUnheard(h: { state: () => string }): Promise<void> {
+    const clip = fx.sources.at(-1)!;
+    expect(clip.started).toBe(true);
+    expect(recording()).toHaveLength(0);
     fx.level = LOUD;
     await advance(2000);
     expect(recording()).toHaveLength(0);
-    expect(fx.sources[0]!.stopped).toBe(false);
+    expect(clip.stopped).toBe(false);
     expect(h.state()).toBe("speaking");
+  }
+
+  test("on from the start with peers that cannot pair: no reply is listened over", async () => {
+    fx.pairs = false;
+    const h = await listening(true);
+    await advance(LOOPBACK_WAIT_MS);
+    for (const t of ["t1", "t2", "t3"]) {
+      await speak();
+      await reply(t);
+      await playsUnheard(h);
+      fx.level = QUIET;
+      await replyEnds(t);
+    }
+    expect(h.sent).toHaveLength(3);
+  });
+
+  test("with a loopback that works, every reply can be talked over", async () => {
+    const h = await listening(true);
+    await speak();
+    for (const t of ["t1", "t2", "t3"]) {
+      await reply(t);
+      expect(recording()).toHaveLength(1);
+      const clip = fx.sources.at(-1)!;
+      await talkOver(h);
+      expect(clip.stopped).toBe(true);
+      await stopTalking();
+    }
+    expect(h.sent).toHaveLength(4);
   });
 
   test("changed several times before the next reply: the last value counts, with one loopback", async () => {
