@@ -1,1 +1,0 @@
-**Coughs are no longer sent as words.** In the spoken conversation, coughs, laughs and notification sounds are no longer sent as "Terima kasih". Saying only "thank you" gets no answer unless you press Send now.

@@ -1,1 +1,0 @@
-**Mouse & keyboard keeps working after an update.** When a new version is installed while the dashboard is running, it no longer stops with "The Mouse & keyboard helper did not answer" until you restart the dashboard.

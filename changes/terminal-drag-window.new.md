@@ -1,1 +1,0 @@
-**Drag a terminal to its own window and back.** In the project page's Terminal tab, drag a terminal's tab onto the chat or out of the browser window to open it in its own window there; drag that window's top bar onto the panel to put it back where you want it. [Open Projects](#/workspace)

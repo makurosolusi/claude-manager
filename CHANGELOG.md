@@ -6,6 +6,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.38.0] - 2026-12-31
+
+### Added
+- **The Telegram card is now Messages.** It shows how many unread messages WhatsApp, Mail and your other chat apps have, also those on your other Mac when the two are connected, and one click opens the app.
+- **Keep working in a program from the chat.** After you had one opened, say or type the next thing, like "10 x 9" for Calculator, and it is done there instead of answered by the manager. A small sign above the message box shows which program it is; × ends it. <!-- highlight -->
+- **It checks its own work on your screen.** After the steps of an order, the quick agent looks at the screen again, compares it with what you asked, and tries another way when something went wrong, before it says it is done.
+- **Drag a terminal to its own window and back.** In the project page's Terminal tab, drag a terminal's tab onto the chat or out of the browser window to open it in its own window there; drag that window's top bar onto the panel to put it back where you want it. [Open Projects](#/workspace)
+- **See several terminals at once.** In the project page's Terminal tab, press the split button next to New and choose Split right or Split down (or right-click a terminal, or use the keys shown there), or drag a tab to the side or below another terminal; drag the bar between them to resize. It is all in the same place after a reload, and running programs keep going. [Open Projects](#/workspace)
+- **Overview has a Terminal card.** It shows the last lines and the state of the busy terminal, with one button to go to it.
+- **Give a terminal its own window.** In the project page's Terminal tab, press the button next to the split button (or right-click a terminal, or press Alt+Shift+O) to move the terminal to its own browser window, and bring it back from either side; its program keeps running all the time. [Open Projects](#/workspace)
+
+### Changed
+- **Mouse & keyboard asks you less often.** In the Mac's own programs, such as Grapher, an agent now presses a button without a name, types into a drawing or formula area, presses Enter, and looks around in Activity Monitor, System Settings and Disk Utility without a question. Deleting, sending, paying, logging in and ending a program still ask.
+- **The dashboard opens a little faster.** Text that only other pages show is now loaded when you open them.
+
+### Fixed
+- **The floating avatar stays out of the way.** It no longer lies on a maximized terminal's text, on confirmation boxes, or on the small buttons of the Overview in a narrow window.
+- **Agents clean up their test windows in TextEdit.** The empty window that opens when an agent starts TextEdit is now closed again with the agent's text, and the "save?" question is taken back when a window stays. If the window may hold text of yours, it stays.
+- **Agents also close their test window when TextEdit was already open.** The empty window that appears when an agent brings a running TextEdit without windows to the front is now closed again with the agent's text.
+- **Agents can type into programs that read the keys themselves.** In Calculator only the first character of a typed text arrived. Text now goes out one letter at a time, as from a keyboard.
+- **Mouse & keyboard keeps working after an update.** When a new version is installed while the dashboard is running, it no longer stops with "The Mouse & keyboard helper did not answer" until you restart the dashboard.
+- **A terminal that prints without end no longer cuts the dashboard off.** The page skips what it cannot draw in time and shows the newest output, and one Ctrl+C stops the command.
+- **A terminal shown in two places keeps one size.** The place you are using decides it, and opening a terminal again no longer types anything into the running program.
+- **The Conversation button stays in place.** It no longer moves under your pointer while the page opens, so your click does not switch voice replies on by mistake.
+- **"Interrupt by talking" now works during a conversation.** Turning it on or off counts from the next spoken reply, so you no longer have to end the conversation and start it again.
+- **A spoken conversation hears itself less.** The microphone now stays open from start to end, so the replies from your loudspeaker are taken for your words less often. A quiet voice is made louder in your turn.
+- **Coughs are no longer sent as words.** In the spoken conversation, coughs, laughs and notification sounds are no longer sent as "Terima kasih". Saying only "thank you" gets no answer unless you press Send now.
+
 ## [3.37.0] - 2026-12-31
 
 ### Added

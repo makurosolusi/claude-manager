@@ -1,1 +1,0 @@
-**A spoken conversation hears itself less.** The microphone now stays open from start to end, so the replies from your loudspeaker are taken for your words less often. A quiet voice is made louder in your turn.

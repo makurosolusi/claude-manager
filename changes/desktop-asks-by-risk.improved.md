@@ -1,1 +1,0 @@
-**Mouse & keyboard asks you less often.** In the Mac's own programs, such as Grapher, an agent now presses a button without a name, types into a drawing or formula area, presses Enter, and looks around in Activity Monitor, System Settings and Disk Utility without a question. Deleting, sending, paying, logging in and ending a program still ask.

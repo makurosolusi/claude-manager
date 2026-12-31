@@ -1,1 +1,0 @@
-**Agents clean up their test windows in TextEdit.** The empty window that opens when an agent starts TextEdit is now closed again with the agent's text, and the "save?" question is taken back when a window stays. If the window may hold text of yours, it stays.

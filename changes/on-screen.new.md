@@ -1,1 +1,0 @@
-**Keep working in a program from the chat.** After you had one opened, say or type the next thing, like "10 x 9" for Calculator, and it is done there instead of answered by the manager. A small sign above the message box shows which program it is; × ends it. <!-- highlight -->
