@@ -20,11 +20,16 @@ export interface WindowsEnv {
   channel?: Pick<BroadcastChannel, "postMessage" | "addEventListener">;
   open: (url: string, name: string, features?: string) => Win | null;
   screen: () => Size;
+  /** This tab's `sessionStorage`; it or its methods may throw. */
+  session: () => Pick<Storage, "getItem" | "setItem">;
   /** The person asked for this terminal back: show it with the keyboard in it. */
   returned: (shell: string) => void;
   openMs?: number;
   letGoMs?: number;
 }
+
+/** The shells whose windows this tab opened: only it can find them by their name, also after a reload. */
+const OPENED_KEY = "cm-term-opened";
 
 const windowName = (shell: string): string => `cm-term-${shell}`;
 const within = (px: number, min: number, max: number): number => Math.round(Math.min(Math.max(px, min), max));
@@ -51,6 +56,25 @@ export function createTerminalWindows(env: WindowsEnv) {
     away = next;
     for (const f of [...listeners]) f();
   };
+  /** Empty when the storage cannot be read: then this tab counts as not having opened any. */
+  function openedShells(): string[] {
+    try {
+      const ids: unknown = JSON.parse(env.session().getItem(OPENED_KEY) ?? "[]");
+      return Array.isArray(ids) ? ids.filter((i) => typeof i === "string") : [];
+    } catch (err) {
+      console.warn(`terminal window: read which windows this tab opened: ${String(err)}`);
+      return [];
+    }
+  }
+  function remember(shell: string, opened: boolean): void {
+    const others = openedShells().filter((i) => i !== shell);
+    try {
+      env.session().setItem(OPENED_KEY, JSON.stringify(opened ? [...others, shell] : others));
+    } catch (err) {
+      console.warn(`terminal window: keep that this tab ${opened ? "opened" : "lost"} the window of ${shell}: ${String(err)}`);
+    }
+  }
+  const openedHere = ({ shell }: TerminalAddress): boolean => openedShells().includes(shell);
   const settled = (name: string) => { clearTimeout(opening.get(name)); opening.delete(name); };
   const giveFocus = ({ root, shell }: TerminalAddress) => { if (roots.has(root)) env.returned(shell); };
   const addressOf = (name: string): TerminalAddress => {
@@ -68,9 +92,14 @@ export function createTerminalWindows(env: WindowsEnv) {
     } catch (err) {
       console.warn(`terminal window: wait for the lock ${name}: ${String(err)}`); // the terminal is shown here again: never one that nobody shows
     }
+    const ref = refs.get(name);
     refs.delete(name);
     left.add(name);
-    setTimeout(() => left.delete(name), letGoMs);
+    setTimeout(() => {
+      left.delete(name);
+      // A window that only reloads has its terminal again by now, or is at least still open.
+      if (!away.has(name) && (ref?.closed ?? true)) remember(addressOf(name).shell, false);
+    }, letGoMs);
     set(name, false);
     if (asked.delete(name)) giveFocus(addressOf(name));
   }
@@ -101,8 +130,8 @@ export function createTerminalWindows(env: WindowsEnv) {
     if (!away.has(name)) return false;
     let win = refs.get(name);
     if (!win || win.closed) {
-      win = env.open("", windowName(address.shell)) ?? undefined; // finds the window this page opened before it was reloaded
-      if (win?.location.href === "about:blank") { win.close(); win = undefined; } // another page opened it, so the name found nothing
+      win = openedHere(address) ? env.open("", windowName(address.shell)) ?? undefined : undefined; // finds the window this tab opened before it was reloaded
+      if (win?.location.href === "about:blank") { win.close(); win = undefined; remember(address.shell, false); } // a copied tab has the note, not the window
     }
     if (win) { refs.set(name, win); win.focus(); } else say("show", address);
     return true;
@@ -120,6 +149,8 @@ export function createTerminalWindows(env: WindowsEnv) {
       return () => { const n = roots.get(root)! - 1; if (n) roots.set(root, n); else roots.delete(root); };
     },
     show,
+    /** Whether this tab can bring the terminal's window to the front. */
+    openedHere,
     /** Moves the terminal to a window as large as its part. In the click itself, before anything is awaited, or the browser blocks it. */
     open(address: TerminalAddress, part: Size): "blocked" | "opened" {
       const name = terminalLock(address);
@@ -132,6 +163,7 @@ export function createTerminalWindows(env: WindowsEnv) {
       const win = env.open(terminalWindowHref(address), windowName(address.shell), `popup,${size}`);
       if (!win || win.closed) return "blocked";
       refs.set(name, win);
+      remember(address.shell, true);
       opening.set(name, setTimeout(() => opening.delete(name), openMs)); // its `here` alone moves the terminal
       return "opened";
     },
@@ -159,6 +191,7 @@ export const terminalWindows = (): TerminalWindows => (own ??= createTerminalWin
   open: (url, name, features) => window.open(url, name, features),
   screen: () => ({ w: screen.availWidth, h: screen.availHeight }),
   returned: goToTerminal,
+  session: () => sessionStorage,
 }));
 
 /** Which terminals of the project `root` are in a window of their own; the component is drawn again when that changes. */

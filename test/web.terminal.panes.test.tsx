@@ -118,6 +118,8 @@ beforeAll(() => {
   put("screen", { availWidth: 1440, availHeight: 900 });
   put("navigator", { platform: navigator.platform, userAgent: navigator.userAgent, locks: locks.locks });
   put("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k), clear: () => store.clear() });
+  const tab = new Map<string, string>();
+  put("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => void tab.set(k, v) });
   put("IS_REACT_ACT_ENVIRONMENT", true);
   put("MutationObserver", class { observe() {} disconnect() {} });
   put("matchMedia", (q: string) => ({ matches: q.includes("max-width") && phone, addEventListener() {}, removeEventListener() {} }));
@@ -453,6 +455,14 @@ describe("a terminal in a window of its own", () => {
     await act(async () => { press(box, "Bring it back"); await Bun.sleep(20); });
     off();
     expect([places(), inView(), asked, held[0]!.place()]).toEqual([[], ["a"], ["a"], "back"]);
+  });
+
+  test("opened by another tab: only Bring it back, and it brings it back", async () => {
+    await start(shell("b"));
+    await arrive("b");
+    expect(places()).toEqual(["In another windowBring it back"]);
+    await act(async () => { press(box, "Bring it back"); await Bun.sleep(20); });
+    expect([places(), inView()]).toEqual([[], ["b"]]);
   });
 
   test("blocked: one notice, and nothing moves", async () => {

@@ -90,7 +90,7 @@ describe("socket shell frames", () => {
 });
 
 describe("one view of a shell (size holder and replay)", () => {
-  function view(over: { log?: boolean; alternate?: boolean } = {}) {
+  function view(over: { log?: boolean; alternate?: boolean; takes?: boolean } = {}) {
     const sent: ShellSend[] = [];
     const state = { box: { cols: 100, rows: 30 } as { cols: number; rows: number } | null, mine: true, visible: true, acts: false, away: false, drawn: 0, parsed: (() => {}) as () => void };
     const t = {
@@ -99,7 +99,7 @@ describe("one view of a shell (size holder and replay)", () => {
       wrote: [] as string[],
       write(d: Uint8Array | string, done?: () => void) { this.wrote.push(typeof d === "string" ? d : new TextDecoder().decode(d)); state.parsed = () => done?.(); },
     };
-    const link = createShellLink({ t, socket: { shSend: (f) => (sent.push(f), true), shDrawn: (_id, n) => void (state.drawn += n) }, id: "a", acts: () => state.acts, isLog: () => !!over.log, away: () => state.away, grid: () => state.box, visible: () => state.visible, onMine: (m) => (state.mine = m) });
+    const link = createShellLink({ t, takes: over.takes, socket: { shSend: (f) => (sent.push(f), true), shDrawn: (_id, n) => void (state.drawn += n) }, id: "a", acts: () => state.acts, isLog: () => !!over.log, away: () => state.away, grid: () => state.box, visible: () => state.visible, onMine: (m) => (state.mine = m) });
     const take = () => sent.splice(0).map((f) => (f.type === "shin" ? `in ${atob(f.data)}` : `${f.cols}x${f.rows}${f.claim ? " claim" : ""}`));
     return { t, link, state, take };
   }
@@ -249,6 +249,17 @@ describe("one view of a shell (size holder and replay)", () => {
     v.state.visible = true;
     v.link.fit();
     expect(v.take()).toEqual([]);
+  });
+
+  test("a view that takes: once, at the first size another one holds; never for a free or an own size", () => {
+    for (const [first, sent] of [["other", "100x30 claim"], ["you", "100x30"], [null, "100x30"]] as const) {
+      const v = view({ takes: true });
+      v.link.size({ cols: 80, rows: 24, holder: first });
+      expect([first, v.take()]).toEqual([first, [sent]]);
+      v.link.size({ cols: 70, rows: 20, holder: "other" });
+      v.link.fit();
+      expect([first, v.take(), v.t.cols]).toEqual([first, [], 70]);
+    }
   });
 
   test("an agent log fits its own box and sends nothing", () => {

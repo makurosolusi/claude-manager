@@ -45,11 +45,12 @@ export function createHand(el: Pick<HTMLElement, "addEventListener" | "removeEve
 }
 
 /** What one view sends to its shell. Only the view that holds the size types and resizes; the others draw the holder's size. */
-export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "shSend" | "shDrawn">; id: string; /** The person is doing something in this terminal right now. */ acts: () => boolean; isLog: () => boolean; /** Another window has this terminal: that one alone types and answers. */ away?: () => boolean; /** The size that fits the box, or null while hidden. */ grid: () => Grid | null; /** The browser tab is in front. */ visible: () => boolean; onMine: (mine: boolean) => void }) {
+export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "shSend" | "shDrawn">; id: string; /** The person is doing something in this terminal right now. */ acts: () => boolean; isLog: () => boolean; /** Another window has this terminal: that one alone types and answers. */ away?: () => boolean; /** A page made for this terminal: it takes the size from whoever holds it when it opens. */ takes?: boolean; /** The size that fits the box, or null while hidden. */ grid: () => Grid | null; /** The browser tab is in front. */ visible: () => boolean; onMine: (mine: boolean) => void }) {
   const { t, socket, id } = o;
   let mine = true; // a host that never sends `sh.size` leaves it so
   let free = false; // nobody holds the size: the first view in front of somebody takes it
   let replaying = 0;
+  let opening = true; // until the first `sh.size`
   const grid = () => (mine && !o.away?.() && (!free || o.visible()) ? o.grid() : null);
   const setMine = (on: boolean) => { mine = on; o.onMine(on); };
   const resize = (g: Grid, claim?: true) => socket.shSend({ type: "shresize", id, cols: g.cols, rows: g.rows, ...(claim ? { claim } : {}) });
@@ -62,15 +63,16 @@ export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "
     if ((changed || force || free) && !o.isLog()) resize(g, claim);
     free = false;
   };
+  /** The owner is using this view. */
+  const claim = () => {
+    if (mine || o.away?.()) return;
+    setMine(true);
+    fit(true, true);
+  };
   return {
     /** The box changed, or the view came in front: also takes a size nobody holds. */
     fit: () => fit(),
-    /** The owner is using this view. */
-    claim() {
-      if (mine || o.away?.()) return;
-      setMine(true);
-      fit(true, true);
-    },
+    claim,
     input(data: Uint8Array | string) {
       // while a snapshot is replayed, what xterm emits by itself are answers to old requests: they must not reach the program
       if (o.isLog() || !mine || o.away?.() || (replaying && !o.acts())) return;
@@ -78,10 +80,13 @@ export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "
     },
     size(f: Grid & { holder: "you" | "other" | null }) {
       if (o.isLog()) return; // no process: every view fits its own box
+      const take = opening && o.takes && f.holder === "other";
+      opening = false;
       setMine(f.holder !== "other");
       free = f.holder === null;
       if (mine) fit();
       else if (f.cols > 0 && f.rows > 0) t.resize(f.cols, f.rows);
+      if (take) claim(); // its xterm had the focus before this said who holds the size
     },
     snapshot(f: Grid & { data: string }) {
       t.write(RESET); // queued, not t.reset(): that runs at once, and a snapshot still waiting to be drawn would stay above this one
@@ -105,8 +110,8 @@ export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "
  * With `style` it is placed inside a `relative` box, so moving it to another pane changes a style and never the element; without, it
  * fills its flex column. Only the `focused` one takes the keyboard by itself; `onUse`: the owner clicked or focused it.
  */
-export function ShellView({ socket, shell, shown: inPlace, focused = inPlace, away = false, asked = null, style, onUse, onTerm, onMenu, onSelected }: {
-  socket: ManagersSocket; shell: ShellInfo; shown: boolean; focused?: boolean; /** A window of its own has it: the text goes on out of sight, and nothing is sent. */ away?: boolean; /** A new object each time somebody asks for this terminal. */ asked?: object | null; style?: CSSProperties; onUse?: () => void;
+export function ShellView({ socket, shell, shown: inPlace, focused = inPlace, away = false, takes, asked = null, style, onUse, onTerm, onMenu, onSelected }: {
+  socket: ManagersSocket; shell: ShellInfo; shown: boolean; focused?: boolean; /** A window of its own has it: the text goes on out of sight, and nothing is sent. */ away?: boolean; /** The terminal's own window: it takes the size when it opens. */ takes?: boolean; /** A new object each time somebody asks for this terminal. */ asked?: object | null; style?: CSSProperties; onUse?: () => void;
   /** Its xterm once it is there, null when it goes. */ onTerm?: (id: string, t: Terminal | null) => void;
   onMenu: (at: { x: number; y: number }, t: Terminal) => void; onSelected: (text: string) => void;
 }) {
@@ -141,7 +146,7 @@ export function ShellView({ socket, shell, shown: inPlace, focused = inPlace, aw
       const paste = t.paste.bind(t);
       t.paste = (text) => hand.as(() => paste(text)); // for the menu; Cmd+V does not come through here
       const link = createShellLink({
-        t, socket, id, acts: hand.acts, isLog: () => logRef.current, away: () => awayRef.current,
+        t, socket, id, takes, acts: hand.acts, isLog: () => logRef.current, away: () => awayRef.current,
         grid: () => {
           const box = el.getBoundingClientRect(); // all 0 while hidden: no grid
           return fitGrid({ width: box.width - 2 * PAD_PX, height: box.height - 2 * PAD_PX }, measureCell(el, TERM_FONT));
@@ -193,6 +198,8 @@ export function ShellView({ socket, shell, shown: inPlace, focused = inPlace, aw
   }, [socket, id]);
 
   useEffect(() => { if (term.current) term.current.options.disableStdin = exited || isLog; }, [exited, isLog]);
+  // The window needs the size, and the host keeps it with this page until it says that it let go.
+  useEffect(() => { if (away) socket.shRefresh(id, true); }, [socket, id, away]);
   useEffect(() => { if (shown) fit.current(); }, [shown]);
   useEffect(() => { if (typingNow.current) term.current?.focus(); }, [typing]);
   // Asked for while already shown: `typing` does not change then. An xterm still loading takes the focus when it is there.

@@ -107,6 +107,7 @@ beforeAll(() => {
   const store = new Map<string, string>();
   put("navigator", { platform: navigator.platform, userAgent: navigator.userAgent, locks: locks.locks });
   put("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k), clear: () => store.clear() });
+  put("sessionStorage", { getItem: () => '["a"]', setItem() {} }); // this tab opened the window of "a"
   put("IS_REACT_ACT_ENVIRONMENT", true);
   put("MutationObserver", class { observe() {} disconnect() {} });
   put("getComputedStyle", () => ({ getPropertyValue: () => "" }));

@@ -121,7 +121,7 @@ export function TerminalWindowShell({ socket, address, gone, onBack }: { socket:
         <AwayChip away={lost} wide />
         <span className="ml-auto flex flex-none"><IconButton label={t.back} onClick={onBack} className="size-7"><PanelRightClose aria-hidden className="size-4" /></IconButton></span>
       </header>
-      <ShellView socket={socket} shell={shell} shown onTerm={onTerm} onMenu={setMenu} onSelected={copied} />
+      <ShellView socket={socket} shell={shell} shown takes onTerm={onTerm} onMenu={setMenu} onSelected={copied} />
       <ContextMenu at={menu} label={TEXT_SAY().menu} items={menu ? [copyItem(ctx), ...screenItems(ctx), ...(exited ? [] : [renameItem(() => setEditing(true))])] : []}
         onClose={() => { setMenu(null); if (!editing) term.current?.focus(); }} />
       {say && <Toast tone={say.tone} autoDismissMs={TOAST_MS} onClose={closeSay}>{say.text}</Toast>}
