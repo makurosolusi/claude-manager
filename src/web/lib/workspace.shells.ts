@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { ManagersSocket } from "@/lib/managers.socket.ts";
 import { emptyLayout, panes, readLayout, select, split, sync, writeLayout, type Edge, type Layout } from "@/lib/terminal.layout.ts";
+import { terminalWindows } from "@/lib/terminal.window.panel.ts";
+import { terminalLock } from "@/lib/terminal.window.ts";
 import { apiJson, FilesError, whyFailed } from "@/lib/workspace.files.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -132,10 +134,12 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
   const [error, setError] = useReducer((_: string | null, e: string | null) => e, null);
   const [asked, setAsked] = useReducer((_: { id: string } | null, next: { id: string }) => next, null);
   const subscribed = useRef(new Set<string>());
+  useEffect(() => terminalWindows().look(root), [root]); // one that he brings back is shown here, also while the Terminal tab is hidden
 
   const reload = useCallback(async () => {
     try {
-      dispatch({ type: "list", items: await readShells(root) });
+      const [items] = await Promise.all([readShells(root), terminalWindows().ready]); // else a terminal in a window of its own would show here for a moment
+      dispatch({ type: "list", items });
       setError(null);
     } catch (e) { setError(loadFailed(e)); }
   }, [root]);
@@ -145,7 +149,7 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
     socket.fsSubscribe(root); // the host refuses `shsub` for a project this socket does not watch; the effect below runs after this one
     void reload();
     const offs = [
-      socket.on("sh.data", (f: { id: string }) => dispatch({ type: "data", id: f.id })),
+      socket.on("sh.data", (f: { id: string }) => { if (!terminalWindows().away().has(terminalLock({ root, shell: f.id }))) dispatch({ type: "data", id: f.id }); }), // its window shows it
       socket.on("sh.exit", (f: { id: string; code: number | null; signal: string | null }) => dispatch({ type: "exit", id: f.id, code: f.code, signal: f.signal })),
       socket.on("sh.hint", (f: { id: string; hint: ShellHint }) => dispatch({ type: "hint", id: f.id, hint: f.hint })),
       socket.on("sh.list", (f: { root: string; items: ShellInfo[] }) => f.root === root && dispatch({ type: "list", items: f.items })),
@@ -197,7 +201,10 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
     try { await apiJson("PATCH", `${BASE}?${q(root)}&id=${encodeURIComponent(id)}`, { json: { dismiss: suggestionId } }); await reload(); }
     catch (e) { setError(SAY().dismiss(whyFailed(e))); }
   };
-  return { state, error, create, close, rename, dismissSuggestion, select: (id: string) => { dispatch({ type: "select", id }); setAsked({ id }); },
+  return { root, state, error, create, close, rename, dismissSuggestion,
+    /** Brings the shell's own window to the front; false when it has none and shows here. */
+    toFront: (id: string): boolean => terminalWindows().show({ root, shell: id }),
+    select: (id: string) => { dispatch({ type: "select", id }); setAsked({ id }); },
     /** The last `select`, a new object each time: its terminal takes the focus once, also when it was shown already. */
     asked,
     /** Changes what is shown and where; `change` is one of the functions of terminal.layout.ts. */

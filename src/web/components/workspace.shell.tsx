@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { Columns2, Plus, SquareTerminal } from "lucide-react";
+import { Columns2, Plus, SquareArrowOutUpRight, SquareTerminal } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import type { Terminal } from "@xterm/xterm";
@@ -15,7 +15,8 @@ import { checkName } from "@/lib/terminal.names.ts";
 import { MENU_SAY, splitItems, TerminalMenu, type Arrange, type Say } from "@/components/terminal.menu.tsx";
 import { ContextMenu } from "@/components/workspace.context.menu.tsx";
 import { Toast } from "@/components/toaster.tsx";
-import { landingAt, LandingArea, landingRect, movedText, moveTarget, PANE_GAP_PX, PaneDivider, PaneHead, Tab, TabLine, useTabDrag, type Landing } from "@/components/workspace.shell.panes.tsx";
+import { AwayPlace, useShellWindows } from "@/components/workspace.shell.away.tsx";
+import { landingAt,LandingArea, landingRect, movedText, moveTarget, PANE_GAP_PX, PaneDivider, PaneHead, Tab, TabLine, useTabDrag, type Landing } from "@/components/workspace.shell.panes.tsx";
 import { ShellView } from "@/components/workspace.shell.view.tsx";
 import { liveSuggestions, SuggestionChips } from "@/components/workspace.suggestions.tsx";
 import { endTitle, type Suggestion, type useShells } from "@/lib/workspace.shells.ts";
@@ -65,7 +66,7 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
   /** The strip's split button that is open: the terminal it splits and the button that gets the focus back. */
   const [splitMenu, setSplitMenu] = useState<{ at: { x: number; y: number }; id: string; from: HTMLElement } | null>(null);
   const [ending, setEnding] = useState<{ id: string; name: string; command: string } | null>(null);
-  const [say, setSay] = useState<Say | null>(null);
+  const [say, setSay] = useState<(Say & { stays?: true }) | null>(null);
   const [said, setSaid] = useState("");
   const closeSay = useCallback(() => setSay(null), []);
   const terms = useRef(new Map<string, Terminal>());
@@ -106,6 +107,11 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
   const rectOf = (pane: string) => drawn.panes.find((p) => p.id === pane);
   const tabsOf = (pane: string) => all.filter((p) => alone || p.id === pane).flatMap((p) => p.tabs).flatMap((id) => byId.get(id) ?? []);
 
+  const own = useShellWindows({
+    root: shells.root, off: phone, blocked: (text) => setSay({ tone: "info", text, stays: true }), // he has to do something about it
+    sizeOf: (id) => rectOf(paneOf(layout, id)?.id ?? layout.focus) ?? size,
+  });
+
   const nameOf = (id: string) => byId.get(id)?.title ?? id;
   const roomAt = (pane: string, side: Edge) => !phone && !alone && roomFor(layout, pane, side, size.w, size.h, PANE_GAP_PX);
   const place = (id: string, to: Landing) => {
@@ -136,7 +142,7 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
   const mac = isMacPlatform();
   const arrangeOf = (id: string): Arrange => {
     const pane = paneOf(layout, id)?.id ?? layout.focus;
-    return { mac, room: (side) => roomAt(pane, side), split: (side) => void splitAt(id, side), moves: moves(id), move: (side) => moveTo(id, side), join: joinPane && (() => joinPane(pane)) };
+    return { mac, room: (side) => roomAt(pane, side), split: (side) => void splitAt(id, side), moves: moves(id), move: (side) => moveTo(id, side), join: joinPane && (() => joinPane(pane)), window: own.can ? own.of(id) : undefined };
   };
 
   /** After the move key: the next arrow moves the terminal, any other key ends the wait. */
@@ -151,10 +157,11 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
       if (side || e.key === "Escape") { take(); setSay(null); if (side && id) moveTo(id, side); return; }
     }
     const key = layoutKey(e.nativeEvent, mac);
-    if (!key || key.kind === "window") return;
+    if (!key || (key.kind === "window" && !own.can)) return;
     take();
     if (e.repeat && key.kind !== "cycle") return; // a key held down must not open one terminal after another
     if (key.kind === "cycle") arrange((l) => cyclePane(l, key.by));
+    else if (key.kind === "window") { if (id) own.of(id).open(); }
     else if (key.kind === "join") joinPane?.(layout.focus);
     else if (key.kind === "split") { if (id) void splitAt(id, key.side); }
     else if (id && moves(id).length) { moving.current = true; setSay({ tone: "info", text: SAY().arrow(nameOf(id)) }); }
@@ -182,7 +189,7 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
       <div className="flex flex-none items-center gap-1 border-b px-2 py-1">
         <div role="tablist" aria-label={t.terminals} className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
           {tabs.map((s) => (
-            <Tab key={s.id} shell={s} active={s.id === front} strong={whole || pane === layout.focus} unseen={!!state.activity[s.id]} editing={editing === s.id} onEdit={(on) => setEditing(on ? s.id : null)} onSelect={() => select(s.id)}
+            <Tab key={s.id} shell={s} active={s.id === front} strong={whole || pane === layout.focus} unseen={!!state.activity[s.id]} away={own.away(s.id)} editing={editing === s.id} onEdit={(on) => setEditing(on ? s.id : null)} onSelect={() => select(s.id)}
               onClose={() => void close(s.id).then((command) => { if (command !== null) setEnding({ id: s.id, name: s.title, command }); })} onRename={(n) => void renameTo(s.id, n)}
               onMenu={(p) => setMenu({ at: p, id: s.id, tab: true })} drag={canDrag || drag.shell === s.id ? drag.tab(s.id) : undefined /* under way: its own dragend must still be heard */} dragged={drag.shell === s.id} line={next === s.id} />
           ))}
@@ -194,6 +201,9 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
         {!phone && front && byId.has(front) && (
           <IconButton label={MENU_SAY().split} aria-haspopup="menu" aria-expanded={splitMenu?.id === front} className="size-7"
             onClick={(e) => { const from = e.currentTarget; const r = from.getBoundingClientRect(); setSplitMenu({ at: { x: r.left, y: r.bottom }, id: front, from }); }}><Columns2 aria-hidden className="size-3.5" /></IconButton>
+        )}
+        {own.can && front && byId.has(front) && !own.away(front) && (
+          <IconButton label={MENU_SAY().toWindow} onClick={() => own.of(front).open()} className="size-7"><SquareArrowOutUpRight aria-hidden className="size-3.5" /></IconButton>
         )}
       </div>
     );
@@ -219,19 +229,23 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
         ))}
         {state.items.map((s) => {
           const r = paneShowing(s.id);
-          return <ShellView key={s.id} socket={socket} shell={s} shown={!!r} focused={r?.id === layout.focus} asked={shells.asked?.id === s.id ? shells.asked : null} style={r ? bodyOf(r) : {}} onUse={() => r && arrange((l) => focusPane(l, r.id))} onTerm={onTerm} onMenu={(at) => setMenu({ at, id: s.id, tab: false })} onSelected={copied} />;
+          return <ShellView key={s.id} socket={socket} shell={s} shown={!!r} away={own.away(s.id)} focused={r?.id === layout.focus} asked={shells.asked?.id === s.id ? shells.asked : null} style={r ? bodyOf(r) : {}} onUse={() => r && arrange((l) => focusPane(l, r.id))} onTerm={onTerm} onMenu={(at) => setMenu({ at, id: s.id, tab: false })} onSelected={copied} />;
+        })}
+        {state.items.filter((s) => own.away(s.id)).map((s) => {
+          const r = paneShowing(s.id);
+          return r && <AwayPlace key={s.id} of={own.of(s.id)} style={bodyOf(r)} onUse={() => arrange((l) => focusPane(l, r.id))} />;
         })}
         {drawn.dividers.map((d) => <PaneDivider key={d.id} rect={d} layout={layout} drawn={drawn.panes} size={size} arrange={arrange} />)}
         {over && overRect && <LandingArea rect={landingRect(overRect, over.side)} />}
       </div>
       <p role="status" className="sr-only">{said}</p>
-      <TerminalMenu at={menu?.at ?? null} ctx={menu && { term: terms.current.get(menu.id) ?? null, chat: chatId, say: setSay, rename: () => setEditing(menu.id), tab: menu.tab, arrange: arrangeOf(menu.id) }}
+      <TerminalMenu at={menu?.at ?? null} ctx={menu && { term: (!own.away(menu.id) && terms.current.get(menu.id)) || null, chat: chatId, say: setSay, rename: () => setEditing(menu.id), tab: menu.tab, arrange: arrangeOf(menu.id) }}
         onClose={() => { if (menu?.tab) document.getElementById(`shell-tab-${menu.id}`)?.focus(); else if (menu) terms.current.get(menu.id)?.focus(); setMenu(null); }} />
       <ContextMenu at={splitMenu?.at ?? null} label={MENU_SAY().split} items={splitMenu ? splitItems(arrangeOf(splitMenu.id)) : []}
         onClose={() => { splitMenu?.from.focus(); setSplitMenu(null); }} />
       <ConfirmDialog open={ending !== null} destructive title={endTitle(ending?.command ?? "")} body={t.closing(ending?.name ?? "")} confirmLabel={t.end} cancelLabel={t.keep}
         onCancel={() => setEnding(null)} onConfirm={() => { const e = ending; setEnding(null); if (e) void close(e.id, true); }} />
-      {say && <Toast tone={say.tone} autoDismissMs={TOAST_MS} onClose={closeSay}>{say.text}</Toast>}
+      {say && <Toast tone={say.tone} autoDismissMs={say.stays ? undefined : TOAST_MS} onClose={closeSay}>{say.text}</Toast>}
     </>
   );
 }

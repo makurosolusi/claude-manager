@@ -80,10 +80,23 @@ describe("arranging from the menu", () => {
     expect(MENU_SAY().split).toBe("Bagi terminal");
   });
 
+  test("a window of its own comes right after Rename; while the terminal is in it, both ways back to it are there", () => {
+    const window = (away: boolean) => ({ away, open: () => did.push("open"), show: () => did.push("show"), back: () => did.push("back") });
+    const here = entries(arrange({ window: window(false) }), true);
+    expect(here.map((i) => i.id)).toEqual(["rename", "window", "split-right", "split-down"]);
+    expect([here[1]!.label, here[1]!.hint, here[2]!.separated]).toEqual(["Move to a new window", "⌥⇧O", true]);
+    setCurrentLang("id");
+    const there = entries(arrange({ window: window(true) }), true);
+    expect(there.slice(1, 3).map((i) => i.label)).toEqual(["Tampilkan jendelanya", "Kembalikan ke sini"]);
+    did.length = 0;
+    for (const i of [here[1]!, there[1]!, there[2]!]) i.onSelect();
+    expect(did).toEqual(["open", "show", "back"]);
+  });
+
   test("the keys beside the entries are the keys that work", () => {
     for (const mac of [true, false]) {
       const hint = layoutHints(mac);
-      for (const [label, words] of [["Split right", hint.splitRight], ["Split down", hint.splitDown], ["Join panes", hint.join], ["Move it", hint.left.slice(0, -2)]] as const) {
+      for (const [label, words] of [["Split right", hint.splitRight], ["Split down", hint.splitDown], ["Join panes", hint.join], ["Move to a new window", hint.window], ["Move it", hint.left.slice(0, -2)]] as const) {
         const row = MORE_SHORTCUTS.find((s) => s.what.toLowerCase().includes(label.toLowerCase()))!;
         const press = row.press(mac);
         const keys = [press.metaKey && "⌘", press.ctrlKey && "Ctrl", press.altKey && (mac ? "⌥" : "Alt"), press.shiftKey && (mac ? "⇧" : "Shift")].filter(Boolean);

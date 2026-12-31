@@ -11,6 +11,8 @@ import { resetSession } from "../src/web/lib/api.write.ts";
 import { resetStore } from "../src/web/lib/api.store.ts";
 import { DRAW_MS, HOLD_MS, KEEP_MS } from "../src/web/lib/terminal.tail.ts";
 import { onTerminalShow } from "../src/web/lib/terminal.goto.ts";
+import { TERMINAL_CHANNEL, terminalLock } from "../src/web/lib/terminal.window.ts";
+import { fakeLocks } from "./web.locks.helpers.ts";
 import { closeManagersSocket, useManagersSocket } from "../src/web/lib/use.managers.ts";
 import { useDockRead } from "../src/web/lib/workspace.dock.read.ts";
 import { useShells, type ShellInfo } from "../src/web/lib/workspace.shells.ts";
@@ -97,11 +99,13 @@ const partText = (tag: string) => { const find = (n: any): any => n.nodeName ===
 const cardText = () => partText("SECTION");
 
 const undo: (() => void)[] = [];
+const locks = fakeLocks();
 beforeAll(() => {
   undo.push(installTinyDom(), stubDialog());
   const g = globalThis as unknown as Record<string, unknown>;
   const put = (name: string, value: unknown) => { const old = Object.getOwnPropertyDescriptor(g, name); Object.defineProperty(g, name, { value, configurable: true, writable: true }); undo.push(() => { if (old) Object.defineProperty(g, name, old); else delete g[name]; }); };
   const store = new Map<string, string>();
+  put("navigator", { platform: navigator.platform, userAgent: navigator.userAgent, locks: locks.locks });
   put("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k), clear: () => store.clear() });
   put("IS_REACT_ACT_ENVIRONMENT", true);
   put("MutationObserver", class { observe() {} disconnect() {} });
@@ -305,6 +309,28 @@ describe("the card beside the panel", () => {
     await act(async () => wire().recv({ type: "sh.list", root: "p1", items: host.items }));
     await show({});
     expect(focus()).toEqual([3, 0, 0, 0]);
+  });
+
+  test("Go to terminal, for one in a window of its own: that window comes to the front, the panel is asked for nothing", async () => {
+    await start(...three());
+    const heard: unknown[] = [];
+    const channel = new BroadcastChannel(TERMINAL_CHANNEL);
+    channel.onmessage = (e) => heard.push(e.data);
+    let free = () => {};
+    void locks.locks.request(terminalLock({ root: "p1", shell: "a" }), {}, () => new Promise<void>((r) => { free = r; }));
+    channel.postMessage({ type: "here", root: "p1", shell: "a" });
+    const win = { closed: false, fronts: 0, location: { href: "http://x/#/terminal" }, focus() { this.fronts++; }, close() {} };
+    (window as unknown as { open: unknown }).open = (url: string, name: string) => (url === "" && name === "cm-term-a" ? win : null);
+    const asked: unknown[] = [];
+    const off = onTerminalShow((id) => asked.push(id));
+    await show({ card: true });
+    await act(async () => press(box, "Go to terminal"));
+    expect([win.fronts, asked]).toEqual([1, []]);
+    await act(async () => { free(); await Bun.sleep(20); });
+    await act(async () => press(box, "Go to terminal"));
+    expect([win.fronts, asked, heard]).toEqual([1, ["a"], []]);
+    off();
+    channel.close();
   });
 
   test("6: the enlarged card reads the same stream; closing it stops nothing", async () => {

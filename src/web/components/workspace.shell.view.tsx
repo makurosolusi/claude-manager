@@ -45,12 +45,12 @@ export function createHand(el: Pick<HTMLElement, "addEventListener" | "removeEve
 }
 
 /** What one view sends to its shell. Only the view that holds the size types and resizes; the others draw the holder's size. */
-export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "shSend" | "shDrawn">; id: string; /** The person is doing something in this terminal right now. */ acts: () => boolean; isLog: () => boolean; /** The size that fits the box, or null while hidden. */ grid: () => Grid | null; /** The browser tab is in front. */ visible: () => boolean; onMine: (mine: boolean) => void }) {
+export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "shSend" | "shDrawn">; id: string; /** The person is doing something in this terminal right now. */ acts: () => boolean; isLog: () => boolean; /** Another window has this terminal: that one alone types and answers. */ away?: () => boolean; /** The size that fits the box, or null while hidden. */ grid: () => Grid | null; /** The browser tab is in front. */ visible: () => boolean; onMine: (mine: boolean) => void }) {
   const { t, socket, id } = o;
   let mine = true; // a host that never sends `sh.size` leaves it so
   let free = false; // nobody holds the size: the first view in front of somebody takes it
   let replaying = 0;
-  const grid = () => (mine && (!free || o.visible()) ? o.grid() : null);
+  const grid = () => (mine && !o.away?.() && (!free || o.visible()) ? o.grid() : null);
   const setMine = (on: boolean) => { mine = on; o.onMine(on); };
   const resize = (g: Grid, claim?: true) => socket.shSend({ type: "shresize", id, cols: g.cols, rows: g.rows, ...(claim ? { claim } : {}) });
   /** Fits the box; `force` sends the size even when it did not change (to take the hold). */
@@ -67,13 +67,13 @@ export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "
     fit: () => fit(),
     /** The owner is using this view. */
     claim() {
-      if (mine) return;
+      if (mine || o.away?.()) return;
       setMine(true);
       fit(true, true);
     },
     input(data: Uint8Array | string) {
       // while a snapshot is replayed, what xterm emits by itself are answers to old requests: they must not reach the program
-      if (o.isLog() || !mine || (replaying && !o.acts())) return;
+      if (o.isLog() || !mine || o.away?.() || (replaying && !o.acts())) return;
       for (const c of inputChunks(data)) socket.shSend({ type: "shin", id, data: bytesToB64(c) });
     },
     size(f: Grid & { holder: "you" | "other" | null }) {
@@ -105,8 +105,8 @@ export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "
  * With `style` it is placed inside a `relative` box, so moving it to another pane changes a style and never the element; without, it
  * fills its flex column. Only the `focused` one takes the keyboard by itself; `onUse`: the owner clicked or focused it.
  */
-export function ShellView({ socket, shell, shown, focused = shown, asked = null, style, onUse, onTerm, onMenu, onSelected }: {
-  socket: ManagersSocket; shell: ShellInfo; shown: boolean; focused?: boolean; /** A new object each time somebody asks for this terminal. */ asked?: object | null; style?: CSSProperties; onUse?: () => void;
+export function ShellView({ socket, shell, shown: inPlace, focused = inPlace, away = false, asked = null, style, onUse, onTerm, onMenu, onSelected }: {
+  socket: ManagersSocket; shell: ShellInfo; shown: boolean; focused?: boolean; /** A window of its own has it: the text goes on out of sight, and nothing is sent. */ away?: boolean; /** A new object each time somebody asks for this terminal. */ asked?: object | null; style?: CSSProperties; onUse?: () => void;
   /** Its xterm once it is there, null when it goes. */ onTerm?: (id: string, t: Terminal | null) => void;
   onMenu: (at: { x: number; y: number }, t: Terminal) => void; onSelected: (text: string) => void;
 }) {
@@ -116,9 +116,12 @@ export function ShellView({ socket, shell, shown, focused = shown, asked = null,
   const term = useRef<Terminal | null>(null);
   const fit = useRef<() => void>(() => {});
   const { id } = shell;
-  const typing = shown && focused;
+  const shown = inPlace && !away;
+  const typing = inPlace && focused; // without `away`: a window that closes by itself moves no focus
   const typingNow = useRef(typing);
-  typingNow.current = typing;
+  typingNow.current = typing && !away;
+  const awayRef = useRef(away);
+  awayRef.current = away;
   const exited = shell.state === "exited";
   const isLog = shell.kind === "log"; // an agent's output log: nothing typed here reaches anything
   const logRef = useRef(isLog);
@@ -138,7 +141,7 @@ export function ShellView({ socket, shell, shown, focused = shown, asked = null,
       const paste = t.paste.bind(t);
       t.paste = (text) => hand.as(() => paste(text)); // for the menu; Cmd+V does not come through here
       const link = createShellLink({
-        t, socket, id, acts: hand.acts, isLog: () => logRef.current,
+        t, socket, id, acts: hand.acts, isLog: () => logRef.current, away: () => awayRef.current,
         grid: () => {
           const box = el.getBoundingClientRect(); // all 0 while hidden: no grid
           return fitGrid({ width: box.width - 2 * PAD_PX, height: box.height - 2 * PAD_PX }, measureCell(el, TERM_FONT));
@@ -191,9 +194,9 @@ export function ShellView({ socket, shell, shown, focused = shown, asked = null,
 
   useEffect(() => { if (term.current) term.current.options.disableStdin = exited || isLog; }, [exited, isLog]);
   useEffect(() => { if (shown) fit.current(); }, [shown]);
-  useEffect(() => { if (typing) term.current?.focus(); }, [typing]);
+  useEffect(() => { if (typingNow.current) term.current?.focus(); }, [typing]);
   // Asked for while already shown: `typing` does not change then. An xterm still loading takes the focus when it is there.
-  useEffect(() => { if (asked && typing) term.current?.focus(); }, [asked]);
+  useEffect(() => { if (asked && typingNow.current) term.current?.focus(); }, [asked]);
 
   return <div ref={host} aria-label={SAY().terminal(shell.title)} hidden={!shown} style={style} onPointerDownCapture={onUse} onFocusCapture={onUse}
     className={cn("overflow-hidden bg-background p-1.5 [&[hidden]]:hidden", style ? "absolute" : "min-h-0 flex-1")} />;

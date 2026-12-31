@@ -7,7 +7,8 @@ export const TERMINAL_CHANNEL = "cm-terminal-window";
 /** The longest another window may take to let go before the lock is taken from it. */
 export const LET_GO_MS = 1_000;
 
-export const terminalLock = ({ root, shell }: TerminalAddress): string => `cm-term:${root}:${shell}`;
+export const LOCK_PREFIX = "cm-term:";
+export const terminalLock = ({ root, shell }: TerminalAddress): string => `${LOCK_PREFIX}${root}:${shell}`;
 
 /** `here`: that window has the lock. `back`: whoever has it lets go. `show`: that window comes to the front. */
 export interface TerminalMessage extends TerminalAddress { type: "here" | "back" | "show" }
@@ -28,6 +29,8 @@ export interface PlaceEnv {
   channel: Pick<BroadcastChannel, "postMessage" | "addEventListener">;
   /** Closes this window; a browser refuses it for one that no script opened. */
   close: () => void;
+  /** Brings this window to the front, as far as the browser allows it without a click in it. */
+  front?: () => void;
   letGoMs?: number;
 }
 
@@ -71,7 +74,7 @@ export function holdTerminal(address: TerminalAddress, env: PlaceEnv) {
   }
 
   /** Lets go, then closes; where the browser keeps the window open it says where the terminal is. */
-  function bringBack(): void {
+  function giveBack(): void {
     if (place !== "mine") return;
     letGo?.();
     letGo = undefined;
@@ -96,7 +99,8 @@ export function holdTerminal(address: TerminalAddress, env: PlaceEnv) {
   channel.addEventListener("message", (e) => {
     const m = readTerminalMessage(e.data);
     if (m?.root !== address.root || m.shell !== address.shell) return;
-    if (m.type === "back") bringBack();
+    if (m.type === "back") giveBack();
+    else if (m.type === "show" && place === "mine") env.front?.();
     else if (m.type === "here" && place === "back") set("elsewhere"); // it went to another window, not to the dashboard
   });
   void start();
@@ -104,7 +108,12 @@ export function holdTerminal(address: TerminalAddress, env: PlaceEnv) {
   return {
     place: (): TerminalPlace => place,
     on: (f: () => void) => { listeners.add(f); return () => void listeners.delete(f); },
-    bringBack,
+    /** Pressed in this window: the dashboard hears that he asked for it, so the terminal gets the keyboard there. */
+    bringBack(): void {
+      if (place !== "mine") return;
+      say("back");
+      giveBack();
+    },
     useHere,
   };
 }

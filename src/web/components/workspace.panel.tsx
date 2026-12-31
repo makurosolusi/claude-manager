@@ -99,7 +99,9 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
   const { open, setOpen, tab, setTab, file, setFile } = ctl;
   const socket = useManagersSocket();
   const shells = useShells(socket, rootId, built, open && tab === "terminal");
-  const unseenShell = Object.keys(shells.state.activity).length > 0;
+  /** A notice's "Show terminal": where the terminal is now. */
+  const showShell = (id: string) => { if (!shells.toFront(id)) { shells.select(id); setTab("terminal"); } };
+  const unseenShell =Object.keys(shells.state.activity).length > 0;
   const onToast = useCallback((t: string) => setToast({ text: t }), []);
   const hideToast = useCallback(() => setToast(null), []);
   const pv = usePreviews(rootId, built && open, open && tab === "preview");
@@ -114,7 +116,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
   useEffect(() => { if (open) setBuilt(true); }, [open]);
   useEffect(() => { if (built) warmMonaco(); }, [built]);
   useAgentInputToast(socket, built, setToast);
-  useShellCrashToast(shells.state.items, setToast, { restart: (c) => { void shells.create(c); setTab("terminal"); }, show: (id) => { shells.select(id); setTab("terminal"); } });
+  useShellCrashToast(shells.state.items, setToast, { restart: (c) => { void shells.create(c); setTab("terminal"); }, show: showShell });
   // Notice: an open file that changed on disk (or met unsaved edits).
   useEffect(() => onDiskChange((path, conflict) => setToast({
     tone: conflict ? "warning" : "info",
@@ -164,7 +166,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
     }
     const made = port !== undefined ? await pv.add({ kind: "port", port }) : null;
     if (made) { ctl.showApp(); return; }
-    setToast({ tone: "warning", text: SAY().noPort(command), action: { label: SAY().showTerminal, onClick: () => { shells.select(id); setTab("terminal"); } } });
+    setToast({ tone: "warning", text: SAY().noPort(command), action: { label: SAY().showTerminal, onClick: () => showShell(id) } });
   };
   /** A suggestion's button. */
   const act = (a: SuggestAct, key: string) => {

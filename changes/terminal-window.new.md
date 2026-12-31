@@ -1,0 +1,1 @@
+**Give a terminal its own window.** In the project page's Terminal tab, press the button next to the split button (or right-click a terminal, or press Alt+Shift+O) to move the terminal to its own browser window, and bring it back from either side; its program keeps running all the time. [Open Projects](#/workspace)

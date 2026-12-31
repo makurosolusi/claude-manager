@@ -22,6 +22,6 @@ window.addEventListener("storage", ({ key }) => {
 apiJson<{ lang?: Lang }>("GET", "/api/meta").then((meta) => serverLang(meta.lang), (err: unknown) => console.warn(`terminal window: read the language: ${String(err)}`));
 
 const address = readTerminalAddress(location.hash);
-const held = address && holdTerminal(address, { locks: navigator.locks, channel: new BroadcastChannel(TERMINAL_CHANNEL), close: () => window.close() });
+const held = address && holdTerminal(address, { locks: navigator.locks, channel: new BroadcastChannel(TERMINAL_CHANNEL), close: () => window.close(), front: () => window.focus() });
 // No StrictMode: it would open the terminal twice.
 createRoot(document.getElementById("root")!).render(<TerminalWindow of={address && held && { address, held }} />);

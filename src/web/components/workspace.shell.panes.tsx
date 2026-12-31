@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
-import { CircleCheck, Sparkles, X } from "lucide-react";
+import { AppWindow, CircleCheck, Sparkles, X } from "lucide-react";
 import { IconButton } from "@/components/workspace.panel.ui.tsx";
 import { cn } from "@/lib/cn.ts";
 import { dropSide, equalize, fits, move, neighbour, paneOf, panes, roomFor, setRatio, type DividerRect, type Edge, type Layout, type Node, type PaneRect, type Rect, type Side, type Split } from "@/lib/terminal.layout.ts";
@@ -20,14 +20,14 @@ const FOCUS = "focus-ring-inset";
 const SAY = words(
   {
     rename: (name: string) => `Rename ${name}`, tip: (name: string, status: string) => `${name}: ${status}. Double-click to rename.`, drag: "Drag to move.", opener: (name: string) => `Opened by ${name}`,
-    close: (name: string) => `Close ${name}`, exited: "(exited)",
+    close: (name: string) => `Close ${name}`, exited: "(exited)", away: "in another window",
     resize: "Resize terminals", how: "Drag to resize, double-click to make both halves equal",
     moved: { left: (name: string) => `Moved ${name} to the left`, right: (name: string) => `Moved ${name} to the right`, up: (name: string) => `Moved ${name} up`, down: (name: string) => `Moved ${name} down`, center: (name: string) => `Moved ${name} to another part` },
     placed: (name: string, at: number) => `Moved ${name} to place ${at}`,
   },
   {
     rename: (name) => `Ganti nama ${name}`, tip: (name, status) => `${name}: ${status}. Klik dua kali untuk ganti nama.`, drag: "Seret untuk memindah.", opener: (name) => `Dibuka oleh ${name}`,
-    close: (name) => `Tutup ${name}`, exited: "(berhenti)",
+    close: (name) => `Tutup ${name}`, exited: "(berhenti)", away: "ada di jendela lain",
     resize: "Ubah ukuran terminal", how: "Seret untuk ubah ukuran, klik dua kali untuk samakan ukuran",
     moved: { left: (name) => `${name} dipindah ke kiri`, right: (name) => `${name} dipindah ke kanan`, up: (name) => `${name} dipindah ke atas`, down: (name) => `${name} dipindah ke bawah`, center: (name) => `${name} dipindah ke bagian lain` },
     placed: (name, at) => `${name} dipindah ke posisi ${at}`,
@@ -114,6 +114,8 @@ interface TabProps {
   /** Its pane has the focus. */
   strong: boolean;
   unseen: boolean;
+  /** It is in a window of its own, and that window tells its state. */
+  away: boolean;
   editing: boolean;
   onEdit: (on: boolean) => void;
   onSelect: () => void;
@@ -145,13 +147,13 @@ export function OwnerMark({ shell }: { shell: ShellInfo }) {
   return <span data-marker="owner" title={SAY().opener(name)} className="rounded bg-primary/15 px-1 text-[11px]">{name}</span>;
 }
 
-/** A tab's dot: green running is the default and shows nothing; new output or an exit shows one. */
-export function Tab({ shell, active, strong, unseen, editing, onEdit, onSelect, onClose, onRename, onMenu, drag, dragged, line }: TabProps) {
+/** A tab's dot: green running is the default and shows nothing; new output or an exit shows one, a window of its own the window mark. */
+export function Tab({ shell, active, strong, unseen, away, editing, onEdit, onSelect, onClose, onRename, onMenu, drag, dragged, line }: TabProps) {
   const name = shell.title;
-  const exited = shell.state === "exited";
-  const port = shell.ports[0];
-  const status = shellStatus(shell, unseen);
   const t = SAY();
+  const exited = !away && shell.state === "exited";
+  const port = shell.ports[0];
+  const status = away ? t.away : shellStatus(shell, unseen);
   if (editing) {
     return (
       <div role="presentation" className="flex h-7 flex-none items-center rounded-md bg-background px-1 shadow-xs">
@@ -166,7 +168,7 @@ export function Tab({ shell, active, strong, unseen, editing, onEdit, onSelect, 
       <button type="button" role="tab" id={`shell-tab-${shell.id}`} aria-selected={active} title={drag ? `${t.tip(name, status)} ${t.drag}` : t.tip(name, status)} onClick={onSelect}
         onDoubleClick={() => onEdit(true)}
         className={cn("inline-flex h-7 max-w-40 items-center gap-1.5 rounded-md pr-1 pl-2 text-[13px] max-sm:min-h-11", FOCUS, drag && "cursor-grab active:cursor-grabbing", exited ? "text-muted-foreground line-through" : active && strong ? "font-medium" : "text-muted-foreground")}>
-        {unseen && <Sparkles aria-hidden data-marker="activity" className="size-3 flex-none text-primary" />}
+        {away ? <AppWindow aria-hidden data-marker="away" className="size-3 flex-none" /> : unseen && <Sparkles aria-hidden data-marker="activity" className="size-3 flex-none text-primary" />}
         <span className="truncate">{name}</span>
         <OwnerMark shell={shell} />
         {exited && <span data-marker="exited" className="inline-flex flex-none items-center gap-1 text-xs whitespace-nowrap"><CircleCheck aria-hidden className="size-3 flex-none" />{t.exited}</span>}

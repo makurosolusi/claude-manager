@@ -1,32 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { isTerminalWindow, readTerminalAddress, terminalWindowHref } from "../src/web/lib/terminal.window.address.ts";
 import { holdTerminal, readTerminalMessage, terminalLock, type PlaceEnv } from "../src/web/lib/terminal.window.ts";
+import { fakeLocks } from "./web.locks.helpers.ts";
 
 const AT = { root: "p1", shell: "s1" };
 const WAIT = 40;
 const settle = (ms = 5) => Bun.sleep(ms);
-
-/** Web Locks as the browser has them, for one name: a queue, `ifAvailable`, `signal` and `steal`. */
-function fakeLocks() {
-  type Holder = { fail: (e: Error) => void };
-  let holder: Holder | null = null;
-  const queue: (() => void)[] = [];
-  const names: string[] = [];
-  const request = ((name: string, o: LockOptions, fn: (lock: Lock | null) => unknown) => new Promise<unknown>((resolve, reject) => {
-    names.push(name);
-    const grant = () => {
-      const mine: Holder = { fail: reject };
-      holder = mine;
-      void Promise.resolve(fn({ name, mode: "exclusive" })).then((v) => { if (holder === mine) { holder = null; queue.shift()?.(); } resolve(v); });
-    };
-    if (o.steal) { holder?.fail(new DOMException("stolen", "AbortError")); return grant(); }
-    if (!holder) return grant();
-    if (o.ifAvailable) return resolve(Promise.resolve(fn(null)));
-    queue.push(grant);
-    o.signal?.addEventListener("abort", () => { const i = queue.indexOf(grant); if (i >= 0) { queue.splice(i, 1); reject(o.signal!.reason); } });
-  })) as unknown as LockManager["request"];
-  return { locks: { request }, names, held: () => holder !== null };
-}
 
 const channels: BroadcastChannel[] = [];
 afterEach(() => { for (const c of channels.splice(0)) c.close(); });
@@ -41,9 +20,10 @@ function browser(locks: PlaceEnv["locks"] | null = undefined) {
   ear.onmessage = (e) => heard.push(e.data);
   const open = ({ deaf = false, address = AT } = {}) => {
     let closed = 0;
+    let fronts = 0;
     const channel = join();
-    const w = holdTerminal(address, { locks: locks === null ? undefined : (locks ?? own.locks), channel: deaf ? { postMessage: (m) => channel.postMessage(m), addEventListener: () => {} } : channel, close: () => void closed++, letGoMs: WAIT });
-    return { ...w, closed: () => closed };
+    const w = holdTerminal(address, { locks: locks === null ? undefined : (locks ?? own.locks), channel: deaf ? { postMessage: (m) => channel.postMessage(m), addEventListener: () => {} } : channel, close: () => void closed++, front: () => void fronts++, letGoMs: WAIT });
+    return { ...w, closed: () => closed, fronts: () => fronts };
   };
   return { ...own, open, heard, say: (m: unknown) => ear.postMessage(m) };
 }
@@ -108,6 +88,18 @@ describe("who has the terminal", () => {
     w.bringBack();
     await settle();
     expect([w.place(), w.closed(), b.held()]).toEqual(["back", 1, false]);
+    expect(b.heard).toEqual([{ type: "here", ...AT }, { type: "back", ...AT }]); // so the dashboard gives it the keyboard
+  });
+  test("asked to show itself, only the window that has the terminal comes to the front", async () => {
+    const b = browser();
+    const first = b.open();
+    await settle();
+    const second = b.open();
+    await settle();
+    b.say({ type: "show", ...AT });
+    b.say({ type: "show", root: "p1", shell: "s2" });
+    await settle(20);
+    expect([first.fronts(), second.fronts(), first.place()]).toEqual([1, 0, "mine"]);
   });
   test("the dashboard asks for it back over the channel; a message for another terminal or of another shape does nothing", async () => {
     const b = browser();
@@ -119,6 +111,7 @@ describe("who has the terminal", () => {
     b.say({ type: "back", ...AT });
     await settle(20);
     expect([w.place(), w.closed(), b.held()]).toEqual(["back", 1, false]);
+    expect(b.heard).toEqual([{ type: "here", ...AT }]);
   });
   test("without Web Locks, or where the browser refuses them, the window works all the same", async () => {
     const none = browser(null).open();

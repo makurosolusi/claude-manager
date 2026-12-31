@@ -6,9 +6,12 @@ import { dragBar, landingAt, landingRect, moveTarget, PANE_GAP_PX, TERMINAL_DRAG
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { isMacPlatform } from "../src/web/lib/terminal.keys.ts";
 import { emptyLayout, fits, move, panes, readLayout, rects, select, split, sync, type Layout } from "../src/web/lib/terminal.layout.ts";
+import { onTerminalShow } from "../src/web/lib/terminal.goto.ts";
+import { holdTerminal, TERMINAL_CHANNEL, terminalLock } from "../src/web/lib/terminal.window.ts";
 import { useShells, type ShellInfo } from "../src/web/lib/workspace.shells.ts";
 import { XTERM_URL } from "../src/server/xterm.asset.ts";
 import { installTinyDom, layout as dom, press, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
+import { fakeLocks } from "./web.locks.helpers.ts";
 
 const SIZE = { w: 800, h: 600 };
 const HEAD = 36;
@@ -72,6 +75,7 @@ let phone = false;
 let root: Root | null = null;
 let box: El;
 const undo: (() => void)[] = [];
+const locks = fakeLocks();
 const sent: object[] = [];
 const heard = new Map<string, Set<(f: unknown) => void>>();
 const socket = {
@@ -111,6 +115,8 @@ beforeAll(() => {
   const g = globalThis as Record<string, unknown>;
   const put = (name: string, value: unknown) => { const old = Object.getOwnPropertyDescriptor(g, name); Object.defineProperty(g, name, { value, configurable: true, writable: true }); undo.push(() => { if (old) Object.defineProperty(g, name, old); else delete g[name]; }); };
   const store = new Map<string, string>();
+  put("screen", { availWidth: 1440, availHeight: 900 });
+  put("navigator", { platform: navigator.platform, userAgent: navigator.userAgent, locks: locks.locks });
   put("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k), clear: () => store.clear() });
   put("IS_REACT_ACT_ENVIRONMENT", true);
   put("MutationObserver", class { observe() {} disconnect() {} });
@@ -374,6 +380,102 @@ describe("the strip's split button", () => {
     await openMenu();
     await choose("Split right", 2);
     expect([strips(), menus().length, lastFocused()]).toEqual([["a", "n1"], 0, "Terminal n1"]);
+  });
+});
+
+describe("a terminal in a window of its own", () => {
+  const WINDOW = "Move to a new window";
+  const button = () => attr("aria-label", WINDOW).filter((e) => e.tagName === "BUTTON");
+  const places = () => attr("data-away").map((e) => e.textContent);
+  const wins: { url: string; features?: string; closed: boolean; fronts: number }[] = [];
+  let blocks = false;
+  let held: ReturnType<typeof holdTerminal>[] = [];
+  const letGo = async () => { for (const h of held.splice(0)) h.bringBack(); await act(() => Bun.sleep(20)); };
+  /** The page in the window takes the terminal. */
+  const arrive = async (id: string) => {
+    const channel = new BroadcastChannel(TERMINAL_CHANNEL);
+    held.push(holdTerminal({ root: "proj", shell: id }, { locks: locks.locks, channel, close: () => channel.close() }));
+    await act(() => Bun.sleep(20));
+  };
+  beforeAll(() => {
+    (window as unknown as { open: unknown }).open = (url: string, _name: string, features?: string) => {
+      if (blocks) return null;
+      const w = { url, features, closed: false, fronts: 0, location: { href: url }, focus() { w.fronts++; }, close() { w.closed = true; } };
+      wins.push(w);
+      return w;
+    };
+  });
+  afterEach(async () => { await letGo(); wins.length = 0; blocks = false; });
+
+  test("the button opens it as large as its part; the part turns into the place it left only once the window has it", async () => {
+    await start(shell("a"), shell("b"));
+    await act(async () => press(box, WINDOW));
+    expect([wins.map((w) => [w.url, w.features]), places(), inView()]).toEqual([[["#/terminal?root=proj&shell=a&pop=1", "popup,width=800,height=600"]], [], ["a"]]);
+    await arrive("a");
+    expect([places(), inView(), button().length]).toEqual([["In another windowShow the windowBring it back"], [], 0]);
+    expect([attr("data-marker", "away").length, strips()]).toEqual([1, ["a,b"]]);
+    await act(async () => press(box, "Show the window"));
+    expect([wins.length, wins[0]!.fronts]).toEqual([1, 1]);
+    await act(async () => propsOf(attr("id", "shell-tab-b")[0]!).onClick!({}));
+    expect([places(), inView(), button().length]).toEqual([[], ["b"], 1]);
+  });
+
+  test("while it is away its xterm lives on out of sight: no focus, no size, no answer", async () => {
+    await start(shell("a"));
+    const node = views()[0];
+    await arrive("a");
+    const { focused } = made[0]!;
+    sent.length = 0;
+    await act(async () => heard.get("sh.size")!.forEach((f) => f({ id: "a", cols: 90, rows: 20, holder: null })));
+    await act(async () => propsOf(attr("id", "shell-tab-a")[0]!).onClick!({}));
+    expect([sent, made[0]!.focused, made[0]!.gone, views()[0] === node]).toEqual([[], focused, false, true]);
+  });
+
+  test("the window ends by itself: back in its part, and the keyboard stays where it was", async () => {
+    await start(shell("a"));
+    let free = () => {};
+    void locks.locks.request(terminalLock({ root: "proj", shell: "a" }), {}, () => new Promise<void>((r) => { free = r; }));
+    const here = new BroadcastChannel(TERMINAL_CHANNEL);
+    here.postMessage({ type: "here", root: "proj", shell: "a" });
+    await act(() => Bun.sleep(20));
+    here.close();
+    expect(places().length).toBe(1);
+    const { focused } = made[0]!;
+    await act(async () => { free(); await Bun.sleep(20); });
+    expect([places(), inView(), made[0]!.focused]).toEqual([[], ["a"], focused]);
+  });
+
+  test("Bring it back: it is back, and whoever shows terminals is asked for it", async () => {
+    const asked: (string | null)[] = [];
+    const off = onTerminalShow((id) => asked.push(id));
+    await start(shell("a"));
+    await arrive("a");
+    await act(async () => { press(box, "Bring it back"); await Bun.sleep(20); });
+    off();
+    expect([places(), inView(), asked, held[0]!.place()]).toEqual([[], ["a"], ["a"], "back"]);
+  });
+
+  test("blocked: one notice that stays, and nothing moves", async () => {
+    await start(shell("a"));
+    blocks = true;
+    await act(async () => press(box, WINDOW));
+    await act(async () => press(box, WINDOW));
+    const text = "The browser blocked the window. Allow pop-ups for this page, then try again.";
+    expect([document.body.textContent!.split(text).length - 1, places(), inView()]).toEqual([1, [], ["a"]]);
+  });
+
+  test("the key does the same; on a phone there is no button, no entry, and the key is the shell's own", async () => {
+    const press = () => key("KeyO", "o", { altKey: true, shiftKey: true });
+    const menu = async () => {
+      await act(async () => propsOf(attr("data-shell", "a")[0]!).onContextMenu!({ preventDefault() {}, clientX: 1, clientY: 1 }));
+      return attr("role", "menuitem").map((e) => e.textContent).filter((l) => l.startsWith(WINDOW)).length;
+    };
+    await start(shell("a"));
+    expect([await press(), wins.length, await menu()]).toEqual([true, 1, 1]);
+    await act(async () => root!.unmount());
+    phone = true;
+    await start(shell("a"));
+    expect([await press(), wins.length, button().length, await menu()]).toEqual([false, 1, 0, 0]);
   });
 });
 

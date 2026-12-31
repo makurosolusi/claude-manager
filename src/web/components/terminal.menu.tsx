@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Columns2, Merge, MessageCircleQuestion, Quote, Rows2 } from "lucide-react";
+import { AppWindow, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Columns2, Merge, MessageCircleQuestion, PanelRightClose, Quote, Rows2, SquareArrowOutUpRight } from "lucide-react";
 import { ContextMenu, type MenuItem } from "@/components/workspace.context.menu.tsx";
 import { toComposer } from "@/components/selection.toolbar.tsx";
 import { copyItem, renameItem, screenItems, TEXT_SAY, type Say, type TextCtx } from "@/components/terminal.menu.text.tsx";
@@ -16,19 +16,30 @@ export const MENU_SAY = words(
     noChat: "Open a chat first", noComposer: "Open a chat to mention into it.",
     sent: "Sent to the manager", notSent: (why: string) => `Could not send: ${why}`, ask: "Ask manager", mention: "Mention to manager",
     split: "Split terminal", splitRight: "Split right", splitDown: "Split down", left: "Move left", right: "Move right", up: "Move up", down: "Move down", join: "Join panes", noRoom: "Not enough room",
+    toWindow: "Move to a new window", away: "In another window", showWindow: "Show the window", bringBack: "Bring it back",
   },
   {
     noChat: "Buka chat dulu", noComposer: "Buka chat untuk menyebutnya di sana.",
     sent: "Terkirim ke manager", notSent: (why) => `Tidak bisa dikirim: ${why}`, ask: "Tanya manager", mention: "Sebut ke manager",
     split: "Bagi terminal", splitRight: "Bagi ke kanan", splitDown: "Bagi ke bawah", left: "Pindah ke kiri", right: "Pindah ke kanan", up: "Pindah ke atas", down: "Pindah ke bawah", join: "Gabungkan bagian", noRoom: "Ruangnya tidak cukup",
+    toWindow: "Pindah ke jendela baru", away: "Ada di jendela lain", showWindow: "Tampilkan jendelanya", bringBack: "Kembalikan ke sini",
   },
 );
 
 /** The keys of terminal.layout.keys.ts as the menu writes them. */
 export const layoutHints = (mac: boolean) => {
   const move = mac ? "⌥⇧K" : "Alt+Shift+K";
-  return { splitRight: mac ? "⌘D" : "Ctrl+Shift+D", splitDown: mac ? "⌘⇧D" : "Ctrl+Shift+E", left: `${move} ←`, right: `${move} →`, up: `${move} ↑`, down: `${move} ↓`, join: mac ? "⌥⇧X" : "Alt+Shift+X" };
+  return { splitRight: mac ? "⌘D" : "Ctrl+Shift+D", splitDown: mac ? "⌘⇧D" : "Ctrl+Shift+E", left: `${move} ←`, right: `${move} →`, up: `${move} ↑`, down: `${move} ↓`, join: mac ? "⌥⇧X" : "Alt+Shift+X", window: mac ? "⌥⇧O" : "Alt+Shift+O" };
 };
+
+/** What can be done with a terminal's own browser window. */
+export interface Windowed {
+  /** It is in one now. */
+  away: boolean;
+  open: () => void;
+  show: () => void;
+  back: () => void;
+}
 
 /** What this terminal can do with its place. */
 export interface Arrange {
@@ -41,6 +52,8 @@ export interface Arrange {
   move: (side: Edge) => void;
   /** Only with more than one pane. */
   join?: () => void;
+  /** Only where a terminal can have a window of its own. */
+  window?: Windowed;
 }
 
 interface Ctx extends TextCtx {
@@ -63,11 +76,21 @@ export function splitItems(a: Arrange): MenuItem[] {
   ];
 }
 
+function windowItems(w: Windowed, hint: string): MenuItem[] {
+  const t = MENU_SAY();
+  if (!w.away) return [{ id: "window", label: t.toWindow, icon: <SquareArrowOutUpRight aria-hidden />, hint, onSelect: w.open }];
+  return [
+    { id: "window-show", label: t.showWindow, icon: <AppWindow aria-hidden />, hint, onSelect: w.show },
+    { id: "window-back", label: t.bringBack, icon: <PanelRightClose aria-hidden />, onSelect: w.back },
+  ];
+}
+
 function arrangeItems(a: Arrange): MenuItem[] {
   const t = MENU_SAY();
   const hint = layoutHints(a.mac);
   const [right, down] = splitItems(a);
   return [
+    ...(a.window ? windowItems(a.window, hint.window) : []),
     { ...right!, separated: true },
     down!,
     ...a.moves.map(({ side, room }) => {

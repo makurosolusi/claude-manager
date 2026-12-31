@@ -44,7 +44,7 @@ const SAY = words(
     dictate: "Dictate (tap, or hold while you talk)", conversation: "Start or pause a conversation", endConversation: "End the conversation", replies: "Voice replies on or off",
     box: "Go to the message box", question: "Just a question, or do it", attach: "Attach a file",
     splitRight: "In a terminal: split right", splitDown: "In a terminal: split down", paneBack: "In a terminal: previous pane", paneNext: "In a terminal: next pane",
-    moveTerminal: "In a terminal: move it, then use the arrow keys", joinPanes: "In a terminal: join panes",
+    moveTerminal: "In a terminal: move it, then use the arrow keys", joinPanes: "In a terminal: join panes", toWindow: "In a terminal: move to a new window",
   },
   {
     search: "Cari semuanya", newChat: "Chat baru", findProject: "Cari proyek", nextNeeds: "Chat berikutnya yang menunggu Anda", files: "File dan tool", notes: "Notes",
@@ -55,7 +55,7 @@ const SAY = words(
     dictate: "Dikte (tekan sebentar, atau tahan sambil bicara)", conversation: "Mulai atau jeda percakapan", endConversation: "Akhiri percakapan", replies: "Nyalakan atau matikan balasan suara",
     box: "Ke kotak pesan", question: "Hanya bertanya, atau kerjakan", attach: "Lampirkan file",
     splitRight: "Di terminal: bagi ke kanan", splitDown: "Di terminal: bagi ke bawah", paneBack: "Di terminal: bagian sebelumnya", paneNext: "Di terminal: bagian berikutnya",
-    moveTerminal: "Di terminal: pindah, lalu tombol panah", joinPanes: "Di terminal: gabungkan bagian",
+    moveTerminal: "Di terminal: pindah, lalu tombol panah", joinPanes: "Di terminal: gabungkan bagian", toWindow: "Di terminal: pindah ke jendela baru",
   },
 );
 
@@ -129,6 +129,8 @@ export const MORE_SHORTCUTS: readonly Shortcut[] = [
   terminal("paneNext", bracket("BracketRight"), (k) => k.kind === "cycle" && k.by === 1),
   terminal("moveTerminal", plain("k", ALT_SHIFT), (k) => k.kind === "move"),
   terminal("joinPanes", plain("x", ALT_SHIFT), (k) => k.kind === "join"),
+  // A page that is not secure has no Web Locks, and there the key does nothing (terminal.window.panel.ts).
+  ...(globalThis.isSecureContext === false ? [] : [terminal("toWindow", plain("o", ALT_SHIFT), (k) => k.kind === "window")]),
 ];
 
 /** The keys of a press as the owner reads them: ["⌘", "⇧", "O"] on a Mac, ["Ctrl", "Shift", "O"] elsewhere; none for an empty press. */

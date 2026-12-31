@@ -12,6 +12,7 @@ import { goToTerminal } from "@/lib/terminal.goto.ts";
 import { readLayout } from "@/lib/terminal.layout.ts";
 import { takeTail, type Tail } from "@/lib/terminal.live.ts";
 import { activeShell, DRAW_MS, KEEP_MS, lastLines, LIST_MS, pickShell, readChoice, TAIL_SCROLLBACK, writeChoice, type Shown } from "@/lib/terminal.tail.ts";
+import { terminalWindows, useAwayTerminals } from "@/lib/terminal.window.panel.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import type { DockRead } from "@/lib/workspace.dock.read.ts";
 import { apiJson, FilesError, whyFailed } from "@/lib/workspace.files.ts";
@@ -241,7 +242,8 @@ export function TerminalWidget({ root, list, onLeave }: { root?: string; list: D
       setStartFailed(t.start(whyFailed(e)));
     }
   };
-  const go = (id: string) => { if (goToTerminal(id)) onLeave?.(); };
+  useAwayTerminals(root ?? ""); // known before the press, since only the press itself may raise a window
+  const go = (id: string) => { if ((root && terminalWindows().show({ root, shell: id })) || goToTerminal(id)) onLeave?.(); };
   const facts = view?.lost ? { fail: { offline: false, message: t.lost }, okAt: list.okAt } : list;
   const none = !root || denied || (items && !items.length);
   return (

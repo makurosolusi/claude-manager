@@ -514,6 +514,7 @@ const DONE: readonly string[] = [
   "components/workspace.reopen.tsx",
   "components/workspace.reply.to.tsx",
   "components/workspace.reply.tsx",
+  "components/workspace.shell.away.tsx",
   "components/workspace.shell.panes.tsx",
   "components/workspace.shell.tsx",
   "components/workspace.shell.view.tsx",
@@ -765,7 +766,7 @@ const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Tele
 /** Strings allowed in one file only: code values, never a sentence. */
 const ALLOWED: Record<string, readonly string[]> = {
   // Keys as they are printed on a keyboard: the same in both languages.
-  "components/terminal.menu.tsx": ["Alt+Shift+K", "Alt+Shift+X", "Ctrl+Shift+D", "Ctrl+Shift+E"],
+  "components/terminal.menu.tsx": ["Alt+Shift+K", "Alt+Shift+O", "Alt+Shift+X", "Ctrl+Shift+D", "Ctrl+Shift+E"],
   // The phrase the owner types to confirm a removal: compared as typed, so the same in both languages.
   "components/agent.ops.tsx": ["remove 9"],
   // Tool names compared with a recorded field, never shown.
