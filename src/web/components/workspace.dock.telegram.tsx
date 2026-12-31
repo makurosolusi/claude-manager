@@ -44,12 +44,14 @@ const SAY = words(
     unlinked: "The Telegram bot is not linked", botUnlinked: "Your agents can also reach you in Telegram.", setUp: "Set up", latest: "Latest Telegram messages", empty: "No messages yet. Send /status to your bot.", seeAll: "See all",
     one: "message not sent", many: "messages not sent", unsentCount: (n: number) => `${n} ${n === 1 ? "message" : "messages"} could not be sent`,
     unsentList: "Telegram messages that could not be sent", stale: "Telegram", none: "No messages", unknown: "Couldn't check", bot: "claude-manager on Telegram",
+    connect: "Connect your Telegram", connectAgain: "Connect Telegram again",
   },
   {
     loadFailed: "Telegram tidak bisa dimuat", load: "memuat percakapan", retry: "Coba lagi", unchecked: "Belum dicek", off: "Layanan latar belakang mati", again: "Coba lagi",
     unlinked: "Bot Telegram belum terhubung", botUnlinked: "Kabar dari agent juga bisa masuk ke Telegram Anda.", setUp: "Siapkan", latest: "Pesan Telegram terbaru", empty: "Belum ada pesan. Kirim /status ke bot Anda.", seeAll: "Lihat semua",
     one: "pesan tidak terkirim", many: "pesan tidak terkirim", unsentCount: (n) => `${fmtInt(n)} pesan tidak terkirim`,
     unsentList: "Pesan Telegram yang tidak terkirim", stale: "Telegram", none: "Belum ada pesan", unknown: "Tidak bisa memeriksa", bot: "claude-manager di Telegram",
+    connect: "Hubungkan Telegram Anda", connectAgain: "Hubungkan Telegram lagi",
   },
 );
 
@@ -154,6 +156,10 @@ export function useTelegramCard(on: boolean): CardView {
       {unlinked ? <BotUnlinked /> : <TelegramWidgetView page={page} error={fail && !fail.offline ? fail.message : null} onRetry={() => void reload()} />}
     </>
   );
+  const closed = line || (told ? last || SAY().unknown : quiet || SAY().none);
+  const warn = !!counted?.rows.some(isUnread) || wrote.length > 0;
+  // That his own Telegram can stand here is said first, but never before what is unread or could not be sent.
+  const offered = !chats.trouble && chats.state?.step === "unlinked" && !warn && (fail || !failed.length) ? chats.state : null;
   return {
     facts: {
       fail: told?.fail ?? null, okAt: (told ?? facts).okAt,
@@ -164,9 +170,9 @@ export function useTelegramCard(on: boolean): CardView {
     },
     count: tallyCount({ sum: (counted?.sum ?? 0) + (known?.unread ?? 0), least: !!counted?.least }) ?? (fail ? undefined : telegramCount(failed)),
     unread: SAY().unchecked,
-    meta: line || (told ? last || SAY().unknown : quiet || SAY().none),
+    meta: offered ? `${offered.ended ? SAY().connectAgain : SAY().connect} · ${closed}` : closed,
     privateMeta: true,
-    warn: !!counted?.rows.some(isUnread) || wrote.length > 0,
+    warn,
     body: <ChatsCard><MessagesApps messages={messages} />{above ? <div className={BOT_PART}>{bot}</div> : bot}</ChatsCard>,
   };
 }
