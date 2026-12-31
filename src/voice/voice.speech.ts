@@ -18,21 +18,26 @@ const EMAIL_RE = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 const IPV4_RE = /\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b/g;
 const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 const HEX_RE = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,}\b/gi;
-const ID_RE = /\b[a-z]{1,5}-(?=[0-9a-z]*\d)[0-9a-z]{2,40}\b/gi;
+const ID_RE = /\b(?!ke-\d{1,3}\b)[a-z]{1,5}-(?=[0-9a-z]*\d)[0-9a-z]{2,40}\b/gi; // "ke-12" is an ordinal
 /** A fenced block, or inline code with its content as the group. */
 const FENCE_OR_CODE_RE = /```[\s\S]*?```|`([^`]*)`/g;
 /** Inline code that is read: words and numbers, never a path, a call or an assignment; a dot only after a word, not inside one. */
 const PLAIN_CODE_RE = /^(?=.*[\p{L}\p{N}])(?!.*\.\S)[\p{L}\p{M}\p{N} ,.'’-]{1,60}$/u;
+/** Inline code that is read too: a keyboard shortcut or a version number. */
+const KEYS_OR_VERSION_RE = /^(?:(?:(?:Control|Ctrl|Option|Alt|Command|Cmd|Shift)\+)+[A-Za-z0-9]{1,12}|[⌘⌥⌃⇧]+\+?[A-Za-z0-9]{1,12}|v?\d{1,6}(?:\.\d{1,6})+)$/;
+const readableCode = (code: string) => PLAIN_CODE_RE.test(code) || KEYS_OR_VERSION_RE.test(code);
 const LINK_RE = /\[([^\]\n]*)\]\((?:[^()\s]|\([^()\s]*\))*\)/g;
 const LIST_MARK_RE = /^[ \t]*[-*+][ \t]+/gm;
-const MARKUP_RE = /[*_#>|[\]{}<`]+/g;
+const QUOTE_MARK_RE = /^[ \t]*>+/gm;
+/** A `<` or `>` right before a number is a comparison and stays. */
+const MARKUP_RE = /(?:[*_#|[\]{}`]|[<>](?!\d))+/g;
 
 /** Plain speakable text: credentials masked; task marks, code (but plain words in backticks), links' addresses, paths and hash-like ids removed; at most `SPEECH_MAX_CHARS`, cut at a sentence end when it can. */
 export function cleanForSpeech(text: string, max = SPEECH_MAX_CHARS): string {
   // The space keeps a masked value from taking the closing backtick with it.
   const spaced = text.replace(FENCE_OR_CODE_RE, (m, code?: string) => (code === undefined ? m : `\`${code} \``));
   const plain = takeMarks(maskText(spaced, { prose: true }).text).text
-    .replace(FENCE_OR_CODE_RE, (_, code?: string) => (code !== undefined && PLAIN_CODE_RE.test(code.trim()) ? code.trim() : " "))
+    .replace(FENCE_OR_CODE_RE, (_, code?: string) => (code !== undefined && readableCode(code.trim()) ? code.trim() : " "))
     .replace(LINK_RE, "$1")
     .replace(LIST_MARK_RE, "")
     .replace(URL_RE, " ")
@@ -42,6 +47,7 @@ export function cleanForSpeech(text: string, max = SPEECH_MAX_CHARS): string {
     .replace(UUID_RE, " ")
     .replace(HEX_RE, " ")
     .replace(ID_RE, " ")
+    .replace(QUOTE_MARK_RE, " ")
     .replace(MARKUP_RE, " ")
     .replace(/\(\s*\)/g, " ")
     .replace(/\s+/g, " ")

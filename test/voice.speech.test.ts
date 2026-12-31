@@ -49,6 +49,16 @@ describe("cleanForSpeech", () => {
     expect(cleanForSpeech("password: `hunter2x`")).not.toContain("hunter2x");
     expect(cleanForSpeech("Ini:\n```\nnpm install\n```\nsudah")).toBe("Ini: sudah");
   });
+  test("keeps ordinals, shortcuts, versions and a comparison before a number", () => {
+    expect(cleanForSpeech("Ini hari ke-12.")).toBe("Ini hari ke-12.");
+    expect(cleanForSpeech("tekan `Control+Option+K` atau `⌥V`")).toBe("tekan Control+Option+K atau ⌥V");
+    expect(cleanForSpeech("versi `3.37.0` siap")).toBe("versi 3.37.0 siap");
+    expect(cleanForSpeech("jeda <50 ms, lebih >3 kali")).toBe("jeda <50 ms, lebih >3 kali");
+  });
+  test("still removes code, ids and the mark of a quote", () => {
+    expect(cleanForSpeech("Lihat `src/a.ts` dan `foo()` di T-2560")).toBe("Lihat dan di");
+    expect(cleanForSpeech("> 5 file\n>7 lagi <b>")).toBe("5 file 7 lagi b");
+  });
   test("removes a leading mark whole, list marks, and a link's address", () => {
     expect(cleanForSpeech("[re:fb70f4] Anda benar")).toBe("Anda benar");
     expect(cleanForSpeech("[T-12] Sudah selesai")).toBe("Sudah selesai");

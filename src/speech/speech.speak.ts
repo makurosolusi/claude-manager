@@ -7,6 +7,7 @@ import { SAY } from "./speech.listen.ts";
 import { localSpeaker, localVoice } from "./speech.local.ts";
 import type { MacVoice } from "./speech.mac.ts";
 import type { SpeechFail, SpeechModel, UsageRow } from "./speech.types.ts";
+import { spokenWords } from "./speech.words.ts";
 
 // Speaking: text to audio by this computer and nobody else. The voice built into macOS stands in while the speaking files are
 // still on their way, or when the engine fails. Usage rows keep the character count, never the text.
@@ -77,10 +78,10 @@ export function speakChain(d: SpeakDeps): SpeakChain {
   };
 
   /** This computer's own engine. Throws `TtsError`, `FilesComing` while its files are missing. */
-  async function byEngine(m: SpeechModel, as: SpeakAs, input: string, missing: boolean, o: TtsOptions): Promise<Uint8Array<ArrayBuffer>> {
+  async function byEngine(m: SpeechModel, as: SpeakAs, input: string, said: string, missing: boolean, o: TtsOptions): Promise<Uint8Array<ArrayBuffer>> {
     const started = now();
     try {
-      const audio = await synthesize(localTts(m, as), input, o);
+      const audio = await synthesize(localTts(m, as), said, o);
       health.ok("local");
       await record({ ok: true, chars: input.length, ms: now() - started, model: m.id });
       return audio;
@@ -101,6 +102,9 @@ export function speakChain(d: SpeakDeps): SpeakChain {
 
   return {
     async speak(as, input, o = {}) {
+      // The voice knows letters only; counts and limits stay on the written text. Nothing left to say: the text goes as written.
+      const words = spokenWords(input, as.lang || "en");
+      const said = words.trim() ? words : input;
       const mac = d.builtIn ?? null;
       const m = localHere() ? localSpeaker(as.lang || "en") : undefined;
       const tooLong = m?.maxChars !== undefined && input.length > m.maxChars;
@@ -114,7 +118,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
         : tooLong ? new TtsError("input", `this computer speaks at most ${m.maxChars} characters at a time`) : null;
       if (m && !tooLong && !skip) {
         try {
-          const audio = await byEngine(m, as, input, missing, o);
+          const audio = await byEngine(m, as, input, said, missing, o);
           note = null;
           return audio;
         } catch (err) {
@@ -124,7 +128,7 @@ export function speakChain(d: SpeakDeps): SpeakChain {
       }
       if (mac) {
         try {
-          const audio = await mac.speak(input, as.lang, o);
+          const audio = await mac.speak(said, as.lang, o);
           const resting = m && !tooLong && !missing ? "This computer's own voice is not answering; the built-in voice of macOS speaks meanwhile." : null;
           note = [resting, lacks ? `This Mac has no ${langName(as.lang)} voice; its default voice reads instead.` : null].filter(Boolean).join(" ") || null;
           return audio;

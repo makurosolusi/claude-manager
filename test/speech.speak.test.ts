@@ -34,6 +34,22 @@ describe("speakChain", () => {
     expect(r.rows).toEqual([{ at: "2026-12-21T10:00:00.000Z", role: "speak", id: "local", ok: true, chars: 11, usd: 0, ms: 0, model: "supertonic-3" }]);
   });
 
+  test("the engine and the machine voice get words; the usage row counts the written text", async () => {
+    const r = rig();
+    await r.say("Versi 3.37.0");
+    expect(net.calls[0]!.input).toBe("Versi tiga titik tiga puluh tujuh titik nol");
+    expect(r.rows[0]!.chars).toBe(12);
+    const heard: string[] = [];
+    process.env.CM_LOCAL_SPEECH = "off";
+    await rig({ builtIn: { speak: async (text) => (heard.push(text), MAC), lacks: async () => false } }).say("$20", { lang: "en" });
+    expect(heard).toEqual(["twenty dollars"]);
+  });
+
+  test("a text with nothing to say in words goes as written", async () => {
+    await rig().say("→ —");
+    expect(net.calls[0]!.input).toBe("→ —");
+  });
+
   test("the saved voice speaks; the name of another service's voice reads as the first one here", async () => {
     const r = rig();
     await r.say("a", { voice: "F3" });
