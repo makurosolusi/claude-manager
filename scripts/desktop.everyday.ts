@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync 
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CHECKS } from "./everyday/checks.ts";
-import { chromePids, pidsOf, processes, setLoudness, thisMac, Unjudged, type Mac } from "./everyday/mac.ts";
+import { chromePids, closeDocuments, DOCUMENT_PROGRAMS, documents, pidsOf, processes, setLoudness, thisMac, Unjudged, type Doc, type Mac } from "./everyday/mac.ts";
 import { TASKS, type Ready, type Run, type Task } from "./everyday/tasks.ts";
 import { serveTask } from "./everyday/web.ts";
 
@@ -44,7 +44,16 @@ async function prepare(task: Task, name: string, mac: Mac): Promise<number> {
     return 1;
   }
   const run: Run = { id: task.id, before: {} };
-  for (const program of task.ends) run.before[program] = await pidsOf(mac, program);
+  for (const program of task.ends) {
+    run.before[program] = await pidsOf(mac, program);
+    if (!run.before[program].length || !DOCUMENT_PROGRAMS.includes(program)) continue;
+    try {
+      (run.documents ??= {})[program] = await documents(mac, program);
+    } catch (e) {
+      mac.say(`The open documents of ${program} cannot be read: ${(e as Error).message}. Nothing was prepared.`);
+      return COULD_NOT;
+    }
+  }
   mkdirSync(dir, { recursive: true });
   keep(dir, run);
   const ready: Ready = {
@@ -100,6 +109,27 @@ async function check(task: Task, name: string, answerFile: string | undefined, m
   }
 }
 
+/** Under the task's folder, or not open when the task was prepared. In doubt it was open before. */
+function fromThisRun(doc: Doc, dir: string, before: Doc[] | undefined): boolean {
+  // macOS names /tmp also /private/tmp.
+  if (doc.path?.replace(/^\/private(?=\/tmp\/)/, "").startsWith(`${dir}/`)) return true;
+  if (!before) return false;
+  return !before.some((was) => (was.path && doc.path ? was.path === doc.path : was.name === doc.name));
+}
+
+/** Closes what this run opened in a program that ran before; returns how many. */
+async function closeOwn(mac: Mac, program: string, dir: string, before: Doc[] | undefined): Promise<number> {
+  // A program that was quit meanwhile has nothing open, and is not started again.
+  if (!(await pidsOf(mac, program)).length) return 0;
+  const own = async () => (await documents(mac, program)).filter((doc) => fromThisRun(doc, dir, before));
+  const found = await own();
+  if (!found.length) return 0;
+  await closeDocuments(mac, program, found);
+  const left = (await own()).length;
+  if (left) throw new Unjudged(`${left} of its documents did not close`);
+  return found.length;
+}
+
 async function clean(task: Task, name: string, mac: Mac): Promise<number> {
   const dir = resolve(dirOf(name, task.id));
   if (!dir.startsWith(`${ROOT}/`)) throw new Error(`clean: ${dir} is not under ${ROOT}`);
@@ -110,12 +140,21 @@ async function clean(task: Task, name: string, mac: Mac): Promise<number> {
   const run = existsSync(runFile(dir)) ? (JSON.parse(readFileSync(runFile(dir), "utf8")) as Run) : null;
   const ended: number[] = [];
   const end = (pid: number) => { mac.kill(pid); ended.push(pid); };
+  let failed = false;
   if (run) {
     for (const [program, before] of Object.entries(run.before)) {
       // Chrome is known by its own profile, whatever ran before.
       if (program === "Google Chrome") (await chromePids(mac, join(dir, "chrome"))).filter((pid) => !before.includes(pid)).forEach(end);
       else if (!before.length) (await pidsOf(mac, program)).forEach(end);
-      else mac.say(`${program} ran before and is left open; documents of this task may still be open in it: ${dir}`);
+      else if (DOCUMENT_PROGRAMS.includes(program)) {
+        try {
+          const closed = await closeOwn(mac, program, dir, run.documents?.[program]);
+          mac.say(`${program} ran before and is left open; documents of this task closed: ${closed}.`);
+        } catch (e) {
+          failed = true;
+          mac.say(`The documents of this task in ${program} could not be closed: ${(e as Error).message}.`);
+        }
+      } else mac.say(`${program} ran before and is left open; documents of this task may still be open in it: ${dir}`);
     }
     if (run.server) {
       const ours = (await processes(mac, "command")).some((p) => p.pid === run.server!.pid && p.command.includes(`serve ${task.id} --run ${name}`));
@@ -125,6 +164,11 @@ async function clean(task: Task, name: string, mac: Mac): Promise<number> {
   }
   // A program that is still writing would bring the folder back.
   await waitFor(mac, async () => (ended.some((pid) => mac.alive(pid)) ? undefined : true));
+  // The folder and its list stay, so that clean can be run again.
+  if (failed) {
+    mac.say(`Task ${task.id} of run ${name} is not fully cleaned up: run \`clean ${task.id} --run ${name}\` again.`);
+    return COULD_NOT;
+  }
   rmSync(dir, { recursive: true, force: true });
   mac.say(`Task ${task.id} of run ${name} is cleaned up.`);
   return 0;

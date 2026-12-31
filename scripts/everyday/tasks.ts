@@ -2,12 +2,14 @@
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as f from "./files.ts";
-import { frontApp, loudness, must, setLoudness, type Mac } from "./mac.ts";
+import { frontApp, loudness, must, setLoudness, type Doc, type Mac } from "./mac.ts";
 
 /** What prepare must remember. */
 export interface Run {
   id: number;
   before: Record<string, number[]>;
+  /** What was open in a document program that already ran. Runs made before this was kept have none. */
+  documents?: Record<string, Doc[]>;
   loudness?: number;
   server?: { pid: number; port: number };
   chrome?: number[];

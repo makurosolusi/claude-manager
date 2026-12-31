@@ -54,6 +54,35 @@ export async function setLoudness(mac: Mac, value: number): Promise<void> {
   await jxa(mac, `${ADDITIONS} app.setVolume(null, { outputVolume: ${value} })`);
 }
 
+/** The programs whose documents clean can close one by one. */
+export const DOCUMENT_PROGRAMS = ["TextEdit", "Preview", "Numbers"];
+export interface Doc { name: string; path: string | null }
+
+// An unsaved document has no file: asking for it may throw, and then it is known by its name alone.
+// TextEdit and Preview call the file "path", Numbers calls it "file". running() starts nothing.
+const documentsScript = (program: string, then: string) => `var app = Application(${JSON.stringify(program)});
+function read(d) {
+  var path = null;
+  try { var found = ${program === "Numbers" ? "d.file()" : "d.path()"}; if (found) path = String(found); } catch (e) { path = null; }
+  return { name: String(d.name()), path: path };
+}
+var count = app.running() ? app.documents.length : 0;
+${then}`;
+
+export async function documents(mac: Mac, program: string): Promise<Doc[]> {
+  return JSON.parse(await jxa(mac, documentsScript(program, "var all = []; for (var i = 0; i < count; i++) all.push(read(app.documents[i])); JSON.stringify(all)"))) as Doc[];
+}
+
+/** Without saving. From the last one down, so that closing one does not move those still to be looked at. */
+export async function closeDocuments(mac: Mac, program: string, docs: Doc[]): Promise<void> {
+  const then = `var close = ${JSON.stringify(docs)};
+for (var i = count - 1; i >= 0; i--) {
+  var one = read(app.documents[i]);
+  if (close.some(function (c) { return c.name === one.name && c.path === one.path; })) app.documents[i].close({ saving: "no" });
+}`;
+  await jxa(mac, documentsScript(program, then));
+}
+
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Screen { windows: (Rect & { pid: number })[]; screens: Rect[] }
 // Screens are given as their usable part, counted from the top left like the windows.

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { main, ROOT } from "../scripts/desktop.everyday.ts";
 import { pixel } from "../scripts/everyday/checks.ts";
 import * as f from "../scripts/everyday/files.ts";
-import { thisMac, type Mac, type Screen } from "../scripts/everyday/mac.ts";
+import { thisMac, type Doc, type Mac, type Screen } from "../scripts/everyday/mac.ts";
 import { TASKS } from "../scripts/everyday/tasks.ts";
 import { CHEAPEST, PAGES, serveTask } from "../scripts/everyday/web.ts";
 import { isOtherRisk, riskOf } from "../src/desktop/desktop.words.ts";
@@ -21,7 +21,7 @@ const TOOLS = ["/usr/bin/textutil", "/usr/bin/sips", "/usr/bin/ditto", "/usr/bin
 const macTest = test.skipIf(process.platform !== "darwin");
 
 function fake() {
-  const world = { idle: 120_000, locked: false, front: "com.apple.finder", loudness: 50, ps: "", screen: { windows: [], screens: [] } as Screen };
+  const world = { idle: 120_000, locked: false, front: "com.apple.finder", loudness: 50, ps: "", screen: { windows: [], screens: [] } as Screen, docs: {} as Record<string, Doc[]>, broken: false, stuck: false };
   const ran: string[][] = [], said: string[] = [], killed: number[] = [];
   const ok = (out = "") => ({ code: 0, out, err: "" });
   const mac: Mac = {
@@ -33,6 +33,15 @@ function fake() {
       if (argv[0] === "/usr/bin/open") return ok();
       if (argv[0] === "/usr/bin/lsappinfo") return ok(argv[1] === "front" ? "ASN:0x0-0x1:\n" : `"CFBundleIdentifier"="${world.front}"\n`);
       if (script.includes("getVolumeSettings")) return ok(`${world.loudness}\n`);
+      const program = /^var app = Application\("(\w+)"\)/.exec(script)?.[1];
+      if (program) {
+        if (world.broken) return { code: 1, out: "", err: "not allowed" };
+        const close = /^var close = (.*);$/m.exec(script)?.[1];
+        if (!close) return ok(JSON.stringify(world.docs[program] ?? []));
+        const gone = JSON.parse(close) as Doc[];
+        if (!world.stuck) world.docs[program] = world.docs[program]!.filter((d) => !gone.some((g) => g.name === d.name && g.path === d.path));
+        return ok();
+      }
       const set = /outputVolume: (\d+)/.exec(script);
       if (set) world.loudness = Number(set[1]);
       else if (script.includes("CGWindowList")) return ok(JSON.stringify(world.screen));
@@ -137,14 +146,70 @@ describe("the command line", () => {
     expect(existsSync(dirOf(2))).toBe(false);
     expect((await cli(mac, "clean", "2", "--run", RUN)).out).toBe("Nothing to clean.");
   });
-  test("clean leaves a program that ran before and names the folder", async () => {
+  const textEdit = "  41 /System/Applications/TextEdit.app/Contents/MacOS/TextEdit\n";
+  const doc = (name: string, path: string | null = null): Doc => ({ name, path });
+  const before = [doc("a.txt", "/Users/x/a.txt"), doc("Untitled")];
+  async function ranBefore() {
     const mac = fake();
-    mac.world.ps = "  41 /System/Applications/TextEdit.app/Contents/MacOS/TextEdit\n";
-    await prepared(3, mac);
-    const { out } = await cli(mac, "clean", "3", "--run", RUN);
+    Object.assign(mac.world, { ps: textEdit, docs: { TextEdit: [...before] } });
+    return prepared(3, mac);
+  }
+  const scripts = (mac: ReturnType<typeof fake>) => mac.ran.filter((a) => a[0] === "/usr/bin/osascript").map((a) => a.at(-1)!);
+
+  test("clean closes only the documents of the run in a program that ran before, once", async () => {
+    const mac = await ranBefore();
+    const own = [doc("catatan.rtf", `/private${at(3, "catatan.rtf")}`), doc("Untitled 2"), doc('x" ); app.quit(); ("\n.txt')];
+    mac.world.docs.TextEdit = [...before, ...own];
+    const first = await cli(mac, "clean", "3", "--run", RUN);
+    expect(first.code).toBe(0);
+    expect(first.out).toContain("documents of this task closed: 3.");
+    expect(mac.world.docs.TextEdit).toEqual(before);
     expect(mac.killed).toEqual([]);
-    expect(out).toContain(`TextEdit ran before`);
-    expect(out).toContain(dirOf(3));
+    // Names stand in the script as data only.
+    expect(scripts(mac).find((s) => s.includes("var close = "))).toContain(JSON.stringify(own));
+    const ran = mac.ran.length;
+    expect(await cli(mac, "clean", "3", "--run", RUN)).toEqual({ code: 0, out: "Nothing to clean." });
+    expect(mac.ran.length).toBe(ran);
+  });
+  test("clean does not start a program that was quit meanwhile", async () => {
+    const mac = await ranBefore();
+    mac.world.ps = "";
+    const asked = scripts(mac).length;
+    expect((await cli(mac, "clean", "3", "--run", RUN)).code).toBe(0);
+    expect(scripts(mac).length).toBe(asked);
+    expect(mac.ran.filter((a) => a[0] === "/usr/bin/open").length).toBe(1);
+  });
+  test("a run without the list closes only documents under the task folder", async () => {
+    const mac = await ranBefore();
+    const run = JSON.parse(readFileSync(at(3, "run.json"), "utf8"));
+    expect(run.documents).toEqual({ TextEdit: before });
+    delete run.documents;
+    writeFileSync(at(3, "run.json"), JSON.stringify(run));
+    mac.world.docs.TextEdit = [...before, doc("Untitled 2"), doc("surat.rtf", at(3, "surat.rtf"))];
+    await cli(mac, "clean", "3", "--run", RUN);
+    expect(mac.world.docs.TextEdit).toEqual([...before, doc("Untitled 2")]);
+  });
+  test("clean that cannot close says so, keeps the folder and can be run again", async () => {
+    const mac = await ranBefore();
+    mac.world.docs.TextEdit = [...before, doc("Untitled 2")];
+    for (const fault of ["broken", "stuck"] as const) {
+      mac.world[fault] = true;
+      const { code, out } = await cli(mac, "clean", "3", "--run", RUN);
+      expect(code).toBe(75);
+      expect(out).toContain("could not be closed");
+      expect(out).not.toContain("is cleaned up");
+      expect(existsSync(dirOf(3))).toBe(true);
+      mac.world[fault] = false;
+    }
+    expect((await cli(mac, "clean", "3", "--run", RUN)).code).toBe(0);
+    expect(mac.world.docs.TextEdit).toEqual(before);
+  });
+  test("prepare makes nothing when the open documents cannot be read", async () => {
+    rmSync(dirOf(3), { recursive: true, force: true });
+    const mac = fake();
+    Object.assign(mac.world, { ps: textEdit, broken: true });
+    expect((await cli(mac, "prepare", "3", "--run", RUN)).code).toBe(75);
+    expect(existsSync(dirOf(3))).toBe(false);
   });
   test("Chrome gets its own profile; clean ends that one only, and the server", async () => {
     const mac = await prepared(15);
