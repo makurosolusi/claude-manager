@@ -64,7 +64,7 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; id: string; tab: boolean } | null>(null);
   /** The strip's split button that is open: the terminal it splits and the button that gets the focus back. */
   const [splitMenu, setSplitMenu] = useState<{ at: { x: number; y: number }; id: string; from: HTMLElement } | null>(null);
-  const [ending, setEnding] =useState<{ id: string; name: string; command: string } | null>(null);
+  const [ending, setEnding] = useState<{ id: string; name: string; command: string } | null>(null);
   const [say, setSay] = useState<Say | null>(null);
   const [said, setSaid] = useState("");
   const closeSay = useCallback(() => setSay(null), []);

@@ -1,6 +1,6 @@
 // The open Terminal card: the last lines and the state of one shell, read over the page's shared connection. Loaded on demand.
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronRight, CircleCheck, CircleHelp, CirclePlay,SquareTerminal, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, CircleCheck, CircleHelp, CirclePlay, SquareTerminal, TriangleAlert } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { StaleNote } from "@/components/workspace.dock.cards.tsx";
