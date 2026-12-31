@@ -262,11 +262,11 @@ export function TerminalWidget({ root, list, onLeave }: { root?: string; list: D
               {shell.owner && <span title={t.opener(personName(shell.owner.name))} className="min-w-0 truncate rounded bg-primary/15 px-1">{personName(shell.owner.name)}</span>}
               {shell.ports[0] !== undefined && <span className="shrink-0 rounded bg-primary/15 px-1 tabular-nums">:{shell.ports[0]}</span>}
               {/* The span, since the button sits in its tooltip's own box and cannot push itself to the edge. */}
-              <span className="ml-auto flex shrink-0"><IconButton label={t.go} onClick={() => go(shell.id)} className="size-7 max-sm:size-11"><ChevronRight aria-hidden className="size-3.5" /></IconButton></span>
+              <span className="ml-auto flex shrink-0"><IconButton label={t.go} onClick={() => go(shell.id)} className="relative size-7 max-sm:after:absolute max-sm:after:-inset-2 max-sm:after:content-['']"><ChevronRight aria-hidden className="size-3.5" /></IconButton></span>
             </div>
             {view!.lines.length ? (
               // Pointer only: the button above is the keyboard's way to the same place.
-              <div onClick={() => go(shell.id)} className="min-w-0 cursor-pointer overflow-hidden rounded-md border bg-background px-2 py-1.5 font-mono text-[11px] leading-4 text-foreground">
+              <div onClick={() => go(shell.id)} className="min-w-0 cursor-pointer overflow-hidden rounded-md bg-muted/50 px-2 py-1.5 font-mono text-[11px] leading-4 text-foreground">
                 {view!.lines.map((line, i) => <div key={i} title={line} className="overflow-hidden text-ellipsis whitespace-pre">{line}</div>)}
               </div>
             ) : (!view!.ready || shell.state === "running") && <p role="status" className="text-muted-foreground">{view!.ready ? t.waiting : t.loading}</p>}

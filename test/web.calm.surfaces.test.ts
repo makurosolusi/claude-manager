@@ -17,6 +17,7 @@ const ALLOWED: Record<string, string> = {
   "components/gantt.header.tsx": "the today marker on a time axis",
   "components/ui/button.tsx": "the outline button is a control; its focus style is on the shared base line",
   "components/ui/input.tsx": "the shared text input; its focus style is on the next line",
+  "components/workspace.shell.panes.tsx": "where a dragged terminal tab lands: seen only during the drag",
 };
 
 async function offenders(): Promise<Map<string, string[]>> {
