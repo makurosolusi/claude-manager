@@ -369,9 +369,13 @@ test("the hub: a page that did not answer is chosen again after its late answer"
 
 test("the hub: a key reaches one page on a real socket, its answer makes the sign, closing clears it", async () => {
   const { hub, signs, until, connect, opens, stop } = realHub();
-  const { ws, frames } = connect("p1");
+  const { ws, frames, say } = connect("p1");
   try {
     await until(() => frames.some((f) => f.type === "changed"));
+    // As every page does once it is connected; one that says nothing of its voice (a terminal's own window) gets no key.
+    say({ type: "vpage", audio: true, visible: true, input: true, talk: false });
+    say({ type: "ping" });
+    await until(() => frames.some((f) => f.type === "pong"));
     hub.outside.event({ ev: "key", id: "dictate", down: true });
     await until(() => frames.some((f) => f.type === "vkey"));
     ws.send(JSON.stringify({ type: "vkeyed", press: frames.find((f) => f.type === "vkey")!.press, state: "on", say: "Rec" }));
