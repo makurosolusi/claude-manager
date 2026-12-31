@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
-import { app, close, CLOSED, key, list, MAIL, NOTES, start, type } from "./desktop.tidy.rig.ts";
+import { HelperError } from "../src/desktop/desktop.client.ts";
+import type { Snap } from "../src/desktop/desktop.types.ts";
+import { A, B, MIN, type Rig, see } from "./desktop.rig.ts";
+import { app, AREA, asking, close, CLOSED, key, list, MAIL, NOTES, start, type } from "./desktop.tidy.rig.ts";
 import { useTempHome } from "./test.home.ts";
 
 // A program that the agent itself started may bring back a draft of the owner late. `release --close` drops the agent's text there only
-// when no window is on the screen, or was, that nobody recorded. The other proofs are in desktop.tidy.proof.test.ts.
+// when no window is on the screen, or was, that nobody recorded; and in the window it started with only when that was seen to be empty
+// before the agent's first step. The other proofs are in desktop.tidy.proof.test.ts.
 
 useTempHome();
 
@@ -93,6 +97,134 @@ for (const [when, later] of LATE) {
     expect(got).toMatchObject({ ok: true, tidied: expect.arrayContaining([expect.stringMatching(/^Left open: "Untitled" in TextEdit/)]) });
   });
 }
+
+const HINT = 'Left open: "Untitled" in TextEdit, with text you typed. If it was only a test: claude-manager desktop release --close';
+const HIS = 'Left open: "Untitled" in TextEdit. It may also hold text of the owner, so nothing in it is dropped.';
+const clicks = (sent: string[]) => sent.filter((s) => s.startsWith("click"));
+/** It stays with its text, Delete was never pressed, and no question is left on the screen. */
+async function stays({ r, mac }: ReturnType<typeof fresh>, line = HIS) {
+  const text = mac.wins.find((w) => w.id === 100)!.text;
+  expect(await close(r)).toEqual({ ok: true, tidied: [line] });
+  expect([mac.wins.find((w) => w.id === 100)?.text, clicks(mac.sent), asking(r, 100)]).toEqual([text, [], false]);
+}
+/** A look that fits is followed by a read, and nothing else here reads. */
+const reads = (r: Rig) => r.rig.count("read");
+
+test("text in the empty window a program started with is dropped, at once or after a first release", async () => {
+  for (const first of [false, true]) {
+    const { r, mac } = fresh();
+    await list(r, [app("TextEdit"), type("a test")]);
+    if (first) expect(await r.broker.agent({ agent: A, do: "release" })).toEqual({ ok: true, tidied: [HINT] });
+    expect(await close(r)).toEqual(CLOSED);
+    expect(mac.ids()).toEqual([7]);
+    expect(mac.sent).toEqual(["type 100", "close 100", "click 100"]);
+  }
+});
+
+test("it is looked at once, before the first step that may change it, and no other window is", async () => {
+  const { r } = fresh();
+  await list(r, [app("TextEdit"), type("one"), type("two"), key("backspace")]);
+  await list(r, [type("three")]);
+  expect(reads(r)).toBe(1);
+  const calls = r.rig.calls.map((c) => c.m);
+  expect(calls.indexOf("read")).toBeLessThan(calls.indexOf("act"));
+
+  const other = start(NOTES);
+  await list(other.r, [key("cmd+n"), type("one"), type("two")]);
+  expect(reads(other.r)).toBe(0);
+  const both = fresh();
+  await list(both.r, [app("TextEdit"), key("cmd+n"), type("one")]);
+  expect(reads(both.r)).toBe(0);
+});
+
+test("a window that already held something stays, and its first release gives no hint", async () => {
+  for (const read of [undefined, () => ({ text: "" })]) { // the "Edited" in its title is enough
+    const d = fresh();
+    d.mac.starts = [{ title: "Untitled", text: "his draft" }];
+    if (read) d.r.rig.on.read = read;
+    await list(d.r, [app("TextEdit"), type("x")]);
+    expect(await d.r.broker.agent({ agent: A, do: "release" })).toEqual({ ok: true, tidied: ['Left open: "Untitled" in TextEdit, with text you typed. It may also hold text of the owner, so nothing in it is dropped.'] });
+    await stays(d);
+  }
+  // Its title does not always tell.
+  const d = fresh();
+  d.r.rig.on.read = () => ({ text: "his" });
+  await list(d.r, [app("TextEdit"), type("x")]);
+  await stays(d);
+});
+
+test("a look that is cut, fails or does not fit proves nothing", async () => {
+  /** The first one only: the step looks too, and works. */
+  const fail = (m: "see" | "read") => ({ rig }: Rig) => {
+    const works = rig.on[m];
+    rig.on[m] = () => (rig.on[m] = works, Promise.reject(new HelperError("not-found", "Not there.")));
+  };
+  const seen = (change: (snap: Snap) => object) => (r: Rig) => {
+    const look = r.rig.on.see!;
+    r.rig.on.see = async (f) => change(((await look(f)) as unknown as { snap: Snap }).snap) as Record<string, unknown>;
+  };
+  const cases: Record<string, (r: Rig) => unknown> = {
+    partly: seen((snap) => ({ snap, partly: true })),
+    "two text areas": seen((snap) => ({ snap: { ...snap, nodes: [...snap.nodes, { ...AREA, ref: 901 }] } })),
+    "no text area": seen((snap) => ({ snap: { ...snap, nodes: [] } })),
+    "another window": seen((snap) => ({ snap: { ...snap, windowId: 7 } })),
+    "no look": fail("see"),
+    "not read": fail("read"),
+    "read in part": (r) => (r.rig.on.read = () => ({ text: "", more: 10 })),
+  };
+  for (const [what, set] of Object.entries(cases)) {
+    const d = fresh(), { see: look, read } = d.r.rig.on;
+    set(d.r);
+    await list(d.r, [app("TextEdit"), type("x")]);
+    Object.assign(d.r.rig.on, { see: look, read });
+    const before = reads(d.r);
+    await list(d.r, [type("y")]);
+    expect([what, reads(d.r)]).toEqual([what, before]); // it is not tried again
+    await stays(d);
+  }
+});
+
+test("a step before the look, of this agent or another, leaves nothing to prove", async () => {
+  const d = fresh();
+  await list(d.r, [app("TextEdit")]);
+  await d.r.broker.agent({ agent: A, do: "act", act: { verb: "key", snap: await see(d.r), keys: "backspace" } });
+  await list(d.r, [type("x")]);
+  expect(d.r.rig.count("read")).toBe(0);
+  await stays(d);
+
+  const other = fresh();
+  await list(other.r, [app("TextEdit")]);
+  await other.r.rig.advance(121_000); // A is idle, so B gets the Mac
+  await list(other.r, [type("from B")], B);
+  await other.r.broker.agent({ agent: B, do: "release" });
+  await list(other.r, [type("x")]);
+  expect(other.r.rig.count("read")).toBe(0);
+  await stays(other, 'Left open: "Untitled" in TextEdit, the owner or another agent may have used it.');
+});
+
+test("a list with the numbers of an older look gets no second one", async () => {
+  const d = fresh();
+  await list(d.r, [app("TextEdit")]);
+  const snap = await see(d.r);
+  const got = await d.r.broker.agent({ agent: A, do: "run", snap, steps: [{ line: 1, text: "", ...type("x") }] });
+  expect(got.ok && got.run?.stop).toBeUndefined();
+  expect(reads(d.r)).toBe(0);
+  await stays(d);
+});
+
+test("the owner's hand in that window, or a time without watching, keeps its text", async () => {
+  const his = fresh();
+  await list(his.r, [app("TextEdit"), type("x")]);
+  his.mac.ownerClicks(100);
+  await his.r.rig.advance(6_000);
+  await stays(his, 'Left open: "Untitled" in TextEdit, the owner or another agent may have used it.');
+
+  const unwatched = fresh();
+  await list(unwatched.r, [app("TextEdit"), type("x")]);
+  unwatched.r.rig.skip(3 * MIN);
+  unwatched.mac.raise(7);
+  await stays(unwatched);
+});
 
 test("in a program that ran before, the owner's other windows do not matter, and stay", async () => {
   const { r, mac } = start(NOTES, { id: 5, pid: 10, title: "Letter", text: "his" });

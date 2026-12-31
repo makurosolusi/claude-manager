@@ -1,0 +1,1 @@
+**Agents clean up their test windows on your Mac.** An empty window that came with a program an agent started is now closed again with the agent's text, and no "save?" question is left open. If the window may hold text of yours, it stays.

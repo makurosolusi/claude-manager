@@ -1,8 +1,8 @@
 import { HelperError } from "../desktop/desktop.client.ts";
 import { BROWSER_IDS } from "../desktop/desktop.gate.ts";
 import { cut } from "../desktop/desktop.look.ts";
-import { createOpened, type Opened, opener, staysInTab, unedited, writes } from "../desktop/desktop.opened.ts";
-import { type Act, type Named, QUIET_MS, type Snap, type Step } from "../desktop/desktop.types.ts";
+import { createOpened, isBlank, isEdited, type Opened, opener, staysInTab, unedited, writes } from "../desktop/desktop.opened.ts";
+import { type Act, type Named, QUIET_MS, type ReadAnswer, type Snap, type Step } from "../desktop/desktop.types.ts";
 import { createCount } from "./desktop.count.ts";
 import { type BrokerDeps, errorText } from "./desktop.deps.ts";
 import { type Front, type Job, type Mark, pinned, type StepHost, type Stepped, type Turn } from "./desktop.step.ts";
@@ -50,6 +50,8 @@ export function createRecord(host: RecordHost) {
   /** Tabs that need not be the one in front any more: their title is not read from the window again. In a browser's window it no longer tells of its text. */
   const loose = new WeakSet<Opened>();
   const { young, seen, own, count, counted } = createCount(deps, opened);
+  /** Windows that a step went to, or that were looked at before it: what is in them now does not tell what was. */
+  const touched = new Set<number>();
   let unsample: (() => void) | null = null, handAt = -Infinity;
   /** The last look whether he is watched, the last request that kept that on, and the last list. */
   let checkedAt = -Infinity, keptAt = -Infinity, workedAt = -Infinity;
@@ -65,7 +67,7 @@ export function createRecord(host: RecordHost) {
     return { ...e, wrote: all.some((x) => x.wrote), his: all.some((x) => x.his), sure: all.every((x) => x.sure) };
   };
   const entry = (turn: Turn, kind: Opened["kind"], { pid, bundleId, app }: Front, windowId: number, start = false, made = false): Opened =>
-    ({ agent: turn.agent.id, kind, pid, bundleId, app, windowId, title: "", wrote: false, his: false, start, told: false, made, sure: host.watched() !== null, young: young.has(pid) });
+    ({ agent: turn.agent.id, kind, pid, bundleId, app, windowId, title: "", wrote: false, his: false, start, told: false, made, sure: host.watched() !== null, young: young.has(pid), empty: false });
 
   /** The window at work as it is now. Null: it cannot be told; the step itself finds out what is wrong. */
   const look = (turn: Turn): Promise<Front | null> => host.request<{ front: Front }>("front", pinned(turn)).then((r) => r.front, () => null);
@@ -118,13 +120,37 @@ export function createRecord(host: RecordHost) {
 
   // ---- record ----
 
+  /** The window this turn works in; null: it cannot be told. */
+  const windowOf = ({ behind }: Turn): number | null => (typeof behind === "object" ? behind.windowId : behind === undefined ? top() : null);
   /** Before an act of any agent is sent. A window that another agent opened counts as used from then on. */
-  function acted({ agent, behind, pid }: Turn, act: Act) {
-    if (!opened.size() || opener(act)) return;
-    const at = typeof behind === "object" ? behind.windowId : behind === undefined ? top() : null;
+  function acted(turn: Turn, act: Act) {
+    if ((!opened.size() && !young.size) || opener(act)) return; // a young program's window may be there and not be listed yet
+    const { agent, behind, pid } = turn, at = windowOf(turn);
+    if (at !== null) touched.add(at);
     opened.others(agent.id, at, pid ?? null);
     // Behind, keys go to the program's own main window, whichever is meant.
-    if (behind !== undefined && (act.verb === "key" || act.verb === "type")) opened.others(agent.id, null, pid ?? null);
+    const main = behind !== undefined && (act.verb === "key" || act.verb === "type");
+    if (main) opened.others(agent.id, null, pid ?? null);
+    if (main || at === null) for (const e of opened.all()) if (pid === undefined || e.pid === pid) touched.add(e.windowId);
+  }
+
+  /**
+   * Directly before a step that may change the window at work: is the one its program started with still empty? Looked at once, and what is
+   * not seen is not proven. A look does not tell the text of a field, so that is read. A list with numbers of an older look gets none: the
+   * helper would forget that one.
+   */
+  async function blank({ book, turn, snap: older }: Job, step: Step): Promise<void> {
+    if (!book || older !== undefined || !(step.do === "draw" || (step.do === "act" && !opener(step.act)))) return;
+    const mine = opened.of(turn.agent.id).filter((o) => o.start && !touched.has(o.windowId));
+    const at = mine.length ? windowOf(turn) : null, e = mine.find((o) => o.windowId === at);
+    if (!e) return;
+    touched.add(e.windowId);
+    const got = await host.request<{ snap: Snap; partly?: boolean }>("see", { image: false, ...pinned(turn) }).catch(() => null); // not seen is not proven
+    if (!got || got.partly || got.snap.windowId !== e.windowId) return;
+    const { id: snap, title, nodes } = got.snap, [area, more] = nodes.filter((n) => n.role === "AXTextArea");
+    if (!area || more || !isBlank(title) || isEdited(title)) return;
+    const held = await host.request<ReadAnswer>("read", { at: { ref: area.ref }, snap, ...pinned(turn) }).catch(() => null); // the same
+    e.empty = held?.text === "" && !held.more;
   }
 
   /** Others may have changed tabs by now. */
@@ -237,9 +263,10 @@ export function createRecord(host: RecordHost) {
 
   function clear() {
     opened.all().forEach((e) => opened.drop(e));
+    touched.clear();
     unsample?.();
     unsample = null;
   }
 
-  return { opened, open, whole, counted, look, find, top, handNow, check, keeps, acted, loosen, begin, note, before, after, end, ran, came, hand, clear };
+  return { opened, open, whole, counted, look, find, top, handNow, check, keeps, acted, blank, loosen, begin, note, before, after, end, ran, came, hand, clear };
 }

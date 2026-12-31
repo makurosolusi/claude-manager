@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createOpened, isBlank, type Now, type Opened, opener, plan, siteAhead, siteOf, staysInTab, writes } from "../src/desktop/desktop.opened.ts";
 import type { Step, StepAct } from "../src/desktop/desktop.types.ts";
 
-const entry = (over: Partial<Opened> = {}): Opened => ({ agent: "agent-a", kind: "window", pid: 10, bundleId: "com.apple.TextEdit", app: "TextEdit", windowId: 5, title: "Untitled", wrote: false, his: false, start: false, told: false, made: true, sure: true, young: false, ...over });
+const entry = (over: Partial<Opened> = {}): Opened => ({ agent: "agent-a", kind: "window", pid: 10, bundleId: "com.apple.TextEdit", app: "TextEdit", windowId: 5, title: "Untitled", wrote: false, his: false, start: false, told: false, made: true, sure: true, young: false, empty: false, ...over });
 const now = (over: Partial<Now> = {}): Now => ({ frontId: 1, titles: [{ id: 5, title: "Untitled" }], protectedApp: false, ...over });
 
 test("blank pages and empty documents", () => {
@@ -130,6 +130,21 @@ test("text is dropped only with every proof; without one the window is closed in
   for (const over of [{ made: false }, { sure: false }, { start: true }]) expect(plan(entry({ wrote: true, ...over }), now(), true)).toBe("close");
   expect(plan(entry({ kind: "tab", wrote: true }), now(), true)).toBe("close");
   expect(plan(entry({ wrote: true, his: true }), now(), true)).toBe("keep");
+});
+
+test("in the window a program started with, `empty` is the proof, and it goes with `wrote` when the title changes", () => {
+  const first = { start: true, made: false, wrote: true, empty: true };
+  expect(plan(entry(first), now({ frontId: 5 }), true)).toBe("discard");
+  expect(plan(entry(first), now(), false)).toBe("keep");
+  for (const over of [{ empty: false }, { empty: false, made: true }, { sure: false }]) expect(plan(entry({ ...first, ...over }), now(), true)).toBe("close");
+  expect(plan(entry({ ...first, his: true }), now(), true)).toBe("keep");
+  expect(plan(entry({ made: false, wrote: true, empty: true }), now(), true)).toBe("close"); // no window of the start
+  const opened = createOpened();
+  opened.add(entry(first));
+  opened.titled(5, "Untitled — Edited");
+  expect(opened.all()[0]!.empty).toBe(true);
+  opened.titled(5, "Untitled 2");
+  expect(opened.all()[0]).toMatchObject({ wrote: false, empty: false });
 });
 
 test("one window too many takes `made` from what was opened in a program just started, and only there", () => {

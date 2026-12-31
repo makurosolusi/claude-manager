@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { HelperError } from "../src/desktop/desktop.client.ts";
 import { act, B, MIN, see, type Win } from "./desktop.rig.ts";
-import { app, close, CLOSED, key, list, MAIL, NOTES, start, to, type } from "./desktop.tidy.rig.ts";
+import { app, asking, close, CLOSED, escs, key, list, MAIL, NOTES, start, to, type } from "./desktop.tidy.rig.ts";
 import { useTempHome } from "./test.home.ts";
 
 // `release --close` drops text only when everything speaks for it: the agent's own step made the window, only that agent typed in it, and
@@ -79,7 +79,7 @@ test("a new list after an unwatched time does not make up for it", async () => {
   await list(r, [type(" more")]);
   await close(r);
   expect(mac.ids()).toEqual([100, 6]);
-  expect(mac.sent.at(-1)).toBe("esc 100");
+  expect(mac.sent.at(-1)).toBe("cancel 100");
 });
 
 test("a lost connection ends the watch", async () => {
@@ -91,7 +91,7 @@ test("a lost connection ends the watch", async () => {
   expect(mac.sent.filter((s) => s.startsWith("click"))).toEqual([]);
 });
 
-test("the window a program starts with is never used as a new one, nor its text dropped", async () => {
+test("the window a program starts with is never used as a new one, nor is text dropped that was in it", async () => {
   const { r, mac } = start(MAIL);
   mac.starts = [{ title: "Untitled" }]; // it may hold what the owner never saved
   await list(r, [app("TextEdit"), key("cmd+n"), type("x")]);
@@ -103,7 +103,7 @@ test("the window a program starts with is never used as a new one, nor its text 
   expect(got).toMatchObject({ tidied: ["Closed 1 window you had opened.", expect.stringMatching(/^Left open: /)] });
 
   const typed = start(MAIL);
-  typed.mac.starts = [{ title: "Untitled" }];
+  typed.mac.starts = [{ title: "Untitled", text: "the owner's" }];
   await list(typed.r, [app("TextEdit"), type("x")]);
   await close(typed.r);
   expect(typed.mac.ids()).toEqual([100, 7]);
@@ -168,26 +168,26 @@ test("a program the agent started stays when all its windows are closed", async 
   expect([mac.ids(), killed, "endApp" in r.deps]).toEqual([[7], [], false]);
 });
 
-test("a question that is not surely the one about saving gets esc", async () => {
+test("a question that is not surely the one about saving is taken back: with its one Cancel, or else esc", async () => {
   const save = ["Delete", "Cancel", "Save"];
-  const cases: [buttons: string[], page: string[], drops: boolean][] = [
-    [["Löschen", "Abbrechen", "Sichern"], ["Delete"], false],
-    [["Löschen", "Abbrechen", "Sichern"], save, false],
-    [save, ["Delete"], false],
-    [save, ["Cancel"], false],
-    [["Delete", "Cancel"], [], false],
-    [["Delete", "Save"], [], false],
-    [["Don’t Save", "Cancel", "Save…"], ["Send"], true],
-    [["Hapus", "Batal", "Simpan…"], [], true],
+  const cases: [buttons: string[], page: string[], end: "click" | "cancel" | "esc"][] = [
+    [["Löschen", "Abbrechen", "Sichern"], ["Delete"], "esc"],
+    [["Löschen", "Abbrechen", "Sichern"], save, "esc"], // that Cancel is not in the question
+    [save, ["Delete"], "cancel"],
+    [save, ["Cancel"], "esc"],
+    [["Delete", "Cancel"], [], "cancel"],
+    [["Delete", "Save"], [], "esc"],
+    [["Don’t Save", "Cancel", "Save…"], ["Send"], "click"],
+    [["Hapus", "Batal", "Simpan…"], [], "click"],
   ];
-  for (const [buttons, page, drops] of cases) {
+  for (const [buttons, page, end] of cases) {
     const { r, mac } = start(NOTES);
     await list(r, [key("cmd+n"), type("a test")]);
     Object.assign(mac, { buttons, page });
-    await close(r);
-    expect(mac.ids()).toEqual(drops ? [6] : [100, 6]);
-    expect(mac.sent.at(-1)).toBe(drops ? "click 100" : "esc 100");
-    expect(mac.sent.filter((s) => s.startsWith("click"))).toHaveLength(drops ? 1 : 0);
+    const got = await close(r);
+    expect(mac.ids()).toEqual(end === "click" ? [6] : [100, 6]);
+    expect(mac.sent.slice(2)).toEqual(["close 100", ...(end === "esc" ? [] : [`${end} 100`])]);
+    expect([escs(r), JSON.stringify(got).includes("may still be on the screen")]).toEqual(end === "esc" ? [1, true] : [0, false]);
   }
 });
 
@@ -196,9 +196,9 @@ test("a look that did not read the whole window proves nothing", async () => {
   await list(r, [key("cmd+n"), type("a test")]);
   const look = r.rig.on.see!;
   r.rig.on.see = async (f) => ({ ...(await look(f)), partly: true });
-  await close(r);
+  expect(JSON.stringify(await close(r))).toContain("may still be on the screen");
   expect(mac.ids()).toEqual([100, 6]);
-  expect(mac.sent.at(-1)).toBe("esc 100");
+  expect([mac.sent.at(-1), escs(r), asking(r, 100)]).toEqual(["close 100", 1, true]);
 });
 
 test("a pop-up that becomes the main window after the click on the tab gets no cmd+w", async () => {

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { badSteps } from "../src/desktop/desktop.gate.ts";
 import { HelperError } from "../src/desktop/desktop.client.ts";
 import type { ActResult, Agent, Step } from "../src/desktop/desktop.types.ts";
-import { A, ask, B, desk, makeRig, MIN, NEVER, type Rig, see, settle, wait, type Win, why } from "./desktop.rig.ts";
+import { A, ask, B, MIN, NEVER, type Rig, see, settle, wait, type Win, why } from "./desktop.rig.ts";
+import { asking, escs, start } from "./desktop.tidy.rig.ts";
 import { useTempHome } from "./test.home.ts";
 
 // What an agent opened is closed again, on the real broker with a fake Mac. The numbers are the cases of docs/plans/desktop-reuse-tidy-2026-12.md
@@ -21,10 +22,6 @@ const CLOSE = "claude-manager desktop release --close";
 const OWN: Win = { id: 5, pid: 10, title: "Untitled" };
 const NOTES: Win = { id: 6, pid: 10, title: "Notes" };
 const MAIL: Win = { id: 7, pid: 1, title: "Inbox" };
-const start = (...wins: Win[]) => {
-  const r = makeRig();
-  return { r, mac: desk(r, wins.map((w) => ({ ...w, ...(w.tabs ? { tabs: [...w.tabs] } : {}) }))) };
-};
 const key = (keys: string) => ({ do: "act", act: { verb: "key", keys } }) as const;
 const type = (text: string) => ({ do: "act", act: { verb: "type", text } }) as const;
 const to = (title: string) => ({ do: "front", place: { at: "window", title } }) as const;
@@ -114,13 +111,40 @@ test("12: a window the owner clicked stays, also with --close and typed text", a
   }
 });
 
-test("13: a window that asks to save is left with esc", async () => {
+test("13: a window that asks to save stays, and its question is taken back with its own button", async () => {
   const { r, mac } = start(NOTES, OWN);
   await list(r, [key("cmd+n"), to("Notes")]);
   mac.asks = true;
   expect(await release(r)).toEqual({ ok: true, tidied: ['Left open: "Untitled" in TextEdit.'] });
   expect(mac.ids()).toEqual([6, 100, 5]);
-  expect(mac.sent.slice(1).map((s) => s.split(" ")[0])).toEqual(["close", "esc"]);
+  expect(mac.sent.slice(1).map((s) => s.split(" ")[0])).toEqual(["close", "cancel"]);
+  expect([asking(r, 100), escs(r)]).toEqual([false, 0]);
+});
+
+test("13: without one Cancel it gets esc, and a question that still stands is told", async () => {
+  for (const [buttons, page] of [[["Delete", "Save"], []], [["Delete", "Cancel", "Save"], ["Cancel"]]] as const) {
+    const { r, mac } = start(NOTES, OWN);
+    await list(r, [key("cmd+n"), to("Notes")]);
+    Object.assign(mac, { asks: true, buttons, page });
+    expect(await release(r)).toEqual({ ok: true, tidied: ['Left open: "Untitled" in TextEdit. Its question before closing may still be on the screen: look, and press Cancel.'] });
+    expect([mac.sent.at(-1), asking(r, 100), escs(r)]).toEqual(["close 100", true, 1]);
+  }
+});
+
+test("13: a tab whose page asks before it closes stays, and its question is taken back", async () => {
+  const { r, mac } = start(SAFARI, MAIL);
+  await list(r, [...youtube, to("Inbox")]);
+  const { act, see } = r.rig.on, asks = { text: "Leave this page?", buttons: ["Leave", "Cancel"] };
+  let open = false;
+  r.rig.on.act = (f) => {
+    const a = f.act as { verb: string; keys?: string };
+    if (a.keys === "cmd+w") return (open = true), { asks };
+    if (a.verb === "click" && open) return (open = false), {};
+    return act!(f);
+  };
+  r.rig.on.see = async (f) => (mac.page = open ? asks.buttons : [], see!(f));
+  expect(await release(r)).toEqual({ ok: true, tidied: ['Left open: "YouTube" in Safari.'] });
+  expect([open, escs(r), mac.tabs(8)]).toEqual([false, 0, ["News", "YouTube"]]);
 });
 
 test("14, 15: without a release it is closed after 10 minutes, or 60 s later while another agent works", async () => {

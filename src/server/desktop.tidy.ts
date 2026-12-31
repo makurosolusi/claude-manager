@@ -31,16 +31,20 @@ export type Tidy = ReturnType<typeof createTidy>;
 export function createTidy(host: TidyHost) {
   const record = createRecord(host);
   const { opened, open, whole, counted, look, find, top, handNow, check } = record;
+  const reuse = createReuse(host, record);
   /** The window that is being closed now, when its text may go with it. */
   let dropping: Opened | null = null;
+  /** These asked before closing, and nobody saw the question go. */
+  const standing = new WeakSet<Opened>();
   const timers = new Map<string, () => void>();
 
   const isGone = (turn: Turn): Promise<boolean> => host.request("front", pinned(turn)).then(() => false, (err) => err instanceof HelperError && err.code === "changed");
-  /** The window is gone, after what was sent had its effect. */
-  async function closed(pin: Turn): Promise<boolean> {
-    await host.request("settle", { max: SETTLE_MS, ...pinned(pin) }).catch(() => {}); // a window that closed has nothing to settle; the look tells
-    return isGone(pin);
-  }
+  /** What was sent has its effect. */
+  const calm = (pin: Turn) => host.request("settle", { max: SETTLE_MS, ...pinned(pin) }).catch(() => {}); // a window that closed has nothing to settle; the look tells
+  const closed = async (pin: Turn): Promise<boolean> => (await calm(pin), isGone(pin));
+  /** What a release may do with it, by what is known now. */
+  const planFor = (e: Opened, { bundleId, app }: Pick<Opened, "bundleId" | "app">, frontId: number | null, close: boolean) =>
+    plan({ ...whole(e), made: e.made && counted(e) }, { frontId, titles: [{ id: e.windowId, title: e.title }], protectedApp: protectedApp(bundleId, app) }, close);
   const click = (pin: Turn, at: { ref: number; snap: string }, tidy: true | "discard" = true) => host.act(pin, { verb: "click", snap: at.snap, at: { ref: at.ref } }, { tidy });
   const press = (pin: Turn, keys: string) => host.act(pin, { verb: "key", snap: "", keys }, { relook: true, tidy: true });
 
@@ -62,7 +66,7 @@ export function createTidy(host: TidyHost) {
         if (end === "closed") report.closed[e.kind]++;
       } else if (!stopped()) {
         e.told = true;
-        report.left.push(left(whole(e), end === "front", close));
+        report.left.push(left(e, end === "front", close));
       }
     }
     const now = top();
@@ -78,32 +82,48 @@ export function createTidy(host: TidyHost) {
     if (tab === "none" && !active) return "gone"; // it shows another page by now, or is closed: nobody can tell, so it is left alone
     if (e.kind === "window") e.title = now.title;
     const inFront = active && frontId === e.windowId;
-    const what = plan({ ...whole(e), made: e.made && counted(e) }, { frontId: inFront ? frontId : null, titles: [{ id: e.windowId, title: e.title }], protectedApp: protectedApp(now.bundleId, now.app) }, close);
+    const what = planFor(e, now, inFront ? frontId : null, close);
     if (what === "keep") return inFront ? "front" : "kept";
     if (tab) return typeof tab === "object" ? closeTab(e, pin, tab, active ? null : now.title) : "kept";
     dropping = what === "discard" ? e : null;
     const r = await host.act(pin, { verb: "window", snap: "", op: "close" }, { relook: true, tidy: true });
     if (!r.ok) return "kept";
-    if (r.asks && !(what === "discard" && (await discard(pin, r.asks)))) {
-      await press(pin, "esc");
-      return "kept";
-    }
+    if (r.asks) standing.add(e);
+    if (r.asks && !(what === "discard" && (await discard(pin, r.asks)))) return (await takeBack(e, pin, r.asks)) || !(await isGone(pin)) ? "kept" : "closed";
     return (await closed(pin)) ? "closed" : "kept";
+  }
+
+  /** The buttons of the whole window. `asked`: how many of them have a name that stands in the question. Null: not all were seen. */
+  async function buttons(pin: Turn, asks: string) {
+    const got = await host.request<{ snap: Snap; partly?: boolean }>("see", { image: false, ...pinned(pin) }).catch(() => null); // not seen is not proven
+    if (!got || got.partly) return null;
+    const { id, nodes } = got.snap, all = nodes.filter((n) => n.role === "AXButton");
+    const inIt = (n: { name: string }) => asks.includes(JSON.stringify(n.name.trim()));
+    const only = (names: readonly string[]) => {
+      const [one, more] = all.filter((n) => names.includes(n.name.trim()));
+      return one && !more ? { ref: one.ref, snap: id, inIt: inIt(one) } : null;
+    };
+    return { id, only, asked: all.filter(inIt).length };
   }
 
   /** Only in the question about saving. A look does not say what belongs to it, so the whole window must hold exactly one button of each kind. */
   async function discard(pin: Turn, asks: string): Promise<boolean> {
-    const got = await host.request<{ snap: Snap; partly?: boolean }>("see", { image: false, ...pinned(pin) }).catch(() => null); // not seen is not proven
-    if (!got || got.partly) return false;
-    const { id, nodes } = got.snap;
-    const only = (names: readonly string[]) => {
-      const all = nodes.filter((n) => n.role === "AXButton" && names.includes(n.name.trim()));
-      return all.length === 1 ? all[0]! : null;
-    };
-    const button = only(DISCARD);
-    if (!button || !only(SAVE) || !only(CANCEL) || !asks.includes(JSON.stringify(button.name.trim()))) return false;
-    host.found(pin, id);
-    return (await click(pin, { ref: button.ref, snap: id }, "discard")).ok;
+    const got = await buttons(pin, asks), button = got?.only(DISCARD);
+    if (!got || !button?.inIt || !got.only(SAVE) || !got.only(CANCEL)) return false;
+    host.found(pin, got.id);
+    return (await click(pin, button, "discard")).ok;
+  }
+
+  /** Takes the question back, so that none stays on the screen; true: it was seen to go. The helper sends no esc to a question behind other windows, so its own button goes first. */
+  async function takeBack(e: Opened, pin: Turn, asks: string): Promise<boolean> {
+    const was = await buttons(pin, asks), cancel = was?.only(CANCEL);
+    if (was && cancel?.inIt) {
+      host.found(pin, was.id);
+      await click(pin, cancel);
+    } else await press(pin, "esc");
+    await calm(pin);
+    const now = await buttons(pin, asks);
+    return !!now && (was ? now.asked < was.asked : now.asked === 0) && standing.delete(e);
   }
 
   /** `former`: the title of the tab that is in front now, when that is another one. */
@@ -115,23 +135,30 @@ export function createTidy(host: TidyHost) {
     let end: End = "kept";
     if ((await look(pin))?.title === e.title && (await isMain())) { // again: a pop-up may have come since
       const r = await press(pin, "cmd+w");
-      if (r.ok && r.asks) await press(pin, "esc");
-      else if (r.ok && ((await closed(pin)) || (await find(pin, { name: e.title, kind: "tab" })) === "none")) end = "closed";
+      if (r.ok && r.asks) {
+        standing.add(e);
+        await takeBack(e, pin, r.asks);
+      } else if (r.ok && ((await closed(pin)) || (await find(pin, { name: e.title, kind: "tab" })) === "none")) end = "closed";
     }
     const back = former ? await find(pin, { name: former, kind: "tab" }) : "none";
     if (typeof back === "object") await click(pin, back);
     return end;
   }
 
-  function left({ kind, title, app, his, wrote }: Opened, inFront: boolean, close: boolean): string {
-    const more = his ? ", the owner or another agent may have used it." : close ? "." : wrote ? `, with text you typed. If it was only a test: ${CLOSE_TOO}` : inFront ? `, in front. If the owner did not ask for it: ${CLOSE_TOO}` : ".";
-    return `Left open: ${title ? quoted(title) : `a ${kind}`} in ${app}${more}`;
+  function left(e: Opened, inFront: boolean, close: boolean): string {
+    const { kind, title, app, his, wrote } = whole(e);
+    /** --close would not drop its text either. */
+    const stays = wrote && kind === "window" && planFor(e, e, null, true) !== "discard";
+    const more = his ? ", the owner or another agent may have used it."
+      : stays ? `${close ? "" : ", with text you typed"}. It may also hold text of the owner, so nothing in it is dropped.`
+      : close ? "." : wrote ? `, with text you typed. If it was only a test: ${CLOSE_TOO}` : inFront ? `, in front. If the owner did not ask for it: ${CLOSE_TOO}` : ".";
+    return `Left open: ${title ? quoted(title) : `a ${kind}`} in ${app}${more}${standing.has(e) ? " Its question before closing may still be on the screen: look, and press Cancel." : ""}`;
   }
   /** What the agent reads after its release, also of what there was no time for. */
   function words(agent: string, report: Report): string[] {
     const { window, tab } = report.closed;
     const counts = ([["window", window], ["tab", tab]] as const).filter(([, n]) => n > 0).map(([what, n]) => `${n} ${what}${n > 1 ? "s" : ""}`);
-    return [...(counts.length ? [`Closed ${counts.join(" and ")} you had opened.`] : []), ...report.left, ...open(agent).map((e) => left(whole(e), false, true))];
+    return [...(counts.length ? [`Closed ${counts.join(" and ")} you had opened.`] : []), ...report.left, ...open(agent).map((e) => left(e, false, true))];
   }
 
   /** The agent is still at work: what it opened stays for as long again. */
@@ -150,7 +177,9 @@ export function createTidy(host: TidyHost) {
 
   const { begin, before, after, ran, came, hand, loosen, acted, keeps } = record;
   return {
-    begin, before, after, ran, came, reuse: createReuse(host, record), hand, loosen, acted, keeps, run, words, renew,
+    begin, before, after, ran, came, hand, loosen, acted, keeps, run, words, renew,
+    /** Directly before a step, once its window is the one at work. */
+    reuse: async (...[job, step, ahead]: Parameters<typeof reuse>) => (await record.blank(job, step), reuse(job, step, ahead)),
     /** The list of this job is over. */
     end: async (job: Parameters<typeof record.end>[0]) => (await record.end(job), renew(job.turn.agent)),
     has: (agent: string, close: boolean) => opened.of(agent).some((e) => close || !e.told),
