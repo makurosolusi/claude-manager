@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import type { Point } from "./terminal.drag.ts";
 import { goToTerminal } from "./terminal.goto.ts";
 import { terminalWindowHref, type TerminalAddress } from "./terminal.window.address.ts";
 import { LET_GO_MS, LOCK_PREFIX, readTerminalMessage, TERMINAL_CHANNEL, terminalLock, type TerminalMessage } from "./terminal.window.ts";
@@ -157,8 +158,11 @@ export function createTerminalWindows(env: WindowsEnv) {
     show,
     /** Whether this tab can bring the terminal's window to the front. */
     openedHere,
-    /** Moves the terminal to a window as large as its part. In the click itself, before anything is awaited, or the browser blocks it. */
-    open(address: TerminalAddress, part: Size): "blocked" | "opened" {
+    /**
+     * Moves the terminal to a window as large as its part, with its top left corner at `corner` when given. In the click or
+     * drop itself, before anything is awaited, or the browser blocks it.
+     */
+    open(address: TerminalAddress, part: Size, corner?: Point): "blocked" | "opened" {
       const name = terminalLock(address);
       if (away.has(name)) { if (!show(address)) this.bringBack(address); return "opened"; } // never a second window
       const coming = opening.has(name) ? refs.get(name) : undefined;
@@ -166,7 +170,8 @@ export function createTerminalWindows(env: WindowsEnv) {
       settled(name);
       const { w, h } = env.screen();
       const size = `width=${within(part.w, MIN_WIDTH, w)},height=${within(part.h, MIN_HEIGHT, h)}`;
-      const win = env.open(terminalWindowHref(address), windowName(address.shell), `popup,${size}`);
+      const place = corner ? `,left=${corner.x},top=${corner.y}` : "";
+      const win = env.open(terminalWindowHref(address), windowName(address.shell), `popup,${size}${place}`);
       if (!win || win.closed) return "blocked";
       refs.set(name, win);
       remember(address.shell, true);

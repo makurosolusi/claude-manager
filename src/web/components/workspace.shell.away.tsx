@@ -1,19 +1,21 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, DragEvent } from "react";
 import { AppWindow } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { MENU_SAY, type Windowed } from "@/components/terminal.menu.tsx";
+import type { ToastAction } from "@/components/toaster.tsx";
+import { cornerAt, letGoOutside, type Point } from "@/lib/terminal.drag.ts";
 import { terminalWindows, useAwayTerminals, type Size } from "@/lib/terminal.window.panel.ts";
 import { words } from "../../lang/lang.ts";
 
 // The panel's side of a terminal in a window of its own: what can be done with it, and what its part shows meanwhile.
 
 const SAY = words(
-  { blocked: "The browser blocked the window. Allow pop-ups for this page, then try again." },
-  { blocked: "Browser memblokir jendelanya. Izinkan pop-up untuk halaman ini, lalu coba lagi." },
+  { blocked: "The browser blocked the window. Allow pop-ups for this page, then try again.", outside: "Let go outside: open it in its own window?", openIt: "Open window" },
+  { blocked: "Browser memblokir jendelanya. Izinkan pop-up untuk halaman ini, lalu coba lagi.", outside: "Dilepas di luar: buka di jendela sendiri?", openIt: "Buka jendela" },
 );
 
 /** Moving the terminals of `root` to a window and back. `sizeOf`: the part a terminal has now. `off`: a phone, which has no windows. */
-export function useShellWindows({ root, off, sizeOf, blocked }: { root: string; off: boolean; sizeOf: (id: string) => Size; blocked: (text: string) => void }) {
+export function useShellWindows({ root, off, sizeOf, blocked }: { root: string; off: boolean; sizeOf: (id: string) => Size; blocked: (text: string, action?: ToastAction) => void }) {
   const windows = terminalWindows();
   const away = useAwayTerminals(root);
   const can = windows.works && !off;
@@ -28,7 +30,16 @@ export function useShellWindows({ root, off, sizeOf, blocked }: { root: string; 
       back: () => windows.bringBack(at),
     };
   };
-  return { away, can, of };
+  /** Opens it where the pointer let it go. In a drop or a press, as `open`. */
+  const openAt = (id: string, p: Point) => { if (windows.open({ root, shell: id }, sizeOf(id), cornerAt(p)) === "blocked") blocked(SAY().blocked); };
+  /** The end of a tab's drag: outside this browser window it opens there. That end is no press, so the browser may want one more. */
+  const letGo = (id: string, e: DragEvent) => {
+    const p = can ? letGoOutside(e, window) : null;
+    if (!p) return;
+    const mayOpen = away(id) || navigator.userActivation?.isActive !== false; // one that is away already only comes to the front
+    if (!mayOpen || windows.open({ root, shell: id }, sizeOf(id), cornerAt(p)) === "blocked") blocked(SAY().outside, { label: SAY().openIt, onClick: () => openAt(id, p) });
+  };
+  return { away, can, of, openAt, letGo };
 }
 
 /** The place of a terminal that is in a window of its own. */

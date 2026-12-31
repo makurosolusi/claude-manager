@@ -3,6 +3,7 @@ import { AppWindow, CircleCheck, Sparkles, X } from "lucide-react";
 import { IconButton } from "@/components/workspace.panel.ui.tsx";
 import { cn } from "@/lib/cn.ts";
 import { dropSide, equalize, fits, move, neighbour, paneOf, panes, roomFor, setRatio, type DividerRect, type Edge, type Layout, type Node, type PaneRect, type Rect, type Side, type Split } from "@/lib/terminal.layout.ts";
+import { carriedTerminal, carryTerminal } from "@/lib/terminal.drag.ts";
 import { NAME_MAX } from "@/lib/terminal.names.ts";
 import { shellStatus, type ShellInfo } from "@/lib/workspace.shells.ts";
 import { words } from "../../lang/lang.ts";
@@ -10,8 +11,6 @@ import { personName } from "../../host/manager.people.ts";
 
 // The parts of the split Terminal tab: tabs that can be dragged, where a dragged one lands, and the bars between panes.
 
-/** The private type of a dragged tab. No plain text goes with it, so a drop on a text box writes nothing. */
-export const TERMINAL_DRAG_TYPE = "application/x-cm-terminal";
 /** Thickness of the bar between two panes. */
 export const PANE_GAP_PX = 5;
 const KEY_STEP_PX = 16;
@@ -34,9 +33,12 @@ const SAY = words(
   },
 );
 
-/** Where a tab goes: beside a pane, or into it (`index`: its place among the tabs). */
-export type Landing = { pane: string; side: Side; index?: number };
+/** Where a tab goes: beside a pane, or into it (`index`: its place among the tabs). `stay`: it only comes back, the layout keeps its place. */
+export type Landing = { pane: string; side: Side; index?: number; stay?: true };
 type Size = { w: number; h: number };
+type At = { x: number; y: number };
+
+export const paneAt = (drawn: readonly PaneRect[], at: At): PaneRect | undefined => drawn.find((p) => at.x >= p.x && at.x < p.x + p.w && at.y >= p.y && at.y < p.y + p.h);
 
 /** What a screen reader hears after a move. */
 export const movedText = (name: string, to: Landing): string => (to.index === undefined ? SAY().moved[to.side](name) : SAY().placed(name, to.index + 1));
@@ -48,8 +50,8 @@ const changing = (layout: Layout, shell: string, to: Landing): Landing | null =>
  * Where the tab `shell` lands when it is let go at `at` (inside the box of all panes), or null where that changes nothing.
  * `heads`: height of each strip; `middles`: the middle of each of a strip's other tabs. A half without room joins the pane instead.
  */
-export function landingAt(layout: Layout, shell: string, at: { x: number; y: number }, drawn: readonly PaneRect[], heads: Record<string, number>, size: Size, middles: (pane: string) => number[]): Landing | null {
-  const r = drawn.find((p) => at.x >= p.x && at.x < p.x + p.w && at.y >= p.y && at.y < p.y + p.h);
+export function landingAt(layout: Layout, shell: string, at: At, drawn: readonly PaneRect[], heads: Record<string, number>, size: Size, middles: (pane: string) => number[]): Landing | null {
+  const r = paneAt(drawn, at);
   if (!r) return null;
   const head = heads[r.id] ?? 0;
   if (at.y < r.y + head) return changing(layout, shell, { pane: r.id, side: "center", index: middles(r.id).filter((x) => x < at.x).length });
@@ -72,36 +74,52 @@ export function landingRect(r: Rect, side: Side): Rect {
   return { x: side === "right" ? r.x + w : r.x, y: side === "down" ? r.y + h : r.y, w, h };
 }
 
+interface TabDragProps {
+  area: RefObject<HTMLElement | null>;
+  /** The terminals that may land here; one of them can also come from another browser window: its own, or a second dashboard. */
+  ids: readonly string[];
+  /** `own`: the drag began in this page. */
+  landing: (shell: string, at: At, own: boolean) => Landing | null;
+  onDrop: (shell: string, to: Landing | null, own: boolean) => void;
+  /** A drag of this page ended, wherever that was. */
+  onEnd: (shell: string, e: DragEvent) => void;
+}
+
 /** Dragging a tab over the panes: the handlers for the tabs and for the box `area` around the panes, and where it would land now. */
-export function useTabDrag({ area, landing, onDrop }: { area: RefObject<HTMLElement | null>; landing: (shell: string, at: { x: number; y: number }) => Landing | null; onDrop: (shell: string, to: Landing) => void }) {
-  const [drag, setDrag] = useState<{ shell: string; over: Landing | null } | null>(null);
+export function useTabDrag({ area, ids, landing, onDrop, onEnd }: TabDragProps) {
+  const [drag, setDrag] = useState<{ shell: string; own: boolean; over: Landing | null } | null>(null);
   const end = () => setDrag(null);
-  const at = (e: DragEvent) => {
+  /** What is dragged and where it would land; null when it is no terminal of the list. */
+  const held = (e: DragEvent) => {
+    const shell = carriedTerminal(e.dataTransfer.types, ids);
     const box = area.current?.getBoundingClientRect();
-    return drag && box ? landing(drag.shell, { x: e.clientX - box.left, y: e.clientY - box.top }) : null;
+    if (!shell || !box) return null;
+    const own = !!drag?.own && drag.shell === shell;
+    return { shell, own, over: landing(shell, { x: e.clientX - box.left, y: e.clientY - box.top }, own) };
   };
   return {
     shell: drag?.shell ?? null,
+    own: !!drag?.own,
     over: drag?.over ?? null,
     tab: (shell: string) => ({
       draggable: true,
-      onDragStart: (e: DragEvent) => { e.dataTransfer.setData(TERMINAL_DRAG_TYPE, shell); e.dataTransfer.effectAllowed = "move"; setDrag({ shell, over: null }); },
-      onDragEnd: end, // also after Escape and after letting go outside
+      onDragStart: (e: DragEvent) => { carryTerminal(e.dataTransfer, shell); setDrag({ shell, own: true, over: null }); },
+      onDragEnd: (e: DragEvent) => { end(); onEnd(shell, e); }, // also after Escape and after letting go outside
     }),
     area: {
       onDragOver: (e: DragEvent) => {
-        if (!drag) return;
-        const over = at(e);
-        if (over) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }
-        if (JSON.stringify(over) !== JSON.stringify(drag.over)) setDrag({ ...drag, over });
+        const next = held(e);
+        if (!next) return;
+        if (next.over || !next.own) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } // taken from another window even where nothing moves: there it would count as let go outside
+        if (JSON.stringify(next) !== JSON.stringify(drag)) setDrag(next);
       },
-      onDragLeave: (e: DragEvent) => { if (drag?.over && !e.currentTarget.contains(e.relatedTarget as HTMLElement | null)) setDrag({ ...drag, over: null }); },
+      onDragLeave: (e: DragEvent) => { if (drag && !e.currentTarget.contains(e.relatedTarget as HTMLElement | null)) setDrag(drag.own ? { ...drag, over: null } : null); },
       onDrop: (e: DragEvent) => {
-        if (!drag) return;
+        const last = held(e);
+        if (!last) return;
         e.preventDefault();
-        const to = at(e);
         end(); // here too: a tab drawn anew in another strip never hears its own dragend
-        if (to) onDrop(drag.shell, to);
+        onDrop(last.shell, last.over, last.own);
       },
     },
   };

@@ -2,10 +2,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bu
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ShellTab } from "../src/web/components/workspace.shell.tsx";
-import { dragBar, landingAt, landingRect, moveTarget, PANE_GAP_PX, TERMINAL_DRAG_TYPE } from "../src/web/components/workspace.shell.panes.tsx";
+import { dragBar, landingAt, landingRect, moveTarget, PANE_GAP_PX } from "../src/web/components/workspace.shell.panes.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { isMacPlatform } from "../src/web/lib/terminal.keys.ts";
 import { emptyLayout, fits, move, panes, readLayout, rects, select, split, sync, type Layout } from "../src/web/lib/terminal.layout.ts";
+import { carriedTerminal, letGoOutside, TERMINAL_DRAG_TYPE } from "../src/web/lib/terminal.drag.ts";
 import { onTerminalShow } from "../src/web/lib/terminal.goto.ts";
 import { holdTerminal, TERMINAL_CHANNEL, terminalLock } from "../src/web/lib/terminal.window.ts";
 import { useShells, type ShellInfo } from "../src/web/lib/workspace.shells.ts";
@@ -107,6 +108,8 @@ const key = async (code: string, k: string, over: object = {}, target = "TEXTARE
   await settle();
   return taken.is;
 };
+/** A drag that ended inside the browser window and was taken by nothing. */
+const ended = (over: object = {}) => ({ screenX: 300, screenY: 300, dataTransfer: { dropEffect: "none" }, ...over });
 const SPLIT = isMacPlatform() ? { metaKey: true } : { ctrlKey: true, shiftKey: true };
 const splitKey = () => key("KeyD", "d", SPLIT);
 
@@ -121,6 +124,7 @@ beforeAll(() => {
   const tab = new Map<string, string>();
   put("sessionStorage", { getItem: (k: string) => tab.get(k) ?? null, setItem: (k: string, v: string) => void tab.set(k, v) });
   put("IS_REACT_ACT_ENVIRONMENT", true);
+  Object.assign(window, { screenX: 0, screenY: 0, outerWidth: 1000, outerHeight: 800 });
   put("MutationObserver", class { observe() {} disconnect() {} });
   put("matchMedia", (q: string) => ({ matches: q.includes("max-width") && phone, addEventListener() {}, removeEventListener() {} }));
   put("getComputedStyle", () => ({ getPropertyValue: () => "" }));
@@ -191,14 +195,14 @@ describe("the split Terminal tab", () => {
     const node = views().find((v) => v.getAttribute("aria-label") === "Terminal api");
     const count = made.length;
     const data = new Map<string, string>();
-    const at = (x: number, y: number) => ({ clientX: x, clientY: y, preventDefault() {}, dataTransfer: { setData: (k: string, v: string) => data.set(k, v) }, currentTarget: area(), relatedTarget: null });
+    const at = (x: number, y: number) => ({ clientX: x, clientY: y, preventDefault() {}, dataTransfer: { setData: (k: string, v: string) => data.set(k, v), types: [...data.keys()], dropEffect: "none" }, currentTarget: area(), relatedTarget: null });
     const drag = () => act(async () => propsOf(attr("data-shell", "api")[0]!).onDragStart!(at(0, 0)));
     const over = (x: number, y: number) => act(async () => propsOf(area()).onDragOver!(at(x, y)));
     await drag();
-    expect([...data.keys()]).toEqual([TERMINAL_DRAG_TYPE]); // no plain text: a text box takes nothing
+    expect([...data.keys()]).toEqual([TERMINAL_DRAG_TYPE, `${TERMINAL_DRAG_TYPE}.api`]); // no plain text: a text box takes nothing
     await over(600, 590);
     expect(attr("data-landing", "area").length).toBe(1);
-    await act(async () => propsOf(attr("data-shell", "api")[0]!).onDragEnd!({})); // Escape, or let go outside
+    await act(async () => propsOf(attr("data-shell", "api")[0]!).onDragEnd!(ended())); // Escape, or let go outside
     expect([attr("data-landing").length, strips()]).toEqual([0, ["a,api", "n2"]]);
     await drag();
     await over(600, 590);
@@ -217,9 +221,8 @@ describe("the split Terminal tab", () => {
     expect(tab().getAttribute("class")).toContain("opacity-50");
     items.splice(1, 1);
     await act(async () => heard.get("sh.list")!.forEach((f) => f({ root: "proj", items: [...items] })));
-    await act(async () => propsOf(tab()).onDragEnd!({}));
+    await act(async () => propsOf(tab()).onDragEnd!(ended()));
     expect(tab().getAttribute("class")).not.toContain("opacity-50");
-    expect(propsOf(tab()).onDragStart).toBeUndefined(); // alone: nothing to drag it to
   });
 
   test("the move key waits for an arrow; join brings all back to one part; no xterm is made again", async () => {
@@ -407,7 +410,7 @@ describe("a terminal in a window of its own", () => {
       return w;
     };
   });
-  afterEach(async () => { await letGo(); wins.length = 0; blocks = false; });
+  afterEach(async () => { await letGo(); for (const w of wins.splice(0)) w.closed = true; blocks = false; });
 
   test("the button opens it as large as its part; the part turns into the place it left only once the window has it", async () => {
     await start(shell("a"), shell("b"));
@@ -486,6 +489,130 @@ describe("a terminal in a window of its own", () => {
     phone = true;
     await start(shell("a"));
     expect([await press(), wins.length, button().length, await menu()]).toEqual([false, 1, 0, 0]);
+  });
+
+  describe("dragged out and back in", () => {
+    const NOTICE = "Let go outside: open it in its own window?";
+    const OUT = { screenX: 1500, screenY: 400 };
+    const type = (id: string) => `${TERMINAL_DRAG_TYPE}.${id}`;
+    const event = (id: string, x: number, y: number) => {
+      const e = { clientX: x, clientY: y, taken: false, preventDefault() { e.taken = true; }, dataTransfer: { types: [TERMINAL_DRAG_TYPE, type(id)], dropEffect: "none", setData() {} }, currentTarget: area(), relatedTarget: null };
+      return e;
+    };
+    /** Drags the tab `id` of this page and lets it go; `over`: how the browser tells the end. */
+    const throwOut = async (id: string, over: object = OUT) => {
+      await act(async () => propsOf(attr("data-shell", id)[0]!).onDragStart!(event(id, 10, 10)));
+      await act(async () => propsOf(attr("data-shell", id)[0]!).onDragEnd!(ended(over)));
+    };
+    const says = (text: string) => document.body.textContent!.split(text).length - 1;
+    const pressed = (is: boolean) => Object.assign(navigator, { userActivation: { isActive: is } });
+    /** Drags a terminal of another window over the panel and lets it go there: what was lit, and whether the panel took it. */
+    const bring = async (id: string, x: number, y: number) => {
+      const over = event(id, x, y);
+      await act(async () => propsOf(area()).onDragOver!(over));
+      const lit = attr("data-landing").length;
+      if (over.taken) await act(async () => { propsOf(area()).onDrop!(event(id, x, y)); await Bun.sleep(30); });
+      return { lit, taken: over.taken, left: attr("data-landing").length };
+    };
+    afterEach(() => { delete (navigator as { userActivation?: unknown }).userActivation; });
+
+    test("the only terminal, let go outside: its window opens a little above and left of the pointer", async () => {
+      await start(shell("a"));
+      await throwOut("a");
+      expect(wins.map((w) => w.features)).toEqual(["popup,width=800,height=600,left=1460,top=384"]);
+    });
+
+    test("let go inside, taken by something, or at a point the browser does not tell: nothing", async () => {
+      await start(shell("a"));
+      for (const over of [{}, { ...OUT, dataTransfer: { dropEffect: "move" } }, { screenX: 0, screenY: 0 }]) await throwOut("a", over);
+      expect([wins.length, says(NOTICE)]).toEqual([0, 0]);
+      const win = { screenX: -500, screenY: 0, outerWidth: 400, outerHeight: 300 }; // on a screen at the left
+      expect(letGoOutside(ended({ screenX: -450, screenY: 0 }) as never, win)).toBeNull();
+      expect(letGoOutside(ended({ screenX: -100, screenY: 0 }) as never, win)).toEqual({ x: -100, y: 0 });
+    });
+
+    for (const slow of [true, false]) {
+      test(`${slow ? "too slow" : "blocked"}: one notice, whose button opens it at the same place`, async () => {
+        await start(shell("a"));
+        pressed(!slow);
+        blocks = !slow;
+        await throwOut("a");
+        expect([wins.length, says(NOTICE), says("The browser blocked")]).toEqual([0, 1, 0]);
+        blocks = false;
+        await act(async () => press(document.body, "Open window"));
+        expect([wins.map((w) => w.features), says(NOTICE)]).toEqual([["popup,width=800,height=600,left=1460,top=384"], 0]);
+      });
+    }
+
+    test("away already: its window comes to the front, also after a slow drag", async () => {
+      await start(shell("a"));
+      await act(async () => press(box, WINDOW));
+      await arrive("a");
+      pressed(false);
+      await throwOut("a");
+      expect([wins.length, wins[0]!.fronts, says(NOTICE)]).toEqual([1, 1, 0]);
+    });
+
+    test("on a phone no tab can be dragged", async () => {
+      phone = true;
+      await start(shell("a"), shell("b"));
+      expect(propsOf(attr("data-shell", "a")[0]!).onDragStart).toBeUndefined();
+    });
+
+    test("the window's bar on a half: that half is lit, then it is there and back from its window", async () => {
+      const asked: (string | null)[] = [];
+      const off = onTerminalShow((id) => asked.push(id));
+      await start(shell("a"), shell("b"));
+      await arrive("b");
+      expect(await bring("b", 790, 300)).toEqual({ lit: 1, taken: true, left: 0 });
+      off();
+      expect([strips(), places(), asked, held[0]!.place()]).toEqual([["a", "b"], [], ["b"], "back"]);
+    });
+
+    test("the bar on a panel with one terminal: back, and the layout is unchanged", async () => {
+      await start(shell("a"));
+      await arrive("a");
+      const kept = readLayout("proj");
+      expect(await bring("a", 790, 300)).toEqual({ lit: 1, taken: true, left: 0 });
+      expect([readLayout("proj"), places(), held[0]!.place()]).toEqual([kept, [], "back"]);
+    });
+
+    test("a panel too narrow for its parts takes it back and keeps them", async () => {
+      await start(shell("a"));
+      await splitKey();
+      await arrive("a");
+      await act(async () => root!.unmount());
+      dom.clientWidth = () => 300;
+      try {
+        await open();
+        const tabs = () => panes(readLayout("proj")).map((p) => p.tabs);
+        expect([tabs(), strips()]).toEqual([[["a"], ["n1"]], ["a,n1"]]);
+        expect((await bring("a", 290, 300)).taken).toBe(true);
+        expect([tabs(), held[0]!.place()]).toEqual([[["a"], ["n1"]], "back"]);
+      } finally { dom.clientWidth = () => SIZE.w; }
+    });
+
+    test("another project's terminal, or a file: no landing, no drop", async () => {
+      await start(shell("a"), shell("b"));
+      expect(await bring("zz", 790, 300)).toEqual({ lit: 0, taken: false, left: 0 });
+      expect([carriedTerminal(["Files"], ["a"]), carriedTerminal([type("sh-ab")], ["sh-a", "SH-AB"])]).toEqual([null, "SH-AB"]); // the browser writes a type in lower case
+    });
+
+    test("a tab of a second dashboard, not away: it only goes to that place; where nothing changes it is taken all the same", async () => {
+      await start(shell("a"), shell("b"));
+      expect((await bring("b", 790, 300)).lit).toBe(1);
+      expect([strips(), wins.length]).toEqual([["a", "b"], 0]);
+      expect(await bring("b", 600, 300)).toEqual({ lit: 0, taken: true, left: 0 });
+    });
+
+    test("the bar leaves the panel again: nothing stays lit, and it stays in its window", async () => {
+      await start(shell("a"), shell("b"));
+      await arrive("b");
+      await act(async () => propsOf(area()).onDragOver!(event("b", 790, 300)));
+      expect(attr("data-landing").length).toBe(1);
+      await act(async () => propsOf(area()).onDragLeave!(event("b", 790, 300)));
+      expect([attr("data-landing").length, strips(), held[0]!.place()]).toEqual([0, ["a,b"], "mine"]);
+    });
   });
 });
 

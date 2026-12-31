@@ -14,9 +14,10 @@ import { copySelection, readCopyOnSelect } from "@/lib/selection.actions.ts";
 import { checkName } from "@/lib/terminal.names.ts";
 import { MENU_SAY, splitItems, TerminalMenu, type Arrange, type Say } from "@/components/terminal.menu.tsx";
 import { ContextMenu } from "@/components/workspace.context.menu.tsx";
-import { ACTION_TOAST_MS, Toast } from "@/components/toaster.tsx";
+import { ChatDropZone, useChatDrop } from "@/components/terminal.drag.chat.tsx";
+import { ACTION_TOAST_MS, Toast, type ToastAction } from "@/components/toaster.tsx";
 import { AwayPlace, useShellWindows } from "@/components/workspace.shell.away.tsx";
-import { landingAt, LandingArea, landingRect, movedText, moveTarget, PANE_GAP_PX, PaneDivider, PaneHead, Tab, TabLine, useTabDrag, type Landing } from "@/components/workspace.shell.panes.tsx";
+import { landingAt, LandingArea, landingRect, movedText, moveTarget, PANE_GAP_PX, paneAt, PaneDivider, PaneHead, Tab, TabLine, useTabDrag, type Landing } from "@/components/workspace.shell.panes.tsx";
 import { ShellView } from "@/components/workspace.shell.view.tsx";
 import { liveSuggestions, SuggestionChips } from "@/components/workspace.suggestions.tsx";
 import { endTitle, type Suggestion, type useShells } from "@/lib/workspace.shells.ts";
@@ -66,7 +67,7 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
   /** The strip's split button that is open: the terminal it splits and the button that gets the focus back. */
   const [splitMenu, setSplitMenu] = useState<{ at: { x: number; y: number }; id: string; from: HTMLElement } | null>(null);
   const [ending, setEnding] = useState<{ id: string; name: string; command: string } | null>(null);
-  const [say, setSay] = useState<(Say & { long?: true }) | null>(null);
+  const [say, setSay] = useState<(Say & { long?: true; action?: ToastAction }) | null>(null);
   const [said, setSaid] = useState("");
   const closeSay = useCallback(() => setSay(null), []);
   const terms = useRef(new Map<string, Terminal>());
@@ -108,7 +109,7 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
   const tabsOf = (pane: string) => all.filter((p) => alone || p.id === pane).flatMap((p) => p.tabs).flatMap((id) => byId.get(id) ?? []);
 
   const own = useShellWindows({
-    root: shells.root, off: phone, blocked: (text) => setSay({ tone: "info", text, long: true }), // something to do, but it lies over the button he then presses again
+    root: shells.root, off: phone, blocked: (text, action) => setSay({ tone: "info", text, action, long: true }), // something to do, but it lies over the button he then presses again
     sizeOf: (id) => rectOf(paneOf(layout, id)?.id ?? layout.focus) ?? size,
   });
 
@@ -174,8 +175,21 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
       .filter((el) => el.dataset.shell !== dragged && paneOf(layout, el.dataset.shell!)?.id === pane)
       .map((el) => { const r = el.getBoundingClientRect(); return r.left + r.width / 2 - box.left; });
   };
-  const drag = useTabDrag({ area, landing: (id, at) => landingAt(layout, id, at, drawn.panes, heads, size, (pane) => middles(pane, id)), onDrop: place });
-  const canDrag = !phone && !(alone && many) && state.items.length > 1;
+  const canLand = !phone && !(alone && many) && state.items.length > 1;
+  const canDrag = canLand || own.can;
+  const drag = useTabDrag({
+    area, ids: phone ? [] : state.items.map((s) => s.id), onEnd: own.letGo,
+    landing: (id, at, mine) => {
+      const to = canLand ? landingAt(layout, id, at, drawn.panes, heads, size, (pane) => middles(pane, id)) : null;
+      const pane = !to && !mine && own.away(id) ? paneAt(drawn.panes, at) : undefined; // from its window it can always be let go here
+      return pane ? { pane: pane.id, side: "center", stay: true } : to;
+    },
+    onDrop: (id, to, mine) => {
+      if (to && !to.stay) place(id, to);
+      if (!mine && own.away(id)) own.of(id).back();
+    },
+  });
+  const chatZone = useChatDrop(own.can && drag.own && byId.has(drag.shell!), (at) => own.openAt(drag.shell!, at));
   const over = drag.over;
   const overRect = over && over.index === undefined ? rectOf(over.pane) : undefined;
 
@@ -245,7 +259,8 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
         onClose={() => { splitMenu?.from.focus(); setSplitMenu(null); }} />
       <ConfirmDialog open={ending !== null} destructive title={endTitle(ending?.command ?? "")} body={t.closing(ending?.name ?? "")} confirmLabel={t.end} cancelLabel={t.keep}
         onCancel={() => setEnding(null)} onConfirm={() => { const e = ending; setEnding(null); if (e) void close(e.id, true); }} />
-      {say && <Toast tone={say.tone} autoDismissMs={say.long ? ACTION_TOAST_MS : TOAST_MS} onClose={closeSay}>{say.text}</Toast>}
+      {say && <Toast tone={say.tone} autoDismissMs={say.long ? ACTION_TOAST_MS : TOAST_MS} action={say.action} onClose={closeSay}>{say.text}</Toast>}
+      <ChatDropZone zone={chatZone} />
     </>
   );
 }

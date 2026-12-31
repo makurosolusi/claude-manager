@@ -160,6 +160,17 @@ test("Back to the dashboard is one button in the bar, in both languages", async 
   expect(backs).toBe(2);
 });
 
+test("the bar can be dragged and says which terminal it is, but not while its name is typed", async () => {
+  await open([shell()]);
+  const all = (el: El): El[] => el.childNodes.flatMap((c) => (c.nodeType === 1 ? [c, ...all(c)] : []));
+  const props = (tag: string) => Object.entries(all(box).find((e) => e.tagName === tag)!).find(([k]) => k.startsWith("__reactProps$"))![1] as unknown as { draggable: boolean; onDragStart: (e: unknown) => void; onDoubleClick: () => void };
+  const data: string[] = [];
+  props("HEADER").onDragStart({ dataTransfer: { setData: (k: string) => data.push(k) } });
+  expect([props("HEADER").draggable, data]).toEqual([true, ["application/x-cm-terminal", "application/x-cm-terminal.a"]]);
+  await act(async () => props("H1").onDoubleClick());
+  expect(props("HEADER").draggable).toBe(false);
+});
+
 test("the window's sentences: no address, another window, back in the dashboard", async () => {
   let used = 0;
   const at = (place: TerminalPlace) => ({ address: AT, held: { place: () => place, on: () => () => {}, bringBack() {}, useHere: async () => void used++ } satisfies HeldTerminal });
