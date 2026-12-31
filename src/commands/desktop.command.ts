@@ -73,7 +73,7 @@ One action per call, in the window in front:
   desktop type "<text>" --snap <id>   (or file "<path>": answer the Open or Save window in front)
   desktop key cmd+s --snap <id>   Press keys, such as enter, tab or cmd+s
   desktop wait [--timeout 90s]    Wait (10m unless you say) until the owner, another agent or a put-away window lets you go on
-  desktop yes --why "<why>"       Manager chats: answer the open question yourself when your step only closes a window or quits a program, as the owner asked
+  desktop yes <id> --why "<why>"  Manager chats: answer the question with this id (printed with it) yourself when your step only closes a window or quits a program, as the owner asked
   desktop release [--close]       Give the Mac to the next agent; closes what you opened (--close: also in front or with text you typed)
 <n> is an element of see, or --px x,y a pixel of the picture (also as --to x,y). --as "none: opens the panel" says what it leads to. --snap is the id that see printed.
 Exit codes: 0 done or sent, 75 try later, 1 refused.`;
@@ -204,12 +204,12 @@ function claimOf({ as }: Parsed["values"]): { claim?: Claim } {
   }
 }
 
-/** Why a manager chat answers for the owner. */
-function whyOf({ values: { why }, positionals }: Parsed): string {
-  if (positionals.length > 1) throw usageError("desktop", "yes answers the open question and takes no words but --why", USAGE);
+/** Which question a manager chat answers for the owner, and why. */
+function yesOf({ values: { why }, positionals: [, ask, ...more] }: Parsed): { ask: string; why: string } {
+  if (!ask?.trim() || more.length) throw usageError("desktop", 'yes takes the id of one question, as printed with it: desktop yes <question id> --why "<why>". Nothing was answered', USAGE);
   const wrong = whyProblem(why);
   if (wrong) throw usageError("desktop", `yes --why: ${wrong}. Nothing was answered`, USAGE);
-  return why!.trim();
+  return { ask, why: why!.trim() };
 }
 
 /** The part of the picture that `see --zoom` asks for. */
@@ -413,7 +413,7 @@ export async function runDesktop(args: string[], io: DesktopIo): Promise<number>
   let call: AgentCall;
   if (verb === "see") call = lookCall(agent, parsed);
   else if (verb === "release") call = { agent, do: "release", ...(parsed.values.close ? { close: true } : {}) };
-  else if (verb === "yes") call = { agent, do: "yes", why: whyOf(parsed) };
+  else if (verb === "yes") call = { agent, do: "yes", ...yesOf(parsed) };
   else if (isActVerb(verb)) call = { agent, do: "act", act: actOf(verb, parsed), ...claimOf(parsed.values) };
   else throw usageError("desktop", verb ? `unknown verb ${JSON.stringify(verb.slice(0, 40))}` : "which verb?", USAGE);
   const r = await send(io.api(), call);

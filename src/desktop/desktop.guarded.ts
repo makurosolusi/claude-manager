@@ -62,13 +62,12 @@ export function closesOnly(act: Act, p: Probe): Closes | undefined {
     const { mods, key } = parseKeys(act.keys)!;
     if (mods.join() !== "cmd" || (key !== "q" && key !== "w")) return undefined;
     const usual = key === "q" ? "program" : "window";
-    if (!tidy(p.effect ?? "")) return usual;
-    const said = closedBy(p.effect!, p.app); // a program may give the shortcut another meaning
-    return (said === "program") === (key === "q") ? said : undefined;
+    return closedBy(p.effect ?? "", p.app) === usual ? usual : undefined; // a program may give the shortcut another meaning
   }
-  if ((act.verb !== "choose" && !(act.verb === "click" && isPlainClick(act) && !act.hold?.length)) || p.web || isEndingItem(act, p.target)) return undefined;
-  if (act.verb === "click" && /^(?:ax)?closebutton$/i.test(p.target.subrole)) return "window";
-  return isMenuItem(p.target) ? closedBy(p.target.name, p.app) : undefined;
+  if (p.web) return undefined;
+  if (act.verb === "click") return isPlainClick(act) && !act.hold?.length && /^(?:ax)?closebutton$/i.test(p.target.subrole) ? "window" : undefined;
+  // Only through the menu bar: "Close" in the pop-up menu of a setting is a value.
+  return act.verb === "choose" && !isEndingItem(act, p.target) && isMenuItem(p.target) ? closedBy(p.target.name, p.app) : undefined;
 }
 
 /** Text that ends in the Enter for a button with a name: the second look would hear only of that Enter, so the text goes in as a step of its own. */

@@ -163,7 +163,7 @@ describe("the question on the page and in Needs you", () => {
   });
 
   test("a question that only closes something names what closes, not what has the keyboard", () => {
-    for (const [lang, title] of [["en", "Quit Terminal?"], ["id", "Tutup Terminal?"]] as const) {
+    for (const [lang, title] of [["en", "Quit Terminal?"], ["id", "Tutup aplikasi Terminal?"]] as const) {
       setCurrentLang(lang);
       expect(askLine("key", "shell", "Terminal", "program")).toBe(title);
       expect(NEED_SAY(lang)["desktop-click"]!({ agent: null, verb: "key", name: "shell", app: "Terminal", leads: "program" }).detail).toBe(title);

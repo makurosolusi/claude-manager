@@ -202,16 +202,18 @@ Tried on 28 pictures, all right. The words between "What does" and "lead to?":
 ### E6. A manager chat may answer what only closes
 
 The owner, 31 December: "tambahkan kemampuan agar kamu bisa menekan ya untuk menutupnya". Closing in a protected program still asks. New: the manager
-chat whose step asked may answer it with `claude-manager desktop yes --why "<reason>"`.
+chat whose step asked may answer it with `claude-manager desktop yes <id> --why "<why>"`; the command is printed with the question.
 
-1. The rules mark the question (`closesOnly` in desktop.guarded.ts: `closes` = program, window or windows) when closing is all the step does: `cmd+q`,
-   `cmd+w`, the red button, `window close`, and a menu item whose whole name closes this program, a window, a tab or all windows. The mark never comes from
-   the agent's words. No mark: our own window, log out and Force Quit, "Quit Process", a button in a dialog, an Open or Save window, a web page, any doubt.
-2. The broker checks, without waiting in between: the open question, the same agent, the mark, `managerApprovals`, a manager chat of this host, an
-   installed policy. The reason goes into the decision log first; without that line nothing is answered. The audit says "by a manager, not the owner".
-3. The hook refuses the command to every subagent, as it does `managers approve`, and now reads the shell scripts a subagent runs for both. Not seen: a
-   program in another language that starts the command, and a script with neither a shell's name nor ending. The route `answer` still refuses every agent's Yes.
-4. The question reads "Quit Terminal?" or "Close a window of Terminal?" ("Tutup Terminal?", "Tutup satu jendela di Terminal?") wherever it is shown.
+1. The rules mark the question (`closesOnly` in desktop.guarded.ts: `closes` = program, window or windows) when closing is all the step does: the
+   red button, `window close`, a command chosen through the menu bar whose whole name closes this program, a window, a tab or all windows, and `cmd+q` or
+   `cmd+w` when the helper read that it presses such a command. The mark never comes from the agent's words. No mark: a shortcut whose command was not
+   read, a click on a menu item ("Close" in the pop-up menu of a setting is a value), our own window, log out and Force Quit, "Quit Process", a button in
+   a dialog, an Open or Save window, a web page, any doubt.
+2. The broker checks, without waiting in between: the open question and its id (a late Yes never answers the next one), the same agent, the mark,
+   `managerApprovals`, a manager chat of this host, an installed policy. The reason goes into the decision log first; without that line nothing is answered. The audit says "by a manager, not the owner".
+3. The hook refuses the command to every subagent, as it does `managers approve`, with the same known limit: a script file is not read. The most that
+   gets through is closing a program, and it stands in the log. The route `answer` still refuses every agent's Yes.
+4. The question reads "Quit Terminal?" or "Close a window of Terminal?" ("Tutup aplikasi Terminal?", "Tutup satu jendela di Terminal?") wherever it is shown.
 5. Known: a worker works under its manager's id, so the manager may also answer a closing question that its worker's step raised.
 
 Left as it is: `fill` is told as "typing", and the named end of a drag is not told to the second look (both ends are judged by the rules).

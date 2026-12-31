@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { hostStatePath } from "../src/host/host.paths.ts";
-import { ASK_MS, type Ask, type Probe } from "../src/desktop/desktop.types.ts";
+import { ASK_MS, type Ask, type Probe, SPEAKS } from "../src/desktop/desktop.types.ts";
 import { readDecisions } from "../src/policy/decisions.log.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import { realBrokerDeps } from "../src/server/desktop.deps.ts";
@@ -15,8 +15,14 @@ import { useTempHome } from "./test.home.ts";
 useTempHome();
 const WHY = "the owner asked to close all windows";
 const shell = (over: Partial<Probe> = {}) => probeOf("shell", { app: "Terminal", bundleId: "com.apple.Terminal", title: "secret title", target: target("shell", { role: "AXTextArea" }), ...over });
-const press = async (r: Rig, keys: string, agent = A) => act(r, { verb: "key", snap: await see(r, agent), keys }, agent);
-const yes = (r: Rig, agent = A) => r.broker.agent({ agent, do: "yes", why: WHY });
+/** Presses keys; the helper reads which menu command cmd+q and cmd+w press. */
+const press = async (r: Rig, keys: string, agent = A) => {
+  const p = r.rig.probe as Probe;
+  r.rig.probe = { ...p, effect: keys === "cmd+q" ? `Quit ${p.app}` : keys === "cmd+w" ? "Close Window" : null };
+  return act(r, { verb: "key", snap: await see(r, agent), keys }, agent);
+};
+/** Answers the open question, or the one with this id. */
+const yes = (r: Rig, agent = A, ask = r.broker.view().ask?.id ?? "gone") => r.broker.agent({ agent, do: "yes", ask, why: WHY });
 async function asked(keys = "cmd+q", probe = shell()) {
   const r = makeRig();
   r.rig.probe = probe;
@@ -25,14 +31,16 @@ async function asked(keys = "cmd+q", probe = shell()) {
   return { r, held: got.held };
 }
 /** Refused with these words: nothing answered, nothing written down, the question stays. */
-async function stays(r: Rig, says: string, agent = A) {
+async function stays(r: Rig, says: string, agent = A, id?: string): Promise<string> {
   const before: Ask | null = r.broker.view().ask;
   expect(before).not.toBeNull();
-  const got = await yes(r, agent);
+  const got = await yes(r, agent, id);
   expect(got).toMatchObject({ ok: false, refused: "denied" });
-  expect((got as { message: string }).message).toContain(says);
+  const { message } = got as { message: string };
+  expect(message).toContain(says);
   expect(r.broker.view().ask).toEqual(before);
   expect(r.rig.manager.decisions).toEqual([]);
+  return message;
 }
 
 describe("desktop yes", () => {
@@ -57,16 +65,18 @@ describe("desktop yes", () => {
     expect(await yes(quit.r)).toEqual({ ok: true, answered: "Close a window of Terminal?" });
     const r = makeRig();
     r.rig.probe = probeOf("Quit System Settings", { app: "System Settings", bundleId: "com.apple.systempreferences", target: target("Quit System Settings", { role: "AXMenuItem" }) });
-    expect(ended(await act(r, click(await see(r))))).toBe("held");
+    r.rig.on.hello = () => ({ version: "1", grants: { ax: true, screen: true }, speaks: SPEAKS }); // it knows `choose`
+    const quits = async () => act(r, { verb: "choose", snap: await see(r), path: ["System Settings", "Quit System Settings"] });
+    expect(ended(await quits())).toBe("held");
     expect(await yes(r)).toEqual({ ok: true, answered: "Quit System Settings?" });
-    expect(ended(await act(r, click(await see(r))))).toBe("ok");
+    expect(ended(await quits())).toBe("ok");
   });
 
   test("3: every other question is the owner's alone", async () => {
     for (const keys of ["enter", "cmd+v", "ctrl+m", "alt+cmd+q"]) await stays((await asked(keys)).r, "Only the owner answers this one");
     await stays((await asked("cmd+w", shell({ title: "Protection · claude-manager" }))).r, "Only the owner answers this one");
     const item = (name: string, app = "Activity Monitor", bundleId = "com.apple.ActivityMonitor") => probeOf(name, { app, bundleId, target: target(name, { role: "AXMenuItem" }) });
-    for (const probe of [probeOf("Send"), probeOf("Delete"), item("Quit Process"), item("Force Quit…"), item("Log Out…")]) {
+    for (const probe of [probeOf("Send"), probeOf("Delete"), item("Quit Process"), item("Force Quit…"), item("Log Out…"), item("Close")]) {
       const r = makeRig();
       r.rig.probe = probe;
       expect([probe.target.name, ended(await act(r, click(await see(r))))]).toEqual([probe.target.name, "held"]);
@@ -108,11 +118,19 @@ describe("desktop yes", () => {
     await stays(r, "disk full");
   });
 
-  test("9: the question of now is judged, not the one of before", async () => {
-    const { r, held } = await asked();
-    r.broker.answer(held.id, false);
-    expect(ended(await press(r, "enter"))).toBe("held"); // in the place of the question that was read
-    await stays(r, "Only the owner answers this one");
+  test("9: a Yes for the question of before never answers the one of now, which is told only when it is this agent's own that closes something", async () => {
+    const NOT = "The question with this id is not open, and nothing was answered: another one is open now.";
+    const late = async (keys: string, agent: typeof A, probe: Probe) => {
+      const { r, held } = await asked("cmd+w");
+      r.rig.skip(ASK_MS);
+      r.rig.probe = probe;
+      const got = await press(r, keys, agent);
+      return { r, first: held.id, now: got.ok || !("held" in got) ? ended(got) : got.held.id };
+    };
+    const own = await late("cmd+q", A, shell({ app: "Script Editor", bundleId: "com.apple.ScriptEditor2", spot: "s-2" }));
+    expect(await stays(own.r, NOT, A, own.first)).toContain(`${NOT} The owner is asked: "Quit Script Editor?". If he asked you for this, a manager chat may answer it itself: \`claude-manager desktop yes ${own.now} --why "<why>"\`.`);
+    expect(await yes(own.r, A, own.now)).toEqual({ ok: true, answered: "Quit Script Editor?" });
+    for (const { r, first } of [await late("enter", A, shell()), await late("cmd+q", B, shell())]) expect(await stays(r, NOT, A, first)).not.toContain("The owner is asked");
   });
 
   test("10: the owner's own Yes is no manager's", async () => {

@@ -139,7 +139,8 @@ function agentCallOf(body: unknown): AgentCall | string {
     case "release":
       return { agent, do: "release", ...(body.close === true ? { close: true } : {}) };
     case "yes": // of a manager chat, about its own step; the broker decides
-      return whyProblem(body.why) ?? { agent, do: "yes", why: (body.why as string).trim() };
+      if (!isShort(body.ask)) return "ask: expected the id of the question.";
+      return whyProblem(body.why) ?? { agent, do: "yes", ask: body.ask, why: (body.why as string).trim() };
     case "wait":
     case "picture":
     case "rest":

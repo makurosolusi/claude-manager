@@ -595,11 +595,11 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   /** A manager chat's own Yes. No await in here: what was checked is what is answered. */
-  function answerAsManager(agent: Agent, why: string): ActResult {
+  function answerAsManager(call: Extract<AgentCall, { do: "yes" }>): ActResult {
     sync();
     const stops = blocked();
     if (stops) return refusal(stops);
-    const r = managerYes(asks.open(), agent, why, deps.manager);
+    const r = managerYes(asks.open(), call, deps.manager);
     if ("no" in r) return refusal("denied", { own: r.no });
     settle(true, false, true);
     return { ok: true, answered: r.yes };
@@ -1189,7 +1189,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (call.do === "release") return release(agent, call.close === true);
     tidy.renew(agent);
     if (call.do === "act") tidy.loosen();
-    if (call.do === "yes") return answerAsManager(agent, call.why);
+    if (call.do === "yes") return answerAsManager(call);
     if (call.do === "wait") return waitFor(agent);
     const by = deps.now() + ANSWER_MS;
     if (call.do === "more") {

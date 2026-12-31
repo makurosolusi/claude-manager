@@ -175,7 +175,7 @@ export interface DesktopStatus {
   asks?: AskChoice;
 }
 export type AgentCall = { agent: Agent; do: "see"; image: boolean; area?: { snap: string; px: Box }; behind?: string } | { agent: Agent; do: "picture" }
-  | { agent: Agent; do: "yes"; why: string }
+  | { agent: Agent; do: "yes"; /** The id of the question that was read. */ ask: string; why: string }
   // Its own call, so that an older server refuses it whole. A place that is a window comes to the front unless `behind` is given.
   | { agent: Agent; do: "look"; what: "screen" } | { agent: Agent; do: "look"; what: Place; image: boolean; behind?: string }
   // close: also what it opened that is in front or holds text it typed.

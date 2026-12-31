@@ -94,14 +94,15 @@ async function openQuestion(): Promise<string> {
 }
 
 test("a manager's yes over the agent route: it needs a reason, answers only what closes, and `answer` still refuses an agent", async () => {
-  replies.probe = { probe: { ...PROBE, app: "Terminal", bundleId: "com.apple.Terminal", target: { ...PROBE.target, role: "AXTextArea", name: "shell" } } };
+  replies.probe = { probe: { ...PROBE, app: "Terminal", bundleId: "com.apple.Terminal", effect: "Quit Terminal", target: { ...PROBE.target, role: "AXTextArea", name: "shell" } } };
   await agent({ do: "see", image: false });
   const quit = { verb: "key", snap: "snap-1", keys: "cmd+q" };
   const { id } = (await agent({ do: "act", act: quit })).body.held;
-  for (const why of [undefined, 7, "", "         x", "x".repeat(501)]) expect([why, (await agent({ do: "yes", why })).body]).toMatchObject([why, { ok: false, refused: "bad-input" }]);
+  for (const why of [undefined, 7, "", "         x", "x".repeat(501)]) expect([why, (await agent({ do: "yes", ask: id, why })).body]).toMatchObject([why, { ok: false, refused: "bad-input" }]);
+  for (const ask of [undefined, 7, " "]) expect([ask, (await agent({ do: "yes", ask, why: "the owner asked to close all windows" })).body]).toMatchObject([ask, { ok: false, refused: "bad-input", message: expect.stringContaining("the id of the question") }]);
   expect((await post("answer", { id, yes: true }, { by: "manager:abcdef123456" })).status).toBe(403);
   expect((await agent({ do: "nope" })).body.message).toStartWith("do: expected ");
-  expect((await agent({ do: "yes", why: "the owner asked to close all windows" })).body).toEqual({ ok: true, answered: "Quit Terminal?" });
+  expect((await agent({ do: "yes", ask: id, why: "the owner asked to close all windows" })).body).toEqual({ ok: true, answered: "Quit Terminal?" });
   expect((await agent({ do: "act", act: quit })).body.ok).toBe(true);
 });
 

@@ -1,6 +1,7 @@
 import { type DecisionInput, REASON_MAX, reasonProblem } from "../policy/decisions.log.ts";
 import { leadTitle } from "./desktop.titles.ts";
 import type { Agent, Ask } from "./desktop.types.ts";
+import { askedLine } from "./desktop.words.ts";
 
 // A manager chat answers Yes itself to a question that its own step raised, when that step only closes a window or quits a program (owner order
 // 2026-12-31; docs/plans/ask-by-consequence-t2674.md, E6). As in host/approvals.manager.ts the hook refuses the command to every subagent, and what
@@ -18,6 +19,7 @@ export interface ManagerYes {
 }
 
 const NO_QUESTION = "No question is open: it was answered, it timed out, or none was asked. Give the step again to see whether it still asks.";
+const NOT_THAT = "The question with this id is not open, and nothing was answered: another one is open now.";
 const OTHERS = "This question is about another agent's step. Only that agent's manager chat or the owner answers it.";
 const OWNERS = "Only the owner answers this one: a manager chat answers a question only when the step does nothing but close a window or quit a program.";
 const OFF = "Only the owner answers: managers may not answer for him (Settings > Protection).";
@@ -28,10 +30,13 @@ const NO_POLICY = "No permission policy is installed, so a worker cannot be told
 export const whyProblem = (why: unknown): string | null =>
   reasonProblem(why) ?? ((why as string).trim().length > REASON_MAX ? `reason is too long: at most ${REASON_MAX} characters` : null);
 
-/** Checks and records a manager's Yes to the open question. `no`: why it may not answer, and the question stays. `yes`: the question to settle at once. */
-export function managerYes(q: Ask | null, agent: Agent, why: string, d: ManagerYes): { no: string } | { yes: string } {
+/** Checks and records a manager's Yes to the question `ask`. `no`: why it may not answer, and the open question stays. `yes`: the question to settle at once. */
+export function managerYes(q: Ask | null, { agent, ask, why }: { agent: Agent; ask: string; why: string }, d: ManagerYes): { no: string } | { yes: string } {
   if (!q) return { no: NO_QUESTION };
-  if (q.agent.id !== agent.id) return { no: OTHERS };
+  const own = q.agent.id === agent.id;
+  // Another one took its place, maybe of a worker, which has the same agent id. Only one it may answer is told.
+  if (q.id !== ask) return { no: own && q.closes ? `${NOT_THAT} ${askedLine(q)}` : NOT_THAT };
+  if (!own) return { no: OTHERS };
   const title = q.closes && leadTitle(q.closes, "", q.app, "en");
   if (!title) return { no: OWNERS };
   try {

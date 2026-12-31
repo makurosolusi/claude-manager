@@ -15,7 +15,7 @@ const TITLES = words<Record<Lead, (app: string) => string>>(
     send: (app) => `Kirim di ${app}`, call: (app) => `Mulai panggilan di ${app}`, delete: (app) => `Hapus di ${app}`, pay: (app) => `Bayar atau pesan di ${app}`,
     post: (app) => `Terbitkan di ${app}`, leave: (app) => `Keluar atau akhiri di ${app}`, accept: (app) => `Setujui atau beri akses di ${app}`,
     run: (app) => `Jalankan atau ubah sesuatu di ${app}`,
-    program: (app) => `Tutup ${app}`, window: (app) => `Tutup satu jendela di ${app}`, windows: (app) => `Tutup semua jendela di ${app}`,
+    program: (app) => `Tutup aplikasi ${app}`, window: (app) => `Tutup satu jendela di ${app}`, windows: (app) => `Tutup semua jendela di ${app}`,
   },
 );
 /** Their title says it all: what has the keyboard, or the menu item's name, adds nothing. */
