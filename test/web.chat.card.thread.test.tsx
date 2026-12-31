@@ -326,7 +326,7 @@ describe("writing", () => {
     p.type("hello");
     p.key(p.one("textarea"), "Enter");
     await settle();
-    expect(p.text()).toContain("Not sent. Try again (Telegram can't be reached. Try again when you are back online)");
+    expect(p.text()).toContain("Not sent. Try again (Telegram can't be reached)");
     const id = p.one("[data-people-msg]").getAttribute("data-people-msg")!;
     expect(p.menu(id)).toEqual(["Try again", "Copy", "Discard"]);
     p.press("Try again");

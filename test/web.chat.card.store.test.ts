@@ -196,7 +196,7 @@ test("why it was not sent: a time to wait, no connection, no right to write", as
   expect(await why(refuse("wait", 429, { until }))).toMatch(/wait until .*0?[25][:.]05|wait until 14[:.]05/);
   expect(await why(refuse("wait", 429))).toBe(CHATS_SAY().waitSoon);
   setCurrentLang("id");
-  expect(await why(refuse("offline", 503))).toBe("Telegram tidak bisa dihubungi. Coba lagi saat sudah tersambung.");
+  expect(await why(refuse("offline", 503))).toBe("Telegram tidak bisa dihubungi");
   expect(store.snapshot().thread!.noWrite).toBe(false);
   await why(refuse("no-write", 403));
   expect(store.snapshot().thread!.noWrite).toBe(true);
