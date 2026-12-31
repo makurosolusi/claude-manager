@@ -101,3 +101,38 @@ describe("a video, a round video, a GIF", () => {
     }
   });
 });
+
+describe("a photo", () => {
+  const photo = { id: "1/7", name: "photo.jpg", size: 9, state: "done" as const, moved: 9, picture: true, program: false, thumb: null, shape: { width: 780, height: 1688 }, pause: null };
+  interface Node { style?: { aspectRatio?: string }; childNodes: Node[] }
+  const ratioIn = (n: unknown): string | undefined => (n as Node).style?.aspectRatio ?? (n as Node).childNodes.map(ratioIn).find(Boolean);
+  const show = async (file: () => Promise<Blob>) => {
+    const box = tinyBox();
+    root = createRoot(box);
+    const m = { ...message(media("photo")), media: null, file: photo };
+    flushSync(() => root!.render(h(ChatBubble, { message: m, name: "Ana", tight: false, tail: true, flash: false, stop: false, acts: { file } as unknown as BubbleActs, group: false, web: WEB, menu: false })));
+    const now = () => ({ out: markupOf(box), ratio: ratioIn(box) });
+    const before = now();
+    await settle();
+    return { before, after: now() };
+  };
+
+  test("has its own shape before and after it is loaded, and never looks broken on the way", async () => {
+    const { before, after } = await show(picture);
+    for (const v of [before, after]) {
+      expect(Number(v.ratio)).toBeCloseTo(780 / 1688, 3);
+      expect(v.out).not.toContain("image-off");
+    }
+    expect(before.out).not.toContain("<IMG");
+    expect(after.out).toContain('src="blob:');
+    // The time lies on the picture, never beside it on a bubble that a long name makes wider.
+    expect(after.out).toMatch(/<BUTTON[^>]*photo\.jpg[^>]*>(?:(?!<\/BUTTON>).)*data-meta/);
+    expect(after.out.match(/data-meta/g)).toHaveLength(1);
+  });
+
+  test("one that can't be loaded says so", async () => {
+    const { after } = await show(async () => { throw new Error("gone away"); });
+    expect(after.out).toContain("image-off");
+    expect(after.out).not.toContain("<IMG");
+  });
+});

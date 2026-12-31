@@ -135,13 +135,13 @@ function mediaOf(m: NonNullable<MessageMedia>): ChatMedia | null {
 }
 
 /** The biggest size that still fits the limit, else the smallest there is. The tiny previews inside the message do not count. */
-function photoSize(p: Photo): { at: FileDownloadLocation; size: number } | null {
+function photoSize(p: Photo): { at: FileDownloadLocation; size: number; shape: NonNullable<FileView["shape"]> } | null {
   const real = p.raw.sizes.filter((s) => s._ === "photoSize" || s._ === "photoSizeProgressive");
   const fits = real.filter((s) => Math.max(s.w, s.h) <= PHOTO_MAX_PX);
   const area = (s: (typeof real)[number]) => s.w * s.h;
   const best = fits.length ? fits.reduce((a, b) => (area(b) > area(a) ? b : a)) : real.length ? real.reduce((a, b) => (area(b) < area(a) ? b : a)) : null;
   const at = best && p.getThumbnail(best.type);
-  return at && { at, size: best._ === "photoSize" ? best.size : Math.max(...best.sizes) };
+  return at && { at, size: best._ === "photoSize" ? best.size : Math.max(...best.sizes), shape: { width: best.w, height: best.h } };
 }
 
 /** The picture that stands for a sticker or a moving picture; never the video or the animation itself. */
@@ -156,8 +156,8 @@ function stillOf(m: NonNullable<MessageMedia>): FileDownloadLocation | null {
 /** A document that destroys itself after one look: nothing of it is shown here. */
 const once = (m: Message): boolean => m.raw._ === "message" && m.raw.media?._ === "messageMediaDocument" && m.raw.media.ttlSeconds !== undefined;
 
-const photoFile = (chat: number, id: number, size: number): FileView =>
-  ({ id: `${chat}/${id}`, name: "photo.jpg", size, state: "done", moved: size, picture: true, program: false, thumb: null, pause: null });
+const photoFile = (chat: number, id: number, { size, shape }: Pick<NonNullable<ReturnType<typeof photoSize>>, "size" | "shape">): FileView =>
+  ({ id: `${chat}/${id}`, name: "photo.jpg", size, state: "done", moved: size, picture: true, program: false, thumb: null, shape, pause: null });
 
 /** The names behind the ids of a service message; an id nobody knows is left out. */
 function namesOf(m: Message, ids: number[]): string | null {
@@ -236,7 +236,7 @@ export function messageOf(m: Message, ctx: MapContext): MappedMessage {
   if (carried === undefined) return { message: { ...message, media: media(expiredKind(m)) }, re, photoAt: null };
   const photo = carried?.type === "photo" ? maybe(() => photoSize(carried), null) : null;
   // A photo that destroys itself after one look is only opened in the real Telegram.
-  if (photo && carried?.type === "photo" && carried.ttlSeconds === null) return { message: { ...message, file: photoFile(ctx.chat, m.id, photo.size) }, re, photoAt: photo.at };
+  if (photo && carried?.type === "photo" && carried.ttlSeconds === null) return { message: { ...message, file: photoFile(ctx.chat, m.id, photo) }, re, photoAt: photo.at };
   const what = carried && maybe(() => mediaOf(carried), media("other"));
   const still = carried && !once(m) ? maybe(() => stillOf(carried), null) : null;
   return { message: { ...message, media: what && still ? { ...what, still: `${ctx.chat}/${m.id}` } : what }, re, photoAt: still };

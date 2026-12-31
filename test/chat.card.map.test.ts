@@ -68,7 +68,7 @@ describe("a message", () => {
 
   test("a photo is a finished picture of at most 1280 pixels", () => {
     const { message, photoAt } = messageOf(tg.message(msg(ANA, 7, "look", ANA, photo(1))), alone);
-    expect(message.file).toEqual({ id: "222/7", name: "photo.jpg", size: 90_000, state: "done", moved: 90_000, picture: true, program: false, thumb: null, pause: null });
+    expect(message.file).toEqual({ id: "222/7", name: "photo.jpg", size: 90_000, state: "done", moved: 90_000, picture: true, program: false, thumb: null, shape: { width: 1280, height: 960 }, pause: null });
     expect([message.media, photoAt !== null]).toEqual([null, true]);
   });
 

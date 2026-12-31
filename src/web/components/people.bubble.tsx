@@ -83,9 +83,10 @@ export const PeopleBubble = memo(function PeopleBubble({ message: m, name, tight
   const failed = m.state === "failed";
   const picture = file?.picture === true && file.state !== "gone" && file.state !== "broken" && file.state !== "cancelled";
   const bare = m.kind === "msg" && picture && !m.text.trim();
+  const asWide = bare && "w-0 min-w-full"; // a long name is cut at the picture's width and doesn't widen the bubble around it
   const now = Date.now();
   const time = (
-    <span data-meta="" className={cn("absolute flex items-center gap-1 text-[11px] leading-4 tabular-nums select-none", bare ? "right-3 bottom-2.5 text-white [&_[data-tick=read]]:text-white" : "right-2 bottom-1 text-muted-foreground")}>
+    <span data-meta="" className={cn("absolute flex items-center gap-1 text-[11px] leading-4 tabular-nums select-none", bare ? "right-2 bottom-1.5 text-white [&_[data-tick=read]]:text-white" : "right-2 bottom-1 text-muted-foreground")}>
       {edited && <span>{edited}</span>}<time dateTime={new Date(m.at).toISOString()}>{clock(m.at)}</time>{m.state && <PeopleTick state={m.state} />}
     </span>
   );
@@ -102,15 +103,15 @@ export const PeopleBubble = memo(function PeopleBubble({ message: m, name, tight
           mine ? "bg-[color-mix(in_oklab,var(--tone-info-border)_45%,var(--background))]" : "bg-card dark:bg-[color-mix(in_oklab,var(--foreground)_14%,var(--background))]", tail && (mine ? "rounded-br-sm" : "rounded-bl-sm"), (picture || !m.text.trim()) && "px-1.5", bare && "p-1", edited && "min-w-28", media?.free && "bg-transparent shadow-none dark:bg-transparent")}>
         {special ? <p className="flex items-start gap-1.5 text-sm text-muted-foreground italic"><special.Icon aria-hidden className="mt-0.5 size-4 shrink-0" /><span>{special.text}{spacer}</span></p> : (
           <>
-            {from && !tight && <p dir="auto" data-from="" title={from.name} className={cn("truncate px-0.5 text-xs font-semibold", from.color)}>{from.name}</p>}
-            {forwarded && <p dir="auto" title={forwarded} className="truncate px-0.5 text-xs text-muted-foreground italic">{forwarded}</p>}
+            {from && !tight && <p dir="auto" data-from="" title={from.name} className={cn("truncate px-0.5 text-xs font-semibold", from.color, asWide)}>{from.name}</p>}
+            {forwarded && <p dir="auto" title={forwarded} className={cn("truncate px-0.5 text-xs text-muted-foreground italic", asWide)}>{forwarded}</p>}
             {m.quote && <Quote quote={m.quote} name={quoteFrom ?? name} onClick={m.quote.id ? () => acts.jump(m.quote!) : undefined} />}
             {media?.line}
-            {file && (picture ? <PeoplePicture message={{ ...m, file }} name={name} now={now} get={acts.file} bare={bare} /> : <PeopleFile message={{ ...m, file }} name={name} now={now} get={acts.file} />)}
+            {file && (picture ? <PeoplePicture message={{ ...m, file }} name={name} now={now} get={acts.file} over={bare && time} /> : <PeopleFile message={{ ...m, file }} name={name} now={now} get={acts.file} />)}
             {m.text.trim() ? <Words text={m.text} spacer={spacer} /> : !bare && <span aria-hidden className="h-3.5" />}
           </>
         )}
-        {time}
+        {!bare && time}
         {menu && <button type="button" tabIndex={-1} aria-label={t.messageOptions} onClick={(e) => acts.menu(m, e.currentTarget)}
           className={cn("absolute top-1 right-1 flex size-6 items-center justify-center rounded-full bg-popover/90 text-muted-foreground opacity-0 shadow-xs group-hover/msg:opacity-100 group-focus-visible/msg:opacity-100 hover:text-foreground pointer-coarse:hidden")}>
           <ChevronDown aria-hidden className="size-4" />
