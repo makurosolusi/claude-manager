@@ -6,6 +6,15 @@ import type { ManagersSocket } from "./managers.socket.ts";
 /** ESC c: empties the terminal and its scrollback. */
 export const RESET = "\x1bc";
 
+/** Writes a shell's output into an xterm and tells the host once it is drawn. Every piece must come through here, or the host takes this page for a slow one. */
+export function feed(socket: Pick<ManagersSocket, "shDrawn">, t: Pick<Terminal, "write">, f: { id: string; data: string }, done?: () => void): void {
+  const bytes = b64ToBytes(f.data);
+  t.write(bytes, () => {
+    socket.shDrawn(f.id, bytes.byteLength);
+    done?.();
+  });
+}
+
 /** One fed xterm. Not `ready` while it is empty or a snapshot is still being drawn: nobody reads its lines then. */
 export class Live {
   ready = false;
@@ -28,7 +37,7 @@ export function putLive(id: string, live: Live): () => void {
   return () => { if (panel.get(id) === live) panel.delete(id); };
 }
 
-export type TailSocket = Pick<ManagersSocket, "on" | "shSubscribe" | "shUnsubscribe" | "shRefresh">;
+export type TailSocket = Pick<ManagersSocket, "on" | "shSubscribe" | "shUnsubscribe" | "shRefresh" | "shDrawn">;
 export interface Tail {
   id: string;
   /** The xterm to read now; null while the first picture is on its way. */
@@ -66,13 +75,13 @@ function startTail(socket: TailSocket, id: string, make: () => Terminal) {
     const live = new Live(t);
     const size = (f: { cols: number; rows: number }) => { if (f.cols > 0 && f.rows > 0) t.resize(f.cols, f.rows); };
     const offs = [
-      socket.on("sh.data", (f: { id: string; data: string }) => { if (f.id === id) t.write(b64ToBytes(f.data)); }),
+      socket.on("sh.data", (f: { id: string; data: string }) => { if (f.id === id) feed(socket, t, f); }),
       socket.on("sh.size", (f: { id: string; cols: number; rows: number }) => { if (f.id === id) size(f); }),
       socket.on("sh.snapshot", (f: { id: string; data: string; cols: number; rows: number }) => {
         if (f.id !== id) return;
         t.write(RESET); // queued: t.reset() would run before a snapshot that still waits to be drawn
         size(f);
-        t.write(b64ToBytes(f.data));
+        feed(socket, t, f);
         live.drawing();
       }),
     ];

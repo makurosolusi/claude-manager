@@ -2,11 +2,11 @@ import { useEffect, useRef, type CSSProperties } from "react";
 import type { Terminal } from "@xterm/xterm";
 import { themeFromTokens, TERM_FONT, RESIZE_DEBOUNCE_MS } from "@/components/manager.session.terminal.ts";
 import { cn } from "@/lib/cn.ts";
-import { b64ToBytes, bytesToB64, inputChunks } from "@/lib/managers.term.ts";
+import { bytesToB64, inputChunks } from "@/lib/managers.term.ts";
 import type { ManagersSocket } from "@/lib/managers.socket.ts";
 import { fitGrid, measureCell } from "@/lib/terminal.fit.ts";
 import { isMacPlatform, terminalKeyBytes } from "@/lib/terminal.keys.ts";
-import { Live, putLive, RESET } from "@/lib/terminal.live.ts";
+import { feed, Live, putLive, RESET } from "@/lib/terminal.live.ts";
 import type { ShellInfo } from "@/lib/workspace.shells.ts";
 import { XTERM_URL } from "../../server/xterm.asset.ts";
 import { words } from "../../lang/lang.ts";
@@ -15,12 +15,37 @@ const SAY = words({ terminal: (title: string) => `Terminal ${title}` }, { termin
 
 /** The space around the text (`p-1.5`), not part of the grid: counted in, the last row and columns are cut off. */
 const PAD_PX = 6;
+/** The key code of a key the IME took. */
+const IME_KEY = 229;
 
 type Grid ={ cols: number; rows: number };
 type LinkTerm = Grid & { buffer: { active: { type: string } }; resize(cols: number, rows: number): void; write(data: Uint8Array | string, done?: () => void): void };
 
+/** The events in which xterm sends what the person does. Its answers to a program come from its parser, outside all of them. */
+const PERSON = new Set(["keydown", "keypress", "input", "paste", "drop", "mousedown", "mouseup", "mousemove", "wheel", "touchstart", "touchmove", "touchend"]);
+
+/** Tells what the person does in a terminal from what xterm says by itself. */
+export function createHand(el: Pick<HTMLElement, "addEventListener" | "removeEventListener">, handled: () => { type: string } | undefined = () => window.event) {
+  let acting = false;
+  // xterm reads IME text from its box one timer after these events, so that timer runs between these two: `before` is set on the way down to the box, `after` on the way up.
+  const isIme = (e: Event) => e.type === "compositionend" || (e as KeyboardEvent).keyCode === IME_KEY;
+  const before = (e: Event) => { if (isIme(e)) setTimeout(() => (acting = true), 0); };
+  const after = (e: Event) => { if (isIme(e)) setTimeout(() => (acting = false), 0); };
+  const ime = ["compositionend", "keydown"] as const;
+  for (const type of ime) { el.addEventListener(type, before, true); el.addEventListener(type, after); }
+  return {
+    acts: () => acting || PERSON.has(handled()?.type ?? ""),
+    /** Runs `fn` as the person's own doing: a menu's paste comes after the clipboard was read, outside any event. */
+    as(fn: () => void) {
+      acting = true;
+      try { fn(); } finally { acting = false; }
+    },
+    off() { for (const type of ime) { el.removeEventListener(type, before, true); el.removeEventListener(type, after); } },
+  };
+}
+
 /** What one view sends to its shell. Only the view that holds the size types and resizes; the others draw the holder's size. */
-export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "shSend">; id: string; isLog: () => boolean; /** The size that fits the box, or null while hidden. */ grid: () => Grid | null; /** The browser tab is in front. */ visible: () => boolean; onMine: (mine: boolean) => void }) {
+export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "shSend" | "shDrawn">; id: string; /** The person is doing something in this terminal right now. */ acts: () => boolean; isLog: () => boolean; /** The size that fits the box, or null while hidden. */ grid: () => Grid | null; /** The browser tab is in front. */ visible: () => boolean; onMine: (mine: boolean) => void }) {
   const { t, socket, id } = o;
   let mine = true; // a host that never sends `sh.size` leaves it so
   let free = false; // nobody holds the size: the first view in front of somebody takes it
@@ -47,8 +72,8 @@ export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "
       fit(true, true);
     },
     input(data: Uint8Array | string) {
-      // while a snapshot is replayed, what xterm emits are its answers to old requests: they must not reach the program
-      if (o.isLog() || !mine || replaying) return;
+      // while a snapshot is replayed, what xterm emits by itself are answers to old requests: they must not reach the program
+      if (o.isLog() || !mine || (replaying && !o.acts())) return;
       for (const c of inputChunks(data)) socket.shSend({ type: "shin", id, data: bytesToB64(c) });
     },
     size(f: Grid & { holder: "you" | "other" | null }) {
@@ -62,7 +87,7 @@ export function createShellLink(o: { t: LinkTerm; socket: Pick<ManagersSocket, "
       t.write(RESET); // queued, not t.reset(): that runs at once, and a snapshot still waiting to be drawn would stay above this one
       if (f.cols > 0 && f.rows > 0) t.resize(f.cols, f.rows);
       replaying++;
-      t.write(b64ToBytes(f.data), () => {
+      feed(socket, t, { id, data: f.data }, () => {
         replaying--;
         fit(); // the snapshot is at the PTY's size; the holder's box wins
         const g = !o.isLog() && t.buffer.active.type === "alternate" ? grid() : null;
@@ -109,8 +134,11 @@ export function ShellView({ socket, shell, shown, focused = shown, asked = null,
       t.open(el);
       term.current = t;
       cb.current.onTerm?.(id, t);
+      const hand = createHand(el);
+      const paste = t.paste.bind(t);
+      t.paste = (text) => hand.as(() => paste(text)); // for the menu; Cmd+V does not come through here
       const link = createShellLink({
-        t, socket, id, isLog: () => logRef.current,
+        t, socket, id, acts: hand.acts, isLog: () => logRef.current,
         grid: () => {
           const box = el.getBoundingClientRect(); // all 0 while hidden: no grid
           return fitGrid({ width: box.width - 2 * PAD_PX, height: box.height - 2 * PAD_PX }, measureCell(el, TERM_FONT));
@@ -148,8 +176,9 @@ export function ShellView({ socket, shell, shown, focused = shown, asked = null,
       const live = new Live(t);
       offs.push(
         putLive(id, live),
+        hand.off,
         () => document.removeEventListener("visibilitychange", link.fit),
-        socket.on("sh.data", (f: { id: string; data: string }) => f.id === id && t.write(b64ToBytes(f.data))),
+        socket.on("sh.data", (f: { id: string; data: string }) => f.id === id && feed(socket, t, f)),
         socket.on("sh.size", (f: { id: string; cols: number; rows: number; holder: "you" | "other" | null }) => f.id === id && link.size(f)),
         socket.on("sh.snapshot", (f: { id: string; data: string; cols: number; rows: number }) => { if (f.id === id) { link.snapshot(f); live.drawing(); } }),
         () => { using.forEach((e) => el.removeEventListener(e, link.claim, true)); el.removeEventListener("contextmenu", menu); el.removeEventListener("mouseup", released); clearTimeout(timer); ro.disconnect(); mo.disconnect(); mq.removeEventListener("change", retheme); input.forEach((d) => d.dispose()); },

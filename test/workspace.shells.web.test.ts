@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { createShellLink } from "../src/web/components/workspace.shell.view.tsx";
-import { ManagersSocket, type ShellSend, type SocketLike } from "../src/web/lib/managers.socket.ts";
+import { createHand, createShellLink } from "../src/web/components/workspace.shell.view.tsx";
+import { DRAWN_STEP_BYTES, ManagersSocket, type ShellSend, type SocketLike } from "../src/web/lib/managers.socket.ts";
 import { panes, split, type Layout } from "../src/web/lib/terminal.layout.ts";
 import { closeShell, emptyShells, endTitle, reduceShells, shellStatus, type ShellInfo, type ShellsAction, type ShellsState } from "../src/web/lib/workspace.shells.ts";
 
@@ -37,7 +37,7 @@ describe("socket shell frames", () => {
     s.fsSubscribe("root1");
     s.fsSubscribe("root1"); // a second view of the same root: counted, not sent again
     s.shUnsubscribe("b");
-    expect(last().sent.slice(1)).toEqual([{ type: "shsub", id: "a" }, { type: "shsub", id: "b" }, { type: "shresize", id: "a", cols: 90, rows: 20 }, { type: "fsub", root: "root1" }, { type: "shunsub", id: "b" }]);
+    expect(last().sent.slice(1)).toEqual([{ type: "shsub", id: "a", acks: true }, { type: "shsub", id: "b", acks: true }, { type: "shresize", id: "a", cols: 90, rows: 20 }, { type: "fsub", root: "root1" }, { type: "shunsub", id: "b" }]);
 
     last().readyState = 3;
     last().onclose?.({ code: 1006 });
@@ -46,11 +46,11 @@ describe("socket shell frames", () => {
     await flush();
     last().onopen?.({});
     last().recv({ type: "ready" });
-    expect(last().sent.slice(1)).toEqual([{ type: "fsub", root: "root1" }, { type: "shsub", id: "a" }, { type: "shresize", id: "a", cols: 90, rows: 20 }]); // fsub first
+    expect(last().sent.slice(1)).toEqual([{ type: "fsub", root: "root1" }, { type: "shsub", id: "a", acks: true }, { type: "shresize", id: "a", cols: 90, rows: 20 }]); // fsub first
 
     s.shRefresh("a"); // a fresh view asks for a new snapshot
     s.fsUnsubscribe("root1");
-    expect(last().sent.at(-1)).toEqual({ type: "shsub", id: "a" }); // one view still wants the root
+    expect(last().sent.at(-1)).toEqual({ type: "shsub", id: "a", acks: true }); // one view still wants the root
     s.fsUnsubscribe("root1");
     expect(last().sent.at(-1)).toEqual({ type: "funsub", root: "root1" });
 
@@ -66,19 +66,40 @@ describe("socket shell frames", () => {
     expect(last().sent.slice(from).map((f) => f.type)).toEqual(["shunsub", "shsub", "shsub", "shunsub"]);
     s.close();
   });
+
+  test("drawn output is reported in steps, only for a watched shell, and counted anew after each shsub", async () => {
+    FakeSocket.all = [];
+    const s = new ManagersSocket({ url: "ws://x", createSocket: (u) => new FakeSocket(u), getToken: async () => "t", setTimer: () => 0, clearTimer: () => {}, random: () => 0 });
+    await flush();
+    const ws = FakeSocket.all[0]!;
+    ws.onopen?.({});
+    ws.recv({ type: "ready" });
+    s.shSubscribe("a");
+    const acks = () => ws.sent.filter((f) => f.type === "shack").map((f) => `${f.id} ${f.bytes}`);
+    s.shDrawn("a", DRAWN_STEP_BYTES - 1);
+    s.shDrawn("b", 1e6);
+    expect(acks()).toEqual([]);
+    s.shDrawn("a", 5);
+    expect(acks()).toEqual([`a ${DRAWN_STEP_BYTES + 4}`]);
+    s.shDrawn("a", DRAWN_STEP_BYTES - 1);
+    s.shRefresh("a");
+    s.shDrawn("a", 1);
+    expect(acks()).toHaveLength(1);
+    s.close();
+  });
 });
 
 describe("one view of a shell (size holder and replay)", () => {
   function view(over: { log?: boolean; alternate?: boolean } = {}) {
     const sent: ShellSend[] = [];
-    const state = { box: { cols: 100, rows: 30 } as { cols: number; rows: number } | null, mine: true, visible: true, parsed: (() => {}) as () => void };
+    const state = { box: { cols: 100, rows: 30 } as { cols: number; rows: number } | null, mine: true, visible: true, acts: false, drawn: 0, parsed: (() => {}) as () => void };
     const t = {
       cols: 80, rows: 24, buffer: { active: { type: over.alternate ? "alternate" : "normal" } },
       resize(cols: number, rows: number) { this.cols = cols; this.rows = rows; },
       wrote: [] as string[],
       write(d: Uint8Array | string, done?: () => void) { this.wrote.push(typeof d === "string" ? d : new TextDecoder().decode(d)); state.parsed = () => done?.(); },
     };
-    const link = createShellLink({ t, socket: { shSend: (f) => (sent.push(f), true) }, id: "a", isLog: () => !!over.log, grid: () => state.box, visible: () => state.visible, onMine: (m) => (state.mine = m) });
+    const link = createShellLink({ t, socket: { shSend: (f) => (sent.push(f), true), shDrawn: (_id, n) => void (state.drawn += n) }, id: "a", acts: () => state.acts, isLog: () => !!over.log, grid: () => state.box, visible: () => state.visible, onMine: (m) => (state.mine = m) });
     const take = () => sent.splice(0).map((f) => (f.type === "shin" ? `in ${atob(f.data)}` : `${f.cols}x${f.rows}${f.claim ? " claim" : ""}`));
     return { t, link, state, take };
   }
@@ -117,6 +138,50 @@ describe("one view of a shell (size holder and replay)", () => {
     expect(v.take()).toEqual([]); // not full screen: no redraw nudge
     v.link.input("x");
     expect(v.take()).toEqual(["in x"]);
+  });
+
+  test("a key or a paste while a snapshot is written is sent, and the snapshot is reported once it is drawn", () => {
+    const v = view();
+    v.link.snapshot(snap(100, 30));
+    v.state.acts = true;
+    v.link.input("\x03");
+    v.state.acts = false;
+    v.link.input("\x1b[?1;2c");
+    expect([v.take(), v.state.drawn]).toEqual([["in \x03"], 0]);
+    v.state.parsed();
+    expect(v.state.drawn).toBe(3);
+  });
+
+  test("the hand: a key, a paste and what an input method hands over are the person's; what comes outside of them is not", async () => {
+    const on: { type: string; fn: (e: object) => void; down: boolean }[] = [];
+    const el = {
+      addEventListener: (type: string, fn: never, down = false) => void on.push({ type, fn, down }),
+      removeEventListener: (type: string, fn: never, down = false) => void on.splice(on.findIndex((l) => l.type === type && l.fn === fn && l.down === down), 1),
+    };
+    let event: { type: string } | undefined;
+    const hand = createHand(el as never, () => event);
+    const acts = (type?: string) => { event = type ? { type } : undefined; return hand.acts(); };
+    expect([acts(), acts("message"), acts("keydown"), acts("paste"), acts("input")]).toEqual([false, false, true, true, true]);
+    event = undefined;
+    const seen: boolean[] = [];
+    hand.as(() => seen.push(hand.acts()));
+    expect(() => hand.as(() => { throw new Error("x"); })).toThrow("x");
+    expect([seen, hand.acts()]).toEqual([[true], false]);
+    // An event goes down through the hand, to xterm's box (which sets its timer), and up through the hand again.
+    const pass = async (e: { type: string; keyCode?: number }) => {
+      const read: boolean[] = [];
+      const go = (down: boolean) => on.filter((l) => l.type === e.type && l.down === down).forEach((l) => l.fn(e));
+      go(true);
+      setTimeout(() => read.push(hand.acts()), 0);
+      go(false);
+      await new Promise((r) => setTimeout(r, 5));
+      return [...read, hand.acts()];
+    };
+    expect(await pass({ type: "compositionend" })).toEqual([true, false]);
+    expect(await pass({ type: "keydown", keyCode: 229 })).toEqual([true, false]);
+    expect(await pass({ type: "keydown", keyCode: 65 })).toEqual([false, false]);
+    hand.off();
+    expect(on).toEqual([]);
   });
 
   test("two snapshots right after each other: the second empties the terminal in its turn, so nothing stands there twice", () => {

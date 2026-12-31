@@ -9,6 +9,8 @@ export const BACKOFF_MAX_MS = 15_000;
 /** Extra random delay as a fraction of the backoff step, so many tabs don't reconnect in lockstep. */
 export const BACKOFF_JITTER = 0.2;
 const OPEN = 1;
+/** Drawn terminal output is reported to the host in steps of at least this much, well under what it takes for caught up. */
+export const DRAWN_STEP_BYTES = 32 * 1024;
 
 /** Hidden at least this long, a page may have slept: a tab switch is shorter. */
 export const WAKE_AFTER_MS = 60_000;
@@ -79,8 +81,8 @@ export class ManagersSocket {
   private readonly ids = new Set<string>();
   /** Watched terminals and the size each was last asked for. */
   private readonly terms = new Map<string, { cols: number; rows: number }>();
-  /** Watched shells, how many views want each, and the size it was last resized to (null: never). */
-  private readonly shells = new Map<string, { views: number; size: { cols: number; rows: number } | null }>();
+  /** Watched shells, how many views want each, the size it was last resized to (null: never), and the bytes drawn but not yet reported. */
+  private readonly shells = new Map<string, { views: number; size: { cols: number; rows: number } | null; drawn: number }>();
   /** Project roots whose file events are wanted, with how many views want each (the shell tab and the editor share one). */
   private readonly roots = new Map<string, number>();
   private readonly listeners = new Map<string, Set<Listener>>();
@@ -149,9 +151,24 @@ export class ManagersSocket {
   shSubscribe(id: string): boolean {
     const had = this.shells.get(id);
     if (had) had.views++;
-    else this.shells.set(id, { views: 1, size: null });
-    if (!had) this.sendFrame({ type: "shsub", id });
+    else this.shells.set(id, { views: 1, size: null, drawn: 0 });
+    if (!had) this.askShell(id);
     return !had;
+  }
+
+  /** The host counts anew from each `shsub`, so this side does too. */
+  private askShell(id: string): void {
+    const had = this.shells.get(id);
+    if (had) had.drawn = 0;
+    this.sendFrame({ type: "shsub", id, acks: true });
+  }
+
+  /** An xterm has drawn `bytes` of this shell: how the host knows this page keeps up. Say it once drawn, never at receipt. */
+  shDrawn(id: string, bytes: number): void {
+    const had = this.shells.get(id);
+    if (!had || (had.drawn += bytes) < DRAWN_STEP_BYTES) return;
+    this.sendFrame({ type: "shack", id, bytes: had.drawn });
+    had.drawn = 0;
   }
 
   shUnsubscribe(id: string): void {
@@ -172,7 +189,7 @@ export class ManagersSocket {
       had.size = null;
       this.sendFrame({ type: "shunsub", id });
     }
-    this.sendFrame({ type: "shsub", id });
+    this.askShell(id);
   }
 
   /** Input or a resize for a shell; false when the socket is down and the frame was dropped. */
@@ -269,7 +286,7 @@ export class ManagersSocket {
       // fsub first: the host refuses a shell of a project this socket does not watch.
       for (const root of this.roots.keys()) this.sendFrame({ type: "fsub", root });
       for (const [id, { size }] of this.shells) {
-        this.sendFrame({ type: "shsub", id });
+        this.askShell(id);
         if (size) this.sendFrame({ type: "shresize", id, ...size });
       }
       this.emit("connection", { up: true });

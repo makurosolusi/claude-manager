@@ -92,7 +92,10 @@ export type ClientFrame =
   | { type: "tresize"; id: string; cols: number; rows: number }
   | { type: "tkey"; id: string; take: boolean }
   /** Workspace web shells (phase 4): `shin` is base64 ≤64 KiB, `shresize` counts from the size holder only (`claim` takes the hold); `fsub` is a project id from /api/workspace/roots. */
-  | { type: "shsub" | "shunsub"; id: string }
+  | { type: "shsub"; id: string; /** This page reports what it has drawn (`shack`), so it is skipped while it is behind instead of cut off. */ acks?: true }
+  | { type: "shunsub"; id: string }
+  /** The page has drawn this many raw bytes of the shell more. */
+  | { type: "shack"; id: string; bytes: number }
   | { type: "shin"; id: string; data: string }
   | { type: "shresize"; id: string; cols: number; rows: number; claim?: true }
   | { type: "fsub" | "funsub"; root: string }
@@ -192,7 +195,7 @@ export const TERM_FRAMES = ["tsub", "tunsub", "tin", "tresize", "tkey"] as const
 export type TermFrame = Extract<ClientFrame, { type: (typeof TERM_FRAMES)[number] }>;
 
 /** The shell and file-watch client frame types. */
-export const SHELL_FRAMES = ["shsub", "shunsub", "shin", "shresize", "fsub", "funsub"] as const;
+export const SHELL_FRAMES = ["shsub", "shunsub", "shack", "shin", "shresize", "fsub", "funsub"] as const;
 export type ShellFrame = Extract<ClientFrame, { type: (typeof SHELL_FRAMES)[number] }>;
 
 /** Server → client frames: every HostEvent as is, plus these. */

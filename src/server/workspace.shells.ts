@@ -51,10 +51,44 @@ export const AGENT_LOGS_MAX = 4;
 // made for a claude TUI) then keep a close, and so a dashboard exit or a test, waiting for 6 s; a shell gets a shorter escalation.
 const SHELL_STOP = { ctrlCGapMs: 300, sigtermAfterMs: 700, sigkillAfterMs: 700 };
 
+type Sink = (ev: ShellEvent) => void;
+
+const ESC = 0x1b;
+const MODE_RE = /\x1b\[\?([\d;]{1,64})([hl])|\x1bc/g;
+const CUT_RE = /\x1b(?:\[(?:\?[\d;]{0,64})?)?$/;
+
+/**
+ * The terminal modes a program switched (full screen, mouse, bracketed paste, hidden cursor). The kept output may have lost the switch,
+ * and a page that skipped output has only the picture to go by: without them vim would be drawn into the normal screen.
+ */
+function createModes() {
+  const now = new Map<string, string>();
+  let cut = ""; // a sequence the end of a piece cut in two
+  const each = (text: string, on: (mode: string, to: string) => void, reset?: () => void) => {
+    for (const [, modes, to] of text.matchAll(MODE_RE)) modes ? modes.split(";").forEach((m) => on(m, to!)) : reset?.();
+  };
+  return {
+    feed(d: Uint8Array) {
+      if (!cut && !d.includes(ESC)) return;
+      const text = cut + Buffer.from(d.buffer, d.byteOffset, d.byteLength).toString("latin1");
+      each(text, (m, to) => now.set(m, to), () => now.clear());
+      cut = CUT_RE.exec(text)?.[0] ?? "";
+    },
+    /** `kept` with the modes in front whose switch is not in it any more. */
+    complete(kept: Uint8Array): Buffer {
+      const lost = new Map(now);
+      each(Buffer.from(kept).toString("latin1"), (m) => lost.delete(m));
+      return Buffer.concat([Buffer.from([...lost].map(([m, to]) => `\x1b[?${m}${to}`).join("")), kept]);
+    },
+  };
+}
+
 interface Shell {
   info: ShellInfo;
   pty: ShellPty;
-  sinks: Set<(ev: ShellEvent) => void>;
+  /** Who listens, with what says whether it wants a piece of output now (absent: always). */
+  sinks: Map<Sink, (() => boolean) | undefined>;
+  modes: ReturnType<typeof createModes>;
   /** Epoch ms of the last output, for agents that ask whether a shell is quiet. */
   lastOutputAt: number | null;
   /** The PTY's size, kept here so asking it does not copy the scrollback. */
@@ -71,7 +105,7 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
 
   const list = (root: string): ShellInfo[] => [...shells.values()].map((s) => s.info).filter((i) => i.root === root);
   const changed = (root: string) => listeners.forEach((cb) => cb(root, list(root)));
-  const emit = (s: Shell, ev: ShellEvent) => s.sinks.forEach((sink) => sink(ev));
+  const emit = (s: Shell, ev: ShellEvent) => s.sinks.forEach((_wants, sink) => sink(ev));
 
   function start(root: string, opts: StartOptions = {}): ShellInfo {
     const shell = process.env.SHELL || DEFAULT_SHELL;
@@ -91,12 +125,17 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
   function register(root: string, pty: ShellPty, info: ShellInfo): ShellInfo {
     const id = info.id;
     const { cols, rows } = pty.snapshot();
-    const s: Shell = { info, pty, sinks: new Set(), lastOutputAt: null, size: { cols, rows } };
+    const s: Shell = { info, pty, sinks: new Map(), modes: createModes(), lastOutputAt: null, size: { cols, rows } };
     const scanner = createHintScanner(root);
     shells.set(id, s);
     pty.onData((d) => {
       s.lastOutputAt = Date.now();
-      emit(s, { type: "sh.data", id, data: Buffer.from(d).toString("base64") });
+      s.modes.feed(d);
+      const to = [...s.sinks].filter(([, wants]) => !wants || wants());
+      if (to.length) { // a flood nobody keeps up with is not encoded
+        const ev: ShellEvent = { type: "sh.data", id, data: Buffer.from(d).toString("base64") };
+        for (const [sink] of to) sink(ev);
+      }
       for (const hint of scanner.feed(d)) {
         if (hint.kind === "port" && !info.ports.includes(hint.port)) {
           info.ports.push(hint.port);
@@ -173,14 +212,25 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
   const find = (root: string, idOrName: string): ShellInfo | undefined =>
     list(root).find((i) => i.id === idOrName) ?? list(root).find((i) => i.title.toLocaleLowerCase() === idOrName.trim().toLocaleLowerCase());
 
-  /** Sends the snapshot (and the exit when it already ended) to `sink`, then the live events; returns the unsubscribe, or null for an unknown id. */
-  function subscribe(id: string, sink: (ev: ShellEvent) => void): (() => void) | null {
+  /** What a page needs to draw a shell as it is now, whatever it had before; null for an unknown id. */
+  function picture(id: string): Extract<ShellEvent, { type: "sh.snapshot" }> | null {
+    const s = shells.get(id);
+    if (!s) return null;
+    const { data, cols, rows } = s.pty.snapshot();
+    return { type: "sh.snapshot", id, data: s.modes.complete(data).toString("base64"), cols, rows };
+  }
+
+  /**
+   * Sends the snapshot (and the exit when it already ended) to `sink`, then the live events; returns the unsubscribe, or null for an
+   * unknown id. With `wants`, a piece of output goes to `sink` only when it says so; after it said no, the sink needs a new `picture`.
+   */
+  function subscribe(id: string, sink: Sink, wants?: () => boolean): (() => void) | null {
     const s = shells.get(id);
     if (!s) return null;
     const snap = s.pty.snapshot();
-    sink({ type: "sh.snapshot", id, data: Buffer.from(snap.data).toString("base64"), cols: snap.cols, rows: snap.rows });
+    sink(wants ? picture(id)! : { type: "sh.snapshot", id, data: Buffer.from(snap.data).toString("base64"), cols: snap.cols, rows: snap.rows });
     if (s.info.exit) sink({ type: "sh.exit", id, code: s.info.exit.code, signal: s.info.exit.signal });
-    s.sinks.add(sink);
+    s.sinks.set(sink, wants);
     return () => void s.sinks.delete(sink);
   }
 
@@ -207,6 +257,7 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
     suggest,
     dismissSuggestion,
     list,
+    picture,
     subscribe,
     close,
     /** `cb` runs for every shell as it is closed (a tab closed, or `stopAll`): how a run in an agent's log ends with it. */

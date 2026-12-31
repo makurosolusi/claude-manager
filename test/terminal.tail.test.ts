@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Terminal } from "@xterm/xterm";
 import { orderCards } from "../src/web/lib/workspace.dock.order.ts";
 import { emptyLayout, sync } from "../src/web/lib/terminal.layout.ts";
+import { takeTail, type TailSocket } from "../src/web/lib/terminal.live.ts";
 import { activeShell, HOLD_MS, lastLines, pickShell, readChoice, writeChoice, type Shown } from "../src/web/lib/terminal.tail.ts";
 
 /** An xterm that is never opened, as the widget uses it. */
@@ -29,6 +30,30 @@ test("a full-screen program gives its screen, each row once", async () => {
 
 test("nothing written gives no lines", async () => {
   expect(await read("")).toEqual([]);
+});
+
+test("the card on a terminal that floods: whenever there is something to read it has lines, through every new picture, and all of it is reported as drawn", async () => {
+  const on = new Map<string, (f: object) => void>();
+  let drawn = 0;
+  const socket = { on: (type: string, fn: (f: object) => void) => (on.set(type, fn), () => on.delete(type)), shSubscribe: () => true, shUnsubscribe() {}, shRefresh() {}, shDrawn: (_id: string, n: number) => void (drawn += n) };
+  const tail = takeTail(socket as unknown as TailSocket, "flood", () => new Terminal({ cols: 40, rows: 10, scrollback: 200 }));
+  const data = "y\r\n".repeat(80_000);
+  const seen: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    on.get("sh.snapshot")!({ id: "flood", data: btoa(data), cols: 40, rows: 10 });
+    on.get("sh.data")!({ id: "flood", data: btoa("y\r\n") });
+    const goal = drawn + data.length + 3;
+    for (let n = 0; drawn < goal && n < 5000; n++) { // looks in between xterm's slices too
+      const t = tail.read();
+      if (t) seen.push(lastLines(t.buffer.active).length);
+      await Bun.sleep(1);
+    }
+    expect(drawn).toBe(goal);
+  }
+  const t = tail.read();
+  expect(t && lastLines(t.buffer.active)).toEqual(Array(8).fill("y"));
+  expect(seen.every((n) => n === 8)).toBe(true);
+  tail.off();
 });
 
 const base = { ids: ["a", "b"], choice: null, shown: null, output: new Map<string, number>(), fallback: null, now: 10_000 };

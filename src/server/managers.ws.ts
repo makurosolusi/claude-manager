@@ -23,7 +23,7 @@ export type { WsData } from "./managers.term.ts";
 
 // GET /api/managers/ws (PLAN/10 §12): hello → sub/unsub; the per-manager host feeds live in managers.hub.ts, the
 // terminal ones (tsub/tunsub/tin/tresize/tkey) in managers.term.ts,
-// the Workspace shell and file-watch ones (shsub/shin/shresize/fsub) in workspace.shells.api.ts, browser ones in browser.broker.ts.
+// the Workspace shell and file-watch ones (shsub/shack/shin/shresize/fsub) in workspace.shells.api.ts, browser ones in browser.broker.ts.
 // Closes: 4401 no valid hello in time, 4403 device revoked, 4408 send buffer over the cap (pty frames count too).
 
 export const HELLO_TIMEOUT_MS = 5000;
@@ -72,7 +72,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
   const terms = createTerms(send, session.readOnly || session.token === null, sockets, opts);
 
   const broker = createBroker(send, session.readOnly || session.token === null, sockets, { terminalInput: opts.terminalInput, ...opts.browser });
-  const shellFrames = createShellFrames({ send, readOnly: session.readOnly || session.token === null, sockets, resolveRoot: opts.resolveRoot });
+  const shellFrames = createShellFrames({ send, readOnly: session.readOnly || session.token === null, sockets, resolveRoot: opts.resolveRoot, maxBuffered: opts.maxBufferedBytes });
   const silent = new WeakSet<Ws>(); // pages that did not answer a voice key
   const outside = createOutside({ off: session.readOnly || session.token === null, sockets, port, send, page: feeds.voice.page, silent, openDashboard: opts.openDashboard });
   const linked = createLinked({ sockets, port, send, page: feeds.voice.page, silent });
@@ -186,6 +186,9 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
       if (feed.type === "sub" || feed.type === "subscribe") return ws.data.subs.has(feed.id) ? undefined : feeds.join(feed.id, ws);
       if (feed.type === "unsub" || feed.type === "unsubscribe") return feeds.leave(feed.id, ws);
       send(ws, { type: "error", error: `unknown frame type "${(feed as { type: string }).type}"` });
+    },
+    drain(ws) {
+      shellFrames.catchUp(ws);
     },
     pong(ws) {
       if (ws.data.hello) windows.heard(ws.data.window);
