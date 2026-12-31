@@ -189,7 +189,9 @@ export function ShellTab({ socket, shells, chatId = null }: Props) {
       if (!mine && own.away(id)) own.of(id).back();
     },
   });
-  const chatZone = useChatDrop(own.can && drag.own && byId.has(drag.shell!), (at) => own.openAt(drag.shell!, at));
+  // Over the chat it opens a window, or its window comes to the front; where this page can do neither, nothing is offered.
+  const opens = (id: string) => byId.has(id) && (!own.away(id) || own.of(id).canShow);
+  const chatZone = useChatDrop(own.can && drag.own && opens(drag.shell!), (at) => own.openAt(drag.shell!, at));
   const over = drag.over;
   const overRect = over && over.index === undefined ? rectOf(over.pane) : undefined;
 
