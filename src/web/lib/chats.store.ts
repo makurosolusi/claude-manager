@@ -221,6 +221,7 @@ export class ChatsStore {
     this.visit++;
     this.reading = false;
     this.readTo = this.wanted = -1;
+    this.stopReadTimer();
   }
 
   private kept = (): ChatMessage[] => (this.view.thread?.messages ?? []).filter((m) => !m.local);
@@ -299,12 +300,20 @@ export class ChatsStore {
     const visit = this.visit;
     const before = this.readTo;
     const upTo = (this.readTo = this.wanted);
-    this.readTimer = this.timers.set(() => { this.readTimer = undefined; this.sendRead(); }, READ_GAP_MS);
+    this.nextRead(READ_GAP_MS);
     this.write(() => this.api.read(chat, upTo)).then(() => this.changed(), (e: unknown) => {
-      // Not worth a sentence on the screen: the next look sends it again.
-      if (visit === this.visit) this.readTo = before;
+      // Not worth a sentence on the screen: it goes out again with the slow beat, not every second while Telegram is away.
+      if (visit === this.visit) { this.readTo = before; this.nextRead(CHATS_BEAT_MS); }
       this.failed(e, () => {});
     });
+  }
+  private nextRead(ms: number): void {
+    this.stopReadTimer();
+    this.readTimer = this.timers.set(() => { this.readTimer = undefined; this.sendRead(); }, ms);
+  }
+  private stopReadTimer(): void {
+    if (this.readTimer !== undefined) this.timers.clear(this.readTimer);
+    this.readTimer = undefined;
   }
 
   // ------------------------------------------------------------ sending

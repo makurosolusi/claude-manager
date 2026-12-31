@@ -272,6 +272,24 @@ test("read goes out for the open conversation only, while he looks, the newest a
   await settle();
 });
 
+test("a read that did not get through goes out again with the slow beat, not every second", async () => {
+  const s = server({ a: range(1, 9) });
+  const { store, waits } = made(s);
+  await store.changed();
+  store.open("a");
+  await settle();
+  const reads = () => s.calls.filter((c) => c.startsWith("read"));
+  s.fail = refuse("offline", 503);
+  store.seen("a", 9);
+  await settle();
+  expect(reads()).toEqual(["read a 9"]);
+  expect(waits.map((w) => w.ms)).toEqual([READ_GAP_MS, CHATS_BEAT_MS]);
+  s.fail = null;
+  waits.at(-1)!.fn();
+  await settle();
+  expect(reads()).toEqual(["read a 9", "read a 9"]);
+});
+
 test("signed out on his phone: the conversation closes, messages and pictures are gone", async () => {
   const s = server({ a: range(1, 3) }, [row("a", { avatar: "v1" })]);
   const { store } = made(s);
