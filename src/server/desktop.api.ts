@@ -42,7 +42,7 @@ const AGENT_BODY_MAX = 24 * 1024 * 1024;
 const OWNER_ONLY = "Only the owner does this, on the Mouse & keyboard page. Ask the owner.";
 
 /** Replaced in tests. */
-export const desktopApiDeps: { broker: DesktopBroker; elsewhere: (req: Request) => boolean; itself: typeof usesMacItself; mode: Pick<QuickModeStore, "use"> } =
+export const desktopApiDeps: { broker: DesktopBroker; elsewhere: (req: Request) => boolean; itself: typeof usesMacItself; mode: Pick<QuickModeStore, "use" | "quiet"> } =
   { broker: desktop, elsewhere: ownerElsewhere, itself: usesMacItself, mode: quickMode };
 
 const actionOf = (path: string) => ACTIONS.find((a) => path === `${BASE}/${a}`);
@@ -122,14 +122,18 @@ function agentCallOf(body: unknown): AgentCall | string {
   }
 }
 
+const LISTS: ReadonlySet<AgentCall["do"]> = new Set(["run", "more", "rest"]);
+
 /** A manager that works on the Mac for him turns the on screen mode on. Nobody waits for this, and a host that can't tell leaves it as it is. */
-async function noteUse(call: AgentCall, r: ActResult): Promise<void> {
-  const run = r.ok ? r.run : undefined;
-  if (!run?.done.length || call.agent.id === QUICK_AGENT.id) return;
+async function noteUse(call: AgentCall, r: ActResult, came: number): Promise<void> {
+  const run = r.ok ? r.run : undefined, id = call.agent.id;
+  if (!LISTS.has(call.do) || id === QUICK_AGENT.id) return;
   const { itself, mode } = desktopApiDeps;
+  if (mode.quiet(id, came) || !run?.done.length) return;
   const steps = new Map(call.do === "run" ? call.steps.flatMap((s) => (s.do === "needs" ? [] : [[s.line, s.text] as const])) : []);
   try {
-    if (await itself(call.agent.id)) mode.use(call.agent.id, run.behind ?? run.snap?.app ?? null, run.done.flatMap(({ line }) => steps.get(line) ?? []));
+    // Asked again: he may have ended it meanwhile.
+    if ((await itself(id)) && !mode.quiet(id, came)) mode.use(id, run.behind ?? run.snap?.app ?? null, run.done.flatMap(({ line }) => steps.get(line) ?? []));
   } catch {
     // An agent that is no manager, or no host: then it is not his chat's use.
   }
@@ -140,8 +144,8 @@ async function agentRoute(body: unknown, signal: AbortSignal): Promise<Response>
   const call = agentCallOf(body);
   if (typeof call === "string") return Response.json(call === OLD_DASHBOARD ? tooOld("bad-input", call) : refusal("bad-input", { what: call }));
   try {
-    const result = await desktopApiDeps.broker.agent(call, signal);
-    void noteUse(call, result);
+    const came = Date.now(), result = await desktopApiDeps.broker.agent(call, signal);
+    void noteUse(call, result, came);
     return Response.json(result);
   } catch (err) {
     console.error(`dashboard: desktop ${call.do} failed: ${errorText(err)}`);

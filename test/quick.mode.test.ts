@@ -41,6 +41,9 @@ function rig() {
     advance, settle,
     state: "ready",
     grants: { ax: true, screen: true },
+    lost: null as string | null,
+    asksState: async (): Promise<void> => {},
+    browser: false,
     user: null as { id: string; name: string } | null,
     /** The program in front. */
     front: "Calculator",
@@ -72,10 +75,11 @@ function rig() {
     },
     typed: (text: string, answers: string[], more: Partial<QuickCall> = {}) => r.order(text, answers, { typed: true, ...more }),
     mode: (managerId = "m1") => mode.of(managerId),
-    stop: () => turns.stop(),
+    now: () => now,
+    get store() { return mode; },
   };
-  const view = () => ({ state: r.state, grants: r.grants, user: r.user }) as never;
-  const snap = (app: string) => ({ id: "s1", app, bundleId: "com.example.app", windowId: 1, title: "", display: { id: 1 }, nodes: [] }) as unknown as Snap;
+  const view = () => ({ state: r.state, grants: r.grants, lost: r.lost, user: r.user }) as never;
+  const snap = (app: string) => ({ id: "s1", app, bundleId: r.browser && app === "Safari" ? "com.apple.Safari" : "com.example.app", windowId: 1, title: "", display: { id: 1 }, nodes: [] }) as unknown as Snap;
   const broker = {
     view,
     async agent(call: AgentCall): Promise<ActResult> {
@@ -94,7 +98,7 @@ function rig() {
       return { ok: true, run: { id: "r", of: steps.length, ms: 1, more: false, left: [], snap: snap(call.behind ?? r.front), done: why ? [] : steps.map(([line]) => ({ line })), ...(why ? { stop: { line: steps[0]![0], why } } : {}) } } as unknown as ActResult;
     },
   };
-  const mode = createQuickMode({ broker: { view, status: async () => view() }, mac: () => "Studio", now: () => now });
+  const mode = createQuickMode({ broker: { view, status: async () => (await r.asksState(), view()) }, mac: () => "Studio", now: () => now });
   const turns = createQuickTurns({
     session: {
       start: () => {},
@@ -246,6 +250,84 @@ test("on without a name takes the program in front", async () => {
   const r = rig();
   r.front = "Notes";
   expect((await r.call("on")).mode?.app).toBe("Notes");
+});
+
+test("typed words open a program without a mode, and in a mode whose program is not known", async () => {
+  for (const start of ["none", "browser"]) {
+    const r = rig();
+    r.front = "Safari";
+    r.browser = true;
+    if (start === "browser") expect((await r.call("on")).mode).toEqual({ ...ON, app: null });
+    r.looks.length = 0;
+    r.front = "Calculator";
+    const out = await r.typed("buka kalkulator", [OPEN]);
+    expect(r.asks[0]!.prompt).toContain("The screen was not looked at yet");
+    expect(r.asks[0]!.prompt.includes("He works on the screen of Studio.")).toBe(start === "browser");
+    expect([r.looks, r.lists]).toEqual([[], [{ steps: [OPEN] }]]);
+    expect([out.kind, out.did, out.mode]).toEqual(["steps", [OPEN], ON]);
+  }
+});
+
+test("typed words end the mode when the Mac can't be used any more, not when that is only not known", async () => {
+  const lost = await working();
+  lost.lost = "ax";
+  lost.grants = { ax: false, screen: true };
+  expect(await lost.typed("9", [])).toEqual({ kind: "pass", mac: "Studio", mode: null });
+  expect(lost.asks.length).toBe(0);
+  const half = await working();
+  half.state = "needs-grant";
+  half.grants = { ax: true, screen: false };
+  expect((await half.typed("9", [])).mode).toBeNull();
+  // No answer of the helper yet: the view shows both as off.
+  const unknown = await working();
+  unknown.state = "needs-grant";
+  unknown.grants = { ax: false, screen: false };
+  expect(await unknown.typed("9", [])).toEqual({ kind: "pass", mac: "Studio", mode: ON });
+  unknown.asksState = () => Promise.reject(new Error("no helper"));
+  expect((await unknown.typed("9", [])).mode).toEqual(ON);
+  unknown.asksState = () => new Promise(() => {});
+  const slow = unknown.call("go", { text: "9", typed: true, turn: 9 });
+  await unknown.advance(1_100);
+  expect(await slow).toEqual({ kind: "pass", mac: "Studio", mode: ON });
+});
+
+test("after he ended the mode, lists of the manager leave it off while each comes within 2 minutes of the one before", async () => {
+  for (const end of ["off", "selesai"]) {
+    const r = await working();
+    const list = async (cameMs = 0) => {
+      const came = r.now();
+      await r.advance(cameMs);
+      return r.store.quiet("m1", came);
+    };
+    if (end === "off") await r.call("off");
+    else await r.typed("selesai", []);
+    for (let i = 0; i < 4; i++) {
+      await r.advance(119_000);
+      expect(await list()).toBe(true);
+    }
+    expect(await list(300_000)).toBe(true); // a long one: it came in time, and the next counts from its end
+    await r.advance(119_000);
+    expect(await list()).toBe(true);
+    expect(r.store.quiet("m2", r.now())).toBe(false);
+    await r.advance(120_000);
+    expect(await list()).toBe(false);
+  }
+});
+
+test("he turns the mode on again at once, by hand or with an order that did something; a list from before the end does not", async () => {
+  const r = await working();
+  const came = r.now();
+  await r.advance(1_000);
+  await r.call("off");
+  expect(r.store.quiet("m1", came)).toBe(true);
+  expect((await r.call("on", { app: "Calculator" })).mode).toEqual(ON);
+  expect(r.store.quiet("m1", r.now())).toBe(false);
+  await r.call("off");
+  expect((await r.typed("buka kalkulator", [OPEN])).mode).toEqual(ON);
+  expect(r.store.quiet("m1", r.now())).toBe(false);
+  // Ended by passes, not by him.
+  for (const text of ["a", "b"]) await r.typed(text, ["PASS"]);
+  expect([r.mode(), r.store.quiet("m1", r.now())]).toEqual([null, false]);
 });
 
 test("10: another agent or his own hand is told in the mode, which stays on", async () => {

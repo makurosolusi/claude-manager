@@ -107,8 +107,10 @@ Once a program was opened or used for you from a chat, that chat goes on with it
 in Calculator, and the answer it shows comes back to the chat. This works by voice and by typing.
 
 - A small sign above the message box says so: **On screen · Calculator · Studio**, with the name of the Mac. Its **×** ends it.
-  It also ends when you say or type "done", "selesai" or "cukup", when the program is quit, and after 5 minutes without an order.
-- You can start it yourself: **On screen** in the **+** menu of the message box.
+  It also ends when you say or type "done", "selesai" or "cukup", and after 5 minutes without an order. When you quit the
+  program, it ends with your next order. After you ended it, what the manager is still doing on the Mac does not start it again.
+- You can start it yourself: **On screen** in the **+** menu of the message box. With no program in use yet, your words choose
+  it: "10 x 9" opens Calculator.
 - Typed words go there only when they are short and about the program; "open Safari" and "buka Safari" do so at any time.
   Everything else goes to the manager as before, and so does what the quick agent is not sure about. No message is lost.
 - Typed orders work in the program's window without bringing it to the front where that is possible, so you can go on typing.

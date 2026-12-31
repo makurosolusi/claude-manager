@@ -196,6 +196,25 @@ describe("prompts", () => {
     }
   });
 
+  test("typed words without a look may open a program; spoken ones, and typed ones about a known program, keep the rule of no screen", () => {
+    const NONE = "No screen is given.", LATER = "The screen was not looked at yet";
+    const noMode = quickPrompt(null, null, "x", undefined, { typed: true });
+    const noApp = quickPrompt(null, null, "x", undefined, { typed: true, works: { ...works, app: null, did: [] } });
+    for (const prompt of [noMode, noApp]) {
+      expect(prompt).toContain(LATER);
+      expect(prompt).not.toContain(NONE);
+      expect(prompt).toContain('app "<its name>"');
+    }
+    expect(noApp).toContain("He works on the screen of iMac.");
+    expect(noApp).not.toBe(noMode.replace(TYPED, `He works on the screen of iMac.\n${TYPED}`)); // the rule is another one
+    for (const more of [undefined, {}, { works }, { works: { ...works, app: null } }, { works, typed: true }]) {
+      const prompt = quickPrompt(null, null, "x", undefined, more);
+      expect(prompt).toContain(NONE);
+      expect(prompt).not.toContain(LATER);
+    }
+    for (const more of [{ typed: true }, { typed: true, works: { ...works, app: null } }]) expect(quickPrompt(null, screen, "x", undefined, more)).not.toContain(LATER);
+  });
+
   test("nothing done, no time or no program leaves only what is known", () => {
     const line = (more: Partial<typeof works> | { app: null } | { lastMs: null }) =>
       quickPrompt(null, null, "x", undefined, { works: { ...works, ...more } }).split("\n").find((l) => l.startsWith("He works"));

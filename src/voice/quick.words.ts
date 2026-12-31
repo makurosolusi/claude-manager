@@ -136,8 +136,25 @@ function factLines(facts: QuickFacts | null): string {
   ].join("\n");
 }
 
-function screenLines(screen: QuickScreen | null): string {
-  if (!screen) return "No screen is given.";
+/** Typed words come without a look when no program is known: a look would hold the Mac under his hand. It stands here and not in the
+ *  system prompt, so that nothing changes for spoken words. */
+function notLooked(more: QuickMore): string {
+  const [when, not] =more.works
+    ? [
+        "He turned on work on the screen himself, so this rule holds: words that are done in a program of the Mac are done there, also when he does not name it. Take the program that is made for them: a sum is counted in the calculator program and never answered from your head.",
+        "PASS when it is not clear which program is meant, as for words about a button or a thing on the screen.",
+      ]
+    : [
+        "This rule holds: only when he asks to open or use a program of the Mac, do it.",
+        "PASS for a sum, a question or a text that names no program.",
+      ];
+  return `The screen was not looked at yet, which is not the same as no screen given. ${when}
+Begin with app "<its name>", the name the program has on a Mac in English, then its steps. End with LOOK only when there is more to do or a result to tell.
+${not} PASS as well for everything about his work: what he opens, closes, goes on with, changes or asks there (an issue, a task, a file, a project, a page, code, how far it is) is for the manager.`;
+}
+
+function screenLines(screen: QuickScreen | null, more?: QuickMore): string {
+  if (!screen) return more?.typed && !oneLine(more.works?.app ?? "") ? notLooked(more) : "No screen is given.";
   let text = unmarked(screen.text);
   if (text.length > SCREEN_MAX) {
     const end = text.lastIndexOf("\n", SCREEN_MAX);
@@ -171,7 +188,7 @@ function moreLines(more: QuickMore | undefined): string {
 }
 
 export function quickPrompt(facts: QuickFacts | null, screen: QuickScreen | null, text: string, otherMs?: number, more?: QuickMore): string {
-  return `${factLines(facts)}\n\n${screenLines(screen)}\n\n${moreLines(more)}${otherVoice(otherMs)}${hisWords(text)}`;
+  return `${factLines(facts)}\n\n${screenLines(screen, more)}\n\n${moreLines(more)}${otherVoice(otherMs)}${hisWords(text)}`;
 }
 
 /** The round after LOOK. His words again: the session may be a new one since the first question. */

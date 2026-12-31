@@ -1,8 +1,8 @@
-import type { QuickCall, QuickOut, QuickWhy } from "../voice/quick.types.ts";
+import type { QuickCall, QuickOut } from "../voice/quick.types.ts";
 import { againPrompt, quickPrompt, quickReader, type QuickFacts, type QuickPart } from "../voice/quick.words.ts";
 import { errorText } from "./desktop.deps.ts";
 import { createQuickAhead } from "./quick.ahead.ts";
-import { saysDone, type QuickModeStore } from "./quick.mode.ts";
+import { type Closed, type QuickModeStore, saysDone } from "./quick.mode.ts";
 import { LOOKS_MAX, LOST_NOTE, saidNote, waitingText } from "./quick.notes.ts";
 import { alertPieces, createOrderRun, type OrderRun, type Turn } from "./quick.order.ts";
 import type { QuickPastStore } from "./quick.past.ts";
@@ -253,12 +253,12 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     }
   }
 
-  /** Why nothing can be done on this Mac at all; "permission" as well when that can't be told in time. */
-  function closed(): Promise<QuickWhy | null> {
+  /** Why nothing can be done on this Mac at all; "permission", not sure, as well when that can't be told in time. */
+  function closed(): Promise<Closed | null> {
     return new Promise((resolve) => {
-      const off = d.after(CLOSED_MAX_MS, () => resolve("permission"));
-      const tell = (why: QuickWhy | null) => (off(), resolve(why));
-      d.mode.closed().then(tell, (err) => (d.log(`quick turns: the state of the Mac: ${errorText(err)}`), tell("helper")));
+      const off = d.after(CLOSED_MAX_MS, () => resolve({ why: "permission", sure: false }));
+      const tell = (no: Closed | null) => (off(), resolve(no));
+      d.mode.closed().then(tell, (err) => (d.log(`quick turns: the state of the Mac: ${errorText(err)}`), tell({ why: "helper", sure: false })));
     });
   }
 
@@ -266,17 +266,17 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
   async function done(call: QuickCall, key: string, text: string): Promise<QuickOut> {
     if (newest?.key === key) kill(newest);
     else replace(newest);
-    d.mode.end(call.managerId);
+    d.mode.endedByHim(call.managerId);
     if (running && runsFor === call.managerId) await halt();
     d.past.keep(call.managerId, { ...saidBy({ ...call, text }, d.now()), mac: d.mac(), end: "done", did: [], unsure: [] });
     return { kind: "steps", mac: d.mac(), did: [], more: false };
   }
 
   async function turnOn(call: QuickCall): Promise<QuickOut> {
-    const why = await closed();
-    if (why) {
+    const no = await closed();
+    if (no) {
       d.mode.end(call.managerId);
-      return { ...pass(), why };
+      return { ...pass(), why: no.why };
     }
     const front = call.app !== undefined || running ? null : await ahead.front();
     d.mode.use(call.managerId, call.app ?? (front && !front.browser ? (front.app ?? null) : null));
@@ -287,8 +287,12 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     const at = d.now(), last = highest.get(talkOf(call));
     const text = call.text ?? (newest?.key === key ? newest.text : "");
     if ((!known || newest?.key === key) && saysDone(text) && d.mode.works(call.managerId)) return done(call, key, text);
-    // His page may have given up while the Mac was asked, or a newer turn come.
-    if (call.typed && ((await closed()) || gone?.aborted || highest.get(talkOf(call)) !== last)) return pass();
+    if (call.typed) {
+      const no = await closed();
+      if (no?.sure) d.mode.end(call.managerId);
+      // His page may have given up while the Mac was asked, or a newer turn come.
+      if (no || gone?.aborted || highest.get(talkOf(call)) !== last) return pass();
+    }
     let t = newest?.key === key ? newest : null;
     if (!t && known) return replaced.has(key) ? busyPass() : pass(); // an older turn
     if (!t || (t.goAt === null && !t.dead && call.text && wordsOf(call.text) !== wordsOf(t.text))) {
@@ -350,7 +354,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     const talk = talkOf(call), key = `${talk} ${call.turn}`;
     if (call.do === "stop") return halt();
     if (call.do === "on") return turnOn(call);
-    if (call.do === "off") return (d.mode.end(call.managerId), pass());
+    if (call.do === "off") return (d.mode.endedByHim(call.managerId), pass());
     if (call.do === "more") {
       const o = orders.get(key);
       if (o) return o.more(gone);

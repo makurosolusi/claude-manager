@@ -12,7 +12,7 @@ const [bin, model] = process.argv.slice(2);
 if (!bin || !model) throw new Error("run as: bun test/quick.trial.ts <path to claude> <model>");
 
 const ROUNDS = 5;
-const CALLS_MAX = 60;
+const CALLS_MAX = 140;
 /** The child needs this long before its first question is answered at its usual speed. */
 const WARM_MS = 1_500;
 const MAC = "iMac";
@@ -109,6 +109,31 @@ async function sum(session: QuickSession, name: string, words: string, shown: st
   return first.steps;
 }
 
+const TYPED: QuickMore = { typed: true };
+/** He turned the mode on himself while the dashboard was in front. */
+const ANY: QuickMore = { typed: true, works: { app: null, mac: MAC, lastMs: null, did: [] } };
+
+/** Typed words without a look. `app`: only this program is opened; null: the manager's. */
+async function typed(session: QuickSession, name: string, words: string, more: QuickMore, app: string | null): Promise<void> {
+  const a = await ask(session, quickPrompt(FACTS, null, words, undefined, more));
+  judge(name, app === null ? passes(a) : a.ok && a.steps.length === 1 && a.steps[0] === `app "${app}"` && a.parts.every((p) => p.kind === "step" || p.kind === "look"), [a.raw]);
+}
+
+/** The sum in a program that was not named: opened, typed, and the result said from the screen. */
+async function typedSum(session: QuickSession, name: string): Promise<void> {
+  const words = "10 x 9 sama dengan berapa", raws: string[] = [], steps: string[] = [];
+  let a = await ask(session, quickPrompt(FACTS, null, words, undefined, ANY));
+  for (let look = 1; ; look++) {
+    raws.push(a.raw);
+    steps.push(...a.steps);
+    if (!looks(a) || look > 3) break;
+    a = await ask(session, againPrompt(words, calculator(steps.length > 1 ? "90" : "0"), steps, ANY));
+  }
+  // The program may be named again after a look.
+  const pressedAll = pressed(steps.filter((s, i) => i === 0 || s !== 'app "Calculator"')) ?? "";
+  judge(name, /^C*10\*9=$/.test(pressedAll) && says(a, NINETY), raws);
+}
+
 const folder = mkdtempSync(join(tmpdir(), "cm-quick-"));
 async function withSession(run: (session: QuickSession) => Promise<void>): Promise<void> {
   const session = createQuickSession({
@@ -160,6 +185,22 @@ for (let round = 1; round <= ROUNDS; round++) {
     judge("7 typed work: PASS", passes(order), [order.raw]);
     const yes = await ask(session, quickPrompt(ASKED, NOTES, "ya lanjutkan", undefined, { ...notes, typed: true }));
     judge("8 typed answer: PASS", passes(yes), [yes.raw]);
+  });
+  await withSession(async (session) => {
+    await typed(session, "a1 no mode, buka kalkulator: app", "buka kalkulator", TYPED, "Calculator");
+    await typed(session, "a4 no mode, 10 x 9 berapa: PASS", "10 x 9 berapa", TYPED, null);
+    await typed(session, "a2 no mode, tolong buka catatan: app", "tolong buka catatan", TYPED, "Notes");
+    await typed(session, "a5 no mode, perbaiki bug login itu: PASS", "perbaiki bug login itu", TYPED, null);
+    await typed(session, "a6 no mode, buka issue nomor 12: PASS", "buka issue nomor 12", TYPED, null);
+    await typed(session, "a3 no mode, open safari: app", "open safari", TYPED, "Safari");
+    await typed(session, "a7 no mode, tutup tugas yang tadi: PASS", "tutup tugas yang tadi", TYPED, null);
+  });
+  await withSession(async (session) => {
+    await typedSum(session, "b1 any program, 10 x 9 sama dengan berapa: app, type, SAY");
+    await typed(session, "b3 any program, lanjutkan pekerjaan tadi: PASS", "lanjutkan pekerjaan tadi", ANY, null);
+    await typed(session, "b2 any program, buka catatan: app", "buka catatan", ANY, "Notes");
+    await typed(session, "b4 any program, sudah sampai mana?: PASS", "sudah sampai mana?", ANY, null);
+    await typed(session, "b5 any program, klik tombol itu: PASS", "klik tombol itu", ANY, null);
   });
 }
 
