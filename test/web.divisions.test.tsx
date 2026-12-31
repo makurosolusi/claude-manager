@@ -7,7 +7,8 @@ import { DivisionCard, NewDivisionCard, divisionColumns, type DivisionRow } from
 import { DataTable } from "../src/web/components/data.table.tsx";
 import { copyBody, filterDivisions, lastActiveByAgent, sortDivisions } from "../src/web/lib/divisions.list.ts";
 import { activeNav, crumbs, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
-import { freeId, idFromName, managerRows, rosterHint, runningFor } from "../src/web/lib/divisions.view.ts";
+import { rosterHint } from "../src/web/lib/divisions.text.ts";
+import { freeId, idFromName, managerRows, runningFor } from "../src/web/lib/divisions.view.ts";
 
 const LIMITS = { warn: 15, max: 30 };
 const base: DivisionView = {

@@ -3,7 +3,8 @@ import type { CleanupId, CleanupPreview } from "../../server/machine.types.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { fmtInt, fmtTime } from "@/lib/format.ts";
-import { fmtBytes, OLDER_THAN, olderLabel } from "@/lib/machine.ts";
+import { fmtBytes, OLDER_THAN } from "@/lib/machine.ts";
+import { olderLabel } from "@/lib/machine.text.ts";
 import { MACHINE_SAY } from "@/lib/machine.words.ts";
 
 const FOCUS = "focus-ring";

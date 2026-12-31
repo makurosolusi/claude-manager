@@ -1,14 +1,14 @@
 import { Laptop } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
-import { REMOTES_SAY } from "@/lib/remotes.words.ts";
+import { REMOTE_ONLY_SAY } from "@/lib/remote.only.words.ts";
 
 /** The name of this machine as the address bar shows it ("noc" for noc.localhost), "remote" when unknown. */
 const placeName = (): string => (typeof location === "undefined" ? "" : location.hostname.replace(/\.localhost$/, "")) || "remote";
 
 /** The remote-only card for a known machine `label` and laptop port `home` (null = no link). */
 export function RemoteOnlyView({ label, home, what }: { label: string; home: number | null; what?: string }) {
-  const t = REMOTES_SAY();
+  const t = REMOTE_ONLY_SAY();
   return (
     <EmptyState icon={Laptop} size="compact" title={t.thisIs(label)}
       line={what ? t.onlyLaptop(what) : t.managedLaptop}

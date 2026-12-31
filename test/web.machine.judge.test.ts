@@ -4,7 +4,8 @@ import type { StorageSummary } from "../src/attachments/storage.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { AppRow, AppsView, LoadPoint, ProcRow, SystemView, TrashView, UsageRow, UsageView } from "../src/server/machine.types.ts";
 import { adviceOf, diskParts, diskShares, gauges, historyLine, memoryShares, TIDY_ITEMS, verdict, type MachineFacts } from "../src/web/lib/machine.judge.ts";
-import { STALE_AFTER_MS, staleLine, trashScope } from "../src/web/lib/machine.ts";
+import { trashScope } from "../src/web/lib/machine.ts";
+import { STALE_AFTER_MS, staleLine } from "../src/web/lib/machine.text.ts";
 import { MACHINE_SAY } from "../src/web/lib/machine.words.ts";
 
 // test-only fixtures

@@ -26,7 +26,7 @@ import { browserAdvice, browserVerdict, idleOwn, profileChoices, recentCards, st
 import { PROFILES, SESSIONS, trashProfiles, useBrowserData, type Outcome } from "@/lib/browser.page.data.ts";
 import { readRecentUrls } from "@/lib/browser.recent.ts";
 import { useDropSign } from "@/lib/line.sign.ts";
-import { staleLine } from "@/lib/machine.ts";
+import { staleLine } from "@/lib/machine.text.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { browserName, sessionsOf, stageMode, type BrowserError, type BrowserSession, type OpenRequest } from "@/lib/browser.view.ts";
 import { liveCallName } from "@/lib/browser.who.ts";

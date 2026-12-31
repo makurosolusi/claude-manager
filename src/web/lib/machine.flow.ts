@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { CleanupId, CleanupPreview } from "../../server/machine.types.ts";
 import { ApiWriteError } from "./api.write.ts";
-import { cleanupSummary, machineError, previewCleanup, runCleanup } from "./machine.ts";
+import { machineError, previewCleanup, runCleanup } from "./machine.ts";
+import { cleanupSummary } from "./machine.text.ts";
 import { MACHINE_SAY } from "./machine.words.ts";
 
 /** What a finished write tells the page: plain text is a success; an object picks the tone. */

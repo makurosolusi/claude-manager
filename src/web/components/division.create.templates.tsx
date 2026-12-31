@@ -2,7 +2,8 @@ import { useId } from "react";
 import type { TemplateView } from "../../server/divisions.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { cn } from "@/lib/cn.ts";
-import { agentsText, colorOf, iconOf } from "@/lib/divisions.view.ts";
+import { agentsText } from "@/lib/divisions.text.ts";
+import { colorOf, iconOf } from "@/lib/divisions.view.ts";
 import { DIV_SAY } from "@/lib/divisions.words.ts";
 import { purposeText } from "@/lib/divisions.purpose.ts";
 

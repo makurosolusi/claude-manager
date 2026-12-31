@@ -4,7 +4,8 @@ import type { PoolAgent } from "../../server/divisions.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { SearchField } from "@/components/search.field.tsx";
 import { cn } from "@/lib/cn.ts";
-import { jobOf, rosterHint, teamChip } from "@/lib/divisions.view.ts";
+import { rosterHint } from "@/lib/divisions.text.ts";
+import { jobOf, teamChip } from "@/lib/divisions.view.ts";
 import { DIV_SAY } from "@/lib/divisions.words.ts";
 
 interface Props {

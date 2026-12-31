@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import { divisionHref } from "@/components/division.card.tsx";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import { ActFace, ActMark } from "@/components/act.mark.tsx";
@@ -15,7 +14,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
-import { colorOf, iconOf } from "@/lib/divisions.view.ts";
+import { colorOf, divisionHref, iconOf } from "@/lib/divisions.view.ts";
 import { purposeText } from "@/lib/divisions.purpose.ts";
 import { divisionLabel } from "@/lib/workspace.manager.mark.ts";
 import { fmtInt, fmtModel, fmtUsd, plural } from "@/lib/format.ts";

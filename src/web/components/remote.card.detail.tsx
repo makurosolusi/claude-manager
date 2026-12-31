@@ -13,7 +13,8 @@ import { ActMark } from "@/components/act.mark.tsx";
 import { signInIcon } from "@/components/remote.marks.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
-import { diskText, fetchNodeStatus, removeNode, setAttended, signInView, type NodeLive, type NodeSummary } from "@/lib/nodes.client.ts";
+import { fetchNodeStatus, removeNode, setAttended, type NodeLive, type NodeSummary } from "@/lib/nodes.client.ts";
+import { diskText, signInView } from "@/lib/nodes.text.ts";
 import type { ForwardView, TunnelView } from "@/lib/remotes.client.ts";
 import { REMOTES_SAY } from "@/lib/remotes.words.ts";
 

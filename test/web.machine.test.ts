@@ -8,7 +8,8 @@ import { MACHINE_SAY } from "../src/web/lib/machine.words.ts";
 import { byManager, ProcessesPanel, sortProcs } from "../src/web/components/machine.processes.tsx";
 import { ApiWriteError } from "../src/web/lib/api.write.ts";
 import { runPlan } from "../src/web/lib/machine.flow.ts";
-import { cleanupSummary, daysLeft, fmtBytes, groupProcs, killSummary, pctOf, previewBody, restoreSummary, stopAllLabel, stopAllText, stopText } from "../src/web/lib/machine.ts";
+import { daysLeft, fmtBytes, pctOf, previewBody } from "../src/web/lib/machine.ts";
+import { cleanupSummary, groupProcs, killSummary, restoreSummary, stopAllLabel, stopAllText, stopText } from "../src/web/lib/machine.text.ts";
 
 const { expired: EXPIRED_TEXT, trashNote: TRASH_NOTE, winLine: PROCS_UNSUPPORTED } = MACHINE_SAY("en");
 

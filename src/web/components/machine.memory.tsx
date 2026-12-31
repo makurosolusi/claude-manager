@@ -20,7 +20,8 @@ import { useAppClose } from "@/lib/machine.app.close.ts";
 import { memoryShares, type MachineFacts, type Share } from "@/lib/machine.judge.ts";
 import { MEMORY_SAY } from "@/lib/machine.memory.words.ts";
 import { SMART_SAY } from "@/lib/machine.smart.words.ts";
-import { fmtBytes, fmtMb, groupProcs, pctOf } from "@/lib/machine.ts";
+import { fmtBytes, fmtMb, pctOf } from "@/lib/machine.ts";
+import { groupProcs } from "@/lib/machine.text.ts";
 import { MACHINE_SAY } from "@/lib/machine.words.ts";
 import { privacyHidden } from "@/lib/privacy.ts";
 

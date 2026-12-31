@@ -5,7 +5,8 @@ import type { ToneKey } from "./color.tokens.ts";
 import { fmtDuration } from "./format.ts";
 import { suggestLine } from "./machine.apps.ts";
 import { SMART_SAY } from "./machine.smart.words.ts";
-import { fmtBytes, groupProcs, pctOf, trashScope } from "./machine.ts";
+import { fmtBytes, pctOf, trashScope } from "./machine.ts";
+import { groupProcs } from "./machine.text.ts";
 import { MACHINE_SAY } from "./machine.words.ts";
 import { deletedTotals } from "./storage.totals.ts";
 

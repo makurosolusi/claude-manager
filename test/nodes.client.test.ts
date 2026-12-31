@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { diskText, nodePathOf, seenText, statusOf } from "../src/web/lib/nodes.client.ts";
+import { nodePathOf, statusOf } from "../src/web/lib/nodes.client.ts";
+import { diskText, seenText } from "../src/web/lib/nodes.text.ts";
 
 const row = { online: true, mismatch: false };
 
@@ -30,7 +31,7 @@ test("nodePathOf encodes the node name", () => {
 });
 
 test("signInView: null is Unknown, never Not signed in", async () => {
-  const { signInView } = await import("../src/web/lib/nodes.client.ts");
+  const { signInView } = await import("../src/web/lib/nodes.text.ts");
   expect(signInView(null)).toEqual({ text: "Unknown", tone: "neutral" });
   expect(signInView(undefined).text).toBe("Unknown");
   expect(signInView(true).text).toBe("Signed in");

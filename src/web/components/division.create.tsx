@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { holdNotice } from "@/lib/agent.write.ts";
 import { createDivision, divisionFailure } from "@/lib/divisions.client.ts";
-import { agentsText, freeId, iconKeyOf, idFromName, nameError } from "@/lib/divisions.view.ts";
+import { agentsText, nameError } from "@/lib/divisions.text.ts";
+import { freeId, iconKeyOf, idFromName } from "@/lib/divisions.view.ts";
 import { DIV_SAY } from "@/lib/divisions.words.ts";
 
 const NAME_MAX = 60;

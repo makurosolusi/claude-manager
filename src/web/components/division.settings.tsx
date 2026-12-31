@@ -8,7 +8,8 @@ import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { editDivision, type DivisionWrite } from "@/lib/divisions.client.ts";
-import { draftDirty, draftOf, isSecurity, nameError, type DivisionDraft } from "@/lib/divisions.view.ts";
+import { nameError } from "@/lib/divisions.text.ts";
+import { draftDirty, draftOf, isSecurity, type DivisionDraft } from "@/lib/divisions.view.ts";
 import { DIV_SAY } from "@/lib/divisions.words.ts";
 import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
 

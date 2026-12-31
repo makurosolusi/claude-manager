@@ -1,4 +1,5 @@
 import { words } from "../../lang/lang.ts";
+import { REMOTE_ONLY_SAY } from "./remote.only.words.ts";
 
 /** The words of `#/remotes`. Text the server or a remote sends (reasons, warnings, reports) is shown as it came. */
 export const REMOTES_SAY = words(
@@ -85,8 +86,7 @@ export const REMOTES_SAY = words(
     loadingReports: "Loading reports…", reportsNoun: "reports", loadReportsWhat: "load reports", markWhat: "mark as done",
     marked: (n: number) => (n === 1 ? "Marked 1 report done" : `Marked ${n} reports done`), today: "Today", yesterday: "Yesterday",
     // opened on a tunnelled dashboard
-    thisIs: (label: string) => `This is the ${label} dashboard`, onlyLaptop: (what: string) => `${what} is only available on your laptop.`,
-    managedLaptop: "Remotes are managed from your laptop.", openLaptop: "Open laptop dashboard",
+    ...REMOTE_ONLY_SAY("en"),
     // help beside the fields
     help: {
       attended: "Attended: a person works at that machine and answers its prompts, so they wait there. Unattended: nobody is there, so every prompt is denied at once and the manager decides itself or reports a blocker. Blockers and asks always reach this computer. If this computer has not checked in for a while (30 minutes by default, can be off), the node also notifies on its own machine.",
@@ -166,8 +166,7 @@ export const REMOTES_SAY = words(
     unreadOnly: "Belum dibaca saja", markShown: (n) => `Tandai ${n} yang tampil sudah dibaca`, markAll: "Tandai semua dibaca", noUnread: "Tidak ada laporan yang belum dibaca.", noReports: "Belum ada laporan.",
     loadingReports: "Memuat laporan…", reportsNoun: "laporan", loadReportsWhat: "memuat laporan", markWhat: "menandai selesai",
     marked: (n) => `${n} laporan ditandai selesai`, today: "Hari ini", yesterday: "Kemarin",
-    thisIs: (label) => `Ini dashboard ${label}`, onlyLaptop: (what) => `${what} hanya ada di laptop Anda.`,
-    managedLaptop: "Remote diatur dari laptop Anda.", openLaptop: "Buka dashboard laptop",
+    ...REMOTE_ONLY_SAY("id"),
     help: {
       attended: "Attended: seseorang bekerja di mesin itu dan menjawab prompt-nya, jadi prompt menunggu di sana. Unattended: tidak ada orang, jadi setiap prompt langsung ditolak dan manager memutuskan sendiri atau melaporkan blocker. Blocker dan pertanyaan selalu sampai ke komputer ini. Bila komputer ini lama tidak mengecek (bawaan 30 menit, bisa dimatikan), node juga memberi notifikasi di mesinnya sendiri.",
       mode: "Attended berarti seseorang di mesin itu menjawab prompt-nya. Unattended berarti tidak ada: prompt langsung ditolak dan manager-nya melaporkan blocker ke sini tanpa menunggu. Blocker selalu sampai ke komputer ini.",

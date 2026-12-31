@@ -3,7 +3,8 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import { fmtIdle } from "../src/machine/apps.score.ts";
 import { IDLE_UNITS, PROC_REASONS, PROTECT_REASONS, suggestReason, zombieReason } from "../src/machine/reasons.ts";
 import type { ProcRow } from "../src/server/machine.types.ts";
-import { fmtBytes, fmtMb, groupProcs } from "../src/web/lib/machine.ts";
+import { fmtBytes, fmtMb } from "../src/web/lib/machine.ts";
+import { groupProcs } from "../src/web/lib/machine.text.ts";
 import { MACHINE_SAY, reasonText, suggestText } from "../src/web/lib/machine.words.ts";
 
 const reasons = () => [...Object.values(PROC_REASONS), ...Object.values(PROTECT_REASONS), zombieReason(42)];

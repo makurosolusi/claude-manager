@@ -9,7 +9,8 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import type { LiveBot } from "@/lib/agents.live.ts";
 import { cn } from "@/lib/cn.ts";
 import { accentTile } from "@/lib/division.accent.ts";
-import { agentsText, iconOf } from "@/lib/divisions.view.ts";
+import { agentsText } from "@/lib/divisions.text.ts";
+import { divisionHref, iconOf } from "@/lib/divisions.view.ts";
 import { DIV_SAY } from "@/lib/divisions.words.ts";
 import { purposeText } from "@/lib/divisions.purpose.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -17,9 +18,6 @@ import { hashHref } from "@/lib/hash.route.ts";
 /** Faces on a card before "+N". */
 const FACES = 6;
 const FOCUS = "focus-ring-inset";
-
-/** Link to a division's page. */
-export const divisionHref = (id: string): string => `#/divisions/${encodeURIComponent(id)}`;
 
 /** Link to a division manager's profile (`#/agents/manager`, `#/agents/<id>-manager`). */
 export const leadHref = (d: Pick<DivisionView, "agent">): string => hashHref(`/agents/${encodeURIComponent(d.agent)}`);

@@ -28,7 +28,8 @@ import { adviceOf, type Advice, type MachineFacts } from "@/lib/machine.judge.ts
 import { SMART_SAY } from "@/lib/machine.smart.words.ts";
 import { previewStop, stopOne, stopProcessText } from "@/lib/machine.stop.ts";
 import { tidyUp, undoTidy, type TidyResult } from "@/lib/machine.tidy.ts";
-import { SCAN_POLL_MS, SYSTEM_POLL_MS, emptyTrash, fmtBytes, killProcs, killSummary, machineError, restoreBatch, restoreSummary, staleLine, startScan, stopAllText, stopText, trashScope, usePoll, type ProcsView } from "@/lib/machine.ts";
+import { SCAN_POLL_MS, SYSTEM_POLL_MS, emptyTrash, fmtBytes, killProcs, machineError, restoreBatch, startScan, trashScope, usePoll, type ProcsView } from "@/lib/machine.ts";
+import { killSummary, restoreSummary, staleLine, stopAllText, stopText } from "@/lib/machine.text.ts";
 import { MACHINE_SAY } from "@/lib/machine.words.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { runClean, STORAGE_API } from "@/lib/storage.client.ts";

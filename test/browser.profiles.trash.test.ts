@@ -18,7 +18,7 @@ import { setPrivacy } from "../src/server/privacy.state.ts";
 import type { MachineDeps } from "../src/server/machine.api.ts";
 import type { RestoreResult, TrashView } from "../src/server/machine.types.ts";
 import { routeMachineWrite } from "../src/server/machine.write.api.ts";
-import { restoreSummary } from "../src/web/lib/machine.ts";
+import { restoreSummary } from "../src/web/lib/machine.text.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Deleting a profile goes to the app's trash and comes back; sizes, usage, recent pages and the history cache.

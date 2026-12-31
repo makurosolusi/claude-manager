@@ -325,6 +325,7 @@ const DONE: readonly string[] = [
   "components/reminder.snooze.menu.tsx",
   "components/reminders.badge.tsx",
   "components/reminders.float.list.tsx",
+  "components/reminders.float.panel.tsx",
   "components/reminders.float.tsx",
   "components/reminders.recent.tsx",
   "components/reply.notice.tsx",

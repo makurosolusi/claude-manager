@@ -5,7 +5,8 @@ import { menuStep } from "../src/web/components/division.controls.tsx";
 import { MemberCard, memberMenu } from "../src/web/components/division.member.tsx";
 import { DivisionTeam } from "../src/web/components/division.team.tsx";
 import type { DivisionWrite } from "../src/web/lib/divisions.client.ts";
-import { filterMembers, membersOf, modelChip, removeConfirm, removeMembers, sortMembers } from "../src/web/lib/divisions.team.ts";
+import { removeConfirm, removeMembers } from "../src/web/lib/divisions.remove.ts";
+import { filterMembers, membersOf, modelChip, sortMembers } from "../src/web/lib/divisions.team.ts";
 import { loadLayout, saveLayout } from "../src/web/lib/use.layout.pref.ts";
 
 // test-only fixtures

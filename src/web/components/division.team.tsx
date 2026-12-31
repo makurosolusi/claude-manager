@@ -15,8 +15,10 @@ import { DIV_SAY } from "@/lib/divisions.words.ts";
 import { useLiveBots } from "@/lib/agents.live.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { changeRoster, type DivisionWrite } from "@/lib/divisions.client.ts";
-import { agentHref, DEFAULT_MEMBER_SORT, filterMembers, membersOf, removeConfirm, removeMembers, sortMembers, type MemberSort, type MemberSortKey } from "@/lib/divisions.team.ts";
-import { agentsText, managerRows } from "@/lib/divisions.view.ts";
+import { removeConfirm, removeMembers } from "@/lib/divisions.remove.ts";
+import { agentHref, DEFAULT_MEMBER_SORT, filterMembers, membersOf, sortMembers, type MemberSort, type MemberSortKey } from "@/lib/divisions.team.ts";
+import { agentsText } from "@/lib/divisions.text.ts";
+import { managerRows } from "@/lib/divisions.view.ts";
 import { useLayoutPref } from "@/lib/use.layout.pref.ts";
 
 /** Card grid of the Team tab: two columns on phones, 220 px cards above. */

@@ -3,7 +3,7 @@ import type { Topic } from "../../board/board.types.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
 import { TopicTag, topicOfRun } from "@/components/topic.tag.tsx";
 import type { NowHints } from "../../since/since.types.ts";
-import { divisionHref } from "@/components/division.card.tsx";
+import { divisionHref } from "@/lib/divisions.view.ts";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { ShellChip } from "@/components/shell.chip.tsx";

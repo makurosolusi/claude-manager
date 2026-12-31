@@ -12,7 +12,8 @@ import { DivisionTeam } from "../src/web/components/division.team.tsx";
 import { ApiWriteError, resetSession } from "../src/web/lib/api.write.ts";
 import { addProject, divisionFailure, removeProject, type DivisionWrite } from "../src/web/lib/divisions.client.ts";
 import { deleteArmed, tabOf, type DivisionTab } from "../src/web/lib/divisions.list.ts";
-import { draftDirty, draftOf, nameError } from "../src/web/lib/divisions.view.ts";
+import { nameError } from "../src/web/lib/divisions.text.ts";
+import { draftDirty, draftOf } from "../src/web/lib/divisions.view.ts";
 import { hashHref } from "../src/web/lib/hash.route.ts";
 import { activeNav, crumbs } from "../src/web/lib/shell.routes.ts";
 

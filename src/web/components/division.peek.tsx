@@ -8,7 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import type { LiveBot } from "@/lib/agents.live.ts";
 import { botName } from "@/lib/bot.persona.ts";
 import { agentHref } from "@/lib/divisions.team.ts";
-import { agentsText } from "@/lib/divisions.view.ts";
+import { agentsText } from "@/lib/divisions.text.ts";
 import { DIV_SAY } from "@/lib/divisions.words.ts";
 import { purposeText } from "@/lib/divisions.purpose.ts";
 import { fmtProject } from "@/lib/format.ts";

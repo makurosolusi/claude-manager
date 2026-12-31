@@ -2,7 +2,6 @@ import { BookOpen, Code, FlaskConical, Layers, Palette, Rocket, Server, Shield, 
 import type { ManagerRecord } from "../../host/host.types.ts";
 import { PERSONAS } from "../../roles/roles.persona.ts";
 import type { DivisionView, PoolAgent } from "../../server/divisions.types.ts";
-import { DIV_SAY } from "./divisions.words.ts";
 
 /** Icons an owner can give a division; the key is what `icon` stores (the picker's names are in divisions.words.ts). */
 export const DIVISION_ICONS: Record<string, { icon: LucideIcon }> = {
@@ -43,15 +42,8 @@ export const colorOf = (d: { color?: string | null }): string => (DIVISION_COLOR
 /** Default first, then the other divisions in the order the API sends them. */
 export const defaultFirst = <T extends Pick<DivisionView, "implicit">>(divisions: readonly T[]): T[] => [...divisions].sort((a, b) => Number(b.implicit) - Number(a.implicit));
 
-/** "1 agent", "6 agents". */
-export const agentsText = (n: number): string => DIV_SAY().agentsCount(n);
-
-/** Hint under a roster being picked: the hard limit at `max`, the token cost past `warn`, else null. */
-export function rosterHint(n: number, limits: { warn: number; max: number }): string | null {
-  if (n >= limits.max) return DIV_SAY().rosterMax(limits.max);
-  if (n > limits.warn) return DIV_SAY().rosterWarn(n, limits.warn);
-  return null;
-}
+/** A division's own page. */
+export const divisionHref = (id: string): string => `#/divisions/${encodeURIComponent(id)}`;
 
 /** URL-safe division id from a display name ("My Team" -> "my-team"); at most 31 characters, starts with a letter. */
 export const idFromName = (name: string): string =>
@@ -95,10 +87,3 @@ export const draftDirty = (v: DivisionDraft, d: DivisionView): boolean => {
   const saved = draftOf(d);
   return (Object.keys(saved) as (keyof DivisionDraft)[]).some((k) => v[k].trim() !== saved[k].trim());
 };
-
-/** Inline error of the name field, or null: required, and not the name of another division (Default included). */
-export function nameError(name: string, others: readonly string[]): string | null {
-  const n = name.trim();
-  if (!n) return DIV_SAY().needName;
-  return others.some((o) => o.trim().toLowerCase() === n.toLowerCase()) ? DIV_SAY().nameTaken(n) : null;
-}

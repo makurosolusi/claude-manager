@@ -8,7 +8,7 @@ import { SearchBox, SEARCH_DEBOUNCE_MS } from "../src/web/components/market.brow
 import { StatusDot } from "../src/web/components/managers.unified.cells.tsx";
 import { menuStep } from "../src/web/components/ui/popover.tsx";
 import { deleteAnswer, editAnswer, ownerLabel } from "../src/web/lib/agents.owner.ts";
-import { nameError } from "../src/web/lib/divisions.view.ts";
+import { nameError } from "../src/web/lib/divisions.text.ts";
 import { focusInitial } from "../src/web/lib/dialog.focus.ts";
 
 // test-only fixtures

@@ -1,5 +1,6 @@
 // The words of the Divisions pages (list, one division, their dialogs) and of starting a division's manager.
 import { words } from "../../lang/lang.ts";
+import { DIV_CORE_SAY } from "./divisions.words.core.ts";
 
 const agents = (n: number) => `${n} agent${n === 1 ? "" : "s"}`;
 const s = (n: number) => (n === 1 ? "" : "s");
@@ -64,7 +65,7 @@ export const DIV_SAY = words(
     removed: (who: string, name: string) => `Removed ${who} from ${name}.`, backOn: (who: string, n: number, name: string) => `${who} ${n === 1 ? "is" : "are"} back on ${name}.`,
     // member
     stateOn: "On", stateOff: "Off", openAgent: "Open agent", select: (name: string) => `Select ${name}`, selectAll: "Select all", job: "Job", state: "State",
-    unknownModel: "Unknown",
+    ...DIV_CORE_SAY("en"),
     // picker
     selectedAgents: "Selected agents", unselect: (name: string) => `Unselect ${name}`, searchAgents: "Search agents", turnedOff: "Turned off", allHere: "Every agent in your team is already here.",
     rosterMax: (n: number) => `Divisions can have up to ${n} agents.`, rosterWarn: (n: number, warn: number) => `${agents(n)}. We recommend ${warn} or fewer: each costs tokens every turn.`,
@@ -142,7 +143,7 @@ export const DIV_SAY = words(
     removeBody: () => "Manager-nya tidak bisa lagi memberi kerja ke sana. Agent tetap ada.",
     removed: (who, name) => `${who} dikeluarkan dari ${name}.`, backOn: (who, _n, name) => `${who} sudah kembali di ${name}.`,
     stateOn: "Aktif", stateOff: "Mati", openAgent: "Buka agent", select: (name) => `Pilih ${name}`, selectAll: "Pilih semua", job: "Tugas", state: "Status",
-    unknownModel: "Tidak diketahui",
+    ...DIV_CORE_SAY("id"),
     selectedAgents: "Agent terpilih", unselect: (name) => `Batalkan pilihan ${name}`, searchAgents: "Cari agent", turnedOff: "Dimatikan", allHere: "Semua agent Anda sudah ada di sini.",
     rosterMax: (n) => `Satu division paling banyak ${n} agent.`, rosterWarn: (n, warn) => `${n} agent. Disarankan ${warn} atau kurang: tiap agent memakai token di setiap giliran.`,
     projectsNote: (name) => `claude biasa di folder ini membuka manager ${name}. Sesi yang sedang berjalan di sana pindah saat Anda mengetik /restart (kecuali dimulai dengan --agent).`,
