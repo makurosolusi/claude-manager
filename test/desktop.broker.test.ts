@@ -2141,6 +2141,20 @@ test("a checkbox that got its state meanwhile is not pressed again", async () =>
   expect([pressed, r.rig.count("act")]).toEqual([[], 1]);
 });
 
+test("badges are read by the linked helper alone: no lock, no watching of the hand, also while locked and stopped", async () => {
+  const r = makeRig();
+  const answer = { apps: [{ id: "a", name: "A", badge: "1", social: true }], unread: [] };
+  r.rig.on.badges = () => answer;
+  expect(await r.broker.badges()).toEqual(answer);
+  expect(r.rig.calls.map((c) => c.m)).toEqual(["hello", "badges"]);
+  expect(r.broker.view()).toMatchObject({ state: "ready", user: null });
+  r.rig.emit({ ev: "screen", locked: true });
+  r.broker.stop();
+  await settle();
+  expect(await r.broker.badges()).toEqual(answer);
+  expect([r.rig.connects, r.rig.count("badges")]).toEqual([1, 2]);
+});
+
 test("the one real instance wrote nothing when it was loaded", () => {
   expect(typeof desktop.enabled).toBe("function");
   expect(existsSync(join(home.app, "desktop"))).toBe(false);

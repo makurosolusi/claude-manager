@@ -11,7 +11,7 @@ export const FRAME_MAX = 8 * 1024 * 1024;
 // `probe` and `front` only look and are quick, but a busy Mac (builds and tests beside it) has held them for over 3 s.
 export const CALL_TIMEOUT_MS = {
   hello: 3000, grants: 3000, "ask-grant": 3000, see: 5000, probe: 6000, act: 9000, frame: 3000, card: 2000, "card-close": 2000, stop: 1000, resume: 1000, quit: 1000,
-  front: 6000, find: 5000, settle: 2000, cancel: 1000, release: 1000, place: 5000, screen: 9000, read: 9000,
+  front: 6000, find: 5000, settle: 2000, cancel: 1000, release: 1000, place: 5000, screen: 9000, read: 9000, badges: 3000,
 } as const;
 export type HelperMethod = keyof typeof CALL_TIMEOUT_MS;
 
@@ -237,8 +237,8 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
         pending.delete(id);
         reject(new HelperError("helper", `the Mouse & keyboard helper did not answer ${m} within ${timeout} ms`, undefined, m === "act" ? { began: true } : {}));
         // Ends what the helper still does. Its own failure changes nothing: this call has already failed. An unproven helper gets only `hello`.
-        // Not for a picture: `cancel` would end the agent's action, which goes on beside it.
-        if (m !== "cancel" && m !== "frame" && proven) send(String(++seq), "cancel", {}).catch(() => {});
+        // Not for a picture or the badges: `cancel` would end the agent's action, which goes on beside them.
+        if (m !== "cancel" && m !== "frame" && m !== "badges" && proven) send(String(++seq), "cancel", {}).catch(() => {});
       }, timeout);
       pending.set(id, {
         resolve: (reply) => (clearTimeout(timer), resolve(reply)),

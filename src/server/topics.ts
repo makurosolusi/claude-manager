@@ -32,7 +32,7 @@ const QUIET_WRITES: ReadonlySet<string> = new Set([
   "/api/speech/try/realtime", "/api/speech/try/realtime/check", "/api/speech/voice", "/api/quick",
   "/api/browser/video/act", "/api/browser/video/stream", "/api/browser/video/stream/answer", "/api/browser/video/stats",
   "/api/people-chat/files", "/api/peers/post", "/api/peers/open", "/api/peers/refresh",
-  "/api/since/seen", "/api/files/reveal", "/api/update/hold",
+  "/api/since/seen", "/api/files/reveal", "/api/update/hold", "/api/messages/open",
 ]);
 /** The same, for paths that carry an id. */
 const QUIET_PATTERNS: readonly RegExp[] = [

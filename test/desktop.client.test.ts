@@ -160,6 +160,17 @@ posix.test("a picture without an answer fails at its limit and sends no cancel, 
   expect(seen).toEqual(["frame"]);
 });
 
+posix.test("a reading of the badges without an answer sends no cancel, which would end the agent's work; see does", async () => {
+  const seen: string[] = [];
+  const { helper } = await start((req) => void seen.push(req.m), { cancel: 20 });
+  await expect(helper.call("badges", {}, 30)).rejects.toMatchObject({ code: "helper" });
+  await Bun.sleep(30);
+  expect(seen).toEqual(["badges"]);
+  await expect(helper.call("see", {}, 30)).rejects.toMatchObject({ code: "helper" });
+  await Bun.sleep(30);
+  expect(seen).toEqual(["badges", "see", "cancel"]);
+});
+
 posix.test("a refusal carries near (at most 8), began and partly; wrong shapes are dropped", async () => {
   const good = { kind: "button", name: "Save" };
   const replies = [

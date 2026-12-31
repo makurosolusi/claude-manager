@@ -129,6 +129,7 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
     settle: () => ({}), cancel: () => ({}),
     read: () => ({ text: "" }),
     release: () => ({}),
+    badges: () => ({ apps: [], unread: [] }),
     hello: () => ({ version: rig.helperVersion, grants: { ...rig.grants } }),
     grants: () => ({ ...rig.grants }),
     see: () => ({ snap: { id: `snap-${++snaps}`, app: "Mail", bundleId: "com.apple.mail", windowId: 1, title: "Inbox", display: {}, nodes: [node(1), node(2)], view: { frame: { x: 0, y: 0, w: 1200, h: 800 }, px: [600, 400] }, image: "cGlj" } }),

@@ -1266,8 +1266,15 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return view();
   }
 
+  /** The Dock badges, for the owner's page. Not through `request()`: nothing of this watches his hand, takes the lock or minds a Stop. */
+  async function badges(): Promise<unknown> {
+    wake();
+    const helper = await link.ensure();
+    return helper.call("badges");
+  }
+
   return {
-    view, status, enable, disable, stop, allow, answer,
+    view, status, enable, disable, stop, allow, answer, badges,
     agent: agentCall,
     open: (which: Which) => (wake(), setup.open(which)),
     repair: (which: Which) => (wake(), setup.repair(which)),
