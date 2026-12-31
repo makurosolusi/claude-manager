@@ -5,7 +5,7 @@ import { OPEN_STATUSES } from "./tasks.types.ts";
 
 // Reads and writes of `owner_questions` (tasks.db). Every change of state is a compare-and-set, so a question is answered once.
 
-const COLS = `id, manager_id AS managerId, project, task_id AS taskId, text, recommend, options, pictures, source, asked_at AS askedAt, passed, state,
+const COLS = `id, manager_id AS managerId, project, task_id AS taskId, text, recommend, options, pictures, place, source, asked_at AS askedAt, passed, state,
   answer, by, closed_at AS closedAt, why, delivery_uuid AS deliveryUuid, delivered_at AS deliveredAt`;
 type Row = Omit<OwnerQuestion, "options" | "pictures" | "delivered"> & { options: string; pictures: string | null };
 
@@ -24,7 +24,7 @@ const NUMBERS = ["askedAt", "passed"] as const;
 const orNull = (v: unknown, type: "string" | "number") => v === null || typeof v === type;
 /** Every value has the type the code counts on (SQLite keeps any type in any column), and an answered row has its answer. */
 const sound = (r: Row): boolean => STRINGS.every((k) => typeof r[k] === "string") && NUMBERS.every((k) => typeof r[k] === "number")
-  && [r.recommend, r.answer, r.by, r.why, r.deliveryUuid].every((v) => orNull(v, "string")) && [r.taskId, r.closedAt, r.deliveredAt].every((v) => orNull(v, "number"))
+  && [r.recommend, r.place, r.answer, r.by, r.why, r.deliveryUuid].every((v) => orNull(v, "string")) && [r.taskId, r.closedAt, r.deliveredAt].every((v) => orNull(v, "number"))
   && (r.state !== "answered" || (r.answer !== null && r.closedAt !== null));
 
 /** The options or pictures; none when they cannot be read, so the question can still be answered in his own words. */
@@ -54,11 +54,11 @@ const all = (db: Database, rest: string, ...binds: SQLQueryBindings[]): OwnerQue
 const change = (db: Database, set: string, ...binds: SQLQueryBindings[]): OwnerQuestion[] =>
   questionsOf(db, db.query<Row, SQLQueryBindings[]>(`UPDATE owner_questions SET ${set} RETURNING ${COLS}`).all(...binds));
 
-export type NewQuestion = Pick<OwnerQuestion, "managerId" | "project" | "taskId" | "text" | "recommend" | "options" | "askedAt"> & { source: QuestionSource; pictures?: string[] };
+export type NewQuestion = Pick<OwnerQuestion, "managerId" | "project" | "taskId" | "text" | "recommend" | "options" | "askedAt"> & { source: QuestionSource; pictures?: string[]; place?: string | null };
 
 export const addQuestion = (db: Database, q: NewQuestion): OwnerQuestion =>
-  questionsOf(db, db.query<Row, SQLQueryBindings[]>(`INSERT INTO owner_questions (manager_id, project, task_id, text, recommend, options, pictures, source, asked_at) VALUES (?,?,?,?,?,?,?,?,?) RETURNING ${COLS}`)
-    .all(q.managerId, q.project, q.taskId, q.text, q.recommend, JSON.stringify(q.options), q.pictures?.length ? JSON.stringify(q.pictures) : null, q.source, q.askedAt))[0]!;
+  questionsOf(db, db.query<Row, SQLQueryBindings[]>(`INSERT INTO owner_questions (manager_id, project, task_id, text, recommend, options, pictures, place, source, asked_at) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING ${COLS}`)
+    .all(q.managerId, q.project, q.taskId, q.text, q.recommend, JSON.stringify(q.options), q.pictures?.length ? JSON.stringify(q.pictures) : null, q.place ?? null, q.source, q.askedAt))[0]!;
 
 export const getQuestion = (db: Database, id: number): OwnerQuestion | null => all(db, "WHERE id = ?", id)[0] ?? null;
 

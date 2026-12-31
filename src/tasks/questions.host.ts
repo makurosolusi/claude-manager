@@ -32,6 +32,9 @@ const OPEN_MAX = 10;
 const OPTIONS_MAX = 4;
 const PICTURES_MIN = 2;
 const OPTION_MAX = 60;
+const PLACE_MAX = 300;
+/** No white space, control or invisible character, bracket, quote or backslash. */
+const PLACE_RE = /^#\/[^\s\p{Cc}\p{Cf}<>"'`\\]*$/u;
 const ANSWER_MAX = 1000;
 const WHY_MAX = 200;
 /** A question found in a reply is not shown again this long after the same one was settled. */
@@ -130,6 +133,17 @@ function picturesOf(v: unknown, options: readonly string[]): string[] {
     throw new CliError(`pictures takes one picture path per option, in the same order, ${PICTURES_MIN} to ${OPTIONS_MAX} of them. Nothing was filed.`);
   }
   return v;
+}
+
+/** The dashboard page the question is about, or null: only ever an address inside this app, because his click follows it. */
+function placeOf(v: unknown): string | null {
+  if (v === undefined || v === null) return null;
+  const s = typeof v === "string" ? v.trim() : null;
+  if (s === "") return null;
+  if (s === null || s.length > PLACE_MAX || !PLACE_RE.test(s)) {
+    throw new CliError(`place must be a dashboard address that starts with #/ (like #/workspace?card=telegram), at most ${PLACE_MAX} characters, without spaces, quotes, < > or backslashes. Nothing was filed.`);
+  }
+  return s;
 }
 
 const byOf = (by: unknown): string => {
@@ -250,6 +264,7 @@ export function startQuestions(d: QuestionsDeps): Questions {
     const recommend = a.recommend === undefined ? null : field(a.recommend, "recommend", RECOMMEND_MAX);
     const options = optionsOf(a.options);
     const paths = picturesOf(a.pictures, options);
+    const place = placeOf(a.place);
     sweep();
     /** The question that is there already; throws when no new one may be filed. */
     const standing = (): OwnerQuestion | null => {
@@ -264,7 +279,7 @@ export function startQuestions(d: QuestionsDeps): Questions {
       if (open.length >= OPEN_MAX) throw conflict(`${OPEN_MAX} questions are open in this chat; close the ones that are settled first`);
       return null;
     };
-    const add = (pictures: string[]) => addQuestion(db, { managerId: m.id, project: canonKey(db, m.projectKey, m.cwd), taskId: a.taskId ?? null, text, recommend, options, pictures, source: "tool", askedAt: now() });
+    const add = (pictures: string[]) => addQuestion(db, { managerId: m.id, project: canonKey(db, m.projectKey, m.cwd), taskId: a.taskId ?? null, text, recommend, options, pictures, place, source: "tool", askedAt: now() });
     let existing = standing();
     if (existing) return { question: existing, existing: true };
     let question: OwnerQuestion;

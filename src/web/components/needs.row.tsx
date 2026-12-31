@@ -170,6 +170,8 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
     card!.focus({ preventScroll: true });
   };
   const main = [
+    // The page the question is about: a way there, never an answer.
+    ...(row.place ? [<a key="place" href={row.place} onClick={onLeave} className={cn(buttonVariants({ size: "xs", variant: row.buttons.some((b) => b.best) ? "outline" : "default" }), TAP)} aria-label={t.about(t.open, title)}>{t.open}</a>] : []),
     ...(card ? [<Button key="see" type="button" size="xs" variant="outline" className={WRAP} onClick={see}>{t.see}</Button>] : []),
     ...buttons.map((b) => b.twice ? (
       <PressButton key={b.label} label={b.label} twice size="xs" variant="outline" className={WRAP} disabled={busy} onPress={() => actions.act(item, b.act, requests)} />

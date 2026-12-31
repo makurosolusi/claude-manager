@@ -61,6 +61,11 @@ describe("grouping", () => {
     expect(v.items.map((i) => i.title)).toEqual(["Which colour?", "Which colour?", "Same?", "Same?"]);
   });
 
+  test("a question carries the page it is about; without one its item has no such key", () => {
+    const v = buildNeeds(sources({ questions: [question(1, { place: "#/workspace?card=telegram" }), question(2, { place: null }), question(3)] }), NONE, NOW);
+    expect(v.items.map((i) => ["place" in i, i.place])).toEqual([[true, "#/workspace?card=telegram"], [false, undefined], [false, undefined]]);
+  });
+
   test("finished requests are one card for each manager, with its own keys", () => {
     const of = (managerId: string, id: number) => ({ ...finished(id, id), managerId });
     const v = buildNeeds(sources({ finished: [of("m1", 1), of("m2", 2), of("m1", 3), of("m2", 4)] }), NONE, NOW);

@@ -13,7 +13,7 @@ import { PLAN_IN_CHAT, planOf, questionsOf, riskOf, type AskQuestion } from "./a
 import { BUDGET_ROUTE } from "./budget.model.ts";
 import { centralHref, isCentralRow } from "./central.ts";
 import { fmtInt } from "./format.ts";
-import { hashHref } from "./hash.route.ts";
+import { hashHref, parseHash, withParams } from "./hash.route.ts";
 import type { NeedsState, OwnerAnswer } from "./needs.store.ts";
 import { REQUEST_WORDS } from "./requests.words.ts";
 import { settingsHref } from "./settings.routes.ts";
@@ -77,6 +77,8 @@ export interface NeedRow {
   ask?: { approval: string; questions: AskQuestion[] };
   /** The options of a question that have a picture each. */
   pick?: PickOption[];
+  /** The href of the page a question is about. */
+  place?: string;
   /** The text of a plan or a policy change. */
   what?: string;
   /** What a tool does; `short`: cut, when it is long. */
@@ -156,6 +158,12 @@ function approvalRow(item: NeedItem, x: RowInputs, link: NeedRow["link"]): NeedR
   };
 }
 
+/** The page a question is about. A Workspace address without a chat gets the chat that asks, so its cards are the ones he sees. */
+function placeHref(place: string, chat: RowInputs["chats"][number] | undefined): string {
+  const route = parseHash(place);
+  return chat && route.path === "/workspace" && !route.params.get("chat") ? withParams(route, { root: chat.cwd, chat: chat.id }) : place;
+}
+
 /** The row of one item: its buttons and where it can be seen. */
 export function needRow(item: NeedItem, x: RowInputs): NeedRow {
   const chat = x.chats.find((c) => c.id === item.managerId);
@@ -175,7 +183,7 @@ export function needRow(item: NeedItem, x: RowInputs): NeedRow {
       }
       const answers = answersOf(item);
       const pick = item.pictures && item.pictures.length === item.options?.length ? item.options.map((label, n) => ({ label, file: item.pictures![n]! })) : undefined;
-      return { item, ...(pick ? { pick } : {}), buttons: answers.map((a) => ({ label: a.label, best: a.best, act: { kind: "answer", id, answer: a.answer } })), field: { id, open: answers.length < 2 }, link: inChat };
+      return { item, ...(pick ? { pick } : {}), ...(item.place ? { place: placeHref(item.place, chat) } : {}), buttons: answers.map((a) => ({ label: a.label, best: a.best, act: { kind: "answer", id, answer: a.answer } })), field: { id, open: answers.length < 2 }, link: inChat };
     }
     case "browser": return { item, buttons: [], link: { label: item.say?.code === "browser-click" || item.say?.code === "browser-ask" ? t.answer : t.takeOver, href: hashHref("/browser", { session: stem(idsOf(item, "browser")[0] ?? "") }) } };
     case "desktop": return { item, buttons: [], link: { label: item.say?.code === "desktop-click" ? t.answer : t.openDesktop, href: hashHref("/desktop") } };
