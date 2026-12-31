@@ -55,6 +55,11 @@ function isPast(v: unknown): v is QuickPast {
     && (o.end === "done" || o.end === "stopped" || o.end === "handed") && Array.isArray(o.did) && Array.isArray(o.unsure);
 }
 
+/** A stored program name that is no text is dropped, not the order. */
+function withApp({ app, ...item }: QuickPast): QuickPast {
+  return isText(app) ? { ...item, app } : item;
+}
+
 const byAge = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export type QuickPastStore = ReturnType<typeof createQuickPast>;
@@ -67,7 +72,7 @@ export function createQuickPast(d: { file: string; log(line: string): void }) {
     held = new Map();
     try {
       const all = JSON.parse(readFileSync(d.file, "utf8")) as unknown;
-      for (const [id, items] of Object.entries(all ?? {})) if (Array.isArray(items)) held.set(id, items.filter(isPast));
+      for (const [id, items] of Object.entries(all ?? {})) if (Array.isArray(items)) held.set(id, items.filter(isPast).map(withApp));
     } catch (err) {
       // Not the error's text: a parse error may quote what he said.
       const code = (err as NodeJS.ErrnoException).code;

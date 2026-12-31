@@ -181,7 +181,7 @@ describe("turning it on by hand", () => {
 });
 
 const attach = { rootId: "/p", items: [], notice: null, add: () => [], remove() {}, clear() {}, restore: () => 0, uploading: false, failed: false };
-const composer = () => createElement(WorkspaceComposer, { managerId: "m1", onSend: () => {}, working: false, onStop() {}, onNewChat() {}, onBrowse() {}, meta: EMPTY_META, attach, placeholder: "Reply" } as never);
+const composer = (managerId = "m1") => createElement(WorkspaceComposer, { managerId,onSend: () => {}, working: false, onStop() {}, onNewChat() {}, onBrowse() {}, meta: EMPTY_META, attach, placeholder: "Reply" } as never);
 const entry = () => /<button[^>]*role="menuitemcheckbox"[^>]*>/.exec(renderToStaticMarkup(composer()))![0];
 
 describe("the + menu", () => {
@@ -207,6 +207,37 @@ describe("the + menu", () => {
       expect(posted.at(-1)).toMatchObject({ do: "off" });
       expect(screenMode("m1")).toBeNull();
     });
+  });
+
+  test("says what it uses while off, and shows the check mark in its place while on", () => {
+    const row = () => /<button[^>]*role="menuitemcheckbox".*?<\/button>/.exec(renderToStaticMarkup(composer()))![0];
+    expect(row()).toContain('aria-label="On screen"');
+    expect(row()).toMatch(/<span aria-hidden="true" class="ml-auto[^"]*text-muted-foreground">mouse and keyboard<\/span>/);
+    expect(row()).not.toContain("lucide-check");
+    setScreenMode("m1", MODE);
+    expect(row()).not.toContain("mouse and keyboard");
+    expect(row()).toContain("lucide-check");
+    setScreenMode("m1", null);
+    setCurrentLang("id");
+    expect(row()).toContain(">mouse dan keyboard</span>");
+  });
+
+  test("the chip stands above the steps of a typed order", async () => {
+    // Its own chat and page: the list and its repeated reads are held for the whole run.
+    setScreenMode("m-order", { ...MODE, managerId: "m-order" });
+    await import("../src/web/components/screen.chip.tsx");
+    setQuickRow({ ...ROW, managerId: "m-order", page: "p-order", typed: true, end: null, step: "Press 9" });
+    await mounted(composer("m-order"), async (box) => {
+      await Bun.sleep(30);
+      const out = markupOf(box);
+      expect(out.indexOf('aria-label="Leave On screen"')).toBeGreaterThan(-1);
+      expect(out.indexOf('aria-label="Leave On screen"')).toBeLessThan(out.indexOf("Press 9"));
+    });
+    // A removed row is read for until the list holds it; hold it, so the reads end here.
+    answer = { orders: [order({ page: "p-order" })] };
+    setQuickRow(null);
+    await Bun.sleep(30);
+    setScreenMode("m-order", null);
   });
 
   test("the arrow keys of the menu reach it", () => {
@@ -244,7 +275,28 @@ describe("a kept order", () => {
   });
 });
 
-const ROW: QuickRowState = { managerId: "m1", turn: 1, page: "p", heard: "10 x 9 berapa?", mac: "Studio", step: null, did: ['Click "9"'], unsure: [], end: { how: "done" }, stop() {} };
+describe("the ended line", () => {
+  test("names the program and the Mac, spoken or typed; without a program as before", () => {
+    for (const typed of [true, undefined]) {
+      expect(past({ app: "Calculator", typed })).toContain("Done in Calculator · Studio");
+      expect(past({ app: "Calculator", end: "stopped", typed })).toContain("Stopped in Calculator · Studio");
+    }
+    expect(past()).toContain("Done on Studio");
+    expect(past({ app: "Calculator", end: "handed" })).not.toContain("Calculator");
+    setCurrentLang("id");
+    expect(past({ app: "Calculator" })).toContain("Selesai di Calculator · Studio");
+    expect(past({ app: "Calculator", end: "stopped" })).toContain("Dihentikan di Calculator · Studio");
+    expect(past()).toContain("Selesai di Studio");
+  });
+
+  test("the program comes with the list; an order without one, or with no text there, reads as before", async () => {
+    answer = { orders: [order(), order({ turn: 2, app: "Calculator" }), order({ turn: 3, app: 7 as never })] };
+    await loadPast("m-app");
+    expect(voiceOrders("m-app", null).orders.map((o) => o.app)).toEqual([undefined, "Calculator", undefined]);
+  });
+});
+
+const ROW: QuickRowState ={ managerId: "m1", turn: 1, page: "p", heard: "10 x 9 berapa?", mac: "Studio", step: null, did: ['Click "9"'], unsure: [], end: { how: "done" }, stop() {} };
 
 describe("the live row", () => {
   test("of a typed order is labelled On screen, leaves his words out and ends with the answer", () => {
@@ -380,6 +432,16 @@ describe("after Stop", () => {
     setCurrentLang("id");
     expect(chip()).toContain("Dihentikan. Tidak ada agent yang bisa memakai Mac.");
     expect(chip()).toMatch(/<button[^>]*>Izinkan lagi<\/button>/);
+  });
+
+  test("the sentence and the button share one row that may wrap; other waits have no button", () => {
+    setScreenMode("m1", { ...MODE, waits: "stopped" });
+    expect(chip()).toMatch(/<div class="flex min-w-0 flex-wrap items-center[^"]*"><p role="status" class="[^"]*flex-1[^"]*">Stopped[^<]*<\/p><button[^>]*>Allow again<\/button>/);
+    for (const waits of ["busy", "locked", undefined] as const) {
+      setScreenMode("m1", { ...MODE, waits });
+      expect(chip()).toContain('<p role="status"');
+      expect(chip()).not.toContain("Allow again");
+    }
   });
 
   test("Allow again makes the call of the Mouse & keyboard page and says to click on the card", async () => {

@@ -218,6 +218,9 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     const said = saidBy(t, t.goAt!);
     const app = (t.typed && t.more?.works?.app) || undefined;
     let ends = d.mode.ends();
+    const appNow = () => d.mode.works(t.managerId)?.app ?? undefined;
+    /** Held from the end on: a later order may move the mode before this one is kept. */
+    let endedIn: { app?: string } | null = null;
     const o = createOrderRun({
       q: d.steps.order({ typed: t.typed, behind: app }), words: t.text, typed: t.typed, mac: d.mac, after: d.after,
       onRound(r) {
@@ -229,12 +232,16 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
       },
       alert: (text) => alert(t.managerId, text),
       past: {
-        keep: (how) => d.past.keep(t.managerId, { ...said, mac: d.mac(), ...how }),
+        keep(how) {
+          const app = endedIn ? endedIn.app : appNow();
+          d.past.keep(t.managerId, { ...said, mac: d.mac(), ...(app ? { app } : {}), ...how });
+        },
         drop: () => d.past.drop(t.managerId, t.page, t.turn),
         // Kept already or kept later: both get his final words.
         reword: (words) => d.past.reword(t.managerId, t.page, t.turn, (said.words = words)),
       },
       onOver(screen) {
+        endedIn = { app: appNow() };
         ahead.moved(screen);
         running = null;
       },

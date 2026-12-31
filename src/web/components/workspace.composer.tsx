@@ -67,7 +67,7 @@ const SAY = words(
     signs: { "@": "Managers and files", "#": "Tasks, notes, reports", "/": "Commands and skills" },
     usePicture: "use that picture again", makeFileWhat: "make it an attachment",
     tooLong: (n: number) => `This message is ${n.toLocaleString("en")} ${n === 1 ? "character" : "characters"} too long.`,
-    drop: "Drop files to add to chat", add: "Add to message", addFiles: "Add files", upload: "Upload files or images", mention: "Mention a project file", onScreen: "On screen",
+    drop: "Drop files to add to chat", add: "Add to message", addFiles: "Add files", upload: "Upload files or images", mention: "Mention a project file", onScreen: "On screen", onScreenHint: "mouse and keyboard",
     asideTip: "A quick question. The work goes on, and your manager does not see it.", aside: "Ask on the side",
     nowTip: "Stop this turn first, then send (Ctrl/Cmd+Enter)", now: "Send now", stop: "Stop", stopEsc: "Stop (Esc)", send: "Send message",
     ctrlEnter: "Ctrl Enter", shiftEnter: "Shift Enter", toSend: "to send",sendsNow: "sends now", newLine: "for a new line", making: "Making it an attachment…", make: "Make it an attachment",
@@ -77,7 +77,7 @@ const SAY = words(
     signs: { "@": "Manager dan file", "#": "Tugas, catatan, laporan", "/": "Perintah dan skill" },
     usePicture: "memakai gambar itu lagi", makeFileWhat: "menjadikannya lampiran",
     tooLong: (n) => `Pesan ini kelebihan ${fmtInt(n)} karakter.`,
-    drop: "Lepaskan file untuk menambahkannya ke chat", add: "Tambahkan ke pesan", addFiles: "Tambah file", upload: "Upload file atau gambar", mention: "Sebut file proyek", onScreen: "Di layar",
+    drop: "Lepaskan file untuk menambahkannya ke chat", add: "Tambahkan ke pesan", addFiles: "Tambah file", upload: "Upload file atau gambar", mention: "Sebut file proyek", onScreen: "Di layar", onScreenHint: "mouse dan keyboard",
     asideTip: "Pertanyaan singkat. Pekerjaan tetap berjalan, dan manager tidak melihatnya.", aside: "Tanya di samping",
     nowTip: "Hentikan giliran ini dulu, lalu kirim (Ctrl/Cmd+Enter)", now: "Kirim sekarang", stop: "Hentikan", stopEsc: "Hentikan (Esc)", send: "Kirim pesan",
     ctrlEnter: "Ctrl Enter", shiftEnter: "Shift Enter", toSend: "untuk mengirim",sendsNow: "kirim sekarang", newLine: "untuk baris baru", making: "Menjadikannya lampiran…", make: "Jadikan lampiran",
@@ -416,9 +416,9 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
         <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />
         {/* A quick question leaves the draft and the attachments in the box, and is filed as a question, not as a new request. */}
         {managerId && <HeldRow managerId={managerId} />}
+        {managerId && (screen || screenAsked) && <ScreenChip managerId={managerId} onLeft={focusComposer} />}
         {managerId && <QuickRow managerId={managerId} name={name} />}
         {managerId && <PointingChip chat={managerId} onRemoved={focusComposer} onAsk={starting || (blocks && !quickAside) || readOnly ? undefined : (q) => { if (quickAside) quickAside(q); else void onSend(q, [], true); focusComposer(); }} />}
-        {managerId && (screen || screenAsked) && <ScreenChip managerId={managerId} onLeft={focusComposer} />}
         {managerId && (
           <div className="flex flex-col gap-2 px-3 pt-3 empty:hidden">
             <AcceptAllOf chat={managerId} open={accepting} onClose={(done) => { setAccepting(false); if (done) setText(""); focusComposer(); }} />
@@ -478,7 +478,7 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
               <div role="menu" aria-label={t.add} className="py-1">
                 <button type="button" role="menuitem" aria-label={t.upload} aria-keyshortcuts={ariaKeys("attach")} className={MENU_ITEM} onClick={(e) => closeMenu(e, () => file.current?.click())}><Paperclip aria-hidden className="size-4 text-muted-foreground" />{t.upload}<span className="ml-auto pl-3 text-xs"><KeyHint id="attach" /></span></button>
                 {onBrowse && <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onBrowse)}><FolderSearch aria-hidden className="size-4 text-muted-foreground" />{t.mention}</button>}
-                {managerId && !readOnly && <button type="button" role="menuitemcheckbox" aria-checked={!!screen} className={MENU_ITEM} onClick={(e) => closeMenu(e, toggleScreen)}><MousePointer2 aria-hidden className="size-4 text-muted-foreground" />{t.onScreen}{screen && <Check aria-hidden className="ml-auto size-4" />}</button>}
+                {managerId && !readOnly && <button type="button" role="menuitemcheckbox" aria-checked={!!screen} aria-label={t.onScreen} className={MENU_ITEM} onClick={(e) => closeMenu(e, toggleScreen)}><MousePointer2 aria-hidden className="size-4 text-muted-foreground" />{t.onScreen}{screen ? <Check aria-hidden className="ml-auto size-4" /> : <span aria-hidden className="ml-auto pl-3 text-xs text-muted-foreground">{t.onScreenHint}</span>}</button>}
                 <div role="separator" className="my-1 h-px bg-border" />
                 {SIGNS.map((s) => <ComposerEntry key={s.sign} icon={s.icon} name={t.signs[s.sign]}state={s.example} disabled={withSign(text, s.sign) === null} onSelect={() => typeSign(s.sign)} />)}
               </div>

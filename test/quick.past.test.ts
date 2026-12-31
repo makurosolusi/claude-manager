@@ -113,7 +113,7 @@ test("1: an order carried out is kept as done, with his words, steps and time", 
   const r = rig();
   await r.order(`${ONE}\n${TWO}`);
   await r.over();
-  expect(r.list()).toEqual([{ ...base, end: "done", did: [ONE, TWO], unsure: [] }]);
+  expect(r.list()).toEqual([{ ...base, app: "Safari", end: "done", did: [ONE, TWO], unsure: [] }]);
 });
 
 test("2: stopped by him, the step under way is in unsure", async () => {
@@ -123,7 +123,7 @@ test("2: stopped by him, the step under way is in unsure", async () => {
   const stop = r.call("stop");
   await r.advance(600);
   await stop;
-  expect(r.list()).toEqual([{ ...base, end: "stopped", did: [ONE], unsure: [TWO] }]);
+  expect(r.list()).toEqual([{ ...base, app: "Safari", end: "stopped", did: [ONE], unsure: [TWO] }]);
 });
 
 test("3: a note the page sent is not kept", async () => {
@@ -135,7 +135,7 @@ test("3: a note the page sent is not kept", async () => {
 });
 
 test("4: untold, 2 minutes, an unfetched note and closing each keep it as handed, with why", async () => {
-  const handed = { ...base, end: "handed" as const, did: [ONE], unsure: [], why: "not-found" as const, about: 'click "Arsip"' };
+  const handed = { ...base, app: "Safari", end: "handed" as const, did: [ONE], unsure: [], why: "not-found" as const, about: 'click "Arsip"' };
   const untold = await noted();
   await untold.call("untold");
   expect(untold.list()).toEqual([handed]);
@@ -294,6 +294,14 @@ test("9: a missing or damaged file is an empty list, and the next keep works", (
     past.keep("m1", item(1));
     expect(createQuickPast({ file, log: () => {} }).list("m1")).toEqual([item(1)]);
   }
+});
+
+test("the program is stored with the order; older ones stay valid, and a value that is no text is dropped alone", () => {
+  const file = tempFile();
+  writeFileSync(file, JSON.stringify({ m1: [item(1), { ...item(2), app: 5 }, item(3, { app: "Calculator" })] }));
+  const list = createQuickPast({ file, log: () => {} }).list("m1");
+  expect(list).toEqual([item(1), item(2), item(3, { app: "Calculator" })]);
+  expect(list[1]).not.toHaveProperty("app");
 });
 
 test("10: the newest 50 of a chat, oldest first, and 50 chats; the same page and turn replaces", () => {

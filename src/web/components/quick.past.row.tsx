@@ -11,8 +11,8 @@ import type { QuickPast } from "../../voice/quick.types.ts";
 // An ended voice order where he said it in the chat (T-2373): his words, how it ended, its steps.
 
 const SAY = words(
-  { chip: "Voice order", typed: "On screen", onMac: (ended: string, mac: string) => `${ended} on ${mac}` },
-  { chip: "Perintah suara", typed: "Di layar", onMac: (ended, mac) => `${ended} di ${mac}` },
+  { chip: "Voice order", typed: "On screen", onMac: (ended: string, mac: string) => `${ended} on ${mac}`, inApp: (ended: string, app: string, mac: string) => `${ended} in ${app} · ${mac}` },
+  { chip: "Perintah suara", typed: "Di layar", onMac: (ended, mac) => `${ended} di ${mac}`, inApp: (ended, app, mac) => `${ended} di ${app} · ${mac}` },
 );
 
 export function QuickPastRow({ order, name }: { order: QuickPast; name?: string }) {
@@ -22,7 +22,7 @@ export function QuickPastRow({ order, name }: { order: QuickPast; name?: string 
   const unsure = order.unsure.map((line, i) => stepSay(line, [...order.did, ...order.unsure.slice(0, i)]));
   const how = order.end === "handed" ? "not-done" : order.end;
   const ended = endLine(how === "not-done" ? { how, why: whySay(order.why, order.who, order.about) } : { how }, did.length + unsure.length > 0, name);
-  const sentence = how !== "not-done" && order.mac ? t.onMac(ended, order.mac) : ended;
+  const sentence = how === "not-done" || !order.mac ? ended : order.app ? t.inApp(ended, order.app, order.mac) : t.onMac(ended, order.mac);
   const Icon = END_ICON[how];
   const line = (
     <>

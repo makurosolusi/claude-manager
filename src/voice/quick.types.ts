@@ -80,6 +80,8 @@ export interface QuickPast {
   at: string;
   words: string;
   mac: string;
+  /** The program it worked in, by macOS's name; left out when not known. */
+  app?: string;
   /** done: all of it. stopped: he stopped it. handed: the manager was told to go on. */
   end: "done" | "stopped" | "handed";
   /** As in QuickOut, with typed text left out: `type "…"`, `fill "Name" "…"`. */

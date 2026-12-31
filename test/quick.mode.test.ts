@@ -227,6 +227,38 @@ test("7: the program was quit before the steps: they are done in front, once, in
   expect([out.kind, out.did, out.why]).toEqual(["steps", [NINE], undefined]);
 });
 
+test("a kept order names the program the mode holds when it ends, also one that started the mode", async () => {
+  const r = rig();
+  await r.order("buka kalkulator", [OPEN]);
+  expect(r.kept.at(-1)).toMatchObject({ words: "buka kalkulator", app: "Calculator" });
+  await r.typed("9", [NINE]);
+  expect(r.kept.at(-1)).toMatchObject({ words: "9", app: "Calculator" });
+});
+
+test("a kept order names no program when no mode holds one as it ends", async () => {
+  const r = rig();
+  r.front = "";
+  await r.order("tab baru", ["key cmd+t"]);
+  expect(r.kept.at(-1)).toMatchObject({ words: "tab baru" });
+  expect(r.kept.at(-1)).not.toHaveProperty("app");
+  const gone = await working();
+  // It closes after a step: the mode ends with the order.
+  gone.runs = () => (gone.lists.length === 1 ? "done" : { refused: "bad-input", message: NO_APP });
+  const go = gone.call("go", { text: "9", typed: true, turn: 1 });
+  await gone.settle();
+  gone.asks[0]!.onText(`${NINE}\nLOOK`);
+  gone.asks[0]!.resolve("done");
+  await gone.advance(60);
+  await go;
+  gone.asks[1]!.onText(NINE);
+  gone.asks[1]!.resolve("done");
+  // Nobody asks for more, so the note goes unfetched and the order is kept as handed.
+  await gone.advance(600_000);
+  expect(gone.mode()).toBeNull();
+  expect(gone.kept).toHaveLength(1);
+  expect(gone.kept[0]).not.toHaveProperty("app");
+});
+
 test("8: the mode belongs to the manager whose order did the last step", async () => {
   const r = await working();
   expect((await r.typed("9", [NINE], { managerId: "m2" })).mode).toEqual({ ...ON, managerId: "m2" });

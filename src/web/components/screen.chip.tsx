@@ -75,10 +75,10 @@ function AllowAgain({ managerId }: { managerId: string }) {
   // The chip follows the mode as read; it need not wait for the next read.
   const allow = () => void store.run("allow").then(() => loadPast(managerId));
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
-      <Button type="button" variant="outline" size="sm" busy={pending.has("allow") && "run"} onClick={allow} className="max-sm:h-11">{t.allowAgain}</Button>
-      <p role="status" className="min-w-0 break-words text-muted-foreground empty:hidden">{note && t.note[note]}</p>
-    </div>
+    <>
+      <Button type="button" variant="outline" size="sm" busy={pending.has("allow") && "run"} onClick={allow} className="flex-none max-sm:h-11">{t.allowAgain}</Button>
+      <p role="status" className="min-w-0 basis-full break-words text-muted-foreground empty:hidden">{note && t.note[note]}</p>
+    </>
   );
 }
 
@@ -90,6 +90,7 @@ export function ScreenChip({ managerId, onLeft }: { managerId: string; onLeft: (
   const refused = last?.managerId === managerId ? last : null;
   if (!mode && !refused) return null;
   const where = mode ? [mode.app, mode.mac].filter(Boolean).join(" · ") : "";
+  const line = mode ? waiting(mode) : "";
   const leave = () => { onLeft(); void switchScreen(managerId, false); };
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape") return;
@@ -114,8 +115,12 @@ export function ScreenChip({ managerId, onLeft }: { managerId: string; onLeft: (
         </div>
       )}
       {/* Always there, so a screen reader reads the line when it comes. */}
-      {mode && <p role="status" className="text-xs break-words text-muted-foreground empty:-mt-1.5">{waiting(mode)}</p>}
-      {mode?.waits === "stopped" && <AllowAgain managerId={managerId} />}
+      {mode && (
+        <div className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground${line ? "" : " -mt-1.5"}`}>
+          <p role="status" className="min-w-0 flex-1 basis-52 break-words">{line}</p>
+          {mode.waits === "stopped" && <AllowAgain managerId={managerId} />}
+        </div>
+      )}
       {refused && (
         <p role="alert" className="flex flex-wrap items-center gap-x-2 text-xs break-words text-tone-danger-fg">
           {refused.say}

@@ -45,6 +45,7 @@ function orderOf(v: unknown): QuickPast | null {
   if (!o || typeof o.page !== "string" || typeof o.turn !== "number") return null;
   return {
     page: o.page, turn: o.turn, at: text(o.at), words: text(o.words), mac: text(o.mac),
+    app: text(o.app) || undefined,
     end: o.end === "done" || o.end === "stopped" ? o.end : "handed",
     did: lines(o.did), unsure: lines(o.unsure), why: (text(o.why) || undefined) as QuickPast["why"],
     who: text(o.who) || undefined, about: text(o.about) || undefined,
