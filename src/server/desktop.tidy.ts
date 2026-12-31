@@ -30,7 +30,9 @@ export type Tidy = ReturnType<typeof createTidy>;
 
 export function createTidy(host: TidyHost) {
   const record = createRecord(host);
-  const { opened, open, whole, look, find, top, handNow, check } = record;
+  const { opened, open, whole, counted, look, find, top, handNow, check } = record;
+  /** The window that is being closed now, when its text may go with it. */
+  let dropping: Opened | null = null;
   const timers = new Map<string, () => void>();
 
   const isGone = (turn: Turn): Promise<boolean> => host.request("front", pinned(turn)).then(() => false, (err) => err instanceof HelperError && err.code === "changed");
@@ -76,9 +78,10 @@ export function createTidy(host: TidyHost) {
     if (tab === "none" && !active) return "gone"; // it shows another page by now, or is closed: nobody can tell, so it is left alone
     if (e.kind === "window") e.title = now.title;
     const inFront = active && frontId === e.windowId;
-    const what = plan(whole(e), { frontId: inFront ? frontId : null, titles: [{ id: e.windowId, title: e.title }], protectedApp: protectedApp(now.bundleId, now.app) }, close);
+    const what = plan({ ...whole(e), made: e.made && counted(e) }, { frontId: inFront ? frontId : null, titles: [{ id: e.windowId, title: e.title }], protectedApp: protectedApp(now.bundleId, now.app) }, close);
     if (what === "keep") return inFront ? "front" : "kept";
     if (tab) return typeof tab === "object" ? closeTab(e, pin, tab, active ? null : now.title) : "kept";
+    dropping = what === "discard" ? e : null;
     const r = await host.act(pin, { verb: "window", snap: "", op: "close" }, { relook: true, tidy: true });
     if (!r.ok) return "kept";
     if (r.asks && !(what === "discard" && (await discard(pin, r.asks)))) {
@@ -155,7 +158,7 @@ export function createTidy(host: TidyHost) {
     mayDiscard({ agent, pid, behind }: Turn, button: string): boolean {
       if (typeof behind !== "object" || behind.pid !== pid || !DISCARD.includes(button)) return false;
       const e = opened.of(agent.id).find((o) => o.kind === "window" && o.windowId === behind.windowId && o.pid === pid);
-      return !!e && mayDrop(whole(e));
+      return !!e && e === dropping && mayDrop(whole(e));
     },
     /** After a Stop, or turned off: nothing more is done. */
     clear() {

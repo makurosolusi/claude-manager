@@ -223,6 +223,8 @@ const PROGRAMS: Record<number, { app: string; bundleId: string }> = {
   1: { app: "Mail", bundleId: "com.apple.mail" }, 10: { app: "TextEdit", bundleId: "com.apple.TextEdit" },
   20: { app: "Safari", bundleId: "com.apple.Safari" }, 30: { app: "Finder", bundleId: "com.apple.finder" },
 };
+/** The numbers of its windows that are no document: the question of a window, and those a program never shows. */
+const SHEETS = 5_000, HELPERS = 9_000;
 /**
  * Makes the rig a small Mac whose windows, front to back in `wins`, do what is sent to them. As on a real one, cmd+w and typing reach the
  * program's own main window: the frontmost of that program, whichever window was meant.
@@ -328,7 +330,14 @@ export function desk(r: Rig, wins: Win[]) {
       return {};
     },
   } satisfies Rig["rig"]["on"]);
-  r.deps.windows = () => (mac.blind ? null : mac.wins.map(({ id, pid }) => ({ id, pid })));
+  // As on a real one: each program holds windows that are never on the screen, also when its others are closed, and a question is a window.
+  const helpers = new Map<number, WindowId[]>();
+  r.deps.windows = (onScreen) => {
+    if (mac.blind) return null;
+    const shown = mac.wins.flatMap(({ id, pid }) => [...(sheet === id ? [{ id: SHEETS + id, pid }] : []), { id, pid }]);
+    for (const { pid } of shown) if (!helpers.has(pid)) helpers.set(pid, Array.from({ length: 5 }, (_, i) => ({ id: HELPERS + pid * 10 + i, pid })));
+    return onScreen ? shown : [...shown, ...[...helpers.values()].flat()];
+  };
   r.deps.openApp = async (path) => {
     const pid = Number(Object.keys(PROGRAMS).find((p) => PROGRAMS[+p]!.app === path));
     if (!r.rig.running.includes(PROGRAMS[pid]!.bundleId)) mac.starts.forEach((w) => mac.open({ ...w, pid }));

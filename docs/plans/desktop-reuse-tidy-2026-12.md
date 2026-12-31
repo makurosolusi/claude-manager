@@ -38,7 +38,7 @@ isBlank(title); siteOf(text); opener(act): "tab"|"window"|null; plan(entry, now,
 - `titled`: a changed title clears `wrote` (saved, or page loaded).
 - `sample`: `his = true` when the entry is in front while the owner's hand is active, or came to the front without a step.
 - `start`: a window a newly started app brought itself. It closes only if blank, is never used instead of a new one, and its text is never dropped: TextEdit brings back the owner's unsaved "Untitled" that way.
-- `made`: the agent's own step to open a window made it. `sure`: since then the owner's hand was watched without a gap and no other agent worked in it. Text is dropped only with both. `young`: a list started the program, so a draft of the owner may come back in the step of cmd+n; one window more than the steps opened, or one that nobody recorded, takes `made` away.
+- `made`: the agent's own step to open a window made it. `sure`: since then the owner's hand was watched without a gap and no other agent worked in it. Text is dropped only with both. `young`: a list started the program, so a draft of the owner may come back in the step of cmd+n; one window more than the steps opened, or one that nobody recorded, takes `made` away. Only windows that were once on the screen count (programs hold others that never are), and the last count is just before the close step.
 - `others`: another agent worked in the window, so it counts as used by somebody else (`his`); that agent never gets it as its own.
 
 **A2. `desktop.windows.ts`:** `listWindows(onScreen: boolean): {id, pid}[] | null`. `bun:ffi` on `CGWindowListCopyWindowInfo`, layer 0 only, front to back; no titles. Null on any failure: then nothing is recorded or closed. Run it 100 times on this Mac: over 10 ms per call, stop and report. Also check with `desktop see` that a YouTube tab is a `tab` named "YouTube".
@@ -108,7 +108,7 @@ Files: `src/guide/guide.desktop.ts`, `src/voice/quick.words.ts`, `scripts/deskto
 | 20 | Window list fails | as today |
 | 21 | Fourth typed window | refused |
 
-**Tests:** 4, 5, 11, 20, 21 in `desktop.runs`; 6-10, 12-19 in `desktop.tidy`; 1-3 in `desktop.runs` with agent `quick-voice`; when text may be dropped in `desktop.tidy.proof`; rules in `desktop.opened`; printed words in `desktop.command`. Run `bun test <those files>`.
+**Tests:** 4, 5, 11, 20, 21 in `desktop.runs`; 6-10, 12-19 in `desktop.tidy`; 1-3 in `desktop.runs` with agent `quick-voice`; when text may be dropped in `desktop.tidy.proof` and `desktop.tidy.young`; rules in `desktop.opened`; printed words in `desktop.command`. Run `bun test <those files>`.
 
 **On the screen:** open one TextEdit letter and Safari with YouTube. Let an agent make two empty documents, go back to the letter and release: only the letter is left. Say "buka YouTube": the tab count stays the same.
 

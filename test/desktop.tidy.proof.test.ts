@@ -1,33 +1,16 @@
 import { expect, test } from "bun:test";
 import { HelperError } from "../src/desktop/desktop.client.ts";
-import type { ActResult, Agent, Step } from "../src/desktop/desktop.types.ts";
-import { A, act, B, desk, makeRig, MIN, type Rig, see, type Win } from "./desktop.rig.ts";
+import { act, B, MIN, see, type Win } from "./desktop.rig.ts";
+import { app, close, CLOSED, key, list, MAIL, NOTES, start, to, type } from "./desktop.tidy.rig.ts";
 import { useTempHome } from "./test.home.ts";
 
 // `release --close` drops text only when everything speaks for it: the agent's own step made the window, only that agent typed in it, and
-// the owner's hand was watched since then. The rest of closing is in desktop.tidy.test.ts.
+// the owner's hand was watched since then. For a program just started see desktop.tidy.young.test.ts; the rest of closing is in
+// desktop.tidy.test.ts.
 
 useTempHome();
 
-const NOTES: Win = { id: 6, pid: 10, title: "Notes" };
-const MAIL: Win = { id: 7, pid: 1, title: "Inbox" };
 const SAFARI: Win = { id: 8, pid: 20, title: "", tabs: ["News"] };
-const start = (...wins: Win[]) => {
-  const r = makeRig();
-  return { r, mac: desk(r, wins.map((w) => ({ ...w, ...(w.tabs ? { tabs: [...w.tabs] } : {}) }))) };
-};
-const key = (keys: string) => ({ do: "act", act: { verb: "key", keys } }) as const;
-const type = (text: string) => ({ do: "act", act: { verb: "type", text } }) as const;
-const to = (title: string) => ({ do: "front", place: { at: "window", title } }) as const;
-const app = (name: string) => ({ do: "app", name }) as const;
-async function list(r: Rig, steps: object[], agent: Agent = A) {
-  const got = await r.broker.agent({ agent, do: "run", steps: steps.map((s, i) => ({ line: i + 1, text: "", ...s }) as Step) });
-  if (!got.ok || !got.run) throw new Error(JSON.stringify(got));
-  expect(got.run.stop).toBeUndefined();
-  return got.run.done;
-}
-const close = (r: Rig, agent: Agent = A): Promise<ActResult> => r.broker.agent({ agent, do: "release", close: true });
-const CLOSED: ActResult = { ok: true, tidied: ["Closed 1 window you had opened."] };
 
 test("the good case: made by its own step, typed, never touched: closed and the text dropped, without a question", async () => {
   const { r, mac } = start(NOTES);
@@ -125,65 +108,6 @@ test("the window a program starts with is never used as a new one, nor its text 
   await close(typed.r);
   expect(typed.mac.ids()).toEqual([100, 7]);
   expect(typed.mac.sent).not.toContain("click 100");
-});
-
-/** TextEdit is started and shows one window; its first cmd+n gives the owner's draft (101), and the window it really makes comes later. */
-function lateDraft() {
-  const { r, mac } = start(MAIL);
-  mac.starts = [{ title: "Untitled" }];
-  const press = r.rig.on.act!;
-  let drafts = 0, onType = () => {};
-  r.rig.on.act = (f) => {
-    const got = press(f), a = f.act as { verb: string; keys?: string };
-    if (a.keys === "cmd+n" && !drafts++) mac.wins[0]!.text = "the owner's draft";
-    if (a.verb === "type") onType();
-    return got;
-  };
-  return { r, mac, real: () => mac.open({ pid: 10, title: "Untitled" }), onType: (f: () => void) => void (onType = f) };
-}
-
-test("a program just started: what the agent opened and typed is dropped, one window or two", async () => {
-  for (const [more, ids] of [[[], [101, 100, 7]], [[key("cmd+n"), type("two")], [102, 101, 100, 7]]] as const) {
-    const { r, mac } = start(MAIL);
-    mac.starts = [{ title: "Untitled" }];
-    await list(r, [app("TextEdit"), key("cmd+n"), type("one"), ...more]);
-    expect(mac.ids()).toEqual([...ids]);
-    expect(await close(r)).toEqual({ ok: true, tidied: [`Closed ${ids.length - 1} windows you had opened.`] });
-    expect(mac.ids()).toEqual([7]);
-  }
-});
-
-const LATE: [when: string, later: (d: ReturnType<typeof lateDraft>) => unknown][] = [
-  ["in the next step, behind the draft", () => {}],
-  ["after the list", ({ real }) => real()],
-  ["between two lists", async ({ r, mac, real }) => (real(), mac.raise(101), await list(r, [type(" more")]))],
-  ["never, and the windows cannot be read", ({ mac }) => (mac.blind = true)],
-  ["after the list, and is closed again", async ({ r, mac, real }) => {
-    real();
-    mac.raise(101);
-    await r.rig.advance(3_000);
-    mac.wins = mac.wins.filter((w) => w.id !== 102);
-  }],
-];
-for (const [when, later] of LATE) {
-  test(`a draft that comes back in the step of cmd+n stays; the window of that step shows ${when}`, async () => {
-    const d = lateDraft(), { r, mac } = d;
-    if (later === LATE[0]![1]) d.onType(() => (d.real(), mac.raise(101)));
-    await list(r, [app("TextEdit"), key("cmd+n"), type("x")]);
-    await later(d);
-    const got = await close(r);
-    expect(mac.wins.find((w) => w.id === 101)?.text).toBeDefined();
-    expect(mac.sent.filter((s) => s.startsWith("click"))).toEqual([]);
-    expect(got).toMatchObject({ ok: true, tidied: expect.arrayContaining([expect.stringMatching(/^Left open: "Untitled" in TextEdit/)]) });
-  });
-}
-
-test("in a program that ran before, the owner's other windows do not matter, and stay", async () => {
-  const { r, mac } = start(NOTES, { id: 5, pid: 10, title: "Letter", text: "his" });
-  r.rig.running = ["com.apple.TextEdit"];
-  await list(r, [app("TextEdit"), key("cmd+n"), type("x")]);
-  expect(await close(r)).toEqual(CLOSED);
-  expect(mac.ids()).toEqual([6, 5]);
 });
 
 test("a clock that was set back proves no watch", async () => {
