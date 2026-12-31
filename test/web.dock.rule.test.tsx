@@ -62,7 +62,7 @@ describe("what the owner stored keeps its meaning", () => {
   test("a merged card stands where the first of its parts stood", () => {
     expect(ids(order.orderCards(["contacts", "work", "jobs", "running", "reminders", "threads", "team"])).startsWith("video,needs,since,people,requests,work,coming,now,")).toBe(true);
     seeded({ [order.DOCK_ORDER_KEY]: ids(["team", ...OLD.filter((x) => x !== "team")]) });
-    expect(ids(order.readOrder())).toBe("video,needs,since,now,requests,work,coming,browser,files,notes,learning,people,telegram");
+    expect(ids(order.readOrder())).toBe("video,needs,since,now,requests,work,coming,browser,files,notes,learning,people,telegram,terminal");
   });
   test("what waits on him is on top of an order that does not know it, and stays where he puts it", () => {
     expect(order.orderCards(["people", "nextup"]).slice(0, 2)).toEqual(["video", "needs"]); // Next up is gone: its place says nothing

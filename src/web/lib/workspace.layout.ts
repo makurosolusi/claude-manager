@@ -39,7 +39,7 @@ export const WORK_BOARD_ID = "work-board";
  * owner first, what happened while he was away, then what happens now, what comes next, people, and the rest. One with nothing to say is a closed line
  * (workspace.dock.rule.ts). A saved order wins; a widget it lacks joins at the end, but `needs` at the top with `since` after it, and `requests` above `work` (workspace.dock.order.ts).
  */
-export const DOCK_CARD_IDS = ["video", "needs","since", "requests", "work", "now", "coming", "people", "browser", "files", "notes", "telegram", "learning"] as const;
+export const DOCK_CARD_IDS = ["video", "needs","since", "requests", "work", "now", "terminal", "coming", "people", "browser", "files", "notes", "telegram", "learning"] as const;
 export type DockCardId = (typeof DOCK_CARD_IDS)[number];
 /** What Customize widgets lists and can hide: the line about this chat in the column's head, then the cards. */
 export const DOCK_ITEM_IDS = ["session", ...DOCK_CARD_IDS] as const;
@@ -47,11 +47,11 @@ export type DockItemId = (typeof DOCK_ITEM_IDS)[number];
 /** The title each widget carries (its card, its expanded layer and its row in Customize widgets). */
 export const dockTitles = words(
   {
-    session: "This chat", video: "Video", needs:"Needs you", since: "Since you left", work: "Tasks", requests: "My requests", now: "Working now", coming: "Reminders", people: "People",
+    session: "This chat", video: "Video", needs:"Needs you", since: "Since you left", work: "Tasks", requests: "My requests", now: "Working now", terminal: "Terminal", coming: "Reminders", people: "People",
     browser: "Browser", files: "Results", notes: "Notes", telegram: "Telegram", learning: "Learning",
   },
   {
-    session: "Chat ini", video: "Video", needs: "Menunggu Anda", since: "Sejak pergi", work: "Tasks", requests: "My requests", now: "Sedang berjalan", coming: "Reminders", people: "People",
+    session: "Chat ini", video: "Video", needs: "Menunggu Anda", since: "Sejak pergi", work: "Tasks", requests: "My requests", now: "Sedang berjalan", terminal: "Terminal", coming: "Reminders", people: "People",
     browser: "Browser", files: "Results", notes: "Notes", telegram: "Telegram", learning: "Learning",
   },
 );
