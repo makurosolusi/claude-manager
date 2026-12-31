@@ -58,9 +58,105 @@ A leftover is a stretch the page's detector takes for speech while he says nothi
 ## What the builder must know
 
 - Open one stream with echo cancellation and noise suppression on and gain control off, keep its tracks alive through replies, tones and turns, and start only a new recorder and detector per turn. `releaseMic` (`src/web/lib/conversation.mic.ts:122-136`) stops the tracks today.
-- In his turn, put a gain with a soft limit between the stream and both the detector and the recorder. The tried value is +15 dB; during a reply use none.
+- In his turn, put the compressor of "The page's own gain" between the stream and both the detector and the recorder; during a reply use none.
 - Do not read the detector during the tone. The tone does not go through the loopback, so it was simulated as unknown to the canceller.
 - Keep today's own-words checks for the first 2 s of the first reply, after a long silence, and after a jump: that is where leftovers remain.
 - Not tried: changing gain control on the open track. If that makes the browser start the source again, the canceller is new again.
 
-Run again: `bun /tmp/claude/v2593d/run.ts --text` (stored scenes; from nothing: `scenes.ts`, then `room.py`, also with `--early` and `--one-clock`). The clips are not in the repository.
+## The page's own gain
+
+**Winner: one `DynamicsCompressorNode`, the plan's first setting.** It hears every answer from -45 to -15 dB, never clips and takes no room noise for a voice. It does take a few more ringtones, breaths and coughs for a voice than no gain does (21 of 192 instead of 13); every way of lifting does that.
+
+```ts
+new DynamicsCompressorNode(ctx, { threshold: -30, knee: 10, ratio: 12, attack: 0.003, release: 0.25 });
+// source → this node → detector, recorder. No GainNode: its built-in make-up gain is about +14 dB (computed from the Web Audio formula).
+```
+
+The ways:
+
+- a: nothing.
+- b: +15 dB and a soft limit in one `WaveShaperNode`, `oversample: "none"`, 4097 points, `curve[i] = Math.tanh(10 ** (15 / 20) * (2 * i / 4096 - 1))`.
+- c: the winner.
+- d, e, f: c with one number changed, chosen after his answers with c were seen. d: threshold -40. e: ratio 4. f: release 1.
+
+| Case | n | a | b | **c** | d | e | f |
+|---|---|---|---|---|---|---|---|
+| -45 dB: heard | 96 | 95.8 % | 100 % | **100 %** | 100 % | 100 % | 100 % |
+| -45 dB: words wrong | 50 | 32.5 % | 11.5 % | **8.8 %** | 8.4 % | 10.3 % | 8.4 % |
+| -35 dB: heard / words wrong | 96 / 50 | 100 / 6.2 % | 100 / 5.8 % | **100 / 5.6 %** | 100 / 6.0 % | 100 / 5.1 % | 100 / 5.6 % |
+| -25 dB: heard / words wrong | 96 / 50 | 100 / 5.8 % | 100 / 5.8 % | **100 / 5.6 %** | 100 / 6.0 % | 100 / 5.6 % | 100 / 5.6 % |
+| -15 dB: heard / words wrong | 96 / 50 | 100 / 5.8 % | 100 / 6.0 % | **100 / 5.6 %** | 100 / 6.2 % | 100 / 5.3 % | 100 / 5.6 % |
+| Loudest sample at -45 / -15 dB (1 is full) | 96 / 96 | 0.49 / 1.02 | 0.99 / 1.00 | **0.47 / 0.71** | 0.40 / 0.59 | 0.45 / 0.73 | 0.46 / 0.65 |
+| Room noise at -40 and -33 dB, turns with a false voice | 192 | 0 | 0 | **0** | 0 | 0 | 0 |
+| Other sounds at -35 dB taken for a voice | 96 | 5 | 7 | **7** | 11 | 7 | 9 |
+| Other sounds at -20 dB taken for a voice | 96 | 8 | 10 | **14** | 14 | 13 | 14 |
+| Of all 192: 0.4 s or longer, enough to be sent | 192 | 7 | 11 | **14** | 17 | 15 | 16 |
+| The page's own reply, replies 1-6, with a leftover | 88 | 9 | 10 | **10** | - | - | - |
+
+- In the silent turns of the first trial (102 of them) a, b and c take nothing for a voice.
+- The other sounds: 56 notification sounds and ringtones, 5 coughs and sneezes, 8 breaths, claps and laughs, and 27 of dogs, babies, doors, keys, steps, breaking glass, alarms, horns and vacuum cleaners, each at both loudnesses. Notification sounds and ringtones, both loudnesses together: a 5, b 8, c 9 of 112. Coughs and sneezes at -20 dB: a 1, c 2 of 5.
+- c, e and f are too close to tell apart. c stays because it gets fewer words wrong at -45 dB than e and takes fewer sounds for a voice than f. d lifts most (about +20 dB) and takes the most sounds for a voice.
+- b hears as well as c, but it gets more words wrong at -45 dB and drives a loud voice to the limit.
+
+**`CONV.MIN_LEVEL`** matters only while the neural detector is not running. Keep 0.015 for the raw microphone; the lifted sound needs its own value, **0.03**. Sound level alone, with c:
+
+| Least level | -45 dB heard | -35 dB heard | -15 dB heard | False voice, noise at -40 dB | False voice, noise at -33 dB |
+|---|---|---|---|---|---|
+| a, 0.015 (raw) | 0 % | 5.2 % | 100 % | 0 of 96 | 0 of 96 |
+| c, 0.015 | 12.5 % | 93.8 % | 100 % | 0 of 96 | 59 of 96 |
+| c, 0.02 | 5.2 % | 92.7 % | 100 % | 0 of 96 | 37 of 96 |
+| **c, 0.03** | 0 % | 64.6 % | 96.9 % | 0 of 96 | 0 of 96 |
+
+At 0.03 the lifted sound hears far more than the raw one at 0.015. `conversation.bargein.ts` reads the raw microphone through the same `thresholdOf`, so the constant itself must not be raised.
+
+### Should the detector read the raw sound? No.
+
+Way g: the detector reads the raw sound, the recorder gets c, and the clip is cut to the raw detector's spans as the page does it (`speechWindows`, joined). It had to meet three limits, set before the run: at most 8 of 192 other sounds of 0.4 s or longer, at least 95 % heard and at most 12 % of the words wrong at -45 dB. **It misses the third by far, so c stays for both the detector and the recorder.** The raw detector catches only 74 % of a very quiet voice, so words are cut off before they are written down.
+
+Way t is today's microphone: opened anew after each turn's tone, the browser's gain control on.
+
+| Case | n | g | **c** | t (today) |
+|---|---|---|---|---|
+| -45 dB: heard | 96 | 95.8 % | **100 %** | 100 % |
+| -45 dB: part of his voice the detector finds | 96 | 74.1 % | **94.5 %** | 95.5 % |
+| -45 dB: words wrong, the 50 answers of the table | 50 | **33.7 %** | **8.8 %** | - |
+| -45 dB: words wrong, all answers | 96 | 25.4 % | **10.0 %** | - |
+| -35 / -25 / -15 dB: heard | 96 each | 100 % | **100 %** | - |
+| -35 / -25 / -15 dB: words wrong | 50 each | 6.2 / 5.6 / 5.3 % | **5.6 / 5.6 / 5.6 %** | - |
+| Room noise at -40 and -33 dB, turns with a false voice | 192 | 0 | **0** | - |
+| Other sounds at -35 / -20 dB taken for a voice | 96 / 96 | 5 / 8 | **7 / 14** | 7 / 10 |
+| Of all 192: 0.4 s or longer | 192 | 7 | **14** | 10 |
+| The same, from the first to the last reading as the page counts | 192 | 7 | **15** | 13 |
+| The page's own reply, replies 1-6, with a leftover | 88 | 9 | **10** | - |
+
+- g's detector is a's, so its detector rows are a's.
+- **Other sounds do not get better than today with c**: 14 against 10, or 15 against 13 as the page counts. The difference is small for 192 sounds, but it does not point to an improvement.
+- Worked out from the same rows, not tried as a way of its own: detect with c, but send nothing when the raw detector found nothing at all. That leaves 10 of 192 and 14.2 % of the words wrong at -45 dB, so it misses the limits too.
+
+The level alone on raw sound (no neural detector). Only his turn may use another value; the talk-over detector keeps 0.015.
+
+| Least level | -45 dB heard | -35 dB heard | -15 dB heard | False voice, noise at -40 dB | False voice, noise at -33 dB |
+|---|---|---|---|---|---|
+| 0.004 | 2.1 % | 88.5 % | 100 % | 0 of 96 | 51 of 96 |
+| 0.006 | 1.0 % | 74.0 % | 100 % | 0 of 96 | 0 of 96 |
+| 0.008 | 0 % | 50.0 % | 100 % | 0 of 96 | 0 of 96 |
+
+Raw sound at 0.006 is about as good as the lifted sound at 0.03 (74.0 against 64.6 % at -35 dB). As the detector reads the lifted sound, 0.03 stays the value to build.
+
+### How it was measured
+
+How: 16 rooms of the first trial, conversation B, the kept canceller with gain control off. Each of 96 answers (20 different sentences, engine voices) was put in at all four loudnesses. The sound was brought to 48 kHz, went through the real nodes in a silent `OfflineAudioContext` in Chrome, then to the same detector and recogniser. Words wrong come from the first 50 answers per loudness, the same ones for every way.
+
+What it does not show:
+
+- A real microphone, a phone, or another browser's compressor. Safari and Firefox were not tried.
+- Whether voice prints made from raw sound still match the lifted sound.
+- Whether the texts of the extra false sounds are stopped by the later checks; only the detector was run on them.
+- The level-only detector with a noise floor carried over from the turn before: here each turn began without one.
+- d, e and f on the page's own reply.
+
+Run again: `level.py`, then `gain.ts --ways a,b,c,d,e,f`, the same with `--only v --text` until nothing is left, then `gain.table.ts`. For g, t and the level alone: `level.py --today`, `gain.ts --more`, `more.table.ts` (all in `/tmp/claude/v2593d`).
+
+## Run the first trial again
+
+`bun /tmp/claude/v2593d/run.ts --text` (stored scenes; from nothing: `scenes.ts`, then `room.py`, also with `--early` and `--one-clock`). The clips are not in the repository.
