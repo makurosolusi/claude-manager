@@ -14,6 +14,8 @@ describe("clearLang", () => {
     ["Tombol \"Dangerously skip permissions\" hilang.", "id"],
     ["SAYA SUDAH CEK.", "id"],
     ["Done.", null], // one English word is not enough
+    ["Selesai [unverified r-a0157a36] [unverified r-a7efd518].", "id"], // letters inside an id are no words
+    ["[unverified r-a0157a36]", null],
     ["OK.", null],
     ["10.00", null],
     ["The yang", null], // a tie

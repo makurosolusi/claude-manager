@@ -23,11 +23,14 @@ const ID_SHAPE = /^(?:\p{L}{3,}nya|(?=\p{L}{7})(?:di|ter|ber|meng|meny|mem|men)\
 /** What is named rather than said, so it tells nothing about the sentence around it: code, quoted names and addresses. */
 const NAMED_RE = /```[\s\S]*?```|`[^`\n]*`|"[^"\n]*"|“[^”\n]*”|(?<![\p{L}\p{N}])'(?:[^'\n]|'(?=\p{L}))*'(?![\p{L}\p{N}])|(?<=\])\([^)\s]*\)|\b(?:https?:\/\/|www\.)\S+/gu;
 
+/** A whole word: letters inside an id ("r-a0157a36") are none. */
+const WORD_RE = /(?<![\p{L}\p{N}])\p{L}+(?![\p{L}\p{N}])/gu;
+
 /** The language `text` is clearly written in, else null. */
 export function clearLang(text: string): PlainLang | null {
   let id = 0;
   let en = 0;
-  for (const word of text.replace(NAMED_RE, " ").toLowerCase().match(/\p{L}+/gu) ?? []) {
+  for (const word of text.replace(NAMED_RE, " ").toLowerCase().match(WORD_RE) ?? []) {
     if (EN.has(word)) en++;
     else if (ID.has(word) || ID_SHAPE.test(word)) id++;
   }
