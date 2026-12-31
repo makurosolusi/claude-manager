@@ -820,7 +820,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   "components/notes.slash.menu.tsx": ["auto auto auto auto"],
   // A class string, never shown.
   "components/chat.preview.tsx": ["@container w-xl max-w-full"],
-  "components/chats.connect.tsx": ["Desktop"], // the platform's name on Telegram's English form
+  "components/chats.connect.tsx": ["Desktop", "Ctrl+"], // the platform's name on Telegram's English form; a key
   // Sent to the manager as the chat message, not shown as interface text.
   "lib/notes.actions.use.ts": ["Please summarise this note for me and file any follow-ups as requests (request_file). The note:"],
   // A time zone name handed to Intl.

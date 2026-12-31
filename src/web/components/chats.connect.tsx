@@ -7,6 +7,7 @@ import { qrPath } from "@/components/telegram.qr.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
+import { clientPlatform, isMacPlatform } from "@/lib/browser.keys.ts";
 import { SAY } from "@/lib/chats.connect.say.ts";
 import { readRegistration } from "@/lib/chats.paste.ts";
 import { cn } from "@/lib/cn.ts";
@@ -137,8 +138,9 @@ export function ChatsConnect({ state, onLink, onPassword, onCancel }: ChatsConne
     void run(t.send, () => onPassword(password));
   };
 
-  const cancelButton = (onClick: () => void) => (
-    <Button type="button" variant="ghost" size="xs" className={cn(TAP, "self-start")} onClick={onClick}>{t.cancel}</Button>
+  /** `edge`: it stands first in its line, so its word lines up with the text above. */
+  const cancelButton = (onClick: () => void, edge = true) => (
+    <Button type="button" variant="ghost" size="xs" className={cn(TAP, "self-start", edge && "-ml-2")} onClick={onClick}>{t.cancel}</Button>
   );
   const problem = failure && <p className={BAD}>{failure}</p>;
 
@@ -168,7 +170,8 @@ export function ChatsConnect({ state, onLink, onPassword, onCancel }: ChatsConne
         <label className="flex flex-col gap-1">
           <span className="text-xs font-medium">{needHash ? t.hashOnly : t.paste}</span>
           <textarea rows={3} readOnly={pending} aria-busy={pending} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
-            className="focus-ring w-full min-w-0 resize-none rounded-md border border-input bg-transparent px-3 py-2 text-base md:text-sm dark:bg-input/30"
+            placeholder={needHash ? undefined : t.how(isMacPlatform(clientPlatform()) ? "⌘" : "Ctrl+")}
+            className="focus-ring w-full min-w-0 resize-none rounded-md border border-input bg-transparent px-3 py-2 text-base placeholder:text-muted-foreground md:text-sm dark:bg-input/30"
             onPaste={onPaste}
             onChange={(e) => {
               const field = e.currentTarget;
@@ -226,7 +229,7 @@ export function ChatsConnect({ state, onLink, onPassword, onCancel }: ChatsConne
             <Button ref={takeFirst} type="button" variant="outline" size="xs" className={TAP} busy={pending && "run"}
               onClick={() => void run(t.link, () => onLink({}))}>{t.retry}</Button>
           )}
-          {cancelButton(cancel)}
+          {cancelButton(cancel, !again)}
         </div>
         {problem}
       </>
