@@ -8,7 +8,7 @@ import { refLine, stripRef } from "../src/tasks/reply.line.ts";
 
 // T-2373: a quick answer's note travels with his words in one form, and nothing shows or keeps it as something he said.
 
-const CHIP = "With a note on the voice order";
+const CHIP = "With a note on this order";
 const POINTING = 'Owner is pointing at: button "Save" on /workspace (ref button:Save)';
 const bubble = (text: string) => renderToStaticMarkup(<SentText text={text}>{(said) => <p>{said}</p>}</SentText>);
 /** A message as sendWorkspaceMessage builds it. */
@@ -54,6 +54,22 @@ test("a note that names its order: taken out the same, the key read back, also f
   expect(voiceOrdersIn("dua\n\n[By voice: done]")).toEqual([]);
   const alone = "buka Safari\n\n[By voice (order ab-12:3): Safari is open]";
   for (let cut = alone.indexOf("[") + 4; cut < alone.length; cut++) expect(stripPointing(alone.slice(0, cut))).toBe("buka Safari");
+});
+
+test("13: a typed order's line is read and taken out as the spoken one is", () => {
+  stashNote("chip", "buka Safari", "Safari is open", "p:3", true);
+  const text = `buka Safari\n\n[${withNote("chip", "buka Safari", POINTING)}]`;
+  expect(text).toStartWith("buka Safari\n\n[On screen (order p:3): Safari is open]\n\n[Owner");
+  expect(splitPointing(text)).toMatchObject({ text: "buka Safari", voice: "Safari is open" });
+  expect(stripPointing(text)).toBe("buka Safari");
+  expect(voiceOrdersIn(text)).toEqual(["p:3"]);
+  const alone = "buka Safari\n\n[On screen (order p:3): Safari is open]";
+  for (let cut = alone.indexOf("[") + 4; cut < alone.length; cut++) expect(stripPointing(alone.slice(0, cut))).toBe("buka Safari");
+  for (const own of ["x\n\n[On screen: y]", "see [On screen (order p:3): y] here", "it is on screen", "a\n\n[On screen share]"]) {
+    expect(splitPointing(own)).toEqual({ text: own, pointing: null, voice: null });
+    expect(stripPointing(own)).toBe(own);
+    expect(voiceOrdersIn(own)).toEqual([]);
+  }
 });
 
 test("words, note and pointing line: his words and both chips", () => {

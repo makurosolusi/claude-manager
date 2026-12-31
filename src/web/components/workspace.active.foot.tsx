@@ -17,7 +17,7 @@ import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { SignInCard, signInReason, type SignInGate } from "@/components/workspace.signin.tsx";
 import { SilentLine } from "@/components/workspace.silent.tsx";
 import { ReplyStrip } from "@/components/workspace.reply.to.tsx";
-import { sendWithReply } from "@/lib/chat.reply.ts";
+import { boxSends } from "@/lib/screen.gate.ts";
 import { planMessageId } from "@/lib/approval.summary.ts";
 import { stopQuickRow } from "@/lib/quick.client.ts";
 import { wentOnLine } from "@/lib/budget.stop.ts";
@@ -128,6 +128,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
   const typed = () => (shown.current ? composerText() : null);
   // Sent while the manager works, a message is named by a ref line, so its answer can say which one it is for. A command goes as it is.
   const named = (text: string) => f.working && !text.trimStart().startsWith("/");
+  const sends = boxSends({ chat: id, out, fresh: s.fresh, uuid: (text) => uuidFor(unsent, text), named, box: typed, leaving: () => { setStopped(false); leaving(); } });
   // On the box itself; above its one line while the box is folded away, so a waiting reply never goes out of sight.
   const reply = <ReplyStrip chat={id} name={speakerName(f.speaker)} topics={d.board.board?.topics} />;
   // On a short window the next step shares the ideas' row; a folded box has no such row.
@@ -160,15 +161,15 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
         <div className={FOLD_ROOM}><ComposerFold fold={d.fold}><WorkspaceComposer
           above={!d.fold.folded && reply}
           beside={beside && nextStep}
-          onDraft={draft.type}
+          onDraft={(text) => { draft.type(text); sends.onDraft(text, attach.items.length); }}
           outside={box}
           managerId={id}
           name={central ? CENTRAL_NAME : speakerName(f.speaker)}
           draftKey={chatDraftKey(id)}
           allowQuestion
-          onSend={(t, images, question, dictated, landed) => { setStopped(false); leaving();return sendWithReply(id, t, (sent) => out.send(sent, images, false, question, dictated, landed, uuidFor(unsent, t), named(t)), typed, () => out.hold(t, images.length)); }}
+          onSend={sends.onSend}
           onAside={readOnly || side.running ? undefined : side.ask}
-          onSendNow={(t, images, question, dictated, landed) => { setStopped(false); leaving();return sendWithReply(id, t, (sent) => out.send(sent, images, s.fresh, question, dictated, landed, undefined, named(t)), typed, () => out.hold(t, images.length)); }}
+          onSendNow={sends.onSendNow}
           working={f.working}
           waiting={waiting > 0}
           // A turn held from before the last read may be over: Stop (and Escape) do nothing until the chat is read.

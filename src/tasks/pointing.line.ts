@@ -5,10 +5,12 @@ import { stripReply } from "./reply.line.ts";
 /** focusLine() as sendWorkspaceMessage puts it: bracketed, last in the message. */
 const TRAILING_LINE = /(?:^|\n\n)\[(Owner (is|may be) pointing at: ([^"\n]+) "([^"\n]*)" on \/\S* \(ref [^\n]*\))\]$/;
 
-/** A quick voice answer's note (quick.client.ts `withNote`): one line, before the pointing line. It may name the voice order its
- *  words belong to: `(order <page>:<turn>)`. */
-const TRAILING_VOICE = /(?:^|\n\n)\[By voice(?: \(order [^\s()]+\))?: ([^\n]*)\]$/;
-const ORDER_NAMED = /^\[By voice \(order ([^\s()]+:\d+)\)/gm;
+/** A quick answer's note (quick.client.ts `withNote`): one line, before the pointing line. It may name the order its words
+ *  belong to: `(order <page>:<turn>)`. Spoken words are "By voice"; typed ones "On screen", which always names its order, so
+ *  his own words in brackets are not taken for one. */
+const NOTE_HEAD = String.raw`\[(?:By voice(?: \(order [^\s()]+\))?|On screen \(order [^\s()]+\)): `;
+const TRAILING_VOICE = new RegExp(String.raw`(?:^|\n\n)${NOTE_HEAD}([^\n]*)\]$`);
+const ORDER_NAMED = /^\[(?:By voice|On screen) \(order ([^\s()]+:\d+)\)/gm;
 
 /** The keys (`<page>:<turn>`) of all voice orders named in a text; several messages may be joined in it. */
 export const voiceOrdersIn = (text: string): string[] => Array.from(text.matchAll(ORDER_NAMED), (m) => m[1]!);
@@ -25,9 +27,9 @@ export function splitPointing(text: string): { text: string; pointing: { line: s
   };
 }
 
-const OPENING = ["[Owner is pointing at: ", "[Owner may be pointing at: ", "[By voice"];
+const OPENING = ["[Owner is pointing at: ", "[Owner may be pointing at: ", "[By voice", "[On screen (order "];
 /** A whole added line anywhere in stored text (several messages joined). */
-const WHOLE_LINE = /^\[(?:Owner (?:is|may be) pointing at: [^\n]*\(ref [^\n]*\)|By voice(?: \(order [^\s()]+\))?: [^\n]*)\]$/gm;
+const WHOLE_LINE = new RegExp(String.raw`^(?:\[Owner (?:is|may be) pointing at: [^\n]*\(ref [^\n]*\)|${NOTE_HEAD}[^\n]*)\]$`, "gm");
 
 /** The last line of a text that a length cap cut inside an added line, also inside its first words. */
 const cutStart = (text: string): number => {
