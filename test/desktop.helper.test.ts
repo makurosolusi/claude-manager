@@ -172,6 +172,50 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     for (const i of [1, 2, 4, 5, 6, 7, 8, 9, 10]) expect(Object.keys(out).some((name) => name.startsWith(`H${i} `))).toBe(true); // a Dock and menu bar that hide; a shown one is the cases above
   }, 65_000);
 
+  test("the badges in the Dock are read, and what could not be read is never told as no badge, on a made-up Dock", () => {
+    const p = Bun.spawnSync([trial, `${MARKER}-badges`], { timeout: 60_000 });
+    const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
+    expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
+    for (const i of [1, 2, 3, 4, 5, 6, 7]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan; the next two tests have 8 and 9
+  }, 65_000);
+
+  // The dashboard's client does not know `badges` yet, so the time it may take is given here.
+  const badges = (h: Awaited<ReturnType<typeof dial>>) => h.call<any>("badges" as "see", {}, 9000);
+  const oneChat = { apps: [{ id: "com.example.chat", name: "Chat", badge: "3", social: false }], unread: [] };
+
+  test("badges need Accessibility and nothing else, and leave no trace", async () => {
+    const p = await start(), h = await dial();
+    for (const name of ["locked", "no-tap", "no-screen", "secure"]) flag(name);
+    expect(await h.code("stop")).toBe("ok");
+    expect(await badges(h)).toEqual(oneChat);
+    flag("no-ax");
+    expect(await badges(h).catch((e: HelperError) => [e.code, e.message])).toEqual(["permission", "Accessibility is off."]);
+    expect(posted()).toEqual([]);
+    for (const name of ["asked", "looks", "renewed", "tree", "engine.jsonl"]) expect([name, existsSync(join(dir, name))]).toEqual([name, false]);
+    expect(h.events).toEqual([]);
+    h.close();
+    await p.exited;
+    expect(await new Response(p.stderr).text()).toBe("");
+  });
+
+  test("badges and an agent's step do not wait for each other, and neither ends the other", async () => {
+    await start();
+    const h = await dial(), order: string[] = [];
+    const dragging = h.code("act", drag).then((code) => (order.push("drag"), code));
+    await until("the press", () => posted().some((e) => e.type === 1));
+    expect(await badges(h)).toEqual(oneChat);
+    expect(order).toEqual([]); // the drag still ran
+    expect(await dragging).toBe("ok");
+    expect(posted().at(-1).type).toBe(2);
+    flag("dock-waits");
+    const reading = badges(h).then((v) => (order.push("badges"), v));
+    await until("the Dock to be asked", () => existsSync(join(dir, "dock-asked")));
+    expect(await h.code("act", click)).toBe("ok");
+    expect(order).toEqual(["drag"]);
+    rmSync(join(dir, "dock-waits"));
+    expect(await reading).toEqual(oneChat);
+  });
+
   test("every road in an Open or Save window, Finder, Quick Look and a stack of the Dock says what it opens and where it goes, on a made-up screen", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-roads`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;

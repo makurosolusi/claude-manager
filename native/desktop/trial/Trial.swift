@@ -14,6 +14,7 @@ func trialMain() -> Never {
   case "\(trialMarker)-listing": listingTest()
   case "\(trialMarker)-place": placeTest()
   case "\(trialMarker)-zones": zoneTest()
+  case "\(trialMarker)-badges": badgeTest()
   case "\(trialMarker)-opens": opensTest()
   case "\(trialMarker)-files": fileLabelTest()
   case "\(trialMarker)-roads": roadsTest()
@@ -57,6 +58,7 @@ private func trialServe(path: String, peer: String) -> Never {
   world.camera = { FakeCamera(folder, flag) }
   world.eyes = { FakeEyes($0, folder, flag, field) }
   world.lingerSeconds = 1
+  pretendDock(folder, flag)
   // Another program than the one worked in, unless `in-front`. `front-unknown`: macOS does not say.
   world.front = {
     FileManager.default.createFile(atPath: folder.appendingPathComponent("asked-front").path, contents: nil)

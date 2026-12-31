@@ -14,7 +14,7 @@ final class Helper {
   private let ownersCamera = world.camera()
   private let tap: Tap, eyes: Eyes
   /// One look or action at a time. Stop, resume, quit and the card never wait for it. `pictures` takes any number, so that a second one is told `busy` by the camera and is not queued.
-  private let work = DispatchQueue(label: "work", qos: .userInteractive), pictures = DispatchQueue(label: "pictures", attributes: .concurrent), asking = DispatchQueue(label: "asking")
+  private let work = DispatchQueue(label: "work", qos: .userInteractive), pictures = DispatchQueue(label: "pictures", attributes: .concurrent), asking = DispatchQueue(label: "asking"), dock = DispatchQueue(label: "dock")
   /// What the dashboard is told waits for the dashboard; what lets go of a button waits for nobody.
   private let events = DispatchQueue(label: "events", qos: .userInteractive), telling = DispatchQueue(label: "telling", qos: .userInteractive)
   private let state = NSLock()
@@ -197,6 +197,11 @@ final class Helper {
       // A window that is gone is a refusal, never the display: the owner's own window lies in front there.
       let p = try pin.map { try self.ownersCamera.behind($0) } ?? self.ownersCamera.screen()
       return ["data": p.jpeg.base64EncodedString(), "w": p.w, "h": p.h]
+    }
+    // Not `ready`: it works while the Mac is locked or stopped. Not `lost`: that takes a picture to see which permission is left.
+    case "badges": on(dock) {
+      guard world.ax() else { throw Refused(.permission, "Accessibility is off.") }
+      return try badges()
     }
     case "card": on(DispatchQueue.main) {
       let q = try Question(v)
