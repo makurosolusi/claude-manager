@@ -11,6 +11,9 @@ import type { QuickCall, QuickOut } from "../../voice/quick.types.ts";
 
 /** How often the dashboard is asked to get ready for a chat, at most. */
 const WARM_MS = 60_000;
+/** How often, and how many times more, the chat is asked for an ended order that it does not hold yet. */
+const SHOWN_AGAIN_MS = 5_000;
+const SHOWN_TRIES = 24;
 
 const DEPS = {
   call: postQuick,
@@ -167,11 +170,24 @@ async function follow(order: TypedOrder, n: number, first: QuickOut, deps: Typed
       await report(deps, managerId, n, ok ? "told" : "untold");
       return;
     }
-    await deps.orderShown(managerId, `${page}:${n}`);
   } catch (err) {
     console.warn(`screen: following turn ${n} of ${managerId} failed`, err);
   }
-  order.off();
+  // Without the order in the chat the bubble is the only place his words stand, so it stays.
+  if (await inChat(deps, managerId, `${page}:${n}`)) order.off();
+}
+
+/** Whether the order came to stand in the chat, asked for a while: the dashboard may be starting again. */
+async function inChat(deps: TypedDeps, managerId: string, key: string): Promise<boolean> {
+  for (let again = 0; ; again++) {
+    try {
+      if (await deps.orderShown(managerId, key)) return true;
+    } catch (err) {
+      console.warn(`screen: order ${key} of ${managerId} could not be looked up`, err);
+    }
+    if (again === SHOWN_TRIES) return false;
+    await deps.wait(SHOWN_AGAIN_MS);
+  }
 }
 
 /** Whether the order's note went out with his words; without either the dashboard tells the manager itself. */

@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, jest, spyOn, test } from "bun:test";
 import { setReply } from "../src/web/lib/chat.reply.ts";
 import { boxSends, forScreen, type BoxSend } from "../src/web/lib/screen.gate.ts";
 import { setScreenMode } from "../src/web/lib/screen.mode.ts";
@@ -130,6 +130,45 @@ test("12: the lazy file can't be loaded: the ordinary send, once", async () => {
   void b.sends.onSend("halo", []);
   expect(b.log.at(-1)).toBe("send:halo");
   warn.mockRestore();
+});
+
+test("a load that hangs: after 3 s one ordinary send, and the next message goes after it", async () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  jest.useFakeTimers();
+  try {
+    const b = box("g8", { load: () => new Promise(() => {}) });
+    const first = b.sends.onSend("buka Safari", []);
+    const second = b.sends.onSend("laporan sudah?", []);
+    jest.advanceTimersByTime(2_999);
+    expect(b.log).toEqual(["hold:buka Safari", "hold:laporan sudah?"]);
+    jest.advanceTimersByTime(1);
+    await Promise.all([first, second]);
+    expect(b.log.slice(2)).toEqual(["off:buka Safari", "send:buka Safari", "off:laporan sudah?", "send:laporan sudah?"]);
+  } finally {
+    jest.useRealTimers();
+    warn.mockRestore();
+  }
+});
+
+test("a load that arrives after the limit does nothing for that message", async () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  jest.useFakeTimers();
+  try {
+    let arrive = () => {};
+    let ran = 0;
+    const b = box("g9", { load: () => new Promise((r) => { arrive = () => r({ warm: () => {}, runTyped: async () => { ran++; return true; } }); }) });
+    const first = b.sends.onSend("buka Safari", []);
+    jest.advanceTimersByTime(3_000);
+    expect(await first).toBe(true);
+    jest.advanceTimersByTime(2_000);
+    arrive();
+    await Promise.resolve();
+    expect(ran).toBe(0);
+    expect(b.log).toEqual(["hold:buka Safari", "off:buka Safari", "send:buka Safari"]);
+  } finally {
+    jest.useRealTimers();
+    warn.mockRestore();
+  }
 });
 
 test("the draft warms the quick agent only for a candidate of 4 characters or more", async () => {

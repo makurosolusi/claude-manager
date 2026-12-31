@@ -27,7 +27,7 @@ function order(chat: string, answers: Answer[], over: Partial<TypedDeps> = {}, s
       if (next === "never") return new Promise(() => {});
       return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
     },
-    orderShown: (_m, key) => { log.push(`shown?${key.split(":")[1]}`); return new Promise<void>((r) => { shown = r; }); },
+    orderShown: (_m, key) => { log.push(`shown?${key.split(":")[1]}`); return new Promise<boolean>((r) => { shown = () => r(true); }); },
     loadPast: async () => {},
     // The 4 s limit is over at once only when no answer comes; a retry waits not at all.
     wait: (ms) => (ms > 1_000 ? Bun.sleep(5) : Promise.resolve()),
@@ -53,7 +53,7 @@ test("5: steps take the words; the bubble goes only once the order stands in the
   expect(o.log).not.toContain("off");
   o.shown();
   await settle();
-  expect(o.log).toContain("off");
+  expect(count(o.log, "off")).toBe(1);
   expect(o.log).not.toContain("send");
 });
 
@@ -114,6 +114,37 @@ test("steps that can no longer be followed: nothing is sent, the row says lost",
   await settle();
   expect(o.log).toContain("off");
   expect(o.log).not.toContain("send");
+});
+
+/** An order whose steps are followed no further, over a list that answers `held` in turn (then false); the waits are counted. */
+async function lost(chat: string, held: (boolean | Error)[]) {
+  const waits: number[] = [];
+  let asks = 0;
+  const o = order(chat, [steps({ more: true }), ...Array.from({ length: 5 }, () => new Error("down"))], {
+    orderShown: () => {
+      asks++;
+      const next = held.shift() ?? false;
+      return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+    },
+    wait: (ms) => { if (ms === 4_000) return Bun.sleep(5); if (ms === 5_000) waits.push(ms); return Promise.resolve(); },
+  });
+  await o.run();
+  await settle();
+  return { log: o.log, asks: () => asks, waits };
+}
+
+test("lost and never listed: the bubble stays, asked 24 times more and then no longer", async () => {
+  const l = await lost("tn", []);
+  expect(l.asks()).toBe(25);
+  expect(l.waits).toHaveLength(24);
+  expect(l.log).not.toContain("off");
+  expect(l.log).not.toContain("send");
+});
+
+test("lost and listed at the third ask, a failed one counting as no: the bubble goes once", async () => {
+  const l = await lost("t3", [false, new Error("down"), true]);
+  expect(l.asks()).toBe(3);
+  expect(count(l.log, "off")).toBe(1);
 });
 
 test("stop: the row says stopped, and runs again when the stop did not arrive", async () => {

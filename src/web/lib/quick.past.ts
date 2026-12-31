@@ -83,15 +83,16 @@ export async function loadPast(managerId: string): Promise<void> {
   emit();
 }
 
-/** Reads the list again until it holds the order, or the tries are over. One run per order, shared by all who wait. */
-export function orderShown(managerId: string, key: string): Promise<void> {
-  if (listed(managerId, key)) return Promise.resolve();
+/** Reads the list again until it holds the order, or the tries are over; true when it holds it. One run per order, shared by all
+ *  who wait. */
+export function orderShown(managerId: string, key: string): Promise<boolean> {
+  if (listed(managerId, key)) return Promise.resolve(true);
   let run = chasing.get(key);
   if (!run) {
     run = chase(managerId, key).finally(() => { chasing.delete(key); });
     chasing.set(key, run);
   }
-  return run;
+  return run.then(() => listed(managerId, key));
 }
 
 async function chase(managerId: string, key: string): Promise<void> {

@@ -26,6 +26,15 @@ export function forScreen(m: { text: string; mode: boolean; images: number; ques
 
 type Typed = Pick<typeof import("./screen.typed.ts"), "runTyped" | "warm">;
 const loadTyped = (): Promise<Typed> => import("./screen.typed.ts");
+/** A load that hangs (a slow or dropped tunnel) holds his message this long at most. */
+const LOAD_MS = 3_000;
+
+/** The typed route, or a rejection when it is not there in time; arriving later it does nothing for that message. */
+function inTime(load: () => Promise<Typed>): Promise<Typed> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("not loaded in time")), LOAD_MS); });
+  return Promise.race([load(), late]).finally(() => clearTimeout(timer));
+}
 
 /** The message of each chat that is being judged: the next one waits, so the order of his words stays. */
 const judging = new Map<string, Promise<void>>();
@@ -79,7 +88,7 @@ export function boxSends(d: BoxSend): { onSend: Send; onSendNow: Send; onDraft(t
       free();
       return going;
     };
-    return load()
+    return inTime(load)
       .then((m) => m.runTyped({ managerId: chat, text, off, send }))
       .catch((err: unknown) => {
         console.warn(`screen: the typed route of ${chat} failed`, err);

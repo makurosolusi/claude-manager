@@ -309,14 +309,14 @@ describe("the list", () => {
     globalThis.setTimeout = ((fn: () => void, ms?: number) => real.setTimeout(fn, ms && ms >= 1_000 ? 0 : ms)) as typeof setTimeout;
     answer = { orders: [order({ page: "o" })] };
     let before = reads;
-    await orderShown("m1", "o:1");
+    expect(await orderShown("m1", "o:1")).toBe(true);
     expect(reads).toBe(before + 1);
-    await orderShown("m1", "o:1");
+    expect(await orderShown("m1", "o:1")).toBe(true);
     expect(reads).toBe(before + 1);
     for (const [i, gone] of [{ orders: [] }, 500].entries()) {
       answer = gone;
       before = reads;
-      await Promise.all([orderShown("m1", `x:${i}`), orderShown("m1", `x:${i}`)]);
+      expect(await Promise.all([orderShown("m1", `x:${i}`), orderShown("m1", `x:${i}`)])).toEqual([false, false]);
       expect(reads).toBe(before + 3);
     }
   });
