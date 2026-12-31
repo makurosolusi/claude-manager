@@ -80,6 +80,15 @@ describe("the list", () => {
     tg.chat(777, []).arrives(msg(777, 40, "first"), 777);
     expect((await until(() => row(link, 777))).last?.text).toBe("first");
   });
+
+  test("case 4: a message in a supergroup that is not listed asks for it", async () => {
+    const tg = family();
+    const link = await linked(tg);
+    tg.peers.push(bigGroup(SUPER - 2, "Later"));
+    tg.chat(SUPER - 2, []).arrives(msg(SUPER - 2, 40, "first", ANA), SUPER - 2);
+    expect((await until(() => row(link, SUPER - 2))).last?.text).toBe("first");
+    expect(tg.askedFor).toEqual([[SUPER - 2]]);
+  });
 });
 
 describe("what happens in Telegram", () => {
@@ -151,6 +160,75 @@ describe("what happens in Telegram", () => {
     tg.arrives({ _: "message", id: 30, peerId: { _: "peerUser", userId: ANA } }, ANA);
     tg.arrives(msg(ANA, 31, "fine"), ANA);
     expect((await row(link, ANA)).last?.text).toBe("fine");
+  });
+});
+
+describe("what is not asked for", () => {
+  const NEWS = SUPER - 1;
+  const withNews = () => {
+    const tg = family();
+    tg.peers.push(bigGroup(NEWS, "News", { megagroup: undefined, broadcast: true }));
+    return tg.chat(NEWS, [msg(NEWS, 1, "news", NEWS)]);
+  };
+  /** Longer than the feed waits before it asks. */
+  const ASKED_BY_NOW = 450;
+
+  test("case 3: a post in a channel, new or edited: nothing is asked, nobody is told", async () => {
+    let told = 0;
+    const tg = withNews();
+    await linked(tg, {}, () => { told++; });
+    told = 0;
+    tg.arrives(msg(NEWS, 2, "more", NEWS), NEWS);
+    tg.edits(NEWS, 2, { message: "more!", editDate: 1_800_000_099 });
+    await sleep(ASKED_BY_NOW);
+    expect([tg.count("dialogsOf"), told]).toEqual([0, 0]);
+  });
+
+  test("case 3: a post in a channel while the list is read: not asked for either", async () => {
+    const tg = withNews();
+    tg.delay = 20;
+    const link = linkWith(tg, new FakeVault(APP, SESSION));
+    await link.look();
+    await until(() => tg.count("dialogs") === 1);
+    tg.arrives(msg(NEWS, 2, "more", NEWS), NEWS);
+    tg.edits(NEWS, 1, { message: "news!", editDate: 1_800_000_099 });
+    await reach(link, "ready");
+    await sleep(ASKED_BY_NOW);
+    expect(tg.count("dialogsOf")).toBe(0);
+  });
+
+  test("case 5: read or deleted while the list is read: asked again only for a listed chat", async () => {
+    const tg = withNews();
+    await linked(tg);
+    tg.delay = 20;
+    tg.line(false);
+    tg.line(true);
+    await until(() => tg.count("dialogs") === 2);
+    tg.reads(31337, 1, 0, true);
+    tg.deletes(NEWS, [1]);
+    tg.reads(ANA, 3, 0);
+    await until(() => tg.count("dialogsOf") === 1);
+    expect(tg.askedFor).toEqual([[ANA]]);
+  });
+});
+
+describe("the unread line", () => {
+  test("case 1: more unread than the page holds: it is after the last read one", async () => {
+    const tg = family();
+    tg.kept(ANA).messages = many(ANA, 100);
+    Object.assign(tg.kept(ANA).dialog, { unreadCount: 80, readInboxMaxId: 20 });
+    const page = await (await linked(tg)).page(String(ANA), newest);
+    expect([page.firstUnread, page.more]).toEqual([21, true]);
+  });
+
+  test("case 2: all on the page: the first of them; only marked by hand: none", async () => {
+    const tg = family();
+    tg.kept(ANA).messages = many(ANA, 100);
+    Object.assign(tg.kept(ANA).dialog, { unreadCount: 3, readInboxMaxId: 97 });
+    Object.assign(tg.kept(GROUP).dialog, { unreadMark: true });
+    const link = await linked(tg);
+    expect((await link.page(String(ANA), newest)).firstUnread).toBe(98);
+    expect((await link.page(String(GROUP), newest)).firstUnread).toBeNull();
   });
 });
 
@@ -254,10 +332,44 @@ describe("sending", () => {
     const tg = family();
     const link = await linked(tg);
     tg.next.send = ["lost"];
-    expect(await codeOf(send(link, ANA, "hey"))).toBe("offline");
+    expect(await codeOf(send(link, ANA, "hey"))).toBe("unsure"); // case 8
     const { message } = await send(link, ANA, "hey");
     expect([message.text, tg.count("send")]).toEqual(["hey", 2]);
+    expect(tg.randomIds[1]).toBe(tg.randomIds[0]!);
     expect(tg.kept(ANA).messages.filter((m) => m.message === "hey")).toHaveLength(1);
+  });
+
+  test("sent before, but no longer in the newest messages: unsure", async () => {
+    const tg = family();
+    const link = await linked(tg);
+    tg.next.send = [rpc("RANDOM_ID_DUPLICATE")];
+    expect(await codeOf(send(link, ANA, "hey"))).toBe("unsure");
+  });
+
+  test("case 9: the connection never came up: nothing was handed over, offline", async () => {
+    const tg = family();
+    const link = await linked(tg);
+    tg.line(false);
+    await until(() => tg.destroyed === 1);
+    tg.down = true;
+    expect(await codeOf(send(link, ANA, "hey"))).toBe("offline");
+    expect(tg.count("send")).toBe(0);
+  });
+
+  test("the message it answers is looked up too slowly: told as not sent, and never sent later", async () => {
+    const tg = family();
+    const link = await linked(tg);
+    tg.delay = 200; // longer than a call may take
+    expect(await codeOf(send(link, ANA, "hey", key(1), { re: tg.kept(ANA).messages[0]!.id }))).toBe("offline");
+    await sleep(150);
+    expect([tg.count("messages"), tg.count("send")]).toEqual([1, 0]);
+  });
+
+  test("case 10: what Telegram answers itself stays as it is", async () => {
+    const tg = family();
+    const link = await linked(tg);
+    tg.next.send = [rpc("SLOWMODE_WAIT_%d", 30), rpc("CHAT_WRITE_FORBIDDEN")];
+    expect([await codeOf(send(link, ANA, "x")), await codeOf(send(link, ANA, "x"))]).toEqual(["wait", "no-write"]);
   });
 
   test("case 12: what is refused, and why", async () => {

@@ -62,6 +62,11 @@ function canWrite(c: Chat): boolean {
   return [c.permissions, c.defaultPermissions].every((p) => !p || (p.canSendMessages && p.canSendText));
 }
 
+/** Null also for a kind of chat the library does not know. */
+const chatTypeOf = (c: Chat) => maybe(() => c.chatType, null);
+/** A channel that only posts: not listed, and its posts change nothing here. */
+export const isBroadcast = (p: Peer): boolean => p.type !== "user" && chatTypeOf(p) === "channel";
+
 /** What only the chat itself says; null: not listed here (channels, communities, a group that moved to a new one). */
 function peerPart(p: Peer, selfId: number): Pick<ChatRow, "kind" | "name" | "topics" | "canSend"> | null {
   if (p.type === "user") {
@@ -69,8 +74,8 @@ function peerPart(p: Peer, selfId: number): Pick<ChatRow, "kind" | "name" | "top
     const kind = p.isDeleted ? "deleted" : p.isBot ? "bot" : "person";
     return { kind, name: nameOf(p), topics: false, canSend: !p.isDeleted && p.id !== SERVICE_ACCOUNT };
   }
-  const type = maybe(() => p.chatType, null);
-  if (type === null || type === "channel" || type === "community" || p.migratedToId !== null) return null;
+  const type = chatTypeOf(p);
+  if (type === null || isBroadcast(p) || type === "community" || p.migratedToId !== null) return null;
   return { kind: "group", name: nameOf(p), topics: type === "monoforum" || p.isForum === true, canSend: canWrite(p) };
 }
 
@@ -182,7 +187,8 @@ function quoteOf(m: Message, group: boolean): { quote: QuoteView | null; quoteFr
     return { quote: { id: String(r.id), mine: false, text, fileName: null, gone: false }, quoteFrom: null, re: r.id };
   }
   const sender = maybe(() => r.sender, null);
-  return { quote: { id: String(r.id ?? 0), mine: false, text, fileName: null, gone: false }, quoteFrom: group || sender ? sender && nameOf(sender) : null, re: null };
+  // No id: its number counts in another chat, so there is nothing to go to here.
+  return { quote: { id: "", mine: false, text, fileName: null, gone: false }, quoteFrom: group || sender ? sender && nameOf(sender) : null, re: null };
 }
 
 /** Fills a quote from the message it answers, once that is at hand. Null: it was deleted. */

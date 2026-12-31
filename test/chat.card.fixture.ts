@@ -52,6 +52,9 @@ export class FakeTelegram {
   chats: Kept[] = [];
   /** Every request, by name. */
   calls: string[] = [];
+  /** The numbers each dialogsOf asked for, and the random id of each send. */
+  askedFor: number[][] = [];
+  randomIds: bigint[] = [];
   made = 0;
   destroyed = 0;
   signedOut = 0;
@@ -169,17 +172,17 @@ export class FakeTelegram {
         const all = () => does("dialogs", () => this.chats.slice(0, limit).map(this.dialog));
         return (async function* () { yield* await all(); })();
       },
-      dialogsOf: (ids) => does("dialogsOf", () => ids.map((id) => { const c = this.kept(id); return c ? this.dialog(c) : null; })),
+      dialogsOf: (ids) => (this.askedFor.push(ids), does("dialogsOf", () => ids.map((id) => { const c = this.kept(id); return c ? this.dialog(c) : null; }))),
       history: (chat, { before = Infinity, limit }) => does("history", () => this.kept(chat).messages.filter((m) => (m.id as number) < before).slice(-limit).reverse().map(this.message)),
       messages: (chat, ids) => does("messages", () => ids.map((id) => { const m = this.kept(chat).messages.find((x) => x.id === id); return m ? this.message(m) : null; })),
-      send: (chat, text, { re, randomId }) => does("send", () => {
+      send: (chat, text, { re, randomId }) => (this.randomIds.push(randomId), does("send", () => {
         if (this.random.has(String(randomId))) throw rpc("RANDOM_ID_DUPLICATE");
         const c = this.kept(chat);
         const raw = msg(chat, Number(c.messages.at(-1)?.id ?? 0) + 1, text, ME, re ? answers(re) : {});
         this.random.set(String(randomId), raw);
         c.messages.push(raw);
         return this.message(raw);
-      }),
+      })),
       read: (chat, upTo) => does("read", () => { this.kept(chat).dialog.readInboxMaxId = upTo; }),
       picture: async () => {
         this.mostPictures = Math.max(this.mostPictures, ++this.pictures);

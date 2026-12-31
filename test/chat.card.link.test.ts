@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { ChatsFail } from "../src/chats/chats.mtcute.ts";
-import { ANA, APP, closeLinks, FakeTelegram, FakeVault, key, linkWith, msg, reach, rpc, SESSION, sleep, until } from "./chat.card.fixture.ts";
+import { ANA, APP, closeLinks, FakeTelegram, FakeVault, key, linkWith, msg, photo, reach, rpc, SESSION, sleep, until, user } from "./chat.card.fixture.ts";
 
 // Linking, coming back, and closing: the state machine against a Telegram that is late, away, or says no.
 
@@ -325,6 +325,32 @@ describe("only while somebody looks", () => {
     expect(await link.look()).toMatchObject({ step: "ready", since: expect.any(Number) });
     expect((await reach(link, "ready", (s) => s.since === null)).chats[0]!.last?.text).toBe("meanwhile");
     expect(tg.made).toBe(2);
+  });
+
+  test("case 6: closed, then a photo is asked for: it connects, and closes again by itself", async () => {
+    const tg = telegram();
+    tg.kept(ANA).messages.push(msg(ANA, 3, "", ANA, photo(3)));
+    const link = linkWith(tg, linked(), { idleMs: 60 });
+    await reach(link, "ready");
+    await until(() => tg.destroyed === 1);
+    expect((await link.photo(String(ANA), 3)).type).toBe("image/png");
+    expect(tg.made).toBe(2);
+    await until(() => tg.destroyed === 2, 500);
+  });
+
+  test("case 7: updates that make us ask do not keep the line, and nothing connects after it closed", async () => {
+    const tg = telegram();
+    const link = linkWith(tg, linked(), { idleMs: 400 });
+    await reach(link, "ready");
+    const looked = Date.now();
+    tg.peers.push(user(777, "New"));
+    tg.chat(777, []).arrives(msg(777, 10, "a"), 777); // not listed: asked for while the line is up
+    await sleep(350);
+    tg.deletes(ANA, [2]); // still waiting to be asked when the line closes
+    await until(() => tg.destroyed === 1);
+    expect(Date.now() - looked).toBeLessThan(600);
+    await sleep(400);
+    expect([tg.made, tg.count("dialogsOf")]).toEqual([1, 1]);
   });
 
   test("the list is read again every few minutes", async () => {

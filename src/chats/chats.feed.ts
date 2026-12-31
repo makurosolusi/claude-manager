@@ -1,5 +1,5 @@
 import type { FileDownloadLocation, Message } from "@mtcute/core";
-import { chatOf, isChannelId, lastOf, messageOf, quoteFrom, type MapContext, type MappedChat } from "./chats.map.ts";
+import { chatOf, isBroadcast, isChannelId, lastOf, messageOf, quoteFrom, type MapContext, type MappedChat } from "./chats.map.ts";
 import { ChatsFail, logKind, type ChatsClient, type ChatsEvents, type MutedByDefault } from "./chats.mtcute.ts";
 import { CHAT_PAGE, CHATS_MAX, type ChatMessage, type ChatPage, type ChatRow } from "./chats.types.ts";
 
@@ -30,7 +30,9 @@ interface Page {
   stale: boolean;
   loading: Promise<void> | null;
 }
-export interface Listing { chats: MappedChat[]; quiet: MutedByDefault; /** Changed while the list was read. */ touched: Set<number> }
+/** Chats that changed while the list was read. `named`: only the number is known, so it may be one that is never listed. */
+interface Touched { wrote: Set<number>; named: Set<number> }
+export interface Listing { chats: MappedChat[]; quiet: MutedByDefault; touched: Touched }
 
 export const noChat = (): ChatsFail => new ChatsFail("no-chat", "This conversation is not in the list.");
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -43,7 +45,7 @@ export function createFeed(o: { call: Call; changed: () => void; refetchMs?: num
   let quiet: MutedByDefault = { people: false, groups: false };
   // Above every number an earlier run of the server gave out, as an open page may still hold one.
   let rev = Date.now();
-  let reading: Set<number> | null = null;
+  let reading: Touched | null = null;
   const asked = new Set<number>();
   let askTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -106,6 +108,12 @@ export function createFeed(o: { call: Call; changed: () => void; refetchMs?: num
     }, o.refetchMs ?? REFETCH_MS);
   }
 
+  function dropAsked(): void {
+    asked.clear();
+    if (askTimer) clearTimeout(askTimer);
+    askTimer = null;
+  }
+
   function replace(ids: number[], got: (MappedChat | null)[]): void {
     if (!chats) return;
     ids.forEach((n, i) => {
@@ -123,8 +131,9 @@ export function createFeed(o: { call: Call; changed: () => void; refetchMs?: num
 
   /** A new message, also one he just sent from here. */
   function put(m: Message): void {
+    if (isBroadcast(m.chat)) return;
     const c = chats?.get(String(m.chat.id));
-    reading?.add(m.chat.id);
+    reading?.wrote.add(m.chat.id);
     if (!c) {
       if (chats) refetch([m.chat.id]);
       return;
@@ -156,8 +165,9 @@ export function createFeed(o: { call: Call; changed: () => void; refetchMs?: num
   }
 
   function edited(m: Message): void {
+    if (isBroadcast(m.chat)) return;
     const c = chats?.get(String(m.chat.id));
-    reading?.add(m.chat.id);
+    reading?.wrote.add(m.chat.id);
     if (!c) return;
     const { message } = mapped(m, c.ctx);
     let changed = false;
@@ -180,7 +190,7 @@ export function createFeed(o: { call: Call; changed: () => void; refetchMs?: num
   }
 
   function deleted(ids: number[], chat: number | null): void {
-    if (chat !== null) reading?.add(chat);
+    if (chat !== null) reading?.named.add(chat);
     const gone = new Set(ids);
     const ask: number[] = [];
     let changed = false;
@@ -203,7 +213,7 @@ export function createFeed(o: { call: Call; changed: () => void; refetchMs?: num
   }
 
   function haveRead(e: { chat: number; out: boolean; upTo: number; unread: number }): void {
-    reading?.add(e.chat);
+    reading?.named.add(e.chat);
     const c = chats?.get(String(e.chat));
     if (!c) return;
     if (!e.out) {
@@ -255,18 +265,18 @@ export function createFeed(o: { call: Call; changed: () => void; refetchMs?: num
     }
   }
 
-  /** The "3 new messages" line; none when the first unread one is older than this page. */
+  /** The "3 new messages" line. When this page does not hold all of them, it goes after the last read one. */
   function firstUnread(c: Chat, shown: ChatMessage[], more: boolean): number | null {
     if (!c.row.unread) return null;
     const fresh = shown.filter((m) => !m.mine && m.seq > c.readIn);
-    return !fresh.length || (more && fresh.length < c.row.unread) ? null : fresh[0]!.seq;
+    return fresh.length && (!more || fresh.length >= c.row.unread) ? fresh[0]!.seq : c.readIn + 1;
   }
 
   return {
     events,
     /** Reads the list without changing the one that is shown. */
     async read(client: ChatsClient, self: number): Promise<Listing> {
-      const touched = (reading = new Set<number>());
+      const touched: Touched = (reading = { wrote: new Set(), named: new Set() });
       // Only whether a chat counts as muted hangs on it: without an answer the list comes as before.
       const silent = client.mutedByDefault().catch((err: unknown) => (logKind("read what is muted", err), quiet));
       const found: MappedChat[] = [];
@@ -292,8 +302,10 @@ export function createFeed(o: { call: Call; changed: () => void; refetchMs?: num
           bump(c);
         }
       }
-      refetch(touched);
+      refetch([...touched.wrote, ...[...touched.named].filter((n) => chats!.has(String(n)))]);
     },
+    /** Forgets what was still to be asked: the next connection reads the whole list. */
+    dropAsked,
     rows: (): ChatRow[] | null => chats && sorted().map((c) => c.row),
     chat: chatFor,
     /** `up` false: what is in memory is given instead of waiting for a connection. */
@@ -349,9 +361,7 @@ export function createFeed(o: { call: Call; changed: () => void; refetchMs?: num
       chats = null;
       pages.clear();
       places.clear();
-      asked.clear();
-      if (askTimer) clearTimeout(askTimer);
-      askTimer = null;
+      dropAsked();
     },
   };
 }

@@ -127,6 +127,7 @@ export function createLink(over: Partial<LinkDeps> = {}) {
     stop("idle");
     stop("retry");
     signing.drop();
+    feed.dropAsked();
     dropLine();
     if (trouble === "offline" || trouble === "wait") trouble = null;
     pause = 0;
@@ -266,6 +267,8 @@ export function createLink(over: Partial<LinkDeps> = {}) {
     if (!secrets) throw new ChatsFail("failed", "This computer's secret store can't be read.");
     if (!secrets.session || !secrets.app) throw unlinked();
     if (Date.now() < waitUntil) throw new ChatsFail("wait", WAIT, waitUntil);
+    // A line closed for idleness gets a new end; a running one is not put off, as the server asks questions by itself too.
+    if (!timers.idle) arm("idle", close, t.idleMs);
     const mine = connect();
     await mine.up;
     if (line !== mine || !mine.client) throw offline();

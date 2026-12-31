@@ -114,6 +114,17 @@ describe("a message", () => {
   });
 });
 
+describe("a quote of another chat", () => {
+  test("case 11: it has no number to go to, whether Telegram names one or not", () => {
+    const tg = world();
+    const of = (replyTo: object) => messageOf(tg.message(msg(ANA, 9, "yes", ME, { replyTo: { _: "messageReplyHeader", ...replyTo } })), alone);
+    const replyFrom = { _: "messageFwdHeader", date: 1_800_000_000, fromName: "Dodo" };
+    const elsewhere = of({ replyFrom, replyToMsgId: 5, replyToPeerId: { _: "peerUser", userId: BOT }, quoteText: "there" });
+    const unnumbered = of({ replyFrom, quoteText: "there" });
+    for (const m of [elsewhere, unnumbered]) expect([m.message.quote?.id, m.message.quote?.text, m.re]).toEqual(["", "there", null]);
+  });
+});
+
 describe("Telegram's errors", () => {
   test("each kind, by its code only", () => {
     expect(["AUTH_KEY_UNREGISTERED", "SESSION_REVOKED", "SESSION_EXPIRED"].map((c) => troubleOf(rpc(c)).kind)).toEqual(["ended", "ended", "ended"]);

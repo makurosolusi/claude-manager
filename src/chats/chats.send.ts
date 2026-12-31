@@ -23,18 +23,26 @@ export function createSender(feed: Feed, call: Call) {
 
   async function send(id: string, text: string, key: string, re: number | undefined): Promise<ChatMessage> {
     const chat = feed.chat(id).ctx.chat;
+    let handed = false, over = false;
     return call(async (client) => {
       if (re !== undefined && !feed.has(id, re) && !(await client.messages(chat, [re]))[0]) throw noMessage();
+      if (over) throw noMessage(); // told as not sent meanwhile: it must not go out later. Nobody hears this one.
       let m: Message | undefined;
       try {
+        handed = true;
         m = await client.send(chat, text, { re, randomId: randomIdOf(key) });
       } catch (err) {
         if (troubleOf(err).kind !== "duplicate") throw err;
         // An earlier try did arrive, only its answer was lost.
         m = (await client.history(chat, { limit: LOOK_BACK })).find((x) => (x.isOutgoing || feed.chat(id).ctx.self) && x.text === text.trim());
-        if (!m) throw new ChatsFail("failed", "This message was sent, but it can't be shown here. Look in Telegram.");
+        if (!m) throw new ChatsFail("unsure", "This message was sent, but it can't be shown here. Look in Telegram.");
       }
       return feed.sent(m, client);
+    }).catch((err: unknown) => {
+      over = true;
+      // No answer for a message that was handed over: it may be there. The same key again finds out.
+      if (handed && (err instanceof ChatsFail ? err.code : troubleOf(err).kind) === "offline") throw new ChatsFail("unsure", "Telegram did not answer in time. This message may have been sent.");
+      throw err;
     });
   }
 
