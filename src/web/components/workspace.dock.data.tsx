@@ -32,36 +32,26 @@ import type { DockCardId } from "@/lib/workspace.layout.ts";
 import { useNowHints } from "@/lib/workspace.now.hints.ts";
 import { lazyPage } from "@/lib/lazy.page.tsx";
 import { useDockRead } from "@/lib/workspace.dock.read.ts";
-import { apiJson, FilesError } from "@/lib/workspace.files.ts";
-import type { ShellInfo } from "@/lib/workspace.shells.ts";
 import { words } from "../../lang/lang.ts";
 import type { SessionData } from "@/lib/workspace.session.numbers.ts";
 
 // The open card's code is downloaded when needed; only its closed line is in the first load.
 const TerminalWidget = lazyPage("TerminalWidget", () => import("@/components/workspace.dock.terminal.tsx").then((m) => m.TerminalWidget), { quiet: true });
 const TERMINAL_POLL_MS = 30_000;
-const TERMINAL_SAY = words(
-  { none: "No terminal yet", running: (n: number) => `${n} running`, ended: (n: number) => `${n} ended`, unread: "Not checked yet" },
-  { none: "Belum ada terminal", running: (n) => `${n} berjalan`, ended: (n) => `${n} sudah berhenti`, unread: "Belum dicek" },
-);
+// A chat without a project reads nothing, so its closed line is the one word kept here.
+const NO_TERMINAL = words("No terminal yet", "Belum ada terminal");
 
-/** The project's shells for the Terminal card. A device that may not use terminals has none, which is no error. */
 function useShellList(on: boolean, root: string | undefined) {
-  const read = () => apiJson<{ items: ShellInfo[]; denied?: boolean }>("GET", `/api/workspace/shells?root=${encodeURIComponent(root!)}`)
-    .catch((e: unknown) => { if (e instanceof FilesError && [403, 501].includes(e.status)) return { items: [], denied: true }; throw e; });
+  const read = () => import("@/components/workspace.dock.terminal.tsx").then((m) => m.readShells(root!));
   return useDockRead(read, { on: on && !!root, ms: TERMINAL_POLL_MS, name: "card:terminal", key: root ?? "" });
 }
 
 /** The Terminal card: how many run while closed; open, the last lines of one. */
 function useTerminalCard(on: boolean, root: string | undefined, onLeave?: () => void): CardView {
   const list = useShellList(on, root);
-  const t = TERMINAL_SAY();
-  const items = root ? list.data?.items : [];
-  const running = items?.filter((i) => i.state === "running").length ?? 0;
   return {
-    facts: { content: !!items?.length, still: true, loading: on && !items && !list.fail, fail: list.fail, okAt: list.okAt },
-    meta: !items?.length ? t.none : running ? t.running(running) : t.ended(items.length),
-    unread: t.unread,
+    facts: { content: !!list.data?.items.length, still: true, loading: on && !!root && !list.data && !list.fail, fail: list.fail, okAt: list.okAt },
+    meta: root ? list.data?.said : NO_TERMINAL(),
     body: <TerminalWidget root={root} list={list} onLeave={onLeave} />,
   };
 }
@@ -71,7 +61,7 @@ export function TerminalPanel({ root, onLeave }: { root?: string; onLeave?: () =
   return <TerminalWidget root={root} list={useShellList(true, root)} onLeave={onLeave} />;
 }
 
-/** What the dock shows:the team (a plain Claude chat has none), what runs, the session's numbers and the Work board's summary. */
+/** What the dock shows: the team (a plain Claude chat has none), what runs, the session's numbers and the Work board's summary. */
 export interface DockData {
   team?: TeamProps;
   run: RunData;
@@ -129,7 +119,7 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
     now: nowCard({ ...run, hints: useNowHints(!off("now") && run.bots.length > 0, run.managerId) }, team, others, picture && !off("browser") ? <HerePicture list={browsers} chat={run.managerId} /> : undefined),
     terminal: useTerminalCard(!off("terminal"), files?.root, data.onLeave),
     coming,
-    people:usePeopleCard(!off("people")),
+    people: usePeopleCard(!off("people")),
     browser: browserCard(browsers, run.managerId, useManagerNames(), !off("browser")),
     files: useImagesCard(!off("files"), files, prefs, !docked),
     notes: useNotesCard(!off("notes"), { chat: run.managerId, root: data.root }),

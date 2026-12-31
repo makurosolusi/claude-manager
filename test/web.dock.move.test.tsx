@@ -180,10 +180,10 @@ describe("his order wins", () => {
     store.set(DOCK_ORDER_KEY, "people,now,notes,work");
     mount();
     press("Customize widgets");
-    const shownOf = () => listed().filter((t) => ["Tasks", "Working now", "People", "Notes"].includes(t));
-    expect(shownOf()).toEqual(["Working now", "Tasks", "People", "Notes"]);
+    const shownOf = () => listed().filter((t) => ["Tasks", "Working now", "Terminal", "People", "Notes"].includes(t));
+    expect(shownOf()).toEqual(["Working now", "Tasks", "Terminal", "People", "Notes"]);
     press("Move People up");
-    expect(shownOf()).toEqual(["Working now", "People", "Tasks", "Notes"]);
+    expect(shownOf()).toEqual(["Working now", "Tasks", "People", "Terminal", "Notes"]);
     expect(store.get(DOCK_PLACED_KEY)).toBe("1");
     press("Reset to default");
     expect(store.has(DOCK_PLACED_KEY)).toBe(false);

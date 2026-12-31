@@ -4,5 +4,5 @@ import type { DockCardId } from "@/lib/workspace.layout.ts";
 
 export const ICONS: Record<DockCardId, LucideIcon> = {
   video: Clapperboard, needs: CircleHelp, since: History, work: ListChecks, requests: ClipboardList, now: Activity, coming: CalendarClock,
-  terminal: SquareTerminal, people: Users,browser: Globe, files: Images, notes: NotebookPen, telegram: Send, learning: GraduationCap,
+  terminal: SquareTerminal, people: Users, browser: Globe, files: Images, notes: NotebookPen, telegram: Send, learning: GraduationCap,
 };

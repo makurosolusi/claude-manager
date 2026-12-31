@@ -9,41 +9,51 @@ import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { IconButton } from "@/components/workspace.panel.ui.tsx";
 import { cn } from "@/lib/cn.ts";
-import { ManagersSocket, type SocketLike } from "@/lib/managers.socket.ts";
+import { ManagersSocket } from "@/lib/managers.socket.ts";
 import { b64ToBytes } from "@/lib/managers.term.ts";
 import { goToTerminal } from "@/lib/terminal.goto.ts";
 import { readLayout } from "@/lib/terminal.layout.ts";
 import { activeShell, DRAW_MS, lastLines, pickShell, readChoice, TAIL_SCROLLBACK, writeChoice, type Shown } from "@/lib/terminal.tail.ts";
 import { PAGE_ID } from "@/lib/voice.client.ts";
 import type { DockRead } from "@/lib/workspace.dock.read.ts";
-import { apiJson, whyFailed } from "@/lib/workspace.files.ts";
+import { apiJson, FilesError, whyFailed } from "@/lib/workspace.files.ts";
 import type { ShellInfo } from "@/lib/workspace.shells.ts";
 import { personName } from "../../host/manager.people.ts";
 import { words } from "../../lang/lang.ts";
 import { XTERM_URL } from "../../server/xterm.asset.ts";
 
-export interface ShellList { items: ShellInfo[]; /** This device may not use terminals. */ denied?: boolean }
+export interface ShellList { items: ShellInfo[]; /** The closed card's one line. */ said: string; /** This device may not use terminals. */ denied?: boolean }
+
+/**
+ * The project's shells with the closed card's line. Here and not with the other cards, to stay out of the first load;
+ * it needs no xterm. A device that may not use terminals has none, which is no error.
+ */
+export async function readShells(root: string): Promise<ShellList> {
+  const t = SAY();
+  try {
+    const { items } = await apiJson<{ items: ShellInfo[] }>("GET", `/api/workspace/shells?root=${encodeURIComponent(root)}`);
+    const running = items.filter((i) => i.state === "running").length;
+    return { items, said: !items.length ? t.none : running ? t.count(running) : t.over(items.length) };
+  } catch (e) {
+    if (e instanceof FilesError && [403, 501].includes(e.status)) return { items: [], said: t.none, denied: true };
+    throw e;
+  }
+}
 
 const SAY = words(
   {
+    count: (n: number) => `${n} running`, over: (n: number) => `${n} ended`,
     none: "No terminal yet", fresh: "New terminal", loading: "Loading…", waiting: "Waiting for output", running: "running", ended: "ended", failed: (code: number) => `failed (code ${code})`,
     go: "Go to terminal", choose: "Choose terminal", auto: "Automatic", opener: (name: string) => `Opened by ${name}`, lost: "The connection was lost", loadFailed: "Couldn't load terminals", retry: "Try again",
     start: (why: string) => `Couldn't start a terminal. ${why}`,
   },
   {
+    count: (n) => `${n} berjalan`, over: (n) => `${n} sudah berhenti`,
     none: "Belum ada terminal", fresh: "Terminal baru", loading: "Memuat…", waiting: "Menunggu keluaran", running: "berjalan", ended: "sudah berhenti", failed: (code) => `gagal (kode ${code})`,
     go: "Buka terminal", choose: "Pilih terminal", auto: "Otomatis", opener: (name) => `Dibuka oleh ${name}`, lost: "Sambungan terputus", loadFailed: "Terminal tidak bisa dimuat", retry: "Coba lagi",
     start: (why) => `Terminal tidak bisa dimulai. ${why}`,
   },
 );
-
-/** The server keeps one voice line per page id: this second connection must not take the page's own. */
-function ownSocket(url: string): SocketLike {
-  const ws = new WebSocket(url);
-  const send = ws.send.bind(ws);
-  ws.send = (data) => send(String(data).replace(`"page":"${PAGE_ID}"`, `"page":"${`term-${PAGE_ID}`.slice(0, 64)}"`));
-  return ws as unknown as SocketLike;
-}
 
 /** True while the element is on screen (a closed card has no box) and the browser tab is visible. */
 function useWatching() {
@@ -86,7 +96,7 @@ function useTail(root: string | undefined, on: boolean, list: ShellList | null, 
     let socket: ManagersSocket | null = null;
     void (import(XTERM_URL) as Promise<typeof import("@xterm/xterm")>).then(({ Terminal }) => {
       if (!alive) return;
-      const s = (socket = socketRef.current = new ManagersSocket({ createSocket: ownSocket }));
+      const s = (socket = socketRef.current = new ManagersSocket({ page: `term-${PAGE_ID}`.slice(0, 64) }));
       const drop = (id: string) => { s.shUnsubscribe(id); terms.get(id)?.dispose(); terms.delete(id); subscribed.delete(id); output.current.delete(id); };
       const draw = () => {
         if (now.current.list !== from) { from = now.current.list; items = null; } // a newer read wins over an older push

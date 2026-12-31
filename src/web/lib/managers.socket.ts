@@ -48,6 +48,8 @@ export interface SocketOptions {
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
   random?: () => number;
+  /** Page id sent in `hello`. The server keeps one voice line per id, so a second connection of a page needs its own. */
+  page?: string;
 }
 
 /** Frame types plus `connection` (`{ up }`); `revoked` also fires when the socket closes with 4403. */
@@ -94,6 +96,7 @@ export class ManagersSocket {
       setTimer: opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms)),
       clearTimer: opts.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>)),
       random: opts.random ?? Math.random,
+      page: opts.page ?? PAGE_ID,
     };
     void this.connect(false);
   }
@@ -222,7 +225,7 @@ export class ManagersSocket {
     if (this.closed) return;
     const ws = this.o.createSocket(this.o.url || defaultUrl());
     this.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ type: "hello", token, page: PAGE_ID }));
+    ws.onopen = () => ws.send(JSON.stringify({ type: "hello", token, page: this.o.page }));
     ws.onmessage = (ev) => this.onFrame(ev.data);
     ws.onclose = (ev) => this.onClose(ws, ev.code);
   }

@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { Terminal } from "@xterm/xterm";
+import { ManagersSocket, type SocketLike } from "../src/web/lib/managers.socket.ts";
+import { orderCards } from "../src/web/lib/workspace.dock.order.ts";
 import { emptyLayout, sync } from "../src/web/lib/terminal.layout.ts";
 import { activeShell, HOLD_MS, lastLines, pickShell, readChoice, writeChoice, type Shown } from "../src/web/lib/terminal.tail.ts";
 
@@ -66,6 +68,24 @@ test("his choice wins over output; a closed one is automatic again", () => {
   const output = new Map([["b", 20_000]]);
   expect(pickShell({ ...base, choice: "a", output, now: 60_000 })!.id).toBe("a");
   expect(pickShell({ ...base, choice: "gone", output, now: 60_000 })!.id).toBe("b");
+});
+
+test("a socket with its own page id says it in hello, so it never takes the page's voice line", async () => {
+  const sent: string[] = [];
+  const socket = new ManagersSocket({
+    url: "ws://test", page: "term-p1", getToken: async () => "test-only",
+    createSocket: () => { const ws: SocketLike = { readyState: 1, send: (d) => void sent.push(String(d)), close: () => {}, onopen: null, onmessage: null, onclose: null }; queueMicrotask(() => ws.onopen?.(undefined)); return ws; },
+  });
+  await Bun.sleep(0);
+  expect(JSON.parse(sent[0]!)).toEqual({ type: "hello", token: "test-only", page: "term-p1" });
+  socket.close();
+});
+
+test("with a saved order that lacks it, the Terminal card joins right after what runs", () => {
+  const all = ["work", "now", "terminal", "notes"] as const;
+  expect(orderCards(["work", "now", "notes"], all)).toEqual([...all]);
+  expect(orderCards(["notes", "work"], all)).toEqual(["notes", "work", "now", "terminal"]);
+  expect(orderCards(["notes", "terminal", "now", "work"], all)).toEqual(["notes", "terminal", "now", "work"]);
 });
 
 test("the choice is kept per project, and Automatic forgets it", () => {
