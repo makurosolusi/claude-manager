@@ -32,6 +32,11 @@ test("one line per action in the policy audit; typed text only as its length", (
   expect(rows()[1]).toMatchObject({ decision: "ask", session_id: null, detail: { target: "Mail", command: "click send" } });
 });
 
+test("a manager's answer says that it was not the owner's", () => {
+  for (const by of [{ byManager: true as const }, {}]) auditDesktop({ verb: "answer", decision: "allow", agent: { id: "a-1", name: "Ana" }, app: "Terminal", note: "protected-app", ...by });
+  expect(rows().map((r) => r.detail.command)).toEqual(["answer protected-app by a manager, not the owner", "answer protected-app"]);
+});
+
 test("a failed write is an error text, not a throw", () => {
   process.env.CLAUDE_MANAGER_HOME = "/dev/null/nope";
   expect(auditDesktop({ verb: "see", decision: "deny", agent: null })).toContain("audit append failed");

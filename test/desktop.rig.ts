@@ -3,6 +3,7 @@ import { type Helper, HelperError, type HelperEvent, type HelperMethod } from ".
 import type { DisableResult, EnableResult } from "../src/desktop/desktop.install.ts";
 import type { WindowId } from "../src/desktop/desktop.windows.ts";
 import { type Act, type ActResult, type Agent, type Claim, type Consequence, type DesktopNote, type Grants, type Node, type Probe, type Reason, SPEAKS, type Target } from "../src/desktop/desktop.types.ts";
+import type { DecisionInput } from "../src/policy/decisions.log.ts";
 import type { FoundApp } from "../src/server/desktop.apps.ts";
 import { createDesktopBroker } from "../src/server/desktop.broker.ts";
 import type { BrokerDeps } from "../src/server/desktop.deps.ts";
@@ -127,6 +128,8 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
     windows: [] as WindowId[] | null,
     /** The bundle ids of the running programs. */
     running: [] as string[],
+    /** Who may answer for the owner: A and B are manager chats of this host. */
+    manager: { allowed: true, policy: true, cwds: { "agent-a": "/work/a", "agent-b": "/work/b" } as Record<string, string>, decisions: [] as DecisionInput[] },
   };
   const defaults: Record<HelperMethod, (fields: Record<string, any>) => Reply> = {
     front: () => ({ front: { ...rig.front } }),
@@ -227,6 +230,7 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
     stopped: { read: () => rig.stoppedFile, write: () => void (rig.stoppedFile = true), clear: () => void (rig.stoppedFile = false) },
     dropPictures: () => ((rig.pictures = false), void rig.drops++),
     resetLeft: () => false,
+    manager: { allowed: () => rig.manager.allowed, cwdOf: (id) => rig.manager.cwds[id], hasPolicy: () => rig.manager.policy, record: (d) => void rig.manager.decisions.push(d) },
     ...over,
   };
   return { ...rig, rig, deps, broker: createDesktopBroker(deps) };

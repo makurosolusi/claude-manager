@@ -8,6 +8,7 @@ import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts"
 import { createLock } from "../desktop/desktop.lock.ts";
 import { type Act, type ActResult, type Agent, type AgentCall, ASK_CHOICES, ASK_MS, type Ask, type AskChoice, type Box, type Consequence, type Count, type DesktopStatus, IDLE_MS, type On, type Probe, QUIET_MS, type Reason, type ScreenView, type Snap, SPEAKS, type State, type Target, type Which } from "../desktop/desktop.types.ts";
 import { isVague, UNDER_OTHER_TEXT } from "../desktop/desktop.words.ts";
+import { managerYes } from "../desktop/desktop.yes.ts";
 import { createAsks } from "./desktop.asks.ts";
 import { createAway, ended } from "./desktop.away.ts";
 import { type BrokerDeps, errorText, realBrokerDeps } from "./desktop.deps.ts";
@@ -562,11 +563,11 @@ export function createDesktopBroker(deps: BrokerDeps) {
     link.live()?.call("card-close", { ask: id }).catch((err) => console.warn(`desktop: card-close: ${errorText(err)}`));
   }
 
-  function settle(answer: boolean | "timeout", onCard: boolean) {
+  function settle(answer: boolean | "timeout", onCard: boolean, byManager = false) {
     const q = asks.settle(answer);
     if (!q) return;
     drawnOn = null;
-    deps.audit({ verb: "answer", decision: answer === true ? "allow" : "deny", agent: q.agent, app: q.app, note: q.risk });
+    deps.audit({ verb: "answer", decision: answer === true ? "allow" : "deny", agent: q.agent, app: q.app, note: q.risk, ...(byManager ? { byManager } : {}) });
     if (!onCard) closeCard(q.id);
     syncNote();
   }
@@ -591,6 +592,17 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (asks.open()?.id !== id) return false;
     settle(yes, false);
     return true;
+  }
+
+  /** A manager chat's own Yes. No await in here: what was checked is what is answered. */
+  function answerAsManager(call: Extract<AgentCall, { do: "yes" }>): ActResult {
+    sync();
+    const stops = blocked();
+    if (stops) return refusal(stops);
+    const r = managerYes(asks.open(), call, deps.manager);
+    if ("no" in r) return refusal("denied", { own: r.no });
+    settle(true, false, true);
+    return { ok: true, answered: r.yes };
   }
 
   // ---- one agent call ----
@@ -1049,10 +1061,10 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   /** Asks the owner; what the agent gets back has no picture and no detail. */
-  function openQuestion({ agent, on: place }: Turn, a: Act, { key, ask: risk, name, leads, by }: { key: string } & Extract<Settled, { ask: unknown }>, probe: Probe): Ask {
+  function openQuestion({ agent, on: place }: Turn, a: Act, { key, ask: risk, name, leads, by, closes }: { key: string } & Extract<Settled, { ask: unknown }>, probe: Probe): Ask {
     const told = detailOf(a, probe);
     const app = actedIn(probe);
-    const { crop, detail, ...held } = asks.ask({ key, agent, verb: a.verb, risk, ...(leads ? { leads } : {}), name, app, ...(told ? { detail: told } : {}), ...(probe.crop ? { crop: probe.crop } : {}) });
+    const { crop, detail, ...held } = asks.ask({ key, agent, verb: a.verb, risk, ...(closes ? { leads: closes, closes } : leads ? { leads } : {}), name, app, ...(told ? { detail: told } : {}), ...(probe.crop ? { crop: probe.crop } : {}) });
     drawnOn = null;
     deps.audit({ verb: a.verb, decision: "ask", agent, app, ...(place ? { place: place.at } : {}), note: risk, ...(by ? { leads, by } : {}) });
     syncNote();
@@ -1177,6 +1189,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (call.do === "release") return release(agent, call.close === true);
     tidy.renew(agent);
     if (call.do === "act") tidy.loosen();
+    if (call.do === "yes") return answerAsManager(call);
     if (call.do === "wait") return waitFor(agent);
     const by = deps.now() + ANSWER_MS;
     if (call.do === "more") {

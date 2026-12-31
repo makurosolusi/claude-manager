@@ -11,8 +11,9 @@ import { OLD_DASHBOARD, withNeeds } from "../desktop/desktop.controls.ts";
 import { badInput, BEHIND_ONLY } from "../desktop/desktop.gate.ts";
 import { lookText, runText, screenText } from "../desktop/desktop.look.ts";
 import { parseSteps, readPlace } from "../desktop/desktop.steps.ts";
-import type { Act, ActResult, Agent, AgentCall, Box, Claim, Place, Point, Reason, RunView, ScreenView, Snap } from "../desktop/desktop.types.ts";
+import { type Act, type ActResult, type Agent, type AgentCall, type Box, type Claim, type Place, type Point, type Reason, type RunView, type ScreenView, type Snap, YES_MS } from "../desktop/desktop.types.ts";
 import { heldText, refusalText, SCREEN_DATA_NOTE, timesText, unsureText } from "../desktop/desktop.words.ts";
+import { whyProblem } from "../desktop/desktop.yes.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
 import { readStdin, StdinTooLargeError } from "./hook.stdin.ts";
@@ -67,12 +68,12 @@ desktop, notifications, window front and window full need the front.
 Web pages: use \`claude-manager browser\`; it is faster and leaves the owner's screen alone.
 
 One action per call, in the window in front:
-  desktop click <n> --snap <id> [--right] [--double]
-  desktop drag <n> --to <n> --snap <id>
+  desktop click <n> --snap <id> [--right] [--double]   (or drag <n> --to <n>)
   desktop scroll <n> --by 0,300 --snap <id>
   desktop type "<text>" --snap <id>   (or file "<path>": answer the Open or Save window in front)
   desktop key cmd+s --snap <id>   Press keys, such as enter, tab or cmd+s
   desktop wait [--timeout 90s]    Wait (10m unless you say) until the owner, another agent or a put-away window lets you go on
+  desktop yes <id> --why "<why>"  Manager chats: answer the question with this id (printed with it) yourself when your step only closes a window or quits a program, as the owner asked
   desktop release [--close]       Give the Mac to the next agent; closes what you opened (--close: also in front or with text you typed)
 <n> is an element of see, or --px x,y a pixel of the picture (also as --to x,y). --as "none: opens the panel" says what it leads to. --snap is the id that see printed.
 Exit codes: 0 done or sent, 75 try later, 1 refused.`;
@@ -139,7 +140,7 @@ const OPTIONS = {
   "no-image": { type: "boolean" }, snap: { type: "string" }, px: { type: "string" }, to: { type: "string" }, by: { type: "string" },
   right: { type: "boolean" }, double: { type: "boolean" }, timeout: { type: "string" },
   json: { type: "boolean" }, zoom: { type: "string" }, rest: { type: "boolean" },
-  behind: { type: "string" }, in: { type: "string" }, screen: { type: "boolean" }, close: { type: "boolean" }, as: { type: "string" },
+  behind: { type: "string" }, in: { type: "string" }, screen: { type: "boolean" }, close: { type: "boolean" }, as: { type: "string" }, why: { type: "string" },
 } as const;
 const ACT_VERBS = ["click", "drag", "scroll", "type", "key", "file"] as const;
 type ActVerb = (typeof ACT_VERBS)[number];
@@ -201,6 +202,14 @@ function claimOf({ as }: Parsed["values"]): { claim?: Claim } {
   } catch (err) {
     throw bad(`--${(err as Error).message}`);
   }
+}
+
+/** Which question a manager chat answers for the owner, and why. */
+function yesOf({ values: { why }, positionals: [, ask, ...more] }: Parsed): { ask: string; why: string } {
+  if (!ask?.trim() || more.length) throw usageError("desktop", 'yes takes the id of one question, as printed with it: desktop yes <question id> --why "<why>". Nothing was answered', USAGE);
+  const wrong = whyProblem(why);
+  if (wrong) throw usageError("desktop", `yes --why: ${wrong}. Nothing was answered`, USAGE);
+  return { ask, why: why!.trim() };
 }
 
 /** The part of the picture that `see --zoom` asks for. */
@@ -332,7 +341,7 @@ async function follow(agent: Agent, first: AgentCall, io: DesktopIo): Promise<{ 
 /** An older dashboard stumbles over `needs`, or counts it as step 51; the steps themselves were checked before they were sent. */
 const tooOldFor = (call: AgentCall, r: NotDone): boolean => {
   if (!("refused" in r) || r.refused !== "bad-input") return false;
-  if (call.do === "look") return r.message.startsWith("do: expected ");
+  if (call.do === "look" || call.do === "yes") return r.message.startsWith("do: expected ");
   if (call.do === "act") return r.message.startsWith("Unknown action: ");
   return call.do === "run" && call.steps[0]!.do === "needs" && /^(?:Line 1: Unknown step\.|A list has 1 to \d+ steps\.)/.test(r.message);
 };
@@ -397,16 +406,22 @@ export async function runDesktop(args: string[], io: DesktopIo): Promise<number>
   if ((parsed.values.in !== undefined || parsed.values.screen) && verb !== "see") throw usageError("desktop", "--in and --screen work with see only; a step names its place itself, as in 'click \"Save\" in \"Settings\"'", USAGE);
   if (parsed.values.close && verb !== "release") throw usageError("desktop", "--close works with release only", USAGE);
   if (parsed.values.as !== undefined && !isActVerb(verb)) throw usageError("desktop", "--as works with a single action only; a step says it itself, as in 'key enter as \"none: opens the first result\"'", USAGE);
+  if (parsed.values.why !== undefined && verb !== "yes") throw usageError("desktop", "--why works with yes only", USAGE);
   if (verb === "wait") return wait(agent, parsed.values.timeout ?? WAIT_DEFAULT, io);
   if (verb === "do") return doSteps(agent, parsed, io);
   if (verb === "picture") return picture(agent, io);
   let call: AgentCall;
   if (verb === "see") call = lookCall(agent, parsed);
   else if (verb === "release") call = { agent, do: "release", ...(parsed.values.close ? { close: true } : {}) };
+  else if (verb === "yes") call = { agent, do: "yes", ...yesOf(parsed) };
   else if (isActVerb(verb)) call = { agent, do: "act", act: actOf(verb, parsed), ...claimOf(parsed.values) };
   else throw usageError("desktop", verb ? `unknown verb ${JSON.stringify(verb.slice(0, 40))}` : "which verb?", USAGE);
   const r = await send(io.api(), call);
   if (!r.ok) return printRefusal(ofAge(call, r), io);
+  if (r.answered) {
+    io.out(`Answered Yes to "${r.answered}" for the owner; your reason is in the decision log. Now give the same step again, or \`desktop do --rest\`. The Yes counts for this one step and only for ${YES_MS / UNIT_MS.m} minutes.`);
+    return 0;
+  }
   if (r.screen) {
     const screen = savedScreen(r.screen, agent, !parsed.values["no-image"]);
     if (parsed.values.json) printJson(screen, io);

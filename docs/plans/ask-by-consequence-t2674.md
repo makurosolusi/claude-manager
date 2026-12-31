@@ -199,4 +199,21 @@ Tried on 28 pictures, all right. The words between "What does" and "lead to?":
 12. The place of something that scrolls is the part of it that shows, not its full height. A terminal's text, a log and a list of processes grow by
     themselves; with the full height every shortcut there ended in "The screen changed" (4 of 4 before, 0 of 4 after).
 
+### E6. A manager chat may answer what only closes
+
+The owner, 31 December: "tambahkan kemampuan agar kamu bisa menekan ya untuk menutupnya". Closing in a protected program still asks. New: the manager
+chat whose step asked may answer it with `claude-manager desktop yes <id> --why "<why>"`; the command is printed with the question.
+
+1. The rules mark the question (`closesOnly` in desktop.guarded.ts: `closes` = program, window or windows) when closing is all the step does: the
+   red button, `window close`, a command chosen through the menu bar whose whole name closes this program, a window, a tab or all windows, and `cmd+q` or
+   `cmd+w` when the helper read that it presses such a command. The mark never comes from the agent's words. No mark: a shortcut whose command was not
+   read, a click on a menu item ("Close" in the pop-up menu of a setting is a value), our own window, log out and Force Quit, "Quit Process", a button in
+   a dialog, an Open or Save window, a web page, any doubt.
+2. The broker checks, without waiting in between: the open question and its id (a late Yes never answers the next one), the same agent, the mark,
+   `managerApprovals`, a manager chat of this host, an installed policy. The reason goes into the decision log first; without that line nothing is answered. The audit says "by a manager, not the owner".
+3. The hook refuses the command to every subagent, as it does `managers approve`, with the same known limit: a script file is not read. The most that
+   gets through is closing a program, and it stands in the log. The route `answer` still refuses every agent's Yes.
+4. The question reads "Quit Terminal?" or "Close a window of Terminal?" ("Tutup aplikasi Terminal?", "Tutup satu jendela di Terminal?") wherever it is shown.
+5. Known: a worker works under its manager's id, so the manager may also answer a closing question that its worker's step raised.
+
 Left as it is: `fill` is told as "typing", and the named end of a drag is not told to the second look (both ends are judged by the rules).

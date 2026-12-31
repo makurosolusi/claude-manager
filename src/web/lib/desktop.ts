@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { leadTitle } from "../../desktop/desktop.titles.ts";
-import type { Act, AskChoice, AskDetail, Consequence, DesktopStatus, Which } from "../../desktop/desktop.types.ts";
+import type { Act, AskChoice, AskDetail, Closes, Consequence, DesktopStatus, Which } from "../../desktop/desktop.types.ts";
 import { currentLang, words } from "../../lang/lang.ts";
 import type { LightboxImage } from "@/components/chat.lightbox.tsx";
 import { writeRequest } from "./api.write.ts";
@@ -257,7 +257,7 @@ function doingLine(verb: Act["verb"], name: string, app: string): string {
 }
 
 /** The open question, in the card's words (askTitle in src/server/desktop.say.ts). */
-export function askLine(verb: Act["verb"], name: string, app: string, leads?: Consequence): string {
+export function askLine(verb: Act["verb"], name: string, app: string, leads?: Consequence | Closes): string {
   const led = leadTitle(leads, name, app, currentLang());
   if (led) return led;
   const t = SAY();

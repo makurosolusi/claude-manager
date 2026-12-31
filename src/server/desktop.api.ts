@@ -4,6 +4,7 @@ import { OLD_DASHBOARD } from "../desktop/desktop.controls.ts";
 import { badClaim } from "../desktop/desktop.claim.ts";
 import { badAppName, badInput, badPlace, badSteps, BEHIND_ONLY } from "../desktop/desktop.gate.ts";
 import { type Act, type ActResult, type Agent, type AgentCall, ASK_CHOICES, type AskChoice, type Box, type Claim, type DesktopStatus, type Needs, type Place, type Step, type Which } from "../desktop/desktop.types.ts";
+import { whyProblem } from "../desktop/desktop.yes.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { desktop, type DesktopBroker, type DesktopView } from "./desktop.broker.ts";
@@ -137,12 +138,15 @@ function agentCallOf(body: unknown): AgentCall | string {
       return Number.isInteger(body.after) && (body.after as number) >= 0 ? { agent, do: "more", run: body.run, after: body.after as number } : "after: expected a whole number of 0 or more.";
     case "release":
       return { agent, do: "release", ...(body.close === true ? { close: true } : {}) };
+    case "yes": // of a manager chat, about its own step; the broker decides
+      if (!isShort(body.ask)) return "ask: expected the id of the question.";
+      return whyProblem(body.why) ?? { agent, do: "yes", ask: body.ask, why: (body.why as string).trim() };
     case "wait":
     case "picture":
     case "rest":
       return { agent, do: body.do };
     default:
-      return "do: expected see, look, picture, act, run, rest, more, wait or release.";
+      return "do: expected see, look, picture, act, run, rest, more, yes, wait or release.";
   }
 }
 

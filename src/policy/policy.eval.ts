@@ -135,7 +135,7 @@ function touches(input: HookInput, snap: PolicySnapshot, fs: PolicyFs): Capabili
   return caps;
 }
 
-/** A subagent's call that would answer an approval as its manager (the CLI, `app_change`, the host socket); for any protect level. */
+/** A subagent's call that would answer an approval or a Mouse & keyboard question as its manager (the CLI, `app_change`, the host socket); for any protect level. */
 function answersApproval_(input: HookInput, guard: boolean): boolean {
   const tool = typeof input.tool_name === "string" ? input.tool_name : "";
   const ti = isRecord(input.tool_input) ? input.tool_input : {};
@@ -171,7 +171,7 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
       : `claude-manager: ${CAP_NOUN[cap].toLowerCase()} asks the owner (protection is on). The owner changes it on the Protection page`,
   });
   if (!main && answersApproval_(input, guard)) {
-    return { decision: "deny", row, cap: null, rule: "worker:answer-approval", reason: "claude-manager: only your manager's own session answers a permission prompt, and only for its workers. Stop this step and report it to your manager." };
+    return { decision: "deny", row, cap: null, rule: "worker:answer-approval", reason: "claude-manager: only your manager's own session answers a permission prompt of its workers or a question of Mouse & keyboard. Stop this step and report it to your manager." };
   }
   if (!main && togglesSleep(input)) {
     return { decision: "deny", row, cap: null, rule: "worker:sleep", reason: "claude-manager: only your manager's own session turns sleep mode on or off. Stop this step and report it to your manager." };

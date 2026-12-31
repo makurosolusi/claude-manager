@@ -33,6 +33,20 @@ describe("the hook: only the main thread answers", () => {
     });
   }
 
+  for (const protect of ["off", "ask", "manager"] as const) {
+    test(`a subagent's desktop yes is denied with protection ${protect}, the manager's own is not`, () => {
+      const yes = `claude-manager desktop yes q1 --why "the owner asked for it"`;
+      for (const command of [yes, `claude-manager desktop --why "the owner asked for it" yes q1`, `bun src/cli.ts desktop yes q1 --why x`, `npx -y ${yes}`, `bunx claude-manager@latest desktop yes q1 --why x`, `bun x ${yes}`, `npx -c '${yes}'`, `bash -c '${yes}'`,
+        "bash -c 'claude-manager desktop yes q1 --why x'", `bash <<'EOF'\n${yes}\nEOF`, `echo hi && ${yes}`]) {
+        expect([command, hook({ tool_name: "Bash", tool_input: { command }, ...WORKER }, snapshotFor(protect)).rule]).toEqual([command, "worker:answer-approval"]);
+      }
+      expect(hook({ tool_name: "Bash", tool_input: { command: yes } }, snapshotFor(protect)).rule).not.toBe("worker:answer-approval");
+      for (const command of ["claude-manager desktop type yes", "claude-manager desktop type yes --snap s1", "claude-manager desktop --snap s1 type yes", `claude-manager desktop do 'click "yes"'`, "claude-manager desktop wait"]) {
+        expect([command, hook({ tool_name: "Bash", tool_input: { command }, ...WORKER }, snapshotFor(protect)).rule]).not.toEqual([command, "worker:answer-approval"]);
+      }
+    });
+  }
+
   test("a subagent can't go round through the host socket", () => {
     expect(bash("printf x | nc -U ~/.claude-manager/host/host.sock", WORKER).rule).toBe("worker:answer-approval");
   });
