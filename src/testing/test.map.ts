@@ -19,7 +19,7 @@ export const DEPTH2_MAX_TEST_FILES = 20;
 
 /** The refusal for a selection above the cap, or null when it is small enough to run. */
 export function breadthProblem(count: number): string | null {
-  return count <= MAX_TEST_FILES ? null : `This change touches shared code (${count} test files, more than ${MAX_TEST_FILES}), too many for one run.Run a narrower set. ` +
+  return count <= MAX_TEST_FILES ? null : `This change touches shared code (${count} test files, more than ${MAX_TEST_FILES}), too many for one run. Run a narrower set. ` +
     "Don't ask for it; go on with targeted tests. Nothing was run.";
 }
 

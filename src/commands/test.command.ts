@@ -15,7 +15,7 @@ const USAGE = `Usage: claude-manager test <mode>
       Run only the tests for what changed since the branch point: the changed tests, the tests named after a changed
       file, and the tests that import one. Nothing maps: nothing runs. Never the full suite.
   test --full --owner-approved "<why, 10+ chars>" [--timeout <min>]
-      The whole suite. Refused unless CI=true or the owner said yes to "May I run the full suite? Reason: ..."
+      The whole suite. Refused unless CI=true or the owner ordered it in his own words.
 
 Runs niced, under a timeout (15 min), one at a time per machine; a busy or low-memory machine makes it wait, then refuse.
 Detects bun, vitest, jest, pytest or go from the project.
