@@ -29,6 +29,8 @@ private let longList = 200
 private let opensNs: UInt64 = 1_000_000_000
 /// How often a control is moved on by one step.
 private let stepsMax = 100
+/// How often the knob of a slider in Control Centre is dragged.
+private let dragsMax = 2
 /// How many years a date on a page may be moved, and how often a part of it is brought closer. WebKit starts an empty year at 1, and 2000 steps take it
 /// half a second.
 private let dateStepsMax = 3_000, roundsMax = 3
@@ -380,6 +382,11 @@ extension BehindEngine {
     var now = first
     func reads(_ fits: (Double) -> Bool) throws -> Bool { try comes(deadlineNs) { now = control.amount()?.now ?? now; return fits(now) } }
     if sameNumber(now, want) { return true }
+    // What is written into a slider of Control Centre moves its knob and nothing else, and no number read afterwards tells.
+    if aim.role == kAXSliderRole, try answered({ isOfMenuBar(climb(aim.el).last?.el ?? aim.el) }) {
+      guard aim.hand != nil else { throw Refused(.helper, "The program does not let this slider be set from behind. Run it without --behind.") }
+      return try slide(control, now: first, want: want, min: min, max: max, aim, deadlineNs)
+    }
 
     guard let settable = calls.settable(aim.el, kAXValueAttribute) else { throw noAnswer }
     if settable {
@@ -414,19 +421,42 @@ extension BehindEngine {
     }
     return true
   }
+  /// Only by the pointer, as a person does it, and never by a write. A second drag puts right what the first one missed by more than a point.
+  private func slide(_ control: Control, now first: Double, want: Double, min: Double?, max: Double?, _ aim: Aim, _ deadlineNs: UInt64) throws -> Bool {
+    var now = first, seen: (at: CGPoint, length: CGFloat)?
+    for _ in 0..<dragsMax {
+      guard let min, let max, max > min, let all = calls.frame(aim.el), let way = track(control, now: now, want: want, min: min, max: max, aim, seen: seen) else {
+        if began { return true } // the judge says what it shows now
+        throw Refused(.notFound, "This slider does not say where its knob is, so it cannot be set.")
+      }
+      let near = (max - min) / Double(way.length) * 1.01, was = now // a whole point still counts
+      func fits() -> Bool { now = control.amount()?.now ?? now; return abs(now - want) < near }
+      step = near
+      if fits() { return true }
+      // The end of a slider without a knob of its own is no longer in it.
+      let inside = all.insetBy(dx: 1, dy: 1), from = CGPoint(x: Swift.min(Swift.max(way.from.x, inside.minX), inside.maxX), y: Swift.min(Swift.max(way.from.y, inside.minY), inside.maxY))
+      try byHand(.drag(from: from, to: way.to), aim)
+      // The number can still be on its way past the goal.
+      if try comes(deadlineNs, fits) { try pause(standsMs, deadlineNs); if fits() { return true } }
+      // How far it went tells how long the way of the knob really is, which is less than the whole slider.
+      let part = (now - was) / (want - was)
+      seen = part > 0 ? (way.to, Swift.min(way.length / CGFloat(part), Swift.max(all.width, all.height))) : nil
+    }
+    return true
+  }
   private func plain(_ n: Double) -> String { Int(exactly: n).map(String.init) ?? String(n) }
-  /// From where to where the knob goes; nil when the pointer cannot help.
-  private func track(_ control: Control, now: Double, want: Double, min: Double, max: Double, _ aim: Aim) -> (from: CGPoint, to: CGPoint, length: CGFloat)? {
+  /// From where to where the knob goes; nil when the pointer cannot help. `seen`: where a drag left the knob, and how long its way was then.
+  private func track(_ control: Control, now: Double, want: Double, min: Double, max: Double, _ aim: Aim, seen: (at: CGPoint, length: CGFloat)? = nil) -> (from: CGPoint, to: CGPoint, length: CGFloat)? {
     guard aim.hand != nil, aim.role == kAXSliderRole, let all = calls.frame(aim.el) else { return nil }
     let knob = control.kids(aim.el).first { control.role($0) == kAXValueIndicatorRole }.flatMap(calls.frame)
     let upright = control.string(aim.el, kAXOrientationAttribute) == kAXVerticalOrientationValue || all.height > all.width * 2
-    let length = upright ? all.height - (knob?.height ?? 0) : all.width - (knob?.width ?? 0)
+    let length = seen?.length ?? (upright ? all.height - (knob?.height ?? 0) : all.width - (knob?.width ?? 0))
     guard length > 1 else { return nil }
     func at(_ n: Double) -> CGPoint {
       let part = CGFloat((n - min) / (max - min)) - 0.5
       return upright ? CGPoint(x: all.midX, y: all.midY - part * length) : CGPoint(x: all.midX + part * length, y: all.midY)
     }
-    let from = knob.map { CGPoint(x: $0.midX, y: $0.midY) } ?? at(now), a = at(now), b = at(want)
+    let from = knob.map { CGPoint(x: $0.midX, y: $0.midY) } ?? seen?.at ?? at(now), a = at(now), b = at(want)
     return (from, CGPoint(x: from.x + b.x - a.x, y: from.y + b.y - a.y), length)
   }
 

@@ -108,6 +108,9 @@ extension Front {
 /// still; nil until then. `late`: what is said when it does not come.
 struct Comes { let edge: CGPoint, now: () throws -> CGPoint?, late: Refused }
 
+/// Whether a window is one of Control Centre, whose panels hang from the menu bar. `root`: the window, or whatever lies outermost.
+func isOfMenuBar(_ root: AXUIElement, _ calls: PlaceCalls = world.places) -> Bool { calls.program(axPid(root))?.bundleId == Zone.menubar.bundleId }
+
 /// How long a place may take to come out, and how long nothing of it may move before it counts as out.
 let comesMs = 2_000
 let standsMs = 100

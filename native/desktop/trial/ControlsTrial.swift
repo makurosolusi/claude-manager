@@ -165,7 +165,58 @@ private func numberCases() {
   front.mac.onHand = { _ in front.mac.show(front.el, kAXValueAttribute, 40.4) }
   let dragged = front.mac.run(set("40"), on: front.el), lost = slider(0, 0, 100, writes: { _ in nil })
   lost.mac.onHand = { _ in }
-  check("C7 a slider that says yes and does not move", [("not done", stuck.verdict == .sent), ("actions tried once", liar.mac.sent.filter { $0 == kAXIncrementAction }.count == 1), ("in front: the knob is drawn", dragged.verdict == reached && front.mac.hands == ["drag 100-188"]), ("which also fails", lost.mac.run(set("40"), on: lost.el).verdict == .sent)])
+  check("C7 a slider that says yes and does not move", [("not done", stuck.verdict == .sent), ("actions tried once", liar.mac.sent.filter { $0 == kAXIncrementAction }.count == 1), ("in front: the knob is drawn", dragged.verdict == reached && front.mac.hands == ["drag 100-188"]), ("which also fails", lost.mac.run(set("40"), on: lost.el).verdict == .sent)] + panelCases())
+}
+
+/// The slider of the sound in Control Centre: what is written into it moves the knob, and the Mac is as loud as before. `real`: how many points its knob
+/// goes from end to end. It follows the pointer only from where the knob is. `of`: whose window it lies in.
+private final class PanelSlider {
+  static let centre = Zone.menubar.bundleId
+  let mac = Program(), el: AXUIElement, root: AXUIElement, of: String
+  var loud: Double, drags: [(from: CGPoint, to: CGPoint)] = []
+  init(at loud: Double, real: CGFloat = 275, upright: Bool = false, knob: Bool = false, max: Double = 100, follows: Bool = true, front: Bool = true, of: String = PanelSlider.centre) {
+    self.loud = loud; self.of = of
+    let mac = mac, frame = upright ? CGRect(x: 100, y: 100, width: 40, height: 275) : CGRect(x: 100, y: 100, width: 275, height: 40)
+    func place(_ n: Double) -> CGPoint { let part = CGFloat(n / max) - 0.5; return upright ? CGPoint(x: frame.midX, y: frame.midY - part * real) : CGPoint(x: frame.midX + part * real, y: frame.midY) }
+    let handle = mac.add(kAXValueIndicatorRole)
+    el = mac.add(kAXSliderRole, [kAXValueAttribute: loud, kAXMinValueAttribute: 0.0, kAXMaxValueAttribute: max], kids: knob ? [handle] : [], can: [kAXValueAttribute], offers: [kAXIncrementAction, kAXDecrementAction])
+    root = mac.add(kAXWindowRole, kids: [mac.add(kAXGroupRole, kids: [el])])
+    mac.frames[el] = frame
+    let el = el
+    func draw(_ n: Double) { mac.show(el, kAXValueAttribute, n); let p = place(n); mac.frames[handle] = CGRect(x: p.x - 20, y: p.y - 20, width: 40, height: 40) }
+    draw(loud)
+    mac.onSet = { _, _, value in draw(value as! Double) }
+    guard front else { return }
+    mac.onHand = { [unowned self] move in
+      guard case let .drag(a, b) = move else { return }
+      drags.append((a, b))
+      let was = place(self.loud)
+      guard follows, frame.contains(a), hypot(a.x - was.x, a.y - was.y) <= 20 else { return }
+      self.loud = Swift.min(max, Swift.max(0, self.loud + Double((upright ? a.y - b.y : b.x - a.x) / real) * max))
+      draw(self.loud)
+    }
+  }
+  func set(_ value: String) -> (verdict: Verdict?, r: Refused?) {
+    let old = world.places.program, pid = axPid(root), of = of
+    defer { world.places.program = old }
+    world.places.program = { $0 == pid ? Running(pid: pid, app: "", bundleId: of) : old($0) }
+    return mac.run(["verb": "set", "value": value], on: el)
+  }
+}
+private func panelCases() -> [(String, Bool)] {
+  /// `drags`: how many it takes. `point`: how much one point of the pointer is.
+  func goes(_ name: String, _ s: PanelSlider, _ value: String, to want: Double, drags: Int, point: Double = 100 / 235) -> (String, Bool) {
+    let got = s.set(value)
+    return ("\(name): loudness \(s.loud), \(s.drags), written \(s.mac.sent), \(got)", got.verdict == reached && s.mac.sent.isEmpty && s.drags.count == drags && abs(s.loud - want) <= point && s.mac.number(s.el) == s.loud)
+  }
+  let first = PanelSlider(at: 50), there = PanelSlider(at: 30), dead = PanelSlider(at: 50, follows: false), other = PanelSlider(at: 50, of: "com.example.player"), behind = PanelSlider(at: 50, front: false), still = PanelSlider(at: 30, front: false)
+  let one = goes("the sound", first, "30%", to: 30, drags: 1, point: 100 / 275), same = there.set("30%"), stuck = dead.set("30%"), written = other.set("30%"), refused = behind.set("30%")
+  return [one, ("from the knob to the goal", first.drags.first.map { $0.from == CGPoint(x: 237.5, y: 120) && abs($0.to.x - 182.5) < 0.01 && $0.to.y == 120 } == true),
+    ("there already: nothing goes out", same.verdict == reached && there.mac.quiet), ("it does not follow the pointer: \(stuck)", stuck.verdict == .sent && dead.mac.sent.isEmpty && dead.drags.count == 2),
+    ("a slider of any other program is written to: \(written)", written.verdict == reached && other.mac.sent == ["\(kAXValueAttribute)="] && other.mac.hands.isEmpty),
+    goes("its knob goes less far than it is wide", PanelSlider(at: 50, real: 235), "30%", to: 30, drags: 2), goes("a long way down", PanelSlider(at: 90, real: 235), "10%", to: 10, drags: 2), goes("from the very end", PanelSlider(at: 100), "30%", to: 30, drags: 1), goes("to the very end", PanelSlider(at: 50, real: 235), "100%", to: 100, drags: 1),
+    goes("with a knob of its own", PanelSlider(at: 50, real: 235, knob: true), "30%", to: 30, drags: 1), goes("upright", PanelSlider(at: 50, upright: true), "80%", to: 80, drags: 1), goes("upright, with a knob", PanelSlider(at: 20, real: 235, upright: true, knob: true), "80%", to: 80, drags: 1),
+    goes("from 0 to 1", PanelSlider(at: 0.5, max: 1), "30%", to: 0.3, drags: 1, point: 1 / 275), ("behind: refused: \(refused)", refused.r?.code == .helper && refused.r?.message.contains("Run it without --behind.") == true && behind.mac.quiet), ("behind and there already", still.set("30%").verdict == reached && still.mac.quiet)]
 }
 
 /// A field at "3", on a page or a program's own. It takes text and nothing else; `becomes`: what it makes of that.

@@ -166,6 +166,7 @@ The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `f
 - `select "Notes" "Monday"` marks a text, `select "Notes" "Dear" to "Regards"` all between two; `#2` takes the second one.
 - `caret "Notes" before "Monday"` (or `after`) puts the caret there.
 - `set "Volume" 40%` sets a control: a number, a percentage, a date (`2026-12-31`), a time (`14:30`) or both in quotes.
+  A slider in Control Centre is dragged with the pointer, so with `--behind` it is refused.
 - `pick "Files" "a.txt" "c.txt"` selects exactly these rows, or one value of a pop-up: `pick "Colour" "Red"`.
 - `menu "File > Export > PDF…"` chooses from the menu bar.
 - `click "Mic" --for 2s` holds the button, `click "A" --hold ctrl` is a right click, `drag "a" to "b" --pause 1s` waits
