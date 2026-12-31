@@ -257,11 +257,18 @@ export class ChatsStore {
   /** `rev` of the page that is shown. */
   private shownRev = -1;
 
-  /** One page further back. */
-  older = async (): Promise<void> => {
+  /** One page further back. Asked again while a page is on its way, it answers with that one. */
+  older = (): Promise<void> => {
+    if (this.paging?.visit === this.visit) return this.paging.run;
+    const paging = { visit: this.visit, run: this.pageBack().finally(() => { if (this.paging === paging) this.paging = null; }) };
+    this.paging = paging;
+    return paging.run;
+  };
+  private paging: { visit: number; run: Promise<void> } | null = null;
+  private async pageBack(): Promise<void> {
     const t = this.view.thread;
     const first = this.kept()[0];
-    if (!t || t.older || !t.more || !first) return;
+    if (!t || !t.more || !first) return;
     const visit = this.visit;
     this.setThread({ older: true });
     try {
@@ -274,7 +281,7 @@ export class ChatsStore {
     } finally {
       if (visit === this.visit) this.setThread({ older: false });
     }
-  };
+  }
   /** Loads back until a message fits; false when none does. */
   async reach(fits: (m: ShownChatMessage) => boolean): Promise<boolean> {
     const visit = this.visit;

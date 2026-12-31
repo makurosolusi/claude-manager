@@ -233,6 +233,34 @@ test("a quoted message is reached further back; a missing one is told", async ()
   expect(await store.reach((m) => m.id === "gone")).toBe(false);
 });
 
+test("a quote tapped while an older page is on its way waits for that page instead of saying that it is gone", async () => {
+  const s = server({ a: range(1, 120), b: range(1, 120) });
+  const { store } = made(s);
+  await store.changed();
+  store.open("a");
+  await settle();
+  let let_go = () => {};
+  s.hold = new Promise((r) => { let_go = r; });
+  s.calls = [];
+  void store.older();
+  const found = store.reach((m) => m.id === "25");
+  await settle();
+  expect(s.calls).toEqual(["page a before 71"]);
+  s.hold = null;
+  let_go();
+  expect(await found).toBe(true);
+  // A page still on its way for the chat he left does not hold up the next one.
+  store.open("b");
+  await settle();
+  s.hold = new Promise(() => {});
+  void store.older();
+  s.hold = null;
+  store.open("a");
+  await settle();
+  await store.older();
+  expect(texts(store)).toHaveLength(2 * CHAT_PAGE);
+});
+
 test("the first look goes back to the first unread message", async () => {
   const s = server({ a: range(1, 120) });
   s.firstUnread = 30;
