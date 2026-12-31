@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { alsoRunFor } from "../src/testing/test.also.ts";
+import { ALSO_RUN, alsoRunFor } from "../src/testing/test.also.ts";
 import { DEPTH2_MAX_TEST_FILES, mapTests, MAX_TEST_FILES } from "../src/testing/test.map.ts";
 
 const repo = join(import.meta.dir, "..");
@@ -33,7 +33,23 @@ test("a change to the handoff menu or its texts selects the terminal tab test th
 test("a change to approvals selects the approvals tests", () => {
   const tests = alsoRunFor(["src/host/approvals.ts"]).map((a) => a.test);
   expect(tests).toContain("test/manager.approvals.test.ts");
-  expect(alsoRunFor(["src/host/unrelated.ts"])).toEqual([]);
+  expect(alsoRunFor(["src/host/unrelated.ts"]).map((a) => a.test)).not.toContain("test/manager.approvals.test.ts");
+  expect(alsoRunFor(["scripts/unrelated.ts"])).toEqual([]);
+});
+
+// T-2609: a frame, an icon without a movement and a link to no page were merged; the tests that forbid them read every file and import none.
+test("a change selects the rule tests that read every file: a page's, all code's and the release notes'", () => {
+  const page = mapTests(repo, ["src/web/components/chats.view.tsx"]).tests;
+  for (const t of ["test/web.calm.surfaces.test.ts", "test/icons.motion.test.ts", "test/web.lang.test.ts", "test/fs.guard.test.ts"]) expect(page).toContain(t);
+  expect(mapTests(repo, ["src/web/icons.motion.css"]).tests).toContain("test/icons.motion.test.ts");
+  const code = mapTests(repo, ["src/host/manager.label.ts"]).tests;
+  expect(code).toContain("test/path.real.test.ts");
+  expect(code).not.toContain("test/web.calm.surfaces.test.ts");
+  expect(mapTests(repo, ["changes/README.md"]).tests).toEqual(["test/changes.links.test.ts"]);
+});
+
+test("every test an entry names exists", () => {
+  expect(ALSO_RUN.flatMap((e) => e.tests).filter((t) => !existsSync(join(repo, t)))).toEqual([]);
 });
 
 test("a test two imports away is selected, after the direct ones; three away is not", () => {
