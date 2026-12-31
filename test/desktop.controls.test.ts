@@ -172,7 +172,7 @@ describe("the rules", () => {
     const key = (keys: string): Act => ({ verb: "key", snap: "s1", keys });
     const field = on("Send to", "AXTextField"), list = on("Files", "AXList");
     for (const keys of ["alt+left", "cmd+right", "cmd+shift+up", "alt+shift+down", "shift+home", "cmd+end"]) expect([keys, verdict(key(keys), field)]).toEqual([keys, go]);
-    for (const keys of ["alt+left", "cmd+up", "cmd+home"]) expect([keys, verdict(key(keys), list)]).toEqual([keys, { ask: "shortcut", name: expect.any(String) }]);
+    for (const keys of ["alt+left", "cmd+up", "cmd+home"]) expect([keys, verdict(key(keys), list)]).toEqual([keys, { unknown: "shortcut", name: "Files" }]);
     expect(verdict(key("ctrl+left"), field)).toEqual(go); // it shows the desktop beside this one
     expect(verdict(key("ctrl+alt+left"), field)).toHaveProperty("ask");
     for (const keys of ["home", "end", "shift+end"]) expect(verdict(key(keys), list)).toEqual(go);

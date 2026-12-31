@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { HelperError } from "../src/desktop/desktop.client.ts";
 import { withNeeds } from "../src/desktop/desktop.controls.ts";
+import { CLAIMLESS } from "../src/desktop/desktop.gate.ts";
 import { parseSteps } from "../src/desktop/desktop.steps.ts";
-import type { Step } from "../src/desktop/desktop.types.ts";
+import { CLAIM_MAX, type Step } from "../src/desktop/desktop.types.ts";
 import { REFUSAL_TEXT, UNDER_OTHER_TEXT } from "../src/desktop/desktop.words.ts";
 import { A, makeRig, see } from "./desktop.rig.ts";
 
@@ -262,6 +263,22 @@ describe("parseSteps", () => {
     expect(behind(numbers, "s1")).toEqual(parseSteps(numbers, { snap: "s1", readSvg: noFile }));
     expect(behind(numbers, "s1").ok).toBe(true);
     expect(behind(numbers)).toMatchObject({ ok: false, line: 1, error: expect.stringContaining("needs --snap") });
+  });
+
+  test("as ends a step with what it leads to", () => {
+    const claim = (text: string, snap?: string) => steps(text, snap)[0]!.claim;
+    expect(steps(`click "Save" in "Settings" as "none"`)).toMatchObject([{ place: { at: "window", title: "Settings" }, claim: { leads: "none", what: "" } }]);
+    expect(claim(`click 412,96 as "send: arrow beside the message"`, "s1")).toEqual({ leads: "send", what: "arrow beside the message" });
+    expect(claim(`key enter as "None: opens  the first result"`)).toEqual({ leads: "none", what: "opens the first result" });
+    expect(claim(`key enter as "pay: ${"x".repeat(500)}"`)!.what).toHaveLength(CLAIM_MAX);
+    // Without it, and as a name.
+    for (const line of [`click "Save"`, `click "as"`, `fill "as" "none"`, `type "as none"`]) expect([line, claim(line)]).toEqual([line, undefined]);
+  });
+
+  test("a bad as names the words or the form", () => {
+    for (const as of [`as "maybe"`, `as ""`, `as "nonesuch: x"`]) expect(fault(`click "Save" ${as}`).error).toContain("none, send, call, delete, pay, post, leave, accept");
+    for (const line of [`key enter as "none" as "send"`, `key enter as none`, `key enter as`, `click "A" as "none" in "B"`]) expect([line, fault(line).error]).toEqual([line, expect.stringContaining("as goes last, once")]);
+    for (const line of [`wait "x" as "none"`, `app "Mail" as "none"`, `wait 500ms as "none"`, `read "Notes" as "none"`, `window "A" front as "none"`]) expect([line, fault(line).error]).toEqual([line, CLAIMLESS]);
   });
 
   test("CRLF and a long line", () => {

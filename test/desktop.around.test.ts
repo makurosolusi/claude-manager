@@ -21,10 +21,10 @@ const on = (program: Partial<Probe>, t: Partial<Target> = {}, over: Partial<Prob
   const p = { ...METER, ...program };
   return { hash: "h", spot: "p", pid: 1, ...p, target: { role: "AXButton", subrole: "", name: "", help: "", context: [p.title], secure: false, trash: false, ...t }, ...over };
 };
-/** "go", the risk asked, or the refusal. */
+/** "go", the risk asked, why nobody knows what it does, or the refusal. */
 const said = (act: Act, p: Probe): string => {
   const v = judge(act, p, new Set(), A);
-  return "go" in v ? "go" : "ask" in v ? v.ask : v.refuse;
+  return "go" in v ? "go" : "ask" in v ? v.ask : "unknown" in v ? v.unknown : v.refuse;
 };
 const click = (over: object = {}): Act => ({ verb: "click", snap: "s", at: { ref: 1 }, ...over });
 const key = (keys: string, over: object = {}): Act => ({ verb: "key", snap: "s", keys, ...over });
@@ -44,16 +44,21 @@ const RISKY: Partial<Target>[] = [
 ];
 
 describe("a control without a name", () => {
-  test("1: goes in a native window with nothing risky around it", () => {
+  test("1: nobody knows what it does, also in a native window with nothing risky around it", () => {
     for (const role of ["AXPopUpButton", "AXMenuButton", "AXDisclosureTriangle", "AXSlider", "AXIncrementor", "AXImage", "AXButton", "AXCheckBox"]) {
-      for (const [how, act] of PRESSES) expect([role, how, said(act, on(METER, { role, context: ["Aperture Size", "R:", "38", "Loading…", METER.title] }))]).toEqual([role, how, "go"]);
+      for (const [how, act] of PRESSES) expect([role, how, said(act, on(METER, { role, context: ["Aperture Size", "R:", "38", "Loading…", METER.title] }))]).toEqual([role, how, "unnamed"]);
     }
-    expect(said(click(), on(METER, {}, { where: "behind" }))).toBe("go");
+    expect(said(click(), on(METER, {}, { where: "behind" }))).toBe("unnamed");
   });
 
-  test("2: asks by every road when a risky word or a question stands around it", () => {
-    // A word in its help names the risk itself.
-    for (const t of RISKY) for (const [how, act] of PRESSES) expect([t, how, judge(act, on(METER, { context: [METER.title], ...t }), new Set(), A)]).toEqual([t, how, { ask: t.help ? expect.any(String) : "unnamed", name: expect.any(String) }]);
+  test("2: never goes by any road when a risky word or a question stands around it", () => {
+    // A word in its help may name the risk itself.
+    for (const t of RISKY) for (const [how, act] of PRESSES) {
+      const verdict = judge(act, on(METER, { context: [METER.title], ...t }), new Set(), A);
+      if (t.help && "ask" in verdict) continue;
+      expect([t, how, verdict]).toEqual([t, how, { unknown: "unnamed", name: "" }]);
+    }
+    expect(said(click(), on(METER, { help: "Send" }))).toBe("send");
     expect(said(pick("Delete"), on(METER, { role: "AXPopUpButton" }))).toBe("delete");
     expect(said(key("space"), on(METER, {}, { effect: "Delete" }))).toBe("delete");
   });
@@ -76,14 +81,13 @@ describe("a control without a name", () => {
     expect(said(choose("File", "x"), on(METER, { role: "AXMenuItem" }))).toBe("unnamed");
   });
 
-  test("goes whatever its kind, by click, space and letters without white space", () => {
+  test("no kind of its own makes it known, by click, space or letters", () => {
     // The last one is no kind of macOS: no list of kinds decides it.
-    for (const role of ["AXUnknown", "AXGroup", "AXImage", "AXScrollArea", "AXCanvasOfItsOwn"]) for (const program of [GRAPHER, METER]) {
-      for (const act of [click(), key("space"), type("sin(x)"), key("a")]) expect([role, act, said(act, on(program, { role }))]).toEqual([role, act, "go"]);
-      expect([role, said(type("a b"), on(program, { role }))]).toEqual([role, "shortcut"]);
-      // A click on a scroll area presses nothing, in every program.
-      if (role !== "AXScrollArea") for (const act of [click(), key("space"), type("abc")]) expect([role, act, said(act, on(program, { role, context: ["Delete"] }))]).not.toEqual([role, act, "go"]);
+    for (const role of ["AXUnknown", "AXGroup", "AXImage", "AXCanvasOfItsOwn"]) for (const program of [GRAPHER, METER]) {
+      for (const act of [click(), key("space"), type("sin(x)"), key("a")]) expect([role, act, said(act, on(program, { role }))]).not.toEqual([role, act, "go"]);
     }
+    // A click on a scroll area presses nothing, in every program.
+    expect([said(click(), on(GRAPHER, { role: "AXScrollArea" })), said(type("a"), on(GRAPHER, { role: "AXScrollArea" }))]).toEqual(["go", "shortcut"]);
   });
 
   test("11: asks when it has no kind, asks something itself, or its surroundings or program are not known", () => {
@@ -92,24 +96,18 @@ describe("a control without a name", () => {
     expect(said(click(), on(METER, { context: undefined }))).toBe("helper");
     expect(said(click(), on(METER, { secure: true }))).toBe("secure");
   });
-
-  test("the verdict stands on what is around it", () => {
-    const leans = (act: Act, p: Probe) => leansOnAround(act, p, new Set(), A);
-    expect([leans(click(), on(METER)), leans(key("space"), on(METER)), leans(type("y"), on(GRAPHER, { role: "AXGroup" }))]).toEqual([true, true, true]);
-    expect(leans(click(), on(METER, { name: "Zoom in" }))).toBe(false);
-  });
 });
 
 describe("letters where no text field is known", () => {
   const FORMULA = "y=x";
 
-  test("5: go in a native program", () => {
-    for (const role of ["AXGroup", "AXImage", "AXWindow", "AXScrollArea"]) for (const act of [type(FORMULA), key("a"), key("shift+a")]) expect([role, act, said(act, on(GRAPHER, { role }))]).toEqual([role, act, "go"]);
+  test("5: nobody knows what they do, also in a native program", () => {
+    for (const role of ["AXGroup", "AXImage", "AXWindow", "AXScrollArea"]) for (const act of [type(FORMULA), key("a"), key("shift+a")]) expect([role, act, said(act, on(GRAPHER, { role }))]).toEqual([role, act, "shortcut"]);
   });
 
-  test("5: a line break stays under the rule for Enter; any other white space asks", () => {
+  test("5: a line break stays under the rule for Enter; other white space changes nothing", () => {
     const at = (effect?: string) => on(GRAPHER, { role: "AXGroup" }, { effect });
-    expect([said(type(`${FORMULA}\n`), at()), said(type(`${FORMULA}\n`), at("Delete"))]).toEqual(["shortcut", "delete"]);
+    expect([said(type(`${FORMULA}\n`), at()), said(type(`${FORMULA}\n`), at("Delete"))]).toEqual(["enter", "delete"]);
     for (const text of ["a\t", " ", "del ", " del", "a b", "a b"]) expect([text, said(type(text), at())]).toEqual([text, "shortcut"]);
     expect(said(type("y=x"), on(GRAPHER, { role: "AXGroup", id: "deleteButton" }))).toBe("shortcut");
   });
@@ -145,10 +143,9 @@ describe("Enter where no default button is known", () => {
   const CONTACTS = { app: "Contacts", bundleId: "com.apple.AddressBook", title: "Contacts" };
   const field = (over: Partial<Target> = {}): Partial<Target> => ({ role: "AXTextField", name: "Company", ...over });
 
-  test("goes in the Mac's own programs, as a key and at the end of a text", () => {
-    for (const role of ["AXUnknown", "AXGroup", "AXTextField", "AXTextArea", "AXList", "AXButton"]) expect([role, said(key("enter"), on(GRAPHER, { role }))]).toEqual([role, "go"]);
-    expect([said(key("enter"), on(CONTACTS, field())), said(type("Bali\n"), on(CONTACTS, field())), said(key("enter"), on(CONTACTS, field(), { where: "behind" }))]).toEqual(["go", "go", "go"]);
-    expect(leansOnAround(key("enter"), on(CONTACTS, field()), new Set(), A)).toBe(true);
+  test("nobody knows in the Mac's own programs either, as a key and at the end of a text", () => {
+    for (const role of ["AXUnknown", "AXGroup", "AXTextField", "AXTextArea", "AXList", "AXButton"]) expect([role, said(key("enter"), on(GRAPHER, { role }))]).toEqual([role, "enter"]);
+    expect([said(key("enter"), on(CONTACTS, field())), said(type("Bali\n"), on(CONTACTS, field())), said(key("enter"), on(CONTACTS, field(), { where: "behind" }))]).toEqual(["enter", "enter", "enter"]);
   });
 
   test("asks with a held key, held down, and pressed several times", () => {
@@ -193,9 +190,8 @@ describe("a program that is not Apple's", () => {
     for (const category of [undefined, ""]) expect(both({ ...BLENDER, category })).toEqual(ASKED);
   });
 
-  test("a page within one of Apple's programs asks", () => {
-    expect(both(METER)).toEqual(["go", "go", "go"]);
-    expect(both(METER, {}, { web: true })).toEqual(ASKED);
+  test("one of Apple's programs is judged as any other, and so is a page within it", () => {
+    expect([both(METER), both(METER, {}, { web: true })]).toEqual([ASKED, ASKED]);
   });
 
   test("the new field is read strictly, and two looks at one target do not differ", () => {

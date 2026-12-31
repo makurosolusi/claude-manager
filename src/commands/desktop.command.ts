@@ -6,11 +6,12 @@ import { CliError } from "../cli.error.ts";
 import { callerOf, type Caller } from "../control/control.caller.ts";
 import { liveApi } from "../control/control.call.ts";
 import type { Api } from "../control/control.types.ts";
+import { readClaim } from "../desktop/desktop.claim.ts";
 import { OLD_DASHBOARD, withNeeds } from "../desktop/desktop.controls.ts";
 import { badInput, BEHIND_ONLY } from "../desktop/desktop.gate.ts";
 import { lookText, runText, screenText } from "../desktop/desktop.look.ts";
 import { parseSteps, readPlace } from "../desktop/desktop.steps.ts";
-import type { Act, ActResult, Agent, AgentCall, Box, Place, Point, Reason, RunView, ScreenView, Snap } from "../desktop/desktop.types.ts";
+import type { Act, ActResult, Agent, AgentCall, Box, Claim, Place, Point, Reason, RunView, ScreenView, Snap } from "../desktop/desktop.types.ts";
 import { heldText, refusalText, SCREEN_DATA_NOTE, timesText, unsureText } from "../desktop/desktop.words.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
@@ -58,7 +59,7 @@ caret "Notes" before "Monday" (or after), pick "Files" "a.txt" "c.txt", set "Vol
 window "Title" front (or move 0,40, size 900x700, fill, left, right, min, full, close; without a title the window at work), file "~/Pictures/a.png" (answers the Open or Save window in front), read "Notes" (whole text; --from 20000 goes on).
 A step may end with its place: click "Save" in "Settings" (later steps stay there), or for this step only in menubar, dock, desktop or notifications.
 A target is the whole name see shows, also with its kind (button "Save"), as the second one ("Save" #2) or by its
-beginning ("Invoice…"; wait also without the …). An element number (12) or a pixel (300,200) needs --snap.
+beginning ("Invoice…"; wait also without the …). An element number (12) or a pixel (300,200) needs --snap. End a pixel, a number without a name and Enter outside a plain text with what it leads to: click 412,96 as "send: arrow beside the message" (none, send, call, delete, pay, post, leave or accept).
 A step noted "sent; nothing changed that can be seen" went out, but no effect was seen: do not send it again; look with see first.
 --behind "<app>" works in the window of a running app without bringing it to the front: the owner keeps his mouse.
 Use it whenever you can; only app, drag, draw, file, hover, double, triple, middle, --hold, --for (held), pixels, menubar, dock,
@@ -73,7 +74,7 @@ One action per call, in the window in front:
   desktop key cmd+s --snap <id>   Press keys, such as enter, tab or cmd+s
   desktop wait [--timeout 90s]    Wait (10m unless you say) until the owner, another agent or a put-away window lets you go on
   desktop release [--close]       Give the Mac to the next agent; closes what you opened (--close: also in front or with text you typed)
-<n> is an element of see, or --px x,y a pixel of the picture (also as --to x,y). --snap is the id that see printed.
+<n> is an element of see, or --px x,y a pixel of the picture (also as --to x,y). --as "none: opens the panel" says what it leads to. --snap is the id that see printed.
 Exit codes: 0 done or sent, 75 try later, 1 refused.`;
 
 export interface DesktopIo {
@@ -138,8 +139,11 @@ const OPTIONS = {
   "no-image": { type: "boolean" }, snap: { type: "string" }, px: { type: "string" }, to: { type: "string" }, by: { type: "string" },
   right: { type: "boolean" }, double: { type: "boolean" }, timeout: { type: "string" },
   json: { type: "boolean" }, zoom: { type: "string" }, rest: { type: "boolean" },
-  behind: { type: "string" }, in: { type: "string" }, screen: { type: "boolean" }, close: { type: "boolean" },
+  behind: { type: "string" }, in: { type: "string" }, screen: { type: "boolean" }, close: { type: "boolean" }, as: { type: "string" },
 } as const;
+const ACT_VERBS = ["click", "drag", "scroll", "type", "key", "file"] as const;
+type ActVerb = (typeof ACT_VERBS)[number];
+const isActVerb = (verb: string | undefined): verb is ActVerb => (ACT_VERBS as readonly unknown[]).includes(verb);
 
 function parse(args: string[]) {
   // `--by -3,0`: parseArgs would read a value that starts with "-" as a flag.
@@ -161,7 +165,7 @@ function parse(args: string[]) {
 type Parsed = ReturnType<typeof parse>;
 
 /** The action of an act verb, checked before it is sent. */
-function actOf(verb: "click" | "drag" | "scroll" | "type" | "key" | "file", { values, positionals }: Parsed): Act {
+function actOf(verb: ActVerb, { values, positionals }: Parsed): Act {
   const rest = positionals.slice(1);
   const snap = values.snap ?? "";
   const word = () => {
@@ -187,6 +191,16 @@ function actOf(verb: "click" | "drag" | "scroll" | "type" | "key" | "file", { va
   const wrong = badInput(act);
   if (wrong) throw bad(wrong);
   return act;
+}
+
+/** What the agent says it leads to. */
+function claimOf({ as }: Parsed["values"]): { claim?: Claim } {
+  if (as === undefined) return {};
+  try {
+    return { claim: readClaim(as) };
+  } catch (err) {
+    throw bad(`--${(err as Error).message}`);
+  }
 }
 
 /** The part of the picture that `see --zoom` asks for. */
@@ -382,13 +396,14 @@ export async function runDesktop(args: string[], io: DesktopIo): Promise<number>
   if (parsed.values.behind !== undefined && verb !== "do" && verb !== "see") throw usageError("desktop", "--behind works with see and do only", USAGE);
   if ((parsed.values.in !== undefined || parsed.values.screen) && verb !== "see") throw usageError("desktop", "--in and --screen work with see only; a step names its place itself, as in 'click \"Save\" in \"Settings\"'", USAGE);
   if (parsed.values.close && verb !== "release") throw usageError("desktop", "--close works with release only", USAGE);
+  if (parsed.values.as !== undefined && !isActVerb(verb)) throw usageError("desktop", "--as works with a single action only; a step says it itself, as in 'key enter as \"none: opens the first result\"'", USAGE);
   if (verb === "wait") return wait(agent, parsed.values.timeout ?? WAIT_DEFAULT, io);
   if (verb === "do") return doSteps(agent, parsed, io);
   if (verb === "picture") return picture(agent, io);
   let call: AgentCall;
   if (verb === "see") call = lookCall(agent, parsed);
   else if (verb === "release") call = { agent, do: "release", ...(parsed.values.close ? { close: true } : {}) };
-  else if (verb === "click" || verb === "drag" || verb === "scroll" || verb === "type" || verb === "key" || verb === "file") call = { agent, do: "act", act: actOf(verb, parsed) };
+  else if (isActVerb(verb)) call = { agent, do: "act", act: actOf(verb, parsed), ...claimOf(parsed.values) };
   else throw usageError("desktop", verb ? `unknown verb ${JSON.stringify(verb.slice(0, 40))}` : "which verb?", USAGE);
   const r = await send(io.api(), call);
   if (!r.ok) return printRefusal(ofAge(call, r), io);

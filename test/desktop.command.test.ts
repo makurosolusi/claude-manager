@@ -57,6 +57,17 @@ describe("what is sent", () => {
     expect(f.sent).toEqual([{ agent: who, do: "act", act: act as never }]);
   });
 
+  test("--as goes with a single action as its claim, never inside the act", async () => {
+    const f = fake([{ ok: true }]);
+    expect(await runDesktop(["key", "enter", "--as", "none: opens the first result", "--snap", "s1"], f.io)).toBe(0);
+    expect(f.sent).toEqual([{ agent: who, do: "act", act: { verb: "key", snap: "s1", keys: "enter" }, claim: { leads: "none", what: "opens the first result" } }]);
+    for (const [args, says] of [[["key", "enter", "--as", "maybe", "--snap", "s1"], "begin with one of none, send"], [["see", "--as", "none"], "--as works with a single action only"], [["do", "key enter", "--as", "none"], "--as works with a single action only"]] as const) {
+      const g = fake([{ ok: true }]);
+      await expect(runDesktop([...args], g.io)).rejects.toThrow(says);
+      expect(g.sent).toEqual([]);
+    }
+  });
+
   test("help puts the exit codes on their own line", () => {
     expect(desktopCommand.usage).toContain("see printed.\nExit codes: 0 done or sent, 75");
   });

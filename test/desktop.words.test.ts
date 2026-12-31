@@ -12,7 +12,8 @@ const WORDS: Record<(typeof RISK_ORDER)[number], string[]> = {
   send: ["send", "submit", "reply", "forward", "share", "post", "invite", "kirim", "mengirim", "kirimkan", "ajukan", "serahkan",
     "balas", "membalas", "teruskan", "meneruskan", "bagikan", "membagikan", "undang", "mengundang", "posting", "tweet", "merge pull request", "confirm merge", "squash and merge", "rebase and merge"],
   publish: ["publish", "release", "deploy", "go live", "terbitkan", "menerbitkan", "publikasikan", "rilis", "merilis", "tayangkan", "menayangkan"],
-  sign: ["sign", "signature", "agree", "accept", "approve", "tanda tangan", "tandatangani", "menandatangani", "setuju", "menyetujui", "terima", "menerima"],
+  sign: ["sign", "signature", "agree", "accept", "approve", "tanda tangan", "tandatangani", "menandatangani", "setuju", "menyetujui", "terima", "menerima",
+    "sign up", "create account", "create an account", "buat akun", "daftar sekarang", "unsubscribe", "berhenti berlangganan"],
   install: ["install", "update now", "uninstall", "pasang", "memasang", "instal", "menginstal", "perbarui", "memperbarui", "copot", "mencopot"],
   login: ["log in", "login", "sign in", "password", "passcode", "authorize", "allow", "unlock", "masuk", "kata sandi", "sandi", "izinkan", "mengizinkan", "otorisasi", "buka kunci", "log out", "sign out", "log keluar", "keluar dari akun"],
 };
@@ -28,6 +29,11 @@ describe("riskOf", () => {
     expect([riskOf(["Ganti"]), riskOf(["GANTI…"]), riskOf(["Keluar"])]).toEqual(["delete", "delete", "login"]);
     expect(riskOf(["Ganti nama", "Keluar dari layar penuh"])).toBeNull();
     for (const word of ["Proceed", "LANJUT", "Lanjutkan"]) expect(isVague(word)).toBe(true);
+  });
+
+  test("daftar is signing up as the whole name, and a list in every other", () => {
+    expect([riskOf(["Daftar"]), riskOf(["DAFTAR…"])]).toEqual(["sign", "sign"]);
+    expect(riskOf(["Daftar isi", "Daftar putar", "Tambah ke daftar putar"])).toBeNull();
   });
 
   test("invisible characters and odd spaces do not hide a word", () => {

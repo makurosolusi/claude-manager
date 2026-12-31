@@ -13,7 +13,7 @@ import { realBrokerDeps } from "../src/server/desktop.deps.ts";
 import { askTitle, detailLine } from "../src/server/desktop.say.ts";
 import { actLimitMs } from "../src/server/desktop.step.ts";
 import { askLine, SAY } from "../src/web/lib/desktop.ts";
-import { A, act, ask, B, C, click, makeRig, MIN, moving, NEVER, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
+import { A, act, ask, B, C, click, makeRig, MIN, moving, NEVER, NONE, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
 import { expectMode } from "./test.platform.ts";
 
@@ -1576,7 +1576,7 @@ test("the card says what the page says, in both languages", () => {
 const typing = (snap: string, text: string): Act => ({ verb: "type", snap, text });
 /** Types, and lets the time pass in which a text field may still come. */
 async function typed(r: Rig, text: string) {
-  const going = act(r, typing(await see(r), text));
+  const going = act(r, typing(await see(r), text), A, NONE);
   await r.rig.advance(2_500, 100);
   return going;
 }
@@ -1617,7 +1617,7 @@ async function turning(r: Rig, before: Probe, after: Probe | HelperError, ms: nu
   r.rig.on.probe = () => (r.rig.now() < at ? { probe: before } : after instanceof HelperError ? Promise.reject(after) : { probe: after });
   const start = r.rig.now();
   let end = -1;
-  const going = act(r, typing(snap, text)).then((got) => ((end = r.rig.now() - start), got));
+  const going = act(r, typing(snap, text), A, NONE).then((got) => ((end = r.rig.now() - start), got));
   await r.rig.advance(3_000, 100);
   return { got: await going, end };
 }
@@ -1844,7 +1844,7 @@ test("case 1: the title or the texts around the target change: pressed, once, at
 /** One action while the screen turns into `turns`: what came of it, how much was pressed and how often it was tried. */
 async function during(r: Rig, first: Probe, turns: (Probe | HelperError)[], a: (snap: string) => Act) {
   const pressed = moving(r, first, turns);
-  const going = act(r, a(await see(r)));
+  const going = act(r, a(await see(r)), A, NONE);
   await r.rig.advance(3_000);
   return [why(await going), pressed.length, r.rig.count("act")];
 }

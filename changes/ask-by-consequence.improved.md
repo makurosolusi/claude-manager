@@ -1,0 +1,1 @@
+**Mouse & keyboard asks for a reason.** You are asked when a step sends, pays, deletes, posts, calls, logs out or accepts something, no longer because a program or a button is unknown. [Open Mouse & keyboard](#/desktop)

@@ -19,7 +19,7 @@ const RISK_RE: Record<WordRisk, RegExp> = {
     "pay|payment|checkout|check out|buy|purchase|order now|place order|subscribe|transfer|donate|withdraw|book now|reserve now",
     "(?:di)?tarik (?:dana|tunai)|(?:menarik|penarikan) (?:dana|tunai)",
     "(?:mem|di)?bayar(?:kan)?|pembayaran|(?:mem|di)?beli(?:kan)?|pembelian|pesan sekarang|buat pesanan",
-    "(?:ber)?langganan|(?:men|di)?transfer(?:kan)?|donasi",
+    "(?<!\\bberhenti )(?:ber)?langganan|(?:men|di)?transfer(?:kan)?|donasi",
   ]),
   delete: whole([
     "delete|remove|erase|move to trash|empty trash|discard|reset",
@@ -39,9 +39,11 @@ const RISK_RE: Record<WordRisk, RegExp> = {
     "publish|release|deploy|go live",
     "(?:me|di)?terbitkan|menerbitkan|(?:mem|di)?publikasikan|(?:me|di)?rilis|(?:di)?tayangkan|menayangkan",
   ]),
-  // "Sign in" and "sign out" are logging in and out, not signing.
+  // "Sign in" and "sign out" are logging in and out, not signing; "sign up" and ending a subscription are an agreement. A bare "Daftar" is in WHOLE_NAME: "Daftar isi" is a list.
   sign: whole([
     "sign(?![ -]?(?:in|out)\\b)|signature|agree|accept|approve",
+    "sign ?up|signup|create (?:(?:a|an|your|my|new) )*account|unsubscribe",
+    "(?:mem|di)?buat akun|daftar (?:sekarang|akun|gratis)|mendaftar|berhenti (?:ber)?langganan",
     "tanda tangan|(?:di)?tandatangani|menandatangani|(?:di)?setuju(?:i)?|menyetujui|(?:di)?terima|menerima",
   ]),
   install: whole([
@@ -58,9 +60,9 @@ const RISK_RE: Record<WordRisk, RegExp> = {
 const CONFIRM_RE = whole(["confirm", "(?:di)?konfirmasi(?:kan)?|mengonfirmasi(?:kan)?"]);
 /** Button names that say nothing either: the dialog's text counts too. */
 const VAGUE = new Set(["ok", "okay", "yes", "continue", "proceed", "ya", "lanjut", "lanjutkan"]);
-/** Words that are risky only as the whole name: "Ganti nama", "Keluar dari layar penuh", "Call log" and "Address book" are not. */
+/** Words that are risky only as the whole name: "Ganti nama", "Keluar dari layar penuh", "Call log", "Address book" and "Daftar putar" are not. */
 const WHOLE_NAME: Partial<Record<string, WordRisk>> = {
-  ganti: "delete", keluar: "login", book: "pay",
+  ganti: "delete", keluar: "login", book: "pay", daftar: "sign",
   comment: "send", "add comment": "send", komentar: "send", call: "send", "call now": "send", "video call": "send", "audio call": "send", "voice call": "send", panggil: "send", telepon: "send",
 };
 
