@@ -64,7 +64,7 @@ export function Strip({ tone, icon: Icon, children, action, role = "status" }: {
 }
 
 /** A message that fills the chat pane. In the middle, so a floating notice at the top right does not lie over it. */
-export const PAGE_MESSAGE = "mx-auto flex w-full max-w-[560px] min-h-[70dvh] flex-col items-center justify-center gap-3 px-4 py-6 text-center";
+export const PAGE_MESSAGE = "mx-auto flex w-full max-w-[560px] min-h-[70dvh] max-sm:min-h-[90dvh] flex-col items-center justify-center gap-3 px-4 py-6 text-center";
 
 /** A `Strip` icon while something connects. */
 export const ConnectingMark = () => <ActMark act="web" size={16} className="text-current" />;
