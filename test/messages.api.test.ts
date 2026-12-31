@@ -132,6 +132,44 @@ describe("GET /api/messages", () => {
     }
   });
 
+  test("a clock set back does not keep an old reading fresh", async () => {
+    const r = rig();
+    await r.read();
+    r.now -= 3_600_000;
+    r.reply = () => ({ apps: [app(WA, "WhatsApp", "7")], unread: [] });
+    expect((await r.read()).apps[0]!.count).toBe(7);
+    expect(r.calls).toBe(2);
+  });
+
+  test("a reading that ends after switching off brings no app back", async () => {
+    const r = rig();
+    const slow = Promise.withResolvers<unknown>();
+    r.reply = () => slow.promise;
+    const first = r.read();
+    r.on = false;
+    expect((await r.read()).state).toBe("off");
+    slow.resolve({ apps: [app(WA, "WhatsApp", "3")], unread: [] });
+    await first;
+    expect((await r.open({ id: WA })).status).toBe(400);
+    expect(r.ran).toEqual([]);
+  });
+
+  test("an older reading that ends last does not replace a newer one", async () => {
+    const r = rig();
+    const slow = Promise.withResolvers<unknown>();
+    r.reply = () => slow.promise;
+    const first = r.read();
+    r.on = false;
+    await r.read();
+    r.on = true;
+    r.reply = () => ({ apps: [app(MAIL, "Mail", "1")], unread: [] });
+    await r.read();
+    slow.resolve({ apps: [app(WA, "WhatsApp", "3")], unread: [] });
+    await first;
+    expect((await r.open({ id: WA })).status).toBe(400);
+    expect((await r.open({ id: MAIL })).status).toBe(200);
+  });
+
   test("case 8: an agent gets 403 before anything is read", async () => {
     const r = rig();
     expect((await r.get({ agent: true })).status).toBe(403);

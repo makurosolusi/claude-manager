@@ -67,15 +67,19 @@ function makeReader(broker: Broker, now: () => number) {
   let last: { done: number | null; reading: Promise<Reading> } | null = null;
   let logged = "";
 
-  async function take(): Promise<Reading> {
+  /** `wanted`: no newer reading and no switching off came in between; only then is anything kept. */
+  async function take(wanted: () => boolean): Promise<Reading> {
     try {
       const apps = chatApps(checked(await broker.badges()), good?.apps ?? []);
-      good = { at: now(), apps };
-      logged = "";
-      return { state: "ok", ...good };
+      const made = { at: now(), apps };
+      if (wanted()) {
+        good = made;
+        logged = "";
+      }
+      return { state: "ok", ...made };
     } catch (err) {
       // A lasting failure is one line, not one for every reading.
-      if (errorText(err) !== logged) console.warn(`messages: reading the badges failed: ${(logged = errorText(err))}`);
+      if (wanted() && errorText(err) !== logged) console.warn(`messages: reading the badges failed: ${(logged = errorText(err))}`);
       const state: MessagesState = err instanceof HelperError && err.code === "permission" ? "permission" : "failed";
       return { state, at: good?.at ?? null, apps: (good?.apps ?? []).map((a) => ({ ...a, badge: null, count: null })) };
     }
@@ -88,8 +92,10 @@ function makeReader(broker: Broker, now: () => number) {
         good = last = null;
         return Promise.resolve({ state: why, at: null, apps: [] });
       }
-      if (last && (last.done === null || now() - last.done < FRESH_MS)) return last.reading;
-      const mine: NonNullable<typeof last> = { done: null, reading: take().finally(() => (mine.done = now())) };
+      // A negative age means the clock was set back: not fresh.
+      const age = last?.done == null ? 0 : now() - last.done;
+      if (last && age >= 0 && age < FRESH_MS) return last.reading;
+      const mine: NonNullable<typeof last> = { done: null, reading: take(() => last === mine).finally(() => (mine.done = now())) };
       last = mine;
       return mine.reading;
     },
