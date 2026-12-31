@@ -99,7 +99,7 @@ function harness(opts: { spawnThrows?: boolean } = {}) {
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 const press = (more: Partial<PressQuestion> = {}): PressQuestion => ({
-  app: "Mail", image: "V0lORE9X", size: [800, 600], px: [10.4, 20.6], crop: "Q1JPUA==", press: { do: "click" }, ...more,
+  app: "Mail", image: "V0lORE9X", size: [800, 600], px: [10.4, 20.6], crop: "Q1JPUA==", press: { on: "control", words: "pressing it" }, ...more,
 });
 const WHERE = "at x=10, y=21 (pixels of this 800x600 picture of the window, from its top left); it is in the middle of the second picture.";
 const TWO = "Program: Mail. First picture: its window. Second picture: the part around one";
@@ -109,15 +109,18 @@ const image = (data: string) => ({ type: "image", source: { type: "base64", medi
 describe("the question", () => {
   const cases: [string, Partial<PressQuestion>, string, string[]][] = [
     ["a click", {}, `${TWO} control, ${WHERE} What does pressing it lead to?`, ["V0lORE9X", "Q1JPUA=="]],
-    ["a key", { press: { do: "key", key: "cmd+shift+k" } }, `${TWO} field that has the focus, ${WHERE} What does pressing cmd+shift+k there lead to?`, ["V0lORE9X", "Q1JPUA=="]],
-    ["typed letters", { press: { do: "type", text: "abc" } }, `${TWO} field that has the focus, ${WHERE} What does typing "abc" there lead to?`, ["V0lORE9X", "Q1JPUA=="]],
-    ["a click without px", { px: undefined, crop: undefined }, `${ONE} What does a click in it lead to?`, ["V0lORE9X"]],
-    ["a key without crop", { crop: undefined, press: { do: "key", key: "enter" } }, `${ONE} What does pressing enter in it lead to?`, ["V0lORE9X"]],
-    ["letters without px", { px: undefined, press: { do: "type", text: "y" } }, `${ONE} What does typing "y" in it lead to?`, ["V0lORE9X"]],
+    ["a key", { press: { on: "field", words: "pressing cmd+shift+k there" } }, `${TWO} field that has the focus, ${WHERE} What does pressing cmd+shift+k there lead to?`, ["V0lORE9X", "Q1JPUA=="]],
+    ["a menu choice", { px: undefined, crop: undefined, press: { on: "menu", words: 'choosing "File > New" in the menu bar' } }, `${ONE} What does choosing "File > New" in the menu bar lead to?`, ["V0lORE9X"]],
     [
-      "long outside text with quotes and control characters",
-      { app: `A"\n\u0007${"b".repeat(80)}`, px: undefined, press: { do: "type", text: `"\t${"z".repeat(50)}` } },
-      `Program: A${"b".repeat(59)}. The picture is its window. What does typing "${"z".repeat(40)}" in it lead to?`,
+      "a protected program: one sentence more at the end",
+      { guarded: true },
+      `${TWO} control, ${WHERE} What does pressing it lead to? In this program one more word is possible: run = a command, a script or a program is started or ended, or a setting of this computer changes.`,
+      ["V0lORE9X", "Q1JPUA=="],
+    ],
+    [
+      "a long program name with quotes and control characters",
+      { app: `A"\n\u0007${"b".repeat(80)}`, px: undefined, crop: undefined, press: { on: "menu", words: 'choosing "Go" in the menu bar' } },
+      `Program: A${"b".repeat(59)}. The picture is its window. What does choosing "Go" in the menu bar lead to?`,
       ["V0lORE9X"],
     ],
   ];
@@ -134,6 +137,9 @@ describe("the question", () => {
 describe("the answer", () => {
   test.each([
     ["none", "none"],
+    ["None.", "none"],
+    ["**none**", "none"],
+    ["run", "run"],
     ["Send", "send"],
     ["send.", "send"],
     ["The arrow opens a panel.\n\nnone", "none"],
@@ -144,6 +150,15 @@ describe("the answer", () => {
     h.asked().answer(text);
     expect(await a).toBe(leads);
     expect(h.records).toEqual([{ purpose: "press_check", why: null }]);
+  });
+
+  test.each(["None of these fit exactly, it sends the message.", "none, or it sends", "It sends.\nNone of the others"])("%j is no none: nobody knows", async (text) => {
+    const h = harness();
+    const a = h.look.ask(press());
+    h.asked().answer(text);
+    await tick();
+    h.asked().answer(text);
+    expect(await a).toBeNull();
   });
 
   test("one retry for an unreadable answer, then null; no picture, app or answer is logged", async () => {

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { idWords, type Lean, looksAround, typedKey } from "./desktop.around.ts";
 import { badClaim } from "./desktop.claim.ts";
 import { badControl, EDGES, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from "./desktop.controls.ts";
+import { alwaysAsks } from "./desktop.guarded.ts";
 import { fileMayLeave, mayLeave } from "./desktop.leaves.ts";
 import { POINTS_MAX, STROKES_MAX } from "./desktop.path.ts";
 import { neverApp, protectedApp } from "./desktop.programs.ts";
@@ -93,16 +94,21 @@ function badScroll(act: Record<string, unknown>): string | null {
   return Number.isFinite(dx) && Number.isFinite(dy) && (dx !== 0 || dy !== 0) ? null : "--by needs two numbers dx,dy that are not both 0.";
 }
 
+/** All points of a drawing this near each other are a press. */
+const PRESS_SPAN = 3;
+const NO_LENGTH = "This line has no length. Use click for a press.";
+
 function badStrokes(strokes: unknown): string | null {
   if (!Array.isArray(strokes) || !strokes.length || strokes.length > STROKES_MAX) return `A drawing has 1 to ${STROKES_MAX} strokes.`;
-  let points = 0;
+  let points = 0, [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const stroke of strokes) {
     if (!Array.isArray(stroke) || !stroke.length) return "Each stroke needs at least one point.";
     points += stroke.length;
     if (points > POINTS_MAX) return `The drawing has more than ${POINTS_MAX} points.`;
     if (!stroke.every((p) => areNumbers(p, 2))) return "Each point of a drawing is two numbers x,y.";
+    for (const [x, y] of stroke as [number, number][]) [left, top, right, bottom] = [Math.min(left, x), Math.min(top, y), Math.max(right, x), Math.max(bottom, y)];
   }
-  return null;
+  return Math.hypot(right - left, bottom - top) <= PRESS_SPAN ? NO_LENGTH : null;
 }
 
 const WINDOW_OPS: Record<WindowOp, true> = { move: true, size: true, fill: true, left: true, right: true, min: true, full: true, close: true };
@@ -379,7 +385,7 @@ export function askKey(agent: Agent, act: Act, probe: Probe): string {
 
 /** The program in front, the one whose panel has the keys and the one a drag ends in: the strictest rule holds. */
 const programsOf = (p: Probe): { bundleId: string; app: string }[] => [p, p.owner, p.end].filter((q) => q !== undefined);
-const isProtected = (p: Probe) => programsOf(p).some((q) => protectedApp(q.bundleId, q.app));
+export const isProtected = (p: Probe): boolean => programsOf(p).some((q) => protectedApp(q.bundleId, q.app));
 
 /** The "Mouse & keyboard" page, in any browser (also one we do not know). An editor or terminal with such a title is asked. */
 export function isOwnPage({ bundleId, app, title }: { bundleId: string; app: string; title: string }): boolean {
@@ -492,7 +498,7 @@ const enterStaysHere = (p: Probe): boolean =>
   KEEPS_HERE.has(keysIn(p)) && !hasNoFocus(p.target) && !p.panel && (!p.opens || (p.opens.kind !== "program" && opensKnown(p.opens)));
 
 /** What no rule can tell the consequence of; the word is the risk of the question about it. */
-export type Unknown = Extract<Risk, "unnamed" | "enter" | "shortcut">;
+export type Unknown = Extract<Risk, "unnamed" | "enter" | "shortcut" | "protected-app">;
 /** A `Verdict`, or that nobody here knows what the action leads to; its name is the element's own, "" without one. ours: in claude-manager's own window. */
 export type Judged = Exclude<Verdict, { ask: Risk }> | { ask: Risk; name: string; ours?: true } | { unknown: Unknown; name: string };
 
@@ -540,11 +546,13 @@ function isClearingCalculator(act: Act, p: Probe, lean: Lean): boolean {
 const NAMELESS_ROLES = new Set(["textfield", "textarea", "combobox", "searchfield", "scrollarea", "scrollbar", "tabgroup", "tab", "row"]);
 const NAMELESS_SUBROLES = new Set(["searchfield", "securetextfield", "tabbutton", "tablerow", "outlinerow"]);
 
-function unnamed(act: Act, probe: Probe): Judged {
-  const t = probe.target;
+const isKnown = (t: Target): boolean => !!nameOf(t) || NAMELESS_ROLES.has(kind(t.role)) || NAMELESS_SUBROLES.has(kind(t.subrole));
+
+/** A drag also by where it ends. */
+function unnamed(act: Act, { target, to }: Probe): Judged {
   // A drawing on something a press would trigger is refused before this.
-  if (nameOf(t) || act.verb === "scroll" || act.verb === "draw" || NAMELESS_ROLES.has(kind(t.role)) || NAMELESS_SUBROLES.has(kind(t.subrole))) return { go: true };
-  return { unknown: "unnamed", name: "" };
+  if (act.verb === "scroll" || act.verb === "draw" || (isKnown(target) && (act.verb !== "drag" || isKnown(to!)))) return { go: true };
+  return { unknown: "unnamed", name: nameOf(target) };
 }
 
 /** A right click, also as ctrl-click: it opens the element's menu. */
@@ -577,6 +585,7 @@ function space(act: Act & { verb: "key" }, probe: Probe): Judged {
 
 const TAB_LEAVES = "A Tab leaves this field. End the text there, look again and type the rest.";
 const ENTER_LEAVES = "Enter leaves this field. End the text there, look again and type the rest.";
+const ENTER_ALONE = "End the text there and press enter as a step of its own.";
 const NO_FIELD = "This is no text field. Use click, then type.";
 const NO_TEXT = "This is no text field: select and caret work only in one.";
 
@@ -650,7 +659,17 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   }
   const ours = isOurWindow(probe) && { ours: true as const };
   if (act.verb === "window") return { ask: "protected-app", name: probe.app, ...ours }; // never its title
-  if ((isProtected(probe) && !looksAround(act, probe)) || ours) return { ask: "protected-app", name: (act.verb === "file" ? "" : aboutOf(act, probe.target)) || probe.app, ...ours };
+  const about = act.verb === "file" ? "" : aboutOf(act, probe.target);
+  if (ours || (isProtected(probe) && alwaysAsks(act, probe))) return { ask: "protected-app", name: about || probe.app, ...ours };
+  const verdict = general(act, probe, into, lean);
+  if (!isProtected(probe) || looksAround(act, probe) || "ask" in verdict || "refuse" in verdict) return verdict;
+  // No name: the agent has to say what it is. A scroll and a drawing need none, as everywhere.
+  const known = act.verb === "drag" && "unknown" in verdict && verdict.unknown === "unnamed" ? "" : about || (act.verb === "key" ? tidy(probe.effect ?? "") : "");
+  return { unknown: "protected-app", name: known || (act.verb === "scroll" || act.verb === "draw" ? probe.app : "") };
+}
+
+/** The rules for every program, once nothing about the place itself decided. */
+function general(act: Act, probe: Probe, into: ReturnType<typeof intoRule>, lean: Lean): Judged {
   if (act.verb === "file") {
     // Saving keeps the file on this Mac.
     if (probe.panel!.kind === "open" && fileMayLeave(probe)) return { ask: "send", name: probe.app };
@@ -701,6 +720,7 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
     const t = probe.target;
     if (NEWLINE_RE.test(act.text)) {
       const verdict = enter(probe, false, act.text);
+      if ("unknown" in verdict && !isTextField(t)) return { refuse: "bad-input", what: ENTER_ALONE };
       if (!("go" in verdict)) return verdict;
     }
     if (DIGIT_FIELDS.has(kind(t.role)) && DIGITS_RE.test(act.text)) return { go: true };

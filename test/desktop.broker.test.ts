@@ -1711,10 +1711,14 @@ test("field 6: a password field comes instead: secure, nothing typed", async () 
   expect([why(got), end, r.rig.count("act"), r.rig.count("card")]).toEqual(["secure", 100, 0, 0]);
 });
 
-test("field 7, 13: a protected app asks at once, and fill has its own refusal at once", async () => {
-  const r = makeRig(), list = focused("AXList", "", { app: "Terminal", bundleId: "com.apple.Terminal" });
-  const { got, end } = await turning(r, list, list, 0);
-  expect([(got as { held: { risk: string } }).held.risk, end]).toEqual(["protected-app", 0]);
+test("field 7, 13: Enter in a protected app asks at once, its list takes no text, and fill has its own refusal at once", async () => {
+  const over = { app: "Terminal", bundleId: "com.apple.Terminal" }, list = focused("AXList", "", over);
+  const { got, end } = await turning(makeRig(), list, list, 0);
+  expect([why(got), end]).toEqual(["bad-input", 2_000]);
+  const r = makeRig(), from = r.rig.now();
+  r.rig.probe = focused("AXTextArea", "shell", over);
+  expect(await act(r, { verb: "key", snap: await see(r), keys: "enter" })).toMatchObject({ held: { risk: "protected-app" } });
+  expect(r.rig.now()).toBe(from);
   const f = makeRig();
   f.rig.probe = focused("AXList");
   expect(await act(f, { verb: "fill", snap: await see(f), at: { ref: 1 }, text: "x" })).toMatchObject({ refused: "bad-input", message: expect.stringContaining("This is no text field.") });

@@ -276,7 +276,7 @@ describe("parseSteps", () => {
   });
 
   test("a bad as names the words or the form", () => {
-    for (const as of [`as "maybe"`, `as ""`, `as "nonesuch: x"`]) expect(fault(`click "Save" ${as}`).error).toContain("none, send, call, delete, pay, post, leave, accept");
+    for (const as of [`as "maybe"`, `as ""`, `as "nonesuch: x"`]) expect(fault(`click "Save" ${as}`).error).toContain("none, send, call, delete, pay, post, leave, accept, run");
     for (const line of [`key enter as "none" as "send"`, `key enter as none`, `key enter as`, `click "A" as "none" in "B"`]) expect([line, fault(line).error]).toEqual([line, expect.stringContaining("as goes last, once")]);
     for (const line of [`wait "x" as "none"`, `app "Mail" as "none"`, `wait 500ms as "none"`, `read "Notes" as "none"`, `window "A" front as "none"`]) expect([line, fault(line).error]).toEqual([line, CLAIMLESS]);
   });

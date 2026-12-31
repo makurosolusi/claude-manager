@@ -65,9 +65,10 @@ export type StepAct = Exclude<Act, { verb: "draw" }> extends infer A ? A extends
 /**
  * What a press leads to. none: one more press puts it back. send: something goes out to somebody. call: a call starts. delete: something of
  * the owner is removed. pay: money moves or an order is placed. post: others can see it. leave: he leaves or ends a call, a meeting or a
- * session. accept: somebody or something gets access, a permission or an agreement.
+ * session. accept: somebody or something gets access, a permission or an agreement. run: a command, a script or a program is started or
+ * ended, or a setting of this computer changes.
  */
-export const CONSEQUENCES = ["none", "send", "call", "delete", "pay", "post", "leave", "accept"] as const;
+export const CONSEQUENCES = ["none", "send", "call", "delete", "pay", "post", "leave", "accept", "run"] as const;
 export type Consequence = (typeof CONSEQUENCES)[number];
 /** The agent's own word on a press, the end of a step: `as "send: arrow beside the message"`. It may raise a question and never takes one away. what: "" when it said none. */
 export interface Claim { leads: Consequence; what: string }

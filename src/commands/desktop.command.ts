@@ -59,7 +59,7 @@ caret "Notes" before "Monday" (or after), pick "Files" "a.txt" "c.txt", set "Vol
 window "Title" front (or move 0,40, size 900x700, fill, left, right, min, full, close; without a title the window at work), file "~/Pictures/a.png" (answers the Open or Save window in front), read "Notes" (whole text; --from 20000 goes on).
 A step may end with its place: click "Save" in "Settings" (later steps stay there), or for this step only in menubar, dock, desktop or notifications.
 A target is the whole name see shows, also with its kind (button "Save"), as the second one ("Save" #2) or by its
-beginning ("Invoice…"; wait also without the …). An element number (12) or a pixel (300,200) needs --snap. End a pixel, a number without a name and Enter outside a plain text with what it leads to: click 412,96 as "send: arrow beside the message" (none, send, call, delete, pay, post, leave or accept).
+beginning ("Invoice…"; wait also without the …). An element number (12) or a pixel (300,200) needs --snap. End a pixel, a number without a name and Enter outside a plain text with what it leads to: click 412,96 as "send: arrow beside the message" (none, send, call, delete, pay, post, leave, accept or run).
 A step noted "sent; nothing changed that can be seen" went out, but no effect was seen: do not send it again; look with see first.
 --behind "<app>" works in the window of a running app without bringing it to the front: the owner keeps his mouse.
 Use it whenever you can; only app, drag, draw, file, hover, double, triple, middle, --hold, --for (held), pixels, menubar, dock,

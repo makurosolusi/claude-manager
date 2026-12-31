@@ -188,9 +188,10 @@ describe("refusals and protected windows", () => {
 
   test.each([
     ["Terminal", "com.apple.Terminal"], ["Installer", "com.apple.installer"], ["Code", "com.microsoft.VSCode"],
-  ])("%s asks for clicking, typing and scrolling", (app, bundleId) => {
-    const p = probe({ name: "Body" }, { app, bundleId });
-    for (const act of [click, type("ls"), { verb: "scroll", snap: "s1", at: { ref: 1 }, dx: 0, dy: 3 } as Act]) expect(run(act, p)).toEqual({ ask: "protected-app", name: "Body" });
+  ])("%s: clicking and typing need a witness, a scroll does not", (app, bundleId) => {
+    const p = probe({ role: "AXTextArea", name: "Body" }, { app, bundleId });
+    for (const act of [click, type("ls")]) expect(run(act, p)).toEqual({ unknown: "protected-app", name: "Body" });
+    expect(run({ verb: "scroll", snap: "s1", at: { ref: 1 }, dx: 0, dy: 3 }, p)).toEqual({ go: true });
   });
 
   test("a claude-manager window asks", () => {
@@ -219,10 +220,11 @@ describe("yes keys", () => {
     expect(run(click, probe({ name: "Send all" }), yes)).toMatchObject({ ask: "send" });
     expect(run(click, probe({ name: "Send", context: ["to everyone"] }), yes)).toMatchObject({ ask: "send" });
     expect(run({ ...click, button: "right" } as Act, p, yes)).toMatchObject({ ask: "send" });
-    const term = probe({ name: "Body" }, { bundleId: "com.apple.Terminal" });
+    const term = probe({ role: "AXTextArea", name: "Body" }, { bundleId: "com.apple.Terminal" });
     const typed = new Set([askKey(A, type("ls"), term)]);
     expect(run(type("ls"), term, typed)).toEqual(go);
-    expect(run(type("rm -rf x"), term, typed)).toMatchObject({ ask: "protected-app" });
+    expect(run(type("rm -rf x"), term, typed)).toMatchObject({ unknown: "protected-app" });
+    expect(run(type("ls\n"), term, typed)).toMatchObject({ ask: "protected-app" });
   });
 
   test("two unnamed buttons do not share a yes", () => {
@@ -328,12 +330,12 @@ describe("the space bar", () => {
     expect(run(space, probe({}, { effect: "Play" }))).toEqual(unnamed);
   });
 
-  test("a Save window that would replace a file, and a protected program, ask as before", () => {
+  test("a Save window that would replace a file asks as before, a protected program needs a witness", () => {
     const replace = probe({ name: "Replace" }, { panel: { kind: "save", button: "Replace", own: true } });
     expect(run(space, replace)).toEqual(run(click, replace));
     expect(run(space, replace)).toHaveProperty("ask");
     const terminal = probe({ role: "AXTextArea", name: "shell" }, { app: "Terminal", bundleId: "com.apple.Terminal" });
-    expect(run(space, terminal)).toEqual({ ask: "protected-app", name: "shell" });
+    expect(run(space, terminal)).toEqual({ unknown: "protected-app", name: "shell" });
   });
 });
 
@@ -533,9 +535,9 @@ describe("no word check where nothing happens by itself", () => {
     expect(run(key("cmd+z"), probe({ role: "AXTextArea" }, { effect: "Undo Send" }))).toEqual({ ask: "send", name: "Undo Send" });
   });
 
-  test("protected apps and unnamed controls still ask", () => {
+  test("in protected apps and on unnamed controls no press goes by the rules alone", () => {
     const term = probe({ role: "AXTextArea" }, { app: "Terminal", bundleId: "com.apple.Terminal" });
-    for (const act of [scroll, click, type("ls"), key("up"), key("cmd+c")]) expect(run(act, term)).toMatchObject({ ask: "protected-app" });
+    for (const act of [click, type("ls"), key("up"), key("cmd+c")]) expect(run(act, term)).toMatchObject({ unknown: "protected-app" });
     expect(run(click, probe())).toMatchObject({ unknown: "unnamed" });
   });
 
@@ -573,13 +575,13 @@ describe("typing where no text field has the keyboard", () => {
     expect(run(type("abc"), probe({ role: "AXTable" }, { bundleId: "com.apple.iWork.Numbers" }))).toMatchObject({ unknown: "shortcut" });
   });
 
-  test("a text field, digits, Calculator, Spotlight, a protected app and fill are as before", () => {
+  test("a text field, digits, Calculator, Spotlight and fill are as before; a protected app's list takes no text either", () => {
     expect(run(type("abc"), probe({ role: "AXTextField" }, finder))).toEqual(go);
     expect(run(type("17"), probe({ role: "AXSlider", name: "Volume" }))).toEqual(go);
     expect(run(type("17"), probe({ role: "AXDateField" }))).toEqual(go);
     expect(run(type("7"), probe({ name: "7" }, { app: "Calculator", bundleId: "com.apple.calculator" }))).toEqual(go);
     expect(run(type("notes"), probe({ role: "AXList" }, { app: "Spotlight", bundleId: "com.apple.Spotlight" }))).toEqual(go);
-    expect(run(type("ls"), probe({ role: "AXList" }, { app: "Terminal", bundleId: "com.apple.Terminal" }))).toMatchObject({ ask: "protected-app" });
+    expect(run(type("ls"), probe({ role: "AXList" }, { app: "Terminal", bundleId: "com.apple.Terminal" }))).toEqual(noField);
     expect(run({ verb: "fill", snap: "s1", at: { ref: 1 }, text: "x" }, probe({ role: "AXList" }, finder))).toMatchObject({ refuse: "bad-input", what: expect.stringContaining("This is no text field.") });
   });
 
@@ -587,10 +589,11 @@ describe("typing where no text field has the keyboard", () => {
     const waits = (act: Act, p: Probe, yes = new Set<string>()) => missesField(act, p, yes, A);
     const list = probe({ role: "AXList" }, finder), web = probe({ role: "AXWebArea" });
     expect([waits(type("abc"), list), waits(type("abc\n"), list), waits(type("abc"), web), waits(type("a".repeat(501)), web)]).toEqual([true, true, true, true]);
+    expect(waits(type("ls"), probe({ role: "AXList" }, { bundleId: "com.apple.Terminal" }))).toBe(true);
     expect(waits(type("abc"), web, new Set([askKey(A, type("abc"), web)]))).toBe(false);
     const others: [Act, Probe][] = [
       [type("abc"), probe({ role: "AXTextField" })], [type("abc"), probe({ role: "AXTextField", secure: true })], [type("abc"), probe({ role: "AXTextField", name: "Password" })],
-      [type("ls"), probe({ role: "AXList" }, { bundleId: "com.apple.Terminal" })], [type("abc"), probe({ role: "AXList" }, { app: "1Password", bundleId: "com.1password.1password" })],
+      [type("ls\n"), probe({ role: "AXList" }, { bundleId: "com.apple.Terminal" })], [type("abc"), probe({ role: "AXList" }, { app: "1Password", bundleId: "com.1password.1password" })],
       [{ verb: "fill", snap: "s1", at: { ref: 1 }, text: "x" }, list], [key("space"), probe({ role: "AXWindow" })], [type("abc"), {} as Probe],
     ];
     for (const [act, p] of others) expect([act, p, waits(act, p)]).toEqual([act, p, false]);
@@ -663,8 +666,8 @@ describe("detailOf", () => {
 });
 
 describe("a question shows the whole text", () => {
-  const terminal = probe({ name: "Body" }, { app: "Terminal", bundleId: "com.apple.Terminal" });
-  const asked = { ask: "protected-app", name: "Body" } as const;
+  const terminal = probe({ role: "AXTextArea", name: "Body" }, { app: "Terminal", bundleId: "com.apple.Terminal" });
+  const asked = { unknown: "protected-app", name: "Body" } as const;
   const refused = "The owner must be able to read what he allows. Type at most 500 characters at a time here.";
 
   test("500 characters are asked about, 501 cannot be", () => {
@@ -722,8 +725,8 @@ describe("fill is judged like type", () => {
     const p = field("Body", terminalApp);
     const yes = new Set([askKey(A, fill("A"), p)]);
     expect(run(fill("A"), p, yes)).toEqual(go);
-    expect(run(fill("B"), p, yes)).toMatchObject({ ask: "protected-app" });
-    expect(run(type("A"), p, yes)).toMatchObject({ ask: "protected-app" });
+    expect(run(fill("B"), p, yes)).toMatchObject({ unknown: "protected-app" });
+    expect(run(type("A"), p, yes)).toMatchObject({ unknown: "protected-app" });
   });
 
   test("the owner is shown the text, 500 characters at most", () => {
@@ -752,10 +755,10 @@ describe("hover, hold, draw and disabled", () => {
     expect(run(held("shift", "cmd"), p, new Set([askKey(A, held("cmd", "shift"), p)]))).toEqual(go);
   });
 
-  test("a drawing goes without a name, asks in a protected app and by risky words", () => {
+  test("a drawing goes without a name, not by itself in a protected app, and asks by risky words", () => {
     expect(run(line, probe({ role: "AXScrollArea" }, { app: "TextEdit", bundleId: "com.apple.TextEdit" }))).toEqual(go);
     expect(run(line, probe({ role: "AXGroup" }))).toEqual(go);
-    expect(run(line, probe({ role: "AXScrollArea" }, terminalApp))).toEqual({ ask: "protected-app", name: "Terminal" });
+    expect(run(line, probe({ role: "AXScrollArea" }, terminalApp))).toEqual({ unknown: "protected-app", name: "Terminal" });
     expect(run(line, probe({ role: "AXGroup", name: "Kirim" }))).toMatchObject({ ask: "send" });
     expect(run(line, probe({ role: "AXGroup", name: "Bin", trash: true }))).toMatchObject({ ask: "delete" });
     const canvas = probe({ role: "AXGroup", name: "Kanvas" }, { to: target({ role: "AXGroup", name: "Sampah", trash: true }) });
@@ -886,7 +889,17 @@ describe("bad input and errors", () => {
   });
 
   test("the largest drawing is fine", () => {
-    expect(badInput({ verb: "draw", snap: "s", strokes: Array(400).fill(Array(50).fill([-1.5, 2])) })).toBeNull();
+    expect(badInput({ verb: "draw", snap: "s", strokes: Array(400).fill([...Array(49).fill([-1.5, 2]), [9, 2]]) })).toBeNull();
+  });
+
+  test("16: a drawing without length is a press and refused; a line goes as before", () => {
+    const said = "This line has no length. Use click for a press.";
+    const draw = (...strokes: [number, number][][]) => ({ verb: "draw", snap: "s", strokes }) as Act;
+    for (const act of [draw([[5, 5]]), draw([[5, 5], [5, 5]]), draw([[5, 5], [8, 5]]), draw([[5, 5]], [[5, 6]])]) expect([act, badInput(act)]).toEqual([act, said]);
+    for (const act of [draw([[5, 5], [9, 5]]), draw([[5, 5], [5, 5], [5, 9]]), draw([[5, 5]], [[50, 5]])]) {
+      expect([act, badInput(act)]).toEqual([act, null]);
+      expect(run(act, probe({ role: "AXGroup" }))).toEqual(go);
+    }
   });
 
   test.each([

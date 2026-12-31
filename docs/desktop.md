@@ -28,11 +28,16 @@ macOS may later turn a permission off, or ask about Screen Recording again. The 
 ## When it asks
 
 An agent asks before it pays, sends, calls, publishes, deletes, logs in, installs or signs something; before it acts in
-System Settings, a terminal, a code editor, a launcher such as Raycast, Installer, Disk Utility, Activity Monitor or
-this app itself; and before it ends a program or process, as with Quit or Force Quit. In System Settings, Disk Utility and Activity Monitor looking around goes without a question: choosing a row or tab, scrolling, and clicking or typing in the search field; in Activity Monitor also sorting by a column. In programs it need not ask in, a button that only says Stop goes too, unless it says that it stops a program or process.
+this app itself; and before it ends a program or process, as with Quit or Force Quit.
+
+In a program that can run commands or change the Mac (System Settings, a terminal, a code editor, Script Editor, a launcher such as Raycast,
+Installer, Disk Utility, Activity Monitor) a second look at the picture says what each step leads to: you are asked when it runs or changes
+something, or when the look cannot tell. Scrolling and marking text go at once. These always ask there: Enter without a button that has a name, a line break in typed text, pasting,
+a middle click, answering an Open or Save window, dropping something into such a program, closing its window and quitting it.
+In System Settings, Disk Utility and Activity Monitor looking around goes without a question: choosing a row or tab, and clicking or typing in the search field; in Activity Monitor also sorting by a column. In programs it need not ask in, a button that only says Stop goes too, unless it says that it stops a program or process.
 
 When the screen does not say what a step does (a button without a name, Enter or a shortcut outside a plain text, letters typed where no text
-field is known), the agent must say what it leads to. If it says send, call, delete, pay, post, leave or accept, you are asked. If it says that nothing
+field is known), the agent must say what it leads to. If it says send, call, delete, pay, post, leave, accept or run, you are asked. If it says that nothing
 follows, a second look at the picture checks that; you are asked only when that look sees something else or cannot tell. A program being new or unknown is never the reason.
 
 You choose what is asked:
@@ -179,7 +184,7 @@ The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `f
   asked; where a program may draw its own editor, the agent first says what typing there leads to.
 - `click 412,96 as "send: arrow beside the message"` or `key enter as "none: opens the first result"` ends a step with what it leads to. Agents always add it to a
   click in pixels, a number without a name in the list and Enter outside a plain text. The first word is one of `none`, `send`, `call`, `delete`, `pay`, `post`,
-  `leave` and `accept`; `none` only when one more press puts it back. A single command takes `--as "…"`.
+  `leave`, `accept` and `run` (a command, a script or a program starts or ends, or a setting of the Mac changes); `none` only when one more press puts it back. A single command takes `--as "…"`.
 - `read "Notes"` gives the agent the whole text of that element, also what is not in view; `read` alone that of the document, page, table or list at work. One answer holds 20,000 characters (`--from 20000` goes on), one list 60,000. The text is not kept in the audit, on the page or anywhere else.
 
 - `select "Notes" "Monday"` marks a text, `select "Notes" "Dear" to "Regards"` all between two; `#2` takes the second one.

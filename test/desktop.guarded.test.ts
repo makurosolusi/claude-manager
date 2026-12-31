@@ -1,0 +1,216 @@
+import { describe, expect, test } from "bun:test";
+import { judge } from "../src/desktop/desktop.gate.ts";
+import { type Act, type ActResult, type Ask, type Claim, type Consequence, type Probe, SPEAKS, type Target } from "../src/desktop/desktop.types.ts";
+import { pressOf } from "../src/server/desktop.witness.ts";
+import { A, act, makeRig, NONE, probeOf, type Rig, see, target, VIEW, why } from "./desktop.rig.ts";
+
+// Programs that can run commands or change the Mac are judged by what a step leads to, and the second look is asked in the
+// words of what is done. The numbers are the cases of the brief (task #715).
+
+const SCRIPTS = { app: "Script Editor", bundleId: "com.apple.ScriptEditor2" }, TERMINAL = { app: "Terminal", bundleId: "com.apple.Terminal" };
+const MONITOR = { app: "Activity Monitor", bundleId: "com.apple.ActivityMonitor" }, AUTOMATOR = { app: "Automator", bundleId: "com.apple.Automator" };
+const SETTINGS = { app: "System Settings", bundleId: "com.apple.systempreferences" }, NEW = { app: "New", bundleId: "com.example.new" };
+const on = (app: object, name: string, role: string, over: Partial<Probe> = {}, t: Partial<Target> = {}): Probe => probeOf(name, { ...app, title: "Untitled", target: target(name, { role, ...t }), ...over });
+const shell = (over: Partial<Probe> = {}) => on(TERMINAL, "shell", "AXTextArea", over);
+
+type Bare<T> = T extends Act ? Omit<T, "snap"> : never;
+type Step = Bare<Act>;
+const at = { ref: 1 };
+const click = (over: object = {}): Step => ({ verb: "click", at, ...over });
+const key = (keys: string, over: object = {}): Step => ({ verb: "key", keys, ...over });
+const type = (text: string): Step => ({ verb: "type", text });
+const sealed = (step: Step, snap = "s"): Act => ({ snap, ...step }) as Act;
+
+async function go(probe: Probe, step: Step, says?: Claim, word: Consequence | null = null, asks: "risky" | "unknown" | "nothing" = "risky") {
+  const r = makeRig();
+  r.rig.probe = probe;
+  r.rig.on.hello = () => ({ version: "1", grants: { ax: true, screen: true }, speaks: SPEAKS });
+  r.rig.second.word = word;
+  r.rig.config.asks = asks;
+  const got = await act(r, sealed(step, await see(r)), A, says);
+  return { r, got };
+}
+/** How it ended, the presses, the questions and the second looks. */
+const told = ({ r, got }: { r: Rig; got: ActResult }): (string | number)[] => [why(got), r.rig.count("act"), r.rig.count("card"), r.rig.second.asked.length];
+const GOES = ["ok", 1, 0, 1], QUICK = ["ok", 1, 0, 0], ASKED = ["held", 0, 1, 1], AT_ONCE = ["held", 0, 1, 0], BACK = ["bad-input", 0, 0, 0];
+const heldOf = ({ got }: { got: ActResult }): Ask => {
+  if (got.ok || !("held" in got)) throw new Error(`not asked: ${JSON.stringify(got)}`);
+  return got.held as Ask;
+};
+const verdict = (step: Step, p: Probe) => judge(sealed(step), p, new Set(), A);
+
+describe("a protected program", () => {
+  test("1: Script Editor: a shortcut and a menu item with a name need no claim and go when the second look sees nothing", async () => {
+    for (const [p, step, words] of [
+      [on(SCRIPTS, "", "AXTextArea", { effect: "New" }), key("cmd+n"), "pressing cmd+n there"],
+      [on(SCRIPTS, "New", "AXMenuItem"), click(), "pressing it"],
+    ] as const) {
+      const done = await go(p, step, undefined, "none");
+      expect([words, told(done)]).toEqual([words, GOES]);
+      expect(done.r.rig.second.asked[0]).toMatchObject({ app: "Script Editor", guarded: true, press: { words } });
+      expect(told(await go(p, step, NONE, "none"))).toEqual(GOES);
+    }
+  });
+
+  test("2: Activity Monitor: cmd+2 is looked at, a click on a tab goes at once", async () => {
+    const list = on(MONITOR, "Processes", "AXTable");
+    expect(told(await go(list, key("cmd+2"), undefined, "none"))).toEqual(GOES);
+    expect(told(await go(list, key("cmd+2"), undefined, null))).toEqual(ASKED);
+    expect(told(await go(on(MONITOR, "Memory", "AXRadioButton", {}, { subrole: "AXTabButton" }), click()))).toEqual(QUICK);
+  });
+
+  test("3: Run in Script Editor: the second look says run, he is asked with that", async () => {
+    const done = await go(on(SCRIPTS, "Run", "AXButton"), click(), undefined, "run");
+    expect(told(done)).toEqual(ASKED);
+    expect(heldOf(done)).toMatchObject({ risk: "protected-app", leads: "run", name: "Run" });
+  });
+
+  test("4: Enter, a pasted or a typed line and a middle click in a terminal ask at once, whatever is claimed", async () => {
+    const steps: Step[] = [
+      key("enter"), key("shift+enter"), key("enter", { times: 2 }), key("ctrl+m"), key("ctrl+j"), type("ls\n"), type("ls\r"), type("a\nb"),
+      { verb: "fill", at, text: "ls\n" }, key("cmd+v"), key("cmd+shift+v"), click({ button: "middle" }), key("cmd+w"), key("cmd+q"),
+    ];
+    for (const step of steps) for (const says of [NONE, undefined]) {
+      const done = await go(shell(), step, says, "none");
+      expect([step, told(done)]).toEqual([step, AT_ONCE]);
+      expect(heldOf(done).risk).toBe("protected-app");
+    }
+    // The menu command pastes too, and what the second window ends in counts.
+    expect(verdict(click(), on(TERMINAL, "Paste", "AXMenuItem"))).toMatchObject({ ask: "protected-app" });
+    const into = on(NEW, "Card", "AXGroup", { to: target("shell"), end: { pid: 9, windowId: 90, title: "Shell", ...TERMINAL } });
+    expect(verdict({ verb: "drag", at, to: { ref: 2 } }, into)).toMatchObject({ ask: "protected-app" });
+  });
+
+  test("5: Enter on a button with a name is looked at, more than one Enter is not", async () => {
+    const choose = on(AUTOMATOR, "Workflow", "AXList", { effect: "Choose" });
+    expect(told(await go(choose, key("enter"), undefined, "none"))).toEqual(GOES);
+    for (const step of [key("enter", { times: 2 }), key("enter", { ms: 600 }), key("cmd+enter")]) expect([step, told(await go(choose, step, NONE, "none"))]).toEqual([step, AT_ONCE]);
+  });
+
+  test("6: a switch in System Settings asks when the second look says run or nothing", async () => {
+    const wifi = on(SETTINGS, "Wi-Fi", "AXCheckBox", {}, { subrole: "AXSwitch" });
+    for (const word of ["run", null] as const) {
+      const done = await go(wifi, click(), NONE, word);
+      expect([word, told(done), heldOf(done).risk]).toEqual([word, ASKED, "protected-app"]);
+    }
+  });
+
+  test("7: a control without a name goes back to the agent, not to the owner", async () => {
+    expect(told(await go(on(SCRIPTS, "", "AXButton"), click(), undefined, "none"))).toEqual(BACK);
+    expect(told(await go(on(SCRIPTS, "", "AXButton"), click(), NONE, "none"))).toEqual(GOES);
+  });
+
+  test("8: letters in a terminal: the second look gets the exact words", async () => {
+    const done = await go(shell(), type("y"), NONE, "none");
+    expect(told(done)).toEqual(GOES);
+    expect(done.r.rig.second.asked).toEqual([{ app: "Terminal", ...VIEW, press: { on: "field", words: 'typing "y" there' }, guarded: true }]);
+  });
+
+  test("9: the claim run asks in every program, without a second look", async () => {
+    const done = await go(on(NEW, "Next", "AXButton"), click(), { leads: "run", what: "starts the import" }, "none");
+    expect(told(done)).toEqual(AT_ONCE);
+    expect(heldOf(done)).toMatchObject({ risk: "protected-app", leads: "run" });
+  });
+
+  test("the owner's choice: unknown things ask at once, nothing asks nothing, claude-manager's own window always asks", async () => {
+    const next = on(SCRIPTS, "Next", "AXButton");
+    expect(told(await go(next, click(), undefined, "none", "unknown"))).toEqual(AT_ONCE);
+    expect(told(await go(next, click(), undefined, null, "nothing"))).toEqual(QUICK);
+    expect(told(await go(shell(), key("enter"), undefined, null, "nothing"))).toEqual(QUICK);
+    expect(told(await go({ ...next, app: "claude-manager", bundleId: "com.makuro.claude-manager", title: "claude-manager" }, click(), NONE, "none", "nothing"))).toEqual(AT_ONCE);
+  });
+
+  test("a scroll and marked text go at once in every protected program, a wheel over a value does not", async () => {
+    const scroll: Step = { verb: "scroll", at, dx: 0, dy: 3 };
+    for (const app of [SCRIPTS, TERMINAL, MONITOR]) {
+      expect(told(await go(on(app, "", "AXTextArea"), scroll))).toEqual(QUICK);
+      expect(told(await go(on(app, "", "AXTextArea"), { verb: "select", at, text: "ls", mode: "mark" }))).toEqual(QUICK);
+      expect(told(await go(on(app, "Volume", "AXSlider"), scroll))).toEqual(AT_ONCE);
+      expect(told(await go(on(app, "", "AXTextArea"), { ...scroll, hold: ["cmd"] } as Step, NONE, "none"))).toEqual(AT_ONCE);
+    }
+    expect(verdict(scroll, on(TERMINAL, "", ""))).toHaveProperty("unknown");
+  });
+
+  test("a risky word keeps its own question", () => {
+    expect(verdict(click(), on(SETTINGS, "Erase", "AXButton"))).toEqual({ ask: "delete", name: "Erase" });
+  });
+
+  test("17: the windows in which macOS asks for a place or a password are never touched", () => {
+    for (const bundleId of ["com.apple.CoreLocationAgent", "com.apple.LocalAuthentication.UIAgent"]) for (const step of [click(), key("enter"), type("a")]) {
+      expect([bundleId, verdict(step, on({ app: "x", bundleId }, "Allow", "AXButton"))]).toEqual([bundleId, { refuse: "never" }]);
+    }
+  });
+});
+
+describe("what the second look is asked", () => {
+  const button = (over: Partial<Probe> = {}) => on(NEW, "", "AXButton", { view: VIEW, ...over }), field = on(NEW, "Message", "AXTextArea", { view: VIEW });
+  const asked = (step: Step, p = button()) => pressOf(sealed(step), p)?.press ?? null;
+
+  test("10: typed text with a line break in a chat's text area asks for its Enter; outside a field it goes back", async () => {
+    const chat = on(NEW, "Message", "AXTextArea", { enterIn: { web: true, text: "" } });
+    const done = await go(chat, type("hello\n"), NONE, "none");
+    expect(told(done)).toEqual(GOES);
+    expect(done.r.rig.second.asked[0]!.press).toEqual({ on: "field", words: "pressing enter there" });
+    expect(verdict(type("hello\n"), on(NEW, "Board", "AXGroup"))).toEqual({ refuse: "bad-input", what: "End the text there and press enter as a step of its own." });
+  });
+
+  test.each<[string, Step, "control" | "field" | "menu", string]>([
+    ["a click", click(), "control", "pressing it"],
+    ["a double click", click({ count: 2 }), "control", "double-clicking it"],
+    ["a triple click", click({ count: 3 }), "control", "clicking it 3 times"],
+    ["a right click", click({ button: "right" }), "control", "right-clicking it"],
+    ["a middle click", click({ button: "middle" }), "control", "clicking it with the middle button"],
+    ["cmd-click", click({ hold: ["cmd"] }), "control", "clicking it with cmd held down"],
+    ["two held keys", click({ hold: ["shift", "cmd"] }), "control", "clicking it with cmd and shift held down"],
+    ["a hold of 1.5 s", click({ ms: 1_500 }), "control", "holding the mouse button down on it for 2 seconds"],
+    ["a short hold", click({ ms: 300 }), "control", "holding the mouse button down on it for 1 second"],
+    ["a key", key("cmd+shift+k"), "field", "pressing cmd+shift+k there"],
+    ["enter x5", key("enter", { times: 5 }), "field", "pressing enter 5 times there"],
+    ["a held key", key("enter", { ms: 2_000 }), "field", "holding enter down for 2 seconds there"],
+    ["letters", type("abc"), "field", 'typing "abc" there'],
+    ["a fill", { verb: "fill", at, text: "abc" }, "field", 'typing "abc" there'],
+    ["a drag", { verb: "drag", at, to: { ref: 2 } }, "control", "dragging it to another place in this window"],
+    ["a value", { verb: "set", at, value: "40%" }, "control", 'setting it to "40%"'],
+    ["a pick", { verb: "pick", at, rows: ["Red"] }, "control", 'choosing "Red" in it'],
+  ])("11: %s has its own words", (_name, step, where, words) => {
+    expect(asked(step)).toEqual({ on: where, words });
+  });
+
+  test("11: a menu choice is asked with the window's picture alone", () => {
+    const step = sealed({ verb: "choose", path: ["File", "New"] });
+    expect(pressOf(step, button())).toEqual({ app: "New", image: VIEW.image, size: VIEW.size, press: { on: "menu", words: 'choosing "File > New" in the menu bar' } });
+    expect(pressOf(step, on(SCRIPTS, "New", "AXMenuItem", { view: { image: VIEW.image, size: VIEW.size } }))).toMatchObject({ guarded: true });
+  });
+
+  test("11: what has no words of its own is the owner's: another window, two ways at once, several rows, a scroll", async () => {
+    const drag: Step = { verb: "drag", at, to: { ref: 2 } }, end = { pid: 5, windowId: 50, title: "Other", ...NEW };
+    expect(asked(drag, button({ end }))).toBeNull();
+    expect(asked({ ...drag, hold: ["alt"] } as Step)).toBeNull();
+    expect(asked(click({ count: 2, hold: ["cmd"] }))).toBeNull();
+    expect(asked({ verb: "pick", at, rows: ["a", "b"] })).toBeNull();
+    expect(asked({ verb: "scroll", at, dx: 0, dy: 3 })).toBeNull();
+    expect(told(await go(on(NEW, "Card 1", "AXGroup", { to: target(""), end }), drag, NONE, "none"))).toEqual(AT_ONCE);
+  });
+
+  test("12: a text of 1,000 characters stands whole in the question; a longer one or one that would be changed has none", () => {
+    const long = "é".repeat(1_000);
+    expect(asked(type(long), field)).toEqual({ on: "field", words: `typing "${long}" there` });
+    expect(asked(type('display dialog "hi"'), field)).toEqual({ on: "field", words: 'typing "display dialog ”hi”" there' });
+    for (const text of [`${long}x`, "a\tb", "a\u0007"]) expect([text, asked(type(text), field)]).toEqual([text, null]);
+    expect(asked({ verb: "fill", at, text: "" }, field)).toBeNull(); // it empties the field
+  });
+
+  test("14: without the place or the near picture there is no question", async () => {
+    for (const view of [undefined, { ...VIEW, px: undefined }, { ...VIEW, crop: undefined }]) expect([view, asked(click(), button({ view }))]).toEqual([view, null]);
+  });
+
+  test("15: a drag is known only when both ends are", async () => {
+    const drag: Step = { verb: "drag", at, to: { ref: 2 } }, ends = (to: Target) => on(NEW, "Card 1", "AXGroup", { to });
+    expect(verdict(drag, ends(target("")))).toEqual({ unknown: "unnamed", name: "Card 1" });
+    expect(told(await go(ends(target("")), drag, undefined, "none"))).toEqual(BACK);
+    const done = await go(ends(target("")), drag, NONE, "none");
+    expect(told(done)).toEqual(GOES);
+    expect(done.r.rig.second.asked[0]!.press.words).toBe("dragging it to another place in this window");
+    for (const to of [target("Done"), target("", { role: "AXScrollArea" })]) expect(told(await go(ends(to), drag))).toEqual(QUICK);
+  });
+});

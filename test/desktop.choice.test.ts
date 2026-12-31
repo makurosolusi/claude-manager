@@ -115,6 +115,7 @@ describe("a question by what it leads to", () => {
       ["Post in X?", "Terbitkan di X?"],
       ["Leave or end it in X?", "Keluar atau akhiri di X?"],
       ["Agree or give access in X?", "Setujui atau beri akses di X?"],
+      ["Run or change something in X?", "Jalankan atau ubah sesuatu di X?"],
     ]);
     for (const unknown of [undefined, "boom", "constructor"]) expect(leadTitle(unknown, "Send", "X", "en")).toBeNull();
   });

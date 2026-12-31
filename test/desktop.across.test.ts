@@ -146,6 +146,7 @@ describe("the order and where the list goes on", () => {
 
   test("1: from a window, the start lies over the end, which comes to the front for the next step", async () => {
     const m = mac(PICTURES, LETTER);
+    m.to = { role: "AXTextArea" };
     expect(reason(await work(m, `drag "foto.png" in "Pictures" to window "Letter.rtf"\nclick "Bold"`))).toBe("ok");
     expect(sent(m)).toEqual(["place Letter.rtf true", "place Pictures true", "find", "probe", "act", "place Letter.rtf true", "find", "probe", "act"]);
     expect(m.r.rig.calls.find((c) => c.m === "find")!.fields.to).toEqual({ middle: true } satisfies Middle);
@@ -154,9 +155,17 @@ describe("the order and where the list goes on", () => {
 
   test("1: to the desktop the list stays in the window it began in", async () => {
     const m = mac(LETTER, PICTURES);
+    m.to = { role: "AXScrollArea" };
     expect(reason(await work(m, `drag "foto.png" in "Pictures" to desktop\nclick "Name"`))).toBe("ok");
     expect(sent(m)).toEqual(["place desktop false", "place Pictures true", "find", "probe", "act", "find", "probe", "act"]);
     expect(m.front).toBe(PICTURES);
+  });
+
+  test("an end nobody can name goes back to the agent; with its word the owner is asked, as no picture shows both windows", async () => {
+    const m = mac(PICTURES, LETTER), line = `drag "foto.png" in "Pictures" to window "Letter.rtf"`;
+    expect(reason(await work(m, line))).toBe("bad-input");
+    expect(reason(await work(m, `${line} as "none: puts the picture there"`))).toBe("held");
+    expect([m.dropped, m.r.rig.second.asked]).toEqual([[], []]);
   });
 
   test("2: in one window there is one place and none of the new fields", async () => {

@@ -105,9 +105,10 @@ describe("letters where no text field is known", () => {
     for (const role of ["AXGroup", "AXImage", "AXWindow", "AXScrollArea"]) for (const act of [type(FORMULA), key("a"), key("shift+a")]) expect([role, act, said(act, on(GRAPHER, { role }))]).toEqual([role, act, "shortcut"]);
   });
 
-  test("5: a line break stays under the rule for Enter; other white space changes nothing", () => {
+  test("5: a line break goes back to the agent as a step of its own; other white space changes nothing", () => {
     const at = (effect?: string) => on(GRAPHER, { role: "AXGroup" }, { effect });
-    expect([said(type(`${FORMULA}\n`), at()), said(type(`${FORMULA}\n`), at("Delete"))]).toEqual(["enter", "delete"]);
+    expect(judge(type(`${FORMULA}\n`), at(), new Set(), A)).toEqual({ refuse: "bad-input", what: "End the text there and press enter as a step of its own." });
+    expect(said(type(`${FORMULA}\n`), at("Delete"))).toBe("delete");
     for (const text of ["a\t", " ", "del ", " del", "a b", "a b"]) expect([text, said(type(text), at())]).toEqual([text, "shortcut"]);
     expect(said(type("y=x"), on(GRAPHER, { role: "AXGroup", id: "deleteButton" }))).toBe("shortcut");
   });
@@ -162,7 +163,10 @@ describe("Enter where no default button is known", () => {
   });
 
   test("asks in a page, a browser, mail, chat, Siri and every other maker's program", () => {
-    for (const p of ELSEWHERE) for (const role of ["AXTextField", "AXGroup", "AXUnknown"]) for (const act of [key("enter"), type("abc\n")]) expect([p.app, role, said(act, on(p, { role }))]).toEqual([p.app, role, "enter"]);
+    for (const p of ELSEWHERE) for (const role of ["AXTextField", "AXGroup", "AXUnknown"]) {
+      expect([p.app, role, said(key("enter"), on(p, { role }))]).toEqual([p.app, role, "enter"]);
+      expect([p.app, role, said(type("abc\n"), on(p, { role }))]).toEqual([p.app, role, role === "AXTextField" ? "enter" : "bad-input"]);
+    }
     expect(said(key("enter"), on(GRAPHER, { role: "AXGroup" }, { web: true }))).toBe("enter");
     for (const p of [SETTINGS, { app: "Terminal", bundleId: "com.apple.Terminal" }]) for (const act of [key("enter"), key("space"), click()]) expect([p.app, said(act, on(p, { role: "AXUnknown" }))]).toEqual([p.app, "protected-app"]);
   });
@@ -267,16 +271,17 @@ describe("8: System Settings and Disk Utility", () => {
     for (const place of PLACES) for (const [act, t] of steps) expect([place.app, act, t, said(act, on(place, t))]).toEqual([place.app, act, t, "go"]);
   });
 
-  test("everything else asks", () => {
+  test("everything else asks or is looked at", () => {
     const steps: [Act, Partial<Target>, Partial<Probe>?][] = [
       [click(), { role: "AXCheckBox", name: "Wi-Fi" }, { on: true }], [click(), { role: "AXCheckBox" }, { on: false }], [click(), { role: "AXSwitch", name: "Wi-Fi" }], [click(), row, { on: true }], [click(), row, { on: null }],
-      ...["Erase", "First Aid", "Details…", ""].map((name): [Act, Partial<Target>] => [click(), { name }]), [click(), { role: "AXPopUpButton" }], [click(), { role: "AXSlider" }], [scroll, { role: "AXSlider" }], [set("4"), { role: "AXSlider" }],
+      ...["First Aid", "Details…", ""].map((name): [Act, Partial<Target>] => [click(), { name }]), [click(), { role: "AXPopUpButton" }], [click(), { role: "AXSlider" }], [scroll, { role: "AXSlider" }], [set("4"), { role: "AXSlider" }],
       [click(), { role: "AXMenuItem", name: "Show All" }], [choose("View", "Show All"), { role: "AXMenuItem", name: "Show All" }], [click(), { role: "AXRadioButton", name: "Dark" }], [click(), { role: "AXStaticText", name: "Dark" }],
       [key("enter"), search], [type("sound\n"), search], [type("x"), { role: "AXTextField", name: "Network name" }], [type("x"), { role: "AXGroup" }], [key("space"), row], [key("x"), row], [pick("General"), { role: "AXOutline" }],
       [click(), { role: "AXTextField", name: "Network name" }], [click({ button: "right" }), search], [click({ count: 2 }), row], [click({ button: "right" }), row], [click({ hold: ["cmd"] }), row], [click({ ms: 500 }), row], [drag, row, { to: on(SETTINGS, row).target }],
       [click(), row, { owner: { pid: 2, app: "Terminal", bundleId: "com.apple.Terminal" } }], [click(), row, { title: "claude-manager" }], [click(), { ...row, role: "" }], [scroll, { role: "" }],
     ];
     for (const place of PLACES) for (const [act, t, over] of steps) expect([place.app, act, t, said(act, on(place, t, over))]).toEqual([place.app, act, t, "protected-app"]);
+    for (const place of PLACES) expect(judge(click(), on(place, { name: "Erase" }), new Set(), A)).toEqual({ ask: "delete", name: "Erase" });
   });
 
   test("a risky word on a row, a password field and a program known only by its name keep their rules", () => {
@@ -286,10 +291,11 @@ describe("8: System Settings and Disk Utility", () => {
   });
 });
 
-test("9: programs that run commands ask at every step, password managers are refused", () => {
+test("9: in programs that run commands only a scroll goes by the rules alone, password managers are refused", () => {
   const row = { role: "AXRow", name: "General", row: ["General"] };
   const asked = [["Terminal", "com.apple.Terminal"], ["iTerm2", "com.googlecode.iterm2"], ["Code", "com.microsoft.VSCode"], ["Script Editor", "com.apple.ScriptEditor2"], ["Automator", "com.apple.Automator"], ["Shortcuts", "com.apple.shortcuts"], ["Installer", "com.apple.installer"], ["claude-manager", "com.makuro.claude-manager"]] as const;
-  const steps: [Act, Partial<Target>][] = [[click(), row], [click(), {}], [scroll, row], [type("ls"), { role: "AXGroup" }], [key("a"), { role: "AXTextField", subrole: "AXSearchField" }], [type("ls"), { role: "AXTextField", subrole: "AXSearchField" }]];
+  const steps: [Act, Partial<Target>][] = [[click(), row], [click(), {}], [scroll, { role: "AXSlider" }], [type("ls"), { role: "AXGroup" }], [key("a"), { role: "AXTextField", subrole: "AXSearchField" }], [type("ls"), { role: "AXTextField", subrole: "AXSearchField" }]];
   for (const [app, bundleId] of asked) for (const [act, t] of steps) expect([app, act, said(act, on({ app, bundleId }, t))]).toEqual([app, act, "protected-app"]);
+  for (const [app, bundleId] of asked) expect([app, said(scroll, on({ app, bundleId }, row))]).toEqual([app, app === "claude-manager" ? "protected-app" : "go"]);
   for (const bundleId of ["com.1password.1password", "com.apple.Passwords", "com.apple.UserNotificationCenter"]) for (const [act, t] of steps) expect([bundleId, act, said(act, on({ app: "x", bundleId }, t))]).toEqual([bundleId, act, "never"]);
 });

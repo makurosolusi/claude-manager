@@ -1,6 +1,6 @@
 import { tidy } from "./desktop.words.ts";
 
-// The programs agents may never touch, and those in which every action is asked. Pure. Ids and names in lower case; a name backs an id that changed.
+// The programs agents may never touch, and those in which every action needs a witness or the owner. Pure. Ids and names in lower case; a name backs an id that changed.
 
 /** Also what belongs to it: com.google.chrome.app.…, com.jetbrains.pycharm. */
 export const isOf = (id: string, known: Iterable<string>): boolean => [...known].some((k) => id === k || id.startsWith(`${k}.`));
@@ -8,6 +8,7 @@ export const isOf = (id: string, known: Iterable<string>): boolean => [...known]
 const NEVER_IDS = [
   // macOS's own permission windows and our helper's card.
   "com.makuro.claude-manager.desktop", "com.apple.usernotificationcenter", "com.apple.accessibility.universalaccessauthwarn", "com.apple.securityagent", "com.apple.coreservices.uiagent",
+  "com.apple.corelocationagent", "com.apple.localauthentication",
   // Password managers.
   "com.1password", "com.agilebits", "com.bitwarden", "com.apple.passwords", "com.apple.keychainaccess", "org.keepassxc", "com.lastpass", "com.dashlane", "me.proton.pass", "in.sinew",
   "com.nordpass", "com.nordsec.nordpass", "com.markmcguill", "com.hicknhacksoftware.macpass",
@@ -36,5 +37,5 @@ const isIn = (ids: string[], names: Set<string>) => (bundleId: string, name: str
 
 /** An app agents may not touch at all. */
 export const neverApp = isIn(NEVER_IDS, NEVER_APPS);
-/** An app in which every action is asked. */
+/** An app in which nothing goes by the rules alone, but for a scroll and marked text, and for looking around in three of them. */
 export const protectedApp = isIn(PROTECTED_IDS, PROTECTED_APPS);

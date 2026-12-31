@@ -229,6 +229,7 @@ private func isOf(_ id: String, _ known: [String]) -> Bool { known.contains { id
 /// NEVER_IDS and NEVER_APPS of the same file: macOS's permission windows, our own card and password managers. A test compares the lists.
 private let neverIds = [
   "com.makuro.claude-manager.desktop", "com.apple.usernotificationcenter", "com.apple.accessibility.universalaccessauthwarn", "com.apple.securityagent", "com.apple.coreservices.uiagent",
+  "com.apple.corelocationagent", "com.apple.localauthentication",
   "com.1password", "com.agilebits", "com.bitwarden", "com.apple.passwords", "com.apple.keychainaccess", "org.keepassxc", "com.lastpass", "com.dashlane", "me.proton.pass", "in.sinew",
   "com.nordpass", "com.nordsec.nordpass", "com.markmcguill", "com.hicknhacksoftware.macpass",
 ]

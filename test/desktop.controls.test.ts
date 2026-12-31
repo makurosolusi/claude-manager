@@ -133,12 +133,10 @@ describe("the rules", () => {
   });
 
   test("7: a yes covers exactly what was asked", () => {
-    const field = on("Notes", "AXTextArea", {}, { bundleId: "com.apple.Terminal" });
+    const field = on("Notes", "AXTextArea");
     const popup = on("Send to", "AXPopUpButton"), menu = on("Pay", "AXMenuItem"), slider = on("Pay", "AXSlider");
     const pairs: [Probe, Act, Act][] = [
       [popup, pick("Red"), pick("Blue")], [popup, pick("a", "b"), pick("a")], [slider, set("1"), set("2")], [menu, choose("Shop", "Pay"), choose("Bank", "Pay")],
-      [field, mark("a"), mark("b")], [field, mark("a"), mark("a", { end: "b" })], [field, mark("a", { end: "b" }), mark("a", { end: "c" })],
-      [field, mark("a"), mark("a", { nth: 2 })], [field, mark("a"), mark("a", { mode: "before" })], [field, mark("a", { mode: "before" }), mark("a", { mode: "after" })],
     ];
     for (const [p, allowed, other] of pairs) {
       const yes = new Set([askKey(A, allowed, p)]);
@@ -146,6 +144,9 @@ describe("the rules", () => {
       expect(verdict(allowed, p, yes)).toEqual(go);
       expect(verdict(other, p, yes)).toHaveProperty("ask");
     }
+    // Marked text asks only when the agent says that it leads to something.
+    const marks: Act[] = [mark("a"), mark("b"), mark("a", { end: "b" }), mark("a", { end: "c" }), mark("a", { nth: 2 }), mark("a", { mode: "before" }), mark("a", { mode: "after" })];
+    expect(new Set(marks.map((act) => askKey(A, act, field))).size).toBe(marks.length);
   });
 
   test("8: marking text goes in any field but a password's, and only in a field", () => {
@@ -157,7 +158,8 @@ describe("the rules", () => {
   test("switched off, never and protected come first", () => {
     for (const [a, role] of [[mark("a"), "AXTextField"], [set("7"), "AXSlider"], [pick("a"), "AXList"], [choose("File", "Save"), "AXMenuItem"]] as const) {
       expect(verdict(a, on("Volume", role, {}, { enabled: false }))).toEqual({ refuse: "disabled" });
-      expect(verdict(a, on("Volume", role, {}, { bundleId: "com.apple.Terminal", app: "Terminal" }))).toMatchObject({ ask: "protected-app" });
+      const guarded = verdict(a, on("Volume", role, {}, { bundleId: "com.apple.Terminal", app: "Terminal" }));
+      expect(guarded).toMatchObject(a.verb === "select" ? go : { unknown: "protected-app" });
     }
   });
 
@@ -267,7 +269,7 @@ describe("what is written down", () => {
   test("the text to mark and the rows are nowhere but on the card", async () => {
     const terminal = { bundleId: "com.apple.Terminal", app: "Terminal" };
     for (const [line, p, shown] of [
-      [`select "Notes" "halo" to "dunia"`, on("Notes", "AXTextArea", {}, terminal), "halo … dunia"],
+      [`select "Notes" "halo" to "dunia" as "run: starts it"`, on("Notes", "AXTextArea", {}, terminal), "halo … dunia"],
       [`pick "Files" "halo" "dunia"`, on("Files", "AXList", {}, terminal), "“halo”, “dunia”"],
     ] as const) {
       const r = makeRig();

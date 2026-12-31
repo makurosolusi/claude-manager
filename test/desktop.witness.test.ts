@@ -41,7 +41,7 @@ test("1: an unnamed button of a new program goes when both witnesses say none", 
   const r = rigOf(unnamed(), "none");
   expect(told(r, await press(r, NONE))).toEqual(["ok", 1, 0, 1]);
   // The second look gets the pictures and never what the agent said; the press stands on what is around the target.
-  expect(r.rig.second.asked).toEqual([{ app: "New", ...VIEW, press: { do: "click" } }]);
+  expect(r.rig.second.asked).toEqual([{ app: "New", ...VIEW, press: { on: "control", words: "pressing it" } }]);
   expect(r.rig.last("act")).toMatchObject({ expect: "h-", around: "a-" });
   expect(r.rig.audits.at(-1)).toMatchObject({ verb: "click", decision: "allow", leads: "none", by: "look" });
   expect(JSON.stringify([r.rig.audits, r.rig.note, logged])).not.toMatch(/opens the panel|d2luZG93/);
@@ -62,7 +62,7 @@ test("2: the second look names a consequence: asked with it, and his Yes needs n
 });
 
 test("each word has its kind of question, from either witness", async () => {
-  const risks = { send: "send", call: "send", delete: "delete", pay: "pay", post: "publish", leave: "login", accept: "sign" } as const;
+  const risks = { send: "send", call: "send", delete: "delete", pay: "pay", post: "publish", leave: "login", accept: "sign", run: "protected-app" } as const;
   for (const leads of CONSEQUENCES) {
     if (leads === "none") continue;
     const look = rigOf(unnamed(), leads), agent = rigOf(unnamed(), "none");
@@ -76,7 +76,7 @@ test("3: without a claim it goes back to the agent, nobody is asked", async () =
   const r = rigOf(unnamed(), "none");
   const got = await press(r);
   expect(told(r, got)).toEqual(["bad-input", 0, 0, 0]);
-  expect(got).toMatchObject({ message: expect.stringContaining('This has no name. Look at the picture and end the step with what it is and leads to, as "none: …". The first word is one of none, send, call, delete, pay, post, leave, accept; none only when one more press puts it back.') });
+  expect(got).toMatchObject({ message: expect.stringContaining('This has no name. Look at the picture and end the step with what it is and leads to, as "none: …". The first word is one of none, send, call, delete, pay, post, leave, accept, run; none only when one more press puts it back.') });
   expect(await press(r, undefined, key("cmd+k"))).toMatchObject({ refused: "bad-input", message: expect.stringContaining("Nobody can tell what this key does here.") });
   expect(r.rig.count("card")).toBe(0);
 });
@@ -224,7 +224,7 @@ test("10: Enter in a page's field is looked at; Enter in TextEdit goes as before
   for (const [word, end] of [["none", ["ok", 1, 0, 1]], ["post", ["held", 0, 1, 1]]] as const) {
     const r = rigOf(page, word);
     expect(told(r, await press(r, claim("none", "searches"), key("enter")))).toEqual([...end]);
-    expect(r.rig.second.asked[0]!.press).toEqual({ do: "key", key: "enter" });
+    expect(r.rig.second.asked[0]!.press).toEqual({ on: "field", words: "pressing enter there" });
   }
   const edit = rigOf(probeOf("", { app: "TextEdit", bundleId: "com.apple.TextEdit", target: target("", { role: "AXTextArea" }) }));
   expect(told(edit, await press(edit, undefined, key("enter")))).toEqual(["ok", 1, 0, 0]);
@@ -241,7 +241,7 @@ test("11: letters without a field wait for one first, then the two witnesses are
   };
   const said = await typed(NONE);
   expect(told(said.r, said.got)).toEqual(["ok", 1, 0, 1]);
-  expect(said.r.rig.second.asked[0]!.press).toEqual({ do: "type", text: "abc" });
+  expect(said.r.rig.second.asked[0]!.press).toEqual({ on: "field", words: 'typing "abc" there' });
   expect(why((await typed()).got)).toBe("bad-input");
 });
 

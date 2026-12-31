@@ -8,10 +8,12 @@ const TITLES = words<Record<Lead, (app: string) => string>>(
   {
     send: (app) => `Send in ${app}`, call: (app) => `Start a call in ${app}`, delete: (app) => `Delete in ${app}`, pay: (app) => `Pay or order in ${app}`,
     post: (app) => `Post in ${app}`, leave: (app) => `Leave or end it in ${app}`, accept: (app) => `Agree or give access in ${app}`,
+    run: (app) => `Run or change something in ${app}`,
   },
   {
     send: (app) => `Kirim di ${app}`, call: (app) => `Mulai panggilan di ${app}`, delete: (app) => `Hapus di ${app}`, pay: (app) => `Bayar atau pesan di ${app}`,
     post: (app) => `Terbitkan di ${app}`, leave: (app) => `Keluar atau akhiri di ${app}`, accept: (app) => `Setujui atau beri akses di ${app}`,
+    run: (app) => `Jalankan atau ubah sesuatu di ${app}`,
   },
 );
 

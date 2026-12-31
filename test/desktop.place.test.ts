@@ -378,8 +378,8 @@ describe("keys that belong to a panel", () => {
     const calm = { app: "Notes", bundleId: "com.apple.Notes" }, terminal = { app: "Terminal", bundleId: "com.apple.Terminal" }, never = { app: GUARD.app, bundleId: GUARD.bundleId };
     expect(over(calm, never)).toEqual({ refuse: "never" });
     expect(over(never, calm)).toEqual({ refuse: "never" });
-    expect(over(terminal, calm)).toMatchObject({ ask: "protected-app" });
-    expect(over(calm, terminal)).toMatchObject({ ask: "protected-app" });
+    expect(over(terminal, calm)).toMatchObject({ unknown: "protected-app" });
+    expect(over(calm, terminal)).toMatchObject({ unknown: "protected-app" });
     expect(over(calm, SPOTLIGHT)).toEqual({ go: true });
   });
 
