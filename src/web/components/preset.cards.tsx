@@ -68,8 +68,8 @@ export function PresetCards({ presets, active, writable, canApply, busy, onPick,
   const ref = useRef<HTMLDivElement>(null);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const toggle = (id: string) => setOpened((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; });
-  // The dangerous ones come last, whatever order the presets were made in.
-  const shown = [...presets.filter((p) => !isSkip(p)), ...presets.filter(isSkip)];
+  // Skip permissions is the default, so it comes first, whatever order the presets were made in.
+  const shown = [...presets.filter(isSkip), ...presets.filter((p) => !isSkip(p))];
   const move = (e: KeyboardEvent) => {
     const step = STEP[e.key];
     const cards = [...(ref.current?.querySelectorAll<HTMLElement>("[role=radio]") ?? [])];

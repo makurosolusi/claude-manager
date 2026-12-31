@@ -24,7 +24,10 @@ export function defaultModeOf(settings: Settings | undefined, presets: Presets |
   const mode = modeOf(row?.value);
   // Claude Code ignores these two in a project's files, and what it starts in then depends on its version.
   if (mode && (row?.source === "project" || row?.source === "local") && USER_ONLY_MODES.includes(mode)) return null;
-  if (mode === "bypassPermissions" && settings.effective.some((k) => BYPASS_OFF.includes(k.key) && k.value === OFF)) return "default";
+  if (mode === "bypassPermissions" && settings.effective.some((k) => BYPASS_OFF.includes(k.key) && k.value === OFF)) {
+    // What a start then uses (preset.facts.ts `usable`): Auto, or Accept edits where the notes say Auto may not run.
+    return presets ? (presets.notes.length === 0 ? "auto" : "acceptEdits") : null;
+  }
   if (mode && mode !== "auto") return mode;
   // Auto, or nothing set: the server's notes say when Auto may not be there.
   return presets?.notes.length === 0 && (mode || presets.active === "auto") ? "auto" : null;

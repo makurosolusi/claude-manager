@@ -45,11 +45,11 @@ const SAY = words(
       dontAsk: { itself: "Membaca file di proyek Anda dan memakai tool yang sudah Anda izinkan sebelumnya.", asks: "Tidak ada.", never: "Apa pun yang belum Anda izinkan sebelumnya; itu ditolak." },
     },
     bestFor: {
-      auto: "Paling cocok untuk kebanyakan orang: tidak perlu diatur, jarang bertanya.",
+      auto: "Claude memeriksa tiap langkah dan sesekali bertanya.",
       manual: "Paling cocok bila Anda di depan laptop dan menjawab pertanyaan.",
       "accept-edits": "Paling cocok bila Claude mengubah file dan Anda menyetujui perintah.",
       plan: "Paling cocok bila Anda ingin rencana dulu.",
-      skip: "Paling cocok demi kecepatan bila Anda tahu risikonya, di dalam container atau VM.",
+      skip: "Bawaannya: agent bekerja tanpa bertanya.",
     },
     own: "Preset buatan Anda.",
     means: {
@@ -80,6 +80,7 @@ const NOTE = words(
     managedWins: (mode: string) => `Your organization set the starting mode to ${mode}; it wins over the preset.`,
     offBy: (who: string, key: string) => `Turned off by ${who} (${key}).`,
     autoOff: (reason: string) => `Auto isn't available here: ${reason}. With Auto, sessions start in Manual.`,
+    root: "Claude Code refuses this for the root account.",
     reasonOff: (who: string) => `turned off by ${who}`,
     reasonOld: (version: string) => `Claude Code ${version} is too old`,
     reasonModel: (model: string) => `your model ${model} doesn't support it`,
@@ -94,6 +95,7 @@ const NOTE = words(
     managedWins: (mode) => `Organisasi Anda menetapkan mode awal ke ${mode}; itu mengalahkan preset.`,
     offBy: (who, key) => `Dimatikan oleh ${who} (${key}).`,
     autoOff: (reason) => `Auto tidak tersedia di sini: ${reason}. Dengan Auto, sesi mulai dalam mode Manual.`,
+    root: "Claude Code menolak ini untuk akun root.",
     reasonOff: (who) => `dimatikan oleh ${who}`,
     reasonOld: (version) => `Claude Code ${version} terlalu lama`,
     reasonModel: (model) => `model Anda ${model} tidak mendukungnya`,
@@ -123,6 +125,7 @@ const NOTES: typeof REASONS = [
   [/^Your organization set the starting mode to (.+); it wins over the preset\.$/, ([, mode], t) => t.managedWins(mode!)],
   [/^Your organization set the starting mode to (.+)\.$/, ([, mode], t) => t.managed(mode!)],
   [/^Turned off by (.+) \((disableBypassPermissionsMode|disableAutoMode)\)\.$/, ([, by, key], t) => t.offBy(who(by!, t), key!)],
+  [/^Claude Code refuses this for the root account\.$/, (_, t) => t.root],
   [/^Auto isn't available here: (.+)\. With Auto, sessions start in Manual\.$/, ([text, reason], t) => {
     const said = matched(REASONS, reason!, t);
     return said ? t.autoOff(said) : text!;

@@ -266,7 +266,10 @@ describe("S3: the mode that will really apply", () => {
     expect(of?.(settings(key("manual")), presets("manual"))).toBe("default");
     expect(of?.(settings(key("plan", "project", [{ scope: "user", value: "bypassPermissions" }])), presets("skip"))).toBe("plan");
     expect(of?.(settings(key(undefined, null)), presets("auto"))).toBe("auto");
-    expect(of?.(settings(key("bypassPermissions"), { key: "permissions.disableBypassPermissionsMode", value: "disable", source: "managed", overridden: [] }), presets("skip"))).toBe("default");
+    const off = settings(key("bypassPermissions"), { key: "permissions.disableBypassPermissionsMode", value: "disable", source: "managed", overridden: [] });
+    expect(of?.(off, presets("skip"))).toBe("auto");
+    expect(of?.(off, presets("skip", ["Auto isn't available here"]))).toBe("acceptEdits");
+    expect(of?.(off, undefined)).toBeNull();
   });
 
   test("never guessed: unread settings, Auto that may not be there, a project file that is ignored", async () => {

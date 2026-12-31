@@ -50,9 +50,9 @@ describe("preset cards", () => {
     const out = section({ active: null, notes: ["Auto isn't available here: x."], presets: [view("skip", { disabled: "Turned off by your organization." })], projects: [{ name: "shop", path: "~/shop/.claude/settings.json", effect: "Sessions there start in Plan." }] });
     for (const s of ["Your settings", "They stay until you pick a preset", "Auto isn't available here", "Not available: Turned off by your organization.", 'aria-disabled="true"', "~/shop/.claude/settings.json", "Sessions there start in Plan."]) expect(out).toContain(s);
   });
-  test("the dangerous choices come last, marked, whatever order they were made in", () => {
-    const out = section({ presets: [view("skip"), view("auto")] });
-    expect(out.indexOf('data-preset="auto"')).toBeLessThan(out.indexOf('data-preset="skip"'));
+  test("the default, skip permissions, comes first and stays marked, whatever order they were made in", () => {
+    const out = section({ presets: [view("auto"), view("skip")] });
+    expect(out.indexOf('data-preset="skip"')).toBeLessThan(out.indexOf('data-preset="auto"'));
     expect(out).toMatch(/text-tone-danger-fg">Dangerously skip permissions</);
   });
   test("read-only and a source run offer no change, and neither shows a command", () => {

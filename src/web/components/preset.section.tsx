@@ -20,7 +20,7 @@ const SAY = words(
     yours: "Your settings", inEffect: (mode: string) => `are in effect (mode: ${mode}). They stay until you pick a preset.`,
     projects: "Some projects set their own mode", create: "Create your own preset", duplicateTitle: "Duplicate preset", editTitle: "Edit preset",
     save: "Save preset", createUse: "Create and use preset", createOnly: "Create preset",
-    riskTitle: (mode: string) => `${mode}?`, riskBody: (risk: string) => `${risk} Use it only in a container or VM. Claude Code shows its own warning once.`,
+    riskTitle: (mode: string) => `${mode}?`, riskBody: (risk: string) => `${risk} Claude Code shows its own warning once.`,
     /** A duplicate's name is saved, so it is the same in both languages. */
     copyName: (name: string) => `${name} copy`,
   },
@@ -30,7 +30,7 @@ const SAY = words(
     yours: "Pengaturan Anda", inEffect: (mode) => `sedang berlaku (mode: ${mode}). Tetap begitu sampai Anda memilih preset.`,
     projects: "Beberapa proyek menentukan modenya sendiri", create: "Buat preset sendiri", duplicateTitle: "Gandakan preset", editTitle: "Ubah preset",
     save: "Simpan preset", createUse: "Buat dan pakai preset", createOnly: "Buat preset",
-    riskTitle: (mode) => `${mode}?`, riskBody: (risk) => `${risk} Pakai hanya di dalam container atau VM. Claude Code menampilkan peringatannya sendiri satu kali.`,
+    riskTitle: (mode) => `${mode}?`, riskBody: (risk) => `${risk} Claude Code menampilkan peringatannya sendiri satu kali.`,
     copyName: (name) => `${name} copy`,
   },
 );

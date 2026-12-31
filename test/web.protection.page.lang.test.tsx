@@ -10,7 +10,7 @@ import { SleepActive, SleepEnded } from "../src/web/components/policy.sleep.stat
 import { PresetCards } from "../src/web/components/preset.cards.tsx";
 import { PresetEditor } from "../src/web/components/preset.editor.tsx";
 import { SettingsNav } from "../src/web/components/settings.nav.tsx";
-import { cardText, nameProblemText, skipRisk, whyNot } from "../src/web/lib/presets.text.ts";
+import { cardText, nameProblemText, noteText,skipRisk, whyNot } from "../src/web/lib/presets.text.ts";
 import { SECTIONS, searchSettings } from "../src/web/lib/settings.registry.ts";
 import type { PolicyResponse, SleepView } from "../src/server/policy.types.ts";
 import type { PresetView } from "../src/server/presets.types.ts";
@@ -40,7 +40,8 @@ test("section names are English, the search box is Indonesian, and search matche
 test("preset cards and editor are Indonesian, the mode names stay Claude Code's", () => {
   const cards = html(<PresetCards presets={[skip]} active="skip" busy={false} writable canApply onPick={noop} onEdit={noop} onDuplicate={noop} onDelete={noop} />);
   expect(cards).toContain(skip.name);
-  for (const word of ["Aktif", "Gandakan", "Sendiri:", "Bertanya:", "Tidak pernah:", "di dalam container atau VM"]) expect(cards).toContain(word);
+  for (const word of ["Aktif", "Gandakan", "Sendiri:", "Bertanya:", "Tidak pernah:", "Bawaannya: agent bekerja tanpa bertanya."]) expect(cards).toContain(word);
+  expect(noteText("Claude Code refuses this for the root account.")).toBe("Claude Code menolak ini untuk akun root.");
   for (const word of ["By itself:", "Asks:", "Never:", ">Active<", "Duplicate", skip.bestFor, skip.itself, skip.asks, skip.never]) expect(cards).not.toContain(word);
   const policy = { protect: "off", config: null, rows: [], can_apply: true, sleep: null, etag: "e" } as unknown as PolicyResponse;
   const editor = html(<PresetEditor title="Ubah preset" saveLabel="Simpan preset" start={{ name: "", mode: "bypassPermissions", overrides: {}, notes: "" }} others={[]} blocked={{}} policy={policy} busy={false} error={null} activates onSave={noop} onCancel={noop} />);

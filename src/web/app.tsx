@@ -33,6 +33,7 @@ import { words } from "../lang/lang.ts";
 
 // All float above the page and show nothing until something happens: downloaded right after first paint (lazy.page.tsx).
 const PeerNotices = lazyPage("PeerNotices", () => import("@/components/peer.notice.tsx").then((m) => m.PeerNotices), { quiet: true });
+const SkipNotice = lazyPage("SkipNotice", () => import("@/components/skip.notice.tsx").then((m) => m.SkipNotice), { quiet: true });
 const DriveLayer = lazyPage("DriveLayer", () => import("@/components/drive.layer.tsx").then((m) => m.DriveLayer), { quiet: true });
 const RecordingPill = lazyPage("RecordingPill", () => import("@/components/recording.pill.tsx").then((m) => m.RecordingPill), { quiet: true });
 const UpdateDialog = lazyPage("UpdateDialog", () => import("@/components/update.dialog.tsx").then((m) => m.UpdateDialog), { quiet: true });
@@ -181,6 +182,7 @@ export function App() {
       <ShowOffers />
       <UpdateDialog />
       <PeerNotices />
+      <SkipNotice tick={dataVersion} />
       <DriveLayer />
       <CompanionLayer route={route} />
       <RecordingPill />
