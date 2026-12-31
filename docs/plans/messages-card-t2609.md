@@ -1,6 +1,6 @@
 # One card for his messages: Telegram, WhatsApp and others (T-2609)
 
-Facts and sources: docs/research/personal-messengers-2026-12.md (31 Dec 2026). This is the design; nothing is built yet. Building starts after the terminal and the voice work.
+Facts and sources: docs/research/personal-messengers-2026-12.md (31 Dec 2026). This is the design; nothing is built yet. Building starts after the terminal and the voice work. Step 1 file by file: at the end.
 
 ## What he asked
 "A fast Telegram or WhatsApp: for example something in the widget, so I quickly know that a message came in, answer it quickly", also for other apps, "we already have a browser we can use", and my opinion.
@@ -57,3 +57,24 @@ The architect's plan of 31 Dec, shortened:
 - WhatsApp: `(3) WhatsApp`, also with Arabic digits; a plain title is "no number since ...", never 0. Telegram: version K, because version A can put a chat's name in the title; its number is "new since you left".
 - Agents: every command and API refuses the private profile, as for the video one. A program with a shell on the same account could still read the profile's files; that limit is the same for his own browser.
 - Before it is built: memory with one linked WhatsApp (stop above 400 MB), whether the title tells a logout.
+
+## Step 1, file by file (architect's plan of 31 Dec, with my choices)
+Changed against "Decided" above:
+- An app without a badge gets **no number** and the words "No unread badge", never "0": the badge may be switched off or the account signed out.
+- An app that is not in our table counts only when macOS files it under social networking; App Store and System Settings are not messages.
+- The card always exists on a Mac or elsewhere, because the Telegram bot's part lives in it; only the part with the numbers disappears where there is no Dock.
+- Read every 10 s at most, only while a page shows the card; one reading serves all pages for 5 s.
+- The numbers exist only while Mouse & keyboard is on: switching it off removes the helper from the Mac. The card says so with a button.
+- A locked Mac still answers: that is when he looks from his phone.
+
+**A (helper), first, as it is the trial.** `native/desktop/Badges.swift` (new) and one case `badges` in `main.swift`: only the Accessibility check, no `ready()`. `trial/BadgeTrial.swift`. Answer: `{apps:[{id,name,badge,social}]}`, badge "" = none. The reading must look at the `AXError`: only "no value" or "unsupported" mean no badge, everything else is "could not read". Do not raise `SPEAKS`.
+
+**B (server).** `src/messages/messages.apps.ts` (types and table: bundle id, web address, phone link), `src/desktop/desktop.client.ts` (`badges: 3000`; its timeout must not send `cancel`, like `frame`, or it ends an agent's work), `src/server/desktop.broker.ts` (`badges()`: wake, link, call the helper; not through `request()`, which watches the owner's hands), `src/server/messages.api.ts` (GET /api/messages, POST /api/messages/open; agents refused), registration in `api.routes.ts`, `ops.catalog.ts`, `topics.ts`.
+- `GET` → `{state: "ok"|"off"|"permission"|"unsupported"|"failed", at: number|null, here: boolean, apps: [{id, name, badge, count: number|null}]}`; `count` null = the badge is no number.
+- `open {id}`: only an id of the last reading, and only when `here` (a loopback address or one of this Mac, no proxy header; not `!ownerElsewhere`, which says "here" when unsure).
+
+**C (page), after B's first commit.** `workspace.dock.messages.tsx`, `messages.window.ts` (new), `workspace.dock.telegram.tsx` (numbers above, the bot below), `workspace.layout.ts` (id `telegram` stays, title "Messages"/"Pesan"), `view.tab.allow.ts` (`"card:messages": "never"`).
+
+**What it says:** "3 unread" · "New messages" (badge is no number) · "No unread badge" · "No chat app is running on this Mac." · "Turn on Mouse & keyboard to see unread numbers." + button · "Accessibility is off, so the numbers can't be read." + button · "Not known since 14:02." / "Not read yet." · "Your browser blocked the window." + link.
+
+**Still to check:** bundle ids, web addresses and phone links of each app; whether a site's COOP header breaks the second click (a new window instead of the same one).
