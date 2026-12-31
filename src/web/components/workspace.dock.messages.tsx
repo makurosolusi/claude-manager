@@ -253,10 +253,9 @@ function AppRow({ app, here, home, beside, unread, main, onHide }: { app: Messag
     : under && <span className="truncate">{under}</span>;
   const head = (
     <>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm">{name}</span>
-      </span>
-      {unread && <span className={cn("shrink-0 text-xs tabular-nums", isUnread(app) ? "font-medium" : "text-muted-foreground")}>{unread}</span>}
+      {/* In a narrow column the words after the number give way first, then the name. */}
+      <span className="min-w-0 flex-auto truncate text-sm">{name}</span>
+      {unread && <span className={cn("min-w-0 shrink-999 truncate text-xs tabular-nums", isUnread(app) ? "font-medium" : "text-muted-foreground")}>{unread}</span>}
     </>
   );
   const face = (
