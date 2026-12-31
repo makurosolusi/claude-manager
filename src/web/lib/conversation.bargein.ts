@@ -65,26 +65,32 @@ export const BARGE_KEY = "speech.bargeIn";
 export const bargeInOf = (rows: readonly { key: string; value: unknown }[]): boolean => rows.find((r) => r.key === BARGE_KEY)?.value !== false;
 
 const TTL_MS = 10_000;
-let cached: { at: number; on: boolean | null } | null = null; // on null: it could not be read
+/** The newest answer. `seq`: of the request (or save) it came from; on null: it could not be read, and never was. */
+let cached: { at: number; on: boolean | null; seq: number } | null = null;
+let asked = 0; // one per request and save: the later one wins
+let forgot = 0; // answers to requests up to this one are dropped
 /** Forget the answer (a test starts). */
-export const resetBargeIn = (): void => { cached = null; };
+export const resetBargeIn = (): void => { cached = null; forgot = ++asked; };
 /** The switch was just saved: the next read needs no request. */
-export const saveBargeIn = (on: boolean, now: number = Date.now()): void => { cached = { at: now, on }; };
+export const saveBargeIn = (on: boolean, now: number = Date.now()): void => { cached = { at: now, on, seq: ++asked }; };
+/** The newest known value, with no request; null when it was never read. */
+export const lastBargeIn = (): boolean | null => cached?.on ?? null;
 
-/** The saved "Interrupt by talking" switch; `fallback` when it can't be read (on for a conversation that starts). */
-export async function loadBargeIn(now: number = Date.now(), fallback = true): Promise<boolean> {
+/** The saved "Interrupt by talking" switch; while it can't be read, the last known value, else on. */
+export async function loadBargeIn(now: number = Date.now()): Promise<boolean> {
   if (!cached || now - cached.at >= TTL_MS) {
-    const before = cached;
-    let read: NonNullable<typeof cached>;
+    const seq = ++asked;
     try {
-      read = { at: now, on: bargeInOf((await getJson<ConfigView>(CONFIG_PATH)).settings) };
+      const on = bargeInOf((await getJson<ConfigView>(CONFIG_PATH)).settings);
+      if (seq > forgot && (!cached || cached.on === null || seq > cached.seq)) cached = { at: now, on, seq };
     } catch (err) {
       console.warn(`conversation: the interrupt-by-talking setting could not be read: ${err instanceof Error ? err.message : String(err)}`);
-      read = { at: now - TTL_MS + 1000, on: null }; // asked again in a second
+      const retry = now - TTL_MS + 1000; // asked again in a second
+      // A good answer stays as it is; one that is newer than this request also keeps its age.
+      if (seq > forgot && (!cached || seq > cached.seq)) cached = cached && cached.on !== null ? { ...cached, at: retry } : { at: retry, on: null, seq };
     }
-    if (cached === before) cached = read; // else it was saved meanwhile
   }
-  return cached?.on ?? fallback;
+  return lastBargeIn() ?? true;
 }
 
 /** One mic reading counts as a voice while a reply plays: a speech probability of at least BARGE.PROB, or, when the neural model is

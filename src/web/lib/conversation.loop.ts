@@ -4,7 +4,7 @@ import { putReplies } from "@/lib/voice.replies.ts";
 import { CONV, CONV_SAY, countdownOf, endWords, phantomThanks, type ConvState, type Span } from "@/lib/conversation.vad.ts";
 import { hear, liftedOf, record as recordOn, releaseMic, transcribe, type Clip, type Mic, type MicRead } from "@/lib/conversation.mic.ts";
 import { createKept } from "@/lib/conversation.kept.ts";
-import { BARGE, INTERRUPT_MARK, loadBargeIn } from "@/lib/conversation.bargein.ts";
+import { BARGE, INTERRUPT_MARK, lastBargeIn, loadBargeIn } from "@/lib/conversation.bargein.ts";
 import { outcomeOf } from "@/lib/conversation.outcome.ts";
 import { pauseWords } from "@/lib/conversation.pause.ts";
 import { createPauseControl } from "@/lib/conversation.control.ts";
@@ -96,7 +96,6 @@ export function createConversation(d: ConvDeps) {
   let liveSeen = false; // live words have come in this conversation: a sound that brings none is then probably not speech
   let timer: ReturnType<typeof setInterval> | null = null;
   let barge = true; // "Interrupt by talking" of the reply that plays, or of the last one
-  let bargeRead = true; // the setting as last read (at start, then with each sent turn): the next reply takes it
   let named = false; // a clip naming its manager was seen: this host names them all, so an unnamed clip (a notice) is not a reply
   const queue = new ClipQueue(); // this manager's reply clips in turn order (voice.queue.ts)
   let startedAt = 0, quietSince = 0, thinkAt = 0, errors = 0, sendFails = 0;
@@ -144,12 +143,8 @@ export function createConversation(d: ConvDeps) {
     return recordOn(m, d.onLive ? LIVE_FALLBACK.sliceMs : undefined, (b) => preview?.add(b), m.room ? floor.lifted : floor.raw);
   };
   const cue = (name: CueName): Promise<void> => (ctx ? playCueSound(ctx, name, cueChoiceOf(cues, name), (at) => { cueEnd = at; }) : Promise.resolve());
-  /** A turn of his goes out: the setting is read again for the reply to it, which does not wait for the answer. */
-  function readBarge(): void {
-    const g = gen;
-    void loadBargeIn(Date.now(), bargeRead).then((on) => { if (!stale(g)) bargeRead = on; }).catch(warn("the interrupt-by-talking setting was not taken over"));
-  }
-  const sentTone = (): Promise<void> => { readBarge(); return cue("sent"); };
+  // A turn of his goes out: the setting is read again, as it may have changed elsewhere; the reply to it does not wait for the answer.
+  const sentTone = (): Promise<void> => { void loadBargeIn(); return cue("sent"); };
   // Quick answers (T-2373): early question while he speaks; a say or steps end his turn at once.
   const quick = createQuickTurns({ managerId: d.managerId, cut: endTurn, send: d.send, sent: orderSent, otherMs: () => voices.otherMs() });
   const voices = createVoices(); // whose voice is heard (conversation.voice.ts)
@@ -157,7 +152,7 @@ export function createConversation(d: ConvDeps) {
   // Replies: playing the clips and the talk-over wiring (conversation.barge.loop.ts); `r` is the reply's own state.
   const b = createBarge({
     managerId: d.managerId, queue, ctx: () => ctx, kept, mic: () => mic, setMic: (m) => { mic = m; }, state: () => state, go, live, stale, gen: () => gen,
-    nextTurn: () => ++turn, turn: () => turn, barge: () => barge, takeBarge: () => barge !== (barge = bargeRead), paused: () => paused.on, working: d.working, note: (n) => d.onNote(n, null),
+    nextTurn: () => ++turn, turn: () => turn, barge: () => barge, takeBarge: () => barge !== (barge = lastBargeIn() ?? barge), paused: () => paused.on, working: d.working, note: (n) => d.onNote(n, null),
     record, closeMic, restart, listen, startPreview, think, row: holdBack, rowed: () => rowText() !== null,
     sendRow: () => sendHeld(d.managerId), pause: () => paused.pause(), plays: voices.plays, sounded: () => { replyEnd = Date.now(); },
     atBar: voices.atBar,
@@ -288,7 +283,7 @@ export function createConversation(d: ConvDeps) {
     const row: HeldRow = { managerId: d.managerId, text, at: Date.now(), send: () => void (async () => {
       if (waits?.row === row) waits.voice?.claimed(); // through `waits`, so an ended conversation's row leads to no print
       if (mine()) r.interrupted = false; // these words carry the mark
-      if (live()) readBarge();
+      if (live()) void loadBargeIn();
       const failed = await quick.send(words);
       if (mine()) orderSent(failed);
       else if (failed !== null) notSent(failed);
@@ -429,7 +424,7 @@ export function createConversation(d: ConvDeps) {
   }
 
   /** His words went out: the reply heard before is done with, and only a new turn's end counts now. */
-  const answered = (): void => { queue.settle(d.managerId); r.reply = newReply((state === "speaking" || r.held !== null) && r.reply.begun); };
+  const answered = (): void => { queue.settle(d.managerId); r.reply = newReply(); };
 
   /** His words with the mark of a reply he talked over. */
   const withMark = (text: string): string => (r.interrupted ? `${text}\n\n${INTERRUPT_MARK}` : text);
@@ -639,6 +634,8 @@ export function createConversation(d: ConvDeps) {
     if (r.held && (ev as QueuedClip).quick) b.stopReply();
     if (!queue.push(ev, Date.now())) return true; // a stale turn's frame: dropped
     clipQueued(ev, "talk");
+    const { turn: of } = ev as QueuedClip;
+    if (of !== undefined) { r.turns.set(ev.id, of); if (r.turns.size > SAID_MAX) r.turns.delete(r.turns.keys().next().value!); }
     if (ev.text) { r.said.set(ev.id, ev.text); if (r.said.size > SAID_MAX) r.said.delete(r.said.keys().next().value!); }
     if (ev.end && !r.playing && !r.held && queue.over(d.managerId)) r.reply = newReply(); // all of it was heard before its end came
     if (r.playing) { r.ahead ??= b.load(); return true; } // fetched while the current clip plays
@@ -736,7 +733,9 @@ export function createConversation(d: ConvDeps) {
       if ("end" in p) return end(p.end.text, p.end.href);
       wasOn = p.wasOn;
       cues = p.cues;
-      barge = bargeRead = p.bargeIn;
+      barge = p.bargeIn;
+      r.began = null;
+      r.deaf = false;
       if (barge) void resumed.then(() => b.openOut(g)).catch(warn("the reply loopback could not open"));
       claimClips(onClip);
       offStop ??= addSpeechPlayer({ active: () => state === "speaking" || r.held !== null || (hushed && queue.pending()), stop: cutReply,

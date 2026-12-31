@@ -276,10 +276,40 @@ describe("reading the setting", () => {
       expect(await loadBargeIn()).toBe(true);
     });
   });
-  test("unreadable: the caller's value, else on", async () => {
+  test("unreadable and never read: on", async () => {
     await withFetch(async () => new Response("{}", { status: 500 }), async () => {
-      expect(await loadBargeIn(1000, false)).toBe(false);
       expect(await loadBargeIn(1000)).toBe(true);
+    });
+  });
+  const on = () => Response.json({ settings: [] });
+  const broken = () => new Response("{}", { status: 500 });
+  /** Two reads at once; `order` answers them: [which request, with what]. */
+  async function race(order: [0 | 1, () => Response][]): Promise<boolean> {
+    const answers: ((r: Response) => void)[] = [];
+    let known = true;
+    await withFetch(() => new Promise<Response>((res) => { answers.push(res); }), async () => {
+      const reads = [loadBargeIn(1000), loadBargeIn(1000)];
+      for (let i = 0; i < 20 && answers.length < 2; i++) await new Promise((res) => setImmediate(res));
+      for (const [which, answer] of order) { answers[which]!(answer()); await reads[which]; }
+      known = await loadBargeIn(1000);
+    });
+    return known;
+  }
+  test("a failed read never replaces a good answer, in either order", async () => {
+    expect(await race([[1, off], [0, broken]])).toBe(false);
+    expect(await race([[0, broken], [1, off]])).toBe(false);
+    expect(await race([[1, broken], [0, off]])).toBe(false);
+  });
+  test("the later request wins, in either order", async () => {
+    expect(await race([[0, on], [1, off]])).toBe(false);
+    expect(await race([[1, off], [0, on]])).toBe(false);
+  });
+  test("a read that fails after a good answer keeps it", async () => {
+    let fail = false;
+    await withFetch(async () => (fail ? broken() : off()), async () => {
+      expect(await loadBargeIn(1000)).toBe(false);
+      fail = true;
+      expect(await loadBargeIn(20_000)).toBe(false);
     });
   });
 });

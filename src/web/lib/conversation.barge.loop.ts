@@ -34,9 +34,8 @@ const LAST_WORDS = 20;
 
 const fresh = () => ({ ticks: 0, maxProb: 0, voiced: 0, step: "none" as ReplyStep });
 /** One reply: how often it was paused for nothing, and the bar for the sound that did it last, a tone or not (createBargeIn); `opened`:
- *  a voice like his opened that bar once. If it was not him after all, the next one like it must not pause the reply again. `begun`: its
- *  first clip was taken up, so "Interrupt by talking" stays as it is until the reply is over. */
-export const newReply = (begun = false) => ({ paused: 0, bar: 0, tone: false, opened: false, begun });
+ *  a voice like his opened that bar once. If it was not him after all, the next one like it must not pause the reply again. */
+export const newReply = () => ({ paused: 0, bar: 0, tone: false, opened: false });
 
 /** The speech that goes on since the bar, and who listens for his voice in it. */
 interface Stretch { vad: Vad; voice: BarVoice }
@@ -122,6 +121,9 @@ export function createBarge(e: BargeEnv) {
     wait: null as ReturnType<typeof setTimeout> | null,
     sum: fresh(), // this reply's talk-over summary
     said: new Map<string, string>(), // clip id -> its words, for the echo check
+    turns: new Map<string, string>(), // clip id -> the turn it belongs to: a reply is the clips of one turn
+    began: null as string | null, // the turn of the reply that began last
+    deaf: false, // its loopback was to open and did not: it plays directly and is not listened over
   };
   const checks = new Set<Check>(); // the ones not done yet, also of an older detector
   /** One of them may be the "Kirim." that sends the held row, so it waits for them; for none of a talk that ended. */
@@ -153,22 +155,24 @@ export function createBarge(e: BargeEnv) {
     const next = from ?? r.ahead ?? load();
     if (!from) r.ahead = null;
     if (!next) return idle();
+    const cuts = r.cuts;
+    begin(next.id);
+    if (cuts !== r.cuts) return; // what waited for the talk-over to end cut the reply
     const g = e.gen(), k = r.cuts;
     r.playing = true;
     r.cur = next;
     e.go("speaking");
-    if (!r.reply.begun) {
-      r.reply.begun = true;
-      if (e.takeBarge()) useBarge();
-    }
+    // A loopback on its way is waited for, so the clip does not move over to it in the middle; it has its own time limit.
+    const loop = e.barge() && opening?.g === g ? opening.done : null;
     if (!e.mic()) {
-      if (e.barge() && !e.paused()) void openBarge();
+      if (!loop && e.barge() && !e.paused()) void openBarge();
       else e.nextTurn(); // a listen() still waiting for its microphone is over
     }
     if (!e.barge()) e.kept.drop(); // a phone plays through its loudspeaker, at full volume, only while no microphone is open
-    const audio = await next.audio;
+    const [audio] = await Promise.all([next.audio, loop]);
     const c = e.ctx();
     if (e.stale(g) || !c || k !== r.cuts) return; // ended, or the owner cut (or paused) the reply meanwhile
+    if (loop && !e.mic() && !e.paused()) void openBarge();
     if (!audio || e.queue.stale(next.id)) { clipState(next.id, "end"); r.cur = null; r.playing = false; return playNext(); } // skipped: gone, unreadable, or of a turn a newer one cut short
     r.ahead ??= load();
     if (next.at === undefined) { saying(next.id); e.plays(audio); }
@@ -177,32 +181,45 @@ export function createBarge(e: BargeEnv) {
     r.play.volume(r.vol);
   }
 
-  let opening: number | null = null; // the session whose loopback is being opened
+  let opening: { g: number; done: Promise<void> } | null = null; // the loopback being opened, and for which session
   /** Sends replies through the loopback (the echo canceller's reference) once the audio runs; closed again if the session ended or the
    *  setting was turned off meanwhile. */
-  async function openOut(g: number): Promise<void> {
+  function openOut(g: number): Promise<void> {
     const c = e.ctx();
-    if (e.stale(g) || !c || typeof Audio !== "function" || r.out || opening === g) return;
-    opening = g;
-    try {
-      const o = await createReplyOut(c, tabAudio("reply"));
-      if (e.stale(g) || !e.barge()) return o.close();
-      r.out = o;
-    } finally {
-      if (opening === g) opening = null;
-    }
+    if (e.stale(g) || !c || typeof Audio !== "function" || r.out) return Promise.resolve();
+    if (opening?.g === g) return opening.done;
+    const mine = { g, done: Promise.resolve() };
+    opening = mine;
+    mine.done = createReplyOut(c, tabAudio("reply"))
+      .then((o) => { if (e.stale(g) || !e.barge()) o.close(); else r.out = o; })
+      .catch(warn("the reply loopback could not open"))
+      .finally(() => { if (opening === mine) opening = null; });
+    return mine.done;
   }
 
-  /** The loopback follows a changed setting, between two replies. */
-  function useBarge(): void {
-    if (e.barge()) return void openOut(e.gen()).catch(warn("the reply loopback could not open"));
-    r.out?.close();
-    r.out = null;
+  /** At the first clip of a reply the setting as it is now counts, and the loopback follows it. A clip with no turn (a notice, an older
+   *  host) is a reply of its own, unless one is going on. */
+  function begin(id: string): void {
+    if (!id) return; // nothing to play (GAP)
+    const turn = r.turns.get(id);
+    if (turn === undefined ? e.queue.open() || e.queue.pending() : turn === r.began) return;
+    if (turn !== undefined) r.began = turn;
+    r.deaf = false;
+    if (!e.takeBarge()) return;
+    if (!e.barge()) {
+      if (e.mic()) { shut(); report(); } // the reply before it was listened over until now
+      r.out?.close();
+      r.out = null;
+      return;
+    }
+    const g = e.gen(), began = r.began;
+    void openOut(g).then(() => { if (r.began === began) r.deaf = r.out?.mode !== "loopback"; });
   }
 
   /** Reads the mic while the reply plays, for talking over it; a refused mic only means no talk-over this time. */
   async function openBarge(): Promise<void> {
     const my = e.nextTurn();
+    if (r.deaf) return;
     let stream: MediaStream;
     try {
       stream = await e.kept.open();

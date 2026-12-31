@@ -112,6 +112,16 @@ test("close() shuts both peers, stops the element and puts the analyser back on 
   expect([...f.analyser.to]).toEqual([f.destination]);
 });
 
+test("closing the loopback of an ended talk leaves the element that now plays the new talk's reply", async () => {
+  const el = fakeEl();
+  const ended = await createReplyOut(fakeCtx().ctx, el as unknown as HTMLAudioElement);
+  await createReplyOut(fakeCtx().ctx, el as unknown as HTMLAudioElement);
+  const stream = el.srcObject;
+  ended.close();
+  expect(el.srcObject).toBe(stream);
+  expect(el.playing).toBe(true);
+});
+
 test("without RTCPeerConnection the reply stays direct", async () => {
   g.RTCPeerConnection = undefined;
   const f = fakeCtx();

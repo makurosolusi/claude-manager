@@ -3,10 +3,11 @@ import { BARGE, INTERRUPT_MARK, resetBargeIn, saveBargeIn } from "../src/web/lib
 import { TAIL_MS } from "../src/web/lib/conversation.loop.ts";
 import { sendHeld } from "../src/web/lib/held.client.ts";
 import { CONV } from "../src/web/lib/conversation.vad.ts";
+import { LOOPBACK_WAIT_MS } from "../src/web/lib/conversation.out.ts";
 import type { VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { onSpeechKey, resetSpeechStop } from "../src/web/lib/voice.stop.ts";
 import { resetTrace, voiceTrace } from "../src/web/lib/voice.trace.ts";
-import { advance, Ctx, deliver, fx, LOUD, M, openMic, QUIET, setup, speak, useConversationFakes } from "./conversation.harness.ts";
+import { advance, Ctx, deliver, fx, LOUD, M, openMic, QUIET, recording, setup, speak, useConversationFakes } from "./conversation.harness.ts";
 
 // Talking over a spoken reply (T-877) in the conversation loop, against the fake browser parts (conversation.harness.ts, with a fake
 // peer connection for the reply's loopback), with "Interrupt by talking" at its default (on): duck-and-see, the pause, and the
@@ -327,6 +328,87 @@ describe("the setting changed during a conversation", () => {
     await clipEnds();
     expect(openPeers()).toBe(2);
     expect(openMic()).not.toBeNull();
+  });
+
+  test("words added while a reply waits for its next sentence: that reply still ends as it began", async () => {
+    const h = await listening(true);
+    await speak();
+    deliver({ ...part("t1-0", 0), turn: "t1" } as VoiceEvent);
+    await advance(0);
+    await clipEnds(); // nothing sounds, more of this reply is to come
+    await advance(1000);
+    turn(false);
+    await speak();
+    expect(h.sent).toHaveLength(2);
+    deliver({ ...part("t1-1", 1), turn: "t1" } as VoiceEvent);
+    await advance(0);
+    expect(h.state()).toBe("speaking");
+    expect(openPeers()).toBe(2);
+    expect(openMic()).not.toBeNull();
+  });
+
+  /** Reply t1 with one clip plays, and t2 waits right behind it. */
+  async function twoReplies(on: boolean) {
+    const h = await listening(on);
+    await speak();
+    deliver({ ...part("t1-0", 0), turn: "t1" } as VoiceEvent);
+    deliver({ type: "voice", id: "t1-e", text: "", at: 1, managerId: M, turn: "t1", seq: 1, end: true });
+    deliver({ ...part("t2-0", 0), turn: "t2", follows: true } as VoiceEvent);
+    await advance(0);
+    return h;
+  }
+
+  test("a reply that waited behind another takes the setting turned off, with the talk-over mic shut", async () => {
+    const h = await twoReplies(true);
+    expect(recording()).toHaveLength(1);
+    turn(false);
+    await clipEnds();
+    expect(fx.sources).toHaveLength(2);
+    expect(openPeers()).toBe(0);
+    expect(recording()).toHaveLength(0);
+    expect(openMic()).toBeNull();
+    fx.level = LOUD;
+    await advance(2000);
+    expect(h.state()).toBe("speaking");
+    expect(fx.sources[1]!.stopped).toBe(false);
+  });
+
+  test("a reply that waited behind another takes the setting turned on", async () => {
+    const h = await twoReplies(false);
+    turn(true);
+    await clipEnds();
+    expect(openPeers()).toBe(2);
+    expect(openMic()).not.toBeNull();
+    await talkOver(h);
+  });
+
+  test("switched in this tab while the manager works: the next reply has it, with no request", async () => {
+    await listening(true);
+    await speak();
+    const before = reads();
+    turn(false);
+    await reply("t1");
+    expect(reads()).toBe(before);
+    expect(openPeers()).toBe(0);
+    expect(openMic()).toBeNull();
+  });
+
+  test("turned on with a loopback that never connects: the clip waits, plays directly and is not listened over", async () => {
+    const h = await listening(false);
+    turn(true);
+    await speak();
+    fx.pairs = false;
+    await reply("t1");
+    expect(fx.sources).toHaveLength(0); // not while the loopback may still take over
+    expect(recording()).toHaveLength(0);
+    await advance(LOOPBACK_WAIT_MS);
+    expect(fx.sources).toHaveLength(1);
+    expect(fx.sources[0]!.started).toBe(true);
+    fx.level = LOUD;
+    await advance(2000);
+    expect(recording()).toHaveLength(0);
+    expect(fx.sources[0]!.stopped).toBe(false);
+    expect(h.state()).toBe("speaking");
   });
 
   test("changed several times before the next reply: the last value counts, with one loopback", async () => {

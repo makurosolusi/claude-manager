@@ -22,9 +22,11 @@ export async function createReplyOut(ctx: AudioContext, el: HTMLAudioElement): P
   const sink = ctx.createMediaStreamDestination();
   const a = new RTCPeerConnection();
   const b = new RTCPeerConnection();
+  let mine: MediaStream | null = null; // what `el` got from here
   const shut = () => {
     a.close();
     b.close();
+    if (!mine || el.srcObject !== mine) return; // the element is shared: it may play a newer talk's reply by now
     el.pause();
     el.srcObject = null;
   };
@@ -55,7 +57,7 @@ export async function createReplyOut(ctx: AudioContext, el: HTMLAudioElement): P
       params.encodings[0]!.maxBitrate = LOOPBACK_BITRATE;
       await sender.setParameters(params).catch((err: unknown) => console.warn("[voice] loopback bitrate kept at default:", err));
     }
-    const ready = Promise.all([received.then((s) => { el.srcObject = s; }), connected]).then(() => el.play());
+    const ready = Promise.all([received.then((s) => { el.srcObject = mine = s; }), connected]).then(() => el.play());
     ready.catch((err: unknown) => console.debug("[voice] loopback settled late:", err)); // after the timeout nobody waits for it
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`loopback not playing after ${LOOPBACK_WAIT_MS} ms`)), LOOPBACK_WAIT_MS); });
