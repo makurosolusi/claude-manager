@@ -727,6 +727,39 @@ describe("a host start judges the open questions from replies again", () => {
   });
 });
 
+describe("the page a question is about", () => {
+  const PLACE = "#/workspace?card=telegram";
+  const count = () => db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM owner_questions").get()!.n;
+
+  test("is stored with it, trimmed, and stays when he answers and takes it back", () => {
+    const q = h.ask("Do your chats appear?", { place: ` ${PLACE} `, options: ["Yes", "No"] });
+    expect(q.place).toBe(PLACE);
+    expect(h.call("questions.list", { managerId: MID }).items[0]!.place).toBe(PLACE);
+    expect(h.answer(q.id, "Yes").place).toBe(PLACE);
+    expect(h.call("questions.undo", { ids: [q.id], by: OWNER }).items[0]!.place).toBe(PLACE);
+  });
+
+  test("none and an empty one file the question without it; the longest one allowed is kept", () => {
+    expect(h.ask("Which colour of the logo?").place).toBeNull();
+    expect(h.ask("When does the shop open?", { place: "" }).place).toBeNull();
+    expect(h.ask("Who pays the hosting bill?", { place: "  " }).place).toBeNull();
+    const longest = `#/${"a".repeat(298)}`;
+    expect(h.ask("Does the page open?", { place: longest }).place).toBe(longest);
+  });
+
+  test("anything that is no address inside the app is refused, and nothing is filed", () => {
+    const bad = ["https://evil.example", "javascript:alert(1)", "/workspace", "#workspace", "#/a b", "#/a\nb", "#/a\u0000b", "#/a‮b", "#/<b>", '#/a"b', "#/a'b", "#/a`b", "#/a\\b", `#/${"a".repeat(299)}`, 12, ["#/a"], {}];
+    for (const place of bad) expect(() => h.ask("Do your chats appear?", { place: place as string })).toThrow(/^place must be a dashboard address that starts with #\/.*Nothing was filed\.$/);
+    expect([count(), asked]).toEqual([0, []]);
+  });
+
+  test("the same question asked again returns the open one, as it was", () => {
+    const first = h.ask("Do your chats appear?", { place: PLACE });
+    expect(h.file("Do your chats appear?", { place: "#/jobs/12" })).toEqual({ question: first, existing: true });
+    expect(count()).toBe(1);
+  });
+});
+
 describe("a choice with pictures", () => {
   const PNG = Uint8Array.fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DAwPAfAAcAAf+HxvgvAAAAAElFTkSuQmCC");
   let proj: string;

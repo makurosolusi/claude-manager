@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createElement } from "react";
+import { createElement, isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { NeedItem, NeedKind, NeedsView } from "../src/needs/needs.types.ts";
 import { backAt, ClosedLine, laterDone, runNeedAct, type NeedsActions } from "../src/web/components/needs.act.tsx";
@@ -12,6 +12,8 @@ import { NeedRowView, type NeedRowProps } from "../src/web/components/needs.row.
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
 import { SendBackForm } from "../src/web/components/tasks.sendback.tsx";
 import { needRow, type NeedRow } from "../src/web/lib/overview.suggest.ts";
+import { parseHash } from "../src/web/lib/hash.route.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { clockAt } from "../src/web/lib/workspace.dock.read.ts";
 
 // The rows of the "Needs you" list and what their buttons send (IMPROVE B5-B7, W3).
@@ -93,6 +95,67 @@ describe("a row", () => {
     const words = (kind: NeedKind) => text(html({ item: item(kind, [`${kind}:1:2`]), buttons: [] })).split("waits 2h")[1]!.trim();
     expect(Object.fromEntries((["approval", "browser", "question", "crash", "budget", "friend", "job", "finished"] as const).map((k) => [k, words(k)])))
       .toEqual({ approval: "", browser: "", question: "Later Tonight Tomorrow Dismiss", crash: "Dismiss", budget: "Later Tonight Tomorrow", friend: "Later Tonight Tomorrow", job: "Dismiss", finished: "Later Tonight Tomorrow Dismiss" });
+  });
+});
+
+describe("the page a question is about", () => {
+  const CWD = "/Users/x/my shop & co";
+  const chats = [{ id: "m1", cwd: CWD, status: "waiting", exit: null }] as unknown as Parameters<typeof needRow>[1]["chats"];
+  const rowOf = (over: Partial<NeedItem>, known = chats) => needRow(item("question", ["question:7"], { title: "Do your chats appear?", options: ["Yes", "No"], ...over }), { chats: known, approvals: [], requests: [], taskHref: () => "#/t" });
+  const PLACE = "#/workspace?card=telegram";
+  /** The first of the row's actions, as its tag. */
+  const first = (out: string) => /@2xl:col-\[2\]![^>]*><div[^>]*>(<[^>]*>)/.exec(out)![1]!;
+  const filled = (tag: string) => /class="[^"]*\bbg-primary\b/.test(tag);
+
+  test("a Workspace page opens in the chat that asks, with its other parts kept", () => {
+    const { path, params } = parseHash(rowOf({ place: `${PLACE}&x=1` }).place!);
+    expect([path, Object.fromEntries(params)]).toEqual(["/workspace", { card: "telegram", x: "1", root: CWD, chat: "m1" }]);
+  });
+  test("an address that names its chat, another page, and a question of no known chat are used as they are", () => {
+    for (const place of ["#/workspace?card=telegram&chat=m9", "#/jobs/12", "#/workspaces"]) expect(rowOf({ place }).place).toBe(place);
+    expect(rowOf({ place: PLACE, managerId: null }).place).toBe(PLACE);
+    expect(rowOf({ place: PLACE }, []).place).toBe(PLACE);
+  });
+  test("its button comes first, is a link that says what it opens, and is the main one until an answer is recommended", () => {
+    const row = rowOf({ place: PLACE });
+    const tag = first(html(row));
+    expect(tag).toStartWith("<a ");
+    expect(tag).toContain(`href="${row.place!.replaceAll("&", "&amp;")}"`);
+    expect(tag).toContain('aria-label="Open: Do your chats appear?"');
+    expect(tag).toMatch(/max-sm:after:absolute/);
+    expect(filled(tag)).toBe(true);
+    const advised = html(rowOf({ place: PLACE, recommend: "Yes" }));
+    expect(filled(first(advised))).toBe(false);
+    expect(filled(/<button[^>]*>Yes/.exec(advised)![0])).toBe(true);
+  });
+  test("a press lets a drawer step aside and answers nothing", () => {
+    let left = 0;
+    const acts: unknown[] = [];
+    let link: ReactElement<{ onClick: () => void }> | undefined;
+    const find = (n: unknown): void => {
+      if (Array.isArray(n)) return n.forEach(find);
+      if (!isValidElement<Record<string, unknown>>(n)) return;
+      if (n.key === "place") link = n as typeof link;
+      Object.values(n.props).forEach(find);
+    };
+    const Probe = () => { find(NeedRowView({ row: rowOf({ place: PLACE }), now: NOW, readOnly: false, actions: { ...actions, act: (...a) => void acts.push(a) }, requests: [], onLeave: () => void left++ })); return null; };
+    renderToStaticMarkup(createElement(Probe));
+    link!.props.onClick();
+    expect([left, acts]).toEqual([1, []]);
+  });
+  test("without one the row has no such button and no such key; a read-only page has no buttons", () => {
+    const row = rowOf({});
+    expect("place" in row).toBe(false);
+    expect(first(html(row))).toStartWith("<button");
+    expect(html(rowOf({ place: PLACE }), { readOnly: true })).not.toContain("Open: ");
+  });
+  test("in Indonesian it says Buka", () => {
+    setCurrentLang("id");
+    try {
+      expect(html(rowOf({ place: PLACE }))).toMatch(/aria-label="Buka: Do your chats appear\?"[^>]*>Buka</);
+    } finally {
+      setCurrentLang("en");
+    }
   });
 });
 

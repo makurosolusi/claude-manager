@@ -3,6 +3,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { addQuestion, openQuestions } from "../src/tasks/questions.store.ts";
 import { openTasksDb, TASKS_SCHEMA_VERSION } from "../src/tasks/tasks.db.ts";
 
 const dirs: string[] = [];
@@ -118,7 +119,7 @@ describe("openTasksDb", () => {
     b.run("INSERT INTO owner_questions (manager_id, project, task_id, text, asked_at) VALUES ('m1','p',?,'Release now?',5)", [id]);
     expect(b.query("SELECT * FROM owner_questions").get()).toEqual({
       id: 1, manager_id: "m1", project: "p", task_id: id, text: "Release now?", recommend: null, options: "[]", source: "tool", asked_at: 5, passed: 0,
-      state: "open", answer: null, by: null, closed_at: null, why: null, delivery_uuid: null, delivered_at: null, pictures: null,
+      state: "open", answer: null, by: null, closed_at: null, why: null, delivery_uuid: null, delivered_at: null, pictures: null, place: null,
     });
     expect(() => b.run("INSERT INTO owner_questions (manager_id, project, task_id, text, asked_at) VALUES ('m1','p',999,'x',5)")).toThrow(/FOREIGN KEY/);
     b.run("INSERT INTO needs_snooze (key, until, by) VALUES ('question:1', 9, 'owner:loopback')");
@@ -142,6 +143,24 @@ describe("openTasksDb", () => {
     const b = openTasksDb(path);
     expect(b.query("SELECT text, pictures FROM owner_questions").all()).toEqual([{ text: "Release now?", pictures: null }]);
     b.close();
+  });
+
+  test("questions stored before places read with none, a new one keeps its place, and an older binary still writes", () => {
+    const path = dbPath();
+    const a = openTasksDb(path);
+    a.run("ALTER TABLE owner_questions DROP COLUMN place");
+    const older = "INSERT INTO owner_questions (manager_id, project, task_id, text, recommend, options, pictures, source, asked_at) VALUES ('m1','p',NULL,?,NULL,'[]',NULL,'tool',5)";
+    a.run(older, ["Release now?"]);
+    a.close();
+    const b = openTasksDb(path);
+    expect(openQuestions(b, "m1").map((q) => [q.text, q.place])).toEqual([["Release now?", null]]);
+    addQuestion(b, { managerId: "m1", project: "p", taskId: null, text: "Does it work?", recommend: null, options: [], place: "#/jobs/12", source: "tool", askedAt: 6 });
+    b.run(older, ["And this?"]);
+    b.close();
+    const c = openTasksDb(path);
+    expect(openQuestions(c, "m1").map((q) => [q.text, q.place])).toEqual([["Release now?", null], ["And this?", null], ["Does it work?", "#/jobs/12"]]);
+    expect(c.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(2);
+    c.close();
   });
 
   test("an old db gains task_links with its data untouched and stays openable by an older binary", () => {

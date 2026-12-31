@@ -84,6 +84,15 @@ describe("owner_question", () => {
     expect([parsePick("Filed as Q-12"), parsePick('{"cmPick":12'), parsePick(undefined)]).toEqual([null, null, null]);
   });
 
+  test("a place goes to the host as given, so the host can refuse a bad one; the line that comes back stays as it was", async () => {
+    const { calls, run } = setup(() => ({ question: q({ place: "#/workspace?card=telegram" }), existing: false }));
+    const plain = await setup(() => ({ question: q(), existing: false })).run({ action: "ask", question: "Works?" });
+    expect(await run({ action: "ask", question: "Works?", place: "#/workspace?card=telegram" })).toEqual(plain);
+    await run({ action: "ask", question: "Works?", place: 7 });
+    await run({ action: "ask", question: "Works?" });
+    expect(calls.map((c) => ("place" in c.args ? c.args.place : "none") as unknown)).toEqual(["#/workspace?card=telegram", 7, "none"]);
+  });
+
   test("is shut in a message turn", () => {
     expect(MESSAGE_DENY.some((d) => "mcp__cm__owner_question".startsWith(d.slice(0, -1)))).toBe(true);
   });

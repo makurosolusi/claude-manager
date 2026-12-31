@@ -96,7 +96,9 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   // `view=requests`: the project's requests instead of the chat, which `chat` keeps for the way back.
   const requestsTab = requestsShown(params);
   const tasksDocked = useTasksDocked();
-  const bare = !rootId && !chat && place === "off" && !requestsTab;
+  // So does a link to a card of the Overview that names no chat, in the project it names; it takes the card along.
+  const card = params.get("card") ?? "";
+  const bare = (!rootId || (!!card && root?.id === rootId)) && !chat && place === "off" && !requestsTab;
   const recents = useRecents(root?.id);
   const lastChat = bare && root ? readLastChat(root.id) : undefined;
   // A list from memory can show a chat, not say that one is gone: that waits for this visit's read (`fresh`).
@@ -113,7 +115,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const lost = !!kept && rootsFresh && (!roots?.some((r) => r.id === kept.root) || (recents.fresh && !recents.live.some((m) => m.id === kept.chat)));
   useEffect(() => {
     if (!kept) return;
-    if (lost) { rememberChat(kept.root, null); location.replace(workspaceHref(undefined)); }
+    if (lost) { rememberChat(kept.root, null); location.replace(workspaceHref(undefined, undefined, { card })); }
     else if (rootsFresh && recents.fresh) fromKept.current = null;
   }, [kept, lost, rootsFresh, recents.fresh]);
   // Waiting on a read that failed: it is not waited for again.
@@ -121,8 +123,8 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   // Central has its own page: a link to its chat goes there, and it is never remembered as a project's chat.
   const managers = recents.all ?? recents.live;
   const central = isCentralChat(chat, managers);
-  // Until the list is read, a link that jumps to a message waits: the chat would use the jump up before the page changes.
-  const toCentral = useCentralRedirect(params, managers) || (params.has("locate") && !listRead);
+  // Until the list is read, a link that jumps to a message or opens a card waits: the chat would use it up before the page changes.
+  const toCentral = useCentralRedirect(params, managers) || ((params.has("locate") || (!!card && !!chat)) && !listRead);
   // A link that names a chat but no known project (feedback, reminders, notes): the chat's own project, not the last one used.
   const linkOnly = !lost && !!chat && !central && rootsFresh &&!!roots && !roots.some((r) => r.id === rootId);
   const ownRoot = linkOnly ? rootOfChat(roots, [...(recents.all ?? []), ...(recents.terminal ?? []).map((o) => ({ id: terminalChatId(o.sessionId), cwd: o.cwd }))], chat)?.id : undefined;
@@ -143,7 +145,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     if (lastKnown) {
       if (landed.current) return;
       fromKept.current = rootsFresh && recents.fresh ? null : { root: root.id, chat: lastChat };
-      location.replace(workspaceHref(root.id, lastChat));
+      location.replace(workspaceHref(root.id, lastChat, { card }));
     }
     // A chat that was deleted since is forgotten instead of opened, and so is Central's.
     else if (recents.fresh && rootsFresh) rememberChat(root.id, null);

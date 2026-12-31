@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { parseHash } from "@/lib/hash.route.ts";
+import { parseHash, withParams } from "@/lib/hash.route.ts";
 import { onVideoShow } from "@/lib/video.widget.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -108,20 +108,38 @@ export function watchWidth(el: Pick<HTMLElement, "clientWidth">, onWidth: (px: n
   return () => ro.disconnect();
 }
 
+/** What the Overview is asked to bring up: Working now (its own button), or the card a link names; `card` is null when it names none there is. */
+export interface DockAsk { card: DockCardId | null; link: boolean }
+const WORKING_NOW: DockAsk = { card: "now", link: false };
+
+/** The page and chat the address is on. */
+const addressChat = () => { const { path, params } = parseHash(location.hash); return `${path}?${params.get("chat") ?? ""}`; };
+
+/** The `?card=` of the page's link, removed from the address so a reload or Back does not open it again; null without one. */
+function takeCardParam(): DockAsk | null {
+  const route = parseHash(location.hash);
+  const card = route.params.get("card");
+  if (card === null) return null;
+  history.replaceState(history.state, "", withParams(route, { card: undefined }));
+  return { card: DOCK_CARD_IDS.find((id) => id === card) ?? null, link: true };
+}
+
 /**
  * The dock's place: beside the chat when the measured element is wide enough (open/closed remembered), otherwise a drawer
- * that starts closed. `?board=1` opens the Work board, also on a hash change within the same chat.
+ * that starts closed. `?board=1` opens the Work board, also on a hash change within the same chat; `?card=<id>` opens the Overview at that card.
  * Put the returned `layoutRef` on the element: a callback ref, because that element mounts only after the chat has
  * loaded (earlier renders return a skeleton), so a ref object read in a mount effect would measure nothing, once.
- * `focus` is true from an explicit status-line or Activity action until the dock has moved the focus (`focused`); a plain remount never steals it.
+ * `focus` is there from an explicit status-line or Activity action, or a link, until the dock has moved the focus (`focused`); a plain remount never steals it.
  */
 export function useChatDock() {
   const [layout, layoutRef] = useState<HTMLElement | null>(null);
-  const [fits, setFits] = useState(false);
+  // Null until the chat has loaded and was measured: a link's card waits for it.
+  const [measured, setFits] = useState<boolean | null>(null);
+  const fits = measured === true;
   const [pref, setPref] = useState(readDockPref);
   const [drawer, setDrawer] = useState(false);
   const [board, setBoard] = useState(wantsBoard);
-  const [focus, setFocus] = useState(false);
+  const [focus, setFocus] = useState<DockAsk | null>(null);
   useEffect(() => (layout ? watchWidth(layout, (px) => setFits(dockFits(px))) : undefined), [layout]);
   useEffect(() => {
     const onHash = () => { if (wantsBoard()) setBoard(true); };
@@ -131,15 +149,30 @@ export function useChatDock() {
   const set = useCallback((next: boolean) => {
     if (fits) { setPref(next); writeDockPref(next); } else setDrawer(next);
   }, [fits]);
-  const focused = useCallback(() => setFocus(false), []);
+  const focused = useCallback(() => setFocus(null), []);
   // The owner asked for the video: the panel opens, and nothing else sits where the Overview goes.
   useEffect(() => onVideoShow(() => { set(true); setBoard(false); }), [set]);
+  // A link to a card: on a fresh page once there is room to judge, later at every press. A link to another chat is left to that one.
+  useEffect(() => {
+    if (measured === null) return;
+    const here = addressChat();
+    const take = () => {
+      const ask = addressChat() === here ? takeCardParam() : null;
+      if (!ask) return;
+      set(true);
+      setBoard(false); // also when the address has `board=1`
+      setFocus(ask);
+    };
+    take();
+    addEventListener("hashchange", take);
+    return () => removeEventListener("hashchange", take);
+  }, [measured, set]);
   const open = dockVisible(fits, pref, drawer);
   return {
     layoutRef, docked: fits, open, drawerOpen: !fits && drawer, focus, focused, board, setBoard,
     /** Opens the Work board; the drawer steps aside first (a modal dialog would sit over it). */
     openBoard: () => { setDrawer(false); setBoard(true); },
     // Only the docked column jumps to Working now: the phone drawer opens at its top, where what needs the owner is.
-    toggle: () => { if (!open && fits) setFocus(true); set(!open); }, close: () => set(false),
+    toggle: () => { if (!open && fits) setFocus(WORKING_NOW); set(!open); }, close: () => set(false),
   };
 }

@@ -153,6 +153,8 @@ export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpen
   // The dock sits beside the chat when the chat area is wide (remembered), else it is a drawer; `?board=1` opens the overlay Work board.
   // The board reads on mount, at every turn end and when a worker changes (the closing card and the dock's Work card need it).
   const dock = useChatDock();
+  // A link to a card of the Overview: a helper's view would stand in its place.
+  useEffect(() => { if (dock.focus?.link) setOpenWorker(null); }, [dock.focus]);
   // The docked Overview's Working now card already shows the team: the strip then speaks only for a stuck worker.
   // A helper's view or the Work board takes the Overview's place beside the chat (it comes back after), or lies over the conversation:
   // the message box stays in reach either way.

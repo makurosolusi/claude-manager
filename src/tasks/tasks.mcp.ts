@@ -340,6 +340,7 @@ function questionTool(d: Pick<ToolDeps, "managerId" | "call">): McpTool {
         recommend: { type: "string", maxLength: RECOMMEND_MAX, description: "For ask: the answer you advise; a plain yes accepts it." },
         options: { type: "array", items: { type: "string", maxLength: 60 }, maxItems: 4 },
         pictures: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 4, description: "For ask: one absolute or ~/ picture path (png, jpg, webp) per option, same order, from the project or the screenshots folder. He picks by looking." },
+        place: { type: "string", maxLength: 300, description: "For ask: the dashboard page the question is about (e.g. #/workspace?card=telegram); his row gets a button that opens it. Give it whenever he has to go or try something there." },
         task: { type: "integer", description: "For ask: the task number (the n of T-n); the question goes away when that task is finished." },
         id: { type: "integer", description: "For close: the n of Q-n." },
         why: { type: "string", maxLength: 200, description: "For close: how it was settled." },
@@ -364,8 +365,8 @@ function questionTool(d: Pick<ToolDeps, "managerId" | "call">): McpTool {
         if (a.options !== undefined && !(Array.isArray(a.options) && a.options.every((o) => typeof o === "string"))) return toolError("options must be a list of short texts. Nothing was filed.");
         if (a.pictures !== undefined && !(Array.isArray(a.pictures) && a.pictures.every((p) => typeof p === "string"))) return toolError("pictures must be a list of file paths. Nothing was filed.");
         if (a.task !== undefined && !Number.isInteger(a.task)) return toolError("task must be a task number. Nothing was filed.");
-        // The host checks both and its refusal teaches what to do instead. Both always go along, empty when left out: without them it takes this for an older tool.
-        const args = { managerId, question, because: (a.because ?? "") as AskReason, tried: str(a.tried) ?? "", ...(str(a.recommend) ? { recommend: str(a.recommend)! } : {}), ...(a.options ? { options: a.options as string[] } : {}), ...(a.pictures ? { pictures: a.pictures as string[] } : {}), ...(a.task === undefined ? {} : { taskId: a.task as number }) };
+        // The host checks because, tried and place, and its refusal teaches what to do instead. The first two always go along, empty when left out: without them it takes this for an older tool.
+        const args = { managerId, question, because: (a.because ?? "") as AskReason, tried: str(a.tried) ?? "", ...(str(a.recommend) ? { recommend: str(a.recommend)! } : {}), ...(a.options ? { options: a.options as string[] } : {}), ...(a.pictures ? { pictures: a.pictures as string[] } : {}), ...(a.place === undefined ? {} : { place: a.place as string }), ...(a.task === undefined ? {} : { taskId: a.task as number }) };
         return toolOk(askedText((await d.call({ verb: "questions.ask", args })) as NeedsVerbs["questions.ask"]["result"]));
       } catch (err) {
         if (!(err instanceof HostCallError)) return toolError(`claude-manager host is not reachable (${err instanceof Error ? err.message : String(err)}). Nothing was changed.`);

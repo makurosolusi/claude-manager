@@ -29,7 +29,7 @@ import { placeOf, serverGone, spans, weightOf, widgetState } from "@/lib/workspa
 import { useSettled } from "@/lib/workspace.dock.settle.ts";
 import { useUnusedWidget } from "@/lib/workspace.dock.usage.ts";
 import { verdict } from "@/lib/workspace.dock.verdict.ts";
-import { CHAT_MIN_PX, DOCK_ID, dockTitles, readCollapsed, readOpenTiles, writeCollapsed, writeOpenTiles, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
+import { CHAT_MIN_PX, DOCK_ID, dockTitles, readCollapsed, readOpenTiles, writeCollapsed, writeOpenTiles, type DockAsk, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
 import { words } from "../../lang/lang.ts";
 
 export type { DockData };
@@ -45,18 +45,73 @@ const SAY = words(
   },
 );
 
+/** Scrolls to a card, opened; null when it is not on the page. */
+function scrollToCard(id: DockCardId, block: "nearest" | "start"): HTMLElement | null {
+  const card = document.getElementById(dockCardDomId(id));
+  if (!card) return null;
+  if (card instanceof HTMLDetailsElement) card.open = true;
+  card.scrollIntoView({ block, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  return card;
+}
+/** Its title takes the focus; on Central the Needs you card is itself a button. */
+const focusCard = (card: HTMLElement) => (card.querySelector("summary") ?? card).focus({ preventScroll: true });
+
 /** Moves the focus to what runs: the Working now card, opened; with nothing running to the column's first control, at its top. */
 export function focusWorkingCard(): void {
-  const card = document.getElementById(dockCardDomId("now"));
-  const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" as const : "smooth" as const;
-  if (!(card instanceof HTMLDetailsElement)) { document.getElementById(DOCK_ID)?.querySelector<HTMLElement>("summary, button")?.focus({ preventScroll: true }); return; }
-  card.open = true;
-  card.scrollIntoView({ block: "nearest", behavior });
-  card.querySelector("summary")?.focus({ preventScroll: true });
+  const card = scrollToCard("now", "nearest");
+  if (card) focusCard(card);
+  else document.getElementById(DOCK_ID)?.querySelector<HTMLElement>("summary, button")?.focus({ preventScroll: true });
 }
 
-/** An explicit request to focus the Working now card, and the callback once it is done. */
-interface DockFocus { focus?: boolean; onFocused?: () => void }
+/** The ring on the card a link opened. */
+const MARK = ["ring-2", "ring-ring"];
+const MARK_MS = 2000;
+/** What says that he reads or does something himself: the card is not scrolled to again. */
+const HIS_OWN = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+
+/**
+ * A link's card, at the top of the column with the focus and a ring: once it is `ready` (drawn and open), and scrolled to once more
+ * when its first load ends, for what it then holds moves it. `done` ends the request.
+ */
+function useCardAsked(card: DockCardId | null, ready: boolean, loadingOf: (id: DockCardId) => boolean, done?: () => void) {
+  const [settling, setSettling] = useState<DockCardId | null>(null);
+  const marked = useRef<HTMLElement | null>(null);
+  const bring = useCallback((id: DockCardId) => {
+    const before = marked.current;
+    document.getElementById(dockCardDomId(id))?.classList.add("scroll-mt-1"); // room for the ring at the column's edge
+    const el = scrollToCard(id, "start");
+    if (!el || el === before) return; // a card with news is another element than its tile: that one is marked again
+    marked.current = el;
+    focusCard(el);
+    el.classList.add(...MARK);
+    setTimeout(() => el.classList.remove(...MARK), MARK_MS);
+  }, []);
+  // One frame later: in the drawer the dialog opens after its children mount, and a closed dialog cannot take focus.
+  useEffect(() => {
+    if (!card || !ready) return;
+    const f = requestAnimationFrame(() => {
+      marked.current = null;
+      bring(card);
+      setSettling(loadingOf(card) ? card : null);
+      done?.();
+    });
+    return () => cancelAnimationFrame(f);
+  }, [card, ready, bring, done]);
+  const loading = settling !== null && loadingOf(settling);
+  useEffect(() => {
+    if (!settling) return;
+    const stop = () => setSettling(null);
+    const f = loading ? 0 : requestAnimationFrame(() => { bring(settling); stop(); });
+    for (const type of HIS_OWN) document.addEventListener(type, stop, { capture: true, passive: true });
+    return () => {
+      cancelAnimationFrame(f);
+      for (const type of HIS_OWN) document.removeEventListener(type, stop, { capture: true });
+    };
+  }, [settling, loading, bring]);
+}
+
+/** An explicit request to bring up a card, and the callback once it is done. */
+interface DockFocus { focus?: DockAsk | null; onFocused?: () => void }
 
 /** The one message when nobody answers: how old everything below is. The page tries again by itself. */
 export const ServerGone = ({ since }: { since: number | null }) => (
@@ -69,7 +124,7 @@ export const ServerGone = ({ since }: { since: number | null }) => (
  * The Overview: its title row with this chat's numbers and Customize widgets, the headline, then every card he did not hide: one with
  * news is a full-width block, every other one a tile with one live fact. New blocks join when he looks away. Blocks collapse and tiles
  * open one by one (remembered); both expand into a large layer (docked only: the drawer is modal already). `focus` (an explicit
- * request) moves the focus to Working now once.
+ * request) moves the focus once, to Working now or to the card a link names.
  */
 function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFocus & { docked: boolean; box: RefObject<HTMLElement | null> }) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
@@ -82,7 +137,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const closeHid = useCallback(() => setHid(null), []);
   // One frame later: in the drawer the dialog opens after its children mount, and a closed dialog cannot take focus.
   useEffect(() => {
-    if (!focus) return;
+    if (!focus || focus.link) return;
     const f = requestAnimationFrame(() => { focusWorkingCard(); onFocused?.(); });
     return () => cancelAnimationFrame(f);
   }, [focus, onFocused]);
@@ -125,11 +180,29 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const listing = asDrawn(order, drawn).filter((id) => available.includes(id));
   const unused = useUnusedWidget(box, drawn, [...kept, "video"]);
   const isOpen = (id: DockCardId) => (shown.includes(id) ? !collapsed.includes(id) : opened.includes(id));
-  const toggle = (id: DockCardId, open: boolean) => {
+  const toggle = (id: DockCardId, open: boolean, block = shown.includes(id)) => {
     const without = (c: readonly DockCardId[]) => c.filter((x) => x !== id);
-    if (shown.includes(id)) setCollapsed((c) => { const next = open ? without(c) : [...without(c), id]; writeCollapsed(next); return next; });
+    if (block) setCollapsed((c) => { const next = open ? without(c) : [...without(c), id]; writeCollapsed(next); return next; });
     else setOpened((o) => { const next = open ? [...without(o), id] : without(o); writeOpenTiles(next); return next; });
   };
+  // A link names a card: shown again and opened as if he had pressed it. One with nothing to stand on is let go.
+  const asked = focus?.link ? focus.card : null;
+  const there = asked !== null && drawn.includes(asked);
+  const away = asked !== null && hidden.includes(asked) && available.includes(asked);
+  const reading = asked !== null && cards[asked].facts.loading;
+  const askedOpen = there && (listed(asked) || isOpen(asked));
+  useEffect(() => {
+    if (!focus?.link) return;
+    if (asked && away) show(asked, true, false);
+    else if (!asked || !there) { if (!reading) onFocused?.(); }
+    else if (!listed(asked)) {
+      const block = shown.includes(asked);
+      // While it reads both ways: what comes can make a tile a block, or the other way round.
+      if ((block || reading) && collapsed.includes(asked)) toggle(asked, true, true);
+      if ((!block || reading) && !opened.includes(asked)) toggle(asked, true, false);
+    }
+  }, [focus, asked, away, there, reading, askedOpen, onFocused]);
+  useCardAsked(asked, askedOpen, (id) => cards[id].facts.loading === true, onFocused);
   const full = spans(drawn.map((id) => ({ id, wide: shown.includes(id) || (!listed(id) && isOpen(id)) })));
   /** A tile's one live fact: never "nothing" while that is not known. */
   const fact = (id: DockCardId): string | undefined => {
