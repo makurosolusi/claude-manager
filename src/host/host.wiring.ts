@@ -478,7 +478,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       resumer.dispose(); conn.dispose();
       wake.dispose(); drive.dispose(); toolbox.dispose();
       brain.beginClose(); voice?.dispose(); replies?.dispose();
-      link.dispose(); nodes.dispose(); remotes.dispose();feedback.dispose(); away.dispose(); tasks.dispose(); list.dispose(); notes.dispose(); tgStopped = tg?.dispose(); folders.dispose();
+      link.dispose(); nodes.dispose(); remotes.dispose(); feedback.dispose(); away.dispose(); tasks.dispose(); list.dispose(); notes.dispose(); tgStopped = tg?.dispose(); folders.dispose();
     },
     onShutdown: async () => {
       approvals.dispose();
