@@ -77,7 +77,7 @@ export const casesOf = (tv: readonly Sound[]): readonly Case[] => [
   { id: "3", title: "as 2, then Kirim pressed twice", steps: [order, ...friends(1500)], expect: { sent: [ORDER_TEXT, `${LUNCH} ${LUNCH_2}`], held: [LUNCH_2] }, pressSend: 2 },
   { id: "4", title: "as 2, then his own question", steps: [order, ...friends(1500), { name: "question", sound: say(OWNER, ASK), after: "mic", gap: 500 }], expect: { sent: [ORDER_TEXT, ASK], held: [LUNCH_2] } },
   { id: "5", title: "20 s of television after the reply", steps: [order, ...television(tv, NEWS.length, { after: "replied", gap: 1500 })], expect: { sent: [ORDER_TEXT] } },
-  { id: "6a", title: "its own last sentence comes back after the reply", steps: [order, { name: "echo", sound: say(AGENT, TAIL), after: "replied", gap: 500 }], expect: { sent: [ORDER_TEXT] } },
+  { id: "6a", title: "its own last sentence comes back after the reply", steps: [order, { name: "echo", sound: say(AGENT, TAIL), after: "replied", gap: 1000 }], expect: { sent: [ORDER_TEXT] } },
   { id: "6b", title: "its own first sentence comes back while it plays", steps: [order, { name: "echo", sound: say(AGENT, REPLY[0]), after: "over", gap: 300 }], expect: { sent: [ORDER_TEXT], during: "echo" } },
   { id: "7", title: "a ringtone and a notification in silence", steps: [{ name: "ringtone", sound: RINGTONE, after: "listen", gap: 1500 }, { name: "notification", sound: NOTE, after: "previous", gap: 1500 }], expect: { sent: [] } },
   { id: "8a", title: "a soft ringtone while a reply plays", steps: [order, over("ringtone", RINGTONE)], expect: { sent: [ORDER_TEXT], during: "ringtone", reply: "went on" } },

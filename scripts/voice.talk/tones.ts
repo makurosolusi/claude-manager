@@ -9,12 +9,12 @@ const TONES = [
   ...["Glass", "Ping", "Submarine"].map((n) => ({ name: `${n} (macOS)`, file: `/System/Library/Sounds/${n}.aiff`, seconds: 5 })),
 ];
 
-/** Short sentences of his, to compare: these must go through. */
-const SHORT = ["Terima kasih.", "Ya.", "Sampai mana?"];
+/** Short sentences of his, to compare: these must go through. A lone thanks counts as not understood: a cough is written down as one. */
+const SHORT = [{ text: "Terima kasih.", goes: false }, { text: "Ya.", goes: true }, { text: "Sampai mana?", goes: true }];
 
 export const TONE_CASES: readonly Case[] = [
   ...TONES.map(({ name, ...sound }): Case => ({ id: name.split(" ")[0]!, title: name, steps: [{ name, sound, after: "listen", gap: 1500 }], expect: { sent: [] } })),
-  ...SHORT.map((text, i): Case => ({ id: `word${i + 1}`, title: `"${text}" said by a voice`, steps: [{ name: text, sound: { voice: OWNER, text }, after: "listen", gap: 1500 }], expect: { sent: [text], endsSent: true } })),
+  ...SHORT.map(({ text, goes }, i): Case => ({ id: `word${i + 1}`, title: `"${text}" said by a voice`, steps: [{ name: text, sound: { voice: OWNER, text }, after: "listen", gap: 1500 }], expect: goes ? { sent: [text], endsSent: true } : { sent: [] } })),
 ];
 
 /** The detector's limits (src/web/lib/conversation.vad.ts): the probability that begins speech, and the one that keeps it going. */

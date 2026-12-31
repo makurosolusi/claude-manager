@@ -302,7 +302,7 @@ export interface TalkPage {
 }
 export const SELECTORS = {
   start: START, end: END, send: `section[aria-label="${HELD_LABEL}"]:not([inert]) button`,
-  /** Beside the start button. It is drawn a moment later and moves that one to the left, off its first place. */
+  /** Beside the start button. */
   replies: 'button[aria-pressed][aria-label^="Balasan suara"]',
   /** Jeda, then Lanjutkan, in the bar over the message box; the companion has a Jeda too, which pauses the listening. */
   pause: `[role="region"][aria-label="${BAR_LABEL}"] button[aria-keyshortcuts="Alt+Shift+P"]`,
