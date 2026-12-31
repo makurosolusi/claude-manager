@@ -21,13 +21,15 @@ function rig(platform = "darwin", exit = 0) {
     state: "ready",
     reply: (): unknown => ({ apps: [app(WA, "WhatsApp", "3")], unread: [] }),
     ran: [] as string[][],
+    asked: [] as string[],
+    png: (): Uint8Array | null => new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
   };
   const broker = {
     enabled: () => r.on,
     view: () => ({ state: r.state }),
     badges: async () => (r.calls++, r.reply()),
   };
-  const mod = makeMessagesModule(broker as never, async (argv) => (r.ran.push(argv), exit), platform, () => r.now);
+  const mod = makeMessagesModule(broker as never, async (argv) => (r.ran.push(argv), exit), platform, () => r.now, async (id) => (r.asked.push(id), r.png()));
   const request = (path: string, init: RequestInit, agent?: boolean) => {
     const req = new Request(`${BASE}${path}`, init);
     if (agent) markActor(req, "manager:abcdef123456");
@@ -42,8 +44,64 @@ function rig(platform = "darwin", exit = 0) {
     const headers = { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json", ...over.headers };
     return mod.write(request("/api/messages/open", { method: "POST", headers, body: JSON.stringify(body) }, over.agent), undefined as never, "/api/messages/open", RW, PORT);
   };
-  return Object.assign(r, { get, read, open });
+  const icon = (query: string, over: { agent?: boolean; headers?: Record<string, string>; session?: typeof RW } = {}) => {
+    const req = request(`/api/messages/icon${query}`, { headers: { "sec-fetch-site": "same-origin", ...over.headers } }, over.agent);
+    return mod.read(undefined as never, new URL(req.url), req, over.session ?? RW, PORT) as Promise<Response>;
+  };
+  return Object.assign(r, { get, read, open, icon, mod });
 }
+
+describe("GET /api/messages/icon", () => {
+  test("the PNG of an app of the last reading", async () => {
+    const r = rig();
+    await r.read();
+    const res = await r.icon(`?id=${WA}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(res.headers.get("cache-control")).toBe("private, max-age=86400");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([...r.png()!]);
+    expect(r.asked).toEqual([WA]);
+  });
+
+  test("another id, another platform: 404, nothing made", async () => {
+    const r = rig();
+    expect((await r.icon(`?id=${WA}`)).status).toBe(404); // nothing read yet
+    await r.read();
+    for (const query of [`?id=${MAIL}`, "?id=", "", "?id=../../x"]) expect((await r.icon(query)).status).toBe(404);
+    const linux = rig("linux");
+    await linux.read();
+    expect((await linux.icon(`?id=${WA}`)).status).toBe(404);
+    expect([...r.asked, ...linux.asked]).toEqual([]);
+  });
+
+  test("no icon and a failed making are a 404 with an error", async () => {
+    const r = rig();
+    await r.read();
+    for (const png of [() => null, () => { throw new Error("sips"); }]) {
+      r.png = png;
+      const res = await r.icon(`?id=${WA}`);
+      expect(res.status).toBe(404);
+      expect(((await res.json()) as { error: string }).error).toBe("no icon");
+    }
+  });
+
+  test("refused as checkAsset does", async () => {
+    const r = rig();
+    await r.read();
+    const q = `?id=${WA}`;
+    expect((await r.icon(q, { agent: true })).status).toBe(403);
+    expect((await r.icon(q, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
+    expect((await r.icon(q, { session: { ...RW, readOnly: true } })).status).toBe(403);
+    expect(r.asked).toEqual([]);
+  });
+
+  test("the icon path is no write", () => {
+    const r = rig();
+    expect(r.mod.matches("/api/messages/icon")).toBe(true);
+    expect(r.mod.isWrite("POST", "/api/messages/icon")).toBe(false);
+  });
+});
 
 test("the table: unique ids, https web pages", () => {
   expect(new Set(CHAT_APPS.map((a) => a.id)).size).toBe(CHAT_APPS.length);

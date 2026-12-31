@@ -6,16 +6,21 @@ import { isLocal } from "./claude.auth.api.ts";
 import { desktop, type DesktopBroker } from "./desktop.broker.ts";
 import { errorText } from "./desktop.deps.ts";
 import type { RunCommand } from "./files.reveal.api.ts";
+import { makeIcons, type Icons } from "./messages.icon.ts";
+import { checkAsset } from "./notes.privacy.ts";
 import { fail, trim } from "./policy.api.ts";
 import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 
 // GET /api/messages -> MessagesAnswer; POST /api/messages/open { id } -> { ok: true } brings that app forward on this Mac.
-// Chat apps are the owner's alone: agents are refused on both. Readings are kept in memory only and never logged.
+// GET /api/messages/icon?id= -> the PNG of an app of the last reading (messages.icon.ts).
+// Chat apps are the owner's alone: agents are refused on all. Readings are kept in memory only and never logged.
 
 const BASE = "/api/messages";
 const OPEN = `${BASE}/open`;
+const ICON = `${BASE}/icon`;
 const FORBIDDEN = 403;
 const BAD_REQUEST = 400;
+const NOT_FOUND = 404;
 const NOT_ALLOWED = 405;
 const UNSUPPORTED = 501;
 const BAD_GATEWAY = 502;
@@ -103,9 +108,24 @@ function makeReader(broker: Broker, now: () => number) {
   };
 }
 
-/** The module; the broker, the command runner, the platform and the clock are injectable for tests. */
-export function makeMessagesModule(broker: Broker = desktop, start: RunCommand = run, platform: string = process.platform, now: () => number = Date.now): ApiModule {
+/** The module; the broker, the command runner, the platform, the clock and the icon maker are injectable for tests. */
+export function makeMessagesModule(broker: Broker = desktop, start: RunCommand = run, platform: string = process.platform, now: () => number = Date.now, icons: Icons = makeIcons()): ApiModule {
   const reader = makeReader(broker, now);
+
+  async function icon(req: Request | undefined, url: URL, session: WriteSession | undefined): Promise<Response> {
+    const denied = checkAsset(req, session);
+    if (denied) return denied;
+    const id = url.searchParams.get("id");
+    if (platform !== "darwin" || !reader.has(id)) return fail(NOT_FOUND, "no icon");
+    try {
+      const png = await icons(id);
+      if (!png) return fail(NOT_FOUND, "no icon");
+      return new Response(Buffer.from(png), { headers: { "content-type": "image/png", "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff" } });
+    } catch (err) {
+      console.warn(`messages: making the icon of ${id} failed: ${errorText(err)}`);
+      return fail(NOT_FOUND, "no icon");
+    }
+  }
 
   async function get(req: Request | undefined, url: URL, session: WriteSession | undefined, port: number | undefined): Promise<Response> {
     if (req && callerOfRequest(req)?.agent) return fail(FORBIDDEN, OWNER_ONLY);
@@ -132,9 +152,13 @@ export function makeMessagesModule(broker: Broker = desktop, start: RunCommand =
   }
 
   return {
-    matches: (p) => [BASE, OPEN].includes(trim(p)),
+    matches: (p) => [BASE, OPEN, ICON].includes(trim(p)),
     isWrite: (method, p) => method === "POST" && trim(p) === OPEN,
-    read: (_db, url, req, session, port) => (trim(url.pathname) === BASE ? get(req, url, session, port) : fail(NOT_ALLOWED, "method not allowed")),
+    read: (_db, url, req, session, port) => {
+      const path = trim(url.pathname);
+      if (path === ICON) return icon(req, url, session);
+      return path === BASE ? get(req, url, session, port) : fail(NOT_ALLOWED, "method not allowed");
+    },
     write: (req, _db, _p, session, port) => open(req, session, port),
   };
 }

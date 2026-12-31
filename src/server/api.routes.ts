@@ -221,7 +221,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   filesModule, // /api/workspace/files/* (own prefix, no overlap)
   filesServeModule, // /api/files/{serve,exists} (exact paths; serve also answers HEAD)
   revealModule, // /api/files/reveal (exact path; this computer only)
-  messagesModule, // /api/messages{,/open} (exact paths; the owner only)
+  messagesModule, // /api/messages{,/open,/icon} (exact paths; the owner only)
   linksModule, // /api/links/card (exact path, read-only)
   changesModule, // /api/workspace/changes{,/diff,/undo} (exact paths)
   openModule, // /api/workspace/{browse,open,create} (exact paths)
