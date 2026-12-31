@@ -19,6 +19,7 @@ const wa = (badge: string | null) => app("net.whatsapp.WhatsApp", "WhatsApp", ba
 const mail = (badge: string | null) => app("com.apple.mail", "Mail", badge);
 const slack = (badge: string | null) => app("com.tinyspeck.slackmacgap", "Slack", badge);
 const tg = (badge: string | null) => app("ru.keepcoder.Telegram", "Telegram", badge);
+const discord = (badge: string | null) => app("com.hnc.Discord", "Discord", badge);
 const signal = (badge: string | null) => app("org.whispersystems.signal-desktop", "Signal", badge);
 const line = (badge: string | null) => app("jp.naver.line.mac", "LINE", badge);
 const ok = (apps: MessagesApp[], over: Partial<MessagesAnswer> = {}): MessagesAnswer => ({ state: "ok", at: Date.now(), here: true, apps, ...over });
@@ -101,10 +102,45 @@ test("the card's title in both languages", () => {
 });
 
 describe("the numbers", () => {
-  test("the sum of the counts, unread apps first by number, then by name", async () => {
+  test("the closed card names who wrote, most first, in the warning tone", async () => {
+    const apps = [discord(null), mail(""), slack("•"), wa("3"), tg("12")];
+    await open(ok(apps));
+    expect([card.meta, count(), card.warn, card.count?.warn]).toEqual(["Telegram 12 · WhatsApp 3 · Slack", "15+", true, true]);
+    setCurrentLang("id");
+    await later(ok(apps));
+    expect(card.meta).toBe("Telegram 12 · WhatsApp 3 · Slack");
+    setCurrentLang("en");
+    await later(ok([wa("5"), tg("4"), slack("3"), discord("2"), mail("1")]));
+    expect(card.meta).toBe("WhatsApp 5 · Telegram 4 · Slack 3 · +2");
+    await later(ok([wa("3"), slack("99+")]));
+    expect(card.meta).toBe("Slack 99+ · WhatsApp 3");
+  });
+
+  test("a hidden app is not named on the closed card, and what the bot could not send stays after the apps", async () => {
+    boxes.set("cm-messages-hidden", tg("").id);
+    await open(ok([wa("3"), tg("12"), slack("2")]), UNSENT);
+    expect([card.meta, count()]).toEqual(["WhatsApp 3 · Slack 2 · 1 message could not be sent", "5"]);
+    await later(ok([tg("12")]));
+    expect([card.meta, card.warn]).toEqual(["1 message could not be sent", false]);
+  });
+
+  test("nothing unread: the quiet words, without the warning tone", async () => {
+    await open(ok([wa(""), tg("")]));
+    expect([card.meta, count(), card.warn]).toEqual(["No unread badge", undefined, false]);
+    setCurrentLang("id");
+    await later(ok([wa(""), tg("")]));
+    expect(card.meta).toBe("Tidak ada tanda baru");
+  });
+
+  test("apps of an equal rank keep the order of the list of chat apps, the others follow by name", () => {
+    const apps = [app("com.example.b", "Bee", ""), app("com.example.a", "Ant", ""), mail(""), discord(null), tg(""), wa(null), slack("1")];
+    expect(tallyOf(apps, []).rows.map((a) => a.name)).toEqual(["Slack", "WhatsApp", "Telegram", "Discord", "Mail", "Ant", "Bee"]);
+  });
+
+  test("the sum of the counts, unread apps first by number", async () => {
     await open(ok([slack(""), wa("3"), mail("12")]));
     expect(rows()).toEqual(["Mail", "WhatsApp", "Slack"]);
-    expect([count(), card.meta]).toEqual(["15", "15 unread"]);
+    expect([count(), card.meta]).toEqual(["15", "Mail 12 · WhatsApp 3"]);
     expect(said()).toContain("Slack" + "No unread badge");
     expect([card.facts.content, card.facts.still, card.facts.loading]).toEqual([true, false, false]);
   });
@@ -122,17 +158,17 @@ describe("the numbers", () => {
 
   test("an app that could not be read makes the sum a lower bound", async () => {
     await open(ok([wa("3"), tg(null)]));
-    expect([count(), card.meta]).toEqual(["3+", "at least 3 unread"]);
-    setCurrentLang("id");
+    expect([count(), card.meta]).toEqual(["3+", "WhatsApp 3"]);
+    expect(said()).toContain("TelegramCouldn't be read"); // a single one in a good reading keeps its words
     await later(ok([wa("3"), slack("99+")]));
-    expect([count(), card.meta]).toEqual(["3+", "sedikitnya 3 belum dibaca"]);
+    expect(count()).toBe("3+");
   });
 
   test("no number where none was read, and never a zero", async () => {
     await open(ok([tg(null)]));
     expect([count(), card.meta]).toEqual([undefined, "Couldn't be read"]);
     await later(ok([slack("•"), wa("")]));
-    expect([count(), card.meta]).toEqual([undefined, "New messages"]);
+    expect([count(), card.meta, card.warn]).toEqual([undefined, "Slack", true]);
     await later(ok([wa(""), { ...slack("0"), count: 0 }]));
     expect([count(), card.meta, card.facts.still]).toEqual([undefined, "No unread badge", true]);
     expect(said()).not.toMatch(/\b0 unread/);
@@ -140,7 +176,7 @@ describe("the numbers", () => {
 
   test("a number past 999", async () => {
     await open(ok([mail("12345")]));
-    expect([count(), card.meta]).toEqual(["999+", "12,345 unread"]);
+    expect([count(), card.meta]).toEqual(["999+", "Mail 12,345"]);
   });
 });
 
@@ -232,17 +268,19 @@ describe("hiding an app", () => {
 describe("the states, with the bot not linked, linked and with an unsent message", () => {
   const at = new Date(new Date().setHours(14, 2, 0, 0)).getTime();
   const states: [string, MessagesAnswer, string, string][] = [
-    ["off", ok([], { state: "off", at: null }), "Turn on Mouse & keyboard to see unread numbers.", "Nyalakan Mouse dan keyboard untuk melihat angka belum dibaca."],
-    ["permission", ok([wa(null)], { state: "permission", at }), "Accessibility is off, so the numbers can't be read.", "Accessibility mati, jadi angkanya tidak bisa dibaca."],
+    ["off", ok([], { state: "off", at: null }), "The numbers show while Mouse & keyboard is on.Open Mouse & keyboard", "Angka pesan terlihat saat Mouse dan keyboard menyala.Buka Mouse dan keyboard"],
+    ["permission", ok([wa(null)], { state: "permission", at }), "This Mac doesn't allow reading the numbers yet.Open the permission", "Mac ini belum mengizinkan angka pesan dibaca.Buka izinnya"],
     ["failed after a good one", ok([wa(null)], { state: "failed", at }), "Not known since 14:02.", "Tidak diketahui sejak 14"],
     ["failed from the start", ok([], { state: "failed", at: null }), "Not read yet.", "Belum terbaca."],
     ["no app runs", ok([]), "No chat app is running on this Mac.", "Tidak ada aplikasi chat yang berjalan di Mac ini."],
   ];
-  const bots: [string, object, string, string][] = [["not linked", UNLINKED, "The Telegram bot is not linked", "Bot Telegram belum terhubung"], ["linked", LINKED, "Hello bot", "Hello bot"], ["unsent", UNSENT, "1 message could not be sent", "1 pesan tidak terkirim"]];
+  const bots: [string, object, string, string][] = [["not linked", UNLINKED, "The claude-manager bot is not linked. Set up", "Bot claude-manager belum terhubung. Siapkan"], ["linked", LINKED, "Hello bot", "Hello bot"], ["unsent", UNSENT, "1 message could not be sent", "1 pesan tidak terkirim"]];
   for (const [state, a, en, id] of states) for (const [name, b, botEn, botId] of bots) {
     test(`${state}, the bot ${name}`, async () => {
       await open(a, b);
-      for (const words of [en, "claude-manager on Telegram", botEn]) expect(said()).toContain(words);
+      for (const words of [en, botEn]) expect(said()).toContain(words);
+      expect(said().includes("claude-manager on Telegram")).toBe(b !== UNLINKED);
+      expect(said()).not.toMatch(/Couldn't be read|The Telegram bot is not linked/);
       expect(markupOf(box).includes('href="#/desktop"')).toBe(state === "off" || state === "permission");
       const unread = a.state === "failed" || a.state === "permission";
       expect(card.meta!.startsWith("Couldn't be read")).toBe(unread);
@@ -250,9 +288,32 @@ describe("the states, with the bot not linked, linked and with an unsent message
       expect(count()).toBe(name === "unsent" ? "1" : undefined);
       setCurrentLang("id");
       await later(a);
-      for (const words of [id, "claude-manager di Telegram", botId]) expect(said()).toContain(words);
+      for (const words of [id, botId]) expect(said()).toContain(words);
+      expect(said().includes("claude-manager di Telegram")).toBe(b !== UNLINKED);
     });
   }
+
+  test("no permission: the known apps stay in their order, with nothing at the right", async () => {
+    await open(ok([mail(null), discord(null), tg(null), wa(null)], { state: "permission", at }));
+    expect(rows()).toEqual(["WhatsApp", "Telegram", "Discord", "Mail"]);
+    expect(said()).toContain("WWhatsAppHideTTelegramHideDDiscordHideMMailHide"); // "Hide": each row's closed menu
+  });
+
+  test("the bot is not linked: one line with the way to link it; without chat apps the empty state as before", async () => {
+    await open(ok([wa("3")]), UNLINKED);
+    expect(/<A [^>]*>Set up</.exec(markupOf(box))![0]).toContain('href="#/settings');
+    expect(markupOf(box)).not.toContain("<H3");
+    await later(ok([], { state: "unsupported", at: null }));
+    expect(said()).toBe("The Telegram bot is not linkedSet up");
+  });
+
+  test("the closed card never says that his Telegram is not linked while it is about chat apps", async () => {
+    for (const [a, words] of [[ok([], { state: "off", at: null }), "The numbers show while Mouse & keyboard is on."], [ok([]), "No chat app is running on this Mac."]] as const) {
+      await open(a, UNLINKED);
+      expect([card.meta, card.warn]).toEqual([words, false]);
+      close(); resetStore();
+    }
+  });
 
   test("a reading of another day is told with its date", async () => {
     await open(ok([wa(null)], { state: "failed", at: new Date(2026, 0, 5, 14, 2).getTime() }));
@@ -277,7 +338,7 @@ describe("the states, with the bot not linked, linked and with an unsent message
 
   test("unread messages and an unsent one stand side by side", async () => {
     await open(ok([wa("3")]), UNSENT);
-    expect([count(), card.meta]).toEqual(["3", "3 unread · 1 message could not be sent"]);
+    expect([count(), card.meta]).toEqual(["3", "WhatsApp 3 · 1 message could not be sent"]);
   });
 });
 
@@ -306,12 +367,13 @@ describe("the read", () => {
     expect([rows(), count(), card.facts.fail?.offline]).toEqual([["WhatsApp"], undefined, true]);
     expect(said()).not.toContain("Couldn't check");
     expect(card.meta).toContain("Hello bot");
-    expect(card.meta).not.toContain("3 unread");
+    expect(card.meta).not.toContain("WhatsApp");
+    expect(card.warn).toBe(false);
   });
 
   test("one failed half leaves the other's news on the closed card, and keeps its own notice inside", async () => {
     await open(ok([wa("3")]), 500);
-    expect([card.facts.fail, count(), card.meta]).toEqual([null, "3", "3 unread"]);
+    expect([card.facts.fail, count(), card.meta]).toEqual([null, "3", "WhatsApp 3"]);
     expect(said()).toContain("Couldn't load Telegram");
     close(); resetStore();
     await open(500, UNSENT);
@@ -326,7 +388,7 @@ describe("the read", () => {
     close(); resetStore();
     await open(ok([wa("3")]), UNSENT);
     close(); await open(ok([wa("4")]), 500);
-    expect([card.facts.fail, count(), card.meta]).toEqual([null, "4", "4 unread"]);
+    expect([card.facts.fail, count(), card.meta]).toEqual([null, "4", "WhatsApp 4"]);
   });
 
   test("the closed card couldn't check when neither half has anything current", async () => {
@@ -364,12 +426,42 @@ describe("a click", () => {
     await open(ok([wa("3")]));
     click(WHATSAPP);
     await settle();
-    expect(said()).toContain("Couldn't open WhatsApp. Try again, or open it on the Mac itself.");
+    expect(said()).toContain("Couldn't open WhatsApp. Try again");
+    expect(said()).not.toContain("on the Mac itself");
     expect(warned.mock.calls).toEqual([["messages card: opening an app failed: open exited with 1"]]);
-    postAnswer = async () => Response.json({ ok: true });
-    click(WHATSAPP);
+    click("Try again");
     await settle();
-    expect(said()).not.toContain("Couldn't open");
+    expect([posts.length, said().includes("Couldn't open")]).toEqual([2, true]);
+    postAnswer = async () => Response.json({ ok: true });
+    click("Try again");
+    await settle();
+    expect([posts.length, said().includes("Couldn't open")]).toEqual([3, false]);
+  });
+
+  test("a row that opens something ends with a chevron, one that opens nothing has none", async () => {
+    const chevrons = () => markupOf(box).match(/lucide-chevron-right/g)?.length ?? 0;
+    await open(ok([wa("3"), signal("2")], { here: false }));
+    expect(chevrons()).toBe(1);
+    touch = true;
+    await later(ok([wa("3"), line("1"), signal("2")], { here: false }));
+    expect(chevrons()).toBe(2);
+    await later(ok([wa("3"), signal("2")]));
+    expect(chevrons()).toBe(2);
+  });
+
+  test("the letter stands until the app's icon has loaded, and stays where that fails", async () => {
+    await open(ok([wa("3"), app("a b&c", "Bee", "2")]));
+    const pictures = (n: Node): Element[] => [...(n.nodeName === "IMG" ? [n as Element] : []), ...[...n.childNodes].flatMap(pictures)];
+    const tell = (at: number, what: "onLoad" | "onError") => {
+      const props = Object.entries(pictures(box)[at]!).find(([k]) => k.startsWith("__reactProps$"))![1] as Record<string, () => void>;
+      flushSync(() => props[what]!());
+    };
+    expect(pictures(box).map((p) => p.getAttribute("src"))).toEqual(["/api/messages/icon?id=net.whatsapp.WhatsApp", "/api/messages/icon?id=a%20b%26c"]);
+    expect(said()).toMatch(/WWhatsApp.*BBee/);
+    tell(1, "onError");
+    tell(0, "onLoad");
+    expect(said()).toMatch(/^WhatsApp.*BBee/);
+    expect(pictures(box)).toHaveLength(1);
   });
 
   test("elsewhere on a computer opens one small window, brought forward by the next click", async () => {

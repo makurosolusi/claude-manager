@@ -1,10 +1,11 @@
 // The upper part of the Messages card: the owner's chat apps with their unread numbers, each a click away.
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Ellipsis, EyeOff, TriangleAlert } from "lucide-react";
-import { TAP, TAP_SPACE } from "@/components/card.actions.tsx";
+import { ChevronRight, Ellipsis, EyeOff, TriangleAlert } from "lucide-react";
+import { TAP, TAP_ROW, TAP_SPACE } from "@/components/card.actions.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { MenuRows } from "@/components/people.menu.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
+import { buttonVariants } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cardCount, StaleNote, type CardCount } from "@/components/workspace.dock.cards.tsx";
 import { Mark } from "@/components/workspace.dock.marks.tsx";
@@ -21,6 +22,8 @@ import { CHAT_APPS, type MessagesAnswer, type MessagesApp } from "../../messages
 
 const MESSAGES_POLL_MS = 10_000;
 const FORBIDDEN = 403;
+/** Apps the closed card names; the others are a number. */
+const CLOSED_NAMES = 3;
 const HIDDEN_KEY = "cm-messages-hidden";
 const DESKTOP_HREF = hashHref("/desktop");
 const KNOWN = new Map(CHAT_APPS.map((a) => [a.id, a]));
@@ -29,21 +32,21 @@ const OVER = /^\d[\d.,]*\+$/;
 
 const SAY = words(
   {
-    unread: (n: string) => `${n} unread`, atLeast: (n: string) => `at least ${n} unread`, fresh: "New messages", none: "No unread badge", unreadable: "Couldn't be read",
+    unread: (n: string) => `${n} unread`, fresh: "New messages", none: "No unread badge", unreadable: "Couldn't be read",
     one: "unread message", many: "unread messages",
-    off: ["Turn on Mouse & keyboard", " to see unread numbers."], permission: ["Accessibility is off", ", so the numbers can't be read."],
+    off: { line: "The numbers show while Mouse & keyboard is on.", go: "Open Mouse & keyboard" }, permission: { line: "This Mac doesn't allow reading the numbers yet.", go: "Open the permission" },
     since: (at: string) => `Not known since ${at}.`, never: "Not read yet.", noApps: "No chat app is running on this Mac.",
     list: "Chat apps", apps: "your chat apps", onMac: "Open it on the Mac", again: "Open again", open: (name: string) => `Open ${name}`,
-    blocked: "Your browser blocked the window.", failed: (name: string) => `Couldn't open ${name}. Try again, or open it on the Mac itself.`,
+    blocked: "Your browser blocked the window.", failed: (name: string) => `Couldn't open ${name}.`, retry: "Try again",
     actions: (name: string) => `Actions for ${name}`, hide: "Hide", hidden: (n: number) => `${n} hidden · Show`,
   },
   {
-    unread: (n) => `${n} belum dibaca`, atLeast: (n) => `sedikitnya ${n} belum dibaca`, fresh: "Ada pesan baru", none: "Tidak ada tanda baru", unreadable: "Belum diketahui",
+    unread: (n) => `${n} belum dibaca`, fresh: "Ada pesan baru", none: "Tidak ada tanda baru", unreadable: "Belum diketahui",
     one: "pesan belum dibaca", many: "pesan belum dibaca",
-    off: ["Nyalakan Mouse dan keyboard", " untuk melihat angka belum dibaca."], permission: ["Accessibility mati", ", jadi angkanya tidak bisa dibaca."],
+    off: { line: "Angka pesan terlihat saat Mouse dan keyboard menyala.", go: "Buka Mouse dan keyboard" }, permission: { line: "Mac ini belum mengizinkan angka pesan dibaca.", go: "Buka izinnya" },
     since: (at) => `Tidak diketahui sejak ${at}.`, never: "Belum terbaca.", noApps: "Tidak ada aplikasi chat yang berjalan di Mac ini.",
     list: "Aplikasi chat", apps: "aplikasi chat Anda", onMac: "Buka di Mac-nya", again: "Buka lagi", open: (name) => `Buka ${name}`,
-    blocked: "Browser memblokir jendelanya.", failed: (name) => `${name} tidak bisa dibuka. Coba lagi, atau buka langsung di Mac-nya.`,
+    blocked: "Browser memblokir jendelanya.", failed: (name) => `${name} tidak bisa dibuka.`, retry: "Coba lagi",
     actions: (name) => `Aksi untuk ${name}`, hide: "Sembunyikan", hidden: (n) => `${fmtInt(n)} disembunyikan · Tampilkan`,
   },
 );
@@ -75,9 +78,11 @@ export const isUnread = (a: MessagesApp): boolean => !!a.count || unnumbered(a);
 const nameOf = (a: MessagesApp): string => a.name.trim() || a.id;
 /** What puts an app above the others: its number, and a badge without one above none. */
 const rank = (a: MessagesApp): number => a.count ?? (unnumbered(a) ? Number.parseInt(a.badge!, 10) || 0.5 : 0);
+const PLACE = new Map(CHAT_APPS.map((a, at) => [a.id, at]));
+const place = (a: MessagesApp): number => PLACE.get(a.id) ?? PLACE.size;
 
 export function tallyOf(apps: readonly MessagesApp[], hidden: readonly string[]): Tally {
-  const rows = apps.filter((a) => !hidden.includes(a.id)).sort((a, b) => rank(b) - rank(a) || nameOf(a).localeCompare(nameOf(b)));
+  const rows = apps.filter((a) => !hidden.includes(a.id)).sort((a, b) => rank(b) - rank(a) || place(a) - place(b) || nameOf(a).localeCompare(nameOf(b)));
   return {
     rows, hidden: apps.filter((a) => hidden.includes(a.id)).map((a) => a.id),
     sum: rows.reduce((n, a) => n + (a.count ?? 0), 0), least: rows.some((a) => a.badge === null || unnumbered(a)),
@@ -92,17 +97,23 @@ export function badgeText(a: MessagesApp): string {
   return t.none;
 }
 
-/** The closed card's words about the apps; `news`: they come before what the bot says. */
-export function tallyText({ state, apps }: MessagesAnswer, { rows, sum, least }: Tally): { text: string; news: boolean } {
+/** "Telegram 12"; a badge that is no number leaves the name alone. */
+const withNumber = (a: MessagesApp): string => [nameOf(a), a.count ? fmtInt(a.count) : OVER.test(a.badge ?? "") ? a.badge : ""].filter(Boolean).join(" ");
+
+/** The closed card's words about the apps: who wrote, most first. `news`: they come before what the bot says. */
+export function tallyText({ state, apps }: MessagesAnswer, { rows }: Tally): { text: string; news: boolean } {
   const t = SAY();
-  if (sum) return { text: least ? t.atLeast(fmtInt(sum)) : t.unread(fmtInt(sum)), news: true };
-  const told = rows.find(unnumbered) ?? rows.find((a) => a.badge === null);
-  if (told) return { text: badgeText(told), news: true };
-  if (!apps.length && (state === "failed" || state === "permission")) return { text: t.unreadable, news: true };
+  const wrote = rows.filter(isUnread);
+  const more = wrote.length - CLOSED_NAMES;
+  if (wrote.length) return { text: [...wrote.slice(0, CLOSED_NAMES).map(withNumber), ...(more > 0 ? [`+${fmtInt(more)}`] : [])].join(" · "), news: true };
+  if (rows.some((a) => a.badge === null) || (!apps.length && (state === "failed" || state === "permission"))) return { text: t.unreadable, news: true };
   return { text: rows.length ? t.none : "", news: false };
 }
 
-export const tallyCount = ({ sum, least }: Tally): CardCount | undefined => cardCount(sum, SAY().one, SAY().many, { more: least });
+/** Why the closed card has no app to speak of; "" when all of them are hidden. */
+export const noAppsText = ({ state, apps }: MessagesAnswer): string => (state === "off" ? SAY().off.line : apps.length ? "" : SAY().noApps);
+
+export const tallyCount = ({ sum, least }: Tally): CardCount | undefined => cardCount(sum, SAY().one, SAY().many, { more: least, warn: true });
 
 /** A page that may not read them (read-only, or not the owner's) has none, which is no error. */
 async function readMessages(): Promise<MessagesAnswer> {
@@ -123,11 +134,16 @@ export function useMessages(on: boolean): Messages {
 }
 
 const QUIET = "text-xs text-muted-foreground";
-const LINK = "focus-ring rounded-sm underline underline-offset-4";
+export const LINK = "focus-ring rounded-sm underline underline-offset-4";
 
 function StateLine({ state, at, apps }: MessagesAnswer) {
   const t = SAY();
-  if (state === "off" || state === "permission") return <p className={QUIET}><a href={DESKTOP_HREF} className={LINK}>{t[state][0]}</a>{t[state][1]}</p>;
+  if (state === "off" || state === "permission") return (
+    <div className={cn("flex flex-wrap items-center gap-2", TAP_ROW)}>
+      <p className={QUIET}>{t[state].line}</p>
+      <a href={DESKTOP_HREF} className={cn(buttonVariants({ size: "xs", variant: "outline" }), TAP)}>{t[state].go}</a>
+    </div>
+  );
   if (state === "failed") {
     const today = at !== null && new Date(at).toDateString() === new Date().toDateString();
     return <p className={QUIET}>{at === null ? t.never : t.since(today ? clockAt(at) : fmtTime(at))}</p>;
@@ -137,31 +153,53 @@ function StateLine({ state, at, apps }: MessagesAnswer) {
 
 const ROW = "focus-ring flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded px-1 py-1 text-left max-sm:min-h-11 pointer-coarse:min-h-11";
 const PRESS = cn(ROW, "hover:bg-accent");
+/** The right end of a row: with a mouse as wide as the "⋯" that takes the chevron's place there, so the text stays where it is. */
+const END = "flex w-3.5 shrink-0 justify-center pointer-fine:-mr-1 pointer-fine:w-7 pointer-fine:max-sm:w-11";
+const CHEVRON = "size-3.5 text-muted-foreground pointer-fine:group-focus-within/app:opacity-0 pointer-fine:group-hover/app:opacity-0";
+const MORE = "shrink-0 pointer-fine:absolute pointer-fine:right-0 pointer-fine:opacity-0 pointer-fine:group-focus-within/app:opacity-100 pointer-fine:group-hover/app:opacity-100";
 
-function AppRow({ app, here, main, onHide }: { app: MessagesApp; here: boolean; /** Gets the row's main part, which can take the focus. */ main: (el: HTMLElement | null) => void; onHide: () => void }) {
+/** The app's own icon; its first letter until that has loaded, and where there is none. */
+function AppIcon({ id, name }: { id: string; name: string }) {
+  const [icon, setIcon] = useState<"waits" | "shown" | "none">("waits");
+  const shown = icon === "shown";
+  return (
+    <span aria-hidden className={cn("relative flex size-5 shrink-0 items-center justify-center rounded text-xs text-muted-foreground", !shown && "bg-muted")}>
+      {!shown && [...name][0]!.toUpperCase()}
+      {icon !== "none" && (
+        <img src={`/api/messages/icon?id=${encodeURIComponent(id)}`} alt="" loading="lazy" onLoad={() => setIcon("shown")} onError={() => setIcon("none")}
+          className={cn("absolute inset-0 size-full object-contain", !shown && "opacity-0")} />
+      )}
+    </span>
+  );
+}
+
+function AppRow({ app, here, unread, main, onHide }: { app: MessagesApp; here: boolean; /** What its badge says; "" says nothing. */ unread: string; /** Gets the row's main part, which can take the focus. */ main: (el: HTMLElement | null) => void; onHide: () => void }) {
   const t = SAY();
   const name = nameOf(app);
   const { web = null, phone = null } = KNOWN.get(app.id) ?? {};
   const [again, setAgain] = useState(() => wasOpened(app.id));
-  const [wrong, setWrong] = useState<{ text: string; link?: boolean } | null>(null);
+  const [wrong, setWrong] = useState<"blocked" | "failed" | null>(null);
   const opening = useRef(false);
+  const row = useRef<HTMLElement | null>(null);
+  const retry = useRef<HTMLButtonElement>(null);
+  const takeMain = (el: HTMLElement | null) => { row.current = el; main(el); };
 
   const openHere = async () => {
     if (opening.current) return;
     opening.current = true;
     try {
       await apiJson("POST", "/api/messages/open", { json: { id: app.id } });
+      if (retry.current && retry.current === document.activeElement) row.current?.focus(); // it goes with the message
       setWrong(null);
     } catch (e) {
       console.warn(`messages card: opening an app failed: ${whyFailed(e)}`);
-      setWrong({ text: t.failed(name) });
+      setWrong("failed");
     } finally {
       opening.current = false;
     }
   };
   const openWindow = (address: string) => {
-    const blocked = showWindow(app.id, address) === "blocked";
-    setWrong(blocked ? { text: t.blocked, link: true } : null);
+    setWrong(showWindow(app.id, address) === "blocked" ? "blocked" : null);
     setAgain(wasOpened(app.id));
   };
 
@@ -171,28 +209,30 @@ function AppRow({ app, here, main, onHide }: { app: MessagesApp; here: boolean; 
   const under = !press && !link ? t.onMac : again && press && !here ? t.again : null;
   const face = (
     <>
-      <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded bg-muted text-xs text-muted-foreground">{[...name][0]!.toUpperCase()}</span>
+      <AppIcon id={app.id} name={name} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-sm">{name}</span>
         {under && <span className={cn(QUIET, "truncate")}>{under}</span>}
       </span>
-      <span className={cn("shrink-0 text-xs tabular-nums", isUnread(app) ? "font-medium" : "text-muted-foreground")}>{badgeText(app)}</span>
+      {unread && <span className={cn("shrink-0 text-xs tabular-nums", isUnread(app) ? "font-medium" : "text-muted-foreground")}>{unread}</span>}
+      <span aria-hidden className={END}>{(press || link) && <ChevronRight className={CHEVRON} />}</span>
     </>
   );
   return (
     <li className="min-w-0">
-      <div className="flex min-w-0 items-center">
-        {press ? <button ref={main} type="button" title={name} onClick={press} className={PRESS}>{face}</button>
-          : link ? <a ref={main} href={link} title={name} {...(link === phone ? {} : { target: "_blank", rel: "noopener noreferrer" })} className={PRESS}>{face}</a>
-          : <div ref={main} tabIndex={-1} title={name} className={ROW}>{face}</div>}
-        <Popover label={t.actions(name)} align="end" trigger={(p) => <button {...p} type="button" aria-label={t.actions(name)} className={cn(CONTROL_BTN, "shrink-0")}><Ellipsis aria-hidden className="size-3.5" /></button>}>
+      <div className="group/app relative flex min-w-0 items-center">
+        {press ? <button ref={takeMain} type="button" title={name} onClick={press} className={PRESS}>{face}</button>
+          : link ? <a ref={takeMain} href={link} title={name} {...(link === phone ? {} : { target: "_blank", rel: "noopener noreferrer" })} className={PRESS}>{face}</a>
+          : <div ref={takeMain} tabIndex={-1} title={name} className={ROW}>{face}</div>}
+        <Popover label={t.actions(name)} align="end" trigger={(p) => <button {...p} type="button" aria-label={t.actions(name)} className={cn(CONTROL_BTN, MORE)}><Ellipsis aria-hidden className="size-3.5" /></button>}>
           <MenuRows label={t.actions(name)} items={[{ label: t.hide, icon: EyeOff, onClick: onHide }]} />
         </Popover>
       </div>
       {wrong && (
         <p role="alert" className="px-1 text-xs break-words text-tone-danger-fg">
-          <Mark icon={TriangleAlert} />{wrong.text}
-          {wrong.link && web && <>{" "}<a href={web} target="_blank" rel="noopener noreferrer" className={LINK}>{t.open(name)}</a></>}
+          <Mark icon={TriangleAlert} />{wrong === "failed" ? t.failed(name) : t.blocked}{" "}
+          {wrong === "failed" ? <button ref={retry} type="button" onClick={() => void openHere()} className={cn(LINK, TAP)}>{t.retry}</button>
+            : web && <a href={web} target="_blank" rel="noopener noreferrer" className={LINK}>{t.open(name)}</a>}
         </p>
       )}
     </li>
@@ -218,7 +258,9 @@ export function MessagesApps({ messages: m }: { messages: Messages }) {
   });
   const stale = <StaleNote what={t.apps} facts={m} onRetry={() => void m.reload()} />;
   if (!m.data || !m.tally || !hasApps(m)) return stale;
-  const { data: { apps, here }, tally: { rows, hidden } } = m;
+  const { data: { apps, here, state }, tally: { rows, hidden } } = m;
+  // Nothing could be read, and the line above the rows says why: not once more in every row.
+  const mute = (state === "permission" || state === "failed") && apps.every((a) => a.badge === null);
   const hide = (id: string) => {
     const at = rows.findIndex((a) => a.id === id);
     next.current = { row: (rows[at + 1] ?? rows[at - 1])?.id ?? null };
@@ -237,7 +279,7 @@ export function MessagesApps({ messages: m }: { messages: Messages }) {
       {stale}
       <StateLine {...m.data} />
       {visible.length > 0 && <ul aria-label={t.list} className="flex min-w-0 flex-col">{visible.map((a) => (
-        <AppRow key={a.id} app={a} here={here} onHide={() => hide(a.id)} main={(el) => { if (el) mains.current.set(a.id, el); else mains.current.delete(a.id); }} />
+        <AppRow key={a.id} app={a} here={here} unread={mute ? "" : badgeText(a)} onHide={() => hide(a.id)} main={(el) => { if (el) mains.current.set(a.id, el); else mains.current.delete(a.id); }} />
       ))}</ul>}
       <Pager {...pager} label={t.list} />
       {hidden.length > 0 && <button ref={showButton} type="button" onClick={showAll} className={cn(QUIET, LINK, TAP, TAP_SPACE, "self-start")}>{t.hidden(hidden.length)}</button>}
