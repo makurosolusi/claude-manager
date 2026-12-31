@@ -1058,6 +1058,16 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       expect(await h.cost(click)).toBe(1);
     });
 
+    test("a probe has a view only when asked, with the same hash, and none when no picture can be taken", async () => {
+      const h = await open(), bare = { hash: "h1", around: "a1" }, view = { image: "BBBB", size: [1280, 800] };
+      expect(await h.call<any>("probe", { act: click.act, view: true })).toEqual({ probe: { ...bare, view } });
+      expect(await h.call<any>("probe", { act: click.act, view: true, crop: true })).toEqual({ probe: { ...bare, crop: "AAAA", view } });
+      for (const off of [false, 1, "true"]) expect(await h.call<any>("probe", { act: click.act, view: off })).toEqual({ probe: bare });
+      expect(await h.cost(click)).toBe(1);
+      flag("no-picture");
+      expect(await h.call<any>("probe", { act: click.act, view: true })).toEqual({ probe: bare });
+    });
+
     test("cancel ends a drag at its start, and the next act works", async () => {
       const h = await open(), dragging = h.code("act", drag);
       await until("a drag under way", () => types().filter((t) => t === 6).length > 3);
