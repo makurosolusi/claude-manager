@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { compileHelper, DESKTOP_BIN, DESKTOP_TRIAL, helperVersion, SWIFT_FLAGS, swiftFiles } from "../scripts/build.desktop.ts";
 import { connectHelper, type HelperError, type HelperEvent } from "../src/desktop/desktop.client.ts";
 import { CLIPBOARD_BEHIND } from "../src/desktop/desktop.gate.ts";
+import { UNDER_OTHER_TEXT } from "../src/desktop/desktop.words.ts";
 import { restOf } from "../src/server/desktop.away.ts";
 import { refusal } from "../src/server/desktop.say.ts";
 import { STILL_THERE } from "../src/server/desktop.step.ts";
@@ -250,7 +251,9 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-reach`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
-    for (const i of [1, 4, 5, 6, 7, 8, 9, 10]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // cases 2 and 3 are C18 and C17 of the engine
+    for (const i of [1, 4, 5, 6, 7, 8, 9, 10, 11]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // cases 2 and 3 are C18 and C17 of the engine
+    // The server passes on only these very words.
+    expect(readFileSync(join(import.meta.dir, "../native/desktop/Sight.swift"), "utf8")).toContain(`Refused(.covered, ${JSON.stringify(UNDER_OTHER_TEXT)})`);
   }, 65_000);
 
   test("the whole screen shows only windows that were judged, hides passwords, and names nothing it leaves out", () => {

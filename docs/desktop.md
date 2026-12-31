@@ -45,8 +45,9 @@ around it. Letters typed where no text field is known follow the same rule, and 
 - puts the Mac to sleep, locks it, logs you out or ends a program by force, from a menu or by a shortcut such as cmd+ctrl+Q.
 
 Enter goes without a question in programs that keep everything on this Mac and can undo it: Finder, TextEdit, Notes, Pages, Numbers,
-Keynote, Preview, Stickies and Freeform. It still asks there when its button deletes something, in a sheet or window whose button
-cannot be read, and together with cmd, ctrl or alt.
+Keynote, Preview, Stickies and Freeform. In the Mac's other own programs, such as Contacts or Grapher, it goes when no risky word or
+question stands around the place it goes to, but not in Safari, Mail, Messages, FaceTime, the App Store, Siri and the like. It still asks when
+its button deletes something, in a sheet or window whose button cannot be read, and together with cmd, ctrl or alt.
 
 "Accept all" for cookies asks: choose "Reject all" or "Only necessary" instead, which go without a question.
 

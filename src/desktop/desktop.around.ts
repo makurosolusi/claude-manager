@@ -16,16 +16,24 @@ export interface Lean { around: boolean; letters?: true }
 const SHOWS_ELSEWHERE = [
   "com.apple.appstore", "com.apple.music", "com.apple.tv", "com.apple.ibooksx", "com.apple.ibooks", "com.apple.news", "com.apple.podcasts", "com.apple.helpviewer", "com.apple.safariviewservice", "com.apple.webkit",
   "com.apple.screensharing", "com.apple.remotedesktop", "com.apple.screencontinuity", "com.apple.iphonesimulator", "com.apple.home", "com.apple.mobilephone", "com.apple.phone",
+  "com.apple.siri", // Enter there carries out an order
 ];
-/** Roles used only in a web page, or that say nothing. */
-const isWebOrUnknown = (role: string): boolean => ["", "unknown", "webarea", "link"].includes(role);
+/** The part of macOS that only puts up questions, for a permission or a password: CoreLocationAgent, coreservices.uiagent. */
+const ASKS_FOR_MACOS_RE = /(?:agent|ui(?:server|service|helper)|notificationcenter)$/;
+/** Roles used only in a web page, or none at all. "unknown" is not among them: a program says it of an area it draws itself, and the helper tells a page by `web`. */
+const isPageRole = (role: string): boolean => ["", "webarea", "link"].includes(role);
 const isWebPart = (subrole: string): boolean => /^(?:landmark|document|application)/.test(subrole);
+/** A window that asks something. */
+const isAsking = ({ role, subrole }: Target): boolean => ["sheet", "dialog"].includes(kind(role)) || kind(subrole).endsWith("dialog");
 
-const keepsToThisMac = ({ bundleId }: { bundleId: string }): boolean => bundleId.toLowerCase().startsWith("com.apple.") && !isOf(bundleId.toLowerCase(), SHOWS_ELSEWHERE);
+const keepsToThisMac = ({ bundleId }: { bundleId: string }): boolean => {
+  const id = bundleId.toLowerCase();
+  return id.startsWith("com.apple.") && !isOf(id, SHOWS_ELSEWHERE) && !ASKS_FOR_MACOS_RE.test(id);
+};
 /** A window of one of Apple's own programs that keeps to this Mac: no browser, mail, chat, web page or panel. Others often have icons without a name, and no words around them tell that one of them pays or deletes. */
 const isNativePlace = (p: Probe): boolean =>
   !fileMayLeave(p) && keepsToThisMac(p) && (!p.owner || keepsToThisMac(p.owner)) && !p.web && !p.enterIn?.web &&
-  !isWebOrUnknown(kind(p.target.role)) && !isWebPart(kind(p.target.subrole)) && (p.where === undefined || p.where === "behind") && !p.panel && !p.opens && !p.end && !p.to && !p.target.trash;
+  !isPageRole(kind(p.target.role)) && !isAsking(p.target) && !isWebPart(kind(p.target.subrole)) && (p.where === undefined || p.where === "behind") && !p.panel && !p.opens && !p.end && !p.to && !p.target.trash;
 
 const TRASH_RE = /\b(?:trash|bin|tong sampah|sampah)\b/i;
 /** Dots at the end only say that something goes on, as in "Loading...". */
@@ -41,18 +49,24 @@ const isHarmless = (text: string): boolean => {
 /** Without any text around it nothing is known about it. */
 const isQuietAround = ({ context, help, row, id }: Target, also: string[]): boolean => context.some((s) => tidy(s)) && [...context, help, ...(row ?? []), idWords(id ?? ""), ...also].every(isHarmless);
 
-const UNNAMED_ROLES = new Set(["popupbutton", "menubutton", "disclosuretriangle", "slider", "incrementor", "stepper", "image", "button", "radiobutton", "checkbox", "switch", "colorwell", "cell"]);
-
 /** One press as a mouse or the space bar does it, or a value put in. Any other click, a hold and a drag do what nobody can foresee. */
 const isOnePress = (act: Act): boolean =>
   (act.verb === "click" && isPlainClick(act) && !act.hold?.length) || act.verb === "set" || act.verb === "pick" ||
   (act.verb === "key" && act.times === undefined && act.ms === undefined && parseKeys(act.keys)?.mods.length === 0);
 
-/** Whether a control without a name may be pressed: by its kind, its place and the words around it. */
+/** Whether a control without a name may be pressed: by its place and the words around it, whatever its kind. */
 export function unnamedGoes(act: Act, p: Probe, lean: Lean): boolean {
-  if (!isOnePress(act) || !UNNAMED_ROLES.has(kind(p.target.role)) || !isNativePlace(p)) return false;
+  if (!isOnePress(act) || !isNativePlace(p)) return false;
   lean.around = true;
   return isQuietAround(p.target, [p.effect ?? "", ...(act.verb === "set" ? [act.value] : act.verb === "pick" ? act.rows : [])]);
+}
+
+/** Whether Enter may go where no default button is known: the same places and words, when something in the window has the keyboard. */
+export function enterGoes(act: Act, p: Probe, lean: Lean): boolean {
+  // A line break in a text is one press among its letters.
+  if ((act.verb === "key" && !isOnePress(act)) || ["window", "application"].includes(kind(p.target.role)) || !isNativePlace(p)) return false;
+  lean.around = true;
+  return isQuietAround(p.target, [p.target.name]);
 }
 
 /** A key that types one character, alone or with shift; not held down. */
@@ -62,15 +76,14 @@ export function typedKey(act: Act): string | null {
   return key.length === 1 && mods.every((m) => m === "shift") ? key : null;
 }
 
-/** Lists and controls, in which a letter is a command, and windows that ask something. */
+/** Lists and controls, in which a letter is a command. */
 const NO_EDITOR = new Set(["list", "outline", "browser", "row", "button", "checkbox", "switch", "radiobutton", "popupbutton", "menubutton", "menu", "menuitem", "menubar", "menubaritem", "tabgroup", "tab", "toolbar",
-  "statictext", "disclosuretriangle", "slider", "incrementor", "datefield", "timefield", "sheet", "dialog"]);
+  "statictext", "disclosuretriangle", "slider", "incrementor", "datefield", "timefield"]);
 
 /** Whether letters may go to a place that is no known text field: a program may draw its own editor, and in a native one a letter does nothing that cannot be undone. */
 export function lettersGo(text: string, p: Probe, lean: Lean): boolean {
-  const { role, subrole } = p.target;
   // A Tab moves on to something nobody judged. In an open menu letters choose an item and a space presses it.
-  if (!text || /\s/.test(text) || NO_EDITOR.has(kind(role)) || kind(subrole).endsWith("dialog") || !isNativePlace(p)) return false;
+  if (!text || /\s/.test(text) || NO_EDITOR.has(kind(p.target.role)) || !isNativePlace(p)) return false;
   lean.around = true;
   if (!isQuietAround(p.target, [])) return false;
   lean.letters = true;

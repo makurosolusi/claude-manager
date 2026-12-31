@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { idWords, type Lean, lettersGo, looksAround, typedKey, unnamedGoes } from "./desktop.around.ts";
+import { enterGoes, idWords, type Lean, lettersGo, looksAround, typedKey, unnamedGoes } from "./desktop.around.ts";
 import { badControl, EDGES, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from "./desktop.controls.ts";
 import { fileMayLeave, mayLeave } from "./desktop.leaves.ts";
 import { POINTS_MAX, STROKES_MAX } from "./desktop.path.ts";
@@ -488,8 +488,8 @@ const enterStaysHere = (p: Probe): boolean =>
   KEEPS_HERE.has(keysIn(p)) && !hasNoFocus(p.target) && !p.panel && (!p.opens || (p.opens.kind !== "program" && opensKnown(p.opens)));
 
 /** Enter: a default button that passed the word check, or a place where Enter does nothing risky. */
-function enter(probe: Probe, modified: boolean, typed = ""): Verdict {
-  if (tidy(probe.effect ?? "") || (!modified && (enterIsHarmless(probe, typed) || enterStaysHere(probe)))) return { go: true };
+function enter(act: Act, probe: Probe, modified: boolean, lean: Lean, typed = ""): Verdict {
+  if (tidy(probe.effect ?? "") || (!modified && (enterIsHarmless(probe, typed) || enterStaysHere(probe))) || enterGoes(act, probe, lean)) return { go: true };
   return { ask: "enter", name: "Enter" };
 }
 
@@ -559,7 +559,7 @@ function namesCount(act: Act, t: Target): boolean {
 function space(act: Act & { verb: "key" }, probe: Probe, lean: Lean): Verdict {
   const t = probe.target;
   if (isTextField(t)) return { go: true };
-  if (hasNoFocus(t)) return tidy(probe.effect ?? "") ? { go: true } : { ask: "shortcut", name: act.keys };
+  if (hasNoFocus(t)) return tidy(probe.effect ?? "") || (kind(t.role) === "unknown" && unnamedGoes(act, probe, lean)) ? { go: true } : { ask: "shortcut", name: act.keys };
   // It scrolls or previews there.
   if (LISTS.has(kind(t.role)) || kind(t.role) === "webarea") return { go: true };
   return unnamed(act, probe, lean);
@@ -675,7 +675,7 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
     const keys = parseKeys(act.keys)!, { mods, key } = keys;
     const held = mods.filter((m) => m !== "shift");
     if (movesCaret(keys, probe.target)) return { go: true };
-    if (key === "enter") return enter(probe, held.length > 0);
+    if (key === "enter") return enter(act, probe, held.length > 0, lean);
     if (!held.length && key === "space") return space(act, probe, lean);
     if (!held.length && DELETE_KEYS.has(key)) return isTextField(probe.target) ? { go: true } : { ask: "delete", name: nameOf(probe.target) || probe.app };
     if ((!held.length && PLAIN_KEYS.has(key)) || (mods.join() === "cmd" && EDIT_KEYS.has(key))) return { go: true };
@@ -687,7 +687,7 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   if (typing(act)) {
     const t = probe.target;
     if (NEWLINE_RE.test(act.text)) {
-      const verdict = enter(probe, false, act.text);
+      const verdict = enter(act, probe, false, lean, act.text);
       if (!("go" in verdict)) return verdict;
     }
     if (DIGIT_FIELDS.has(kind(t.role)) && DIGITS_RE.test(act.text)) return { go: true };

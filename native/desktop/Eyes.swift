@@ -232,6 +232,9 @@ class Eyes {
       out["view"] = ["frame": rect(picture.scene.area), "px": [picture.image.width, picture.image.height]] as Json
       out["image"] = try jpeg(picture.image, quality: 0.8).base64EncodedString()
     }
+    #if CM_TRIAL
+    if madeUp != nil, !image { snap.picture = picturedAs }
+    #endif
     lock.lock(); kept = snap; lock.unlock()
     return out
   }
@@ -296,7 +299,10 @@ class Eyes {
   // MARK: find
 
   /// What `find` looks through; the trial gives a made-up one.
-  func sight() -> Sight { ScreenSight(pin: pin, on: on, prepare: { [unowned self] in try prepare($0) }, may: may) { [unowned self] seen, place, use in
+  func sight() -> Sight { ScreenSight(pin: pin, on: on, prepare: { [unowned self] in try prepare($0) }, may: may, underOther: { [unowned self] seen, place in
+    guard let front = try? Front(pin, on), front.id == place.windowId else { return false }
+    return isUnderOther(pressPoints(seen.frame, role: seen.role), front)
+  }) { [unowned self] seen, place, use in
     guard let front = try? Front(pin, on), front.id == place.windowId else { return false }
     let snap = Kept(id: "", pid: front.pid, windowId: front.id, frame: front.frame, displays: Display.all(), nodes: [], behind: pin != nil)
     if front.isHidden(seen.frame, role: seen.role, snap.displays) { return true }
@@ -823,6 +829,14 @@ class Eyes {
     return hit
   }
 
+  /// Whether a press at one of these points would go to another program, whose window lies over the one in front. A window that lets clicks through,
+  /// such as the one the Dock keeps over the whole screen, is not named at the point. From behind nothing lies over it.
+  private func isUnderOther(_ points: [CGPoint], _ front: Front) -> Bool {
+    guard pin == nil, front.zone == nil else { return false }
+    let over = windows().prefix { $0.id != front.id }.filter { $0.pid != front.host }
+    return points.contains { p in over.contains { $0.frame.contains(p) } && (try? hit(p)).map { !isIn(front, $0) } == true }
+  }
+
   /// Where on the element a press reaches it; nil when something else covers it everywhere we try. `parts` as in `lies`.
   private func reach(_ el: AXUIElement, _ frame: CGRect, _ snap: Kept, _ front: Front, parts: Bool = false) throws -> CGPoint? {
     try reach(el, frame, parts: parts) { try top($0, snap, front) }
@@ -868,7 +882,7 @@ class Eyes {
       if front.isHidden(f, role: e.role, snap.displays) { return (e, nil, nil, e.secure, n.called) }
       guard let place = try reach(n.el, f, snap, front, parts: parts) else {
         // `find` reached it a moment ago: what lies over it now came since, and the step is looked for anew.
-        throw lock.withLock { found?.id == snap.id } ? changed : covered
+        throw lock.withLock { found?.id == snap.id } ? changed : isUnderOther(pressPoints(f, role: e.role), front) ? underOther : covered
       }
       guard let hit = try top(place, snap, front), let under = Element(hit), let e = read(n.el) else { throw changed }
       return (e, hit, place, e.secure || under.secure, n.called)
@@ -880,7 +894,7 @@ class Eyes {
       guard let drawn = scene.window(at: point), all.contains(where: { $0.id == drawn.id && near($0.frame, drawn.frame) }) else { throw changed }
       guard !scene.isCovered(point, in: all) else { throw covered }
     }
-    guard let hit = try top(point, snap, front), let under = Element(hit) else { throw changed }
+    guard let hit = try top(point, snap, front), let under = Element(hit) else { throw isUnderOther([point], front) ? underOther : changed }
     let up = ancestors(hit)
     // The picture or label of a button is under the pointer; the button is what gets pressed.
     let button = pressable.contains(under.role) ? nil : up.dropFirst().prefix(5).lazy.compactMap(Element.init).first { pressable.contains($0.role) }

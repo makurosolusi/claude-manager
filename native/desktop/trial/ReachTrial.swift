@@ -104,6 +104,37 @@ func reachTest() -> Never {
     panel.frame = CGRect(x: 130, y: 210, width: 120, height: 60)
   }
   eyes.pin = nil; mac.above = nil; panel.frame = nil
+  // A window over it, of the program itself or of another one, over what is meant by name, by number and by pixel.
+  let sheet = mac.add(kAXSheetRole, "", CGRect(x: 130, y: 210, width: 120, height: 60), in: page), alien = mac.add(kAXWindowRole, "Secret question", CGRect(x: 130, y: 210, width: 120, height: 60), in: mac.app(M.other))
+  let c = CGContext(data: nil, width: 700, height: 500, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue)!
+  picturedAs = (c.makeImage()!, Scene(10, frame: page.frame!, display: mac.whole, all: mac.windows))
+  /// By name, by number, by pixel. Nil: it would be pressed.
+  func refused() -> [Refused?] {
+    // The look came before the window that lies there now.
+    let top = mac.above, drawn = mac.windows
+    mac.above = nil; mac.windows.removeAll { $0.id != 10 }
+    let seen = try? eyes.see(image: false), snap = seen?["id"] as? String ?? "", ref = nodes(seen).firstIndex { $0["name"] as? String == "Save" } ?? 0
+    mac.above = top; mac.windows = drawn
+    func look(_ at: Json) -> Refused? { refusal { _ = try eyes.look(Act(["verb": "click", "snap": snap, "at": at] as Json)) } }
+    return [refusal { _ = try find("Save", use: "press") }, look(["ref": ref]), look(["px": [90, 140]])]
+  }
+  let own = refused()
+  mac.above = sheet
+  let bySheet = refused()
+  mac.above = alien; mac.windows.insert(mac.window(23, M.other, "Secret question", alien.frame!, layer: 3), at: 0)
+  let byOther = refused()
+  mac.above = nil // it lets clicks through
+  let clear = refused()
+  out["11 with nothing over it, it is pressed by name, by number and by pixel, not \(own.map { $0?.message })"] = own.allSatisfy { $0 == nil }
+  out["11 under a window of another program that is said, with what to do, by every road, not \(byOther.map { $0?.message })"] = byOther.allSatisfy { $0?.code == .covered && $0?.message == underOther.message }
+  out["11 whose window it is, is not said"] = byOther.allSatisfy { e in !["Other", "Secret"].contains { "\(e?.message ?? $0) \(e?.near ?? [])".contains($0) } }
+  out["11 a sheet of its own keeps its words, not \(bySheet.map { $0?.message })"] = bySheet.prefix(2).allSatisfy { $0?.message == covered.message } && bySheet[2] == nil
+  out["11 a window that lets clicks through covers nothing"] = clear.allSatisfy { $0 == nil }
+  mac.above = alien
+  eyes.pin = Pin(pid: M.letter, windowId: 10)
+  let behind = refusal { _ = try find("Save", use: "press") }
+  out["11 from behind nothing is said of another program"] = behind?.message != underOther.message
+  eyes.pin = nil; mac.above = nil; mac.windows.removeAll { $0.id == 23 }; picturedAs = nil; sheet.frame = nil; alien.frame = nil
   // The program names only the group for all in it.
   mac.above = box
   let grouped = try? act("click", find("Save", use: "press")), look = grouped.flatMap { try? eyes.look($0) }

@@ -5,7 +5,7 @@ import { askKey, detailOf, differing, judge, leansOnAround, missesField, nameOf 
 import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
 import { createLock } from "../desktop/desktop.lock.ts";
 import { type Act, type ActResult, type Agent, type AgentCall, ASK_MS, type Ask, type Box, type Count, type DesktopStatus, IDLE_MS, type On, type Probe, QUIET_MS, type Reason, type Risk, type ScreenView, type Snap, SPEAKS, type State, type Target, type Verdict, type Which } from "../desktop/desktop.types.ts";
-import { isVague } from "../desktop/desktop.words.ts";
+import { isVague, UNDER_OTHER_TEXT } from "../desktop/desktop.words.ts";
 import { createAsks } from "./desktop.asks.ts";
 import { createAway, ended } from "./desktop.away.ts";
 import { type BrokerDeps, errorText, realBrokerDeps } from "./desktop.deps.ts";
@@ -619,8 +619,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
       turn.app = (err as HelperError).app ?? turn.app; // its own name, when no window was found yet
       return { ...refusal(code, { name: turn.app }), ...count, ...(began ? { began } : {}) };
     }
-    // Only a search looks for a name: here the helper alone knows what is missing, as it does what went wrong when it answers.
-    const own = code === "not-found" ? m === "probe" || m === "act" : code === "helper" && answered;
+    // Only a search looks for a name: here the helper alone knows what is missing, as it does what went wrong when it answers, and whose window lies over it.
+    const own = code === "not-found" ? m === "probe" || m === "act" : code === "covered" ? what === UNDER_OTHER_TEXT : code === "helper" && answered;
     return refusal(code, { ...count, near: path === undefined ? near : undefined, partly, began, ...(code === "bad-input" ? { what } : {}), ...(own ? { own: what } : {}) });
   }
 

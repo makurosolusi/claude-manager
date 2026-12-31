@@ -3,7 +3,8 @@ import { HelperError } from "../src/desktop/desktop.client.ts";
 import { withNeeds } from "../src/desktop/desktop.controls.ts";
 import { parseSteps } from "../src/desktop/desktop.steps.ts";
 import type { Step } from "../src/desktop/desktop.types.ts";
-import { A, makeRig } from "./desktop.rig.ts";
+import { REFUSAL_TEXT, UNDER_OTHER_TEXT } from "../src/desktop/desktop.words.ts";
+import { A, makeRig, see } from "./desktop.rig.ts";
 
 const noFile = () => {
   throw new Error("no such file");
@@ -26,6 +27,20 @@ const act = (text: string, snap?: string) => {
   return step.act;
 };
 const at = (text: string, snap?: string) => (act(text, snap) as { at: unknown }).at;
+
+test("a step under another program's window says so and what to do; any other cover keeps the shared words", async () => {
+  for (const [helper, told] of [[UNDER_OTHER_TEXT, UNDER_OTHER_TEXT], ["Something else covers it.", REFUSAL_TEXT.covered]] as const) {
+    const r = makeRig();
+    r.rig.on.find = async () => { throw new HelperError("covered", helper); };
+    const going = r.broker.agent({ agent: A, do: "run", steps: steps('click "Memory"') });
+    await r.rig.advance(12_000);
+    expect(await going).toMatchObject({ run: { stop: { why: { refused: "covered", message: told.replace(/ Run `[^.]*\./, "") } } } });
+    // By pixel it is the look at the point that fails.
+    const snap = await see(r);
+    r.rig.on.probe = async () => { throw new HelperError("covered", helper); };
+    expect(await r.broker.agent({ agent: A, do: "act", act: { verb: "click", snap, at: { px: [30, 40] } } })).toMatchObject({ refused: "covered", message: told });
+  }
+});
 
 test("the helper is told what a step does with what it names; a drag, draw and wait say nothing", async () => {
   const r = makeRig();

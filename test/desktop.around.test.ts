@@ -14,7 +14,7 @@ const DISKS = { app: "Disk Utility", bundleId: "com.apple.DiskUtility", title: "
 const ELSEWHERE: Partial<Probe>[] = [
   { app: "Safari", bundleId: "com.apple.Safari" }, { app: "Google Chrome", bundleId: "com.google.Chrome", category: "public.app-category.productivity" }, { app: "Mail", bundleId: "com.apple.mail" },
   { app: "Messages", bundleId: "com.apple.MobileSMS" }, { app: "Slack", bundleId: "com.tinyspeck.slackmacgap", category: "public.app-category.business" }, { app: "New", bundleId: "org.new.app" },
-  { app: "App Store", bundleId: "com.apple.AppStore" }, { app: "iPhone Mirroring", bundleId: "com.apple.ScreenContinuity" }, { app: "", bundleId: "" },
+  { app: "FaceTime", bundleId: "com.apple.FaceTime" }, { app: "Siri", bundleId: "com.apple.siri" }, { app: "App Store", bundleId: "com.apple.AppStore" },{ app: "iPhone Mirroring", bundleId: "com.apple.ScreenContinuity" }, { app: "", bundleId: "" },
 ];
 
 const on = (program: Partial<Probe>, t: Partial<Target> = {}, over: Partial<Probe> = {}): Probe => {
@@ -76,8 +76,18 @@ describe("a control without a name", () => {
     expect(said(choose("File", "x"), on(METER, { role: "AXMenuItem" }))).toBe("unnamed");
   });
 
-  test("11: asks when its kind, its surroundings or its program are not known", () => {
-    for (const t of [{ role: "" }, { role: "AXUnknown" }, { role: "AXGroup" }, { context: [] }, { context: [" "] }]) expect([t, said(click(), on(METER, t))]).toEqual([t, "unnamed"]);
+  test("goes whatever its kind, by click, space and letters without white space", () => {
+    // The last one is no kind of macOS: no list of kinds decides it.
+    for (const role of ["AXUnknown", "AXGroup", "AXImage", "AXScrollArea", "AXCanvasOfItsOwn"]) for (const program of [GRAPHER, METER]) {
+      for (const act of [click(), key("space"), type("sin(x)"), key("a")]) expect([role, act, said(act, on(program, { role }))]).toEqual([role, act, "go"]);
+      expect([role, said(type("a b"), on(program, { role }))]).toEqual([role, "shortcut"]);
+      // A click on a scroll area presses nothing, in every program.
+      if (role !== "AXScrollArea") for (const act of [click(), key("space"), type("abc")]) expect([role, act, said(act, on(program, { role, context: ["Delete"] }))]).not.toEqual([role, act, "go"]);
+    }
+  });
+
+  test("11: asks when it has no kind, asks something itself, or its surroundings or program are not known", () => {
+    for (const t of [{ role: "" }, { role: "AXSheet" }, { role: "AXDialog" }, { role: "AXGroup", subrole: "AXApplicationDialog" }, { context: [] }, { context: [" "] }]) expect([t, said(click(), on(METER, t))]).toEqual([t, "unnamed"]);
     expect(said(click(), on({ bundleId: "" }))).toBe("unnamed");
     expect(said(click(), on(METER, { context: undefined }))).toBe("helper");
     expect(said(click(), on(METER, { secure: true }))).toBe("secure");
@@ -99,7 +109,7 @@ describe("letters where no text field is known", () => {
 
   test("5: a line break stays under the rule for Enter; any other white space asks", () => {
     const at = (effect?: string) => on(GRAPHER, { role: "AXGroup" }, { effect });
-    expect([said(type(`${FORMULA}\n`), at()), said(key("enter"), at()), said(type(`${FORMULA}\n`), at("Delete"))]).toEqual(["enter", "enter", "delete"]);
+    expect([said(type(`${FORMULA}\n`), at()), said(type(`${FORMULA}\n`), at("Delete"))]).toEqual(["shortcut", "delete"]);
     for (const text of ["a\t", " ", "del ", " del", "a b", "a b"]) expect([text, said(type(text), at())]).toEqual([text, "shortcut"]);
     expect(said(type("y=x"), on(GRAPHER, { role: "AXGroup", id: "deleteButton" }))).toBe("shortcut");
   });
@@ -115,7 +125,7 @@ describe("letters where no text field is known", () => {
   });
 
   test("11: ask when the place or its surroundings are not known, and where a window asks something", () => {
-    for (const t of [{ role: "" }, { role: "AXUnknown" }, { role: "AXSheet" }, { role: "AXWindow", subrole: "AXDialog" }, { role: "AXGroup", context: [] }, { role: "AXGroup", context: ["Delete this?"] }]) for (const act of [type("abc"), key("a")]) expect([t, act, said(act, on(GRAPHER, t))]).toEqual([t, act, "shortcut"]);
+    for (const t of [{ role: "" }, { role: "AXSheet" },{ role: "AXWindow", subrole: "AXDialog" }, { role: "AXGroup", context: [] }, { role: "AXGroup", context: ["Delete this?"] }]) for (const act of [type("abc"), key("a")]) expect([t, act, said(act, on(GRAPHER, t))]).toEqual([t, act, "shortcut"]);
   });
 
   test("a single key follows typing in a text field too, and other shortcuts ask", () => {
@@ -128,6 +138,44 @@ describe("letters where no text field is known", () => {
   test("a text field that is still coming is waited for before letters go elsewhere", () => {
     const waits = (act: Act, p: Probe) => missesField(act, p, new Set(), A);
     expect([waits(type("abc"), on(GRAPHER, { role: "AXGroup" })), waits(type("abc"), on(GRAPHER, { role: "AXTextField" }))]).toEqual([true, false]);
+  });
+});
+
+describe("Enter where no default button is known", () => {
+  const CONTACTS = { app: "Contacts", bundleId: "com.apple.AddressBook", title: "Contacts" };
+  const field = (over: Partial<Target> = {}): Partial<Target> => ({ role: "AXTextField", name: "Company", ...over });
+
+  test("goes in the Mac's own programs, as a key and at the end of a text", () => {
+    for (const role of ["AXUnknown", "AXGroup", "AXTextField", "AXTextArea", "AXList", "AXButton"]) expect([role, said(key("enter"), on(GRAPHER, { role }))]).toEqual([role, "go"]);
+    expect([said(key("enter"), on(CONTACTS, field())), said(type("Bali\n"), on(CONTACTS, field())), said(key("enter"), on(CONTACTS, field(), { where: "behind" }))]).toEqual(["go", "go", "go"]);
+    expect(leansOnAround(key("enter"), on(CONTACTS, field()), new Set(), A)).toBe(true);
+  });
+
+  test("asks with a held key, held down, and pressed several times", () => {
+    for (const act of [...["cmd", "alt", "ctrl", "shift"].map((m) => key(`${m}+enter`)), key("enter", { ms: 500 }), key("enter", { times: 3 })]) for (const p of [on(GRAPHER, { role: "AXUnknown" }), on(CONTACTS, field())]) expect([act, said(act, p)]).toEqual([act, "enter"]);
+  });
+
+  test("asks when a risky word or a question stands around it, or nothing does", () => {
+    for (const t of [...RISKY, { context: [] }]) expect([t, said(key("enter"), on(CONTACTS, field(t)))]).not.toEqual([t, "go"]);
+    expect(said(key("enter"), on(CONTACTS, field(), { effect: "Delete" }))).toBe("delete");
+  });
+
+  test("asks when nothing known has the keyboard, or a window that asks something", () => {
+    for (const t of [{ role: "" }, { role: "AXWindow" }, { role: "AXApplication" }, { role: "AXSheet" }, { role: "AXDialog" }, { role: "AXGroup", subrole: "AXSystemDialog" }]) expect([t, said(key("enter"), on(GRAPHER, t))]).toEqual([t, "enter"]);
+  });
+
+  test("asks in a page, a browser, mail, chat, Siri and every other maker's program", () => {
+    for (const p of ELSEWHERE) for (const role of ["AXTextField", "AXGroup", "AXUnknown"]) for (const act of [key("enter"), type("abc\n")]) expect([p.app, role, said(act, on(p, { role }))]).toEqual([p.app, role, "enter"]);
+    expect(said(key("enter"), on(GRAPHER, { role: "AXGroup" }, { web: true }))).toBe("enter");
+    for (const p of [SETTINGS, { app: "Terminal", bundleId: "com.apple.Terminal" }]) for (const act of [key("enter"), key("space"), click()]) expect([p.app, said(act, on(p, { role: "AXUnknown" }))]).toEqual([p.app, "protected-app"]);
+  });
+
+  test("the windows in which macOS itself asks for something never go", () => {
+    for (const bundleId of ["com.apple.CoreLocationAgent", "com.apple.UserNotificationCenter", "com.apple.SecurityAgent", "com.apple.coreservices.uiagent", "com.apple.BluetoothUIServer", "com.apple.LocalAuthentication.UIAgent"]) {
+      const goes = (act: Act, role: string) => said(act, on({ app: "x", bundleId }, { role, context: ["Maps"] })) === "go";
+      for (const role of ["AXUnknown", "AXGroup", "AXButton"]) for (const act of [key("enter"), key("space"), click()]) expect([bundleId, role, act, goes(act, role)]).toEqual([bundleId, role, act, false]);
+      expect([bundleId, goes(key("enter"), "AXTextField")]).toEqual([bundleId, false]);
+    }
   });
 });
 

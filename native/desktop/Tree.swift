@@ -23,6 +23,8 @@ struct MadeUpScreen {
   var bundleId: (pid_t) -> String? = { _ in nil }, actions: (AXUIElement) -> [String] = { _ in [] }
 }
 var madeUp: MadeUpScreen?
+/// The picture a look at it has, for steps that name a pixel.
+var picturedAs: Shot?
 #endif
 
 func axValue(_ el: AXUIElement, _ name: String) -> AnyObject? {

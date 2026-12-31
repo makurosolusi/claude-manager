@@ -13,10 +13,17 @@ protocol Sight {
   func bring(_ s: Seen)
   /// The entries of the program's menu bar, never what is in their closed menus. Nil: there is no such bar.
   func bar(_ named: Named, check: () throws -> Void) throws -> Round?
+  /// Whether a window of another program is what keeps the step from reaching it.
+  func isUnderOther(_ s: Seen, _ place: Whereabouts) -> Bool
 }
-extension Sight { func bar(_ named: Named, check: () throws -> Void) throws -> Round? { nil } }
+extension Sight {
+  func bar(_ named: Named, check: () throws -> Void) throws -> Round? { nil }
+  func isUnderOther(_ s: Seen, _ place: Whereabouts) -> Bool { false }
+}
 
 let covered = Refused(.covered, "Something else covers it.")
+/// The agent reads this sentence itself: `UNDER_OTHER_TEXT` in desktop.words.ts. It cannot see that window, so it is told what to do, not whose it is.
+let underOther = Refused(.covered, "Another program's window lies over it. Move this one away first (window \"<title>\" move x,y), then do it again.")
 extension Refused {
   private static let notAllRead = "Not all of the window could be read, so there may be another one."
   static func partly(_ near: [Seen]) -> Refused { Refused(.ambiguous, notAllRead, near: near.prefix(8).map(\.near)) }
@@ -56,7 +63,7 @@ private func choose(_ n: Named, any: Bool, _ round: Round, brought: AXUIElement?
     }
     if let nth { if open.count == nth { break } } else if open.count >= 8 && open.filter(\.enabled).count > 1 { break }
   }
-  if open.isEmpty { return no(covered.code, covered.message, hits) }
+  if open.isEmpty { return no(.covered, (hits.contains { sight.isUnderOther($0, round.place) } ? underOther : covered).message, hits) }
   if let nth {
     guard open.count >= nth else { return no(.notFound, "There are only \(open.count) of these.", open) }
     let h = open[nth - 1]
@@ -216,7 +223,9 @@ func gathered(_ roots: [Root], _ named: [Named], whole: Bool, _ calls: ListingCa
 }
 
 struct ScreenSight: Sight {
-  let pin: Pin?, on: On?, prepare: (Front) throws -> Void, may: () throws -> Void, reach: (Seen, Whereabouts, Use?) -> Bool
+  let pin: Pin?, on: On?, prepare: (Front) throws -> Void, may: () throws -> Void
+  var underOther: (Seen, Whereabouts) -> Bool = { _, _ in false }
+  let reach: (Seen, Whereabouts, Use?) -> Bool
 
   func round(_ named: [Named], whole: Bool, check: () throws -> Void) throws -> Round {
     let front = try Front(pin, on)
@@ -241,6 +250,7 @@ struct ScreenSight: Sight {
     return Round(place: Whereabouts(pid: front.pid, windowId: front.id, frame: front.frame, bundleId: front.bundleId), seen: got.seen, complete: got.complete)
   }
   func reaches(_ s: Seen, _ place: Whereabouts, for use: Use?) -> Bool { reach(s, place, use) }
+  func isUnderOther(_ s: Seen, _ place: Whereabouts) -> Bool { underOther(s, place) }
   func same(_ s: Seen, _ place: Whereabouts) -> Bool {
     guard let front = try? Front(pin, on), front.id == place.windowId, near(front.frame, place.frame), let e = front.reading().read(s.el), let f = e.frame else { return false }
     return e.role == s.role && s.called.stands(e) && e.enabled == s.enabled && near(f, s.frame)
