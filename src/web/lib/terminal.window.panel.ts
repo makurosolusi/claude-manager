@@ -209,7 +209,7 @@ export const terminalWindows = (): TerminalWindows => (own ??= createTerminalWin
 /** Which terminals of the project `root` are in a window of their own; the component is drawn again when that changes. */
 export function useAwayTerminals(root: string): (shell: string) => boolean {
   const windows = terminalWindows();
-  const names = useSyncExternalStore(windows.on, windows.away);
+  const names = useSyncExternalStore(windows.on, windows.away, windows.away);
   useEffect(() => windows.look(root), [windows, root]);
   return (shell) => names.has(terminalLock({ root, shell }));
 }
