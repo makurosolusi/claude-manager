@@ -1,4 +1,4 @@
-import { hostCall, hostStream } from "../host/host.client.ts";
+import { hostCall, HostCallError, hostStream } from "../host/host.client.ts";
 import type { LinkFrame, OpenLink, SharedApp } from "../messages/messages.apps.ts";
 import { readDashboardKey } from "../telegram/telegram.dashkey.ts";
 import type { SetTimer } from "./nodes.child.ts";
@@ -66,10 +66,13 @@ export function hostLink({ stream = hostStream, call = hostCall, readKey = readD
         waiting = undefined;
         const k = await key();
         if (!k || closed) continue;
+        const of = attempt;
         try {
           await call({ verb: "messages.give", args: { key: k, principal: who, ...args } }, { gapRetry: false });
-        } catch {
+        } catch (err) {
           // Host down or older: these values are dropped, the other side sends them again.
+          // "conflict": the hub has no line although our stream is open (another follower took it, then ended): register again.
+          if (end && err instanceof HostCallError && err.code === "conflict") lost(of);
         }
       }
       giving = false;

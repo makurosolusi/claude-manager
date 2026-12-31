@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { hostCall, StreamOptions, hostStream } from "../src/host/host.client.ts";
+import { HostCallError, HostDownError, type hostCall, type StreamOptions, type hostStream } from "../src/host/host.client.ts";
 import type { LinkFrame } from "../src/messages/messages.apps.ts";
 import { hostLink, LINK_RETRY_MS } from "../src/nodes/nodes.follow.link.ts";
 
@@ -73,6 +73,69 @@ test("an ended or refused stream is tried again after 30 s with the key read afr
   r.timers[1]!.fn();
   await flush();
   expect(r.streams[1]!.args).toEqual({ verb: "messages.follow", args: { key: "k2", principal: "p1" } });
+  r.peer.close();
+});
+
+const conflict = () => new HostCallError("no open messages.follow for this principal", 409, "conflict");
+/** A rig with one give in flight. */
+async function giving() {
+  const r = rig();
+  await flush();
+  r.peer.hear({ watch: true });
+  await flush();
+  return r;
+}
+
+test("a give refused with conflict ends the stream and registers again after the wait", async () => {
+  const r = await giving();
+  r.calls[0]!.done(conflict());
+  await flush();
+  expect(r.streams[0]!.ended).toBe(1);
+  expect(r.streams).toHaveLength(1);
+  expect(r.timers.map((t) => t.ms)).toEqual([LINK_RETRY_MS]);
+  // refused again while waiting: no second timer
+  r.peer.hear({ watch: false });
+  await flush();
+  r.calls[1]!.done(conflict());
+  await flush();
+  expect(r.timers).toHaveLength(1);
+  r.timers[0]!.fn();
+  await flush();
+  expect(r.streams).toHaveLength(2);
+  r.peer.hear({ watch: true });
+  await flush();
+  r.calls[2]!.done();
+  await flush();
+  expect(r.calls).toHaveLength(3);
+  expect(r.streams[1]!.ended).toBe(0);
+  r.peer.close();
+});
+
+test("a give that fails because the host is down adds no registration", async () => {
+  const r = await giving();
+  r.calls[0]!.done(new HostDownError("/tmp/none"));
+  await flush();
+  expect(r.streams[0]!.ended).toBe(0);
+  expect(r.timers).toHaveLength(0);
+  r.peer.close();
+});
+
+test("a conflict after close, or of an attempt already lost, starts nothing", async () => {
+  const closed = await giving();
+  closed.peer.close();
+  closed.calls[0]!.done(conflict());
+  await flush();
+  expect(closed.timers).toHaveLength(0);
+  expect(closed.streams[0]!.ended).toBe(1);
+
+  const r = await giving();
+  r.streams[0]!.opts.onClose!();
+  r.timers[0]!.fn();
+  await flush();
+  r.calls[0]!.done(conflict());
+  await flush();
+  expect(r.timers).toHaveLength(1);
+  expect(r.streams[1]!.ended).toBe(0);
   r.peer.close();
 });
 
