@@ -77,7 +77,8 @@ export interface ChatEvent {
 }
 /**
  * `seq` and `id` are Telegram's message id. `kind` is always "msg"; an `event` has empty text. `file` is set for a photo only, as a
- * picture that is "done": its id is "<chat>/<message>", for GET /api/chats/<chat>/photo/<message>.
+ * picture that is "done": its id is "<chat>/<message>", for GET /api/chats/<chat>/photo/<message>. `quote.id` is "" when the quoted
+ * message is not in this conversation, so there is nothing to go to.
  */
 export interface ChatMessage extends MessageView {
   /** Who wrote it, in a group; null for his own and in a chat with one person. */
@@ -92,7 +93,10 @@ export interface ChatMessage extends MessageView {
   media: ChatMedia | null;
   event: ChatEvent | null;
 }
-/** Messages oldest first. `firstUnread`: where the "3 new messages" line goes, only on the newest page. */
+/**
+ * Messages oldest first. `firstUnread`: where the "3 new messages" line goes, only on the newest page; null when nothing is unread.
+ * It can be older than this page: then it is the number after the last read message, and there may be no message with that number.
+ */
 export interface ChatPage { chat: ChatRow; messages: ChatMessage[]; more: boolean; firstUnread: number | null }
 
 // ---------------------------------------------------------------- writes
@@ -110,10 +114,13 @@ export interface ChatSendAnswer { message: ChatMessage }
 export interface ChatReadBody { upTo: number }
 export interface ChatReadAnswer { unread: number }
 
-/** Any refusal: `code` picks the page's words, `error` is a plain English sentence. */
+/**
+ * Any refusal: `code` picks the page's words, `error` is a plain English sentence. unsure: a message was handed to Telegram and no answer
+ * came, so it may be there; the same key again finds out. agent with status 409: an agent's browser is open, so the chats stay hidden.
+ */
 export interface ChatsError {
   error: string;
-  code: "agent" | "privacy" | "unlinked" | "no-chat" | "no-message" | "no-write" | "wait" | "offline" | "too-long" | "empty" | "bad-request" | "failed";
+  code: "agent" | "privacy" | "unlinked" | "no-chat" | "no-message" | "no-write" | "wait" | "offline" | "too-long" | "empty" | "bad-request" | "unsure" | "failed";
   /** wait: when it may be tried again. */
   until?: number;
 }

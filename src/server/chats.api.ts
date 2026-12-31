@@ -29,7 +29,7 @@ const ACTION = /^\/api\/chats\/(-?\d{1,16})\/(send|read)$/;
 /** The longest text as JSON, with room to spare: more is refused before it is read. */
 const BODY_MAX_BYTES = 96 * 1024;
 const STATUS: Record<ChatsError["code"], number> = {
-  agent: 403, privacy: 403, "no-write": 403, unlinked: 409, "no-chat": 404, "no-message": 404, wait: 429, offline: 503, "too-long": 413, empty: 400, "bad-request": 400, failed: 502,
+  agent: 403, privacy: 403, "no-write": 403, unlinked: 409, "no-chat": 404, "no-message": 404, wait: 429, offline: 503, "too-long": 413, empty: 400, "bad-request": 400, unsure: 504, failed: 502,
 };
 
 const clean = (p: string): string => p.replace(/\/+$/, "") || "/";

@@ -184,6 +184,18 @@ The server sends `{ type: "chats" }` over the managers' socket, at most one per 
 
 Then a reviewer, pictures with made-up conversations, a critic, install on this Mac, and his link as the real trial.
 
+### After the review (1 Jan): one rule each
+1. **Opened far behind.** `firstUnread` is null only when nothing is unread. When the first unread message is older than the page it is the number after the last read one. The page loads back to it for up to 200 unread; above that it opens at the newest.
+2. **Seen** means: the conversation's box is inside the window, the page is in front, and the chat has unread messages or the hand-set mark. A box he scrolled away with the column counts as not seen.
+3. **An agent's browser is open (409).** His chats are hidden with one sentence that says why and a link to the browsers. Nothing he wrote is lost; it all comes back by itself, the open conversation too. A 403 still shows nothing.
+4. **Linked, but no list** (no network, refused registration, failure): the heading with "Disconnect" stays, so there is always a way out. A refused registration shows the form.
+5. **Channels** cost nothing: their posts are dropped before anything is asked.
+6. **Nobody looks:** a question that has to connect starts the two-minute clock when it is not running, and closing drops the questions still planned.
+7. **No answer to a message that was handed over** is `unsure`, not "not sent". The page asks once more by itself with the same key; after that it says "It may have been sent".
+8. **A message that failed** marks its row in the list too.
+9. **A quote from another chat** has no number (`quote.id` is ""), so it is not a button.
+10. **Disconnect** also removes the unsent texts kept in this browser for these chats.
+
 ### Limits, set before the trial
 Memory at most 60 MB more while connected; list in 3 s after the card opens; a sent message on his phone in 2 s; a message he gets shows in the card in 3 s. What misses its limit is fixed before I call it done.
 
