@@ -1,5 +1,5 @@
 // The upper part of the Messages card: the owner's chat apps with their unread numbers, each a click away.
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Ellipsis, EyeOff, TriangleAlert } from "lucide-react";
 import { TAP, TAP_SPACE } from "@/components/card.actions.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
@@ -35,7 +35,7 @@ const SAY = words(
     since: (at: string) => `Not known since ${at}.`, never: "Not read yet.", noApps: "No chat app is running on this Mac.",
     list: "Chat apps", apps: "your chat apps", onMac: "Open it on the Mac", again: "Open again", open: (name: string) => `Open ${name}`,
     blocked: "Your browser blocked the window.", failed: (name: string, why: string) => `Couldn't open ${name}. ${why}`,
-    actions: (name: string) => `Actions for ${name}`, hide: "Hide", hidden: (n: number) => `${n} hidden`, show: "Show again",
+    actions: (name: string) => `Actions for ${name}`, hide: "Hide", hidden: (n: number) => `${n} hidden · Show`,
   },
   {
     unread: (n) => `${n} belum dibaca`, atLeast: (n) => `sedikitnya ${n} belum dibaca`, fresh: "Ada pesan baru", none: "Tanpa angka baru", unreadable: "Tidak terbaca",
@@ -44,7 +44,7 @@ const SAY = words(
     since: (at) => `Tidak diketahui sejak ${at}.`, never: "Belum terbaca.", noApps: "Tidak ada aplikasi chat yang berjalan di Mac ini.",
     list: "Aplikasi chat", apps: "aplikasi chat Anda", onMac: "Buka di Mac-nya", again: "Buka lagi", open: (name) => `Buka ${name}`,
     blocked: "Browser memblokir jendelanya.", failed: (name, why) => `${name} tidak bisa dibuka. ${why}`,
-    actions: (name) => `Aksi untuk ${name}`, hide: "Sembunyikan", hidden: (n) => `${fmtInt(n)} disembunyikan`, show: "Tampilkan lagi",
+    actions: (name) => `Aksi untuk ${name}`, hide: "Sembunyikan", hidden: (n) => `${fmtInt(n)} disembunyikan · Tampilkan`,
   },
 );
 
@@ -72,7 +72,7 @@ export interface Tally {
 /** A badge that says something but no number, such as "99+" or a dot. */
 const unnumbered = (a: MessagesApp): boolean => !!a.badge && a.count === null;
 export const isUnread = (a: MessagesApp): boolean => !!a.count || unnumbered(a);
-const nameOf =(a: MessagesApp): string => a.name.trim() || a.id;
+const nameOf = (a: MessagesApp): string => a.name.trim() || a.id;
 /** What puts an app above the others: its number, and a badge without one above none. */
 const rank = (a: MessagesApp): number => a.count ?? (unnumbered(a) ? Number.parseInt(a.badge!, 10) || 0.5 : 0);
 
@@ -135,10 +135,10 @@ function StateLine({ state, at, apps }: MessagesAnswer) {
   return apps.length ? null : <p className={QUIET}>{t.noApps}</p>;
 }
 
-const ROW = "flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded px-1 py-1 text-left max-sm:min-h-11 pointer-coarse:min-h-11";
-const PRESS = cn(ROW, "focus-ring hover:bg-accent");
+const ROW = "focus-ring flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded px-1 py-1 text-left max-sm:min-h-11 pointer-coarse:min-h-11";
+const PRESS = cn(ROW, "hover:bg-accent");
 
-function AppRow({ app, here }: { app: MessagesApp; here: boolean }) {
+function AppRow({ app, here, main, onHide }: { app: MessagesApp; here: boolean; /** Gets the row's main part, which can take the focus. */ main: (el: HTMLElement | null) => void; onHide: () => void }) {
   const t = SAY();
   const name = nameOf(app);
   const { web = null, phone = null } = KNOWN.get(app.id) ?? {};
@@ -153,7 +153,7 @@ function AppRow({ app, here }: { app: MessagesApp; here: boolean }) {
       await apiJson("POST", "/api/messages/open", { json: { id: app.id } });
       setWrong(null);
     } catch (e) {
-      console.warn(`messages card: opening ${app.id} failed: ${whyFailed(e)}`);
+      console.warn(`messages card: opening an app failed: ${whyFailed(e)}`);
       setWrong({ text: t.failed(name, whyFailed(e)) });
     } finally {
       opening.current = false;
@@ -168,25 +168,25 @@ function AppRow({ app, here }: { app: MessagesApp; here: boolean }) {
   const touch = touchScreen();
   const link = here || !touch ? null : phone ?? web;
   const press = here ? () => void openHere() : !touch && web ? () => openWindow(web) : null;
-  const title = again && !here && press ? `${name} · ${t.again}` : name;
+  const under = !press && !link ? t.onMac : again && press && !here ? t.again : null;
   const face = (
     <>
       <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded bg-muted text-xs text-muted-foreground">{[...name][0]!.toUpperCase()}</span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-sm">{name}</span>
-        {!press && !link && <span className={QUIET}>{t.onMac}</span>}
+        {under && <span className={cn(QUIET, "truncate")}>{under}</span>}
       </span>
-      <span className={cn("shrink-0 text-xs tabular-nums", isUnread(app) ?"font-medium" : "text-muted-foreground")}>{badgeText(app)}</span>
+      <span className={cn("shrink-0 text-xs tabular-nums", isUnread(app) ? "font-medium" : "text-muted-foreground")}>{badgeText(app)}</span>
     </>
   );
   return (
     <li className="min-w-0">
       <div className="flex min-w-0 items-center">
-        {press ? <button type="button" title={title} onClick={press} className={PRESS}>{face}</button>
-          : link ? <a href={link} title={title} {...(link === phone ? {} : { target: "_blank", rel: "noopener noreferrer" })} className={PRESS}>{face}</a>
-          : <div title={title} className={ROW}>{face}</div>}
+        {press ? <button ref={main} type="button" title={name} onClick={press} className={PRESS}>{face}</button>
+          : link ? <a ref={main} href={link} title={name} {...(link === phone ? {} : { target: "_blank", rel: "noopener noreferrer" })} className={PRESS}>{face}</a>
+          : <div ref={main} tabIndex={-1} title={name} className={ROW}>{face}</div>}
         <Popover label={t.actions(name)} align="end" trigger={(p) => <button {...p} type="button" aria-label={t.actions(name)} className={cn(CONTROL_BTN, "shrink-0")}><Ellipsis aria-hidden className="size-3.5" /></button>}>
-          <MenuRows label={t.actions(name)} items={[{ label: t.hide, icon: EyeOff, onClick: () => writeHidden([...hiddenIds(), app.id]) }]} />
+          <MenuRows label={t.actions(name)} items={[{ label: t.hide, icon: EyeOff, onClick: onHide }]} />
         </Popover>
       </div>
       {wrong && (
@@ -206,16 +206,41 @@ export const hasApps = (m: Messages): boolean => !!m.data && m.data.state !== "u
 export function MessagesApps({ messages: m }: { messages: Messages }) {
   const t = SAY();
   const { visible, pager } = usePager(m.tally?.rows ?? [], SHOW_MORE_WIDGET);
+  const mains = useRef(new Map<string, HTMLElement>());
+  const showButton = useRef<HTMLButtonElement>(null);
+  /** The row that takes the focus once it is drawn, as what he pressed is gone then; null: the button that brings rows back. */
+  const next = useRef<{ row: string | null } | null>(null);
+  useLayoutEffect(() => {
+    if (!next.current) return;
+    const { row } = next.current;
+    next.current = null;
+    (row === null ? showButton.current : mains.current.get(row))?.focus();
+  });
   const stale = <StaleNote what={t.apps} facts={m} onRetry={() => void m.reload()} />;
   if (!m.data || !m.tally || !hasApps(m)) return stale;
-  const { hidden } = m.tally;
+  const { data: { apps, here }, tally: { rows, hidden } } = m;
+  const hide = (id: string) => {
+    const at = rows.findIndex((a) => a.id === id);
+    next.current = { row: (rows[at + 1] ?? rows[at - 1])?.id ?? null };
+    writeHidden([...hiddenIds(), id]);
+  };
+  const showAll = () => {
+    const left = hiddenIds().filter((id) => !hidden.includes(id));
+    const all = tallyOf(apps, left).rows;
+    const first = all.findIndex((a) => hidden.includes(a.id));
+    next.current = { row: all[first]!.id };
+    pager.onPage(Math.floor(first / pager.size));
+    writeHidden(left);
+  };
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {stale}
       <StateLine {...m.data} />
-      {visible.length > 0 && <ul aria-label={t.list} className="flex min-w-0 flex-col">{visible.map((a) => <AppRow key={a.id} app={a} here={m.data!.here} />)}</ul>}
+      {visible.length > 0 && <ul aria-label={t.list} className="flex min-w-0 flex-col">{visible.map((a) => (
+        <AppRow key={a.id} app={a} here={here} onHide={() => hide(a.id)} main={(el) => { if (el) mains.current.set(a.id, el); else mains.current.delete(a.id); }} />
+      ))}</ul>}
       <Pager {...pager} label={t.list} />
-      {hidden.length > 0 && <button type="button" title={t.show} onClick={() => writeHidden(hiddenIds().filter((id) => !hidden.includes(id)))} className={cn(QUIET, LINK, TAP, TAP_SPACE, "self-start")}>{t.hidden(hidden.length)}</button>}
+      {hidden.length > 0 && <button ref={showButton} type="button" onClick={showAll} className={cn(QUIET, LINK, TAP, TAP_SPACE, "self-start")}>{t.hidden(hidden.length)}</button>}
     </div>
   );
 }

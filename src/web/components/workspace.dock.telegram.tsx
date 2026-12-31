@@ -34,13 +34,13 @@ const SAY = words(
     loadFailed: "Couldn't load Telegram", load: "load the conversation", retry: "Try again", unchecked: "Not checked yet", off: "The background service is off", again: "Retry",
     unlinked: "Telegram is not linked", setUp: "Set up", latest: "Latest Telegram messages", empty: "No messages yet. Send /status to your bot.", seeAll: "See all",
     one: "message not sent", many: "messages not sent", unsentCount: (n: number) => `${n} ${n === 1 ? "message" : "messages"} could not be sent`,
-    unsentList: "Telegram messages that could not be sent", stale: "Telegram", none: "No messages", bot: "claude-manager on Telegram",
+    unsentList: "Telegram messages that could not be sent", stale: "Telegram", none: "No messages", unknown: "Couldn't check", bot: "claude-manager on Telegram",
   },
   {
     loadFailed: "Telegram tidak bisa dimuat", load: "memuat percakapan", retry: "Coba lagi", unchecked: "Belum dicek", off: "Layanan latar belakang mati", again: "Coba lagi",
     unlinked: "Telegram belum terhubung", setUp: "Siapkan", latest: "Pesan Telegram terbaru", empty: "Belum ada pesan. Kirim /status ke bot Anda.", seeAll: "Lihat semua",
     one: "pesan tidak terkirim", many: "pesan tidak terkirim", unsentCount: (n) => `${fmtInt(n)} pesan tidak terkirim`,
-    unsentList: "Pesan Telegram yang tidak terkirim", stale: "Telegram", none: "Belum ada pesan", bot: "claude-manager di Telegram",
+    unsentList: "Pesan Telegram yang tidak terkirim", stale: "Telegram", none: "Belum ada pesan", unknown: "Tidak bisa memeriksa", bot: "claude-manager di Telegram",
   },
 );
 
@@ -88,11 +88,9 @@ export function UnsentView({ rows }: { rows: readonly ChatMsg[] }) {
   );
 }
 
-/** The closed line: his unread messages, then those the bot could not send; with neither, the bot's last message. */
-function closedLine(apps: { text: string; news: boolean }, page: TgHistoryPage | null, failed: number): string {
-  const news = [apps.news ? apps.text : "", failed ? unsentText(failed) : ""].filter(Boolean).join(" · ");
-  const quiet = page?.linked ? widgetMeta(page) || apps.text : apps.text || widgetMeta(page);
-  return news || quiet || SAY().none;
+/** The closed line: his unread messages, then those the bot could not send; with neither, the bot's last message (`last`). */
+function closedLine(apps: { text: string; news: boolean }, last: string, failed: number): string {
+  return [apps.news ? apps.text : "", failed ? unsentText(failed) : ""].filter(Boolean).join(" · ") || last || apps.text;
 }
 
 const BotHeading = () => <h3 className="text-xs font-medium text-muted-foreground">{SAY().bot}</h3>;
@@ -104,17 +102,23 @@ export function useTelegramCard(on: boolean): CardView {
   const { data: page, fail, okAt, reload } = useDockRead(readRecent, { on, ms: TELEGRAM_WIDGET_POLL_MS, name: "card:telegram" });
   const failed = unsent(page, useNow());
   const facts = { fail, okAt };
-  const apps = data && tally ? tallyText(data, tally) : { text: "", news: false };
+  const last = page?.linked ? widgetMeta(page) : "";
+  // Only what a half's last read said: after a failed one its old numbers stay inside the card, under their notice.
+  const line = closedLine(data && tally && !messages.fail ? tallyText(data, tally) : { text: "", news: false }, fail ? "" : last, fail ? 0 : failed.length);
+  const broken = [facts, messages].filter((half) => half.fail);
+  const offline = broken.find((half) => half.fail?.offline);
+  // A half that failed does not blank the line of the other one; a server that is gone is always told, by the column.
+  const told = line ? offline : broken.find((half) => !half.fail?.offline) ?? offline;
   return {
     facts: {
-      ...(fail || !messages.fail ? facts : { fail: messages.fail, okAt: messages.okAt }),
+      fail: told?.fail ?? null, okAt: (told ?? facts).okAt,
       loading: on && ((!page && !fail) || (!data && !messages.fail)),
       content: (!!page?.linked && chatRows(page).length > 0) || !!tally?.rows.length,
       still: failed.length === 0 && !tally?.rows.some(isUnread),
     },
     count: (tally && !messages.fail ? tallyCount(tally) : undefined) ?? (fail ? undefined : telegramCount(failed)),
     unread: SAY().unchecked,
-    meta: closedLine(apps, page, failed.length),
+    meta: line || (told ? last || SAY().unknown : widgetMeta(page) || SAY().none),
     body: (
       <>
         <MessagesApps messages={messages} />
@@ -131,10 +135,11 @@ export function useTelegramCard(on: boolean): CardView {
 export function TelegramPanel() {
   const messages = useMessages(true);
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <MessagesApps messages={messages} />
+    // min-h-0: in a low window the panel gets smaller than its height, so the composer stays in view.
+    <div className="flex h-[min(80dvh,48rem)] min-h-0 min-w-0 flex-col gap-2">
+      <div className="-m-1 max-h-1/2 shrink-0 overflow-y-auto p-1 empty:hidden"><MessagesApps messages={messages} /></div>
       {hasApps(messages) && <BotHeading />}
-      <div className="flex h-[min(80dvh,48rem)] min-h-0 flex-col overflow-hidden rounded-lg bg-card"><TelegramView /></div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg bg-card"><TelegramView /></div>
     </div>
   );
 }

@@ -34,7 +34,7 @@ const boxes = new Map<string, string>();
 let storageBlocked = false;
 let touch = false;
 let answer: MessagesAnswer | number | "offline" | "waits";
-let botAnswer: object;
+let botAnswer: object | number;
 let posts: unknown[] = [];
 let postAnswer: () => Promise<Response>;
 let restore = () => {};
@@ -60,7 +60,8 @@ beforeAll(() => {
       if (answer === "waits") return new Promise<Response>(() => {});
       return typeof answer === "number" ? Response.json({ error: "broken" }, { status: answer }) : Response.json(answer);
     }
-    return Response.json(botAnswer);
+    if (answer === "offline") throw new TypeError("Failed to fetch");
+    return typeof botAnswer === "number" ? Response.json({ error: "broken" }, { status: botAnswer }) : Response.json(botAnswer);
   });
 });
 beforeEach(() => {
@@ -78,7 +79,7 @@ afterAll(async () => {
 
 function Card() { card = useTelegramCard(true); return <>{card.body}</>; }
 const settle = async () => { await Bun.sleep(10); flushSync(() => {}); };
-async function open(a: typeof answer, b: object = botAnswer) {
+async function open(a: typeof answer, b: typeof botAnswer = botAnswer) {
   answer = a; botAnswer = b;
   box = tinyBox();
   root = createRoot(box);
@@ -144,6 +145,16 @@ describe("the numbers", () => {
 });
 
 describe("hiding an app", () => {
+  /** What took the focus, by its text. */
+  let focused: string[] = [];
+  const proto = () => Object.getPrototypeOf(tinyBox()) as { focus?: () => void };
+  beforeEach(() => { focused = []; proto().focus = function (this: HTMLElement) { focused.push(this.textContent!); }; });
+  afterEach(() => { delete proto().focus; });
+  const hideRow = (name: string) => {
+    const find = (n: Node): Node | undefined => (n.nodeName === "LI" && n.textContent!.includes(name) ? n : [...n.childNodes].map(find).find(Boolean));
+    flushSync(() => press(find(box) as HTMLElement, "Hide"));
+  };
+
   test("it does not count, comes back with one press, and is not told once it stopped running", async () => {
     await open(ok([slack(""), wa("3"), mail("12")]));
     click("Hide"); // the first row's: Mail
@@ -154,7 +165,7 @@ describe("hiding an app", () => {
     await later(ok([wa("3")]));
     expect(said()).not.toContain("hidden");
     await later(ok([wa("3"), mail("12")]));
-    click("1 hidden");
+    click("1 hidden · Show");
     expect([rows(), count(), said().includes("hidden")]).toEqual([["Mail", "WhatsApp"], "15", false]);
   });
 
@@ -173,11 +184,48 @@ describe("hiding an app", () => {
     await open(ok([wa("3"), mail("12")]));
     click("Hide");
     expect(rows()).toEqual(["WhatsApp"]);
-    click("1 hidden");
+    click("1 hidden · Show");
     expect(rows()).toEqual(["Mail", "WhatsApp"]);
     storageBlocked = false;
     click("Hide"); // written again: nothing is left over for the next test
-    click("1 hidden");
+    click("1 hidden · Show");
+  });
+
+  test("the line says that it brings them back, in both languages", async () => {
+    await open(ok([wa("3"), mail("12")]));
+    click("Hide");
+    expect(said()).toContain("1 hidden · Show");
+    expect(markupOf(box)).not.toContain("Show again");
+    setCurrentLang("id");
+    await later(ok([wa("3"), mail("12")]));
+    expect(said()).toContain("1 disembunyikan · Tampilkan");
+  });
+
+  test("the focus goes to the next row, else the one before, else the line that brings them back, then to the first row back", async () => {
+    await open(ok([mail("12"), wa("3"), signal("")], { here: false }));
+    hideRow("WhatsApp");
+    expect(focused).toEqual(["SSignalOpen it on the MacNo unread badge"]);
+    hideRow("Signal");
+    expect(focused.at(-1)).toBe("MMail12 unread");
+    hideRow("Mail");
+    expect(focused.at(-1)).toBe("3 hidden · Show");
+    click("3 hidden · Show");
+    expect(focused.at(-1)).toBe("MMail12 unread");
+    hideRow("WhatsApp");
+    click("1 hidden · Show");
+    expect(focused.at(-1)).toBe("WWhatsApp3 unread");
+    const before = focused.length;
+    flushSync(() => root!.render(<Card />));
+    expect(focused).toHaveLength(before); // a later draw takes no focus
+  });
+
+  test("a row that comes back on another page is turned to", async () => {
+    await open(ok(Array.from({ length: 6 }, (_, n) => app(`com.example.${n}`, `App ${n}`, String(9 - n)))));
+    click("Next page");
+    hideRow("App 5"); // the only row of its page
+    expect(focused).toEqual(["AApp 45 unread"]);
+    click("1 hidden · Show");
+    expect([rows(), focused.at(-1)]).toEqual([["App 5"], "AApp 54 unread"]);
   });
 });
 
@@ -245,7 +293,7 @@ describe("the read", () => {
     await later(500);
     expect(said()).toContain("Couldn't check your chat apps. This may be old.");
     expect(rows()).toEqual(["WhatsApp"]);
-    expect([count(), card.facts.fail?.offline, typeof card.facts.okAt]).toEqual([undefined, false, "number"]);
+    expect([count(), card.facts.fail, card.meta!.includes("Hello bot"), card.meta!.includes("3")]).toEqual([undefined, null, true, false]);
     answer = ok([wa("4")]);
     click("Try again");
     await settle();
@@ -257,6 +305,36 @@ describe("the read", () => {
     await later("offline");
     expect([rows(), count(), card.facts.fail?.offline]).toEqual([["WhatsApp"], undefined, true]);
     expect(said()).not.toContain("Couldn't check");
+    expect(card.meta).toContain("Hello bot");
+    expect(card.meta).not.toContain("3 unread");
+  });
+
+  test("one failed half leaves the other's news on the closed card, and keeps its own notice inside", async () => {
+    await open(ok([wa("3")]), 500);
+    expect([card.facts.fail, count(), card.meta]).toEqual([null, "3", "3 unread"]);
+    expect(said()).toContain("Couldn't load Telegram");
+    close(); resetStore();
+    await open(500, UNSENT);
+    expect([card.facts.fail, count(), card.meta]).toEqual([null, "1", "1 message could not be sent"]);
+    expect(said()).toContain("Couldn't check your chat apps");
+  });
+
+  test("the failed half's old number is not told beside the other's news", async () => {
+    await open(ok([wa("3")]), UNSENT);
+    await later(500);
+    expect([card.facts.fail, count(), card.meta]).toEqual([null, "1", "1 message could not be sent"]);
+    close(); resetStore();
+    await open(ok([wa("3")]), UNSENT);
+    close(); await open(ok([wa("4")]), 500);
+    expect([card.facts.fail, count(), card.meta]).toEqual([null, "4", "4 unread"]);
+  });
+
+  test("the closed card couldn't check when neither half has anything current", async () => {
+    for (const [a, b] of [[500, 500], [500, UNLINKED], [ok([]), 500], [403, 500]] as const) {
+      await open(a, b);
+      expect([card.facts.fail?.offline, count()]).toEqual([false, undefined]);
+      close(); resetStore();
+    }
   });
 });
 
@@ -287,6 +365,7 @@ describe("a click", () => {
     click(WHATSAPP);
     await settle();
     expect(said()).toContain("Couldn't open WhatsApp. open exited with 1");
+    expect(warned.mock.calls).toEqual([["messages card: opening an app failed: open exited with 1"]]);
     postAnswer = async () => Response.json({ ok: true });
     click(WHATSAPP);
     await settle();
@@ -296,12 +375,19 @@ describe("a click", () => {
   test("elsewhere on a computer opens one small window, brought forward by the next click", async () => {
     await open(ok([wa("3")], { here: false }));
     expect(markupOf(box)).not.toContain("Open again");
-    click(WHATSAPP); click(WHATSAPP);
-    expect([made.length, made[0]!.focused, made[0]!.opener, made[0]!.location.href, posts.length]).toEqual([1, 1, null, "https://web.whatsapp.com", 0]);
-    expect(markupOf(box)).toContain('title="WhatsApp · Open again"');
-    made[0]!.closed = true; // WhatsApp cuts the reference as it loads
     click(WHATSAPP);
+    click("WWhatsAppOpen again3 unread");
+    expect([made.length, made[0]!.focused, made[0]!.opener, made[0]!.location.href, posts.length]).toEqual([1, 1, null, "https://web.whatsapp.com", 0]);
+    expect(markupOf(box)).toContain('title="WhatsApp"');
+    made[0]!.closed = true; // WhatsApp cuts the reference as it loads
+    click("WWhatsAppOpen again3 unread"); // the button's name holds it
     expect(made).toHaveLength(1);
+    setCurrentLang("id");
+    await later(ok([wa("3")], { here: false }));
+    expect(said()).toContain("WhatsAppBuka lagi3 belum dibaca");
+    setCurrentLang("en");
+    await later(ok([wa("3")]));
+    expect(said()).not.toContain("Open again");
   });
 
   test("a blocked window is told with a plain link", async () => {
