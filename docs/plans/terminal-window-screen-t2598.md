@@ -11,8 +11,9 @@ He uses Chrome on a Mac, dark theme, Indonesian, often over a slow network. He d
   terminal in front in that part. The same is in the menu (after Rename, before Split) and on Alt+Shift+O. Not on a phone and not without a terminal.
 - **While it is away:** its tab stays where it is, with a small window mark instead of the state mark. Its place shows one centred compact state:
   "In another window" / "Ada di jendela lain", with "Bring it back" / "Kembalikan ke sini". That button becomes
-  "Show the window" / "Tampilkan jendelanya", which brings that window to the front. The layout keeps its place, so it returns to where it was.
-- "Go to terminal" of the Overview card, and "Show" in notices, bring the window to the front when the terminal is away.
+  "Show the window" / "Tampilkan jendelanya", which brings that window to the front; only in the tab that opened it (a browser ignores a window that raises itself),
+  another tab offers "Bring it back" alone. The layout keeps its place, so it returns to where it was.
+- "Go to terminal" of the Overview card, and "Show" in notices, bring the window to the front when the terminal is away; in another tab they open the panel at the terminal's place.
 - Splitting, dragging and renaming other terminals work as before. An away terminal can be moved to another part, renamed and closed as usual; closing
   asks as usual and the window then says "Ended".
 - The panel's xterm of an away terminal keeps its text but takes no size, no focus and sends nothing.
@@ -41,11 +42,12 @@ He uses Chrome on a Mac, dark theme, Indonesian, often over a slow network. He d
 ### Rules
 - **Who has it:** the window holds a Web Lock `cm-term:<root>:<shell>` as long as it lives. The panel knows from `navigator.locks.query()` and by waiting for the same lock:
   when it gets the lock, the window is gone (closed, crashed) and the terminal is back at once, with the focus only when he pressed "bring back".
-- A `BroadcastChannel("cm-terminal-window")` carries `here` (the window has the lock), `back` (either side asks) and `show`.
+- A `BroadcastChannel("cm-terminal-window")` carries `here` (the window has the lock) and `back` (either side asks).
   Bring back: the window lets go and closes itself (`window.close()` works, since a script opened it).
 - **Opening:** `window.open` runs in the click itself, before anything is awaited, with the name `cm-term-<shell>` and `popup,width=…,height=…` (the size of the part it had,
   at least 640x400, at most the screen). The panel marks the terminal as away only after `here`; after 5 s without it, it stays in the panel.
-- **To the front:** the reference of the opener, else `window.open("", "cm-term-<shell>")`, only while the lock is held, so no empty window can open.
+- **To the front:** the reference of the opener, else `window.open("", "cm-term-<shell>")`, only while the lock is held and only in the tab that opened it
+  (`cm-term-opened` in its `sessionStorage`), so no empty window can open.
 - Reload of the dashboard: finds the lock, shows "In another window". Reload of the window: it is back in the panel for a moment at most.
 - Two dashboards on two devices: only this browser's windows count; the other device goes on showing the terminal (sizes as already built).
 - A browser without Web Locks: no button, no menu entry, no key. Web Locks need a secure page, and so does the microphone, which he uses on the
