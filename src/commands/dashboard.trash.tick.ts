@@ -1,3 +1,5 @@
+import { sweepOldCopies } from "../install/exec.replace.ts";
+import { liveBinPath } from "../install/live.binary.ts";
 import { housekeep } from "../machine/housekeep.ts";
 import { trash } from "../machine/trash.store.ts";
 
@@ -7,13 +9,23 @@ export const TRASH_PURGE_INTERVAL_MS = 6 * 60 * 60_000;
 /**
  * Removes trash batches past their retention. `trash.purgeExpired` takes the machine lock itself (waiting its turn), so
  * many dashboards never race; it must not be wrapped in that lock again (the lock is not re-entrant). Never throws.
+ * `oldCopies` removes replaced programs that were kept while something still ran from them.
  */
-export async function trashPurgeTick(purge: () => Promise<number> = () => trash.purgeExpired(), sweep: () => Promise<unknown> = () => housekeep()): Promise<void> {
+export async function trashPurgeTick(
+  purge: () => Promise<number> = () => trash.purgeExpired(),
+  sweep: () => Promise<unknown> = () => housekeep(),
+  oldCopies: () => void = () => sweepOldCopies(liveBinPath()),
+): Promise<void> {
   try {
     const n = await purge();
     if (n) console.log(`machine: purged ${n} expired trash batch${n === 1 ? "" : "es"}`);
   } catch (err) {
     console.error(`machine: trash purge failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    oldCopies();
+  } catch (err) {
+    console.error(`machine: removing old program copies failed: ${err instanceof Error ? err.message : String(err)}`);
   }
   await sweep(); // autopilot housekeeping: it has its own 24 h throttle and autopilot switch, and never throws
 }

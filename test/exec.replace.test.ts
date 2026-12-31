@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { replaceExecutable } from "../src/install/exec.replace.ts";
+import { inUseByLsof, replaceExecutable, sweepOldCopies } from "../src/install/exec.replace.ts";
 
 let dir = "";
 beforeEach(() => {
@@ -13,13 +13,113 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 const target = () => join(dir, "claude-manager.exe");
 const put = (name: string, text: string) => writeFileSync(join(dir, name), text);
 
-test("POSIX: one rename, nothing left beside it", () => {
+const names = () => readdirSync(dir).sort();
+const keptNames = () => names().filter((n) => n.startsWith("claude-manager.exe.old-"));
+const swap = (text: string, io: Parameters<typeof replaceExecutable>[3]) => {
+  put("new.tmp", text);
+  // No sync: these also run on Windows, where the macOS way of syncing only warns.
+  replaceExecutable(join(dir, "new.tmp"), target(), "darwin", { sync: () => {}, ...io });
+};
+
+test("Linux: one rename, nothing beside it, nothing linked or asked", () => {
   put("claude-manager.exe", "old");
+  put("claude-manager.exe.old-1", "not swept here");
   put("new.tmp", "new");
-  replaceExecutable(join(dir, "new.tmp"), target(), "darwin");
+  const never = () => { throw new Error("must not be called"); };
+  replaceExecutable(join(dir, "new.tmp"), target(), "linux", { link: never, inUse: never });
+  sweepOldCopies(target(), "linux", { inUse: never });
   expect(readFileSync(target(), "utf8")).toBe("new");
-  expect(readdirSync(dir)).toEqual(["claude-manager.exe"]);
+  expect(names()).toEqual(["claude-manager.exe", "claude-manager.exe.old-1"]);
 });
+
+test("macOS: a file in use stays beside the new one, the very same file", () => {
+  put("claude-manager.exe", "old");
+  const ino = statSync(target()).ino;
+  swap("new", { inUse: () => true });
+  expect(readFileSync(target(), "utf8")).toBe("new");
+  expect(keptNames()).toHaveLength(1);
+  const kept = join(dir, keptNames()[0]!);
+  expect(readFileSync(kept, "utf8")).toBe("old");
+  expect(statSync(kept).ino).toBe(ino);
+});
+
+test("macOS: a file nothing uses leaves nothing behind; a first install links nothing", () => {
+  let links = 0;
+  swap("first", { link: () => void links++, inUse: () => false });
+  expect(links).toBe(0);
+  swap("second", { inUse: () => false });
+  expect(readFileSync(target(), "utf8")).toBe("second");
+  expect(names()).toEqual(["claude-manager.exe"]);
+});
+
+test("macOS: a link that fails only warns once and the replace goes on", () => {
+  for (const code of ["EPERM", "ENOTSUP"]) {
+    put("claude-manager.exe", "old");
+    const warnings: string[] = [];
+    const link = () => { throw Object.assign(new Error(`${code}: simulated`), { code }); };
+    swap("new", { link, inUse: () => false, warn: (m) => warnings.push(m) });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(code);
+    expect(readFileSync(target(), "utf8")).toBe("new");
+  }
+});
+
+test("macOS: a failed rename leaves the old file at the target, removes the link and throws the rename's error", () => {
+  put("claude-manager.exe", "old");
+  expect(() => replaceExecutable(join(dir, "missing.tmp"), target(), "darwin", { inUse: () => true })).toThrow("ENOENT");
+  expect(readFileSync(target(), "utf8")).toBe("old");
+  expect(names()).toEqual(["claude-manager.exe"]);
+});
+
+test("macOS: two swaps in the same millisecond keep both files; only the unused one goes later", () => {
+  const now = spyOn(Date, "now").mockReturnValue(1000);
+  try {
+    put("claude-manager.exe", "running");
+    const inUse = (path: string) => readFileSync(path, "utf8") !== "unused";
+    const warnings: string[] = [];
+    swap("unused", { inUse, warn: (m) => warnings.push(m) });
+    swap("third", { inUse: () => true, warn: (m) => warnings.push(m) });
+    expect(warnings).toEqual([]);
+    expect(keptNames()).toEqual(["claude-manager.exe.old-1000", "claude-manager.exe.old-1001"]);
+    sweepOldCopies(target(), "darwin", { inUse });
+    expect(keptNames()).toEqual(["claude-manager.exe.old-1000"]);
+    expect(readFileSync(join(dir, keptNames()[0]!), "utf8")).toBe("running");
+  } finally {
+    now.mockRestore();
+  }
+});
+
+test.skipIf(process.platform === "win32")("only lsof's silent exit 1 means unused; every other answer keeps the file, silently", () => {
+  const fake = (body: string) => {
+    put("lsof", `#!/bin/sh\n${body}\n`);
+    chmodSync(join(dir, "lsof"), 0o755);
+    return join(dir, "lsof");
+  };
+  expect(inUseByLsof(target(), fake("exit 1"))).toBe(false);
+  for (const body of ["echo 42; exit 0", "echo 42; exit 1", "echo broken >&2; exit 1", "exit 2", "exit 0"]) {
+    expect({ body, used: inUseByLsof(target(), fake(body)) }).toEqual({ body, used: true });
+  }
+  expect(inUseByLsof(target(), fake("exec sleep 5"), 100)).toBe(true);
+  expect(inUseByLsof(target(), join(dir, "no-lsof"))).toBe(true);
+});
+
+test.skipIf(process.platform !== "darwin")("macOS, real lsof: a running program's file is kept until it ends", async () => {
+  // A copy of bun, not of a system binary: macOS kills copies of those.
+  copyFileSync(process.execPath, target());
+  const child = Bun.spawn([target(), "-e", "console.log('up'); setTimeout(() => {}, 30000)"], { stdout: "pipe", stderr: "ignore" });
+  try {
+    await child.stdout.getReader().read();
+    swap("new", {});
+    expect(keptNames()).toHaveLength(1);
+    child.kill("SIGKILL");
+    await child.exited;
+    sweepOldCopies(target(), "darwin");
+    expect(names()).toEqual(["claude-manager.exe"]);
+  } finally {
+    child.kill("SIGKILL");
+    await child.exited;
+  }
+}, 30_000);
 
 test("the new file is synced before the rename, its folder after it; Windows syncs no folder", () => {
   for (const platform of ["darwin", "win32"]) {
