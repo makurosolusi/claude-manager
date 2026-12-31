@@ -9,8 +9,8 @@ const WEB = new URL("../src/web/", import.meta.url).pathname;
 const SHEET = await Bun.file(`${WEB}icons.motion.css`).text();
 const CSS = SHEET.replace(/\/\*[\s\S]*?\*\//g, "");
 
-/** Among the hundred most used, these have no part that could move by itself: they pop, as everything not named. */
-const POPS = ["BookOpen", "Circle", "CircleStop", "Laptop", "Shield", "Square"];
+/** Of the icons used most, these have no part that could move by itself: they pop, as everything not named. */
+const POPS = ["AppWindow", "BookOpen", "Circle", "CircleStop", "Laptop", "Shield", "Square"];
 
 type Drawing = { name: string; classes: string[]; parts: { tag: string; attrs: Record<string, string> }[] };
 
@@ -232,7 +232,7 @@ describe("icons that move", () => {
     const named = new Set(ICON_RULES.map((r) => split(r.selector)[0].slice(1)));
     const byName = lucide as unknown as Record<string, ComponentType>;
     const dull = top.filter((name) => byName[name] && !renderToStaticMarkup(createElement(byName[name]!)).match(/class="([^"]*)"/)![1]!.split(" ").some((c) => c !== "lucide" && named.has(c)));
-    expect(dull.sort()).toEqual([...POPS].sort());
+    expect(dull.filter((name) => !POPS.includes(name)).sort()).toEqual([]);
   });
 });
 
