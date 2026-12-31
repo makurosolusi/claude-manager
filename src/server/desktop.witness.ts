@@ -1,5 +1,5 @@
 import type { Witness } from "../desktop/desktop.audit.ts";
-import { aboutOf, cutName, isDot, isProtected, isTextField, type Judged, nameOf, NEWLINE_RE } from "../desktop/desktop.gate.ts";
+import { aboutOf, cutName, hasDot, isDots, isProtected, isTextField, type Judged, nameOf, NEWLINE_RE } from "../desktop/desktop.gate.ts";
 import { type Act, type AskChoice, type Claim, CONSEQUENCES, type Consequence, type Probe, type Risk } from "../desktop/desktop.types.ts";
 import { tidy } from "../desktop/desktop.words.ts";
 import { unsaid } from "../desktop/desktop.zones.ts";
@@ -89,7 +89,7 @@ function wordsOf(act: Act, probe: Probe): PressQuestion["press"] | null {
       if (!NEWLINE_RE.test(act.text)) return says("field", around("typing", act.text, " there"));
       return isTextField(probe.target) ? says("field", "pressing enter there") : null; // in a field only its Enter is unknown
     case "drag": return probe.end || act.hold?.length ? null : says("control", "dragging it to another place in this window");
-    case "draw": return isDot(act) ? says("control", "pressing it") : null;
+    case "draw": return (isProtected(probe) ? isDots(act) : hasDot(act)) ? says("control", "pressing it") : null; // elsewhere its long strokes need no look
     case "set": return says("control", around("setting it to", act.value));
     case "pick": return act.rows.length === 1 && !isCut(act.rows[0]!) ? says("control", around("choosing", act.rows[0]!, " in it")) : null;
     case "choose": {

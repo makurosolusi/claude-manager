@@ -60,7 +60,7 @@ test("a drawing of 12 s goes out in parts: all its points in order, each part pr
 });
 
 test("a drawing with a stroke as small as a press is looked at once, whatever it changes on the canvas itself", async () => {
-  for (const [said, end] of [["Oval 12", undefined], ["All your changes will be lost", "changed"]] as const) {
+  for (const [said, end] of [["Oval 12", undefined], ["All changes saved just now", undefined], ["Delete all files?", "changed"]] as const) {
     const r = canvas({ app: "New", bundleId: "com.example.new", target: target("", { role: "AXGroup" }) });
     r.rig.second.word = "none";
     let n = 0;
@@ -71,6 +71,15 @@ test("a drawing with a stroke as small as a press is looked at once, whatever it
     const got = runOf(await list(r, [{ ...draw(`${TWELVE_S}M50 20h1`), claim: { leads: "none", what: "draws lines and a dot" } } as Step]));
     expect([said, reason(got) ?? undefined, r.rig.second.asked.length]).toEqual([said, end, 1]);
     expect(sent(r).length > 2).toBe(!end);
+  }
+});
+
+test("in a protected app a dot takes no question from the long stroke next to it", async () => {
+  for (const [path, end] of [["M0 0H100", "held"], ["M0 0H100M50 20h1", "held"], ["M10 10h1M50 20h1", undefined]] as const) {
+    const r = canvas({ app: "Terminal", bundleId: "com.apple.terminal", target: target("", { role: "AXGroup" }) });
+    r.rig.second.word = "none";
+    const got = runOf(await list(r, [{ ...draw(path), claim: { leads: "none", what: "draws there" } } as Step]));
+    expect([path, reason(got) ?? undefined, sent(r).length, r.rig.second.asked.length]).toEqual([path, end, end ? 0 : 1, end ? 0 : 1]);
   }
 });
 

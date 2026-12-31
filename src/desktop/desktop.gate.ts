@@ -99,10 +99,12 @@ const PRESS_SPAN = 3;
 const NO_LENGTH = "This line has no length. Use click for a press.";
 /** A stroke within the size of a button, which would take it for a press. */
 const BUTTON_SPAN = 48;
-export const isDot = (act: Act): boolean => act.verb === "draw" && act.strokes.some((stroke) => [0, 1].every((i) => {
+const isDot = (stroke: readonly (readonly number[])[]): boolean => [0, 1].every((i) => {
   const all = stroke.map((p) => p[i]!);
   return Math.max(...all) - Math.min(...all) <= BUTTON_SPAN;
-}));
+});
+export const hasDot = (act: Act): boolean => act.verb === "draw" && act.strokes.some(isDot);
+export const isDots = (act: Act): boolean => act.verb === "draw" && act.strokes.every(isDot);
 
 function badStrokes(strokes: unknown): string | null {
   if (!Array.isArray(strokes) || !strokes.length || strokes.length > STROKES_MAX) return `A drawing has 1 to ${STROKES_MAX} strokes.`;
@@ -548,10 +550,10 @@ const isMessage = (s: string): boolean => {
 
 /**
  * The texts around a target that ask, warn or tell something. New ones make it another press; what else changes there does not:
- * a clock, a meter, a list of processes.
+ * a clock, a meter, a list of processes. Without `messages` only those that ask or warn: "All changes saved" comes while one draws.
  */
-export const warnings = (context: string[]): string[] =>
-  context.map(tidy).filter((s) => riskOf([s]) !== null || isOtherRisk(s) || isEnding(s) || isVague(s) || DECLINE_RE.test(s) || SENTENCE_RE.test(s) || /\?|\by\/n\b/i.test(s) || isMessage(s))
+export const warnings = (context: string[], messages = true): string[] =>
+  context.map(tidy).filter((s) => riskOf([s]) !== null || isOtherRisk(s) || isEnding(s) || isVague(s) || DECLINE_RE.test(s) || SENTENCE_RE.test(s) || /\?|\by\/n\b/i.test(s) || (messages && isMessage(s)))
     .map((s) => s.replace(/\p{N}+/gu, ""));
 
 function isClearingCalculator(act: Act, p: Probe, lean: Lean): boolean {
@@ -571,7 +573,7 @@ const isKnown = (t: Target): boolean => !!nameOf(t) || NAMELESS_ROLES.has(kind(t
 /** A drag also by where it ends. */
 function unnamed(act: Act, { target, to }: Probe): Judged {
   // A drawing on something a press would trigger is refused before this.
-  if (act.verb === "scroll" || (act.verb === "draw" && !isDot(act)) || (isKnown(target) && (act.verb !== "drag" || isKnown(to!)))) return { go: true };
+  if (act.verb === "scroll" || (act.verb === "draw" && !hasDot(act)) || (isKnown(target) && (act.verb !== "drag" || isKnown(to!)))) return { go: true };
   return { unknown: "unnamed", name: nameOf(target) };
 }
 

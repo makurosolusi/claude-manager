@@ -857,7 +857,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     let drawn = false;
     /** How many second looks there were, and how long they took: that is not the target's changing. */
     let looks = 0, lookedMs = 0;
-    const about = () => ({ place: JSON.stringify([probe.hash, probe.title]), warned: [probe.target, probe.to].flatMap((t) => (t ? warnings(t.context) : [])) });
+    const about = () => ({ place: JSON.stringify([probe.hash, probe.title]), warned: [probe.target, probe.to].flatMap((t) => (t ? warnings(t.context, !drawn) : [])) });
     /** Its word holds while nothing new is said around the same place. A clock that changes around a button costs no new look. */
     const holds = (w: NonNullable<typeof word>, now = about()) => (drawn || w.place === now.place) && now.warned.every((s) => w.warned.includes(s));
     /** Every rule on `probe`, then the witnesses. `lean`: it may go only while what is around the target stays the same too. `lost`: not what was meant. `look`: the second look is to be asked. */

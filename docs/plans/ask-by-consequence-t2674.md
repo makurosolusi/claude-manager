@@ -187,6 +187,7 @@ Tried on 28 pictures, all right. The words between "What does" and "lead to?":
 3. The question names a menu item as the menu says it. A name that was only begun ("Ru…") and that nobody can complete has no question.
 4. Text that ends in an Enter for a button with a name goes back to the agent: the text first, the Enter as a step of its own.
 5. A drawing with a stroke within 48x48 points on something without a name is judged like a click, with its words: each stroke is a press.
+   In a protected program a drawing that also has a longer stroke still asks: "pressing it" would not tell the second look of that one.
 6. Any key combination with ctrl and M, J or O counts as Enter. A wheel over a value indicator or a date field is no plain scroll; shift held is.
 7. A row of System Settings, Disk Utility or Activity Monitor only opens its page, whatever word it holds.
 8. A shortcut pressed in a text is judged by its menu item or the witnesses, not by the name of the document (`release.yml`). An item that says
