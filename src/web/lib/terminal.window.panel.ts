@@ -160,11 +160,12 @@ export function createTerminalWindows(env: WindowsEnv) {
     openedHere,
     /**
      * Moves the terminal to a window as large as its part, with its top left corner at `corner` when given. In the click or
-     * drop itself, before anything is awaited, or the browser blocks it.
+     * drop itself, before anything is awaited, or the browser blocks it. One that is away comes to the front; where this tab
+     * cannot do that, a press brings it back instead, but a drag (`corner`) leaves it where it is.
      */
     open(address: TerminalAddress, part: Size, corner?: Point): "blocked" | "opened" {
       const name = terminalLock(address);
-      if (away.has(name)) { if (!show(address)) this.bringBack(address); return "opened"; } // never a second window
+      if (away.has(name)) { if (!show(address) && !corner) this.bringBack(address); return "opened"; } // never a second window
       const coming = opening.has(name) ? refs.get(name) : undefined;
       if (coming && !coming.closed) { coming.focus(); return "opened"; }
       settled(name);

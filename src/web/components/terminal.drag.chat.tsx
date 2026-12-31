@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SquareArrowOutUpRight } from "lucide-react";
 import { Z } from "@/lib/layers.ts";
-import type { Point } from "@/lib/terminal.drag.ts";
+import { TERMINAL_DRAG_TYPE, type Point } from "@/lib/terminal.drag.ts";
 import { CHAT_COLUMN_ID } from "@/lib/workspace.mention.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -10,7 +10,8 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words({ drop: "Drop to open in its own window" }, { drop: "Lepaskan untuk membukanya di jendela sendiri" });
 
-const chatAt = (e: Event) => (e.target as Element | null)?.closest?.(`#${CHAT_COLUMN_ID}`) ?? null;
+/** The chat under a dragged terminal. Anything else is the chat's own to take: the end of the terminal's drag may have been lost. */
+const chatAt = (e: DragEvent) => (e.dataTransfer?.types.includes(TERMINAL_DRAG_TYPE) && (e.target as Element | null)?.closest?.(`#${CHAT_COLUMN_ID}`)) || null;
 
 /** While `on` (a terminal of this page is dragged): the chat's box while the pointer is over it, else null. `onDrop` hears the point on the screen. */
 export function useChatDrop(on: boolean, onDrop: (at: Point) => void): DOMRect | null {

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { AppWindow, CircleCheck, Sparkles, X } from "lucide-react";
 import { IconButton } from "@/components/workspace.panel.ui.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -87,8 +87,17 @@ interface TabDragProps {
 
 /** Dragging a tab over the panes: the handlers for the tabs and for the box `area` around the panes, and where it would land now. */
 export function useTabDrag({ area, ids, landing, onDrop, onEnd }: TabDragProps) {
-  const [drag, setDrag] = useState<{ shell: string; own: boolean; over: Landing | null } | null>(null);
+  const [kept, setDrag] = useState<{ shell: string; own: boolean; over: Landing | null } | null>(null);
+  const drag = kept && ids.includes(kept.shell) ? kept : null; // closed while it was dragged: nothing lands any more
   const end = () => setDrag(null);
+  const under = kept !== null;
+  useEffect(() => {
+    if (!under) return;
+    // Something else is dragged now: the end of this one was lost, as its tab was drawn anew or closed.
+    const enter = (e: globalThis.DragEvent) => setDrag((d) => (d && e.dataTransfer && carriedTerminal(e.dataTransfer.types, [d.shell]) ? d : null));
+    window.addEventListener("dragenter", enter);
+    return () => window.removeEventListener("dragenter", enter);
+  }, [under]);
   /** What is dragged and where it would land; null when it is no terminal of the list. */
   const held = (e: DragEvent) => {
     const shell = carriedTerminal(e.dataTransfer.types, ids);

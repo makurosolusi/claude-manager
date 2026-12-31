@@ -81,6 +81,9 @@ function useTitle(terminal: string | undefined, root: string): void {
   useEffect(() => { if (terminal) document.title = [terminal, project].filter(Boolean).join(" · "); }, [terminal, project]);
 }
 
+/** Selected text dragged out of a text box is the browser's own drag; it passes through the bar on its way up. */
+const inTextBox = (from: EventTarget): boolean => !!(from as Partial<Element>).closest?.("input, textarea");
+
 /** The bar and, under it, the terminal over the rest of the window. `gone` is drawn when there never was such a terminal. */
 export function TerminalWindowShell({ socket, address, gone, onBack }: { socket: ManagersSocket; address: TerminalAddress; gone: ReactNode; onBack: () => void }) {
   const { lost } = useSocketLine(socket);
@@ -112,7 +115,7 @@ export function TerminalWindowShell({ socket, address, gone, onBack }: { socket:
   const ctx = { term: term.current, say: setSay };
   return (
     <>
-      <header draggable={!editing} onDragStart={(e) => carryTerminal(e.dataTransfer, shell.id)} className={cn("flex h-9 flex-none items-center gap-2 border-b bg-muted/40 pr-1 pl-3 text-[13px]", !editing && "cursor-grab active:cursor-grabbing")}>
+      <header draggable={!editing} onDragStart={(e) => { if (!inTextBox(e.target)) carryTerminal(e.dataTransfer, shell.id); }} className={cn("flex h-9 flex-none items-center gap-2 border-b bg-muted/40 pr-1 pl-3 text-[13px]", !editing && "cursor-grab active:cursor-grabbing")}>
         {editing
           ? <NameBox name={shell.title} onDone={(name) => { setEditing(false); term.current?.focus(); if (name !== null) void named(name); }} />
           : <Tooltip content={shell.title} side="bottom" className="min-w-0"><h1 className="min-w-0 truncate font-medium" onDoubleClick={() => !exited && setEditing(true)}>{shell.title}</h1></Tooltip>}

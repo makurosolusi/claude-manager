@@ -165,10 +165,15 @@ test("the bar can be dragged and says which terminal it is, but not while its na
   const all = (el: El): El[] => el.childNodes.flatMap((c) => (c.nodeType === 1 ? [c, ...all(c)] : []));
   const props = (tag: string) => Object.entries(all(box).find((e) => e.tagName === tag)!).find(([k]) => k.startsWith("__reactProps$"))![1] as unknown as { draggable: boolean; onDragStart: (e: unknown) => void; onDoubleClick: () => void };
   const data: string[] = [];
-  props("HEADER").onDragStart({ dataTransfer: { setData: (k: string) => data.push(k) } });
+  /** `inside`: what the drag starts in is part of the first of these the bar looks for. */
+  const drag = (inside: string | null) => props("HEADER").onDragStart({ target: { closest: (of: string) => (inside && of.split(/, ?/).includes(inside) ? {} : null) }, dataTransfer: { setData: (k: string) => data.push(k) } });
+  drag(null);
   expect([props("HEADER").draggable, data]).toEqual([true, ["application/x-cm-terminal", "application/x-cm-terminal.a"]]);
   await act(async () => props("H1").onDoubleClick());
   expect(props("HEADER").draggable).toBe(false);
+  data.length = 0;
+  drag("input"); // selected text of the name box: the browser's own text drag
+  expect(data).toEqual([]);
 });
 
 test("the window's sentences: no address, another window, back in the dashboard", async () => {

@@ -209,6 +209,24 @@ describe("to the front", () => {
     await settle();
     expect([b.opened.length, d.has(), d.returned]).toEqual([1, false, ["s1"]]);
   });
+  test("dragged out in a tab that did not open it: nothing is asked and the window stays; the tab that did brings it to the front", async () => {
+    const b = browser();
+    const first = b.dashboard();
+    first.open(AT, PART);
+    b.load(b.opened[0]!);
+    await settle();
+    const d = b.dashboard();
+    await d.ready;
+    const said: unknown[] = [];
+    const ear = new BroadcastChannel(`cm-panel-${room - 1}`);
+    ear.addEventListener("message", (e) => said.push(e.data));
+    channels.push(ear);
+    d.open(AT, PART, { x: 5, y: 5 });
+    await settle(WAIT * 2);
+    expect([said, b.opened.length, b.opened[0]!.closed, b.opened[0]!.fronts, d.has(), d.returned]).toEqual([[], 1, false, 0, true, []]);
+    first.open(AT, PART, { x: 5, y: 5 });
+    expect([b.opened.length, b.opened[0]!.fronts]).toEqual([1, 1]);
+  });
   test("its window is not there any more: false, no blank window stays, and the offer to show it goes", async () => {
     const b = browser();
     const before = b.dashboard();

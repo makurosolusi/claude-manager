@@ -30,14 +30,16 @@ export function useShellWindows({ root, off, sizeOf, blocked }: { root: string; 
       back: () => windows.bringBack(at),
     };
   };
+  /** The notice's button: the terminal may have been closed since, and then it has no tab. */
+  const again = (id: string, p: Point): ToastAction => ({ label: SAY().openIt, onClick: () => { if (document.getElementById(`shell-tab-${id}`)) openAt(id, p); } });
   /** Opens it where the pointer let it go. In a drop or a press, as `open`. */
-  const openAt = (id: string, p: Point) => { if (windows.open({ root, shell: id }, sizeOf(id), cornerAt(p)) === "blocked") blocked(SAY().blocked); };
+  const openAt = (id: string, p: Point) => { if (windows.open({ root, shell: id }, sizeOf(id), cornerAt(p)) === "blocked") blocked(SAY().blocked, again(id, p)); };
   /** The end of a tab's drag: outside this browser window it opens there. That end is no press, so the browser may want one more. */
   const letGo = (id: string, e: DragEvent) => {
     const p = can ? letGoOutside(e, window) : null;
     if (!p) return;
     const mayOpen = away(id) || navigator.userActivation?.isActive !== false; // one that is away already only comes to the front
-    if (!mayOpen || windows.open({ root, shell: id }, sizeOf(id), cornerAt(p)) === "blocked") blocked(SAY().outside, { label: SAY().openIt, onClick: () => openAt(id, p) });
+    if (!mayOpen || windows.open({ root, shell: id }, sizeOf(id), cornerAt(p)) === "blocked") blocked(SAY().outside, again(id, p));
   };
   return { away, can, of, openAt, letGo };
 }

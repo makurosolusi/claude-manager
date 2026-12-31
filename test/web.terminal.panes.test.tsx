@@ -504,6 +504,25 @@ describe("a terminal in a window of its own", () => {
       await act(async () => propsOf(attr("data-shell", id)[0]!).onDragStart!(event(id, 10, 10)));
       await act(async () => propsOf(attr("data-shell", id)[0]!).onDragEnd!(ended(over)));
     };
+    /** The tiny page's window hears nothing by itself: `fire` tells its listeners of a drag with these types over the chat, at 300,300 of the screen. */
+    const withWindow = async (run: (fire: (name: string, types: string[]) => Promise<void>) => Promise<void>) => {
+      const { addEventListener, removeEventListener } = window;
+      const ears = new Map<string, Set<(e: unknown) => void>>();
+      Object.assign(window, {
+        addEventListener: (name: string, f: (e: unknown) => void) => ears.set(name, (ears.get(name) ?? new Set()).add(f)),
+        removeEventListener: (name: string, f: (e: unknown) => void) => ears.get(name)?.delete(f),
+      });
+      const chat = { closest: () => ({ getBoundingClientRect: () => ({ top: 0, left: 0, width: 400, height: 600 }) }) };
+      try {
+        await run((name, types) => act(async () => [...(ears.get(name) ?? [])].forEach((f) => f({ target: chat, screenX: 300, screenY: 300, preventDefault() {}, dataTransfer: { types, dropEffect: "none" } }))));
+      } finally { Object.assign(window, { addEventListener, removeEventListener }); }
+    };
+    /** Drags the tab `id` of this page onto the chat and lets it go there. */
+    const onChat = (id: string) => withWindow(async (fire) => {
+      await act(async () => propsOf(attr("data-shell", id)[0]!).onDragStart!(event(id, 10, 10)));
+      await fire("drop", [TERMINAL_DRAG_TYPE, type(id)]);
+      await act(async () => propsOf(attr("data-shell", id)[0]!).onDragEnd!(ended({ dataTransfer: { dropEffect: "move" } })));
+    });
     const says = (text: string) => document.body.textContent!.split(text).length - 1;
     const pressed = (is: boolean) => Object.assign(navigator, { userActivation: { isActive: is } });
     /** Drags a terminal of another window over the panel and lets it go there: what was lit, and whether the panel took it. */
@@ -514,6 +533,11 @@ describe("a terminal in a window of its own", () => {
       if (over.taken) await act(async () => { propsOf(area()).onDrop!(event(id, x, y)); await Bun.sleep(30); });
       return { lit, taken: over.taken, left: attr("data-landing").length };
     };
+    beforeAll(() => { // the notice's button looks for the terminal's tab
+      const { getElementById } = document;
+      document.getElementById = ((id: string) => attr("id", id)[0] ?? null) as never;
+      undo.push(() => { document.getElementById = getElementById; });
+    });
     afterEach(() => { delete (navigator as { userActivation?: unknown }).userActivation; });
 
     test("the only terminal, let go outside: its window opens a little above and left of the pointer", async () => {
@@ -551,6 +575,60 @@ describe("a terminal in a window of its own", () => {
       pressed(false);
       await throwOut("a");
       expect([wins.length, wins[0]!.fronts, says(NOTICE)]).toEqual([1, 1, 0]);
+    });
+
+    test("away in a window another tab opened: let go outside or on the chat, nothing happens", async () => {
+      await start(shell("foreign")); // no other test opens this one: the tab's storage outlives a test
+      await arrive("foreign");
+      for (const active of [true, false]) { pressed(active); await throwOut("foreign"); }
+      await onChat("foreign");
+      await act(() => Bun.sleep(30));
+      expect([wins.length, held[0]!.place(), places().length, says(NOTICE), says("The browser blocked")]).toEqual([0, "mine", 1, 0, 0]);
+    });
+
+    test("a drop on the chat that is blocked: the notice has the button, which opens it at the same corner, and never one that is closed", async () => {
+      await start(shell("a"), shell("b"));
+      const openButton = () => propsOf(every(document.body as unknown as El, (e) => e.tagName === "BUTTON" && e.textContent === "Open window")[0]!).onClick!;
+      blocks = true;
+      await onChat("a");
+      expect([wins.length, says("The browser blocked")]).toEqual([0, 1]);
+      blocks = false;
+      const click = openButton();
+      await act(async () => { click({}); click({}); });
+      expect([wins.map((w) => w.features), says("The browser blocked")]).toEqual([["popup,width=800,height=600,left=260,top=284"], 0]);
+      blocks = true;
+      await onChat("b");
+      blocks = false;
+      const late = openButton();
+      items.splice(1, 1);
+      await act(async () => heard.get("sh.list")!.forEach((f) => f({ root: "proj", items: [...items] })));
+      await act(async () => late({}));
+      expect(wins.length).toBe(1);
+    });
+
+    test("its end was lost, then a file is dragged over the page: the tab is no longer the dragged one", async () => {
+      await start(shell("a"), shell("b"));
+      await withWindow(async (fire) => {
+        await act(async () => propsOf(attr("data-shell", "a")[0]!).onDragStart!(event("a", 10, 10)));
+        const dim = () => attr("data-shell", "a")[0]!.getAttribute("class")!.includes("opacity-50");
+        await fire("dragenter", [TERMINAL_DRAG_TYPE, type("a")]);
+        expect(dim()).toBe(true);
+        await fire("dragenter", ["Files"]);
+        expect(dim()).toBe(false);
+      });
+    });
+
+    test("the dragged terminal closes meanwhile: the landing area goes at once, and a drop does nothing", async () => {
+      await start(shell("a"), shell("b"));
+      await act(async () => propsOf(attr("data-shell", "b")[0]!).onDragStart!(event("b", 10, 10)));
+      await act(async () => propsOf(area()).onDragOver!(event("b", 790, 300)));
+      expect(attr("data-landing").length).toBe(1);
+      items.splice(1, 1);
+      await act(async () => heard.get("sh.list")!.forEach((f) => f({ root: "proj", items: [...items] })));
+      expect(attr("data-landing").length).toBe(0);
+      const kept = readLayout("proj");
+      await act(async () => propsOf(area()).onDrop!(event("b", 790, 300)));
+      expect([strips(), readLayout("proj"), attr("data-landing").length]).toEqual([["a"], kept, 0]);
     });
 
     test("on a phone no tab can be dragged", async () => {
