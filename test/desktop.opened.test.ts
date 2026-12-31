@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createOpened, isBlank, type Now, type Opened, opener, plan, siteAhead, siteOf, staysInTab, writes } from "../src/desktop/desktop.opened.ts";
 import type { Step, StepAct } from "../src/desktop/desktop.types.ts";
 
-const entry = (over: Partial<Opened> = {}): Opened => ({ agent: "agent-a", kind: "window", pid: 10, bundleId: "com.apple.TextEdit", app: "TextEdit", windowId: 5, title: "Untitled", wrote: false, his: false, start: false, told: false, ...over });
+const entry = (over: Partial<Opened> = {}): Opened => ({ agent: "agent-a", kind: "window", pid: 10, bundleId: "com.apple.TextEdit", app: "TextEdit", windowId: 5, title: "Untitled", wrote: false, his: false, start: false, told: false, made: true, sure: true, ...over });
 const now = (over: Partial<Now> = {}): Now => ({ frontId: 1, titles: [{ id: 5, title: "Untitled" }], protectedApp: false, ...over });
 
 test("blank pages and empty documents", () => {
@@ -94,14 +94,12 @@ test("one window is listed once per agent, every tab on its own; agents see thei
   expect(opened.of("agent-a")).toHaveLength(1);
   expect(opened.of("agent-a")[0]!.wrote).toBe(true);
   opened.add(entry({ agent: "agent-b" }));
-  opened.add(entry({ kind: "app", windowId: 0, pid: 20 }));
-  opened.add(entry({ kind: "app", windowId: 0, pid: 21 }));
   opened.add(entry({ kind: "tab" }));
   opened.add(entry({ kind: "tab" }));
-  expect([opened.of("agent-a").length, opened.of("agent-b").length, opened.of("agent-c").length, opened.size()]).toEqual([5, 1, 0, 6]);
+  expect([opened.of("agent-a").length, opened.of("agent-b").length, opened.of("agent-c").length, opened.size()]).toEqual([3, 1, 0, 4]);
   opened.drop(opened.of("agent-b")[0]!);
   opened.drop(entry());
-  expect([opened.of("agent-b").length, opened.size()]).toEqual([0, 5]);
+  expect([opened.of("agent-b").length, opened.size()]).toEqual([0, 3]);
 });
 
 test("what is kept", () => {
@@ -125,6 +123,25 @@ test("what is closed", () => {
   expect(plan(entry(), now({ frontId: 5 }), true)).toBe("close");
   expect(plan(entry({ start: true }), now(), false)).toBe("close");
   expect(plan(entry({ kind: "tab", title: "YouTube" }), now({ titles: [{ id: 9, title: "YouTube" }] }), false)).toBe("close");
-  expect(plan(entry({ kind: "app", windowId: 0, title: "" }), now({ titles: [] }), false)).toBe("close");
+});
+
+test("text is dropped only with every proof; without one the window is closed in the ordinary way", () => {
   expect(plan(entry({ wrote: true }), now({ frontId: 5 }), true)).toBe("discard");
+  for (const over of [{ made: false }, { sure: false }, { start: true }]) expect(plan(entry({ wrote: true, ...over }), now(), true)).toBe("close");
+  expect(plan(entry({ kind: "tab", wrote: true }), now(), true)).toBe("close");
+  expect(plan(entry({ wrote: true, his: true }), now(), true)).toBe("keep");
+});
+
+test("a time without watching, or another agent's work, takes the proof away", () => {
+  const opened = createOpened();
+  const facts = () => opened.of("agent-a").map(({ his, sure }) => [his, sure]);
+  for (const [windowId, pid] of [[5, 10], [6, 10], [7, 20]] as const) opened.add(entry({ windowId, pid }));
+  opened.others("agent-a", 5, 10);
+  opened.others("agent-b", 9, 10);
+  expect(facts()).toEqual([[false, true], [false, true], [false, true]]);
+  opened.others("agent-b", 5, 10);
+  opened.others("agent-b", null, 10);
+  expect(facts()).toEqual([[true, false], [false, false], [false, true]]);
+  opened.unwatched();
+  expect(facts()[2]).toEqual([false, false]);
 });

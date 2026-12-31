@@ -1,34 +1,36 @@
 import { HelperError } from "../desktop/desktop.client.ts";
 import { protectedApp } from "../desktop/desktop.gate.ts";
-import { type Opened, plan } from "../desktop/desktop.opened.ts";
-import type { Agent } from "../desktop/desktop.types.ts";
+import { mayDrop, type Opened, plan } from "../desktop/desktop.opened.ts";
+import type { Agent, Snap } from "../desktop/desktop.types.ts";
 import { errorText } from "./desktop.deps.ts";
-import { CLOSE_TOO, createRecord, quoted, type RecordHost } from "./desktop.record.ts";
+import { CLOSE_TOO, createRecord, FORGOT_MS, quoted, type RecordHost } from "./desktop.record.ts";
+import { createReuse } from "./desktop.reuse.ts";
 import { pinned, type Turn } from "./desktop.step.ts";
 
 // Closes what an agent opened (docs/plans/desktop-reuse-tidy-2026-12.md, brief 2). A missing fact closes nothing: a window left open
-// is a smaller fault than a window of the owner closed. The owner is never asked, and his hand ends it at once.
+// is a smaller fault than a window of the owner closed. No program is ever ended. The owner is never asked, and his hand ends it at once.
 
-/** So long after an agent's last call what it left is closed for it; while the Mac is in use that is tried again. */
-const FORGOT_MS = 600_000, AGAIN_MS = 60_000, AGAIN_MAX = 10;
+/** While the Mac is in use what an agent forgot is tried again. */
+const AGAIN_MS = 60_000, AGAIN_MAX = 10;
 const SETTLE_MS = 1_000;
-/** The buttons that drop the text of a window that closes. */
+/** The buttons that drop the text of a window that closes, and those beside them when the question is the one about saving. */
 const DISCARD: readonly string[] = ["Delete", "Don't Save", "Don’t Save", "Hapus", "Jangan Simpan"];
-const ORDER: Opened["kind"][] = ["window", "tab", "app"];
+const SAVE: readonly string[] = ["Save", "Save…", "Simpan", "Simpan…"];
+const CANCEL: readonly string[] = ["Cancel", "Batal"];
 
 export interface TidyHost extends RecordHost {
   /** Tidies up for an agent that did not release. Without effect while that is not possible. */
   late(agent: Agent): Promise<void>;
 }
 export interface Report { closed: Record<Opened["kind"], number>; left: string[] }
-export const newReport = (): Report => ({ closed: { window: 0, tab: 0, app: 0 }, left: [] });
+export const newReport = (): Report => ({ closed: { window: 0, tab: 0 }, left: [] });
 type End = "gone" | "closed" | "front" | "kept";
 
 export type Tidy = ReturnType<typeof createTidy>;
 
 export function createTidy(host: TidyHost) {
   const record = createRecord(host);
-  const { opened, open, whole, look, find, top, handNow } = record;
+  const { opened, open, whole, look, find, top, handNow, check } = record;
   const timers = new Map<string, () => void>();
 
   const isGone = (turn: Turn): Promise<boolean> => host.request("front", pinned(turn)).then(() => false, (err) => err instanceof HelperError && err.code === "changed");
@@ -44,21 +46,21 @@ export function createTidy(host: TidyHost) {
   async function run({ agent, was, gone }: Turn, close: boolean, report: Report): Promise<void> {
     const bare: Turn = { agent, was, gone };
     const stopped = () => gone() || host.recheck(bare) !== null;
-    opened.sample(top(), handNow());
+    opened.sample(top(), !check() || handNow());
     if (stopped()) return;
     const front = await look(bare);
     if (!front) return;
-    const todo = opened.of(agent.id).filter((e) => close || !e.told).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+    const todo = opened.of(agent.id).filter((e) => close || !e.told).sort((a, b) => Number(a.kind === "tab") - Number(b.kind === "tab"));
     for (const e of todo) {
       if (stopped()) break;
-      const pin: Turn = { ...bare, pid: e.pid, app: e.app, behind: e.kind === "app" ? e.app : { pid: e.pid, windowId: e.windowId } };
-      const end = await (e.kind === "app" ? endApp(e, pin) : closeOne(e, pin, front.windowId, close));
+      const pin: Turn = { ...bare, pid: e.pid, app: e.app, behind: { pid: e.pid, windowId: e.windowId } };
+      const end = await closeOne(e, pin, front.windowId, close);
       if (end === "gone" || end === "closed") {
         opened.drop(e);
         if (end === "closed") report.closed[e.kind]++;
       } else if (!stopped()) {
         e.told = true;
-        if (e.kind !== "app") report.left.push(left(whole(e), end === "front", close));
+        report.left.push(left(whole(e), end === "front", close));
       }
     }
     const now = top();
@@ -79,28 +81,36 @@ export function createTidy(host: TidyHost) {
     if (tab) return typeof tab === "object" ? closeTab(e, pin, tab, active ? null : now.title) : "kept";
     const r = await host.act(pin, { verb: "window", snap: "", op: "close" }, { relook: true, tidy: true });
     if (!r.ok) return "kept";
-    if (r.asks && !(what === "discard" && (await discard(pin)))) {
+    if (r.asks && !(what === "discard" && (await discard(pin, r.asks)))) {
       await press(pin, "esc");
       return "kept";
     }
     return (await closed(pin)) ? "closed" : "kept";
   }
 
-  async function discard(pin: Turn): Promise<boolean> {
-    for (const name of DISCARD) {
-      const button = await find(pin, { name, kind: "button" });
-      if (typeof button === "object") return (await click(pin, button, "discard")).ok;
-    }
-    return false;
+  /** Only in the question about saving. A look does not say what belongs to it, so the whole window must hold exactly one button of each kind. */
+  async function discard(pin: Turn, asks: string): Promise<boolean> {
+    const got = await host.request<{ snap: Snap; partly?: boolean }>("see", { image: false, ...pinned(pin) }).catch(() => null); // not seen is not proven
+    if (!got || got.partly) return false;
+    const { id, nodes } = got.snap;
+    const only = (names: readonly string[]) => {
+      const all = nodes.filter((n) => n.role === "AXButton" && names.includes(n.name.trim()));
+      return all.length === 1 ? all[0]! : null;
+    };
+    const button = only(DISCARD);
+    if (!button || !only(SAVE) || !only(CANCEL) || !asks.includes(JSON.stringify(button.name.trim()))) return false;
+    host.found(pin, id);
+    return (await click(pin, { ref: button.ref, snap: id }, "discard")).ok;
   }
 
   /** `former`: the title of the tab that is in front now, when that is another one. */
   async function closeTab(e: Opened, pin: Turn, tab: { ref: number; snap: string }, former: string | null): Promise<End> {
     // cmd+w goes to the program's own main window, whichever window is meant.
-    if ((await look({ ...pin, behind: e.app }))?.windowId !== e.windowId) return "kept";
+    const isMain = async () => (await look({ ...pin, behind: e.app }))?.windowId === e.windowId;
+    if (!(await isMain())) return "kept";
     if (former !== null && !(await click(pin, tab)).ok) return "kept";
     let end: End = "kept";
-    if ((await look(pin))?.title === e.title) {
+    if ((await look(pin))?.title === e.title && (await isMain())) { // again: a pop-up may have come since
       const r = await press(pin, "cmd+w");
       if (r.ok && r.asks) await press(pin, "esc");
       else if (r.ok && ((await closed(pin)) || (await find(pin, { name: e.title, kind: "tab" })) === "none")) end = "closed";
@@ -110,24 +120,15 @@ export function createTidy(host: TidyHost) {
     return end;
   }
 
-  /** Only once the helper says that no window of it is left. */
-  async function endApp(e: Opened, pin: Turn): Promise<End> {
-    if (plan(e, { frontId: null, titles: [], protectedApp: protectedApp(e.bundleId, e.app) }, false) !== "close") return "kept";
-    const empty = await host.request("front", pinned(pin)).then(() => false, (err) => err instanceof HelperError && err.code === "bad-input" && /" has no window on the screen\./.test(err.message));
-    return empty && !host.recheck({ ...pin, behind: undefined }) && host.deps.endApp(e.pid, e.bundleId) ? "closed" : "kept";
-  }
-
   function left({ kind, title, app, his, wrote }: Opened, inFront: boolean, close: boolean): string {
-    const more = his ? ", the owner used it." : close ? "." : wrote ? `, with text you typed. If it was only a test: ${CLOSE_TOO}` : inFront ? `, in front. If the owner did not ask for it: ${CLOSE_TOO}` : ".";
+    const more = his ? ", the owner or another agent may have used it." : close ? "." : wrote ? `, with text you typed. If it was only a test: ${CLOSE_TOO}` : inFront ? `, in front. If the owner did not ask for it: ${CLOSE_TOO}` : ".";
     return `Left open: ${title ? quoted(title) : `a ${kind}`} in ${app}${more}`;
   }
   /** What the agent reads after its release, also of what there was no time for. */
   function words(agent: string, report: Report): string[] {
-    const { window, tab, app } = report.closed;
-    const counts = ([["window", window], ["tab", tab], ["program", app]] as const).filter(([, n]) => n > 0).map(([what, n]) => `${n} ${what}${n > 1 ? "s" : ""}`);
-    const last = counts.pop();
-    const undone = open(agent).filter((e) => e.kind !== "app").map((e) => left(whole(e), false, true));
-    return [...(last ? [`Closed ${counts.length ? `${counts.join(", ")} and ` : ""}${last} you had opened.`] : []), ...report.left, ...undone];
+    const { window, tab } = report.closed;
+    const counts = ([["window", window], ["tab", tab]] as const).filter(([, n]) => n > 0).map(([what, n]) => `${n} ${what}${n > 1 ? "s" : ""}`);
+    return [...(counts.length ? [`Closed ${counts.join(" and ")} you had opened.`] : []), ...report.left, ...open(agent).map((e) => left(whole(e), false, true))];
   }
 
   /** The agent is still at work: what it opened stays for as long again. */
@@ -144,17 +145,17 @@ export function createTidy(host: TidyHost) {
     }));
   }
 
-  const { begin, before, after, ran, came, reuse, hand, loosen } = record;
+  const { begin, before, after, ran, came, hand, loosen, acted, keeps } = record;
   return {
-    begin, before, after, ran, came, reuse, hand, loosen, run, words, renew,
+    begin, before, after, ran, came, reuse: createReuse(host, record), hand, loosen, acted, keeps, run, words, renew,
     /** The list of this job is over. */
     end: async (job: Parameters<typeof record.end>[0]) => (await record.end(job), renew(job.turn.agent)),
     has: (agent: string, close: boolean) => opened.of(agent).some((e) => close || !e.told),
-    /** The only question a tidy may answer itself: it drops text this agent typed in a window it opened, which the owner never used. */
+    /** The only question a tidy may answer itself: it drops text, and everything speaks for that. */
     mayDiscard({ agent, pid, behind }: Turn, button: string): boolean {
       if (typeof behind !== "object" || behind.pid !== pid || !DISCARD.includes(button)) return false;
       const e = opened.of(agent.id).find((o) => o.kind === "window" && o.windowId === behind.windowId && o.pid === pid);
-      return !!e && whole(e).wrote && !whole(e).his;
+      return !!e && mayDrop(whole(e));
     },
     /** After a Stop, or turned off: nothing more is done. */
     clear() {

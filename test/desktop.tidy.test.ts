@@ -6,7 +6,7 @@ import { A, ask, B, desk, makeRig, MIN, NEVER, type Rig, see, settle, wait, type
 import { useTempHome } from "./test.home.ts";
 
 // What an agent opened is closed again, on the real broker with a fake Mac. The numbers are the cases of docs/plans/desktop-reuse-tidy-2026-12.md
-// and of its brief; 1 to 5, 11, 20, 21 and 26 are in desktop.runs.test.ts. Beside each window of an agent stands one of the owner with the same program and title: id 5, and it must stay.
+// and of its brief; 1 to 5, 11, 20, 21 and 26 are in desktop.runs.test.ts; when text may be dropped is in desktop.tidy.proof.test.ts. Beside each window of an agent stands one of the owner with the same program and title: id 5, and it must stay.
 
 useTempHome();
 const saved = console.error;
@@ -108,7 +108,7 @@ test("12: a window the owner clicked stays, also with --close and typed text", a
     await r.rig.advance(6_000);
     mac.ownerClicks(6);
     await r.rig.advance(6_000);
-    expect(await release(r, close)).toEqual({ ok: true, tidied: ['Left open: "Untitled" in TextEdit, the owner used it.'] });
+    expect(await release(r, close)).toEqual({ ok: true, tidied: ['Left open: "Untitled" in TextEdit, the owner or another agent may have used it.'] });
     expect(mac.ids()).toEqual([6, 100, 5]);
     expect(mac.sent).toHaveLength(2);
   }
@@ -141,29 +141,20 @@ test("14, 15: without a release it is closed after 10 minutes, or 60 s later whi
   }
 });
 
-test("16: a program the agent started is ended once it has no window left", async () => {
+test("16: the empty window of a program the agent started is closed; the program is not named", async () => {
   const { r, mac } = start(MAIL);
   mac.starts = [{ title: "Untitled" }];
   await list(r, [app("TextEdit"), to("Inbox")]);
-  expect(await release(r)).toEqual({ ok: true, tidied: ["Closed 1 window and 1 program you had opened."] });
-  expect([mac.ids(), r.rig.ended]).toEqual([[7], [10]]);
+  expect(await release(r)).toEqual({ ok: true, tidied: ["Closed 1 window you had opened."] });
+  expect(mac.ids()).toEqual([7]);
 });
 
-test("17: documents a started program brought back stay, and so does the program", async () => {
+test("17: documents a started program brought back stay", async () => {
   const { r, mac } = start(MAIL);
   mac.starts = [{ title: "Letter" }, { title: "Untitled" }];
   await list(r, [app("TextEdit"), to("Inbox")]);
   await release(r);
   expect(mac.wins.map((w) => w.title)).toEqual(["Inbox", "Letter"]);
-  expect(r.rig.ended).toEqual([]);
-});
-
-test("a program that ran before is never ended", async () => {
-  const { r } = start(MAIL, NOTES);
-  r.rig.running = ["com.apple.TextEdit"];
-  await list(r, [app("TextEdit"), key("cmd+n"), to("Inbox")]);
-  await release(r, true);
-  expect(r.rig.ended).toEqual([]);
 });
 
 test("18: a Finder window that is not in front is closed, the owner's same one is not", async () => {

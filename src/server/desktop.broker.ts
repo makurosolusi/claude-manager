@@ -17,6 +17,7 @@ import { allowTitle, askTitle, detailLine, counted, countOf, halfDone, lookBehin
 import { createSetup } from "./desktop.setup.ts";
 import { actLimitMs, type Acted, type ActOptions, type Mark, pinned, type Turn } from "./desktop.step.ts";
 import { createTidy, newReport } from "./desktop.tidy.ts";
+import { createWatch } from "./desktop.watch.ts";
 
 // Decides whether an agent may use this Mac's mouse and keyboard right now (docs/plans/desktop-build-t2081.md, section 10).
 // Everything is in memory except the Stop. A doubt refuses: nothing here ever lets an action go because a check failed.
@@ -50,6 +51,7 @@ export type DesktopView = Omit<DesktopStatus, "canAnswer" | "canWatch">;
 
 export function createDesktopBroker(deps: BrokerDeps) {
   const asks = createAsks(deps.now);
+  const watch = createWatch(deps.now);
   let lock = createLock(deps.now);
   let lastHolder: string | null = null;
   let since: number | null = null;
@@ -221,8 +223,9 @@ export function createDesktopBroker(deps: BrokerDeps) {
     });
   }
   function request<T>(m: HelperMethod, fields: Record<string, unknown>, timeoutMs?: number): Promise<T> {
-    const helper = link.live();
-    return helper ? cuttable(helper.call<T>(m, fields, timeoutMs)) : Promise.reject(new HelperError("helper", `${m}: the connection to the Mouse & keyboard helper is closed`));
+    const helper = link.live(), at = deps.now();
+    // All that is asked this way makes the helper watch the owner's hand.
+    return helper ? cuttable(helper.call<T>(m, fields, timeoutMs).then((r) => (watch.heard(helper, at), r))) : Promise.reject(new HelperError("helper", `${m}: the connection to the Mouse & keyboard helper is closed`));
   }
 
   const mark = (): Mark => ({ epoch, breaks, hands });
@@ -279,7 +282,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       if (!link.live() && !link.opening() && wanted() && deps.now() < reconnectUntil) connect();
       drawCard();
     }
-    if (deps.now() - lastNeed < IDLE_MS || (pictures && on())) return; // not before `sync` has deleted them
+    if (deps.now() - lastNeed < IDLE_MS || (on() && (pictures || tidy.keeps()))) return; // not before `sync` has deleted them
     runs.clear();
     askedBehind.clear();
     workers.clear();
@@ -806,7 +809,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
         if (!set && probe.target.role === "AXRadioButton") return { end: no("bad-input", RADIO_OFF) };
         if (probe.on === set) return { end: { ok: true, note: "already so" } };
       }
-      // The one exception to "ask before text is lost": `release --close` drops what this agent typed in the very window it opened. Closing never asks the owner anything else.
+      // The one exception to "ask before text is lost": `release --close` drops what this agent typed in the very window it opened, once all of that is proven. Closing never asks the owner anything else.
       if (tidying && "ask" in verdict) {
         const own = tidying === "discard" && whole.verb === "click" && verdict.ask === "delete" && tidy.mayDiscard(turn, nameOf(probe.target));
         return own ? { lean: true, yes: false } : { end: no("denied") };
@@ -868,6 +871,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
         if (!("lost" in goes)) {
           show(turn, whole.verb, shownName(whole, probe), actedIn(probe));
           acting = turn;
+          if (!tidying) tidy.acted(turn, whole);
           try {
             const fields = { act: part(i), expect: probe.hash, ...(goes.lean ? { around: probe.around ?? "" } : {}), ...(send ? { gapMs: send.gapMs } : {}), ...pinned(turn) };
             const sent = await request<{ typed?: number; outcome?: string; proof?: string; same?: boolean | null; confirmed?: boolean; asks?: unknown; why?: unknown }>("act", fields, send?.parts[i]!.timeoutMs ?? actLimitMs(part(i)));
@@ -1154,7 +1158,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   const foundIn = (turn: Turn, id: string) => void (found = { id, behind: isBehind(turn), on: turn.on });
-  const tidy = createTidy({ deps, mark, recheck, request, act, late, found: foundIn, busy: () => busy > 0, live: () => link.live() !== null });
+  const tidy = createTidy({ deps, mark, recheck, request, act, late, found: foundIn, busy: () => busy > 0, watched: () => watch.since(link.live()) });
   const runs = createRuns({
     deps, mark, recheck, inTurn, request, cuttable, failed, act, cancel, take, lookOf, show, blocked, putAway, tidy,
     newest: (turn) => foundFor(turn) ?? lookOf(turn, look?.snap.id)?.id ?? null,

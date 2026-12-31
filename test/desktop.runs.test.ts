@@ -1997,7 +1997,6 @@ test("tidy 1: what the owner opens by voice is never closed", async () => {
   expect(await letGo(r, VOICE)).toEqual({ ok: true });
   await r.rig.advance(700_000, 10_000);
   expect(mac.wins).toHaveLength(3);
-  expect(r.rig.ended).toEqual([]);
 });
 
 test("tidy 2: a tab with that site is used, by voice and by an agent, and a release leaves it", async () => {
@@ -2021,12 +2020,12 @@ test("tidy 3, 4: on an empty page an agent gets no new tab, the voice does", asy
   }
 });
 
-test("tidy 5: the empty window of a program just started is used; one that ran already says what is in front", async () => {
+test("tidy 5: an empty window the agent opened is used, never the one its program started with; one that ran already says what is in front", async () => {
   const r = makeRig(), mac = desk(r, [{ id: 7, pid: 1, title: "Inbox" }]);
   mac.starts = [{ title: "Untitled" }];
   const open = () => step({ do: "app", name: "TextEdit" }, "app");
-  expect(notes(listOf(await run(r, [open(), key("cmd+n")])))).toEqual([undefined, "the window you opened is still empty and is used; no new window"]);
-  expect(mac.ids()).toEqual([100, 7]);
+  expect(notes(listOf(await run(r, [open(), key("cmd+n"), key("cmd+n")])))).toEqual([undefined, undefined, "the window you opened is still empty and is used; no new window"]);
+  expect(mac.ids()).toEqual([101, 100, 7]);
   const s = makeRig(), other = desk(s, [{ id: 7, pid: 1, title: "Inbox" }, { id: 6, pid: 10, title: "Letter" }]);
   s.rig.running = ["com.apple.TextEdit"];
   expect(notes(listOf(await run(s, [open(), key("cmd+n")])))).toEqual(['it was already running; "Letter" is in front: work there instead of opening another', undefined]);
@@ -2058,7 +2057,6 @@ test("tidy 20: without the window list, or when nobody can say what runs, the st
   expect(notes(listOf(await run(r, [key("cmd+n"), key("cmd+n")])))).toEqual([undefined, undefined]);
   expect(await letGo(r)).toEqual({ ok: true });
   expect(mac.wins).toHaveLength(4);
-  expect(r.rig.ended).toEqual([]);
 });
 
 test("tidy 21: a fourth window beside three with the agent's text is refused, and nothing is sent", async () => {

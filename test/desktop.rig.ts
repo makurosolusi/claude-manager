@@ -118,9 +118,8 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
     opened: [] as string[],
     /** The windows macOS lists, front to back; null: the list cannot be read. */
     windows: [] as WindowId[] | null,
-    /** The bundle ids of the running programs, and the pids that were asked to quit. */
+    /** The bundle ids of the running programs. */
     running: [] as string[],
-    ended: [] as number[],
   };
   const defaults: Record<HelperMethod, (fields: Record<string, any>) => Reply> = {
     front: () => ({ front: { ...rig.front } }),
@@ -153,7 +152,6 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
     openApp: async (path) => void rig.opened.push(path),
     windows: () => rig.windows && [...rig.windows],
     isRunning: async (bundleId) => rig.running.includes(bundleId),
-    endApp: (pid) => (rig.ended.push(pid), true),
     supported: () => true,
     supervised: () => true,
     nameOf: (agent) => agent.name,
@@ -238,6 +236,9 @@ export function desk(r: Rig, wins: Win[]) {
     blind: false,
     /** Every window asks before it closes, typed in or not. */
     asks: false,
+    /** The buttons of its question, the one that drops the text first, and those of the page or document below it. */
+    buttons: ["Delete", "Cancel", "Save"],
+    page: [] as string[],
     /** The windows a program makes when it starts. */
     starts: [] as Omit<Win, "id" | "pid">[],
     ids: () => mac.wins.map((w) => w.id),
@@ -262,11 +263,12 @@ export function desk(r: Rig, wins: Win[]) {
     if (w) return w;
     throw windowId === undefined ? new HelperError("bad-input", `"${behind}" has no window on the screen.`) : new HelperError("changed", "The window is gone.");
   }
-  const shown = (w: Win, name?: string) => ({ snap: { id: `look-${r.rig.calls.length}`, ...front(w), display: {}, nodes: name === undefined ? [] : [{ ...node(names.push(name) - 1), name }] } });
+  const shown = (w: Win, all: string[]) => ({ snap: { id: `look-${r.rig.calls.length}`, ...front(w), display: {}, nodes: all.map((name) => ({ ...node(names.push(name) - 1), name })) } });
+  const buttonsOf = (w: Win) => [...(sheet === w.id ? mac.buttons : []), ...mac.page];
   function close(w: Win): Reply {
     if (!w.text && !mac.asks) return drop(w.id), {};
     sheet = w.id;
-    return { asks: { text: "Do you want to keep this document?", buttons: ["Delete", "Cancel", "Save"] } };
+    return { asks: { text: "Do you want to keep this document?", buttons: mac.buttons } };
   }
   function press(keys: string, w: Win): Reply {
     if (keys === "cmd+n") mac.open({ pid: w.pid, title: w.pid === 30 ? "Recents" : w.tabs ? "" : "Untitled", ...(w.tabs ? { tabs: ["Start Page"] } : {}) });
@@ -287,7 +289,7 @@ export function desk(r: Rig, wins: Win[]) {
     front: (f) => ({ front: front(pick(f)) }),
     see(f) {
       const w = pick(f);
-      return shown(w, sheet === w.id ? "Delete" : undefined);
+      return shown(w, buttonsOf(w));
     },
     place({ place }) {
       const fits = mac.wins.filter((w) => title(w) === (place as { title: string }).title);
@@ -297,9 +299,9 @@ export function desk(r: Rig, wins: Win[]) {
     },
     find(f) {
       const w = pick(f), { name, kind } = f.named as { name: string; kind?: string };
-      const fits = (kind === "tab" ? (w.tabs ?? []) : sheet === w.id ? ["Delete", "Cancel", "Save"] : []).filter((n) => n.toLowerCase() === name.toLowerCase());
+      const fits = (kind === "tab" ? (w.tabs ?? []) : buttonsOf(w)).filter((n) => n.toLowerCase() === name.toLowerCase());
       if (fits.length !== 1) throw new HelperError(fits.length ? "ambiguous" : "not-found", "Not one of that name.");
-      return shown(w, fits[0]);
+      return shown(w, fits);
     },
     probe(f) {
       const w = pick(f), a = f.act as Act;
@@ -322,7 +324,7 @@ export function desk(r: Rig, wins: Win[]) {
       }
       const name = a.verb === "click" && "ref" in a.at ? names[a.at.ref]! : "";
       if (w.tabs?.includes(name)) w.on = w.tabs.indexOf(name);
-      if (name === "Delete" && sheet === w.id) drop(w.id);
+      if (name === mac.buttons[0] && sheet === w.id) drop(w.id);
       return {};
     },
   } satisfies Rig["rig"]["on"]);

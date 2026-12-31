@@ -4,8 +4,13 @@ import { tidy } from "./desktop.words.ts";
 
 // What each chat opened itself, and what of it may be closed again. Pure: no clock, no effects.
 
-export interface Opened { agent: string; kind: "window" | "tab" | "app"; pid: number; bundleId: string; app: string;
-  windowId: number; title: string; wrote: boolean; his: boolean; start: boolean; told: boolean }
+/**
+ * `his`: the owner used it, or somebody else may have. `start`: it came with the start of its program. The last two are proofs, and only
+ * with both may text be dropped: `made`, the agent's own step to open a window made it; `sure`, since then the owner's hand was watched
+ * without a gap and no other agent worked in it.
+ */
+export interface Opened { agent: string; kind: "window" | "tab"; pid: number; bundleId: string; app: string;
+  windowId: number; title: string; wrote: boolean; his: boolean; start: boolean; told: boolean; made: boolean; sure: boolean }
 export interface Now { frontId: number | null; titles: { id: number; title: string }[]; protectedApp: boolean }
 
 const BLANK = new Set(["untitled", "start page", "new tab", "favorites", "tanpa judul", "halaman awal", "tab baru"]);
@@ -60,18 +65,19 @@ export function siteAhead([address, enter]: Step[]): string | null {
   return isEnter(enter) ? siteOf(address.act.text) : null;
 }
 
-/** "discard": close it and drop the text the agent typed there. */
+/** Everything speaks for dropping the text in it: a missing proof means no. */
+export const mayDrop = (e: Opened): boolean => e.kind === "window" && e.wrote && e.made && e.sure && !e.his && !e.start;
+
+/** "discard": close it and drop the text the agent typed there. "close": in the ordinary way; when it asks to save, it stays. */
 export function plan(entry: Opened, now: Now, close: boolean): "close" | "discard" | "keep" {
   if (entry.his || now.protectedApp) return "keep";
-  // An app has no window or title of its own here; it is ended only once no window of it is left.
-  if (entry.kind !== "app") {
-    const found = now.titles.filter((t) => (entry.kind === "tab" ? !!entry.title && t.title === entry.title : t.id === entry.windowId));
-    if (found.length !== 1) return "keep";
-    if (now.frontId === entry.windowId && !close) return "keep";
-    if (entry.start && !isBlank(found[0]!.title)) return "keep";
-  }
+  const found = now.titles.filter((t) => (entry.kind === "tab" ? !!entry.title && t.title === entry.title : t.id === entry.windowId));
+  if (found.length !== 1) return "keep";
+  if (now.frontId === entry.windowId && !close) return "keep";
+  if (entry.start && !isBlank(found[0]!.title)) return "keep";
   if (!entry.wrote) return "close";
-  return close ? "discard" : "keep";
+  if (!close) return "keep";
+  return mayDrop(entry) ? "discard" : "close";
 }
 
 export function createOpened() {
@@ -80,7 +86,7 @@ export function createOpened() {
   let front: number | null = null;
   const inWindow = (windowId: number) => entries.filter((e) => e.windowId === windowId);
   return {
-    /** A step made this. A window or app already listed for the agent is kept as it is; every tab is its own. */
+    /** A step made this. A window already listed for the agent is kept as it is; every tab is its own. */
     add(entry: Opened): void {
       front = entry.windowId;
       const known = (e: Opened) => e.agent === entry.agent && e.kind === entry.kind && e.pid === entry.pid && e.windowId === entry.windowId;
@@ -112,6 +118,18 @@ export function createOpened() {
       if (frontId === null) return;
       if (paused || frontId !== front) for (const e of inWindow(frontId)) e.his = true;
       front = frontId;
+    },
+    /** For a time nobody can say what the owner did. */
+    unwatched(): void {
+      for (const e of entries) e.sure = false;
+    },
+    /** Another agent worked in this window; null: somewhere in this program, or, without `pid`, in any. */
+    others(agent: string, windowId: number | null, pid: number | null): void {
+      for (const e of entries) {
+        if (e.agent === agent) continue;
+        if (windowId !== null) e.his ||= e.windowId === windowId;
+        else if (pid === null || e.pid === pid) e.sure = false;
+      }
     },
     size: (): number => entries.length,
   };
