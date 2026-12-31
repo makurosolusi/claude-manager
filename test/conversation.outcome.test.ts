@@ -10,6 +10,9 @@ test.each<[string, number | null, Outcome, Outcome]>([
   ["", CLEAR, "on", "on"],
   ["…", CLEAR, "on", "on"],
   ["Terima kasih.", CLEAR, "on", "on"], // a thanks nobody said
+  ["Terima kasih.", 900, "on", "on"], // however clear the sound
+  ["Thank you.", null, "on", "on"],
+  ["Oke, terima kasih.", 900, "on+row", "turn"],
   ["the build", CLEAR, "on", "on"],
   ["Stop.", CLEAR, "stop", "stop"],
   ["Stop, stop.", 0, "stop", "stop"],

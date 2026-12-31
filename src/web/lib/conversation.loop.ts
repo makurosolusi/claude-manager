@@ -219,8 +219,8 @@ export function createConversation(d: ConvDeps) {
     if ((state as ConvState) === "hearing") preview.speech(); // speech began while the settings were read
   }
 
-  /** The live words that count: a thanks written for a tone does not, until enough clear voice came with it. */
-  const liveNow = (): string => (mic && phantomThanks(heard, mic.vad.clear()) ? "" : heard);
+  /** The live words that count: a thanks nobody said does not, unless he holds the key over one. */
+  const liveNow = (): string => (mic && phantomThanks(heard, mic.vad.clear(), holding) ? "" : heard);
 
   /** His turn begins on the open mic: whether a press makes it his, and whether a reply may still be sounding. `underBar`: it began while
    *  the reply was kept from pausing. */
@@ -307,7 +307,7 @@ export function createConversation(d: ConvDeps) {
     };
     // Too short to be speech, unless a clear voice or live words say it is ("Ya."). Without the model the length alone decides.
     const said = clear !== null && (clear >= CONV.CLEAR_MS || words.trim() !== "");
-    const sure = byHand && !phantomThanks(words, clear) ? words.trim() : ""; // he sent what he saw: it goes out whatever the clip says
+    const sure = byHand && !phantomThanks(words, clear, byHand) ? words.trim() : ""; // he sent what he saw: it goes out whatever the clip says
     if (!sure && (clip ? clip.heard < CONV.MIN_SPEECH_MS && !said : !words.trim())) { d.onLive?.(""); return again(); }
     const byPress = byHand || (pressed && (clear === null || clear >= CONV.CLEAR_MS)); // a sound without a clear voice may not be him
     if (clip) voice.over(clip, byPress); // nothing below waits for it
@@ -342,7 +342,7 @@ export function createConversation(d: ConvDeps) {
     } else errors = 0;
     let text = finalWords(out, words) ?? "";
     // A thanks nobody said is no words at all, and leaves the press for his own. Other live words that it replaced still count.
-    if (phantomThanks(text, clear)) text = partly || phantomThanks(words, clear) || text.toLowerCase().startsWith(words.trim().toLowerCase()) ? "" : words.trim();
+    if (phantomThanks(text, clear, byHand)) text = partly || phantomThanks(words, clear, byHand) || text.toLowerCase().startsWith(words.trim().toLowerCase()) ? "" : words.trim();
     text ||= sure;
     if (!text) { d.onLive?.(""); return again(); }
     d.onLive?.("");

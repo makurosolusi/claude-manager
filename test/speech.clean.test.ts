@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cleanTranscript, THANKS_MIN_SPEECH_MS } from "../src/speech/speech.clean.ts";
+import { cleanTranscript, loneThanks, THANKS_MIN_SPEECH_MS } from "../src/speech/speech.clean.ts";
 
 const LONG = THANKS_MIN_SPEECH_MS + 400;
 const SHORT = THANKS_MIN_SPEECH_MS - 200;
@@ -63,4 +63,11 @@ describe("cleanTranscript", () => {
     expect(cleanTranscript("Eh, tunggu.", { speechMs: 200 })).toBe("tunggu.");
     expect(cleanTranscript("Stop. Terima kasih.", { speechMs: 200 })).toBe("Stop.");
   });
+});
+
+describe("loneThanks", () => {
+  test.each(["Terima kasih.", "TERIMA KASIH…", "Terima kasih. Terima kasih.", "Terima kasih telah menonton!", "Terima kasih sudah menyaksikan.",
+    "Thank you.", "Thanks for watching!", "Makasih."])("%p is nothing but a thanks", (text) => expect(loneThanks(text)).toBe(true));
+  test.each(["", "Terima.", "Terima paketnya", "Terima kasih banyak ya", "Oke, terima kasih.", "Terima kasih, buka Safari.", "Buka Safari. Terima kasih.", "Ya.",
+    "Sampai jumpa."])("%p is not", (text) => expect(loneThanks(text)).toBe(false));
 });

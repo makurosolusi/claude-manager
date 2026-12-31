@@ -48,7 +48,7 @@ describe("clear voice", () => {
       const steps = readings(series, phase).map((h, i) => vad.feed(h, i * CONV.TICK_MS));
       expect(steps).toContain("speech");
       expect(vad.clear()!).toBeGreaterThanOrEqual(CONV.CLEAR_MS);
-      if (id.startsWith("word1")) expect(phantomThanks("Terima kasih.", vad.clear())).toBe(false);
+      if (id.startsWith("word1")) expect(phantomThanks("Terima kasih.", vad.clear(), true)).toBe(false); // sent by hand
     }
   });
 
@@ -73,7 +73,8 @@ describe("clear voice", () => {
     half.feed({ rms: LOUD, prob: null }, 150);
     half.feed({ rms: LOUD, prob: 0.99 }, 200);
     expect(half.clear()).toBeNull();
-    expect(phantomThanks("Terima kasih.", null)).toBe(false);
+    expect(phantomThanks("Oke, terima kasih.", null)).toBe(false);
+    expect(phantomThanks("Terima kasih.", null)).toBe(true); // a lone one needs no clear voice to be dropped
   });
 
   test("the talk-over detector counts it from where the voice began", () => {
@@ -176,7 +177,7 @@ describe("in a conversation", () => {
     expect(h.notes.filter(Boolean)).toEqual([]);
     expect(openMic()).not.toBeNull();
   };
-  const WORDS = [["word1", "Terima kasih."], ["word2", "Ya."], ["word3", "Sampai mana?"]].flatMap(([id, text]) => runsOf(id!).map(([run, s]): [string, Series, string] => [run, s, text!]));
+  const WORDS = [["word1", "Oke, terima kasih."], ["word2", "Ya."], ["word3", "Sampai mana?"]].flatMap(([id, text]) => runsOf(id!).map(([run, s]): [string, Series, string] => [run, s, text!]));
 
   describe.each([["right after the button", 0], ["30 s later", 30_000]])("%s", (_when, wait) => {
     test.each(TONES)("cases 1 and 2: %s, written as a thanks, is dropped", async (_id, series) => {
@@ -248,7 +249,7 @@ describe("in a conversation", () => {
     h.c.stop(null);
   });
 
-  test("case 2: a ringtone that pauses the reply is dropped too; a thanks spoken over it goes out", async () => {
+  test("case 2: a ringtone that pauses the reply is dropped too; a thanks with an answer spoken over it goes out", async () => {
     const h = await speaking();
     // Reflection's loud stretch, ringing on: the part that sounds most like a voice.
     const loud = SERIES.Reflection![0]!.filter(([, p]) => p! >= BARGE.PROB).map(([, p], i) => [i * 32, p!]);
@@ -259,9 +260,9 @@ describe("in a conversation", () => {
     expect(playing()).toBe(1);
     nothing(h);
     await advance(BARGE.AGAIN_MAX_MS[0]);
-    await sound("Terima kasih, terima kasih.", SERIES.word1!, 0);
+    await sound("Oke, terima kasih.", SERIES.word1!, 0);
     await quiet();
-    expect(h.sent).toEqual([`Terima kasih, terima kasih.\n\n${INTERRUPT_MARK}`]);
+    expect(h.sent).toEqual([`Oke, terima kasih.\n\n${INTERRUPT_MARK}`]);
     h.c.stop(null);
   });
 
@@ -296,6 +297,23 @@ describe("in a conversation", () => {
       expect(h.sent).toEqual([]);
       expect(getHeld()).toBeNull();
       expect(openMic()).not.toBeNull();
+      h.c.stop(null);
+    });
+
+    test("a lone thanks that paused the reply: it plays on, and the next words carry no interrupt mark", async () => {
+      const h = await speaking();
+      await voice("Terima kasih.", 900);
+      expect(h.states).toContain("hearing");
+      await quiet();
+      expect(h.state()).toBe("speaking");
+      expect(playing()).toBe(1);
+      nothing(h);
+      fx.sources.at(-1)!.onended!();
+      await advance(1_000);
+      frame(0.02);
+      await voice("tutup laporan", 1_500);
+      await quiet();
+      expect(h.sent).toEqual(["tutup laporan"]);
       h.c.stop(null);
     });
 
@@ -729,12 +747,12 @@ describe("in a conversation", () => {
     h.c.stop(null);
   });
 
-  test("case 5: without the model a thanks goes out as before, and less than 400 ms is dropped", async () => {
+  test("case 5: without the model a lone thanks is dropped, with an answer it goes out, and less than 400 ms is dropped", async () => {
     resetVad();
     delete g.AudioWorkletNode;
     const h = await talk();
-    for (const [ms, want] of [[CONV.MIN_SPEECH_MS - 50, []], [600, ["Terima kasih."]]] as const) {
-      fx.transcript = "Terima kasih.";
+    for (const [text, ms, want] of [["Oke, terima kasih.", CONV.MIN_SPEECH_MS - 50, []], ["Terima kasih.", 600, []], ["Oke, terima kasih.", 600, ["Oke, terima kasih."]]] as const) {
+      fx.transcript = text;
       fx.level = LOUD;
       await advance(ms);
       fx.level = QUIET;
@@ -811,20 +829,66 @@ describe("in a conversation", () => {
 
   test("a thanks kept off the screen shows once enough clear voice came with it", async () => {
     const h = await talk();
-    await sound("Terima kasih.", [SERIES.Submarine![0]!]);
+    await sound("Oke, terima kasih.", [SERIES.Submarine![0]!]);
     await quiet(LIVE_FALLBACK.firstMs);
     expect(h.state()).toBe("hearing");
     expect(h.live.filter(Boolean)).toEqual([]);
-    await sound("Terima kasih.", [SERIES.word1![0]!]);
-    expect(h.live.filter(Boolean)[0]).toBe("Terima kasih.");
+    await sound("Oke, terima kasih.", [SERIES.word1![0]!]);
+    expect(h.live.filter(Boolean)[0]).toBe("Oke, terima kasih.");
     await quiet();
-    expect(h.sent).toEqual(["Terima kasih."]);
+    expect(h.sent).toEqual(["Oke, terima kasih."]);
     h.c.stop(null);
   });
 
   test("other live words are not lost when the final text is a thanks", async () => {
     const h = await talk();
     await sound("Buka Safari", [steady(() => 0.8, 1_000)]);
+    await quiet(LIVE_FALLBACK.firstMs);
+    expect(h.live.at(-1)).toBe("Buka Safari");
+    fx.transcript = "Terima kasih.";
+    await advance(CONV.END_SILENCE_MS);
+    expect(h.sent).toEqual(["Buka Safari"]);
+    h.c.stop(null);
+  });
+
+  /** A cough, a laugh or a notification: 900 ms the detector takes for a clear voice. */
+  const NOISE = steady(() => 0.97, 900);
+
+  test.each(["Terima kasih.", "Terima kasih. Terima kasih.", "Terima kasih telah menonton!", "Thank you."])(
+    "a clear sound written only %p sends nothing and the page listens on", async (text) => {
+      answer = HOLD;
+      const h = await talk();
+      await sound(text, [NOISE]);
+      await quiet();
+      expect(fx.fetched).toContain("/api/speech/transcribe");
+      expect(h.state()).toBe("listening");
+      nothing(h);
+      h.c.stop(null);
+    });
+
+  test.each(["Oke, terima kasih.", "Terima kasih, buka Safari.", "Buka Safari. Terima kasih.", "Terima."])("a thanks beside other words, or an answer like it, goes out: %p", async (text) => {
+    const h = await talk();
+    await sound(text, [NOISE]);
+    await quiet();
+    expect(h.sent).toEqual([text]);
+    h.c.stop(null);
+  });
+
+  test.each(["Send now", "the held key let go"])("a lone thanks ended by %s is sent once", async (how) => {
+    const h = await talk();
+    if (how !== "Send now") h.c.forMe(true);
+    await sound("Terima kasih.", [NOISE]);
+    if (how === "Send now") h.c.sendNow();
+    else h.c.forMe(false, true);
+    await advance(500);
+    await quiet();
+    expect(h.sent).toEqual(["Terima kasih."]);
+    h.c.stop(null);
+  });
+
+  test("live words stay when the final text of a clear voice is a lone thanks", async () => {
+    const h = await talk();
+    await sound("Buka Safari", [NOISE]);
     await quiet(LIVE_FALLBACK.firstMs);
     expect(h.live.at(-1)).toBe("Buka Safari");
     fx.transcript = "Terima kasih.";

@@ -156,6 +156,20 @@ describe("in a conversation", () => {
     h.c.stop(null);
   });
 
+  test("a dropped lone thanks never becomes his voice sample: his first sentence is sent, not held", async () => {
+    const h = await talk(null);
+    is(TV, 5);
+    await say("Terima kasih.", 900);
+    expect(h.sent).toEqual([]);
+    expect(row()).toBeNull();
+    await advance(PRESS_MS); // the button no longer makes the next words his
+    is(HIS, 5);
+    await say("buka kalender");
+    expect(h.sent).toEqual(["buka kalender"]);
+    expect(row()).toBeNull();
+    h.c.stop(null);
+  });
+
   test("case 2: another voice's order waits in the row, and the judge is not asked at its end", async () => {
     const h = await talk(HIS, null, false); // without live words the only question is the one at the end
     is(TV);

@@ -4,7 +4,7 @@
 
 import { PAUSE_SAY } from "@/lib/conversation.pause.ts";
 import { words } from "../../lang/lang.ts";
-import { onlyThanks } from "../../speech/speech.clean.ts";
+import { loneThanks, onlyThanks } from "../../speech/speech.clean.ts";
 
 /** "adding": the mic is open while the manager works on what was sent, so the owner can add more before its reply plays.
  *  "paused": the owner said "manager jeda"; only a short resume phrase is listened for (conversation.pause.ts).
@@ -56,7 +56,7 @@ export const CONV = {
   CLEAR_PROB: 0.95,
   /** This much clear voice is somebody speaking to this microphone, however short the word ("Ya." has about 225). */
   CLEAR_MS: 100,
-  /** A thanks with less clear voice than this was not said: a spoken one has about 575, a tone none. */
+  /** A thanks with an answer, or one sent by hand, needs this much clear voice: a spoken one has about 575, a tone none. */
   THANKS_CLEAR_MS: 250,
   /** A quiet gap longer than this splits the speech into two segments (only segments are sent). */
   SEGMENT_GAP_MS: 300,
@@ -71,8 +71,10 @@ export const hearOf = (h: number | Hear): Hear => (typeof h === "number" ? { rms
 export const addClear = (clear: number | null, h: Hear, dt: number): number | null =>
   clear === null || h.prob === null ? null : clear + (h.prob >= CONV.CLEAR_PROB ? Math.min(dt, 2 * CONV.TICK_MS) : 0);
 
-/** A thanks nobody said: the recogniser wrote it for a tone. Never true while the clear voice is unknown. */
-export const phantomThanks = (text: string, clear: number | null): boolean => clear !== null && clear < CONV.THANKS_CLEAR_MS && onlyThanks(text);
+/** A thanks nobody said. A lone one counts as not understood (coughs and laughs are written so, however clear) unless he sent it
+ *  `byHand`; else it is one written for a tone, by its clear voice. */
+export const phantomThanks = (text: string, clear: number | null, byHand = false): boolean =>
+  (!byHand && loneThanks(text)) || (clear !== null && clear < CONV.THANKS_CLEAR_MS && onlyThanks(text));
 
 /** A stretch of time in ms (absolute times, or offsets into a clip). */
 export interface Span { from: number; to: number }

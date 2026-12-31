@@ -8,9 +8,11 @@ export const THANKS_MIN_SPEECH_MS = 600;
 const TAGS = /\*[^*\n]*\*|\[[^\]\n]*\]|\([^)\n]*\)|【[^】\n]*】|[♪♫♬🎵🎶]+/gu;
 /** Sounds, never words: dropped at the edges even when nothing else is left. */
 const FILLERS = ["um", "umm", "uh", "uhm", "eh", "em", "emm", "hmm", "hm", "mm"];
+/** The sign-offs that are a thanks. */
+const THANKS_SIGNOFFS = ["terima kasih (?:sudah|telah) (?:menonton|menyaksikan)", "thanks for watching", "thank you for watching"];
 /** Whisper's sign-offs on silence: dropped at the edges even when nothing else is left. */
 const SIGNOFFS = [
-  "terima kasih (?:sudah|telah) (?:menonton|menyaksikan)", "thanks for watching", "thank you for watching", "please subscribe",
+  ...THANKS_SIGNOFFS, "please subscribe",
   "sampai jumpa(?: lagi| di video (?:berikutnya|selanjutnya))?", "(?:subtitles?|sub) (?:by|oleh)(?: [\\p{L}\\p{N} ]*)?",
 ];
 /** Thanks: dropped at an edge of other words; alone, kept after enough speech. */
@@ -22,6 +24,7 @@ const whole = (alts: string[]) => new RegExp(`^(?:${alts.join("|")})(?: (?:${alt
 const EDGE = whole([...SIGNOFFS, ...THANKS, ...ANSWERS, ...FILLERS]);
 const ALONE_WITH_THANKS = whole([...THANKS, ...ANSWERS]);
 const ALONE = whole(ANSWERS);
+const LONE_THANKS = whole([...THANKS, ...THANKS_SIGNOFFS]); // not a bare "terima": it answers "Terima atau tolak?"
 const LEAD_FILLER = new RegExp(`^(?:${FILLERS.join("|")})(?![\\p{L}\\p{N}])[\\s,.…-]*`, "iu");
 const TAIL_FILLER = new RegExp(`(?<![\\p{L}\\p{N}])[\\s,…-]*(?:${FILLERS.join("|")})[\\s,.…-]*$`, "iu");
 
@@ -33,6 +36,9 @@ export function onlyThanks(text: string): boolean {
   const said = bare(text);
   return ALONE_WITH_THANKS.test(said) && !ALONE.test(said);
 }
+
+/** Nothing but a thanks, no short answer beside it: what a recogniser writes for a sound it did not understand. */
+export const loneThanks = (text: string): boolean => LONE_THANKS.test(bare(text));
 
 /** Sentences and Whisper's segments (it joins them with two spaces). */
 const segmentsOf = (text: string): string[] => text.split(/(?<=[.!?…])\s+|\s{2,}/u).map((s) => s.trim()).filter((s) => bare(s));
