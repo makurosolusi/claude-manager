@@ -21,7 +21,7 @@ describe("terminal context menu", () => {
   });
   test("with nothing selected the selection entries are disabled, the rest are not", () => {
     const { byId } = make("", "m1");
-    for (const id of ["copy", "ask", "mention"]) expect(byId(id).disabled).toBe(MENU_SAY().noSelection);
+    for (const id of ["copy", "ask", "mention"]) expect(byId(id).disabled).toBe("Select text in the terminal first");
     for (const id of ["paste", "all", "clear", "rename"]) expect(byId(id).disabled).toBeUndefined();
   });
   test("manager entries need an open chat", () => {

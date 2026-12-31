@@ -127,22 +127,35 @@ interface TabProps {
   line: boolean;
 }
 
+/** The box a terminal's name is changed in: Enter and leaving it save, Escape does not. `onDone` hears the new name once, or null when it stays. */
+export function NameBox({ name, onDone }: { name: string; onDone: (name: string | null) => void }) {
+  const settled = useRef(false);
+  const finish = (save: string | null) => { if (settled.current) return; settled.current = true; onDone(save !== null && save.trim() !== name ? save : null); };
+  return (
+    <input autoFocus aria-label={SAY().rename(name)} defaultValue={name} maxLength={NAME_MAX} onFocus={(e) => e.currentTarget.select()}
+      onKeyDown={(e) => { if (e.key === "Enter") finish(e.currentTarget.value); else if (e.key === "Escape") { e.preventDefault(); finish(null); } }}
+      onBlur={(e) => finish(e.currentTarget.value)} className={`h-6 w-36 rounded bg-transparent px-1 text-[13px] ${FOCUS}`} />
+  );
+}
+
+/** The agent that opened the terminal. */
+export function OwnerMark({ shell }: { shell: ShellInfo }) {
+  if (!shell.owner) return null;
+  const name = personName(shell.owner.name);
+  return <span data-marker="owner" title={SAY().opener(name)} className="rounded bg-primary/15 px-1 text-[11px]">{name}</span>;
+}
+
 /** A tab's dot: green running is the default and shows nothing; new output or an exit shows one. */
 export function Tab({ shell, active, strong, unseen, editing, onEdit, onSelect, onClose, onRename, onMenu, drag, dragged, line }: TabProps) {
-  const settled = useRef(false);
   const name = shell.title;
   const exited = shell.state === "exited";
   const port = shell.ports[0];
   const status = shellStatus(shell, unseen);
   const t = SAY();
-  const finish = (save: string | null) => { if (settled.current) return; settled.current = true; onEdit(false); if (save !== null && save.trim() !== name) onRename(save); };
   if (editing) {
-    settled.current = false;
     return (
       <div role="presentation" className="flex h-7 flex-none items-center rounded-md bg-background px-1 shadow-xs">
-        <input autoFocus aria-label={t.rename(name)} defaultValue={name} maxLength={NAME_MAX} onFocus={(e) => e.currentTarget.select()}
-          onKeyDown={(e) => { if (e.key === "Enter") finish(e.currentTarget.value); else if (e.key === "Escape") { e.preventDefault(); finish(null); } }}
-          onBlur={(e) => finish(e.currentTarget.value)} className={`h-6 w-36 rounded bg-transparent px-1 text-[13px] ${FOCUS}`} />
+        <NameBox name={name} onDone={(next) => { onEdit(false); if (next !== null) onRename(next); }} />
       </div>
     );
   }
@@ -155,7 +168,7 @@ export function Tab({ shell, active, strong, unseen, editing, onEdit, onSelect, 
         className={cn("inline-flex h-7 max-w-40 items-center gap-1.5 rounded-md pr-1 pl-2 text-[13px] max-sm:min-h-11", FOCUS, drag && "cursor-grab active:cursor-grabbing", exited ? "text-muted-foreground line-through" : active && strong ? "font-medium" : "text-muted-foreground")}>
         {unseen && <Sparkles aria-hidden data-marker="activity" className="size-3 flex-none text-primary" />}
         <span className="truncate">{name}</span>
-        {shell.owner && <span data-marker="owner" title={t.opener(personName(shell.owner.name))} className="rounded bg-primary/15 px-1 text-[11px]">{personName(shell.owner.name)}</span>}
+        <OwnerMark shell={shell} />
         {exited && <span data-marker="exited" className="inline-flex flex-none items-center gap-1 text-xs whitespace-nowrap"><CircleCheck aria-hidden className="size-3 flex-none" />{t.exited}</span>}
         {port !== undefined && <span data-marker="port" className="rounded bg-primary/15 px-1 text-[11px] tabular-nums">:{port}</span>}
         <span className="sr-only">{status}</span>

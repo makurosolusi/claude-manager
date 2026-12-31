@@ -701,6 +701,20 @@ describe("the relay", () => {
     expect(mic()).toBe(false);
   });
 
+  test("a terminal's own window says hello and nothing of a voice: it is given no reply, alone or as the newest page, and no outside key finds it", () => {
+    const { r, add, pass } = relay();
+    const terminal = add("terminal", null);
+    r.announce(clip("0", "t", 0));
+    pass(1_000);
+    const dashboard = add("dashboard", { audio: true });
+    const again = add("terminal", null); // a new line of the same window, now the newest
+    r.announce(clip("1", "u", 0));
+    pass(20_000);
+    expect(dashboard.mine()).toContain("1");
+    expect([terminal.sent, again.sent, r.page(terminal.ws), r.page(again.ws)]).toEqual([[], [], null, null]);
+    expect(r.page(dashboard.ws)).not.toBeNull();
+  });
+
   test("a switched-off page is given nothing; what was said meanwhile waits for one that is on", () => {
     const { r, add } = relay();
     const off = add("off", { on: false });

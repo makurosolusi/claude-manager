@@ -106,6 +106,13 @@ export const shellStatus = (i: ShellInfo, unseen: boolean): string =>
 const BASE = "/api/workspace/shells";
 const q = (root: string) => `root=${encodeURIComponent(root)}`;
 
+/** The shells of one project as the server lists them now. */
+export const readShells = async (root: string): Promise<ShellInfo[]> => (await apiJson<{ items: ShellInfo[] }>("GET", `${BASE}?${q(root)}`)).items;
+/** The sentence for a list that could not be read. */
+export const loadFailed = (e: unknown): string => SAY().load(whyFailed(e));
+/** Gives a shell a new name (1-40 characters, unique in the project); rejects with the reason when refused. */
+export const renameShell = (root: string, id: string, title: string): Promise<unknown> => apiJson("PATCH", `${BASE}?${q(root)}&id=${encodeURIComponent(id)}`, { json: { title } });
+
 /** Closes a shell. One that runs a command stays open unless `end`: resolves to that command ("" without a name to show), null once closed. */
 export async function closeShell(root: string, id: string, end: boolean): Promise<string | null> {
   try {
@@ -128,9 +135,9 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
 
   const reload = useCallback(async () => {
     try {
-      dispatch({ type: "list", items: (await apiJson<{ items: ShellInfo[] }>("GET", `${BASE}?${q(root)}`)).items });
+      dispatch({ type: "list", items: await readShells(root) });
       setError(null);
-    } catch (e) { setError(SAY().load(whyFailed(e))); }
+    } catch (e) { setError(loadFailed(e)); }
   }, [root]);
 
   useEffect(() => {
@@ -180,9 +187,9 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
     try { const running = await closeShell(root, id, end); if (running === null) await reload(); return running; }
     catch (e) { setError(SAY().close(whyFailed(e))); return null; }
   };
-  /** Gives a shell a new name (1-40 characters, unique in the project); resolves to the reason when refused, else null. */
+  /** `renameShell`; resolves to the reason when refused, else null. */
   const rename = async (id: string, title: string): Promise<string | null> => {
-    try { await apiJson("PATCH", `${BASE}?${q(root)}&id=${encodeURIComponent(id)}`, { json: { title } }); await reload(); return null; }
+    try { await renameShell(root, id, title); await reload(); return null; }
     catch (e) { return whyFailed(e); }
   };
   /** Takes a suggestion's chip away (the owner ran or dismissed it). */

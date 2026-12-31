@@ -18,12 +18,22 @@ const MAX_FIRST_LOAD_GZIP_BYTES = 1_028_000;
 /** Text only these libraries' code carries: recharts' class names and Monaco's global. */
 const HEAVY = { recharts: "recharts-cartesian-axis", monaco: "MonacoEnvironment" };
 
+/** Text only the page of a terminal's own window carries (components/terminal.window.tsx). */
+const TERMINAL_WINDOW = "The terminal is back in the dashboard";
+
 let first: Map<string, Uint8Array<ArrayBuffer>>;
 
 beforeAll(async () => {
   const files = await buildApp();
   const html = await files.get(APP_PAGE)!.text();
   const queue = [...html.matchAll(/<(?:script|link)\b[^>]*?(?:src|href)="([^"]+)"/g)].map((m) => m[1]!.slice(APP_PREFIX.length));
+  // The page's script only chooses: the app, or a terminal's own window. The app is the first load.
+  for (const name of queue.filter((n) => n.endsWith(".js"))) {
+    const choices = new Bun.Transpiler({ loader: "js" }).scanImports(await files.get(name)!.text()).filter((i) => i.kind === "dynamic-import").map((i) => i.path.slice(APP_PREFIX.length));
+    const texts = await Promise.all(choices.map((c) => files.get(c)!.text()));
+    expect(texts.map((t) => t.includes(TERMINAL_WINDOW)).sort()).toEqual([false, true]);
+    queue.push(...choices.filter((_, at) => !texts[at]!.includes(TERMINAL_WINDOW)));
+  }
   first = new Map();
   for (const name of queue) {
     if (first.has(name)) continue;
@@ -45,6 +55,10 @@ describe("the first load", () => {
     console.log(`first load: gzip ${total("gzip")}, br ${total("br")}`, sizes);
     expect(total("gzip")).toBeLessThanOrEqual(MAX_FIRST_LOAD_GZIP_BYTES);
   }, 60_000);
+
+  test("a terminal's own window is not part of it", () => {
+    expect(scripts()).not.toContain(TERMINAL_WINDOW);
+  });
 
   test("charts and the code editor are not part of it", () => {
     for (const [library, mark] of Object.entries(HEAVY)) expect({ library, loaded: scripts().includes(mark) }).toEqual({ library, loaded: false });

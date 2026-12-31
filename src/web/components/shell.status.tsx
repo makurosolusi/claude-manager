@@ -30,12 +30,13 @@ const CHIP = "inline-flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs font-
 /**
  * "Reconnecting…" in a header row, below lg only: from there the status bar says it. Always drawn: a screen reader announces only
  * what comes into a status element it already knows. Empty it is out of the row, so it takes no gap either.
+ * `wide`: also from lg, on a page without a status bar.
  */
-export function AwayChip({ away }: { away: boolean }) {
+export function AwayChip({ away, wide = false }: { away: boolean; wide?: boolean }) {
   const full = awayStatus().label;
   const short = SAY().awayShort;
   return (
-    <span role="status" className="flex flex-none empty:absolute lg:hidden">
+    <span role="status" className={cn("flex flex-none empty:absolute", !wide && "lg:hidden")}>
       {away && (
         <Tooltip focusable side="bottom" content={awayExplain()}>
           <span className={cn(CHIP, "bg-tone-warning-bg text-tone-warning-fg")}>

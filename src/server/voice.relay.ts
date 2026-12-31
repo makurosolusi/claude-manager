@@ -254,10 +254,10 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
       } else if (p.paused) p.alive = now() + patience;
       step();
     },
-    /** What an outside voice key needs to know of the page on this line. */
+    /** What an outside voice key needs to know of the page on this line; null for one that said nothing of its voice (a terminal's own window has none). */
     page(ws: Ws): { talk: boolean; mic: boolean; inputAt: number } | null {
       const p = lines.get(ws);
-      return p ? { talk: p.talk, mic: p.mic, inputAt: p.inputAt } : null;
+      return p?.told ? { talk: p.talk, mic: p.mic, inputAt: p.inputAt } : null;
     },
     /** What a page said. */
     onFrame(ws: Ws, f: VoiceFrame) {
