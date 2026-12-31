@@ -107,7 +107,10 @@ describe("a message", () => {
     expect(m.re).toBe(5);
     const target = messageOf(tg.message(msg(GROUP, 5, "coming?", ANA)), inGroup).message;
     expect(quoteFrom(m.message, target, true)).toMatchObject({ quoteFrom: "Ana", quote: { id: "5", mine: false, text: "coming?", gone: false } });
-    expect(quoteFrom(m.message, null, true)).toMatchObject({ quoteFrom: null, quote: { text: "", gone: true } });
+    expect(quoteFrom(m.message, null, true)).toMatchObject({ quoteFrom: null, quoteMedia: null, quote: { text: "", gone: true } });
+    // Without words: what it is, and a name only when it has one of its own.
+    expect(quoteFrom(m.message, { ...target, text: "", file: { name: "photo.jpg" } as never }, true)).toMatchObject({ quoteMedia: "photo", quote: { text: "", fileName: null } });
+    expect(quoteFrom(m.message, { ...target, text: "", media: { kind: "file", name: "a.pdf", size: 1, seconds: null } }, true)).toMatchObject({ quoteMedia: "file", quote: { fileName: "a.pdf" } });
   });
 });
 

@@ -68,7 +68,7 @@ export interface BubbleProps {
   edited?: string;
   /** The quoted person's name, when it is not `name`. */
   quoteFrom?: string;
-  /** Something that is not shown as a file: its line, and what a screen reader says for it. */
+  /** Something that is not shown as a file: its line, and what a screen reader says for it (with a file: instead of its name). */
   media?: { said: string; line: ReactNode };
   /** False: nothing can be done with this message, so it has no options button. */
   menu?: boolean;
@@ -92,7 +92,7 @@ export const PeopleBubble = memo(function PeopleBubble({ message: m, name, tight
   const spacer = <span aria-hidden className={cn("inline-block h-3", mine ? "w-15" : "w-10", edited && (mine ? "w-25" : "w-20"))} />;
   const t = PEOPLE_SAY();
   const special = m.kind === "deleted" ? { Icon: Ban, text: t.deleted } : m.kind === "unknown" ? { Icon: CircleArrowUp, text: t.unknown } : null;
-  const spoken = special?.text ?? [forwarded, media?.said, file ? shown(file.name) : "", m.text.slice(0, SPOKEN_CHARS), edited].filter(Boolean).join(", ");
+  const spoken = special?.text ?? [forwarded, media?.said ?? (file ? shown(file.name) : ""), m.text.slice(0, SPOKEN_CHARS), edited].filter(Boolean).join(", ");
   return (
     <li id={domId(key)} data-people-msg={key} data-seq={m.seq} tabIndex={stop ? 0 : -1} aria-label={`${mine ? t.you : from?.name ?? name},${clock(m.at)}: ${spoken}`}
       className={cn("group/msg flex flex-col px-3 outline-hidden", mine ? "items-end" : "items-start", tight ? "pt-0.5" : "pt-2", flash && "bg-tone-info-bg motion-safe:transition-colors")}>

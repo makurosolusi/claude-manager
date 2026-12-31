@@ -1,0 +1,1 @@
+**Read and answer your Telegram on Overview.** Connect your account once in the [Messages](#/overview) card by scanning a code with your phone: your chats and groups are listed there with what is unread, and one opens right in the card to read and answer. The sign-in stays in this computer's secret store, and agents are kept out of your chats. <!-- highlight -->

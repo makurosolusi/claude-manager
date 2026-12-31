@@ -64,6 +64,8 @@ export class FakeTelegram {
   delay = 1;
   /** Set: two-step verification. */
   password: string | null = null;
+  /** The account's own setting for chats without one. */
+  quiet = { people: false, groups: false };
   qrMs = 40;
   private scanned: (() => void) | null = null;
   private readonly random = new Map<string, Raw>();
@@ -162,6 +164,7 @@ export class FakeTelegram {
       exportSession: () => does("export", () => session),
       passwordHint: () => does("hint", () => "the cat"),
       me: () => does("me", () => new User(this.peers.find((p) => p.id === ME) as never)),
+      mutedByDefault: () => does("muted", () => this.quiet),
       dialogs: (limit) => {
         const all = () => does("dialogs", () => this.chats.slice(0, limit).map(this.dialog));
         return (async function* () { yield* await all(); })();

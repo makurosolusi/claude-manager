@@ -84,6 +84,8 @@ export interface ChatMessage extends MessageView {
   from: { id: string; name: string } | null;
   /** Who wrote the quoted message, in a group. */
   quoteFrom: string | null;
+  /** What the quoted message carries, for one without words: `quote.fileName` holds its name, when it has one. */
+  quoteMedia: ChatMedia["kind"] | null;
   /** The name it was forwarded from. */
   forwarded: string | null;
   edited: boolean;

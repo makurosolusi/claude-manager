@@ -12,7 +12,7 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { CONTROL_BTN } from "@/components/workspace.dock.menu.tsx";
 import { CHATS_SAY } from "@/lib/chats.say.ts";
 import type { ChatsStore, ChatsView } from "@/lib/chats.store.ts";
-import { chatTitle, eventText, mediaText } from "@/lib/chats.words.ts";
+import { chatTitle, eventText, mediaText, shortName } from "@/lib/chats.words.ts";
 import { cn } from "@/lib/cn.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import { shown } from "@/lib/inbox.thread.view.ts";
@@ -36,7 +36,7 @@ export function lastText({ kind, last }: Pick<ChatRow, "kind" | "last">): string
   const t = CHATS_SAY();
   const text = shown(last.text).replace(/\s+/g, " ").trim() || (last.media ? mediaText({ kind: last.media }) : "");
   if (last.mine) return kind === "self" ? text : t.you(text); // in his own notes every message is his
-  const who = kind === "group" && last.from ? shown(last.from).replace(/\s+/g, " ").trim() : "";
+  const who = kind === "group" && last.from ? shortName(last.from) : "";
   return who ? t.said(who, text) : text;
 }
 

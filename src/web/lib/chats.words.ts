@@ -11,6 +11,20 @@ export function chatTitle(c: Pick<ChatRow, "name" | "kind">): string {
   return c.kind === "self" ? t.self : oneLine(c.name) || (c.kind === "deleted" ? t.deleted : t.someone);
 }
 
+/** Room for the sender in a group's line of the list; the rest is for what was said. */
+const SENDER_MAX = 16;
+/** The first words of a name that fit: "Rina" of "Rina Kusumawardhani Prabowo". One longer word is cut. */
+export function shortName(name: string): string {
+  const words = oneLine(name).split(" ");
+  let short = words[0]!;
+  for (const w of words.slice(1)) {
+    if (short.length + 1 + w.length > SENDER_MAX) break;
+    short += ` ${w}`;
+  }
+  const letters = [...short];
+  return letters.length > SENDER_MAX ? `${letters.slice(0, SENDER_MAX - 1).join("")}…` : short;
+}
+
 /** "3:07" */
 export const lengthText = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 

@@ -1,6 +1,6 @@
 import type { FileDownloadLocation, Message } from "@mtcute/core";
 import { chatOf, isChannelId, lastOf, messageOf, quoteFrom, type MapContext, type MappedChat } from "./chats.map.ts";
-import { ChatsFail, logKind, type ChatsClient, type ChatsEvents } from "./chats.mtcute.ts";
+import { ChatsFail, logKind, type ChatsClient, type ChatsEvents, type MutedByDefault } from "./chats.mtcute.ts";
 import { CHAT_PAGE, CHATS_MAX, type ChatMessage, type ChatPage, type ChatRow } from "./chats.types.ts";
 
 // His conversations, in memory only: the list, and the newest messages of the few he opened. Telegram's updates keep both right;
@@ -30,7 +30,7 @@ interface Page {
   stale: boolean;
   loading: Promise<void> | null;
 }
-export interface Listing { chats: MappedChat[]; /** Changed while the list was read. */ touched: Set<number> }
+export interface Listing { chats: MappedChat[]; quiet: MutedByDefault; /** Changed while the list was read. */ touched: Set<number> }
 
 export const noChat = (): ChatsFail => new ChatsFail("no-chat", "This conversation is not in the list.");
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -40,6 +40,7 @@ export function createFeed(o: { call: Call; changed: () => void; refetchMs?: num
   const pages = new Map<string, Page>(); // in order of use, the last one newest
   const places = new Map<string, FileDownloadLocation>();
   let selfId = 0;
+  let quiet: MutedByDefault = { people: false, groups: false };
   // Above every number an earlier run of the server gave out, as an open page may still hold one.
   let rev = Date.now();
   let reading: Set<number> | null = null;
@@ -101,7 +102,7 @@ export function createFeed(o: { call: Call; changed: () => void; refetchMs?: num
       askTimer = null;
       const now = [...asked];
       asked.clear();
-      o.call((c) => c.dialogsOf(now)).then((got) => replace(now, got.map((d) => d && chatOf(d, selfId))), (err) => logKind("read changed conversations", err));
+      o.call((c) => c.dialogsOf(now)).then((got) => replace(now, got.map((d) => d && chatOf(d, selfId, quiet))), (err) => logKind("read changed conversations", err));
     }, o.refetchMs ?? REFETCH_MS);
   }
 
@@ -167,7 +168,7 @@ export function createFeed(o: { call: Call; changed: () => void; refetchMs?: num
     onPage(c.row.id, (p) => {
       p.messages = p.messages.map((x) => {
         // What it answers never changes with an edit.
-        const next = x.seq === message.seq ? { ...message, quote: x.quote, quoteFrom: x.quoteFrom } : x;
+        const next = x.seq === message.seq ? { ...message, quote: x.quote, quoteFrom: x.quoteFrom, quoteMedia: x.quoteMedia } : x;
         if (same(x, next)) return x; // a reaction is an edit too
         changed = true;
         return next;
@@ -266,17 +267,20 @@ export function createFeed(o: { call: Call; changed: () => void; refetchMs?: num
     /** Reads the list without changing the one that is shown. */
     async read(client: ChatsClient, self: number): Promise<Listing> {
       const touched = (reading = new Set<number>());
+      // Only whether a chat counts as muted hangs on it: without an answer the list comes as before.
+      const silent = client.mutedByDefault().catch((err: unknown) => (logKind("read what is muted", err), quiet));
       const found: MappedChat[] = [];
       for await (const d of client.dialogs(DIALOGS_MAX)) {
-        const c = chatOf(d, self);
+        const c = chatOf(d, self, await silent);
         if (c) found.push(c);
         if (found.length >= CHATS_MAX) break;
       }
-      return { chats: found, touched };
+      return { chats: found, quiet: await silent, touched };
     },
     /** `missed`: the connection was away, so an opened conversation may lack something. */
-    apply({ chats: found, touched }: Listing, self: number, missed: boolean): void {
+    apply({ chats: found, quiet: now, touched }: Listing, self: number, missed: boolean): void {
       selfId = self;
+      quiet = now;
       reading = null;
       const old = chats;
       chats = new Map(found.map((m, i) => [m.row.id, add(m, i, old?.get(m.row.id))]));

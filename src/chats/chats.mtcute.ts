@@ -27,6 +27,9 @@ export interface SignInSteps {
   onWrong(): void;
 }
 
+/** What the account does with a chat that has no setting of its own. */
+export interface MutedByDefault { people: boolean; groups: boolean }
+
 /**
  * Calls wait inside the library while there is no network and never fail for it: every caller sets its own time limit.
  */
@@ -38,6 +41,7 @@ export interface ChatsClient {
   exportSession(): Promise<string>;
   passwordHint(): Promise<string | null>;
   me(): Promise<User>;
+  mutedByDefault(): Promise<MutedByDefault>;
   dialogs(limit: number): AsyncIterable<Dialog>;
   dialogsOf(ids: number[]): Promise<(Dialog | null)[]>;
   /** Newest first. */
@@ -159,6 +163,14 @@ export const makeMtcute: MakeClient = async (app) => {
     exportSession: () => tg.exportSession(),
     passwordHint: () => tg.getPasswordHint(),
     me: () => tg.getMe(),
+    async mutedByDefault() {
+      const muted = async (what: "inputNotifyUsers" | "inputNotifyChats"): Promise<boolean> => {
+        const s = await tg.call({ _: "account.getNotifySettings", peer: { _: what } });
+        return s.muteUntil === undefined ? s.silent === true : s.muteUntil > Date.now() / 1000;
+      };
+      const [people, groups] = await Promise.all([muted("inputNotifyUsers"), muted("inputNotifyChats")]);
+      return { people, groups };
+    },
     dialogs: (limit) => tg.iterDialogs({ limit }),
     dialogsOf: (ids) => tg.getPeerDialogs(ids),
     history: (chat, { before, limit }) => tg.getHistory(chat, { limit, ...(before === undefined ? {} : { offset: { id: before, date: 0 } }) }),

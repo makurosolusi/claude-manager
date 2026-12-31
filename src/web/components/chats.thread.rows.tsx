@@ -21,6 +21,8 @@ export const personName = (name: string | null | undefined): string => chatTitle
 const nameColor = (id: string): string => faceColor(id).split(" ").find((c) => c.startsWith("text-"))!;
 /** What the message carries that is not drawn here. A photo without its picture is told like the rest. */
 export const mediaOf = (m: ShownChatMessage): ChatMedia | null => (m.file ? null : m.media);
+/** A shown photo in words: its file name is ours, so nobody hears or reads that. */
+export const PHOTO: Pick<ChatMedia, "kind"> = { kind: "photo" };
 
 /** Icon, kind and name, size or length, and the way to the real Telegram: nothing of it is fetched or played here. */
 function MediaLine({ media, web }: { media: ChatMedia; web: string | undefined }) {
@@ -57,15 +59,15 @@ export const ChatBubble = memo(function ChatBubble({ message: m, group, web, ...
   const t = CHATS_SAY();
   const { quote } = m;
   const media = mediaOf(m);
-  // An answer to a voice message or a sticker without a name has nothing to quote: at least say that it is a message.
-  const message = quote && !quote.gone && !quote.text && !quote.fileName ? { ...m, quote: { ...quote, text: t.media.other } } : m;
+  // An answer to something without words: "Photo", "Voice message", "File · budget.pdf"; before the quoted message is here, "Message".
+  const message = quote && !quote.gone && !quote.text ? { ...m, quote: { ...quote, text: mediaText({ kind: m.quoteMedia ?? "other", name: quote.fileName }), fileName: null } } : m;
   return (
     <PeopleBubble {...rest} message={message}
       from={group && !m.mine ? { name: personName(m.from?.name), color: nameColor(m.from?.id ?? "") } : undefined}
       quoteFrom={group ? personName(m.quoteFrom) : undefined}
       forwarded={m.forwarded === null ? undefined : t.forwarded(personName(m.forwarded))}
       edited={m.edited ? t.edited : undefined}
-      media={media ? { said: mediaText(media), line: <MediaLine media={media} web={web} /> } : undefined} />
+      media={media ? { said: mediaText(media), line: <MediaLine media={media} web={web} /> } : m.file ? { said: mediaText(PHOTO), line: null } : undefined} />
   );
 });
 

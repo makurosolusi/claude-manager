@@ -18,7 +18,7 @@ import { installTinyDom, markupOf, press, stubDialog, tinyBox } from "./tiny.dom
 
 const NOW = Date.now();
 const row = (id: string, o: Partial<ChatRow> = {}): ChatRow => ({ id, name: `Chat ${id}`, kind: "person", unread: 0, marked: false, muted: false, pinned: false, topics: false, canSend: true, avatar: null, web: `https://web.telegram.org/a/#${id}`, rev: 1, last: null, ...o });
-const msg = (seq: number, o: Partial<ChatMessage> = {}): ChatMessage => ({ id: String(seq), mine: false, seq, at: NOW, kind: "msg", text: `text ${seq}`, quote: null, file: null, state: null, from: null, quoteFrom: null, forwarded: null, edited: false, media: null, event: null, ...o });
+const msg = (seq: number, o: Partial<ChatMessage> = {}): ChatMessage => ({ id: String(seq), mine: false, seq, at: NOW, kind: "msg", text: `text ${seq}`, quote: null, file: null, state: null, from: null, quoteFrom: null, quoteMedia: null, forwarded: null, edited: false, media: null, event: null, ...o });
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => msg(a + i));
 const photo = (id: string): FileView => ({ id, name: "photo.jpg", size: 9, state: "done", moved: 9, picture: true, program: false, thumb: null, pause: null });
 const ANA = { id: "11", name: "Ana" }, BUDI = { id: "12", name: "Budi" };
@@ -179,7 +179,10 @@ describe("who wrote it", () => {
     expect(out).toContain('aria-label="Go to the message from Ana"');
     expect(out).toContain("Forwarded from News &lt;b&gt;");
     expect(out).toContain("<span>edited</span><time");
-    expect(html([msg(5, { quote: { ...quote, text: "" } })])).toContain('<span class="truncate">Message</span>');
+    const wordless = (o: Partial<ChatMessage>, fileName: string | null = null) => html([msg(5, { quote: { ...quote, text: "", fileName }, ...o })]);
+    expect(wordless({})).toContain('<span class="truncate">Message</span>');
+    expect(wordless({ quoteMedia: "photo" })).toContain('<span class="truncate">Photo</span>');
+    expect(wordless({ quoteMedia: "file" }, "a.pdf")).toContain('<span class="truncate">File · a.pdf</span>');
   });
 });
 
@@ -197,6 +200,7 @@ describe("what is not a text", () => {
   test("a photo is a picture, not a line; Telegram's own line is no bubble and has no menu", () => {
     const pic = html([msg(1, { text: "", file: photo("1/1"), media: { kind: "photo", name: null, size: 9, seconds: null } })]);
     expect(pic).toContain('aria-label="Show picture photo.jpg large"');
+    expect(pic).toMatch(/data-seq="1"[^>]*aria-label="[^"]*: Photo"/);
     expect(pic).not.toContain("data-media");
     const line = html([msg(1, { text: "", event: { what: "joined", who: "Ana", text: null, seconds: null } })]);
     expect(line).toMatch(/data-chat-event=""[^>]*>.*Ana joined/);

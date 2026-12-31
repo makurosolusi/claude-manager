@@ -1,5 +1,6 @@
 import type { Chat, Dialog, FileDownloadLocation, Message, MessageAction, MessageMedia, Peer, Photo, User } from "@mtcute/core";
 import type { FileView, QuoteView } from "../people/people.types.ts";
+import type { MutedByDefault } from "./chats.mtcute.ts";
 import type { ChatEvent, ChatMedia, ChatMessage, ChatRow } from "./chats.types.ts";
 
 // Telegram's objects as the contract's plain ones. Pure, and only types of the library: loading this never loads it. Its getters
@@ -74,7 +75,7 @@ function peerPart(p: Peer, selfId: number): Pick<ChatRow, "kind" | "name" | "top
 }
 
 /** Null: a conversation this card does not list. Secret chats never come this far: Telegram does not send them. */
-export function chatOf(d: Dialog, selfId: number): MappedChat | null {
+export function chatOf(d: Dialog, selfId: number, quiet: MutedByDefault = { people: false, groups: false }): MappedChat | null {
   return maybe(() => {
     const peer = d.peer;
     const part = peerPart(peer, selfId);
@@ -86,7 +87,7 @@ export function chatOf(d: Dialog, selfId: number): MappedChat | null {
       ctx, readIn: d.lastReadIngoing, avatarAt: photo,
       row: {
         id: String(peer.id), ...part,
-        unread: d.unreadCount, marked: d.isManuallyUnread === true, muted: d.isMuted === true, pinned: d.isPinned === true,
+        unread: d.unreadCount, marked: d.isManuallyUnread === true, muted: d.isMuted ?? (part.kind === "group" ? quiet.groups : quiet.people), pinned: d.isPinned === true,
         avatar: photo && maybe(() => photo.uniqueFileId, null),
         web: webOf(peer.id, peer.username), last: last && lastOf(messageOf(last, ctx).message),
       },
@@ -94,9 +95,11 @@ export function chatOf(d: Dialog, selfId: number): MappedChat | null {
   }, null);
 }
 
+const carries = (m: ChatMessage): ChatMedia["kind"] | null => (m.file ? "photo" : m.media?.kind ?? null);
+
 /** The list's line about a message. */
 export function lastOf(m: ChatMessage): NonNullable<ChatRow["last"]> {
-  return { seq: m.seq, at: m.at, mine: m.mine, from: m.from?.name ?? null, text: oneLine(m.text), media: m.file ? "photo" : m.media?.kind ?? null, event: m.event, state: m.state };
+  return { seq: m.seq, at: m.at, mine: m.mine, from: m.from?.name ?? null, text: oneLine(m.text), media: carries(m), event: m.event, state: m.state };
 }
 
 // ---------------------------------------------------------------- what a message carries
@@ -185,11 +188,11 @@ function quoteOf(m: Message, group: boolean): { quote: QuoteView | null; quoteFr
 /** Fills a quote from the message it answers, once that is at hand. Null: it was deleted. */
 export function quoteFrom(m: ChatMessage, target: ChatMessage | null, group: boolean): ChatMessage {
   if (!m.quote) return m;
-  if (!target) return { ...m, quote: { ...m.quote, text: "", fileName: null, gone: true }, quoteFrom: null };
+  if (!target) return { ...m, quote: { ...m.quote, text: "", fileName: null, gone: true }, quoteFrom: null, quoteMedia: null };
   return {
-    ...m, quoteFrom: group && !target.mine ? target.from?.name ?? null : null,
+    ...m, quoteFrom: group && !target.mine ? target.from?.name ?? null : null, quoteMedia: carries(target),
     // Telegram lets one quote a part of a message: then those words stay.
-    quote: { ...m.quote, mine: target.mine, text: m.quote.text || oneLine(target.text), fileName: target.file?.name ?? target.media?.name ?? null, gone: false },
+    quote: { ...m.quote, mine: target.mine, text: m.quote.text || oneLine(target.text), fileName: target.media?.name ?? null, gone: false },
   };
 }
 
@@ -198,7 +201,7 @@ export function messageOf(m: Message, ctx: MapContext): MappedMessage {
   const base: ChatMessage = {
     id: String(m.id), seq: m.id, mine, at: m.date.getTime(), kind: "msg", text: m.text, quote: null, file: null,
     state: mine && !m.isService ? (ctx.self || m.id <= ctx.readOut ? "read" : "sent") : null,
-    from: null, quoteFrom: null, forwarded: null, edited: m.editDate !== null && m.hideEditMark !== true, media: null, event: null,
+    from: null, quoteFrom: null, quoteMedia: null, forwarded: null, edited: m.editDate !== null && m.hideEditMark !== true, media: null, event: null,
   };
   const from = ctx.group && !mine ? maybe(() => ({ id: String(m.sender.id), name: nameOf(m.sender) }), null) : null;
   if (m.isService) return { message: { ...base, from, event: eventOf(m) }, re: null, photoAt: null };

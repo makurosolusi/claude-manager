@@ -3,7 +3,7 @@ import { ArrowDown, Copy, Reply, RotateCw, Trash2 } from "lucide-react";
 import { CHAT_TEXT_MAX } from "../../chats/chats.types.ts";
 import type { QuoteView } from "../../people/people.types.ts";
 import { ChatsHeader } from "@/components/chats.thread.header.tsx";
-import { ChatBubble, ChatEventRow, mediaOf, personName } from "@/components/chats.thread.rows.tsx";
+import { ChatBubble, ChatEventRow, mediaOf, personName, PHOTO } from "@/components/chats.thread.rows.tsx";
 import type { BubbleActs } from "@/components/people.bubble.tsx";
 import { isTouch, PeopleComposer } from "@/components/people.composer.tsx";
 import { AnchoredMenu, Notice, type MenuAction } from "@/components/people.menu.tsx";
@@ -27,8 +27,8 @@ const FLASH_MS = 1_500;
 export const chatDraftKeyOf = (chat: string): string => `tg:${chat}`;
 /** One of Telegram's own lines stands alone; the rest is told apart by who wrote it. */
 const senderOf = (m: ShownChatMessage): string => (m.event ? `event ${m.id}` : m.from?.id ?? "");
-/** As an answer quotes it: a voice message without words says "Voice message". */
-const quotable = (m: ShownChatMessage): ShownChatMessage => { const media = mediaOf(m); return m.text || !media ? m : { ...m, text: mediaText(media) }; };
+/** As an answer quotes it: a voice message without words says "Voice message", a photo "Photo". */
+const quotable = (m: ShownChatMessage): ShownChatMessage => { const media = m.file ? PHOTO : mediaOf(m); return { ...m, file: null, text: m.text || (media ? mediaText(media) : "") }; };
 
 export interface ChatMenuFor { canWrite: boolean; onReply: () => void; onCopy: () => void; onRetry: () => void; onDiscard: () => void }
 /** What can be done with a message: only what works for it. */
@@ -154,7 +154,7 @@ function Thread({ view, thread, store, onBack, backClass, onExpand }: ChatsThrea
   const stopKey = messages.some((m) => rowKey(m) === stop) ? stop : newest && rowKey(newest);
   const heard = !newest || newest.mine || !scroll.atBottom ? ""
     : newest.event ? eventText(newest.event)
-    : `${row?.kind === "group" ? personName(newest.from?.name) : name}: ${newest.text.slice(0, 200) || mediaText(newest.media ?? { kind: newest.file ? "photo" : "other" })}`;
+    : `${row?.kind === "group" ? personName(newest.from?.name) : name}: ${newest.text.slice(0, 200) || mediaText(newest.file ? PHOTO : newest.media ?? { kind: "other" })}`;
   const wrong = trouble ?? view.trouble;
 
   return (

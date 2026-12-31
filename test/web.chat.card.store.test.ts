@@ -8,7 +8,7 @@ import { ChatsStore, mergeChatPage, PHOTOS_MAX, QUICK_MS, READ_GAP_MS } from "..
 import { FilesError } from "../src/web/lib/workspace.files.ts";
 
 const row = (id: string, o: Partial<ChatRow> = {}): ChatRow => ({ id, name: `Chat ${id}`, kind: "person", unread: 0, marked: false, muted: false, pinned: false, topics: false, canSend: true, avatar: null, web: `https://web.telegram.org/a/#${id}`, rev: 1, last: null, ...o });
-const msg = (seq: number, o: Partial<ChatMessage> = {}): ChatMessage => ({ id: String(seq), mine: false, seq, at: seq * 1000, kind: "msg", text: `text ${seq}`, quote: null, file: null, state: null, from: null, quoteFrom: null, forwarded: null, edited: false, media: null, event: null, ...o });
+const msg = (seq: number, o: Partial<ChatMessage> = {}): ChatMessage => ({ id: String(seq), mine: false, seq, at: seq * 1000, kind: "msg", text: `text ${seq}`, quote: null, file: null, state: null, from: null, quoteFrom: null, quoteMedia: null, forwarded: null, edited: false, media: null, event: null, ...o });
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => msg(a + i));
 const refuse = (code: ChatsError["code"], status = 409, body: object = {}) => new FilesError("POST", "/", status, "No", code, { error: "No", code, ...body });
 const NO_ANSWER = () => new FilesError("GET", "/", 0, "The dashboard did not answer", "network");

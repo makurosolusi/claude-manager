@@ -69,6 +69,11 @@ test("the last line, in both languages", () => {
   expect(says()).toEqual(["Anda: hello", "hello", "Ana: hello", "hello", "Ana: Pesan suara", "a b", "Budi bergabung", ""]);
 });
 
+test("a long sender leaves room for what was said", () => {
+  const from = (name: string) => lastText({ kind: "group", last: last({ from: name }) });
+  expect(["Rina Kusumawardhani Prabowo", "Budi Santoso", "Kusumawardhaningrumsari", "Ana Budi Citra Dewi"].map(from)).toEqual(["Rina: hello", "Budi Santoso: hello", "Kusumawardhanin…: hello", "Ana Budi Citra: hello"]);
+});
+
 test("a row says its name, unread number and last line, and a click opens it", async () => {
   await show([row("1", { name: "Ana", unread: 2, muted: true, pinned: true, last: last({ text: "see you" }) }), row("2", { name: "Budi", last: last({ at: 1, mine: true, state: "read" }) })], { current: "2" });
   expect(label("1")).toStartWith("Ana · 2 unread · see you · ");

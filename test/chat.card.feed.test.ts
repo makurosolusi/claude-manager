@@ -53,6 +53,26 @@ describe("the list", () => {
     expect((await reach(await linked(tg), "ready")).unread).toBe(2);
   });
 
+  test("a chat without a setting follows the account's; no answer about that leaves the list as it was", async () => {
+    const tg = family();
+    tg.quiet = { people: false, groups: true };
+    Object.assign(tg.kept(ANA).dialog, { unreadCount: 2, readInboxMaxId: 1 });
+    Object.assign(tg.kept(GROUP).dialog, { unreadCount: 9 });
+    Object.assign(tg.kept(SUPER).dialog, { unreadCount: 1, readInboxMaxId: 0, notifySettings: { _: "peerNotifySettings", muteUntil: 0 } }); // unmuted by hand
+    const link = await linked(tg);
+    const list = await reach(link, "ready");
+    expect(list.chats.map((c) => [c.name, c.muted]).sort()).toEqual([["Ana", false], ["Big", false], ["Family", true]]);
+    expect(list.unread).toBe(3);
+    tg.deletes(GROUP, [12]); // asks for the group again
+    await until(() => tg.count("dialogsOf") === 1);
+    await sleep(20);
+    expect((await row(link, GROUP)).muted).toBe(true);
+
+    const other = family();
+    other.next.muted = [rpc("CHANNEL_INVALID")];
+    expect((await reach(await linked(other), "ready")).chats).toHaveLength(3);
+  });
+
   test("a message in a chat that is not listed brings that chat", async () => {
     const tg = family();
     const link = await linked(tg);

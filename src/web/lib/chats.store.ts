@@ -330,8 +330,8 @@ export class ChatsStore {
     const key = sendKey();
     const view: ShownChatMessage = {
       id: key, mine: true, seq: Number.MAX_SAFE_INTEGER, at: Date.now(), kind: "msg", text, state: "waiting", file: null,
-      quote: re && { id: re.id, mine: re.mine, text: re.text.slice(0, QUOTE_CHARS), fileName: re.file?.name ?? null, gone: false },
-      from: null, quoteFrom: re?.from?.name ?? null, forwarded: null, edited: false, media: null, event: null,
+      quote: re && { id: re.id, mine: re.mine, text: re.text.slice(0, QUOTE_CHARS), fileName: re.media?.name ?? null, gone: false },
+      from: null, quoteFrom: re?.from?.name ?? null, quoteMedia: re?.file ? "photo" : re?.media?.kind ?? null, forwarded: null, edited: false, media: null, event: null,
       local: { key, progress: null, error: null, url: null },
     };
     const item: Pending = { view, key, re: re?.seq ?? null };
