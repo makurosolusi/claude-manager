@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createOpened, isBlank, type Now, type Opened, opener, plan, siteAhead, siteOf, staysInTab, writes } from "../src/desktop/desktop.opened.ts";
 import type { Step, StepAct } from "../src/desktop/desktop.types.ts";
 
-const entry = (over: Partial<Opened> = {}): Opened => ({ agent: "agent-a", kind: "window", pid: 10, bundleId: "com.apple.TextEdit", app: "TextEdit", windowId: 5, title: "Untitled", wrote: false, his: false, start: false, told: false, made: true, sure: true, ...over });
+const entry = (over: Partial<Opened> = {}): Opened => ({ agent: "agent-a", kind: "window", pid: 10, bundleId: "com.apple.TextEdit", app: "TextEdit", windowId: 5, title: "Untitled", wrote: false, his: false, start: false, told: false, made: true, sure: true, young: false, ...over });
 const now = (over: Partial<Now> = {}): Now => ({ frontId: 1, titles: [{ id: 5, title: "Untitled" }], protectedApp: false, ...over });
 
 test("blank pages and empty documents", () => {
@@ -130,6 +130,15 @@ test("text is dropped only with every proof; without one the window is closed in
   for (const over of [{ made: false }, { sure: false }, { start: true }]) expect(plan(entry({ wrote: true, ...over }), now(), true)).toBe("close");
   expect(plan(entry({ kind: "tab", wrote: true }), now(), true)).toBe("close");
   expect(plan(entry({ wrote: true, his: true }), now(), true)).toBe("keep");
+});
+
+test("one window too many takes `made` from what was opened in a program just started, and only there", () => {
+  const opened = createOpened();
+  opened.add(entry({ windowId: 5, young: true }));
+  opened.add(entry({ windowId: 6 }));
+  opened.add(entry({ windowId: 7, pid: 20, young: true }));
+  opened.extra(10);
+  expect(opened.all().map((e) => e.made)).toEqual([false, true, true]);
 });
 
 test("a time without watching, or another agent's work, takes the proof away", () => {

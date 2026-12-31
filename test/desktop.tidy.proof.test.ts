@@ -127,6 +127,76 @@ test("the window a program starts with is never used as a new one, nor its text 
   expect(typed.mac.sent).not.toContain("click 100");
 });
 
+/** TextEdit is started and shows one window; its first cmd+n gives the owner's draft (101), and the window it really makes comes later. */
+function lateDraft() {
+  const { r, mac } = start(MAIL);
+  mac.starts = [{ title: "Untitled" }];
+  const press = r.rig.on.act!;
+  let drafts = 0, onType = () => {};
+  r.rig.on.act = (f) => {
+    const got = press(f), a = f.act as { verb: string; keys?: string };
+    if (a.keys === "cmd+n" && !drafts++) mac.wins[0]!.text = "the owner's draft";
+    if (a.verb === "type") onType();
+    return got;
+  };
+  return { r, mac, real: () => mac.open({ pid: 10, title: "Untitled" }), onType: (f: () => void) => void (onType = f) };
+}
+
+test("a program just started: what the agent opened and typed is dropped, one window or two", async () => {
+  for (const [more, ids] of [[[], [101, 100, 7]], [[key("cmd+n"), type("two")], [102, 101, 100, 7]]] as const) {
+    const { r, mac } = start(MAIL);
+    mac.starts = [{ title: "Untitled" }];
+    await list(r, [app("TextEdit"), key("cmd+n"), type("one"), ...more]);
+    expect(mac.ids()).toEqual([...ids]);
+    expect(await close(r)).toEqual({ ok: true, tidied: [`Closed ${ids.length - 1} windows you had opened.`] });
+    expect(mac.ids()).toEqual([7]);
+  }
+});
+
+const LATE: [when: string, later: (d: ReturnType<typeof lateDraft>) => unknown][] = [
+  ["in the next step, behind the draft", () => {}],
+  ["after the list", ({ real }) => real()],
+  ["between two lists", async ({ r, mac, real }) => (real(), mac.raise(101), await list(r, [type(" more")]))],
+  ["never, and the windows cannot be read", ({ mac }) => (mac.blind = true)],
+  ["after the list, and is closed again", async ({ r, mac, real }) => {
+    real();
+    mac.raise(101);
+    await r.rig.advance(3_000);
+    mac.wins = mac.wins.filter((w) => w.id !== 102);
+  }],
+];
+for (const [when, later] of LATE) {
+  test(`a draft that comes back in the step of cmd+n stays; the window of that step shows ${when}`, async () => {
+    const d = lateDraft(), { r, mac } = d;
+    if (later === LATE[0]![1]) d.onType(() => (d.real(), mac.raise(101)));
+    await list(r, [app("TextEdit"), key("cmd+n"), type("x")]);
+    await later(d);
+    const got = await close(r);
+    expect(mac.wins.find((w) => w.id === 101)?.text).toBeDefined();
+    expect(mac.sent.filter((s) => s.startsWith("click"))).toEqual([]);
+    expect(got).toMatchObject({ ok: true, tidied: expect.arrayContaining([expect.stringMatching(/^Left open: "Untitled" in TextEdit/)]) });
+  });
+}
+
+test("in a program that ran before, the owner's other windows do not matter, and stay", async () => {
+  const { r, mac } = start(NOTES, { id: 5, pid: 10, title: "Letter", text: "his" });
+  r.rig.running = ["com.apple.TextEdit"];
+  await list(r, [app("TextEdit"), key("cmd+n"), type("x")]);
+  expect(await close(r)).toEqual(CLOSED);
+  expect(mac.ids()).toEqual([6, 5]);
+});
+
+test("a clock that was set back proves no watch", async () => {
+  for (const back of [60 * MIN, 1_000]) {
+    const { r, mac } = start(NOTES);
+    await list(r, [key("cmd+n"), type("a test")]);
+    r.rig.skip(-back);
+    await close(r);
+    expect(mac.ids()).toEqual([100, 6]);
+    expect(mac.sent.filter((s) => s.startsWith("click"))).toEqual([]);
+  }
+});
+
 test("a window that turned up beside the agent's step is never dropped with text", async () => {
   for (const both of [false, true]) {
     const { r, mac } = start(NOTES);

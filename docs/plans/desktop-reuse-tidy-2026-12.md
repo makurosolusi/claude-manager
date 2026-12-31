@@ -38,7 +38,7 @@ isBlank(title); siteOf(text); opener(act): "tab"|"window"|null; plan(entry, now,
 - `titled`: a changed title clears `wrote` (saved, or page loaded).
 - `sample`: `his = true` when the entry is in front while the owner's hand is active, or came to the front without a step.
 - `start`: a window a newly started app brought itself. It closes only if blank, is never used instead of a new one, and its text is never dropped: TextEdit brings back the owner's unsaved "Untitled" that way.
-- `made`: the agent's own step to open a window made it. `sure`: since then the owner's hand was watched without a gap and no other agent worked in it. Text is dropped only with both.
+- `made`: the agent's own step to open a window made it. `sure`: since then the owner's hand was watched without a gap and no other agent worked in it. Text is dropped only with both. `young`: a list started the program, so a draft of the owner may come back in the step of cmd+n; one window more than the steps opened, or one that nobody recorded, takes `made` away.
 - `others`: another agent worked in the window, so it counts as used by somebody else (`his`); that agent never gets it as its own.
 
 **A2. `desktop.windows.ts`:** `listWindows(onScreen: boolean): {id, pid}[] | null`. `bun:ffi` on `CGWindowListCopyWindowInfo`, layer 0 only, front to back; no titles. Null on any failure: then nothing is recorded or closed. Run it 100 times on this Mac: over 10 ms per call, stop and report. Also check with `desktop see` that a YouTube tab is a `tab` named "YouTube".

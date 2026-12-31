@@ -14,7 +14,7 @@ export function createWatch(now: () => number) {
       if (by !== helper || at >= until) [by, from, until] = [helper, at, 0];
       until = Math.max(until, at + WATCH_MS);
     },
-    /** The start of the watch that still goes on without a gap; null: he is not watched now. */
-    since: (helper: Helper | null): number | null => (helper !== null && helper === by && now() < until ? from : null),
+    /** The start of the watch that still goes on without a gap; null: he is not watched now, or the clock was set back behind the last request. */
+    since: (helper: Helper | null): number | null => (helper !== null && helper === by && now() >= until - WATCH_MS && now() < until ? from : null),
   };
 }

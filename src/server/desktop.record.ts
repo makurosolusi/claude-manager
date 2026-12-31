@@ -3,6 +3,7 @@ import { BROWSER_IDS } from "../desktop/desktop.gate.ts";
 import { cut } from "../desktop/desktop.look.ts";
 import { createOpened, type Opened, opener, staysInTab, unedited, writes } from "../desktop/desktop.opened.ts";
 import { type Act, type Named, QUIET_MS, type Snap, type Step } from "../desktop/desktop.types.ts";
+import type { WindowId } from "../desktop/desktop.windows.ts";
 import { type BrokerDeps, errorText } from "./desktop.deps.ts";
 import { type Front, type Job, type Mark, pinned, type StepHost, type Stepped, type Turn } from "./desktop.step.ts";
 
@@ -48,8 +49,9 @@ export function createRecord(host: RecordHost) {
   const opened = createOpened();
   /** Tabs that need not be the one in front any more: their title is not read from the window again. In a browser's window it no longer tells of its text. */
   const loose = new WeakSet<Opened>();
-  let unsample: (() => void) | null = null;
-  let handAt = -Infinity;
+  /** Programs that a list started, or may have; and every window recorded for an agent, also when it is closed: its program may keep it. */
+  const young = new Set<number>(), ours = new Set<string>();
+  let unsample: (() => void) | null = null, handAt = -Infinity;
   /** The last look whether he is watched, the last request that kept that on, and the last list. */
   let checkedAt = -Infinity, keptAt = -Infinity, workedAt = -Infinity;
 
@@ -58,13 +60,17 @@ export function createRecord(host: RecordHost) {
   /** His hand was still before this list began, and since then. */
   const quiet = (book: Book) => handAt + QUIET_MS <= book.began;
   const open = (agent: string) => opened.of(agent).filter((e) => !e.told);
-  /** With what is known of the tabs in the same window. */
+  /** Every window of its program is one recorded for its agent; false also when the windows cannot be read. */
+  const counted = (e: Opened, all: WindowId[] | null) => !!all?.every((w) => w.pid !== e.pid || ours.has(`${e.agent} ${w.id}`));
+  /** With what is known of the tabs in the same window, and of the other windows now. */
   const whole = (e: Opened): Opened => {
     const all = e.kind === "window" ? opened.inWindow(e.windowId) : [e];
-    return { ...e, wrote: all.some((x) => x.wrote), his: all.some((x) => x.his), sure: all.every((x) => x.sure) };
+    return { ...e, made: e.made && (!e.young || counted(e, deps.windows(false))), wrote: all.some((x) => x.wrote), his: all.some((x) => x.his), sure: all.every((x) => x.sure) };
   };
   const entry = (turn: Turn, kind: Opened["kind"], { pid, bundleId, app }: Front, windowId: number, start = false, made = false): Opened =>
-    ({ agent: turn.agent.id, kind, pid, bundleId, app, windowId, title: "", wrote: false, his: false, start, told: false, made, sure: host.watched() !== null });
+    ({ agent: turn.agent.id, kind, pid, bundleId, app, windowId, title: "", wrote: false, his: false, start, told: false, made, sure: host.watched() !== null, young: young.has(pid) });
+  /** What came between two lists nobody recorded; it counts also when it is closed again. */
+  const count = (all: WindowId[]) => opened.all().forEach((e) => e.young && e.made && !counted(e, all) && opened.extra(e.pid));
 
   /** The window at work as it is now. Null: it cannot be told; the step itself finds out what is wrong. */
   const look = (turn: Turn): Promise<Front | null> => host.request<{ front: Front }>("front", pinned(turn)).then((r) => r.front, () => null);
@@ -108,6 +114,7 @@ export function createRecord(host: RecordHost) {
     if (all) for (const e of opened.all()) if (!all.some((w) => w.id === e.windowId)) opened.drop(e);
     if (!opened.size()) return;
     if (!host.busy()) {
+      if (all) count(all);
       opened.sample(top(), !check() || handNow());
       keep();
     }
@@ -134,6 +141,7 @@ export function createRecord(host: RecordHost) {
     loosen(agent.id);
     workedAt = deps.now();
     const now = agent.id === VOICE ? null : deps.windows(false);
+    if (now) count(now);
     return now ? { known: new Set(now.map((w) => w.id)), began: deps.now(), started: new Set(), unsure: new Set(), tab: null, due: false, reused: false } : undefined;
   }
 
@@ -154,7 +162,9 @@ export function createRecord(host: RecordHost) {
       // One step makes one window. What its program brings back at the start may come late, so that has to be there already.
       const made = due && came.length === 1 && (!start || opened.of(turn.agent.id).some((e) => e.start && e.pid === pid));
       opened.add(entry(turn, "window", bound!, id, start && !made, made));
+      ours.add(`${turn.agent.id} ${id}`);
     }
+    for (const w of fresh) if (!due || came.length !== 1 || w !== came[0]) opened.extra(w.pid);
     if (tab && mine && !came.length) opened.add(entry(turn, "tab", tab, tab.windowId));
     if (opened.size()) unsample ??= deps.after(SAMPLE_MS, sample);
     book.due = due && !fresh.length;
@@ -225,6 +235,7 @@ export function createRecord(host: RecordHost) {
     if (!book) return {};
     if (was === null) book.unsure.add(to.pid);
     if (was === false) book.started.add(to.pid);
+    if (!was) young.add(to.pid);
     note(job);
     return was ? { note: to.title ? `it was already running; ${quoted(to.title)} is in front: work there instead of opening another` : "it was already running" } : {};
   }

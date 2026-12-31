@@ -7,10 +7,11 @@ import { tidy } from "./desktop.words.ts";
 /**
  * `his`: the owner used it, or somebody else may have. `start`: it came with the start of its program. The last two are proofs, and only
  * with both may text be dropped: `made`, the agent's own step to open a window made it; `sure`, since then the owner's hand was watched
- * without a gap and no other agent worked in it.
+ * without a gap and no other agent worked in it. `young`: an agent's list started its program, which may bring back a draft of the owner
+ * late, in the very step that should open a window. Then one window too many turns up, and that takes `made` away.
  */
 export interface Opened { agent: string; kind: "window" | "tab"; pid: number; bundleId: string; app: string;
-  windowId: number; title: string; wrote: boolean; his: boolean; start: boolean; told: boolean; made: boolean; sure: boolean }
+  windowId: number; title: string; wrote: boolean; his: boolean; start: boolean; told: boolean; made: boolean; sure: boolean; young: boolean }
 export interface Now { frontId: number | null; titles: { id: number; title: string }[]; protectedApp: boolean }
 
 const BLANK = new Set(["untitled", "start page", "new tab", "favorites", "tanpa judul", "halaman awal", "tab baru"]);
@@ -122,6 +123,10 @@ export function createOpened() {
     /** For a time nobody can say what the owner did. */
     unwatched(): void {
       for (const e of entries) e.sure = false;
+    },
+    /** A window of this program turned up that no step opened, so nobody can say which one a step did open. */
+    extra(pid: number): void {
+      for (const e of entries) if (e.young && e.pid === pid) e.made = false;
     },
     /** Another agent worked in this window; null: somewhere in this program, or, without `pid`, in any. */
     others(agent: string, windowId: number | null, pid: number | null): void {
