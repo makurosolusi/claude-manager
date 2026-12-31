@@ -216,7 +216,7 @@ test("a failed save keeps the old key and says so", async () => {
     fire("keydown", X);
     await saved();
     expect(text()).toContain("Not saved. Try again.");
-    expect(text()).not.toContain("⌥⇧X");
+    expect(text()).toContain("Notes⌥⇧N"); // ⌥⇧X itself stands lower down, as a terminal's own key
     expect(keyLabel("notes", true)).toBe("⌥⇧N");
     expect(warn).toHaveBeenCalledTimes(1);
   } finally {
