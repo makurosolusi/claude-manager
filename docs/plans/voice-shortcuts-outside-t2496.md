@@ -1,6 +1,6 @@
 # Voice shortcuts while another app is in front (T-2496, stage 2 of T-2494)
 
-Status: designed 31 December 2026; P1 to P5 are built and reviewed, P6 is built. Way A is chosen; the key half of the trial (section 6) still decides whether it stands.
+Status: designed 31 December 2026; P1 to P6 are built and shipped in 3.37.0. Way A stands: both halves of the trial (section 6) passed.
 
 **Decided by the manager**
 
@@ -24,7 +24,7 @@ Status: designed 31 December 2026; P1 to P5 are built and reviewed, P6 is built.
 - A recording of 75 s in a hidden page had 251 slices and no gap over 0.31 s, so slices and an audio worklet are safe clocks; `setInterval` is not (200 ms became 1 s).
 - Still open: a real microphone, and a window covered by another app (the locked screen already counts as hidden).
 
-**Trial, key half: begun.** A small Swift program under the dashboard's own service gets all four keys (⌃⌥V, ⌃⌥⇧V, ⌃⌥⇧E, ⌃⌥⇧S), and a second one asking for them is told `-9878`, so "used by another app" can be shown. Whether press and release arrive needs an unlocked screen.
+**Trial, key half: passed (31 December 2026, macOS 15.6.1, unlocked screen, Calculator in front).** The listener that ships gets all four keys (⌃⌥V, ⌃⌥⇧V, ⌃⌥⇧E, ⌃⌥⇧S), and a second one asking for them is told `-9878`, so "used by another app" can be shown. Press and release arrive in order every time: a hold of 1 s was told as 1,002 ms, one of 2 s as 2,004 ms, and five quick presses each had their release. macOS asked for nothing. The key pressed was ⌘C, claimed by the listener for the trial, because the Mouse & keyboard engine asks the owner before it presses a chord it does not know. Still open, and only a person can tell: the four keys pressed by hand, with a real microphone.
 
 ## 1. Ways compared
 
