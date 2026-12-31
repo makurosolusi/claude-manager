@@ -1,4 +1,5 @@
 import { getReply, sendWithReply } from "./chat.reply.ts";
+import { loadPast } from "./quick.past.ts";
 import { screenMode } from "./screen.mode.ts";
 import type { SentImage } from "./workspace.send.ts";
 
@@ -36,6 +37,23 @@ function inTime(load: () => Promise<Typed>): Promise<Typed> {
   return Promise.race([load(), late]).finally(() => clearTimeout(timer));
 }
 
+/** How often a first character reads the mode, at most, and how long a send waits for that read. */
+const READ_GAP_MS = 2_000, READ_WAIT_MS = 300;
+/** Chats whose box has text, when each last read the mode for that, and the read that is still out. */
+const drafting = new Set<string>();
+const readAt = new Map<string, number>();
+const reading = new Map<string, Promise<void>>();
+
+/** His box went from empty to text: the manager may have turned the mode on since the last read. */
+function look(chat: string, read: (chat: string) => Promise<void>): void {
+  if (Date.now() - (readAt.get(chat) ?? -READ_GAP_MS) < READ_GAP_MS) return;
+  readAt.set(chat, Date.now());
+  const run: Promise<void> = read(chat)
+    .catch((err: unknown) => console.warn(`screen: reading the mode of ${chat} failed`, err))
+    .finally(() => { if (reading.get(chat) === run) reading.delete(chat); });
+  reading.set(chat, run);
+}
+
 /** The message of each chat that is being judged: the next one waits, so the order of his words stays. */
 const judging = new Map<string, Promise<void>>();
 
@@ -55,6 +73,7 @@ export interface BoxSend {
   /** He sends: what the page does at once. */
   leaving(): void;
   load?: () => Promise<Typed>;
+  read?: (chat: string) => Promise<void>;
 }
 
 type Send = (text: string, images: SentImage[], question?: boolean, dictated?: boolean, landed?: () => void) => Promise<boolean>;
@@ -63,6 +82,7 @@ type Send = (text: string, images: SentImage[], question?: boolean, dictated?: b
 export function boxSends(d: BoxSend): { onSend: Send; onSendNow: Send; onDraft(text: string, images: number): void } {
   const { chat, out } = d;
   const load = d.load ?? loadTyped;
+  const read = d.read ?? loadPast;
 
   /** `replied`: he had picked a message to reply to when he sent this one. */
   function route(text: string, images: SentImage[], question: boolean, dictated: boolean, landed: (() => void) | undefined, replied: boolean, waited: boolean): Promise<boolean> {
@@ -75,10 +95,29 @@ export function boxSends(d: BoxSend): { onSend: Send; onSendNow: Send; onDraft(t
       const off = out.hold(text, images.length);
       return ahead.then(() => { off(); return route(text, images, question, dictated, landed, replied, true); });
     }
-    if (!forScreen({ text, mode: !!screenMode(chat), images: images.length, question, dictated, reply: replied })) return ordinary();
-    const off = out.hold(text);
-    let release = () => {};
-    judging.set(chat, new Promise<void>((done) => { release = () => { judging.delete(chat); done(); }; }));
+    const takes = (mode: boolean) => forScreen({ text, mode, images: images.length, question, dictated, reply: replied });
+    /** Holds his words and keeps the next message behind them until the returned call. */
+    const claim = () => {
+      const off = out.hold(text);
+      let release = () => {};
+      judging.set(chat, new Promise<void>((done) => { release = () => { judging.delete(chat); done(); }; }));
+      return { off, release };
+    };
+    // Only words that the mode would change wait for the read of it that is on its way.
+    const coming = reading.get(chat);
+    if (coming && !screenMode(chat) && !takes(false) && takes(true)) {
+      const held = claim();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      return Promise.race([coming, new Promise<void>((r) => { timer = setTimeout(r, READ_WAIT_MS); })]).then(() => {
+        clearTimeout(timer);
+        reading.delete(chat);
+        held.off();
+        held.release();
+        return route(text, images, question, dictated, landed, replied, true);
+      });
+    }
+    if (!takes(!!screenMode(chat))) return ordinary();
+    const { off, release } = claim();
     let sent = false;
     let released = false;
     const free = () => { if (!released) { released = true; release(); } };
@@ -109,6 +148,11 @@ export function boxSends(d: BoxSend): { onSend: Send; onSendNow: Send; onDraft(t
       return sendWithReply(chat, text, (sent) => out.send(sent, images, d.fresh, question, dictated, landed, undefined, d.named(text)), d.box, () => out.hold(text, images.length));
     },
     onDraft: (text, images) => {
+      if (!text) drafting.delete(chat);
+      else if (!drafting.has(chat)) {
+        drafting.add(chat);
+        look(chat, read);
+      }
       if (text.trim().length < WARM_CHARS || !forScreen({ text, mode: !!screenMode(chat), images, question: false, dictated: false, reply: !!getReply(chat) })) return;
       void load().then((m) => m.warm(chat)).catch((err: unknown) => console.warn(`screen: getting ready for ${chat} failed`, err));
     },

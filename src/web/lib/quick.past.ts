@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { call } from "@/lib/managers.client.ts";
 import { getQuickRow, onQuickRow, useQuickRow, type QuickRowState } from "@/lib/quick.client.ts";
 import { setScreenMode, useScreenMode } from "@/lib/screen.mode.ts";
@@ -144,14 +144,20 @@ const seen = (): boolean => typeof document !== "undefined" && document.visibili
 export const MODE_READ_MS = 5_000;
 
 /** The orders the chat of `managerId` shows: all but those a loaded message of his or a `pending` one names. Read when it opens,
- *  when he has a new message, when the tab is looked at again, and repeatedly while an order is not over. `earlier`: older
- *  messages can still be loaded, so orders from before the first of the loaded `messages` wait for them. */
+ *  when he has a new message, when the manager's turn ends (`working` goes false: it may have turned the on screen mode on),
+ *  when the tab is looked at again, and repeatedly while an order is not over. `earlier`: older messages can still be loaded, so
+ *  orders from before the first of the loaded `messages` wait for them. */
 export function useChatOrders(
   managerId: string, earlier: boolean, messages: readonly { id?: string; role?: string; text?: string; at?: number; ts?: string | null }[],
-  pending: readonly { text: string; context?: string }[],
+  pending: readonly { text: string; context?: string }[], working = false,
 ): readonly QuickPast[] {
   const newest = messages.findLast((m) => m.role === "user")?.id;
   useEffect(() => { void loadPast(managerId); }, [managerId, newest]);
+  const worked = useRef(working);
+  useEffect(() => {
+    if (worked.current && !working) void loadPast(managerId);
+    worked.current = working;
+  }, [managerId, working]);
   const on = useScreenMode(managerId) !== null;
   const every = openChats.has(managerId) ? OPEN_READ_MS : on ? MODE_READ_MS : null;
   useEffect(() => {

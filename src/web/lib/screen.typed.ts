@@ -88,7 +88,7 @@ export async function runTyped(order: TypedOrder, deps: TypedDeps = DEPS): Promi
   }
   if (out === gone) {
     // What may have begun under this turn is cancelled, so the order can't run beside the message.
-    if (!refused) void ask(deps, { do: "leave", managerId, turn: n }).catch((err: unknown) => console.warn(`screen: leave for turn ${n} did not arrive`, err));
+    if (!refused) void tell(deps, "leave", managerId, n);
     return pass(order);
   }
   setScreenMode(managerId, out.mode);
@@ -195,14 +195,21 @@ async function inChat(deps: TypedDeps, managerId: string, key: string): Promise<
 
 /** Whether the order's note went out with his words; without either the dashboard tells the manager itself. */
 async function report(deps: TypedDeps, managerId: string, n: number, what: "told" | "untold"): Promise<void> {
+  if (await tell(deps, what, managerId, n)) await deps.loadPast(managerId);
+}
+
+/** A word the dashboard must get, tried again when it is lost; false when it never arrived. */
+async function tell(deps: TypedDeps, what: "told" | "untold" | "leave", managerId: string, n: number): Promise<boolean> {
   for (let again = 0; ; again++) {
     try {
       await ask(deps, { do: what, managerId, turn: n });
-      break;
+      return true;
     } catch (err) {
-      if (again === REPORT_RETRIES) return console.warn(`screen: ${what} for turn ${n} did not arrive`, err);
+      if (again === REPORT_RETRIES) {
+        console.warn(`screen: ${what} for turn ${n} of ${managerId} did not arrive`, err);
+        return false;
+      }
       await deps.wait(MORE_RETRY_MS);
     }
   }
-  await deps.loadPast(managerId);
 }

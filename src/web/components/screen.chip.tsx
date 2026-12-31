@@ -1,8 +1,11 @@
-import { useSyncExternalStore, type KeyboardEvent } from "react";
+import { useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { MousePointer2, X } from "lucide-react";
 import { capital } from "@/components/quick.row.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
+import { createDesktopStore, SAY as DESKTOP_SAY } from "@/lib/desktop.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { loadPast } from "@/lib/quick.past.ts";
 import { whySay } from "@/lib/quick.say.ts";
 import { useScreenMode } from "@/lib/screen.mode.ts";
 import { turnScreen } from "@/lib/screen.typed.ts";
@@ -60,7 +63,23 @@ export async function switchScreen(managerId: string, on: boolean): Promise<void
 function waiting(mode: QuickMode): string {
   const t = SAY();
   if (mode.waits === "busy") return t.busy(mode.who || t.other);
+  if (mode.waits === "stopped") return DESKTOP_SAY().stopped;
   return mode.waits === "locked" ? t.locked : "";
+}
+
+/** The way back after Stop: the button of the Mouse & keyboard page, its call and its words. */
+function AllowAgain({ managerId }: { managerId: string }) {
+  const t = DESKTOP_SAY();
+  const [store] = useState(() => createDesktopStore());
+  const { pending, note } = useSyncExternalStore(store.subscribe, store.get, store.get);
+  // The chip follows the mode as read; it need not wait for the next read.
+  const allow = () => void store.run("allow").then(() => loadPast(managerId));
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+      <Button type="button" variant="outline" size="sm" busy={pending.has("allow") && "run"} onClick={allow} className="max-sm:h-11">{t.allowAgain}</Button>
+      <p role="status" className="min-w-0 break-words text-muted-foreground empty:hidden">{note && t.note[note]}</p>
+    </div>
+  );
 }
 
 /** `onLeft` puts focus back into the message box. */
@@ -96,6 +115,7 @@ export function ScreenChip({ managerId, onLeft }: { managerId: string; onLeft: (
       )}
       {/* Always there, so a screen reader reads the line when it comes. */}
       {mode && <p role="status" className="text-xs break-words text-muted-foreground empty:-mt-1.5">{waiting(mode)}</p>}
+      {mode?.waits === "stopped" && <AllowAgain managerId={managerId} />}
       {refused && (
         <p role="alert" className="flex flex-wrap items-center gap-x-2 text-xs break-words text-tone-danger-fg">
           {refused.say}

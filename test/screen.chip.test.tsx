@@ -28,6 +28,7 @@ const realLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
 /** What the page posted, and what /api/quick answers: a number is an HTTP status. */
 let posted: Record<string, unknown>[] = [];
 let reads = 0;
+const desk: string[] = [];
 let answer: unknown = {};
 
 beforeAll(() => {
@@ -36,6 +37,10 @@ beforeAll(() => {
   Object.defineProperty(globalThis, "location", { value: { protocol: "http:", host: "localhost", hash: "" }, configurable: true, writable: true });
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     if (String(input).includes("/api/session")) return Response.json({ write: true, token: "t" });
+    if (String(input).includes("/api/desktop")) {
+      desk.push(`${init?.method ?? "GET"} ${String(input)}`);
+      return Response.json(init?.method === "POST" ? { card: true } : { state: "stopped" });
+    }
     if (!String(input).includes("/api/quick")) return Response.json({ error: "not served" }, { status: 404 });
     if (init?.method === "POST") posted.push(JSON.parse(String(init.body)) as Record<string, unknown>);
     else reads++;
@@ -337,6 +342,66 @@ describe("a bubble held on the page", () => {
     } finally {
       globalThis.fetch = served;
     }
+  });
+});
+
+describe("a mode the manager turned on itself", () => {
+  test("is read when its turn ends, and not while it works", async () => {
+    const Probe = ({ working }: { working: boolean }) => { useChatOrders("m1", false, [], [], working); return null; };
+    const restore = installTinyDom();
+    const root = createRoot(tinyBox());
+    const draw = async (working: boolean) => { flushSync(() => root.render(<Probe working={working} />)); await Bun.sleep(20); };
+    try {
+      answer = { orders: [], mode: null };
+      await draw(true);
+      const before = reads;
+      await draw(true);
+      expect(reads).toBe(before);
+      answer = { orders: [], mode: MODE };
+      await draw(false);
+      expect(reads).toBe(before + 1);
+      expect(screenMode("m1")).toEqual(MODE);
+      await draw(false);
+      expect(reads).toBe(before + 1);
+    } finally {
+      flushSync(() => root.unmount());
+      await Bun.sleep(20);
+      restore();
+    }
+  });
+});
+
+describe("after Stop", () => {
+  test("the sign says mouse and keyboard are stopped and offers Allow again, in both languages", () => {
+    setScreenMode("m1", { ...MODE, waits: "stopped" });
+    expect(chip()).toContain("Stopped. No agent can use the Mac.");
+    expect(chip()).toMatch(/<button[^>]*>Allow again<\/button>/);
+    expect(chip()).toContain("flex-wrap");
+    setCurrentLang("id");
+    expect(chip()).toContain("Dihentikan. Tidak ada agent yang bisa memakai Mac.");
+    expect(chip()).toMatch(/<button[^>]*>Izinkan lagi<\/button>/);
+  });
+
+  test("Allow again makes the call of the Mouse & keyboard page and says to click on the card", async () => {
+    setScreenMode("m1", { ...MODE, waits: "stopped" });
+    answer = { orders: [] };
+    await mounted(<ScreenChip managerId="m1" onLeft={() => {}} />, async (box) => {
+      press(box, "Allow again");
+      await Bun.sleep(30);
+      expect(desk).toContain("POST /api/desktop/allow");
+      expect(markupOf(box)).toContain("Now click Yes on the card that appeared on this Mac.");
+    });
+  });
+});
+
+describe("the sign under a typed order", () => {
+  test("stands beside the time, as under the finished one", () => {
+    const at = Date.now() - 60_000;
+    const held = renderToStaticMarkup(<ul><PendingBubbles pending={[{ key: "k", text: "open Calculator", at, held: true, screen: true }]} running={false} name="Claude" onDismissPending={() => {}} /></ul>);
+    const ended = past({ typed: true, words: "open Calculator", at: new Date(at).toISOString() });
+    const row = /<div class="mt-1 flex min-w-0 flex-wrap items-center justify-end gap-2">.*?On screen<\/span><\/span><div/;
+    expect(row.exec(ended)?.[0]).toBeDefined();
+    expect(held).toContain(row.exec(ended)![0]);
   });
 });
 

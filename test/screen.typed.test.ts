@@ -80,6 +80,17 @@ test("6 and 7: no answer in time: leave, one send, and a late answer changes not
   expect(screenMode("t7")).toBeNull();
 });
 
+test("a leave that gets lost is tried again", async () => {
+  const o = order("t7l", ["never"]);
+  const served = o.deps.call;
+  let lost = 1;
+  o.deps.call = (c) => (c.do === "leave" && lost-- > 0 ? (o.log.push("lost"), Promise.reject(new Error("net"))) : served(c));
+  expect(await o.run()).toBe(true);
+  await settle();
+  expect(o.log.filter((l) => l === "lost" || l === "leave")).toEqual(["lost", "leave"]);
+  expect(count(o.log, "send")).toBe(1);
+});
+
 test("a pass with a note sends the note along, as an On screen line", async () => {
   const o = order("t8p", [{ kind: "pass", mac: "", note: "Not done" }]);
   await o.run();

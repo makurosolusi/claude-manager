@@ -44,7 +44,7 @@ function box(chat: string, over: Partial<BoxSend> = {}) {
   const judged: (Run & { done(took: boolean): Promise<void> })[] = [];
   let loads = 0;
   const sends = boxSends({
-    chat, fresh: true, uuid: () => undefined, named: () => false, box: () => null, leaving: () => {},
+    chat, fresh: true, uuid: () => undefined, named: () => false, box: () => null, leaving: () => {}, read: async () => {},
     out: {
       send: (text, _images, now) => { log.push(`${now ? "now" : "send"}:${text}`); return Promise.resolve(true); },
       hold: (text) => { log.push(`hold:${text}`); return () => log.push(`off:${text}`); },
@@ -180,4 +180,104 @@ test("the draft warms the quick agent only for a candidate of 4 characters or mo
   b.sends.onDraft("buka", 0);
   await Bun.sleep(0);
   expect(b.log).toEqual(["warm"]);
+});
+
+const MODE = (chat: string) => ({ managerId: chat, app: "Calculator", mac: "Studio" });
+const SUM = "10 x 9 sama dengan berapa";
+
+/** A box whose read of the mode is answered by hand. */
+function reader(chat: string) {
+  let reads = 0;
+  let answer = (_on: boolean) => {};
+  let fail = () => {};
+  const b = box(chat, {
+    read: () => {
+      reads++;
+      return new Promise<void>((resolve, reject) => {
+        answer = (on) => { if (on) setScreenMode(chat, MODE(chat)); resolve(); };
+        fail = () => reject(new Error("offline"));
+      });
+    },
+  });
+  return { ...b, reads: () => reads, answer: (on: boolean) => answer(on), fail: () => fail() };
+}
+
+test("the box going from empty to its first characters reads the mode, at most once every 2 s", () => {
+  jest.useFakeTimers();
+  try {
+    const b = reader("r1");
+    b.sends.onDraft("", 0);
+    expect(b.reads()).toBe(0);
+    for (const text of ["1", "10", "10 x"]) b.sends.onDraft(text, 0);
+    expect(b.reads()).toBe(1);
+    b.sends.onDraft("", 0);
+    b.sends.onDraft("2", 0);
+    expect(b.reads()).toBe(1);
+    jest.advanceTimersByTime(2_000);
+    b.sends.onDraft("20", 0);
+    expect(b.reads()).toBe(1);
+    b.sends.onDraft("", 0);
+    b.sends.onDraft("3", 0);
+    expect(b.reads()).toBe(2);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("Enter while the mode is being read waits for it, and the sum goes to the quick agent", async () => {
+  const b = reader("r2");
+  b.sends.onDraft("1", 0);
+  const first = b.sends.onSend(SUM, []);
+  const second = b.sends.onSend("halo", []);
+  expect(b.log).toEqual([`hold:${SUM}`, "hold:halo"]);
+  b.answer(true);
+  await Bun.sleep(5);
+  expect(b.judged.map((j) => j.text)).toEqual([SUM]);
+  await b.judged[0]!.done(true);
+  await Bun.sleep(5);
+  expect(b.judged.map((j) => j.text)).toEqual([SUM, "halo"]);
+  await b.judged[1]!.done(false);
+  await Promise.all([first, second]);
+  expect(b.log.filter((l) => l.startsWith("send:"))).toEqual(["send:halo"]);
+});
+
+test("a read that says off, or fails, sends the words the ordinary way, once and in order", async () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  for (const [chat, end] of [["r3", "off"], ["r4", "fail"]] as const) {
+    const b = reader(chat);
+    b.sends.onDraft("1", 0);
+    const first = b.sends.onSend(SUM, []);
+    const second = b.sends.onSend("halo", []);
+    if (end === "off") b.answer(false);
+    else b.fail();
+    await Promise.all([first, second]);
+    expect(b.log.filter((l) => l.startsWith("send:"))).toEqual([`send:${SUM}`, "send:halo"]);
+    expect(b.judged).toHaveLength(0);
+  }
+  warn.mockRestore();
+});
+
+test("a read that hangs holds the message 300 ms at most", async () => {
+  jest.useFakeTimers();
+  try {
+    const b = reader("r5");
+    b.sends.onDraft("1", 0);
+    const sent = b.sends.onSend(SUM, []);
+    jest.advanceTimersByTime(299);
+    expect(b.log).toEqual([`hold:${SUM}`]);
+    jest.advanceTimersByTime(1);
+    await sent;
+    expect(b.log).toEqual([`hold:${SUM}`, `off:${SUM}`, `send:${SUM}`]);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("with no read on its way, and for words the mode can't change, nothing waits", () => {
+  const b = reader("r6");
+  void b.sends.onSend(SUM, []);
+  expect(b.log).toEqual([`send:${SUM}`]);
+  b.sends.onDraft("x", 0);
+  void b.sends.onSend("tolong jalankan test", []);
+  expect(b.log.at(-1)).toBe("send:tolong jalankan test");
 });

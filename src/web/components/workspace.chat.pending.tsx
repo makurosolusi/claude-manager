@@ -47,9 +47,15 @@ export function PendingBubbles({ pending, running, name, known, topics, onDismis
   return pending.map((p) => (
     <li key={p.key} data-move={p.key} data-hero="sent">
       <UserBubble images={p.images}><SentText text={p.context ? `${p.text}\n\n[${p.context}]` : p.text} topic={repliedTopic(topics, p.text)} unlinked>{(said) => <PictureText text={said}>{(x) => <MentionText text={x} known={known} />}</PictureText>}</SentText></UserBubble>
-      {!!p.at && <div className={HIS_ROW}><HisLine at={new Date(p.at).toISOString()} /></div>}
+      {p.screen ? (
+        // As under the finished order (quick.past.row.tsx), so nothing moves when it ends.
+        <div className="mt-1 flex min-w-0 flex-wrap items-center justify-end gap-2">
+          <VoiceChip label={t.screen} icon={MousePointer2} />
+          {!!p.at && <HisLine at={new Date(p.at).toISOString()} />}
+        </div>
+      ) : !!p.at && <div className={HIS_ROW}><HisLine at={new Date(p.at).toISOString()} /></div>}
       {!!p.imageCount && !p.images && !p.error && <p className="mt-1 text-right text-xs text-muted-foreground">{t.withImages(p.imageCount)}</p>}
-      <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
+      {!p.screen && <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
         {p.error ? (
           <span className="text-tone-danger-fg">
             {p.unconfirmed ? t.unconfirmed : t.notSent}: {p.error}{p.imageCount && !p.unconfirmed ? ` ${unsentImages(p.imageCount)}` : ""}
@@ -57,8 +63,8 @@ export function PendingBubbles({ pending, running, name, known, topics, onDismis
             {onEditPending && !p.unconfirmed && <button type="button" className={ACT} onClick={() => onEditPending(p.key)}>{t.edit}</button>}
             <button type="button" className={ACT} onClick={() => onDismissPending(p.key)}>{t.dismiss}</button>
           </span>
-        ) : p.screen ? <VoiceChip label={t.screen} icon={MousePointer2} /> : <QueuedLine message={p} running={running} name={name} onTakeBack={onTakeBack && ((change) => onTakeBack(p.key, change))} onEdit={onEditPending && (() => onEditPending(p.key))} onDismiss={() => onDismissPending(p.key)} />}
-      </p>
+        ) : <QueuedLine message={p} running={running} name={name} onTakeBack={onTakeBack && ((change) => onTakeBack(p.key, change))} onEdit={onEditPending && (() => onEditPending(p.key))} onDismiss={() => onDismissPending(p.key)} />}
+      </p>}
     </li>
   ));
 }
