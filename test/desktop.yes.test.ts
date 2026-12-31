@@ -72,6 +72,26 @@ describe("desktop yes", () => {
     expect(ended(await quits())).toBe("ok");
   });
 
+  test("a Yes stands while what the program shows changes by itself, and for nothing but that program, window and key", async () => {
+    const MONITOR = { app: "Activity Monitor", bundleId: "com.apple.ActivityMonitor", title: "All Processes" };
+    /** The keys are in a list that is new every second: another row, other numbers, another height. */
+    const list = (n: number, over: Partial<Probe> = {}) => probeOf(`row ${n}`, { ...MONITOR, hash: `h-${n}`, around: `a-${n}`, target: target(`row ${n}`, { role: "AXRow", context: [`${n} %`] }), ...over });
+    const then = async (keys: string, first: Partial<Probe>, next: Partial<Probe>, nextKeys = keys) => {
+      const { r } = await asked(keys, list(1, first));
+      expect(await yes(r)).toMatchObject({ ok: true });
+      r.rig.probe = list(2, next);
+      return { r, ended: ended(await press(r, nextKeys)) };
+    };
+    const quit = await then("cmd+q", { spot: "w1 one" }, { spot: "w1 two" });
+    expect(quit.ended).toBe("ok");
+    expect(quit.r.rig.last("act")).not.toHaveProperty("around"); // so the helper does not wait for a list that never rests
+    expect((await then("cmd+w", { spot: "w1" }, { spot: "w1" })).ended).toBe("ok");
+    expect((await then("cmd+w", { spot: "w1" }, { spot: "w2" })).ended).toBe("held");
+    expect((await then("cmd+q", {}, { pid: 77 })).ended).toBe("held");
+    expect((await then("cmd+q", {}, { app: "Terminal", bundleId: "com.apple.Terminal" })).ended).toBe("held");
+    expect((await then("cmd+w", { spot: "w1" }, { spot: "w1" }, "cmd+q")).ended).toBe("held");
+  });
+
   test("3: every other question is the owner's alone", async () => {
     for (const keys of ["enter", "cmd+v", "ctrl+m", "alt+cmd+q"]) await stays((await asked(keys)).r, "Only the owner answers this one");
     await stays((await asked("cmd+w", shell({ title: "Protection · claude-manager" }))).r, "Only the owner answers this one");
