@@ -419,6 +419,33 @@ describe("his turn is made louder", () => {
     }
   });
 
+  test("no neural detector: the noise of a loud room, made louder, is no voice; the same level on the raw sound is one", async () => {
+    const heardAt = async (level: number): Promise<ConvState> => {
+      const h = await begin();
+      fx.level = level; await advance(1_000);
+      const s = h.state();
+      fx.level = QUIET;
+      h.c.stop(null);
+      return s;
+    };
+    expect(await heardAt(0.02)).toBe("listening");
+    expect(await heardAt(0.035)).toBe("hearing");
+    await withParts({ createDynamicsCompressor: undefined }, async () => { expect(await heardAt(0.02)).toBe("hearing"); });
+  });
+
+  test("the noise of the raw sound is measured with the raw sound's least level, so his voice over the reply still pauses it", async () => {
+    const h = await begin();
+    fx.level = LOUD; await advance(1_000);
+    fx.level = 0.02; await advance(CONV.END_SILENCE_MS + 200); // no voice when made louder, but not the room's noise either
+    expect(h.sent).toHaveLength(1);
+    fx.level = QUIET;
+    await replies();
+    fx.level = 0.05; await over();
+    expect(h.state()).toBe("hearing");
+    fx.level = QUIET;
+    h.c.stop(null);
+  });
+
   test("a microphone that can't be read at all: the conversation ends, says so and closes it", async () => {
     await withParts({ createAnalyser: () => { throw new Error("no"); } }, async () => {
       const h = setup();

@@ -1,7 +1,7 @@
 import { getSession, loadSession } from "@/lib/api.write.ts";
 import { MIC_SAY, pickMime, sendAudio, trimClip, type MicResult } from "@/lib/mic.record.ts";
 import { fetchClip } from "@/lib/voice.browser.ts";
-import { CONV_SAY, createVad, rmsOf, speechWindows, type Hear, type Span, type Vad } from "@/lib/conversation.vad.ts";
+import { CONV, CONV_SAY, createVad, rmsOf, speechWindows, type Hear, type Span, type Vad } from "@/lib/conversation.vad.ts";
 import { speechProbe, type Probe } from "@/lib/vad.probe.ts";
 import { warn } from "@/lib/conversation.start.ts";
 import { micTap } from "@/lib/companion.mouth.ts";
@@ -118,7 +118,8 @@ export function record(m: MicRead & Partial<Mic>, sliceMs: number | undefined, o
   rec.ondataavailable = (e) => { if (e.data.size > 0) { chunks.push(e.data); onChunk(e.data); } };
   rec.start(sliceMs);
   const recAt = Date.now();
-  return Object.assign(m, { rec, chunks, recAt, vad: createVad(recAt, m.vad?.floor() ?? floor) }) as Mic;
+  const least = m.room ? CONV.LIFTED_MIN_LEVEL : CONV.MIN_LEVEL; // `room`: this turn hears the louder sound
+  return Object.assign(m, { rec, chunks, recAt, vad: createVad(recAt, m.vad?.floor() ?? floor, null, null, least) }) as Mic;
 }
 
 /** What the open recording of `m` holds so far, with `speech` in it (absolute times); it records on, and nothing is taken out of it. */

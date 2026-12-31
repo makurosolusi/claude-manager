@@ -75,6 +75,18 @@ describe("voice activity", () => {
     // the floor carries over to the next recording
     expect(createVad(0, noisy.floor()).floor()).toBe(noisy.floor());
   });
+
+  test("the louder sound of his turn has its own least level; the room's noise and the probability decide as before", () => {
+    const lifted = () => createVad(0, QUIET, null, 0, CONV.LIFTED_MIN_LEVEL);
+    expect(run(lifted(), 0, 1000, 0.02).out).not.toContain("speech");
+    expect(run(lifted(), 0, 1000, 0.035).out).toContain("speech");
+    expect(run(createVad(0, QUIET), 0, 1000, 0.02).out).toContain("speech"); // the raw sound
+    const sure = lifted();
+    for (let t = 0; t < 1000; t += CONV.TICK_MS) sure.feed({ rms: 0.005, prob: 0.9 }, t);
+    expect(sure.heard()).toBeGreaterThan(0);
+    expect([thresholdOf(null), thresholdOf(null, CONV.LIFTED_MIN_LEVEL)]).toEqual([0.015, 0.03]);
+    expect(thresholdOf(0.02, CONV.LIFTED_MIN_LEVEL)).toBeCloseTo(0.06);
+  });
 });
 
 describe("end words", () => {

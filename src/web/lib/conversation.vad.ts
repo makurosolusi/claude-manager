@@ -44,6 +44,8 @@ export const CONV = {
   PLAY_GRACE_MS: 2000,
   /** Lowest level that counts as speech, and how far above the room's noise speech must be. */
   MIN_LEVEL: 0.015,
+  /** The same for his turn's louder sound: at 0.015 the noise of a loud room, lifted, counted as a voice in 59 of 96 tries, at 0.03 in none. */
+  LIFTED_MIN_LEVEL: 0.03,
   FLOOR_TIMES: 3,
   /** Weight of one quiet frame in the running noise floor. */
   FLOOR_WEIGHT: 0.05,
@@ -129,12 +131,12 @@ export function rmsOf(buf: Float32Array): number {
   return Math.sqrt(sum / buf.length);
 }
 
-/** The level that counts as speech for a noise floor (null: nothing heard yet). */
-export const thresholdOf = (floor: number | null): number => Math.max(CONV.MIN_LEVEL, (floor ?? 0) * CONV.FLOOR_TIMES);
+/** The level that counts as speech for a noise floor (null: nothing heard yet), never under `least`. */
+export const thresholdOf = (floor: number | null, least: number = CONV.MIN_LEVEL): number => Math.max(least, (floor ?? 0) * CONV.FLOOR_TIMES);
 
 /** True when reading `h` is speech: the probability with hysteresis (`inSpeech`: the last reading was speech), else the level. */
-export const isSpeech = (h: Hear, floor: number | null, inSpeech: boolean): boolean =>
-  h.prob !== null ? h.prob >= (inSpeech ? CONV.PROB_OFF : CONV.PROB_ON) : h.rms >= thresholdOf(floor);
+export const isSpeech = (h: Hear, floor: number | null, inSpeech: boolean, least?: number): boolean =>
+  h.prob !== null ? h.prob >= (inSpeech ? CONV.PROB_OFF : CONV.PROB_ON) : h.rms >= thresholdOf(floor, least);
 
 export type VadResult = "quiet" | "speech" | "end" | "idle" | "max";
 export interface Vad {
@@ -157,8 +159,8 @@ export interface Vad {
 
 /** A detector for one recording that started at `t0`; `floor` carries the room's noise over from the last one. `speechAt`: speech is
  *  already known to have started then (the owner talked over a reply, T-877), so a short pause after it ends the turn; `clearSoFar`: its
- *  clear voice up to now. */
-export function createVad(t0: number, floor: number | null = null, speechAt: number | null = null, clearSoFar: number | null = null): Vad {
+ *  clear voice up to now; `least`: the lowest level that counts as speech, MIN_LEVEL when not given. */
+export function createVad(t0: number, floor: number | null = null, speechAt: number | null = null, clearSoFar: number | null = null, least?: number): Vad {
   let noise = floor;
   let run: number | null = null; // start of the current speech stretch, before speech is confirmed
   let started: number | null = speechAt;
@@ -176,7 +178,7 @@ export function createVad(t0: number, floor: number | null = null, speechAt: num
   return {
     feed(level, t, endMs = CONV.END_SILENCE_MS) {
       const h = hearOf(level);
-      const loud = (was = isSpeech(h, noise, was));
+      const loud = (was = isSpeech(h, noise, was, least));
       if (last === null && segs[0]) segs[0].to = t; // known speech goes on up to the first reading, or the clip would miss a part
       if (started === null && run === null) clear = 0; // counted from the start of a stretch
       clear = addClear(clear, h, last === null ? 0 : t - last);
