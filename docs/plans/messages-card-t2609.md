@@ -77,4 +77,6 @@ Changed against "Decided" above:
 
 **What it says:** "3 unread" · "New messages" (badge is no number) · "No unread badge" · "No chat app is running on this Mac." · "Turn on Mouse & keyboard to see unread numbers." + button · "Accessibility is off, so the numbers can't be read." + button · "Not known since 14:02." / "Not read yet." · "Your browser blocked the window." + link.
 
-**Still to check:** bundle ids, web addresses and phone links of each app; whether a site's COOP header breaks the second click (a new window instead of the same one).
+**Checked since:** bundle ids, web pages and phone links are in the research note, section 8. WhatsApp and Slack cut our reference to their window, so a second click would open a second one. Therefore: on the Mac where the real app runs, a click brings the real app forward (`open`), no window. Elsewhere the page remembers for this visit that it opened that app and the button says "Open again", so a second window is his choice, never a surprise.
+
+**Still to check:** the phone links on a real iPhone and Android.

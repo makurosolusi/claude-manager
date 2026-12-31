@@ -99,3 +99,29 @@ Nothing was tested with a real account. The reading assumes an established accou
 | Coexistence + Cloud API | yes | none to low for allowed use; business rules apply | 1,000 service free/month, then about Rp356.65 (L) | webhook only; not measured | yes, new ones; no groups | yes | yes |
 | EU third-party chats | yes, EEA partners only | not available to this app | - | - | - | - | mobile |
 | macOS notification database | no public API | none at the services (nothing touches them) | free | not found | previews only | no | yes, via dashboard |
+
+## 8. App ids, web pages and phone links
+Looked up 31 Dec 2026. H/M/L = confidence. "S" = search summary only. Homebrew casks (`github.com/Homebrew/homebrew-cask/tree/master/Casks`) are the source of the H ids. Mail and Messages were read from the apps on this Mac.
+
+| App | Mac bundle id | Web page | Phone link |
+|---|---|---|---|
+| WhatsApp | `net.whatsapp.WhatsApp` H | web.whatsapp.com H | `whatsapp://` works in practice, not documented |
+| Telegram | `ru.keepcoder.Telegram` H | web.telegram.org H | `tg://` ([docs](https://core.telegram.org/api/links); the bare chat list is not documented) M |
+| Telegram Desktop / Lite | `com.tdesktop.Telegram` H / `org.telegram.desktop` L | same | same |
+| Slack | `com.tinyspeck.slackmacgap` H | app.slack.com H | `slack://open` ([docs](https://docs.slack.dev/interactivity/deep-linking/)) H |
+| Discord | `com.hnc.Discord` H | discord.com/app H | `discord://` L |
+| Teams | `com.microsoft.teams2` M | teams.cloud.microsoft (work), teams.live.com (personal) M | `msteams://` L |
+| Outlook | `com.microsoft.Outlook` H | outlook.office.com (work), outlook.live.com (personal) M | `ms-outlook://` L |
+| LINE | `jp.naver.line.mac` M | none | `https://line.me/R/nv/chat` ([docs](https://developers.line.biz/en/docs/line-login/using-line-url-scheme/)) H |
+| Signal | `org.whispersystems.signal-desktop` H | none M | `sgnl://` L |
+| WeChat | `com.tencent.xinWeChat` H | web.wechat.com M (some accounts blocked) | `weixin://` L |
+| Zalo | `com.vng.zalo` H | chat.zalo.me M | not found |
+| KakaoTalk | `com.kakao.KakaoTalkMac` M | none L | `kakaotalk://` L |
+| Messenger | `com.facebook.archon` L | facebook.com/messages M (messenger.com ended April 2026) | `fb-messenger://` L |
+| Messages | `com.apple.MobileSMS` H | none | not found |
+| Mail | `com.apple.mail` H | icloud.com/mail for iCloud accounts M | `message://` L |
+| Google Chat | not found (a Chrome web app) | chat.google.com M | not found |
+
+- **App missing on the phone:** Android Chrome does nothing, but an `intent:` link can name a fallback page ([Chrome](https://developer.chrome.com/docs/android/intents)). iPhone Safari shows "address is invalid" (S). The LINE https link opens a download page.
+- **A second click can't bring the same window forward for WhatsApp and Slack.** Their pages send `Cross-Origin-Opener-Policy: same-origin`, which cuts our reference to the window and clears its name. Discord sends `same-origin-allow-popups`, Telegram's `/k/` sends none (headers read 31 Dec).
+- **Category in the app's own file:** Messages and Telegram Desktop are "social-networking", Mail is "productivity". WhatsApp and the native Telegram: unknown, so both must be in our table.
