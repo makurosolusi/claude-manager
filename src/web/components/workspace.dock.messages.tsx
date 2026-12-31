@@ -34,7 +34,7 @@ const SAY = words(
   {
     unread: (n: string) => `${n} unread`, fresh: "New messages", none: "No unread badge", unreadable: "Couldn't be read",
     one: "unread message", many: "unread messages",
-    off: { line: "The numbers show while Mouse & keyboard is on.", go: "Open Mouse & keyboard" }, permission: { line: "This Mac doesn't allow reading the numbers yet.", go: "Open the permission" },
+    off: { line: "The numbers show while Mouse & keyboard is on.", go: "Open Mouse & keyboard" }, permission: { line: "This Mac doesn't allow reading the numbers yet.", go: "Open the permission", short: "Needs a permission" },
     since: (at: string) => `Not known since ${at}.`, never: "Not read yet.", noApps: "No chat app is running on this Mac.",
     list: "Chat apps", apps: "your chat apps", onMac: "Open it on the Mac", again: "Open again", open: (name: string) => `Open ${name}`,
     blocked: "Your browser blocked the window.", failed: (name: string) => `Couldn't open ${name}.`, retry: "Try again",
@@ -43,7 +43,7 @@ const SAY = words(
   {
     unread: (n) => `${n} belum dibaca`, fresh: "Ada pesan baru", none: "Tidak ada tanda baru", unreadable: "Belum diketahui",
     one: "pesan belum dibaca", many: "pesan belum dibaca",
-    off: { line: "Angka pesan terlihat saat Mouse dan keyboard menyala.", go: "Buka Mouse dan keyboard" }, permission: { line: "Mac ini belum mengizinkan angka pesan dibaca.", go: "Buka izinnya" },
+    off: { line: "Angka pesan terlihat saat Mouse dan keyboard menyala.", go: "Buka Mouse dan keyboard" }, permission: { line: "Mac ini belum mengizinkan angka pesan dibaca.", go: "Buka izinnya", short: "Perlu izin" },
     since: (at) => `Tidak diketahui sejak ${at}.`, never: "Belum terbaca.", noApps: "Tidak ada aplikasi chat yang berjalan di Mac ini.",
     list: "Aplikasi chat", apps: "aplikasi chat Anda", onMac: "Buka di Mac-nya", again: "Buka lagi", open: (name) => `Buka ${name}`,
     blocked: "Browser memblokir jendelanya.", failed: (name) => `${name} tidak bisa dibuka.`, retry: "Coba lagi",
@@ -106,7 +106,7 @@ export function tallyText({ state, apps }: MessagesAnswer, { rows }: Tally): { t
   const wrote = rows.filter(isUnread);
   const more = wrote.length - CLOSED_NAMES;
   if (wrote.length) return { text: [...wrote.slice(0, CLOSED_NAMES).map(withNumber), ...(more > 0 ? [`+${fmtInt(more)}`] : [])].join(" · "), news: true };
-  if (rows.some((a) => a.badge === null) || (!apps.length && (state === "failed" || state === "permission"))) return { text: t.unreadable, news: true };
+  if (rows.some((a) => a.badge === null) || (!apps.length && (state === "failed" || state === "permission"))) return { text: state === "permission" ? t.permission.short : t.unreadable, news: true };
   return { text: rows.length ? t.none : "", news: false };
 }
 
@@ -139,7 +139,7 @@ export const LINK = "focus-ring rounded-sm underline underline-offset-4";
 function StateLine({ state, at, apps }: MessagesAnswer) {
   const t = SAY();
   if (state === "off" || state === "permission") return (
-    <div className={cn("flex flex-wrap items-center gap-2", TAP_ROW)}>
+    <div className={cn("flex flex-wrap items-center gap-2 pb-1", TAP_ROW)}>
       <p className={QUIET}>{t[state].line}</p>
       <a href={DESKTOP_HREF} className={cn(buttonVariants({ size: "xs", variant: "outline" }), TAP)}>{t[state].go}</a>
     </div>

@@ -282,9 +282,9 @@ describe("the states, with the bot not linked, linked and with an unsent message
       expect(said().includes("claude-manager on Telegram")).toBe(b !== UNLINKED);
       expect(said()).not.toMatch(/Couldn't be read|The Telegram bot is not linked/);
       expect(markupOf(box).includes('href="#/desktop"')).toBe(state === "off" || state === "permission");
-      const unread = a.state === "failed" || a.state === "permission";
-      expect(card.meta!.startsWith("Couldn't be read")).toBe(unread);
-      if (name === "unsent") expect(card.meta).toBe(unread ? "Couldn't be read · 1 message could not be sent" : "1 message could not be sent");
+      const why = a.state === "failed" ? "Couldn't be read" : a.state === "permission" ? "Needs a permission" : "";
+      expect(/^(Couldn't be read|Needs a permission)?/.exec(card.meta!)![0]).toBe(why);
+      if (name === "unsent") expect(card.meta).toBe(why ? `${why} · 1 message could not be sent` : "1 message could not be sent");
       expect(count()).toBe(name === "unsent" ? "1" : undefined);
       setCurrentLang("id");
       await later(a);
