@@ -1,5 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { Server, WebSocketHandler } from "bun";
+import { onChatsChanged, throttled } from "../chats/chats.signal.ts";
+import { CHATS_FRAME_MS } from "../chats/chats.types.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { hostOf, requestInfo } from "./access.guard.ts";
 import { ownerElsewhere } from "./desktop.remote.ts";
@@ -109,6 +111,10 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
       for (const ws of sockets) if (ws.data.hello) send(ws, frame);
     }, CHANGED_BURST_MS);
   });
+  const chatsFrames = throttled(() => {
+    for (const ws of sockets) if (ws.data.hello) send(ws, { type: "chats" });
+  }, CHATS_FRAME_MS);
+  const offChats = onChatsChanged(chatsFrames.hit);
 
   const local = LOCAL_HOSTS.map((h) => `${h}:${port}`);
   // Read from `access` on every upgrade: the computer's addresses can change while the dashboard runs.
@@ -220,6 +226,8 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
       offRevoke();
       offBump();
       if (burst) clearTimeout(burst);
+      offChats();
+      chatsFrames.stop();
       clearInterval(revokeTimer);
       clearInterval(windowTimer);
       windows.flush();

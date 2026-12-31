@@ -34,6 +34,7 @@ import { nodesModule } from "./nodes.api.ts";
 import { centralModule } from "./central.api.ts";
 import { peersModule } from "./peers.api.ts";
 import { peopleModule } from "./people.api.ts";
+import { chatsModule as ownChatsModule } from "./chats.api.ts";
 import { remotesModule } from "./remotes.api.ts";
 import { remotesForwardsModule } from "./remotes.forwards.api.ts";
 import { remotesTestModule } from "./remotes.test.api.ts";
@@ -170,6 +171,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   centralModule, // /api/central (exact path; GET overview, POST open)
   peersModule, // /api/peers and /api/peers/{threads[/:id],post,open,name,hide,block,unblock,unlink,invite,join,refresh} (own prefix, no overlap)
   peopleModule, // /api/people-chat[/files[/:id]|/settings|/:device[/send|/read|/messages/:id]] (own prefix, no overlap)
+  ownChatsModule, // /api/chats[/link|/password|/:chat[/avatar|/photo/:message|/send|/read]] (own prefix, no overlap)
   browserModule, // /api/browser/{sessions,profiles}[/:id|/:name[/login]] (own prefix, no overlap)
   desktopModule, // /api/desktop[/seen|/{enable,disable,stop,open,repair,answer,allow,agent}] (own prefix, no overlap)
   remotesForwardsModule, // /api/remotes/:name/forwards[/:local] and /api/remotes/_ports/:port; before remotesModule, whose :name route would match first
