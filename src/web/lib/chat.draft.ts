@@ -72,6 +72,16 @@ export function clearDraft(key: string, s?: DraftStore): void {
   try { store(s)?.removeItem(PREFIX + key); } catch { /* storage unavailable: nothing was kept */ }
 }
 
+/** Forgets every draft whose key begins with `prefix`. */
+export function clearDrafts(prefix: string, s?: DraftStore): void {
+  const st = store(s);
+  if (!st) return;
+  try {
+    const keys = Array.from({ length: st.length }, (_, i) => st.key(i));
+    for (const k of keys) if (k?.startsWith(PREFIX + prefix)) st.removeItem(k);
+  } catch { /* storage unavailable: nothing was kept */ }
+}
+
 /** Removes drafts older than `DRAFT_TTL_MS` and unreadable ones. Returns how many went. */
 export function pruneDrafts(now = Date.now(), s?: DraftStore): number {
   const st = store(s);

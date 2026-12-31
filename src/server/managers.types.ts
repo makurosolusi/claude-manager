@@ -1,3 +1,4 @@
+import type { ChatsFrame } from "../chats/chats.types.ts";
 import type { DriveActiveFrame, DriveResultFrame } from "../host/drive.types.ts";
 import type { Warning } from "../host/health.ts";
 import type { HostEvent, ManagerRecord } from "../host/host.types.ts";
@@ -221,6 +222,7 @@ export type ServerFrame =
   | { type: "pong" }
   /** Sent after `ready` and after data changes: counters only (topics.ts), never content. */
   | ({ type: "changed" } & Versions)
+  | ChatsFrame
   | { type: "revoked" }
   | { type: "error"; managerId?: string; status?: number; error: string }
   /** A refused terminal action (`id` = the manager): 400 bad frame, 403 no input rights, else the host's status (503 host down). */

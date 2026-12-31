@@ -119,7 +119,7 @@ function keptPictures(data: unknown): unknown {
 
 /** Not kept, with all below them; `NEVER_OLD` (api.store.ts) is added to these. */
 export const NEVER: readonly string[] = [
-  "/api/config", "/api/people-chat", "/api/peers", "/api/telegram", "/api/messages", "/api/workspace/files", "/api/workspace/changes/diff",
+  "/api/config", "/api/people-chat", "/api/chats", "/api/peers", "/api/telegram", "/api/messages", "/api/workspace/files", "/api/workspace/changes/diff",
   "/api/whatsnew", "/api/update", "/api/autopilot", "/api/decisions", "/api/budget", "/api/claude/mcp", "/api/claude/binary",
   // About this very moment, or what a tool said.
   "/api/since/now", "/api/managers/outside", "/api/machine/processes", "/api/nodes", "/api/remotes", "/api/windows", "/api/tools/recent",

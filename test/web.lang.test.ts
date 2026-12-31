@@ -120,6 +120,13 @@ const DONE: readonly string[] = [
   "components/chat.system.tsx",
   "components/chat.tool.blocks.tsx",
   "components/chat.tool.group.tsx",
+  "components/chats.connect.tsx",
+  "components/chats.face.tsx",
+  "components/chats.list.tsx",
+  "components/chats.thread.header.tsx",
+  "components/chats.thread.rows.tsx",
+  "components/chats.thread.tsx",
+  "components/chats.view.tsx",
   "components/claude.connection.tsx",
   "components/claude.connections.backups.tsx",
   "components/claude.connections.form.tsx",
@@ -596,6 +603,11 @@ const DONE: readonly string[] = [
   "lib/chat.search.client.ts",
   "lib/chat.system.ts",
   "lib/chat.tool.line.ts",
+  "lib/chats.connect.say.ts",
+  "lib/chats.paste.ts",
+  "lib/chats.store.ts",
+  "lib/chats.use.ts",
+  "lib/chats.words.ts",
   "lib/claude.retry.ts",
   "lib/companion.mouth.ts",
   "lib/companion.pip.ts",
@@ -819,6 +831,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   "components/notes.slash.menu.tsx": ["auto auto auto auto"],
   // A class string, never shown.
   "components/chat.preview.tsx": ["@container w-xl max-w-full"],
+  "components/chats.connect.tsx": ["Desktop", "Ctrl+"], // the platform's name on Telegram's English form; a key
+  "components/chats.thread.tsx": ["event 9"], // tells runs of one sender apart, never shown
   // Sent to the manager as the chat message, not shown as interface text.
   "lib/notes.actions.use.ts": ["Please summarise this note for me and file any follow-ups as requests (request_file). The note:"],
   // A time zone name handed to Intl.

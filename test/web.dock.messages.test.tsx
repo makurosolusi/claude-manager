@@ -65,6 +65,7 @@ beforeAll(() => {
       return typeof answer === "number" ? Response.json({ error: "broken" }, { status: answer }) : Response.json(answer);
     }
     if (answer === "offline") throw new TypeError("Failed to fetch");
+    if (url === "/api/chats") return Response.json({ error: "Only the owner can do this.", code: "agent" }, { status: 403 }); // the card without his Telegram conversations; with them: web.chat.card.card.test.tsx
     return typeof botAnswer === "number" ? Response.json({ error: "broken" }, { status: botAnswer }) : Response.json(botAnswer);
   });
 });
@@ -95,7 +96,7 @@ function close() { flushSync(() => root?.unmount()); root = null; }
 async function later(a: typeof answer) { close(); await open(a); }
 const click = (text: string) => flushSync(() => press(box, text));
 const said = () => box.textContent!;
-const rows = (): string[] => [...markupOf(box).matchAll(/class="truncate text-sm">([^<]*)</g)].map((m) => m[1]!);
+const rows = (): string[] => [...markupOf(box).matchAll(/class="min-w-0 flex-auto truncate text-sm">([^<]*)</g)].map((m) => m[1]!);
 const count = () => card.count && countText(card.count);
 
 test("the card's title in both languages", () => {

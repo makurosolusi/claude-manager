@@ -33,17 +33,20 @@ export function cutLong(text: string): string | null {
   return cut.length < text.length ? cut.replace(/[\ud800-\udbff]$/, "") : null;
 }
 
-/** A message as the page keeps it; one still on its way to this computer's dashboard has a `local` key. */
-export type ShownMessage = MessageView & { local?: { key: string; progress: number | null; error: string | null; url: string | null } };
+/**
+ * A message as the page keeps it; one still on its way to this computer's dashboard has a `local` key. `unsure`: no answer came, so a
+ * failed one may have arrived after all; `error` is then the whole line, without "Not sent". `note`: what goes on by itself while it waits.
+ */
+export type ShownMessage = MessageView & { local?: { key: string; progress: number | null; error: string | null; url: string | null; unsure?: boolean; note?: string | null } };
 export const rowKey = (m: Pick<ShownMessage, "id" | "mine">): string => `${m.mine ? "m" : "t"}-${m.id}`;
 
-export interface RowItem { id: string; at: string; msg: ShownMessage }
-export type ChatDay = DayGroup<RowItem>;
+export interface RowItem<M extends ShownMessage = ShownMessage> { id: string; at: string; msg: M }
+export type ChatDay<M extends ShownMessage = ShownMessage> = DayGroup<RowItem<M>>;
 
-/** Messages in days and runs of one sender. The unread line at `lineSeq` also ends a run. */
-export function chatDays(messages: readonly ShownMessage[], now: number, lineSeq: number | null): ChatDay[] {
-  const rows = messages.map((msg): RowItem => ({ id: rowKey(msg), at: new Date(msg.at).toISOString(), msg }));
-  return groupRuns(rows, now, ({ msg }) => `${msg.mine}/${lineSeq !== null && msg.seq >= lineSeq}`);
+/** Messages in days and runs of one sender. The unread line at `lineSeq` also ends a run. `senderOf`: tells the others apart where there is more than one. */
+export function chatDays<M extends ShownMessage>(messages: readonly M[], now: number, lineSeq: number | null, senderOf: (m: M) => string = () => ""): ChatDay<M>[] {
+  const rows = messages.map((msg): RowItem<M> => ({ id: rowKey(msg), at: new Date(msg.at).toISOString(), msg }));
+  return groupRuns(rows, now, ({ msg }) => `${msg.mine}/${lineSeq !== null && msg.seq >= lineSeq}/${senderOf(msg)}`);
 }
 
 /** Their messages from `seq` on. */

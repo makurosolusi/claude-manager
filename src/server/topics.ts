@@ -39,6 +39,7 @@ const QUIET_PATTERNS: readonly RegExp[] = [
   /^\/api\/recordings(\/\w{8,32}\/(parts|state|retry))?$/,
   /^\/api\/notes\/\w{8,32}$/,
   /^\/api\/people-chat\/[^/]+\/(send|read)$/,
+  /^\/api\/chats\//, // the page hears of these by their own frame (ChatsFrame)
 ];
 
 export function topicOf(path: string): Topic {

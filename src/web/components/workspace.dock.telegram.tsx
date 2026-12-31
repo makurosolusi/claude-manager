@@ -1,12 +1,19 @@
+import type { ReactNode } from "react";
 import { CircleHelp, Send, TriangleAlert, WifiOff } from "lucide-react";
+import type { ChatRow } from "../../chats/chats.types.ts";
 import { Mark } from "@/components/workspace.dock.marks.tsx";
 import { TAP } from "@/components/card.actions.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { TelegramBubble } from "@/components/telegram.bubble.tsx";
 import { cardCount, NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
-import { hasApps, isUnread, LINK, MessagesApps, noAppsText, tallyCount, tallyText, useMessages } from "@/components/workspace.dock.messages.tsx";
+import { hasApps, isUnread, LINK, MessagesApps, named, noAppsText, tallyCount, tallyText, useMessages, withoutTelegram } from "@/components/workspace.dock.messages.tsx";
+import { newestFirst } from "@/components/chats.list.tsx";
+import { ChatsCard, ChatsNotice, ChatsPanel } from "@/components/chats.view.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET, ShowMore } from "@/components/show.more.tsx";
+import { CHATS_SAY } from "@/lib/chats.say.ts";
+import { useChats, useChatsPart, type ChatsPart } from "@/lib/chats.use.ts";
+import { chatTitle } from "@/lib/chats.words.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { useNow } from "@/lib/now.ts";
@@ -104,26 +111,44 @@ const isUnlinked = (page: TgHistoryPage | null): boolean => !!page && !page.host
 
 const useBot = (on: boolean) => useDockRead(readRecent, { on, ms: TELEGRAM_WIDGET_POLL_MS, name: "card:telegram" });
 
-/** The Messages card: his chat apps, then the bot's part: what could not be sent and the latest messages. */
+/** Letters of a conversation's name on the closed card, so a long one leaves room for the next. */
+const CLOSED_NAME_MAX = 28;
+/** "Ana 2" */
+function unreadName(chat: ChatRow): string {
+  const letters = [...chatTitle(chat)];
+  return `${letters.length > CLOSED_NAME_MAX ? `${letters.slice(0, CLOSED_NAME_MAX - 1).join("").trimEnd()}…` : letters.join("")} ${fmtInt(chat.unread)}`;
+}
+const readyOf = ({ state }: ChatsPart) => (state?.step === "ready" ? state : null);
+
+/** The Messages card: his Telegram conversations and chat apps, then the bot's part: what could not be sent and the latest messages. */
 export function useTelegramCard(on: boolean): CardView {
-  const messages = useMessages(on);
+  const chats = useChatsPart(on);
+  const ready = readyOf(chats);
+  const watched = chats.trouble?.kind === "watched";
+  // As with the apps: after a failed read the old numbers stay inside the card.
+  const known = chats.trouble ? null : ready;
+  const wrote = (known?.chats ?? []).filter((c) => c.unread > 0 && !c.muted).sort(newestFirst).map(unreadName);
+  const all = useMessages(on);
+  const messages = ready ? withoutTelegram(all) : all;
   const { data, tally } = messages;
   const { data: page, fail, okAt, reload } = useBot(on);
   const failed = unsent(page, useNow());
   const facts = { fail, okAt };
   const last = page?.linked ? widgetMeta(page) : "";
   // Only what a half's last read said: after a failed one its old numbers stay inside the card, under their notice.
-  const line = closedLine(data && tally && !messages.fail ? tallyText(data, tally) : { text: "", news: false }, fail ? "" : last, fail ? 0 : failed.length);
+  const counted = messages.fail ? null : tally;
+  const line = closedLine(data && counted ? tallyText(data, counted, wrote) : { text: named(wrote), news: wrote.length > 0 }, fail ? "" : last, fail ? 0 : failed.length);
   const broken = [facts, messages].filter((half) => half.fail);
   const offline = broken.find((half) => half.fail?.offline);
   // A half that failed does not blank the line of the other one; a server that is gone is always told, by the column.
   const told = line ? offline : broken.find((half) => !half.fail?.offline) ?? offline;
-  const apps = hasApps(messages);
-  const unlinked = apps && isUnlinked(page);
-  const quiet = unlinked ? noAppsText(data!) : widgetMeta(page);
+  /** Something of his own stands above the bot's part. */
+  const above = !!ready || hasApps(messages);
+  const unlinked = above && isUnlinked(page);
+  const quiet = ready ? (known ? CHATS_SAY().allRead : SAY().unknown) : unlinked ? noAppsText(data!) : widgetMeta(page);
   const bot = (
     <>
-      {apps && !unlinked && <BotHeading />}
+      {above && !unlinked && <BotHeading />}
       {page && <StaleNote what={SAY().stale} facts={facts} onRetry={() => void reload()} />}
       {failed.length > 0 && <UnsentView rows={failed} />}
       {unlinked ? <BotUnlinked /> : <TelegramWidgetView page={page} error={fail && !fail.offline ? fail.message : null} onRetry={() => void reload()} />}
@@ -132,27 +157,37 @@ export function useTelegramCard(on: boolean): CardView {
   return {
     facts: {
       fail: told?.fail ?? null, okAt: (told ?? facts).okAt,
-      loading: on && ((!page && !fail) || (!data && !messages.fail)),
-      content: (!!page?.linked && chatRows(page).length > 0) || !!tally?.rows.length,
-      still: failed.length === 0 && !tally?.rows.some(isUnread),
+      loading: on && ((!page && !fail) || (!data && !messages.fail) || (!chats.state && !chats.trouble)),
+      content: (!!page?.linked && chatRows(page).length > 0) || !!tally?.rows.length || !!ready?.chats.length || watched,
+      // Reading the last unread message must not fold the card around the conversation he has open, nor hiding the chats over the reason.
+      still: failed.length === 0 && !tally?.rows.some(isUnread) && !wrote.length && !chats.open && !watched,
     },
-    count: (tally && !messages.fail ? tallyCount(tally) : undefined) ?? (fail ? undefined : telegramCount(failed)),
+    count: tallyCount({ sum: (counted?.sum ?? 0) + (known?.unread ?? 0), least: !!counted?.least }) ?? (fail ? undefined : telegramCount(failed)),
     unread: SAY().unchecked,
     meta: line || (told ? last || SAY().unknown : quiet || SAY().none),
-    warn: !messages.fail && !!tally?.rows.some(isUnread),
-    body: <><MessagesApps messages={messages} />{apps ? <div className={BOT_PART}>{bot}</div> : bot}</>,
+    privateMeta: true,
+    warn: !!counted?.rows.some(isUnread) || wrote.length > 0,
+    body: <ChatsCard><MessagesApps messages={messages} />{above ? <div className={BOT_PART}>{bot}</div> : bot}</ChatsCard>,
   };
 }
 
-/** The expanded layer: the chat apps, then the bot's full conversation, composer included. */
+/** The expanded layer: his conversations beside the open one, or the chat apps with the bot's full conversation; only the latter without a linked Telegram. */
 export function TelegramPanel() {
-  const messages = useMessages(true);
+  const chats = useChats(true);
+  if (chats.state?.step === "ready" || chats.thread) return <ChatsPanel view={chats} bot={<BotPanel linked />} />;
+  return <BotPanel notice={<ChatsNotice view={chats} />} />;
+}
+
+/** The chat apps, then the bot's full conversation, composer included. */
+function BotPanel({ linked = false, notice }: { /** His Telegram has its own place. */ linked?: boolean; /** Above the apps. */ notice?: ReactNode }) {
+  const all = useMessages(true);
+  const messages = linked ? withoutTelegram(all) : all;
   const { data: page } = useBot(true);
-  if (hasApps(messages) && isUnlinked(page)) return <><MessagesApps messages={messages} /><div className={BOT_PART}><BotUnlinked /></div></>;
+  if (hasApps(messages) && isUnlinked(page)) return <>{notice}<MessagesApps messages={messages} /><div className={BOT_PART}><BotUnlinked /></div></>;
   return (
     // min-h-0: in a low window the panel gets smaller than its height, so the composer stays in view.
     <div className="flex h-[min(80dvh,48rem)] min-h-0 min-w-0 flex-col gap-2">
-      <div className="-m-1 max-h-1/2 shrink-0 overflow-y-auto p-1 empty:hidden"><MessagesApps messages={messages} /></div>
+      <div className="-m-1 max-h-1/2 shrink-0 overflow-y-auto p-1 empty:hidden">{notice}<MessagesApps messages={messages} /></div>
       {hasApps(messages) && <div className={BOT_PART}><BotHeading /></div>}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg bg-card"><TelegramView /></div>
     </div>

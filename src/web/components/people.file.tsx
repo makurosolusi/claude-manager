@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Download, File as FileIcon, FileArchive, FileAudio, FileText, FileVideo, ImageOff, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { FileView } from "../../people/people.types.ts";
 import { Lightbox } from "@/components/chat.lightbox.tsx";
@@ -86,7 +86,7 @@ export function PeopleFile({ message, name, now, get }: FileProps) {
 }
 
 /** Blobs of pictures as addresses, only when their first bytes are really a picture; freed when the row goes. */
-function usePicture(id: string | null, get: GetFile): { src: string | null; error: string | null } {
+export function usePicture(id: string | null, get: GetFile): { src: string | null; error: string | null } {
   const [state, setState] = useState<{ src: string | null; error: string | null }>({ src: null, error: null });
   useEffect(() => {
     if (!id) return;
@@ -107,8 +107,8 @@ function usePicture(id: string | null, get: GetFile): { src: string | null; erro
 }
 
 /** True once the element came near the visible part of its scroller; stays true. */
-function useNear() {
-  const ref = useRef<HTMLButtonElement>(null);
+export function useNear<E extends Element>() {
+  const ref = useRef<E>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
     if (near || !ref.current) return;
@@ -124,16 +124,16 @@ function useNear() {
 const BOX_EDGE = 300;
 const NO_SHAPE: Size = { width: 4, height: 3 };
 export function pictureBox(size: Size | null): { width: number; aspectRatio: string } {
-  const { width, height } = size ?? NO_SHAPE;
-  // Very long or wide pictures are cropped here and whole in the viewer.
-  const ratio = Math.min(2.2, Math.max(0.6, width / height));
+  const { width, height } = size && size.width > 0 && size.height > 0 ? size : NO_SHAPE;
+  // A phone's whole screen fits; longer or wider pictures are cropped here and whole in the viewer.
+  const ratio = Math.min(2.2, Math.max(0.45, width / height));
   return { width: fitInto({ width: 1000 * ratio, height: 1000 }, BOX_EDGE).width, aspectRatio: String(ratio) };
 }
 
 /** A picture in a bubble: the preview at once, the picture when near; a click shows it large. */
-export function PeoplePicture({ message, name, now, get, bare }: FileProps & { /** No text under it: the time sits on the picture. */ bare: boolean }) {
+export function PeoplePicture({ message, name, now, get, over }: FileProps & { /** Lies on the picture's lower edge: the time, when no text is under it. */ over?: ReactNode }) {
   const { file, mine, local } = message;
-  const { ref, near } = useNear();
+  const { ref, near } = useNear<HTMLButtonElement>();
   const ready = !local && canOpen(file, mine);
   const { src, error } = usePicture(ready && near ? file.id : null, get);
   const thumb = useMemo(() => thumbView(file.thumb), [file.thumb]);
@@ -144,10 +144,10 @@ export function PeoplePicture({ message, name, now, get, bare }: FileProps & { /
   const said = ready ? null : local ? null : fileText(file, mine, name, now);
   return (
     <div className="flex max-w-full flex-col gap-1">
-      <button ref={ref} type="button" disabled={!full} onClick={() => setLarge(true)} aria-label={PEOPLE_SAY().showLarge(shown(file.name))} style={pictureBox(thumb?.size ?? null)}
+      <button ref={ref} type="button" disabled={!full} onClick={() => setLarge(true)} aria-label={PEOPLE_SAY().showLarge(shown(file.name))} style={pictureBox(file.shape ?? thumb?.size ?? null)}
         className={cn("focus-ring relative block max-w-full overflow-hidden rounded-md bg-foreground/10", full && "cursor-zoom-in")}>
-        {show ? <img src={show} alt="" draggable={false} className={cn("absolute inset-0 size-full object-cover", !full && "blur-xs")} /> : <span className="absolute inset-0 flex items-center justify-center text-muted-foreground"><ImageOff aria-hidden className="size-6" /></span>}
-        {bare && <span aria-hidden className="absolute inset-x-0 bottom-0 h-12 bg-linear-to-t from-black/50 to-transparent" />}
+        {show ? <img src={show} alt="" draggable={false} className={cn("absolute inset-0 size-full object-cover", !full && "blur-xs")} /> : (error || !ready) && <span className="absolute inset-0 flex items-center justify-center text-muted-foreground"><ImageOff aria-hidden className="size-6" /></span>}
+        {over && <><span aria-hidden className="absolute inset-x-0 bottom-0 h-12 bg-linear-to-t from-black/50 to-transparent" />{over}</>}
       </button>
       {part !== null && <Progress part={part} label={PEOPLE_SAY()[mine ? "sending" : "receiving"](shown(file.name))} />}
       {(said || error) && <p className={cn("max-w-72 px-1 text-xs", error ? "text-tone-danger-fg" : "text-muted-foreground")}>{error ?? said}</p>}
