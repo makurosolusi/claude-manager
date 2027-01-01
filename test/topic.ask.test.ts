@@ -52,8 +52,11 @@ describe("asking for a note's topic", () => {
     expect(namesTopic(call("m", { description: "fix (parent: T-4)" }))).toBeTrue();
     expect(namesTopic(call("m", { message: "task: T-4" }))).toBeTrue();
     expect(namesTopic(call("m", { summary: "task: T-4" }))).toBeTrue();
-    expect(namesTopic(call("m", { into: 4 }))).toBeTrue();
-    expect(namesTopic(call("m", { task: 4 }))).toBeTrue();
+    expect(namesTopic(call("m", { command: "ls", description: "T-4: list the files" }, "Bash"))).toBeTrue();
+    expect(namesTopic(call("m", { message: "go on", summary: "T-4: go on" }, "SendMessage"))).toBeTrue();
+    expect(namesTopic(call("m", { into: 4 }, "mcp__cm__request_file"))).toBeTrue();
+    expect(namesTopic(call("m", { task: 4 }, "mcp__cm__request_decide"))).toBeTrue();
+    expect(namesTopic(call("m", { task: 4 }, "Other"))).toBeFalse();
     expect(namesTopic(call("m", { ids: [4] }, "mcp__cm__tasks_close"))).toBeTrue();
     expect(namesTopic(call("m", { ids: [4] }, "mcp__cm__request_file"))).toBeTrue();
     expect(namesTopic(call("m", { ids: [] }, "mcp__cm__tasks_close"))).toBeFalse();
@@ -80,7 +83,7 @@ describe("asking for a note's topic", () => {
     expect(r.lines).toHaveLength(1);
   });
 
-  test("each chat has its own 10 minutes, and a forgotten one's memory goes", () => {
+  test("each chat has its own 10 minutes, also over a restart", () => {
     const r = rig();
     r.turn("a", note("m1", "x"));
     r.turn("b", note("m2", "x"));
@@ -88,6 +91,9 @@ describe("asking for a note's topic", () => {
     r.ask.drop("a");
     r.turn("a", note("m3", "x"));
     r.turn("b", note("m4", "x"));
+    expect(r.lines).toHaveLength(2);
+    r.clock.at += ASK_EVERY_MS;
+    r.turn("a", note("m5", "x"));
     expect(r.lines.map(([id]) => id)).toEqual(["a", "b", "a"]);
   });
 

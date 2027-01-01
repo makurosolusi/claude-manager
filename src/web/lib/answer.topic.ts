@@ -100,10 +100,10 @@ const agreed = (all: readonly TextTopic[]): TextTopic => (new Set(all.map(idOf))
 interface Turn { named: Named; his: Named; messages: Map<string, TextTopic>; strange: boolean }
 const newTurn = (): Turn => ({ named: new Map(), his: new Map(), messages: new Map(), strange: false });
 
-/** The requests that were open when the first of `items` came; none from an older host, which does not say. */
+/** The requests that were open when the first of `items` came; an older host does not say since when, so each of its requests may have been. */
 function openAt(topics: readonly Topic[], items: readonly TopicItem[]): Topic[] {
   const first = items.map((m) => m.at ?? Date.parse(m.ts ?? "")).find((ms) => ms > 0);
-  return topics.filter((t) => t.from !== undefined && (first === undefined ? t.to === undefined : t.from <= first && (t.to ?? Infinity) >= first));
+  return topics.filter((t) => (first === undefined ? t.to === undefined : (t.from ?? 0) <= first && (t.to ?? Infinity) >= first));
 }
 
 export interface TopicFacts {
@@ -165,19 +165,17 @@ export function topicsOf(items: readonly TopicItem[], topics: readonly Topic[] |
   let before = NONE;
   /** The answer the newest text stands in. */
   let saidIn: string | undefined;
-  const started = new Map<string, { named: Named; note?: Topic }>();
+  const started = new Map<string, Named>();
   /** The turn's newest piece is a call, so what comes now came while it worked. */
   let atWork = false;
   /** Nothing was said or called yet since the turn began. */
   let fresh = false;
 
   const ofEnded = (p: Extract<Piece, { kind: "ended" }>): TextTopic => {
-    const call = started.get(p.call ?? "");
-    if (call?.named.size) return only(call.named);
+    const named = started.get(p.call ?? "");
+    if (named?.size) return only(named);
     const run = topicOfRun(topics, p.call, p.run);
-    if (run) return { kind: "request", topic: run };
-    if (p.tasks.length) return only(requestsOf(p.tasks));
-    return call?.note ? { kind: "request", topic: call.note } : NONE;
+    return run ? { kind: "request", topic: run } : only(requestsOf(p.tasks));
   };
   const open = (topic: TextTopic, byHim: boolean) => {
     if (!atWork && !fresh) { turn = newTurn(); before = NONE; }
@@ -211,8 +209,15 @@ export function topicsOf(items: readonly TopicItem[], topics: readonly Topic[] |
 
   pieces.forEach((p, i) => {
     if (p.kind === "his") return open(ofHis(p.uuid, "replied"), true);
+    if (p.kind === "ended" && p.mid) {
+      const topic = ofEnded(p);
+      nameTopic(topic);
+      if (topic.kind === "none") { turn.strange = true; before = NONE; }
+      return;
+    }
     if (p.kind === "ended") return open(ofEnded(p), false);
     if (p.kind === "other") return open(NONE, false);
+    if (p.kind === "turn") { atWork = false; return; }
     if (p.kind === "stop") { turn = newTurn(); before = NONE; opened = []; atWork = false; return; }
     fresh = false;
     let about = out.get(p.msg);
@@ -224,7 +229,7 @@ export function topicsOf(items: readonly TopicItem[], topics: readonly Topic[] |
       name(named);
       const shown = [...named.values()].filter((t) => t !== undefined);
       about.calls.set(p.id, { named: shown, ...(note ? { note } : {}) });
-      started.set(p.id, { named, note });
+      started.set(p.id, named);
       for (const t of note ? [note] : shown) about.ids.add(t.id);
       return;
     }

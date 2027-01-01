@@ -1,5 +1,5 @@
 import type { UiEvent } from "../../host/chat.events.ts";
-import type { ChatState } from "./managers.model.ts";
+import type { ChatMessage, ChatState } from "./managers.model.ts";
 
 // Pending owner turns (PLAN/13 §2.2): `lifecycle` opens and closes them, a `turn_end` closes its own and idles the chat once none is left.
 
@@ -30,5 +30,22 @@ export function applyTurnEnd(s: ChatState, ev: TurnEnd): ChatState {
     costUsd: ev.costUsd > 0 ? ev.costUsd : s.costUsd,
     contextPct: ev.contextPct ?? s.contextPct,
     streaming: {},
+    ...(pending.length ? {} : { rested: true as const }),
   };
+}
+
+// Claude Code begins a turn of its own when a helper or a command ended, and sends no message for it: only this event, before the turn
+// or while another one is at work. The transcript has a line for it. Each waits here for the message after it, so the chat on screen
+// knows what the stored one knows (answer.topic.pieces.ts).
+
+/** A helper or a command ended. */
+export const applyEnded = (s: ChatState, ev: Extract<UiEvent, { type: "task" }>): ChatState => ({
+  ...s, woke: [...(s.woke ?? []), { run: ev.taskId, ...(ev.toolUseId ? { call: ev.toolUseId } : {}), ...(s.turn === "running" ? { mid: true as const } : {}) }],
+});
+
+/** Adds the rows of one message; the first takes along what ended before it, and that it begins a turn by itself. */
+export function withOpening({ woke, rested, ...s }: ChatState, rows: ChatMessage[]): ChatState {
+  const [first, ...rest] = rows;
+  if (!first) return { ...s, ...(woke ? { woke } : {}), ...(rested ? { rested } : {}) };
+  return { ...s, messages: [...s.messages, { ...first, ...(woke ? { woke } : {}), ...(rested && first.role === "assistant" ? { opens: true as const } : {}) }, ...rest] };
 }

@@ -1,6 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { explicitRef } from "../tasks/tasks.link.ts";
-import { parentOf } from "../tasks/tasks.mirror.ts";
+import { tasksNamed } from "../managers/call.tasks.ts";
 import { OPEN_STATUSES } from "../tasks/tasks.types.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { isRefusal } from "./host.condense.turns.ts";
@@ -14,19 +13,11 @@ export const ASK_EVERY_MS = 10 * 60_000;
 
 type Message = Extract<UiEvent, { type: "message" }>;
 
-const SAYS = ["description", "prompt", "message", "summary"] as const;
-const CLOSES: ReadonlySet<string> = new Set(["mcp__cm__tasks_close", "mcp__cm__request_file"]);
+/** Filing a message of his: the request it becomes has no number yet. */
+const FILES = /__request_file$/;
 
-/** Whether a call's input names a task. */
-function callNames(name: string, input: unknown): boolean {
-  const i = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
-  const said = SAYS.map((k) => i[k]).filter((v) => typeof v === "string").join("\n");
-  if ([explicitRef(said), parentOf(said)].some((ref) => ref && "id" in ref)) return true;
-  return Number.isInteger(i.into) || Number.isInteger(i.task) || (CLOSES.has(name) && Array.isArray(i.ids) && i.ids.length > 0);
-}
-
-/** Whether the event says what it is about: its own markers, or a call that names a task. Pure. */
-export const namesTopic = (ev: Message): boolean => !!ev.marks?.length || !!ev.refs?.length || ev.toolUses.some((t) => callNames(t.name, t.input));
+/** Whether the event says what it is about: its own markers, or a call that names a task as the page reads it. Pure. */
+export const namesTopic = (ev: Message): boolean => !!ev.marks?.length || !!ev.refs?.length || ev.toolUses.some((t) => FILES.test(t.name) || tasksNamed(t.name, t.input).length > 0);
 
 /** Whether `managerId` has an open request of the owner's. */
 export const hasOpenRequest = (db: Database, managerId: string): boolean =>
@@ -72,9 +63,9 @@ export function topicAsk(d: TopicAskDeps) {
       }
       if (done?.said && !done.named) ask(id);
     },
+    /** The chat's child is gone, and its message with it; the 10 minutes go on, or a chat that restarts often would be asked each time. */
     drop(id: string): void {
       open.delete(id);
-      asked.delete(id);
     },
   };
 }

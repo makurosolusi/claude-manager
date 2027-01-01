@@ -24,11 +24,14 @@ way that survives; and the app asks when it forgot.
    3. the one request the steps of the same answer name. Two requests = no fact; a step of a later answer came after more thought and
       does not count (that alone gave two wrong names); and when what just ended was about another request, the text is about both, so
       neither is said;
-   4. the first text after a helper or a command ended: the request that helper or command was started for;
+   4. the first text after a helper or a command ended: the request that helper or command was started for. In a chat that runs, no line
+      says that it ended, only the live message does; the page keeps it with the text that follows. Started without naming a request = not
+      said: the note above the hand-off is no proof. One that ends in the middle of a turn names no text, it only puts its request in play;
    5. the first text after a message of his: the request he replied about, else the request the message was filed under, but only when no other request is in play;
    6. the text before it in the same turn, only when no other request is in play.
    "In play" = named by a fact of kind 1 to 5 within the 40 texts before, this turn or not. What was named before the first message the
-   page has loaded is not known, so every request that was open at that time counts as named there (three wrong names came from this).
+   page has loaded is not known, so every request that was open at that time counts as named there (three wrong names came from this), and
+   one whose opening time an older host does not say counts as open.
    Otherwise it is not known, and the note says "Topic not named". Never the nearest guess.
 3. **Not a request.** A text that answers a message of his that is filed under no request (a question, "ok") has that message as its
    topic: "Answering: <its first words>"; a click goes to the message.
@@ -39,8 +42,8 @@ way that survives; and the app asks when it forgot.
 5. **A report without markers:** the one request its turn was about by facts 1 to 5; more than one or none = not named, said in its head.
 6. **The manager names it.** The rule becomes "start every note with `[T-n]`", not "when the topic changes"; notes between steps stay under
    200 characters, and the `description` of each step begins with `T-n:` (shown to the owner without the number). The host looks at each
-   text as it lands: no marker, no `[re:…]`, no task named by its calls, and an open request of his = one line to the manager with its
-   next call. At most one such line per 10 minutes and chat.
+   text as it lands: no marker, no `[re:…]`, no task named by its calls (read as the page reads them), and an open request of his = one line
+   to the manager with its next call. At most one such line per 10 minutes and chat.
 7. Old chats get the same rules; nothing is stored and nothing is rewritten. Notes from before this mostly say "Topic not named": their
    markers were never kept.
 

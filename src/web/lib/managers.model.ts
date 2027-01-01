@@ -6,7 +6,7 @@ import { takeMarks, type TopicMark } from "../../managers/topic.mark.ts";
 import { turnMessages } from "../../managers/turn.parts.ts";
 import { denialKind } from "../../policy/policy.denial.ts";
 import type { RetryInfo } from "./claude.retry.ts";
-import { applyLifecycle, applyTurnEnd } from "./managers.turn.ts";
+import { applyEnded, applyLifecycle, applyTurnEnd, withOpening } from "./managers.turn.ts";
 
 /** Most chat messages (and their tool calls) kept client-side; older ones are dropped, the transcript API has them. */
 export const HISTORY_MAX = 500;
@@ -44,7 +44,13 @@ export interface ChatMessage {
   link?: RowLink;
   /** An answer: uuids of his messages it is for. */
   answers?: string[];
+  /** The helpers and commands that ended since the message before this one; unset when none. */
+  woke?: EndedRun[];
+  /** An answer that begins a turn no message of his began; unset otherwise. */
+  opens?: true;
 }
+/** A helper or a command that ended: its run and the call that started it. `mid`: a turn was at work, so the next message need not know of it. */
+export interface EndedRun { run: string; call?: string; mid?: true }
 export interface ToolCall {
   id: string;
   name: string;
@@ -85,6 +91,10 @@ export interface ChatState {
   rateLimit: RateLimitEvent | null;
   /** Keys of turn ends and event ids already applied. */
   seen: string[];
+  /** What ended and waits for the next message, which takes it along; unset when none. */
+  woke?: EndedRun[];
+  /** The chat is at rest and nothing of his came since, so the next answer begins a turn by itself. */
+  rested?: true;
 }
 
 /** A host event as the server relays it; `id` and `offset` are optional extras used for duplicate detection. */
@@ -116,11 +126,13 @@ export function messagesById(messages: readonly ChatMessage[]): ReadonlyMap<stri
 }
 
 /**
- * What tells an event from its repeat: its id, or for a note row (which nothing else would recognise) the host's time stamp and what
- * it says. The page merges the same ring again on every load and reconnect.
+ * What tells an event from its repeat: its id, or for what nothing else would recognise (a note row, a helper's end, the end of a turn
+ * that was not his) the host's time stamp and what it says. The page merges the same ring again on every load and reconnect.
  */
 function repeatKey(ev: WireEvent): string | null {
   if (ev.id !== undefined) return `id:${ev.id}`;
+  if (ev.type === "task" && ev.phase === "notification") return `task:${ev.at ?? ""}:${ev.taskId}:${ev.toolUseId ?? ""}`;
+  if (ev.type === "turn_end" && ev.userMessageUuid === null && ev.at !== undefined) return `at:${ev.at}:turn_end`;
   if (ev.at === undefined || (ev.type !== "system" && ev.type !== "notice" && ev.type !== "denied")) return null;
   const x = ev as { kind?: string; text?: string; tool?: string; carried?: number; summary?: string };
   return `at:${ev.at}:${ev.type}:${x.kind ?? ""}:${x.carried ?? ""}:${x.summary ? 1 : 0}:${x.tool ?? x.text ?? ""}`;
@@ -182,7 +194,7 @@ function applyMessage(s: ChatState, ev: Extract<UiEvent, { type: "message" }> & 
   for (const t of ev.toolUses) tools[t.id] ??= openTool(t, ev.at);
   const toolAt = Object.fromEntries(ev.toolUses.map((t) => [t.id, said.text.length]));
   const msg: ChatMessage = { id: ev.msgId, role: "assistant", text: said.text, toolIds: ev.toolUses.map((t) => t.id), toolAt, ...(said.marks.length ? { marks: said.marks } : {}), ...(said.refs?.length ? { refs: said.refs } : {}), ...atOf(ev.at), ...(ev.error ? { error: ev.error } : {}), ...(ev.model ? { model: ev.model } : {}) };
-  return { ...s, streaming, servedModel: ev.model ?? s.servedModel, tools, retry: null, turn: "running", messages: [...s.messages, msg] };
+  return withOpening({ ...s, streaming, servedModel: ev.model ?? s.servedModel, tools, retry: null, turn: "running" }, [msg]);
 }
 
 function applyResult(s: ChatState, ev: Extract<UiEvent, { type: "tool_result" }> & { at?: number }): ChatState {
@@ -201,7 +213,7 @@ export function endTurn(s: ChatState): ChatState {
   const open = Object.values(s.tools).filter((t) => t.status === "running");
   if (s.turn === "idle" && !s.pending.length && !s.retry && !Object.keys(s.streaming).length && !open.length) return s;
   return {
-    ...s, turn: "idle", pending: [], retry: null, streaming: {},
+    ...s, turn: "idle", pending: [], retry: null, streaming: {}, rested: true,
     messages: [...s.messages, ...cut.map(([id, x]): ChatMessage => {
       const { text, marks, refs } = takeMarks(x.text);
       return { id, role: "assistant", text, toolIds: [], ...(marks.length ? { marks } : {}), ...(refs ? { refs } : {}) };
@@ -282,13 +294,14 @@ export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
     case "message": return cap(applyMessage(s, ev));
     case "tool_result": return applyResult(s, ev);
     // Sent again by the host (host.condense.ts): the message stands where he wrote it, once.
-    case "user": return ev.again && s.messages.some((m) => ev.again!.includes(m.id)) ? { ...s, turn: "running" } : cap({ ...s, turn: "running", messages: [...s.messages, ...turnMessages<ChatMessage>({ id: ev.uuid, role: "user", text: stripRef(ev.text), toolIds: [], ...atOf(ev.at), ...(ev.images?.length ? { images: ev.images } : {}) }, ev.parts)] });
+    case "user": return ev.again && s.messages.some((m) => ev.again!.includes(m.id)) ? { ...s, turn: "running", rested: undefined } : cap(withOpening({ ...s, turn: "running" }, turnMessages<ChatMessage>({ id: ev.uuid, role: "user", text: stripRef(ev.text), toolIds: [], ...atOf(ev.at), ...(ev.images?.length ? { images: ev.images } : {}) }, ev.parts)));
     case "notice": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: ev.text, toolIds: [], ...atOf(ev.at) }] });
     case "denied": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: `${BLOCKED_PREFIX}${ev.tool}`, toolIds: [], ...atOf(ev.at) }] });
     case "retry": return { ...s, retry: { attempt: ev.attempt, max: ev.max, status: ev.status ?? null, error: ev.error } };
     case "lifecycle": return applyLifecycle(s, ev);
     case "turn_end": return cap(mark({ ...applyLinks(applyTurnEnd(withoutCompacting(s), ev), ev.links), lastModels: ev.models ?? null }, ev.userMessageUuid === null ? null : `turn:${ev.userMessageUuid}`));
     case "rate_limit": return { ...s, rateLimit: ev };
+    case "task": return ev.phase === "notification" ? applyEnded(s, ev) : s;
     default: return applySystem(s, ev); // system rows; meta, worker are ignored
   }
 }

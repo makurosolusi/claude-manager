@@ -28,6 +28,9 @@ export interface TopicItem {
   toolAt?: Record<string, number>;
   steps?: readonly (Called & { id: string })[];
   agents?: readonly (Called & { id: string })[];
+  /** A live message: what ended before it, and that it begins a turn no message of his began (managers.turn.ts). */
+  woke?: readonly { run: string; call?: string; mid?: true }[];
+  opens?: true;
 }
 
 export type Piece =
@@ -38,10 +41,12 @@ export type Piece =
   | { kind: "mark"; msg: string; task: number }
   /** A message of his. */
   | { kind: "his"; uuid: string; text: string }
-  /** A helper or a command ended: the call that started it, and the tasks its summary names. */
-  | { kind: "ended"; call?: string; run?: string; tasks: readonly number[] }
+  /** A helper or a command ended: the call that started it, and the tasks its summary names. `mid`: while a turn was at work, and nothing says which text knows of it. */
+  | { kind: "ended"; call?: string; run?: string; tasks: readonly number[]; mid?: true }
   /** Another message a machine wrote: what it is about is not known. */
   | { kind: "other" }
+  /** The turn before is over; what follows belongs to a new one. */
+  | { kind: "turn" }
   | { kind: "stop" };
 
 /** The task numbers a call names: the transcript read them already, a live call says them itself. */
@@ -91,5 +96,12 @@ function userPieces(m: TopicItem): Piece[] {
   return [{ kind: "his", uuid: m.id, text: m.text }];
 }
 
+/** What came before a live message and has no row of its own. What ended while the turn before was at work and was not seen by it began this one. */
+function openingPieces({ woke = [], opens }: TopicItem): Piece[] {
+  const ended = woke.map(({ mid, ...e }): Piece => ({ kind: "ended", ...e, tasks: [], ...(mid && !opens ? { mid } : {}) }));
+  if (opens && !ended.length) ended.push({ kind: "other" });
+  return opens || woke.some((e) => !e.mid) ? [{ kind: "turn" }, ...ended] : ended;
+}
+
 export const piecesOf = (items: readonly TopicItem[], tools: Record<string, Called>): Piece[] =>
-  items.flatMap((m): Piece[] => (isStopMark(m.text) ? [{ kind: "stop" }] : m.role === "user" ? userPieces(m) : m.role === "assistant" ? answerPieces(m, tools) : []));
+  items.flatMap((m): Piece[] => [...openingPieces(m), ...(isStopMark(m.text) ? [{ kind: "stop" } as const] : m.role === "user" ? userPieces(m) : m.role === "assistant" ? answerPieces(m, tools) : [])]);

@@ -10,9 +10,10 @@ import { asks, callTopics, sectionsOf, topicsOf } from "../src/web/lib/answer.to
 import { applyEvents, emptyChat } from "../src/web/lib/managers.model.ts";
 import { RequestOpenContext } from "../src/web/lib/request.open.ts";
 
+/** Both closed before the chat began, so only what the chat says puts them in play. */
 const topics: Topic[] = [
-  { id: 1, name: "Login page", hue: 0, steps: [11], runs: [] },
-  { id: 2, name: "Sleep report", hue: 1, steps: [], runs: [] },
+  { id: 1, name: "Login page", hue: 0, steps: [11], runs: [], from: 0, to: 0 },
+  { id: 2, name: "Sleep report", hue: 1, steps: [], runs: [], from: 0, to: 0 },
 ];
 const user = { type: "user", uuid: "u1", text: "two jobs please" };
 const say = (msgId: string, text: string, task?: number) => ({
@@ -79,6 +80,39 @@ describe("what a text is about", () => {
     expect(saidOf([user, other, ...start.slice(1), ended("n1", "cm1"), ended("n2", "cm0"), say("m2", "Both are back.")])).toEqual([2, 1, "?"]);
   });
 
+  test("on screen, where no line says that a helper ended, the texts are about the same as in the stored chat", () => {
+    const over = { type: "turn_end", userMessageUuid: null, costUsd: 0, durationMs: 1 };
+    const back = (call: string) => ({ type: "task", phase: "notification", taskId: `run-${call}`, toolUseId: call, status: "completed" });
+    const first = [user, say("m0", "[T-2] The other.", 2), say("m1", "[T-1] Started.", 1), over];
+    const news = say("m2", "It is back.");
+    for (const call of ["cm0", "cm1", "gone"]) expect([call, saidOf([...first, back(call), news])]).toEqual([call, saidOf([...first, ended("n1", call), news])]);
+    expect(saidOf([...first, back("cm0"), news])).toEqual([2, 1, 2]);
+    expect(saidOf([...first, back("cm0"), back("cm1"), news])).toEqual([2, 1, "?"]);
+    // A turn nobody says the reason of; one of his begins as always.
+    expect(saidOf([user, say("m1", "[T-1] Started."), over, news])).toEqual([1, "?"]);
+    expect(saidOf([user, say("m1", "[T-1] Started."), over, { ...user, uuid: "u2" }, news])).toEqual([1, "u2"]);
+    // While a turn is at work nothing says which text knows of it: another request is in play, its own goes on.
+    const alone = [user, say("m1", "[T-1] Started.", 1)];
+    expect(saidOf([...alone, back("cm1"), news])).toEqual([1, 1]);
+    expect(saidOf([...alone, back("gone"), news])).toEqual([1, "?"]);
+    const old = [user, say("m0", "[T-2] The other.", 2), ...Array.from({ length: 41 }, (_, i) => say(`b${i}`, "[T-1] Here."))];
+    expect([saidOf([...old, news]).at(-1), saidOf([...old, back("cm0"), news]).at(-1)]).toEqual([1, "?"]);
+    // One that came too late for the turn before began this one.
+    expect(saidOf([...first.slice(0, -1), back("cm0"), over, news])).toEqual([2, 1, 2]);
+    // The page applies the host's ring again on every reconnect.
+    const ring = [...first, back("cm0"), news, back("cm1")].map((ev, at) => ({ ...ev, at: at + 1 }));
+    const once = chatOf(...ring);
+    const again = applyEvents(once, ring);
+    expect([again.messages, again.woke, again.rested]).toEqual([once.messages, once.woke, once.rested]);
+  });
+
+  test("a helper that was handed on without a number is not about the note that stood above the call", () => {
+    const on = calls("m1", "[T-1] Passing it on.", ["SendMessage", { to: "run-x", message: "go on" }]);
+    expect(saidOf([user, say("m0", "[T-2] The other."), on, ended("n1", "cm1"), say("m2", "It is back.")])).toEqual([2, 1, "?"]);
+    const named = calls("m1", "[T-1] Passing it on.", ["SendMessage", { to: "run-x", summary: "T-2: go on", message: "go on" }]);
+    expect(saidOf([user, named, ended("n1", "cm1"), say("m2", "It is back.")])).toEqual([1, 2]);
+  });
+
   test("the first answer to a message filed under a request, only while no other is in play", () => {
     const fates = [filed("u2", 11)];
     const next = { ...user, uuid: "u2", text: "and the form?" };
@@ -136,10 +170,11 @@ describe("what a text is about", () => {
   });
 
   test("a request that was open when the first loaded message came may have been named before it", () => {
-    const at = (from?: number, to?: number): Topic[] => [topics[0]!, { ...topics[1]!, ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) }];
+    const at = (from?: number, to?: number): Topic[] => [topics[0]!, { ...topics[1]!, from, to }];
     const events = [{ ...user, at: 100 }, { ...say("m1", "[T-1] Here."), at: 101 }, { ...say("m2", "More."), at: 102 }];
     const last = (list: Topic[], more: object[] = events) => saidOf(more, { topics: list }).at(-1);
-    expect([last(at(50)), last(at(50, 120)), last(at(50, 90)), last(at(101)), last(at())]).toEqual(["?", "?", 1, 1, 1]);
+    // The last one: from an older host, which does not say since when.
+    expect([last(at(50)), last(at(50, 120)), last(at(50, 90)), last(at(101)), last(at())]).toEqual(["?", "?", 1, 1, "?"]);
     const long = [events[0]!, ...Array.from({ length: 41 }, (_, i) => say(`b${i}`, "[T-1] Here.")), say("z", "More.")];
     expect([last(at(50), long.toSpliced(1, 1)), last(at(50), long)]).toEqual(["?", 1]);
   });
