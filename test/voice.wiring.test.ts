@@ -95,6 +95,7 @@ describe("startVoiceFor", () => {
     expect(s.reason).toContain("boom");
     expect((await host.handlers["voice.test"]({})).ok).toBe(false);
     expect((await host.handlers["voice.preview"]({ voice: "F1" })).ok).toBe(false);
+    expect(await host.handlers["voice.greet"]()).toEqual({ ok: false, ms: 0, error: s.reason! });
   });
 
   test("it can speak where the engine runs or macOS has its own voice, without any key", async () => {

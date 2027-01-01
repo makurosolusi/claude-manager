@@ -108,8 +108,8 @@ export interface DispatchDeps extends ContinueDeps {
   loadSnapshot?: () => PolicySnapshot | null;
   /** Host log for owner-order write failures; defaults to `hostLog`. */
   log?: (m: string) => void;
-  /** The owner's own dashboard message (`send` with `owner: true`), for voice replies; never agent or peer text. `dictated`: spoken into the chat mic. */
-  voiceOwner?: (managerId: string, text: string, dictated: boolean) => void;
+  /** The owner's own dashboard message (`send` with `owner: true`), for voice replies; never agent or peer text. `dictated`: spoken into the chat mic. `aloud`: he called the manager, the answer is read. */
+  voiceOwner?: (managerId: string, text: string, dictated: boolean, aloud?: boolean) => void;
 }
 
 /** While `stopping()`, every verb outside `SHUTDOWN_SAFE_VERBS` is a 409, so nothing starts work the shutdown would cut. */
@@ -213,11 +213,13 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const imageIds = a.imageIds === undefined ? undefined : Array.isArray(a.imageIds) && a.imageIds.every((x) => typeof x === "string") ? (a.imageIds as string[]) : bad("imageIds must be an array of strings");
       if (a.now !== undefined && typeof a.now !== "boolean") bad("now must be true or false");
       if (a.dictated !== undefined && typeof a.dictated !== "boolean") bad("dictated must be true or false");
+      if (a.aloud !== undefined && typeof a.aloud !== "boolean") bad("aloud must be true or false");
+      const aloud = a.aloud === true && ownerArg(a);
       if (a.now) await reg.interrupt(id, { by: "send-now", rule: `a new message sent with "now"` });
       // Before delivery: the prompt hook reads it as the turn starts and tells the manager the text came from speech-to-text.
-      if (a.dictated === true) recordSpoken(id, text, d.log ?? hostLog);
+      if (a.dictated === true) recordSpoken(id, text, d.log ?? hostLog, Date.now(), aloud);
       await reg.send(id, text, uuid, "owner", imageIds, by, { ownerTry: ownerArg(a) });
-      if (ownerArg(a)) d.voiceOwner?.(id, text, a.dictated === true);
+      if (ownerArg(a)) d.voiceOwner?.(id, text, a.dictated === true, aloud);
       const images = imageIds?.length ? sentRefs(uuid) : [];
       return { accepted: true, ...(images.length ? { images } : {}) };
     },

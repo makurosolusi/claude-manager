@@ -22,6 +22,8 @@ export { anyRepliesOn } from "./voice.replies.file.ts";
 export const FRESH_MS = 15 * 60_000;
 /** Voice replies switch off after this long with no owner message in that conversation. */
 export const REPLIES_IDLE_MS = 6 * 3_600_000;
+/** After a called message the manager is read aloud this long, unless he writes to it. */
+export const CALLED_MS = 30 * 60_000;
 /** `speak`: one per manager per this long. */
 export const SPEAK_GAP_MS = 5000;
 /** `voice.quick`: his own message within this long of the sentence does not cut it. */
@@ -68,9 +70,10 @@ export interface VoiceReplies {
   /**
    * The owner's own message to `managerId` (never agent, peer or forwarded text): opens the window and may flip the mode.
    * `dictated`: he spoke it into the chat mic; that alone changes nothing, only his switch words turn spoken replies on or off.
+   * `aloud`: he called the manager; it is read aloud until he writes again (CALLED_MS at most), the speaker button unchanged.
    * `line` = what to tell him.
    */
-  ownerText(managerId: string, text: string, scope: VoiceScope, dictated?: boolean): { flip: "on" | "off" | null; line: string | null };
+  ownerText(managerId: string, text: string, scope: VoiceScope, dictated?: boolean, aloud?: boolean): { flip: "on" | "off" | null; line: string | null };
   /** Host events: every message of a conversation with voice replies on is spoken, as it is written. */
   onEvent(e: { type: string; managerId?: string; ev?: unknown; status?: unknown; manager?: unknown }): void;
   handlers: Handlers;
@@ -96,6 +99,10 @@ function ownerEnded(manager: unknown): boolean {
 export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   const now = d.now ?? Date.now;
   const web = new Map<string, ReplyMode>();
+  /** When he last called each manager; gone with his next message. Never saved, never shown on the button. */
+  const called = new Map<string, number>();
+  /** Its answers are read aloud: the speaker button is on, or he called it. */
+  const heard = (id: string) => web.has(id) || now() - (called.get(id) ?? -Infinity) < CALLED_MS;
   /** When and where the owner last wrote to each manager. */
   const owner = new Map<string, { at: number; scope: VoiceScope }>();
   const turns = new Map<string, Turn>();
@@ -140,6 +147,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
     else {
       hush(id, "voice replies were turned off");
       web.delete(id);
+      called.delete(id);
     }
     save();
     d.emit({ type: "voiceMode", id: crypto.randomUUID(), managerId: id, scope: "web", on, ready: ready.ready, at: now(), ...(reason ? { reason } : {}) });
@@ -166,7 +174,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   }
   /** One line for what is not read although voice replies are on; never its words. */
   const logUnread = (managerId: string, chars: number, why: string) => {
-    if (web.has(managerId)) d.log(`voice replies: ${managerId} ${chars} characters not read aloud: ${why}`);
+    if (heard(managerId)) d.log(`voice replies: ${managerId} ${chars} characters not read aloud: ${why}`);
   };
   function openReply(managerId: string, o: ReplyOptions): ReplyStream {
     speaker = d.explicit()!;
@@ -184,7 +192,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
     const reader = new TurnReader({
       begin() {
         silent = null;
-        if (!web.has(managerId)) return false;
+        if (!heard(managerId)) return false;
         const t = turnOf(managerId);
         silent = silentWhy(managerId, t);
         if (silent !== null) return false;
@@ -231,7 +239,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
     turns.delete(managerId);
   }
   /** Loads what a reply needs before the manager writes one. */
-  const prepare = (managerId: string) => void (web.has(managerId) && d.explicit()?.prepare());
+  const prepare = (managerId: string) => void (heard(managerId) && d.explicit()?.prepare());
 
   const handlers: Handlers = {
     "voice.speak": async (a): Promise<SpeakResult> => {
@@ -317,8 +325,10 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   };
 
   return {
-    ownerText(managerId, text, scope) {
+    ownerText(managerId, text, scope, _dictated, aloud) {
       owner.set(managerId, { at: now(), scope });
+      if (aloud && scope === "web") called.set(managerId, now());
+      else called.delete(managerId);
       const q = freshQuick(managerId);
       if (q && !q.met) {
         q.met = true; // the message the quick sentence already speaks of
@@ -336,6 +346,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       }
       const L = LINES[plainLang(text)];
       if (flip === "off") {
+        called.delete(managerId);
         if (current) set(managerId, false, "owner");
         return { flip, line: L.off };
       }

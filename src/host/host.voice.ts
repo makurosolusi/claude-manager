@@ -60,6 +60,7 @@ export function stoppedVoice(reason: string): VoiceHost {
       "voice.status": async () => ({ running: false, reason, enabled: false, token: false, route: "text", presence: { hidIdleMs: null, locked: null, mediaAwake: false }, lastSpokenAt: null, lastError: null, lastErrorKind: null, spokenThisHour: 0, browser: false, voices: [], models: [], model: "" }),
       "voice.test": async () => no,
       "voice.preview": async () => no,
+      "voice.greet": async () => no,
       "voice.seen": async () => ({}),
       "voice.clip": async () => null,
       "voice.stop": async () => ({ stopped: false }),

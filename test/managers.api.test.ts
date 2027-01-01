@@ -110,6 +110,16 @@ describe("managers REST, happy path", () => {
     expect((await call(req("POST", `${base}/messages`, { text: "hello", uuid: UUID, dictated: true }))).status).toBe(202);
     expect(lastCall().args).toMatchObject({ owner: true, dictated: true });
     expect((await call(req("POST", `${base}/messages`, { text: "hello", uuid: UUID, dictated: "yes" }))).status).toBe(400);
+    expect((await call(req("POST", `${base}/messages`, { text: "hello", uuid: UUID, dictated: true, aloud: true }))).status).toBe(202);
+    expect(lastCall().args).toMatchObject({ owner: true, dictated: true, aloud: true });
+    const bad = await call(req("POST", `${base}/messages`, { text: "hello", uuid: UUID, aloud: "yes" }));
+    expect(bad.status).toBe(400);
+    expect(JSON.stringify(bad.body)).toContain("aloud: expected true or false");
+    const agent = req("POST", `${base}/messages`, { text: "hello", uuid: UUID, dictated: true, aloud: true });
+    markActor(agent, "manager:x", { agent: true, id: "x", by: "manager:x" });
+    await call(agent);
+    expect(lastCall().args).toMatchObject({ owner: false });
+    expect(lastCall().args).not.toHaveProperty("aloud");
     expect((await call(req("POST", `${base}/interrupt`, {}))).status).toBe(202);
     expect(lastCall().verb).toBe("interrupt");
     const stopped = await call(req("POST", `${base}/stop`, {}));

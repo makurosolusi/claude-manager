@@ -46,6 +46,7 @@ function rig(over: Partial<RepliesDeps> = {}) {
     voices: async () => [{ id: "F1", gender: "female" }, { id: "M2", gender: "male" }],
     test: async () => ({ ok: true, ms: 0 }),
     preview: async () => ({ ok: true, ms: 0 }),
+    greet: async () => ({ ok: true, ms: 0 }),
   };
   const make = () =>
     createVoiceReplies({
@@ -393,5 +394,75 @@ describe("idle switch-off and persistence", () => {
     old.ownerText("m1", "pakai teks", "web");
     expect(JSON.parse(readFileSync(h.file, "utf8"))).not.toHaveProperty("telegram");
     old.dispose();
+  });
+});
+
+describe("a called message is answered aloud, the speaker button unchanged", () => {
+  const MIN = 60_000;
+  const call = (v: VoiceReplies, id = "m1", text = "cek pekerjaan") => v.ownerText(id, text, "web", true, true);
+  const said = (h: ReturnType<typeof rig>) => h.spoken.map((s) => s.text).join(" ");
+
+  test("the answer is read as it is written; no voiceMode event, no mode on, no other manager", async () => {
+    const h = rig();
+    await tick();
+    call(h.v);
+    turn(h.v, "m1", "cek pekerjaan", "Semua beres.");
+    expect(h.streams).toHaveLength(1);
+    expect(said(h)).toContain("Semua beres.");
+    expect((await h.v.state()).web).toEqual({});
+    expect(h.events).toEqual([]);
+    turn(h.v, "m2", "cek", "Dari manajer lain.");
+    expect(h.streams).toHaveLength(1);
+  });
+
+  test.each([["typed", "web"], ["from Telegram", "telegram"]] as const)("a message of his %s ends it", async (_name, scope) => {
+    const h = rig();
+    await tick();
+    call(h.v);
+    h.v.ownerText("m1", "lanjut", scope);
+    turn(h.v, "m1", "lanjut", "Jawaban tertulis.");
+    expect(h.streams).toEqual([]);
+  });
+
+  test("with the speaker on, a typed answer after a call is still read", async () => {
+    const h = rig();
+    await tick();
+    h.v.ownerText("m1", "voice mode", "web");
+    call(h.v);
+    h.v.ownerText("m1", "lanjut", "web");
+    turn(h.v, "m1", "lanjut", "Masih dibaca.");
+    expect(said(h)).toContain("Masih dibaca.");
+  });
+
+  test("later reports are read for 30 minutes, not after", async () => {
+    const h = rig();
+    await tick();
+    call(h.v);
+    h.t += 10 * MIN;
+    turn(h.v, "m1", null, "Laporan pekerja.");
+    expect(said(h)).toContain("Laporan pekerja.");
+    h.t += 21 * MIN;
+    turn(h.v, "m1", null, "Sudah lewat.");
+    expect(said(h)).not.toContain("Sudah lewat.");
+  });
+
+  test("in quiet hours his own turn is read, a later report is not", async () => {
+    const h = rig();
+    await tick();
+    h.quiet = true;
+    call(h.v);
+    turn(h.v, "m1", "cek pekerjaan", "Jawaban langsung.");
+    turn(h.v, "m1", null, "Laporan malam.");
+    expect(said(h)).toContain("Jawaban langsung.");
+    expect(said(h)).not.toContain("Laporan malam.");
+  });
+
+  test.each([false, true])("his off words in a called message stop the reading (speaker on: %p)", async (on) => {
+    const h = rig();
+    await tick();
+    if (on) h.v.ownerText("m1", "voice mode", "web");
+    expect(call(h.v, "m1", "matikan suara").flip).toBe("off");
+    turn(h.v, "m1", "matikan suara", "Diam.");
+    expect(h.streams).toEqual([]);
   });
 });

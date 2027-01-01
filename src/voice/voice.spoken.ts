@@ -17,7 +17,8 @@ export const TALK_LINE = "He hears what you write, now and in your later reports
 /** Told on a turn whose owner message was spoken and transcribed. */
 export const SPOKEN_LINE = "This owner message was spoken and transcribed (speech-to-text): expect mis-heard words; ask back if a key word is unclear. Answer easy to listen to, and as complete as in writing.";
 
-interface SpokenEntry { at: number; hash: string; len: number }
+/** `aloud`: he called the manager, so the answer is read to him. */
+interface SpokenEntry { at: number; hash: string; len: number; aloud?: true }
 type SpokenMap = Record<string, SpokenEntry>;
 
 export const spokenPath = (): string => join(appDir(), "voice", "spoken.json");
@@ -34,7 +35,7 @@ function readSpoken(): SpokenMap {
 }
 
 /** Records `text` as the last spoken message to `managerId`; entries past SPOKEN_TTL_MS are dropped. A failure is one log line. */
-export function recordSpoken(managerId: string, text: string, log: (line: string) => void, now = Date.now()): void {
+export function recordSpoken(managerId: string, text: string, log: (line: string) => void, now = Date.now(), aloud = false): void {
   const owner = text.trim();
   if (!owner) return;
   try {
@@ -45,7 +46,7 @@ export function recordSpoken(managerId: string, text: string, log: (line: string
       log(`voice: spoken.json unreadable (${(err as Error).name}); starting it over`);
     }
     const kept: SpokenMap = Object.fromEntries(Object.entries(map).filter(([, e]) => typeof e?.at === "number" && now - e.at < SPOKEN_TTL_MS));
-    kept[managerId] = { at: now, hash: sha256(owner), len: owner.length };
+    kept[managerId] = { at: now, hash: sha256(owner), len: owner.length, ...(aloud ? { aloud: true as const } : {}) };
     mkdirSync(dirname(spokenPath()), { recursive: true });
     atomicWrite(spokenPath(), new TextEncoder().encode(JSON.stringify(kept)), { mode: 0o600 });
   } catch (err) {
@@ -54,13 +55,13 @@ export function recordSpoken(managerId: string, text: string, log: (line: string
 }
 
 /**
- * True when `prompt` carries the spoken message recorded for `managerId` less than SPOKEN_TTL_MS ago. The host may put
+ * The spoken message recorded for `managerId` less than SPOKEN_TTL_MS ago that `prompt` carries, else null. The host may put
  * labels or a note ahead of the owner's text, so the prompt matches when it is that text or ends with it on its own line.
  */
-export function wasSpoken(managerId: string, prompt: string, now = Date.now()): boolean {
+export function wasSpoken(managerId: string, prompt: string, now = Date.now()): { aloud: boolean } | null {
   const e = readSpoken()[managerId];
-  if (!e || typeof e.at !== "number" || typeof e.hash !== "string" || typeof e.len !== "number" || now - e.at >= SPOKEN_TTL_MS || now < e.at) return false;
+  if (!e || typeof e.at !== "number" || typeof e.hash !== "string" || typeof e.len !== "number" || now - e.at >= SPOKEN_TTL_MS || now < e.at) return null;
   const p = prompt.trim();
-  if (p.length < e.len || sha256(p.slice(p.length - e.len)) !== e.hash) return false;
-  return p.length === e.len || p[p.length - e.len - 1] === "\n";
+  if (p.length < e.len || sha256(p.slice(p.length - e.len)) !== e.hash) return null;
+  return p.length === e.len || p[p.length - e.len - 1] === "\n" ? { aloud: e.aloud === true } : null;
 }

@@ -6,7 +6,7 @@ import type { RepliesState, SamplesResult, SpeakResult, VoiceScope } from "./voi
  * Host verbs of the manager voice: status for Settings, a spoken test, a voice preview, "the owner is at a dashboard tab",
  * and speech on request (speak now, voice replies on/off, numbered samples, pick a voice).
  */
-export const VOICE_VERBS = ["voice.status", "voice.test", "voice.preview", "voice.seen", "voice.clip", "voice.stop", "voice.speak", "voice.quick", "voice.read", "voice.replies", "voice.samples", "voice.use"] as const;
+export const VOICE_VERBS = ["voice.status", "voice.test", "voice.preview", "voice.greet", "voice.seen", "voice.clip", "voice.stop", "voice.speak", "voice.quick", "voice.read", "voice.replies", "voice.samples", "voice.use"] as const;
 
 /** `voice.read`: most parts, and most characters of all parts together, in one request. */
 export const READ_MAX_PARTS = 1_000;
@@ -18,6 +18,8 @@ export interface VoiceVerbs {
   "voice.test": { args: { where?: VoiceTestWhere }; result: VoiceTestResult };
   /** A short sample of one voice as a clip `id`; not counted toward the hourly cap. */
   "voice.preview": { args: { voice: string }; result: VoiceTestResult };
+  /** The next spoken greeting as a clip `id`; not counted toward the hourly cap. */
+  "voice.greet": { args: Record<string, never>; result: VoiceTestResult };
   /** A dashboard tab reports in: `input` (default true) = the owner just used it; `visible && audio` = it can play a clip now. */
   "voice.seen": { args: { visible?: boolean; audio?: boolean; input?: boolean }; result: Record<string, never> };
   /** A clip made for a browser, as base64 mp3; null when it is gone (clips live 10 minutes). */

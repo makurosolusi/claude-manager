@@ -111,8 +111,8 @@ export async function routeIdRead(path: string, url: URL, req?: Request, port?: 
 const PERMISSION_MODES = SETTABLE_MODES;
 
 // Host-verb adapter for the workspace verbs (docs/workspace.interfaces.md): `send` with `imageIds`, `permissionMode`.
-const hostSend = (managerId: string, text: string, uuid: string, by: string, imageIds: string[], now: boolean, owner: boolean, dictated: boolean) =>
-  call({ verb: "send", args: { managerId, text, uuid, by, owner, ...(imageIds.length ? { imageIds } : {}), ...(now ? { now } : {}), ...(dictated ? { dictated } : {}) } });
+const hostSend = (managerId: string, text: string, uuid: string, by: string, imageIds: string[], now: boolean, owner: boolean, dictated: boolean, aloud: boolean) =>
+  call({ verb: "send", args: { managerId, text, uuid, by, owner, ...(imageIds.length ? { imageIds } : {}), ...(now ? { now } : {}), ...(dictated ? { dictated } : {}), ...(aloud ? { aloud } : {}) } });
 const hostPermissionMode = (managerId: string, mode: PermissionMode, by: string, confirm: boolean, task: boolean) => call({ verb: "permissionMode", args: { managerId, mode, by, ...(confirm ? { confirm } : {}), ...(task ? { task } : {}) } });
 
 /** Files an owner message in the task inbox (`tasks.capture`); a failure is logged, never the send's failure (the message is already delivered). */
@@ -133,8 +133,9 @@ async function action(id: string, sub: Action, body: Record<string, unknown>, by
     if (body.now !== undefined && typeof body.now !== "boolean") throw new CliError("now: expected true or false");
     if (body.question !== undefined && typeof body.question !== "boolean") throw new CliError("question: expected true or false");
     if (body.dictated !== undefined && typeof body.dictated !== "boolean") throw new CliError("dictated: expected true or false");
+    if (body.aloud !== undefined && typeof body.aloud !== "boolean") throw new CliError("aloud: expected true or false");
     const text = str(body, "text");
-    const sent = await hostSend(managerId, text, uuid, by, imageIds, body.now === true, owner, owner && body.dictated === true);
+    const sent = await hostSend(managerId, text, uuid, by, imageIds, body.now === true, owner, owner && body.dictated === true, owner && body.aloud === true);
     if (owner) await captureRequest(managerId, uuid, text, body.question === true); // only the owner's own words: never a manager's or the host's message
     return Response.json(sent, { status: HTTP.accepted });
   }

@@ -8,7 +8,7 @@ import { makeSpeechUsageModule } from "../src/server/speech.usage.api.ts";
 import type { ClipRow } from "../src/speech/speech.usage.ts";
 import { LOCAL_BASE } from "../src/speech/local/local.here.ts";
 import { SpeechHealth } from "../src/speech/speech.health.ts";
-import { AUDIO_MAX_BYTES, SAY } from "../src/speech/speech.listen.ts";
+import { AUDIO_MAX_BYTES, SAY, WAKE_PROMPT } from "../src/speech/speech.listen.ts";
 import type { MacVoice } from "../src/speech/speech.mac.ts";
 import type { UsageRow } from "../src/speech/speech.types.ts";
 import { fakeEngine, fakeFiles } from "./fixtures/speech/engine.fixture.ts";
@@ -117,6 +117,21 @@ describe("POST /api/speech/transcribe", () => {
     expect(r).toMatchObject({ status: 200, body: { text: "halo dunia", via: "local", seconds: 4 } });
     expect(rows).toMatchObject([{ id: "local", role: "listen", ok: true, usd: 0 }]);
     expect(JSON.stringify(rows)).not.toContain("halo");
+  });
+
+  test("a check for a call gets the hint and no usage row, and a failure leaves no mark on the health record", async () => {
+    const health = new SpeechHealth();
+    mod = makeSpeechModule({ builtIn: null, vault: { read: async () => null, remove: async () => false }, config: async () => cfg, usage: async (r) => void rows.push(r), health, fetch: net.fetch, files: fakeFiles() });
+    expect(await hear({ "x-wake": "1" })).toMatchObject({ status: 200, body: { text: "halo dunia", via: "local" } });
+    expect(net.calls[0]!.prompt).toBe(WAKE_PROMPT);
+    net.status = 503;
+    for (let i = 0; i < 2; i++) expect((await hear({ "x-wake": "1" })).status).toBe(422);
+    expect(rows).toEqual([]);
+    expect(health.view("local", "")).toEqual({ status: "ready", until: null });
+    net.status = 200;
+    await hear({ "x-wake": "yes" });
+    expect(net.calls.at(-1)!.prompt).toBeUndefined();
+    expect(rows).toHaveLength(1);
   });
 
   test("the row keeps why the live words were not used and how long after Stop, as known words and a number only", async () => {

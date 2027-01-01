@@ -159,6 +159,8 @@ describe("hook processes", () => {
       expect(await lines("spoken words")).toEqual([0, 1, 0]); // dictated at the computer: he reads the answer
       expect(await lines(`${TELEGRAM_LABEL}\nspoken words`)).toEqual([0, 1, 1]);
       expect(await lines("typed words")).toEqual([0, 0, 0]);
+      recordSpoken("mgr-talk", "called words", () => undefined, Date.now(), true);
+      expect(await lines("called words")).toEqual([0, 1, 1]); // he called: the answer is read although replies are off
     } finally {
       e.cleanup();
     }

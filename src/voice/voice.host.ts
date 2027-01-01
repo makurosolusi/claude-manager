@@ -84,6 +84,8 @@ export interface VoiceHost {
     "voice.test": (a: { where?: string }) => Promise<VoiceTestResult>;
     /** A short sample of one voice as a clip id for the asking tab; not counted toward the hourly cap, at most one per `previewGapMs`. */
     "voice.preview": (a: { voice?: string }) => Promise<VoiceTestResult>;
+    /** A short spoken greeting as a clip id for the asking tab (he called and said no more). */
+    "voice.greet": () => Promise<VoiceTestResult>;
     "voice.seen": (a: { visible?: boolean; audio?: boolean; input?: boolean }) => Promise<Record<string, never>>;
     "voice.clip": (a: { id: string }) => Promise<string | null>;
     /** The owner cut a spoken reply short (T-877): the rest is not made, this computer stops playing and every tab gets a stop frame. */
@@ -354,6 +356,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
       "voice.status": status,
       "voice.test": explicit.test,
       "voice.preview": explicit.preview,
+      "voice.greet": explicit.greet,
       "voice.seen": async (a) => {
         if (a?.input !== false) webSeenAt = now();
         if (a?.visible && a.audio) browserAt = now();

@@ -33,6 +33,11 @@ const CAP_WHY = "the hourly limit for spoken replies is reached";
 
 const TEST_SPEECH: Record<VoiceLang, string> = { id: "Ini tes suara manajer. Kalau kamu mendengar ini, suaranya berfungsi.", en: "This is a manager voice test. If you hear this, it works." };
 const PREVIEW_SPEECH: Record<VoiceLang, string> = { id: "Halo, ini suara manajer kamu.", en: "Hello, this is your manager's voice." };
+/** What he hears when he only calls; one after another. */
+export const GREET_SPEECH: Record<VoiceLang, readonly string[]> = {
+  id: ["Iya, saya mendengarkan.", "Ya, silakan.", "Iya, ada yang bisa saya bantu?"],
+  en: ["Yes, I'm listening.", "Go ahead.", "Yes, how can I help?"],
+};
 const GENDER_WORD: Record<VoiceLang, Record<"female" | "male", string>> = { id: { female: "perempuan", male: "laki-laki" }, en: { female: "female", male: "male" } };
 const sampleSpeech = (n: number, g: VoiceInfo["gender"], lang: VoiceLang) =>
   lang === "id" ? `Ini suara nomor ${n}${g ? `, ${GENDER_WORD.id[g]}` : ""}. ${PREVIEW_SPEECH.id}` : `This is voice number ${n}${g ? `, ${GENDER_WORD.en[g]}` : ""}. ${PREVIEW_SPEECH.en}`;
@@ -134,6 +139,8 @@ export interface Explicit {
   voices(): Promise<VoiceInfo[]>;
   test(a: { where?: string }): Promise<VoiceTestResult>;
   preview(a: { voice?: string }): Promise<VoiceTestResult>;
+  /** The next greeting in the owner's voice, as a clip id for the asking tab. */
+  greet(): Promise<VoiceTestResult>;
 }
 
 export function createExplicit(c: ExplicitCore): Explicit {
@@ -273,13 +280,28 @@ export function createExplicit(c: ExplicitCore): Explicit {
     if ((await c.token()) === null) return { ok: false, ms: 0, error: SAY.cantHere };
     lastPreview = t0;
     const lang = c.langOf(s);
-    try {
-      const audio = await c.synth({ voice, lang }, PREVIEW_SPEECH[lang]);
-      return { ok: true, ms: c.now() - t0, id: c.clips.put(audio) };
-    } catch (err) {
-      return { ok: false, ms: c.now() - t0, error: err instanceof Error ? err.message.slice(0, 200) : "The preview did not play", ...(err instanceof TtsError ? { kind: err.code } : {}) };
-    }
+    return clipOf({ voice, lang }, PREVIEW_SPEECH[lang], t0, "The preview did not play");
   };
 
-  return { speak, openReply, stopReply, prepare: c.prepare, samples, voices, test, preview };
+  /** `text` as a clip for the asking tab, or why there is none. */
+  async function clipOf(cfg: SpeakAs, text: string, t0: number, failed: string): Promise<VoiceTestResult> {
+    try {
+      const audio = await c.synth(cfg, text);
+      return { ok: true, ms: c.now() - t0, id: c.clips.put(audio) };
+    } catch (err) {
+      return { ok: false, ms: c.now() - t0, error: err instanceof Error ? err.message.slice(0, 200) : failed, ...(err instanceof TtsError ? { kind: err.code } : {}) };
+    }
+  }
+
+  let greeted = 0;
+  /** As preview: not a spoken update, so no gap, no hourly cap and no last-problem record. */
+  const greet = async (): Promise<VoiceTestResult> => {
+    const s = c.settings();
+    const t0 = c.now();
+    if ((await c.token()) === null) return { ok: false, ms: 0, error: SAY.cantHere };
+    const lang = c.langOf(s);
+    return clipOf({ voice: s.voice, lang }, GREET_SPEECH[lang][greeted++ % GREET_SPEECH[lang].length]!, t0, "The greeting did not play");
+  };
+
+  return { speak, openReply, stopReply, prepare: c.prepare, samples, voices, test, preview, greet };
 }

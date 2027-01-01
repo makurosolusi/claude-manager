@@ -75,13 +75,17 @@ export function voiceFirstLine(input: Input, env: Env): string {
 
 /** SPOKEN_LINE when this host child's prompt carries the owner message the host recorded as spoken (voice.spoken.ts); "" otherwise. */
 export function spokenLine(input: Input, env: Env, now = Date.now()): string {
+  return spokenOf(input, env, now) ? SPOKEN_LINE : "";
+}
+
+function spokenOf(input: Input, env: Env, now = Date.now()): ReturnType<typeof wasSpoken> {
   const id = env[HOST_SESSION_ENV];
-  if (!id || typeof input.prompt !== "string") return "";
+  if (!id || typeof input.prompt !== "string") return null;
   try {
-    return wasSpoken(id, input.prompt, now) ? SPOKEN_LINE : "";
+    return wasSpoken(id, input.prompt, now);
   } catch (err) {
     process.stderr.write(`claude-manager hook: voice/spoken.json unreadable (${(err as Error).name}); no spoken hint\n`);
-    return "";
+    return null;
   }
 }
 
@@ -145,10 +149,10 @@ export async function runPromptContextHook(args: string[]): Promise<number> {
       out = contextOutput(noOrder); // kept when anything below throws
       if (!noOrder && anyDue()) await sweepDue(); // the sweep can wait longer than this hook may run
       const first = voiceFirstLine(input, process.env);
-      const spoken = spokenLine(input, process.env);
+      const spoken = spokenOf(input, process.env);
       // Only for an answer that is heard: words dictated at the computer with replies off are answered in writing.
-      const heard = first || (spoken && typeof input.prompt === "string" && input.prompt.includes(TELEGRAM_LABEL));
-      out = contextOutput([noOrder, first, spoken, heard ? TALK_LINE : "", closedWindowLine(input, process.env), pendingContext(input, process.env, owned, main)].filter(Boolean).join("\n"));
+      const heard = first || (spoken && (spoken.aloud || (typeof input.prompt === "string" && input.prompt.includes(TELEGRAM_LABEL))));
+      out = contextOutput([noOrder, first, spoken ? SPOKEN_LINE : "", heard ? TALK_LINE : "", closedWindowLine(input, process.env), pendingContext(input, process.env, owned, main)].filter(Boolean).join("\n"));
     }
   } catch (err) {
     failed(err);
