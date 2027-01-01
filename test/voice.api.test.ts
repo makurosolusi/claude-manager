@@ -174,7 +174,13 @@ describe("POST /api/voice/read", () => {
 
   test("a long answer in characters of several bytes is not refused for its size", async () => {
     reply = () => ({ spoken: true, where: "browser" });
-    expect((await read({ managerId: "m1", parts: [{ id: "a", text: "語".repeat(40_000) }] })).status).toBe(200);
+    expect((await read({ managerId: "m1", parts: [{ id: "a", text: "語".repeat(300_000) }] })).status).toBe(200);
+  });
+
+  test("an answer of 1,000 messages is taken", async () => {
+    reply = () => ({ spoken: true, where: "browser" });
+    const many = Array.from({ length: 1_000 }, (_, i) => ({ id: crypto.randomUUID(), text: `Bagian ${i}. ` }));
+    expect((await read({ managerId: "m1", parts: many })).status).toBe(200);
   });
 
   test("a bad request gets 400 with a reason and the host is not asked", async () => {
@@ -185,8 +191,8 @@ describe("POST /api/voice/read", () => {
       { managerId: "m1", parts: [{ id: "a", text: " " }] },
       { managerId: "m1", parts: [{ text: "Halo." }] },
       { managerId: "m1", parts: [{ id: "a" }] },
-      { managerId: "m1", parts: Array.from({ length: 21 }, (_, i) => ({ id: `p${i}`, text: "x" })) },
-      { managerId: "m1", parts: [{ id: "a", text: "x".repeat(20_001) }, { id: "b", text: "x".repeat(20_000) }] },
+      { managerId: "m1", parts: Array.from({ length: 1_001 }, (_, i) => ({ id: `p${i}`, text: "x" })) },
+      { managerId: "m1", parts: [{ id: "a", text: "x".repeat(150_001) }, { id: "b", text: "x".repeat(150_000) }] },
     ];
     for (const body of bad) {
       const r = await read(body);

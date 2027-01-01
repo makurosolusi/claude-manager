@@ -6,6 +6,7 @@ import { VOICE_FIRST_LINE } from "../src/commands/hook.context.ts";
 import { claimed } from "../src/server/voice.turns.ts";
 import { APP_MARK } from "../src/policy/policy.orders.delivered.ts";
 import { VOICE_DEFAULTS } from "../src/voice/voice.config.ts";
+import { EXPLICIT_PER_HOUR } from "../src/voice/voice.explicit.ts";
 import { startVoice } from "../src/voice/voice.host.ts";
 import { createVoiceReplies } from "../src/voice/voice.replies.ts";
 import { SPOKEN_LINE, TALK_LINE } from "../src/voice/voice.spoken.ts";
@@ -73,7 +74,17 @@ async function rig({ on = true } = {}) {
   };
   /** Each frame sent to the tabs as its words and message id; an `end` frame is "END", the stop frame "STOP". */
   const sent = () => r.frames.map((f) => (f.stop ? "STOP" : f.end ? "END" : `${f.msgId ?? "-"}: ${f.text}`));
-  return Object.assign(r, { host, v, settle, sent, ...m });
+  /** Time passes in steps, the page saying it is there, until nothing more is made. */
+  const drain = async () => {
+    await settle();
+    for (let made = -1; made !== r.speech.length + r.frames.length; ) {
+      made = r.speech.length + r.frames.length;
+      r.t += 30_000;
+      await host.handlers["voice.seen"]({ visible: true, audio: true });
+      await settle();
+    }
+  };
+  return Object.assign(r, { host, v, settle, drain, sent, ...m });
 }
 
 describe("the message each clip reads", () => {
@@ -141,8 +152,8 @@ describe("voice.read", () => {
     const h = await rig();
     expect(await h.read(["p1", "Jawaban bagian pertama."], ["p0", "  "], ["p2", "Jawaban bagian kedua."])).toMatchObject({ spoken: true });
     await h.settle();
-    expect(h.sent()).toEqual(["p1: Jawaban bagian pertama.", "p2: Jawaban bagian kedua.", "END"]);
-    expect(h.frames.map((f) => f.managerId)).toEqual(["m1", "m1", "m1"]);
+    expect(h.sent()).toEqual(["STOP", "p1: Jawaban bagian pertama.", "p2: Jawaban bagian kedua.", "END"]);
+    expect(h.frames.slice(1).map((f) => f.managerId)).toEqual(["m1", "m1", "m1"]);
   });
 
   test("answers before anything was heard", async () => {
@@ -150,17 +161,44 @@ describe("voice.read", () => {
     const gate = Promise.withResolvers<void>();
     h.hold = gate.promise;
     expect(await h.read(["p1", "Jawaban yang panjang."])).toMatchObject({ spoken: true });
-    expect(h.frames).toEqual([]);
+    expect(h.sent()).toEqual(["STOP"]);
     gate.resolve();
     await h.settle();
-    expect(h.sent()).toEqual(["p1: Jawaban yang panjang.", "END"]);
+    expect(h.sent()).toEqual(["STOP", "p1: Jawaban yang panjang.", "END"]);
   });
 
   test("a short part is not left out when minutes of speech are ahead of it", async () => {
     const h = await rig();
     await h.read(["long", `${"kata ".repeat(600)}akhir.`], ["short", "Yang pendek."], ["last", "Penutup."]);
-    await h.settle();
+    await h.drain();
     expect(h.sent()).toContain("short: Yang pendek.");
+  });
+
+  test("400 short parts are all read and count as one toward the hourly cap", async () => {
+    const h = await rig({ on: false });
+    // One place is left in the hour.
+    for (let i = 0; i < EXPLICIT_PER_HOUR - 1; i++) await h.host.explicit!.speak("x", "web");
+    const used = h.speech.length;
+    await h.read(...Array.from({ length: 400 }, (_, i): [string, string] => [`p${i}`, `Bagian ${i}.`]));
+    await h.drain();
+    expect(h.frames.filter((f) => f.msgId).map((f) => f.msgId)).toEqual(Array.from({ length: 400 }, (_, i) => `p${i}`));
+    expect(h.speech.length - used).toBe(400);
+    // The 400 took that one place, and no more than that.
+    expect(await h.host.explicit!.speak("x", "web")).toMatchObject({ spoken: false, why: expect.stringContaining("hourly") });
+  }, 60_000);
+
+  test("while another manager's answer is paused in a page, long over by the clock: stop first, then the new clips", async () => {
+    const h = await rig();
+    h.user();
+    h.message("a", "Jawaban manajer pertama.");
+    h.end();
+    await h.settle();
+    h.t += 10 * 60_000;
+    await h.host.handlers["voice.seen"]({ visible: true, audio: true });
+    await h.v.handlers["voice.read"]({ managerId: "m2", parts: [{ id: "q", text: "Jawaban yang kedua." }] });
+    await h.settle();
+    expect(h.sent()).toEqual(["a: Jawaban manajer pertama.", "END", "STOP", "q: Jawaban yang kedua.", "END"]);
+    expect(Object.keys((await h.v.state()).web)).toEqual(["m1"]);
   });
 
   test("works with spoken replies off and in quiet hours, and leaves them off", async () => {
@@ -168,7 +206,7 @@ describe("voice.read", () => {
     h.quiet = true;
     expect(await h.read(["p1", "Dibaca atas permintaan."])).toMatchObject({ spoken: true });
     await h.settle();
-    expect(h.sent()).toEqual(["p1: Dibaca atas permintaan.", "END"]);
+    expect(h.sent()).toEqual(["STOP", "p1: Dibaca atas permintaan.", "END"]);
     expect((await h.v.state()).web).toEqual({});
   });
 

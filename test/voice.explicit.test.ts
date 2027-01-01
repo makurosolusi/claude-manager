@@ -59,7 +59,7 @@ function rig(settings: Partial<VoiceSettings> = {}) {
     claudeBin: "claude",
     model: "haiku",
     volume: () => 0.5,
-    timing: { retryMs: 0 },
+    timing: { retryMs: 0, floorStepMs: 2 },
     fetch: fetchFake,
     speech: { builtIn: null, files: fakeFiles() },
     run: async () => (r.modelRuns++, { code: 1, stdout: "", stderr: "no model in tests" }),
@@ -192,6 +192,8 @@ describe("openReply (streamed spoken replies)", () => {
     const h = rig();
     await tab(h);
     for (let i = 0; i < EXPLICIT_PER_HOUR; i++) {
+      h.t += 2000; // the one before was heard, well within the hour
+      await tab(h);
       const s = h.x.openReply("web", "m1");
       for (const c of ["Satu.", "Dua.", "Tiga."]) s.say(c);
       s.end();
@@ -237,7 +239,14 @@ describe("openReply (streamed spoken replies)", () => {
     s.say(`Tokennya ${SECRET} sudah diganti.`);
     for (let i = 0; i < 110; i++) s.say(`${"kata ".repeat(40)}akhir.`); // no digits: the engine gets them written out, longer than what the cap counts
     s.end();
-    await s.done;
+    // Speech is made a little ahead of what is heard: time passes until the reply is through.
+    let over = false;
+    void s.done.then(() => (over = true));
+    while (!over) {
+      h.t += 30_000;
+      await tab(h);
+      await Bun.sleep(5);
+    }
     expect(h.speech[0]!.input).not.toContain(SECRET);
     const total = h.speech.reduce((n, x) => n + x.input.length, 0);
     expect(total).toBeLessThanOrEqual(20_000);

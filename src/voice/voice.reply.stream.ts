@@ -2,7 +2,7 @@ import type { SpeakAs } from "../speech/speech.speak.ts";
 import { createRedactor } from "../telegram/telegram.redact.ts";
 import type { VoiceSettings } from "./voice.config.ts";
 import type { ExplicitCore } from "./voice.explicit.ts";
-import { BACKLOG_MS, BRIDGE, type ReplyFloor } from "./voice.floor.ts";
+import { BRIDGE, clipMs, type ReplyFloor } from "./voice.floor.ts";
 import { cleanForSpeech } from "./voice.speech.ts";
 import type { TurnTiming } from "./voice.timing.ts";
 import { TtsError } from "./voice.tts.ts";
@@ -14,8 +14,6 @@ import type { SpeakResult, VoiceRoute, VoiceScope } from "./voice.types.ts";
 
 /** A technical limit, not a style: most characters of one message that are read out (what is left stays text). */
 export const REPLY_STREAM_MAX_CHARS = 20_000;
-/** With BACKLOG_MS of speech ahead, a message shorter than this is left out, unless it is the last one of its turn. */
-export const SHORT_CHARS = 200;
 /** Longest single spoken chunk of a reply. */
 const REPLY_CHUNK_MAX_CHARS = 260;
 /** Speech synthesis calls one reply turn keeps in flight; one until a message's first clip is ready (they share one processor, and the
@@ -23,7 +21,6 @@ const REPLY_CHUNK_MAX_CHARS = 260;
 export const REPLY_PARALLEL = 2;
 const UNREADABLE = "nothing in it can be read out";
 const LONG_WHY = `it is longer than ${REPLY_STREAM_MAX_CHARS} characters`;
-const SKIP_WHY = "a short message in the middle of the work, with minutes of speech still ahead";
 
 type Where = Exclude<VoiceRoute, "text">;
 
@@ -45,14 +42,14 @@ export interface ReplyStream {
 /** `ownerAt`: when the owner sent the message it answers, if known (for the timing). `bridge`: when this reply cuts an older one short,
  *  it leads with BRIDGE (not for an answer to the owner's own message: he knows a new reply is coming). `onUnread`: this many characters
  *  were not read, and why; once for each message, or for the whole turn when it was stopped. `quick`: marks every frame of the stream.
- *  `all`: he asked to hear it, so no short message is left out for the speech still ahead. */
-export interface ReplyOptions { ownerAt?: number; bridge?: boolean; quick?: true; all?: true; onUnread?: (chars: number, why: string) => void }
+ *  `asked`: he asked to hear it, so the whole reply counts as one toward the hourly cap, which then does not stop it halfway. */
+export interface ReplyOptions { ownerAt?: number; bridge?: boolean; quick?: true; asked?: true; onUnread?: (chars: number, why: string) => void }
 
 export interface StreamDeps {
   c: ExplicitCore;
-  /** Engine, place and cap checks (voice.explicit.ts). */
-  ready: (scope: VoiceScope) => Promise<{ s: VoiceSettings; where: Where } | { why: string }>;
-  /** Counts one message toward the host-wide hourly cap. */
+  /** Engine, place and cap checks (voice.explicit.ts); `counted`: the cap was already paid for it. */
+  ready: (scope: VoiceScope, counted?: boolean) => Promise<{ s: VoiceSettings; where: Where } | { why: string }>;
+  /** Counts one toward the host-wide hourly cap. */
   hit: () => void;
   floor: ReplyFloor;
   /** Runs `fn` after what this manager's turns asked before it: a later turn's words never overtake an earlier one's, nor its `end`. */
@@ -69,10 +66,6 @@ interface Msg {
   /** undefined = not opened yet; null = it cannot speak. */
   ctx?: Ctx | null;
   lane: Lane | null;
-  /** Its chunks while it is not sure that it is read (SHORT_CHARS); null = it is. */
-  hold?: Chunk[] | null;
-  /** No more chunks of it come. */
-  whole: boolean;
   /** Its first clip is made (or failed). */
   made: boolean;
   /** A chunk could not be made: the ones after it are not tried. */
@@ -90,7 +83,7 @@ interface Msg {
   told: boolean;
   why: string | null;
 }
-const newMsg = (): Msg => ({ lane: null, whole: false, made: false, failed: false, dead: false, full: false, chars: 0, given: 0, used: 0, spoken: false, told: false, why: null });
+const newMsg = (): Msg => ({ lane: null, made: false, failed: false, dead: false, full: false, chars: 0, given: 0, used: 0, spoken: false, told: false, why: null });
 
 export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: string, o: ReplyOptions = {}): ReplyStream {
   const { c } = d;
@@ -98,8 +91,8 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
   let msg = newMsg();
   /** Messages begun and not finished. */
   const live = new Set<Msg>();
-  /** The short message that waits for what comes after it. */
-  let parked: Msg | null = null;
+  /** The cap was paid for this reply (`asked` pays once). */
+  let counted = false;
   let lane: Lane | null = null;
   /** Settles once the message before is made and sent. */
   let before: Promise<void> = Promise.resolve();
@@ -157,7 +150,7 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
   const tag = (l: Lane) => ({ count: false, managerId, turn: l.turn, seq: l.seq, follows: l.follows, quick: o.quick });
   /** Delivers one chunk in the engine's queue, after its audio is made; skipped once its message stopped (it does not wait for the audio then). */
   async function deliverChunk(m: Msg, l: Lane, text: string, cfg: SpeakAs, audio: Promise<Uint8Array | null> | null, given: number, msgId?: string): Promise<void> {
-    if (!off(m)) await audio?.then(() => {}, () => {}); // a failure is reported by `guarded` below, with the engine's rules
+    const made = off(m) ? null : await audio?.then((a) => a, () => null); // a failure is reported by `guarded` below, with the engine's rules
     if (off(m)) return;
     const ok = await c.guarded(l.where, cfg, text, { ...tag(l), msgId, ...(audio ? { audio: audio as Promise<Uint8Array> } : {}) });
     if (!ok) return void ((m.why = c.problem().error ?? "it did not play"), (m.dead = true)); // a failed chunk stops the rest of its message
@@ -166,21 +159,22 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     m.used += given;
     heard ??= l.where;
     if (l.where !== "browser") return;
-    d.floor.sent(l.turn, text.length);
+    d.floor.sent(l.turn, text.length, made ? clipMs(made) : null);
     l.timing.firstClipSentAt ??= c.now();
   }
 
-  /** Settled at a message's first chunk, in order: readiness, its one cap hit, its voice, and the floor (voice.floor.ts). */
+  /** Settled at a message's first chunk, in order: readiness, the cap hit, its voice, and the floor (voice.floor.ts). */
   async function open(m: Msg, first: string): Promise<Ctx | null> {
     await before; // the floor is asked for again between two messages, so another manager that waits gets its turn there
-    const r = await d.ready(scope);
+    const r = await d.ready(scope, counted);
     if ("why" in r) return (m.why = r.why), null;
     const secrets = await c.secrets().catch(() => [] as string[]); // an unreadable vault still gets the pattern masking
     const redact = createRedactor(() => secrets);
     const cfg = { voice: r.s.voice, lang: c.textLang(r.s, redact(first)) };
     let ctx: Ctx | null = null;
     await d.floor.enter({ managerId, gone: () => off(m), stop: (reason) => drop(reason), over: () => closed }, ({ cut, follows }) => {
-      d.hit();
+      if (!counted) d.hit();
+      counted = o.asked === true;
       const begins = lane === null;
       if (!lane || lane.cut) {
         if (lane) leave(lane);
@@ -210,6 +204,9 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     if (!cleanForSpeech(chunk, REPLY_CHUNK_MAX_CHARS)) return void (m.used += chunk.length); // words that say nothing aloud cut nobody short
     if (m.ctx === undefined) m.ctx = await open(m, chunk);
     if (!m.ctx) return void (m.dead = true);
+    // A tab's clips are made only a little ahead of what is heard. This waits in the manager's line, never in the engine's queue.
+    if (m.lane!.where === "browser") await d.floor.room(managerId, () => off(m));
+    if (off(m)) return;
     let text = cleanForSpeech(m.ctx.redact(chunk), REPLY_CHUNK_MAX_CHARS);
     if (m.chars + text.length > REPLY_STREAM_MAX_CHARS) {
       m.full = true; // this chunk is cut, nothing after it is read
@@ -225,30 +222,6 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     if (lead && cfg.lang !== ours) queue(m, m.lane!, lead.trim(), { voice: s.voice, lang: ours }, 0, msgId);
     else text = lead + text; // the bridge rides in the first chunk's own speech request
     queue(m, m.lane!, text, cfg, chunk.length, msgId);
-  }
-
-  const crowded = () => !o.all && d.floor.ahead(managerId) > BACKLOG_MS;
-  /** One chunk, in the manager's line. With much speech ahead a message is held until it is long enough, or known to be its turn's last. */
-  async function take(m: Msg, chunk: Chunk): Promise<void> {
-    if (parked && parked !== m) await unpark(false);
-    if (m.hold === undefined) m.hold = crowded() ? [] : null;
-    if (!m.hold) return speakChunk(m, chunk);
-    m.hold.push(chunk);
-    parked = m;
-    if (m.given >= SHORT_CHARS) await release(m);
-  }
-  async function release(m: Msg): Promise<void> {
-    const chunks = m.hold ?? [];
-    m.hold = null;
-    parked = null;
-    for (const chunk of chunks) await speakChunk(m, chunk);
-  }
-  /** What comes after the held message is known: it is read, or left out when it is not the turn's last and much is still ahead. */
-  async function unpark(last: boolean): Promise<void> {
-    const m = parked!;
-    if (!last && crowded()) [m.dead, m.why, m.hold, parked] = [true, SKIP_WHY, null, null];
-    else await release(m).catch((err) => fail(m, err));
-    if (m.whole) finish(m);
   }
 
   /** The turn id is not used any more. */
@@ -269,17 +242,13 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     const m = msg;
     msg = newMsg();
     if (!m.given) Object.assign(m, { given: chars, used: chars });
-    d.line(() => {
-      m.whole = true;
-      if (!m.hold) finish(m);
-    });
+    d.line(() => finish(m));
   }
   function close(): void {
     if (closed) return;
     closed = true;
     if (msg.given) complete();
     d.line(async () => {
-      if (parked) await unpark(true);
       await c.serial(async () => {
         if (lane && !lane.cut) await c.guarded(lane.where, lane.cfg, "", { ...tag(lane), end: true }); // the tab stops waiting for more; no audio, browser route only
         if (lane) leave(lane);
@@ -292,7 +261,7 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
       const m = msg;
       m.given += chunk.length;
       live.add(m);
-      d.line(() => take(m, { text: chunk, msgId }).catch((err) => fail(m, err)));
+      d.line(() => speakChunk(m, { text: chunk, msgId }).catch((err) => fail(m, err)));
     },
     next: complete,
     end: close,

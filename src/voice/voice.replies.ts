@@ -14,7 +14,7 @@ import { voiceSwitch } from "./voice.words.ts";
 // manager's dashboard chat, saved to disk, switched off after a quiet stretch. The Telegram chat has no such mode: its voice notes
 // answer his own voice note, a Listen press or `speak` (telegram.voice.send.ts).
 // Every request a manager makes works only while the owner wrote to it in the last FRESH_MS.
-// What is being read stops only for the owner: his new message, Stop, voice replies off, his interrupt, the manager's exit (T-2345).
+// What is being read stops only for the owner: his new message, Stop, Read aloud, voice replies off, his interrupt, the manager's exit (T-2345).
 
 export { anyRepliesOn } from "./voice.replies.file.ts";
 
@@ -271,8 +271,12 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       if (!id || !parts.length) return no("give the text to read");
       if (!(await refreshReady()).ready) return no(SAY.cantHere);
       if (!d.explicit()) return no("the voice is not running, or a conversation is being recorded");
-      hush(id, "he asked to hear another answer");
-      const reply = openReply(id, { all: true });
+      // He hears one answer at a time: every manager's reading stops, also one a page holds paused.
+      const why = "he asked to hear another answer";
+      quick.clear();
+      (d.explicit() ?? speaker)?.stopReply(why);
+      for (const other of new Set([...reading.keys(), id])) drop(other, why);
+      const reply = openReply(id, { asked: true });
       for (const part of parts) {
         const chunker = createChunker();
         for (const chunk of [...chunker.push(part.text), ...chunker.flush()]) reply.say(chunk, part.id);

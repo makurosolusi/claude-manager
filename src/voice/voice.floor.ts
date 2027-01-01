@@ -7,8 +7,8 @@ import type { VoiceLang } from "./voice.types.ts";
 
 /** About how long a tab takes to read one character aloud; used to guess when the clips sent so far end. */
 export const SPOKEN_MS_PER_CHAR = 76;
-/** With more speech than this still ahead, a short message in the middle of a turn may be left out (voice.reply.stream.ts). */
-export const BACKLOG_MS = 180_000;
+/** A tab's speech is made at most this far ahead of what is being heard. */
+export const AHEAD_MS = 60_000;
 /** How often a waiting reply looks whether it may speak. */
 export const FLOOR_STEP_MS = 200;
 /** What a reply that cut an older one short starts with, in the owner's language. */
@@ -24,6 +24,22 @@ type Over = () => boolean;
  *  and not sent yet. */
 interface Lane { turn: string; managerId: string; stop: Stop; over: Over; open: boolean; done: boolean; owed: number }
 export interface Waiter { managerId: string; gone: () => boolean; stop: Stop; over?: Over }
+
+/** How long a WAV clip plays (data bytes / byte rate); null for any other or a damaged clip. */
+export function clipMs(audio: Uint8Array): number | null {
+  const tag = (at: number) => String.fromCharCode(...audio.subarray(at, at + 4));
+  if (audio.length < 12 || tag(0) !== "RIFF" || tag(8) !== "WAVE") return null;
+  const view = new DataView(audio.buffer, audio.byteOffset, audio.byteLength);
+  let rate = 0;
+  for (let at = 12; at + 8 <= audio.length; ) {
+    const size = view.getUint32(at + 4, true);
+    if (tag(at) === "fmt " && at + 20 <= audio.length) rate = view.getUint32(at + 16, true);
+    // a WAV written as a stream may declare more data than it holds
+    if (tag(at) === "data") return rate ? (Math.min(size, audio.length - at - 8) / rate) * 1000 || null : null;
+    at += 8 + size + (size % 2);
+  }
+  return null;
+}
 
 export class ReplyFloor {
   /** The turn being read, then those behind it. */
@@ -67,6 +83,11 @@ export class ReplyFloor {
     return Math.max(0, until - this.now()) + mine.reduce((n, l) => n + l.owed, 0) * SPOKEN_MS_PER_CHAR;
   }
 
+  /** Returns once no more than AHEAD_MS of `managerId`'s speech is still ahead, or once `gone`. */
+  async room(managerId: string, gone: () => boolean): Promise<void> {
+    while (!gone() && this.ahead(managerId) > AHEAD_MS) await Bun.sleep(this.stepMs);
+  }
+
   /** `managerId` has turns that were read, or are. */
   has(managerId: string): boolean {
     return this.lanes.some((l) => l.managerId === managerId);
@@ -89,11 +110,11 @@ export class ReplyFloor {
     if (l) l.owed += chars;
   }
 
-  /** A clip of `turn` went to a tab: it plays after what is queued there. */
-  sent(turn: string, chars: number): void {
+  /** A clip of `turn` went to a tab: it plays after what is queued there, for `ms` when its length is known. */
+  sent(turn: string, chars: number, ms: number | null = null): void {
     if (!this.lanes.some((l) => l.turn === turn)) return;
     this.clips = this.clips.filter((c) => c.until > this.now());
-    this.clips.push({ turn, chars, until: this.until() + chars * SPOKEN_MS_PER_CHAR });
+    this.clips.push({ turn, chars, until: this.until() + (ms ?? chars * SPOKEN_MS_PER_CHAR) });
   }
 
   /** `turn` has nothing to send for now (its manager works on), or with `over` nothing more at all. */

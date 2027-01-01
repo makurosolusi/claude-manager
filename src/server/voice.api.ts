@@ -39,8 +39,8 @@ const SEEN_PATH = "/api/voice/seen";
 const STOP_PATH = "/api/voice/stop";
 const REPLIES_PATH = "/api/voice/replies";
 const READ_PATH = "/api/voice/read";
-/** The largest read request: every character as a six-byte escape, plus the part ids. */
-const READ_MAX_BYTES = READ_MAX_CHARS * 6 + 8 * 1024;
+/** The largest read request: every character as a six-byte escape, plus each part's id and wrapping. */
+const READ_MAX_BYTES = READ_MAX_CHARS * 6 + READ_MAX_PARTS * 128;
 /** One synthesized sentence plus playback; longer than the usual host call. */
 export const VOICE_TEST_TIMEOUT_MS = 40_000;
 /** GET /api/voice/clip/:id; the id is a short token of letters, digits, _ and -. */
