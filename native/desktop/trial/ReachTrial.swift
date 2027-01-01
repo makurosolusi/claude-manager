@@ -126,6 +126,17 @@ func reachTest() -> Never {
   page.frame = stood; mac.windows = [mac.window(10, M.letter, "Letter", stood)]
   out["12 a menu opened over it: not the same"] = same({ drawn() }, between: { colours = opened() }) == false
   out["12 and closed again: not the same"] = same({ drawn() }, between: { close(colours) }) == false
+  // The keyboard alone moved: behind other windows no picture shows that.
+  let fields = ["First", "Second"].enumerated().map { i, name in mac.add(kAXTextFieldRole, name, CGRect(x: 450, y: 120 + i * 40, width: 200, height: 24), in: page) }
+  var keyed: AXUIElement?
+  madeUp!.value = { el, name in name == kAXFocusedUIElementAttribute && (CFEqual(el, AXUIElementCreateSystemWide()) || CFEqual(el, app.el)) ? keyed : screen.value(el, name) }
+  for (how, pin) in [("in front", nil), ("from behind", Pin(pid: M.letter, windowId: 10))] {
+    eyes.pin = pin
+    func moved(_ a: Node?, _ b: Node?) -> Bool? { keyed = a?.el; return same({ drawn() }, between: { keyed = b?.el }) }
+    out["12 the keyboard where it was, or nowhere: the same, \(how)"] = moved(fields[0], fields[0]) == true && moved(nil, nil) == true
+    out["12 the keyboard in another field, in one at last, or in none any more: not the same, \(how)"] = [moved(fields[0], fields[1]), moved(nil, fields[0]), moved(fields[0], nil)].allSatisfy { $0 == false }
+  }
+  eyes.pin = nil; madeUp!.value = screen.value; fields.forEach { $0.frame = nil }
   picturedAs = nil
 
   // The menu bar of the program: its entries count when the window has nothing of that name.

@@ -138,6 +138,8 @@ class Eyes {
     var nodes: [(el: AXUIElement, role: String, called: Called, frame: CGRect)]
     /// `picture` is what the agent got; `whole` shows all of the window, also when the agent got a part.
     var picture: Shot?, whole: Shot?
+    /// What had the keyboard when `whole` was taken: behind other windows neither caret nor focus ring is drawn.
+    var keyed: AXUIElement?
     /// Made of a pinned window: good only for steps behind.
     let behind: Bool
     /// The last node is the end of a drag, in a place of its own.
@@ -230,8 +232,9 @@ class Eyes {
     #if CM_TRIAL
     if madeUp != nil, !image { snap.picture = picturedAs; snap.whole = picturedAs }
     #endif
+    if snap.whole != nil { snap.keyed = element(keys(front)) }
     let old = lock.withLock { () -> Kept? in defer { kept = snap }; return kept }
-    if let old, old.id == since, old.windowId == snap.windowId, old.frame == snap.frame, let then = old.whole, let now = snap.whole, then.scene.same(now.scene),
+    if let old, old.id == since, old.windowId == snap.windowId, old.frame == snap.frame, same(old.keyed, snap.keyed), let then = old.whole, let now = snap.whole, then.scene.same(now.scene),
        let a = try? tiled(then.image), let b = try? tiled(now.image), looksCalm(a, b, caret: false) { out["same"] = true }
     return out
   }

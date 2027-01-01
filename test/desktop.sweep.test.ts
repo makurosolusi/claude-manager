@@ -41,7 +41,10 @@ describe("the verdict of one scene", () => {
     expect(judged("button", [pressed], UNSURE)).toBe("not sure");
     expect(judged("button-quiet", [pressed], UNSURE)).toBe("right");
     // A window that looks as before tells the agent no more than a step that nobody confirmed.
-    expect(told(answer(json({ done: [{ line: 1 }], snap: { same: true } }, 0)))).toBe("unsure");
+    const same = (...done: object[]) => told(answer(json({ done: done.map((d, i) => ({ line: i + 1, ...d })), snap: { same: true } }, 0)));
+    expect([same({}), same({ text: "Row 1" }, {}), same({ note: NOTE })]).toEqual(["unsure", "unsure", "unsure"]);
+    // Nothing was to change after these.
+    expect([same({ note: "already so" }), same({ note: "already in front" }), same({ text: "Row 1" }, { text: "" })]).toEqual(["done", "done", "done"]);
     expect(told(answer(json({ done: [{ line: 1 }], snap: {} }, 0)))).toBe("done");
   });
 

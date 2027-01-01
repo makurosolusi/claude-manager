@@ -59,7 +59,9 @@ export function told({ code, run, words }: Answer): Told | null {
   const why = run.stop?.why;
   if (why) return "held" in why ? "asked" : NO_RESULT.includes(why.refused) ? "void" : "failed";
   if (code !== 0) return null;
-  return run.snap?.same || run.done.some((d) => d.note?.startsWith("sent;")) ? "unsure" : "done";
+  // After steps that only read, or found it so already, the window is to look as before.
+  const acted = run.done.some((d) => d.text === undefined && !d.note?.startsWith("already"));
+  return (run.snap?.same && acted) || run.done.some((d) => d.note?.startsWith("sent;")) ? "unsure" : "done";
 }
 
 /** The engine's own sentence. */

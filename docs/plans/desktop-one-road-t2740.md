@@ -90,7 +90,13 @@ The changes, each in one place:
 - **A step that closes a menu is over when the menu is off the screen.** A click, or enter, escape or space, sent while a menu of that program is open: until the windows of those menus are gone the program is not calm. An item that only opens a submenu is left out. The limit stays the 1 s of every wait for calm.
 - **The sweep reads the answer as an agent does:** "sent" in a step, or "looks the same" under it, is "not sure". Where the program shows by itself what came of a dead button (a clock beside it, the focus that moved), the engine cannot know and says only that the step went out.
 
-Known and left: SwiftUI does not tell that an opaque view lies over a button, so a button that is wholly covered can be pressed by its name there. AppKit programs and web pages tell, and there it is refused.
+- **Where the keyboard is belongs to what is compared.** The first full run with these changes showed it: a window behind others draws neither the caret nor the ring around its field, so after a click into another field, or a Tab, the picture really is the same, and an agent that reads so may press Tab again. The helper keeps which element had the keyboard at a look and compares that too. No new word goes over the line.
+
+Known and left:
+
+- SwiftUI does not tell that an opaque view lies over a button, so a button that is wholly covered can be pressed by its name there. AppKit programs and web pages tell, and there it is refused.
+- A row far down a SwiftUI list is marked without the list scrolling to it, so the window does look the same. Picking it again does no harm.
+- A shortcut in a web page where nothing has the keyboard: no menu names it and there is no field to show to the second look, so the owner is asked. That is his rule, not a fault.
 
 Target: every scene right but that one; at most 15 ms more for a look.
 
