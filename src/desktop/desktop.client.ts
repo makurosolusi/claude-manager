@@ -1,7 +1,7 @@
 import { connect, type Socket } from "node:net";
 import { type Ran, runTool } from "../secrets/secrets.run.ts";
 import { DESKTOP_BUNDLE_ID, desktopSocketPath } from "./desktop.install.ts";
-import type { LookNumbers, NearBy, Reason } from "./desktop.types.ts";
+import type { NearBy, Reason }from "./desktop.types.ts";
 import { DESKTOP_NAME } from "./desktop.name.ts";
 
 // The dashboard's side of the helper socket (docs/plans/desktop-build-t2081.md, sections 3 and 11): each frame is a 4-byte
@@ -59,18 +59,6 @@ function moreOf(reply: Record<string, unknown>): { near?: NearBy[]; began?: true
     });
   return { ...(near.length ? { near } : {}), ...(reply.began === true ? { began: true } : {}), ...(reply.partly === true ? { partly: true } : {}), ...(typeof reply.app === "string" ? { app: reply.app } : {}) };
 }
-
-/** `why` of an answer to `act`; anything not known here or of another shape is left out. Undefined: an older helper, or nothing of it can be read. */
-export function lookNumbers(why: unknown): LookNumbers | undefined {
-  const from = (why ?? {}) as Record<string, unknown>;
-  const counts = (["looks", "blind", "longestMs", "gapMs", "changed", "hidden", "standing"] as const).filter((k) => Number.isSafeInteger(from[k]) && (from[k] as number) >= 0).map((k) => [k, from[k]]);
-  const got: LookNumbers = {
-    ...Object.fromEntries(counts), ...(typeof from.before === "boolean" ? { before: from.before } : {}),
-    ...(ENDED.has(from.ended) ? { ended: from.ended as string } : {}),
-  };
-  return Object.keys(got).length ? got : undefined;
-}
-const ENDED = new Set<unknown>(["time", "proof-missing", "brake", "no-picture"]);
 
 export interface Helper {
   /** The reply without `id` and `ok`. `timeoutMs` replaces the method's own limit. */

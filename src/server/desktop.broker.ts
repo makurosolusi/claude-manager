@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type Helper, HelperError, type HelperMethod, lookNumbers } from "../desktop/desktop.client.ts";
+import { type Helper, HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
 import { isNewAct, needsNew, OLD_HELPER, withoutNeeds } from "../desktop/desktop.controls.ts";
 import type { DesktopAudit } from "../desktop/desktop.audit.ts";
 import { isConsequence } from "../desktop/desktop.claim.ts";
@@ -58,6 +58,9 @@ export type DesktopView = Omit<DesktopStatus, "canAnswer" | "canWatch"> & {
   /** The card that asks whether agents may do everything without asking is open on this Mac. */
   choosing?: true;
 };
+
+/** Nothing an agent reads of the window tells the two looks apart. */
+export const isSameList = (a: Snap, b: Snap) => a.windowId === b.windowId && a.title === b.title && Bun.deepEquals(a.nodes, b.nodes);
 
 export function createDesktopBroker(deps: BrokerDeps) {
   const asks = createAsks(deps.now);
@@ -703,9 +706,10 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return check(agent, behind);
   }
 
-  const isSameList = (a: Snap, b: Snap) => a.windowId === b.windowId && a.title === b.title && Bun.deepEquals(a.nodes, b.nodes);
+  /** The last look that went out to an agent. `look` is also taken anew in the middle of a list, where the agent sees nothing of it. */
+  let shownLook: { agent: string; snap: Snap; focus?: number } | null = null;
 
-  /** A new look, with its picture: the owner's page shows it, and `picture` hands it over later. `same`: as this agent's last look of that window. */
+  /** A new look, with its picture: the owner's page shows it, and `picture` hands it over later. `same`: as the last look this agent was shown. */
   async function take(turn: Turn, area?: { snap: string; px: Box }): Promise<{ snap: Snap; same: boolean } | { no: Refusal }> {
     let got: Snap, focus: number | undefined;
     try {
@@ -716,7 +720,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const no = recheck(turn);
     if (no) return { no };
     if (!turn.on && isNeverWindow({ bundleId: got.bundleId ?? "", app: got.app ?? "", title: got.title ?? "" })) return { no: refusal("never") }; // whatever the helper says
-    const same = focus !== undefined && look?.agent === turn.agent.id && look.focus === focus && isSameList(look.snap, got); // an older helper does not tell the focus
+    const same = focus !== undefined && shownLook?.agent === turn.agent.id && shownLook.focus === focus && isSameList(shownLook.snap, got); // an older helper does not tell the focus
     look = { agent: turn.agent.id, snap: got, focus, behind: isBehind(turn), on: turn.on };
     if (got.image) seen = { image: got.image, app: got.app, at: deps.now() };
     return { snap: got, same };
@@ -758,7 +762,16 @@ export function createDesktopBroker(deps: BrokerDeps) {
   async function see(turn: Turn, withImage: boolean, area?: { snap: string; px: Box }): Promise<ActResult> {
     if (area && !lookOf(turn, area.snap)?.view) return refusal("see-first");
     const got = await take(turn, area);
-    return "no" in got ? got.no : shown(turn.agent, got.snap, withImage, turn.on);
+    if ("no" in got) return got.no;
+    shownLook = look;
+    return shown(turn.agent, got.snap, withImage, turn.on);
+  }
+
+  /** The window at the end of a list: it goes out to the agent with the list's answer. */
+  async function takeLast(turn: Turn): ReturnType<typeof take> {
+    const got = await take(turn);
+    if (!("no" in got)) shownLook = look;
+    return got;
   }
 
   /** A call in front that names a look made behind: its numbers and pixels belong to another window. */
@@ -946,11 +959,9 @@ export function createDesktopBroker(deps: BrokerDeps) {
     asks.voidYes(); // this one is spent, any other was for the screen before it
     const log = (typed?: number, note?: Reason) => deps.audit({ verb: whole.verb, decision: "allow", agent, app: actedIn(probe), ...place, ...("said" in goes ? goes.said : {}), ...(typed === undefined ? {} : { typed }), ...(note ? { note } : {}) });
     let count: Count = {};
-    /** `unseen`: of any part that went out. The rest is of the last one; `other` ends the action at once. */
-    let unconfirmed = false, unseen = false, other = false;
+    /** `unconfirmed`: of any part that went out. The rest is of the last one; `other` ends the action at once. */
+    let unconfirmed = false, other = false;
     let proof: string | undefined;
-    /** Of the last part that was not seen to be done. */
-    let numbers: ReturnType<typeof lookNumbers>;
     /** What a closing window asks: it goes back to the agent, and nowhere else. */
     let asked: string | undefined;
     for (let i = 0; i < (send?.parts.length ?? 1); i++) {
@@ -982,15 +993,14 @@ export function createDesktopBroker(deps: BrokerDeps) {
           if (!tidying) tidy.acted(turn, whole);
           try {
             const fields = { act: part(i), expect: probe.hash, ...(goes.lean ? { around: probe.around ?? "" } : {}), ...(set === undefined ? {} : { set }), ...(send ? { gapMs: send.gapMs } : {}), ...pinned(turn) };
-            const sent = await request<{ typed?: number; outcome?: string; proof?: string; same?: boolean | null; confirmed?: boolean; asks?: unknown; why?: unknown }>("act", fields, send?.parts[i]!.timeoutMs ?? actLimitMs(part(i)));
+            const sent = await request<{ typed?: number; outcome?: string; proof?: string; same?: boolean | null; confirmed?: boolean; asks?: unknown }>("act", fields, send?.parts[i]!.timeoutMs ?? actLimitMs(part(i)));
             count = countOf(whole.verb, sent.typed);
             ({ proof } = sent);
             asked = askedText(sent.asks);
             const { outcome, same } = sent;
-            if (outcome !== undefined) { // the helper has judged the step itself; a word not known here is no proof
+            if (outcome !== undefined) { // "sent": nothing could be read back, so nothing was compared; a word not known here is no proof
               other = outcome === "other";
-              unseen ||= outcome !== "done";
-              if (outcome !== "done") numbers = lookNumbers(sent.why);
+              unconfirmed ||= outcome !== "done";
             } else { // an older helper
               other = same === false;
               unconfirmed = sent.confirmed === false || (isBehind(turn) && same === null); // a field that cannot be read back
@@ -1033,19 +1043,19 @@ export function createDesktopBroker(deps: BrokerDeps) {
       sync();
       if (epoch !== was.epoch) {
         log(count.typed);
-        return { ...begun(refusal(blocked() ?? "see-first", count)), ...(numbers && { numbers }) };
+        return begun(refusal(blocked() ?? "see-first", count));
       }
       lock.touch(agent);
       if (other) {
         log(count.typed, "not-as-typed");
-        return { ...begun(refusal("not-as-typed", count)), ...(numbers && { numbers }) };
+        return begun(refusal("not-as-typed", count));
       }
     }
     log(count.typed);
     asks.tellOnce(agent.id); // it went on: an older No is no news any more
     const comes = comesAfter(whole, probe);
     return {
-      ok: true, ...count, ...(unconfirmed ? { unconfirmed: true } : {}), ...(unseen ? { unseen: true } : proof === undefined ? {} : { proof }), ...(numbers && { numbers }),
+      ok: true, ...count, ...(unconfirmed ? { unconfirmed: true } : proof === undefined ? {} : { proof }),
       ...(comes ? { comes } : {}), ...(asked === undefined ? {} : { asks: asked }),
     };
   }
@@ -1272,7 +1282,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   const foundIn = (turn: Turn, id: string) => void (found = { id, behind: isBehind(turn), on: turn.on });
   const tidy = createTidy({ deps, mark, recheck, request, act, late, found: foundIn, busy: () => busy > 0, watched: () => watch.since(link.live()) });
   const runs = createRuns({
-    deps, mark, recheck, inTurn, request, cuttable, failed, act, cancel, take, lookOf, show, blocked, putAway, tidy,
+    deps, mark, recheck, inTurn, request, cuttable, failed, act, cancel, take: takeLast, lookOf, show, blocked, putAway, tidy,
     newest: (turn) => foundFor(turn) ?? lookOf(turn, look?.snap.id)?.id ?? null,
     found: foundIn, lookedOn,
     touch: (agent) => lock.touch(agent), hinted,

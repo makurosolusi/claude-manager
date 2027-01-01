@@ -254,5 +254,10 @@ the list it shows the window as it is now, and the agent reads there what happen
 look, the answer says so, and the agent waits for a text or looks again before it presses a second time. Two things are
 checked at once: a text that was filled in is read back, and a switch must stand as asked. A step that never went out
 ends the list. After a step that opens another page or window, the agent waits for something only the new one shows.
+"Sent; the program did not confirm it" means that a value or a window could not be read back: nothing was compared,
+so look before you send the step again.
+
+A `desktop job` ends by itself when nobody asks about it for a minute (an open question to you does not count), so
+a stopped chat leaves nothing clicking. What the job's session reports is marked as data: it may quote the screen.
 
 Exit codes: 0 done or sent, 75 try later, 1 refused.

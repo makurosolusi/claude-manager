@@ -146,8 +146,7 @@ export const STAYED_TEXT = "It is still there. Wait longer with --for. Run `desk
 export const SAME_TEXT = "Nothing in the list differs from your last look.";
 
 /** What follows "sent;" when a value could not be read back, or an older helper saw no change; undefined when it is simply done. */
-export const unsureText = ({ unseen, unconfirmed }: { unseen?: true; unconfirmed?: true }): string | undefined =>
-  unseen ? "nothing changed that can be seen" : unconfirmed ? "the program did not confirm it" : undefined;
+export const unsureText = ({ unconfirmed }: { unconfirmed?: true }): string | undefined => (unconfirmed ? "the program did not confirm it" : undefined);
 
 export interface RefusalValues extends Count { name?: string; n?: number; what?: string; near?: { kind: string; name: string }[]; partly?: true }
 

@@ -204,7 +204,7 @@ export function createRuns(host: RunHost) {
       }
       if ("why" in r && !cut) return r;
       const read = "text" in r && r.text !== undefined ? { text: r.text, ...(r.more ? { more: r.more, again: r.again } : {}) } : {};
-      const done = { line: s.line, ...("note" in r && r.note ? { note: r.note } : {}), ...("proof" in r && r.proof ? { proof: r.proof } : {}), ...("numbers" in r && r.numbers ? { numbers: r.numbers } : {}), ...read };
+      const done = { line: s.line, ...("note" in r && r.note ? { note: r.note } : {}), ...("proof" in r && r.proof ? { proof: r.proof } : {}), ...read };
       if (isFill(s)) run.fills.push({ step: s, done, once: done.proof === TEXT_ONCE });
       else run.done.push(done);
       for (; job.skip; job.skip--) run.done.push({ line: list[++i]!.line, note: "not needed" });

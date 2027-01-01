@@ -4,7 +4,7 @@ import { cut, kindOf } from "../desktop/desktop.look.ts";
 import { orderStrokes } from "../desktop/desktop.order.ts";
 import { pathToStrokes } from "../desktop/desktop.path.ts";
 import { writeRead } from "../desktop/desktop.steps.ts";
-import type { Act, ActResult, Agent, Claim, Count, DesktopStatus, DoneStep, For, Front, Kind, LookNumbers, Middle, Named, NearBy, Node, On, Opens, Place, Point, Probe, ReadAnswer, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
+import type { Act, ActResult, Agent, Claim, Count, DesktopStatus, DoneStep, For, Front, Kind, Middle, Named, NearBy, Node, On, Opens, Place, Point, Probe, ReadAnswer, Reason, Rect, Snap, Spot, Step, Zone } from "../desktop/desktop.types.ts";
 import { plainText, STAYED_TEXT, tidy, unsureText } from "../desktop/desktop.words.ts";
 import { FINDER_ID, SPOTLIGHT_ID } from "../desktop/desktop.zones.ts";
 import { type FoundApp, plainName } from "./desktop.apps.ts";
@@ -57,10 +57,10 @@ export interface ActOptions {
 }
 export type NotDone = Exclude<ActResult, { ok: true }>;
 /**
- * note: it was not needed. unseen: it went out, and the helper saw nothing change. unconfirmed: it went out, and an older helper, which does not look, had no yes of the program.
+ * note: it was not needed. unconfirmed: it went out, and nothing confirms it: a value or a window could not be read back.
  * comes: it may bring another program to the front. asks: the question a closing window asks, for the agent only.
  */
-export type Acted = ({ ok: true; note?: string; unseen?: true; unconfirmed?: true; proof?: string; numbers?: LookNumbers; comes?: Comes; asks?: string } & Count) | NotDone;
+export type Acted = ({ ok: true; note?: string; unconfirmed?: true; proof?: string; comes?: Comes; asks?: string } & Count) | NotDone;
 type Strokes = [number, number][][];
 export type Near = NearBy[];
 export type { Front };
@@ -111,8 +111,8 @@ export interface Job {
   /** So many steps after this one are not needed any more. */
   skip?: number;
 }
-export type Stopped = { why: NotDone; near?: Near; numbers?: LookNumbers };
-export type Stepped = ({ note?: string; proof?: string; comes?: Comes } & Pick<DoneStep, "numbers" | "text" | "more" | "again">) | Stopped;
+export type Stopped = { why: NotDone; near?: Near };
+export type Stepped = ({ note?: string; proof?: string; comes?: Comes } & Pick<DoneStep, "text" | "more" | "again">) | Stopped;
 /** What the second look at a filled field shows: its text, another one, or nothing that tells. */
 export type Filled = "done" | "other" | "sent";
 /** The helper's proof for a field that showed its text once and waits for that look. */
@@ -293,15 +293,11 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
 
   async function act(job: Job, a: Act, options: ActOptions = {}): Promise<Stepped> {
     const r = await host.act(job.turn, a, options);
-    if (!r.ok) {
-      if (!("numbers" in r)) return { why: r };
-      const { numbers, ...why } = r;
-      return { why, numbers };
-    }
+    if (!r.ok) return { why: r };
     if (r.note) return { note: r.note };
     job.stirred = true;
     const more = r.asks ?? unsureText(r);
-    return { ...(more ? { note: `sent; ${more}` } : {}), ...(r.proof === undefined ? {} : { proof: r.proof }), ...(r.numbers && { numbers: r.numbers }), ...(r.comes ? { comes: r.comes } : {}) };
+    return { ...(more ? { note: `sent; ${more}` } : {}), ...(r.proof === undefined ? {} : { proof: r.proof }), ...(r.comes ? { comes: r.comes } : {}) };
   }
 
   /** Until an Open or Save window is in front and stands still, or its time is over: what is there then, `act` finds out and judges. */

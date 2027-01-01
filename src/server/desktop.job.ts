@@ -7,13 +7,14 @@ import { ONESHOT_ENV } from "../claude/claude.oneshot.ts";
 import { spawnEnv } from "../claude/connections.spawn.ts";
 import { BRAIN_RUN_ENV } from "../claude/run.env.ts";
 import { loadConfigSync } from "../config/config.store.ts";
-import { failedTwice, firstPrompt, JOB_BROKE, JOB_CLOSED, JOB_ENDED, JOB_NO_SESSION, JOB_NO_STEPS, JOB_RUNS, JOB_SYSTEM, JOB_TOO_LONG, JOB_TOO_MANY, NO_JOB, nextPrompt, NOT_SEEN, SAY_STEPS, unchecked } from "../desktop/desktop.job.words.ts";
+import { failedTwice, firstPrompt, JOB_BROKE, JOB_CLOSED, JOB_ENDED, JOB_NO_SESSION, JOB_NO_STEPS, JOB_RUNS, JOB_SYSTEM, JOB_TOO_LONG, JOB_TOO_MANY, JOB_UNASKED, NO_JOB, nextPrompt, NOT_SEEN, SAY_STEPS, unchecked } from "../desktop/desktop.job.words.ts";
 import { lookText } from "../desktop/desktop.look.ts";
 import type { ActResult, Agent, AgentCall, Ask, JobCall, JobView, Reason, Snap } from "../desktop/desktop.types.ts";
 import { machineName } from "../host/manager.label.ts";
 import type { QuickWhy } from "../voice/quick.types.ts";
 import { QUICK_VERBS } from "../voice/quick.words.ts";
-import { desktop, type DesktopBroker } from "./desktop.broker.ts";
+import { SAME_TEXT } from "../desktop/desktop.words.ts";
+import { desktop, type DesktopBroker, isSameList } from "./desktop.broker.ts";
 import { errorText } from "./desktop.deps.ts";
 import { ANSWER_MS } from "./desktop.runs.ts";
 import { refusal } from "./desktop.say.ts";
@@ -27,6 +28,8 @@ import { createQuickSteps, type QuickOrder, type QuickRound } from "./quick.step
 
 const JOB_MAX_MS = 10 * 60_000, KEEP_MS = 10 * 60_000, IDLE_MS = 5 * 60_000;
 const ANSWERS_MAX = 20;
+/** An agent that is told "not done yet" asks again within seconds. When nobody does, its chat is gone, and nothing more may be clicked for it. */
+const UNASKED_MS = 60_000;
 /** Keeps the child of a long job small; every message holds all that its job needs, so a new one can go on in the middle. */
 const TURNS_PER_CHILD = 12;
 /** The first answer may have to wait for the child's start. */
@@ -70,6 +73,9 @@ interface Job extends Pick<JobView, "id" | "did" | "unsure" | "left" | "snap" | 
   no: NotDone | null;
   /** The question its agent was told of. */
   told?: string;
+  /** Calls that wait for it now; and while there is none, the end of the count that waits for one. */
+  waiting: number;
+  stopCount(): void;
   finished: Promise<void>;
   finish(): void;
 }
@@ -132,6 +138,7 @@ export function createDesktopJobs(d: JobDeps): DesktopJobs {
   function close(job: Job, end: End): void {
     Object.assign(job, { end, over: d.now(), order: null });
     current = null;
+    job.stopCount();
     d.after(KEEP_MS, () => void (jobs.get(job.agent.id) === job && jobs.delete(job.agent.id)));
     job.finish();
   }
@@ -147,8 +154,29 @@ export function createDesktopJobs(d: JobDeps): DesktopJobs {
     return shown;
   }
 
-  /** Until it is over, a question is new, or ANSWER_MS have passed. */
+  /** Ends a job that no call has waited for in UNASKED_MS. Time in which the owner is asked does not count. */
+  function count(job: Job): void {
+    let left = UNASKED_MS;
+    const tick = () => {
+      if (!question(job)) left -= WATCH_MS;
+      if (left < 0) halt(job, notDone(JOB_UNASKED));
+      else job.stopCount = d.after(WATCH_MS, tick);
+    };
+    job.stopCount = d.after(WATCH_MS, tick);
+  }
+
   async function answer(job: Job, came: number, signal?: AbortSignal, untilEnd = false): Promise<ActResult> {
+    job.waiting++;
+    job.stopCount();
+    try {
+      return await held(job, came, signal, untilEnd);
+    } finally {
+      if (--job.waiting === 0 && job.over === null) count(job);
+    }
+  }
+
+  /** Until it is over, a question is new, or ANSWER_MS have passed. */
+  async function held(job: Job, came: number, signal?: AbortSignal, untilEnd = false): Promise<ActResult> {
     for (;;) {
       const held = question(job), news = held !== null && held.id !== job.told;
       if (job.over !== null || (news && !untilEnd) || signal?.aborted || d.now() - came >= ANSWER_MS) {
@@ -202,14 +230,14 @@ export function createDesktopJobs(d: JobDeps): DesktopJobs {
   }
 
   /** The window after a list; not `seen`: there is none that can be read. An end: it cannot be looked at any more. */
-  async function look(job: Job, order: QuickOrder): Promise<{ text: string; picture?: string; seen: boolean } | { end: End }> {
+  async function look(job: Job, order: QuickOrder): Promise<{ text: string; picture?: string; seen: boolean; snap?: Snap } | { end: End }> {
     for (let waited = 0; ; waited += LOOK_POLL_MS) {
       job.saw = null;
       const sight = await order.look();
       if (job.halted) return { end: job.halted };
       const saw = job.saw as ActResult | null;
       const why = saw && !saw.ok ? reasonOf(saw) : "helper", seen = !!saw?.ok && !!saw.snap;
-      if (sight && (seen || (sight.blind && !LOOK_AGAIN.has(why)))) return { text: sight.screen.text, ...(sight.picture ? { picture: sight.picture } : {}), seen };
+      if (sight && (seen || (sight.blind && !LOOK_AGAIN.has(why)))) return { text: sight.screen.text, ...(sight.picture ? { picture: sight.picture } : {}), seen, ...(saw?.ok && saw.snap ? { snap: saw.snap } : {}) };
       if (!LOOK_AGAIN.has(why) || waited >= LOOK_WAIT_MS) return { end: refused(job, why) };
       await sleep(LOOK_POLL_MS);
       if (job.halted) return { end: job.halted };
@@ -233,6 +261,8 @@ export function createDesktopJobs(d: JobDeps): DesktopJobs {
     let picture: string | undefined;
     let prompt = firstPrompt(goal, window, behind);
     let seen = window !== null;
+    /** The window the session was shown last. */
+    let shown = first;
     /** In a row: no answer, one without step and end, a DONE without a window. */
     let silent = 0, empty = 0, unseen = 0;
     for (let n = 0; n < ANSWERS_MAX; n++) {
@@ -261,7 +291,7 @@ export function createDesktopJobs(d: JobDeps): DesktopJobs {
           because ??= round.why === "bad-line" ? undefined : refusal(round.why as Reason).message;
         }
       } else if (end) {
-        if (!end.done || seen) return end;
+        if (!end.done || seen) return { ...end, said: true };
         if (++unseen > 1) return notDone(unchecked(end.text));
         note = NOT_SEEN;
       } else if (++empty > 1) return notDone(JOB_NO_STEPS);
@@ -270,6 +300,9 @@ export function createDesktopJobs(d: JobDeps): DesktopJobs {
         const sight = await look(job, order);
         if ("end" in sight) return sight.end;
         ({ text: window, picture, seen } = sight);
+        const sent = round && (round.did.length || round.unsure.length || round.begun);
+        if (sent && shown && sight.snap && isSameList(shown, sight.snap)) note = SAME_TEXT;
+        shown = sight.snap ?? null;
       }
       const { did, unsure } = job;
       prompt = nextPrompt(goal, { did, unsure, failed: round?.failed ?? null, why: because, begun: round?.begun, left: round?.left ?? [] }, window, note, behind);
@@ -306,7 +339,7 @@ export function createDesktopJobs(d: JobDeps): DesktopJobs {
     const came = d.now();
     let finish = () => {};
     const finished = new Promise<void>((resolve) => (finish = resolve));
-    const job: Job = { id: randomUUID(), agent, goal: goal.trim(), behind, started: came, over: null, did: [], unsure: [], left: [], halted: null, order: null, freed: null, saw: null, no: null, finished, finish };
+    const job: Job = { id: randomUUID(), agent, goal: goal.trim(), behind, started: came, over: null, did: [], unsure: [], left: [], halted: null, order: null, freed: null, saw: null, no: null, waiting: 0, stopCount: () => {}, finished, finish };
     current = job; // before the first wait: two calls at once must not both begin
     let first: ActResult;
     try {

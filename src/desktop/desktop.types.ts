@@ -147,12 +147,10 @@ export interface ScreenView {
   leftOut: number;
 }
 /** text, more: of a `read`, given out once and then forgotten. again: the step that reads the rest. */
-export interface DoneStep { line: number; note?: string; proof?: string; numbers?: LookNumbers; text?: string; more?: number; again?: string }
-/** How an older helper looked for what a step did, when it did not see it. For --json only: never in a text, the audit or the log. */
-export interface LookNumbers { looks?: number; blind?: number; longestMs?: number; gapMs?: number; before?: boolean; changed?: number; hidden?: number; standing?: number; ended?: string }
+export interface DoneStep { line: number; note?: string; proof?: string; text?: string; more?: number; again?: string }
 /** A list of steps, running or ended. more: still running, ask again. left: the steps not done. proof: the name of what the helper saw change ("goal": it shows what was asked), never a text of the screen. */
 export interface RunView { id: string; of: number; done: DoneStep[]; ms: number; more: boolean;
-  stop?: { line: number; why: Exclude<ActResult, { ok: true }>; near?: NearBy[]; numbers?: LookNumbers }; left: { line: number; text: string }[]; snap?: Snap;
+  stop?: { line: number; why: Exclude<ActResult, { ok: true }>; near?: NearBy[] }; left: { line: number; text: string }[]; snap?: Snap;
   /** Of a list behind: its program's name, or the agent's words for it while it was not found. */
   behind?: string }
 /**
@@ -161,11 +159,11 @@ export interface RunView { id: string; of: number; done: DoneStep[]; ms: number;
  * there is none; `why` when the Mac refused. Steps, `end.text` and the look are for the agent only, never for a log.
  */
 export interface JobView { id: string; more: boolean; ms: number; did: string[]; unsure: string[]; left: { text: string; why?: string }[];
-  held?: Ask; news?: true; end?: { done: boolean; text: string; why?: Reason }; snap?: Snap }
+  held?: Ask; news?: true; end?: { done: boolean; text: string; why?: Reason; /** `text` is the session's own, which may quote the screen. */ said?: true }; snap?: Snap }
 /** How far a step got: characters typed, or, for the verb `key`, presses of the key. Never both. */
 export interface Count { typed?: number; presses?: number }
-/** began: a button or key went out. A list that started always answers ok, also when it stopped. unseen, unconfirmed: sent, but nothing proves that it worked (`unsureText`). asks: what the window asks after a `file`, left unanswered. elsewhere: what is `away` is a window the step named, not the one at work: waiting does not bring it. */
-export type ActResult = ({ ok: true; snap?: Snap; screen?: ScreenView; unseen?: true; unconfirmed?: true; proof?: string; numbers?: LookNumbers; asks?: string; run?: RunView; job?: JobView; tidied?: string[]; /** The question a manager chat just answered. */ answered?: string } & Count) | { ok: false; held: Ask } | ({ ok: false; refused: Reason; message: string; began?: true; elsewhere?: true; numbers?: LookNumbers } & Count);
+/** began: a button or key went out. A list that started always answers ok, also when it stopped. unconfirmed: sent, but nothing proves that it worked (`unsureText`). asks: what the window asks after a `file`, left unanswered. elsewhere: what is `away` is a window the step named, not the one at work: waiting does not bring it. */
+export type ActResult = ({ ok: true; snap?: Snap; screen?: ScreenView; unconfirmed?: true; proof?: string; asks?: string; run?: RunView; job?: JobView; tidied?: string[]; /** The question a manager chat just answered. */ answered?: string } & Count) | { ok: false; held: Ask } | ({ ok: false; refused: Reason; message: string; began?: true; elsewhere?: true } & Count);
 export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Reason; what?: string };
 export type State = "unsupported" | "off" | "needs-grant" | "ready" | "working" | "paused" | "asking" | "stopped" | "locked";
 export interface DesktopStatus {

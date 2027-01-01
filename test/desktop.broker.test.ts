@@ -5,7 +5,8 @@ import { HelperError } from "../src/desktop/desktop.client.ts";
 import { OLD_HELPER, withNeeds } from "../src/desktop/desktop.controls.ts";
 import { parseSteps } from "../src/desktop/desktop.steps.ts";
 import { type DesktopDeps, desktopAppPath, disableDesktop, enableDesktop } from "../src/desktop/desktop.install.ts";
-import { type Act, type AgentCall, type Grants, IDLE_MS, type Probe, type Reason } from "../src/desktop/desktop.types.ts";
+import { type Act, type AgentCall, type Grants, IDLE_MS, type Probe, type Reason, type Step } from "../src/desktop/desktop.types.ts";
+import { SAME_TEXT, unsureText } from "../src/desktop/desktop.words.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { desktop } from "../src/server/desktop.broker.ts";
 import { hostStatePath } from "../src/host/host.paths.ts";
@@ -13,7 +14,7 @@ import { realBrokerDeps } from "../src/server/desktop.deps.ts";
 import { askTitle, detailLine } from "../src/server/desktop.say.ts";
 import { actLimitMs } from "../src/server/desktop.step.ts";
 import { askLine, SAY } from "../src/web/lib/desktop.ts";
-import { A, act, ask, B, C, click, makeRig, MIN, moving, NEVER, NONE, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
+import { A, act, ask, B, C, click, makeRig, MIN, moving, NEVER, node, NONE, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
 import { expectMode } from "./test.platform.ts";
 
@@ -2267,6 +2268,60 @@ test("badges are read by the linked helper alone: no lock, no watching of the ha
   await settle();
   expect(await r.broker.badges()).toEqual(answer);
   expect([r.rig.connects, r.rig.count("badges")]).toEqual([1, 2]);
+});
+
+test("sent, with nothing read back to compare: the program did not confirm it, never that nothing changed", async () => {
+  const r = makeRig();
+  r.rig.on.act = () => ({ outcome: "sent" });
+  const got = await act(r, click(await see(r)));
+  expect(got).toEqual({ ok: true, unconfirmed: true });
+  expect(unsureText(got as { unconfirmed?: true })).toBe("the program did not confirm it");
+});
+
+const compose: Step = { line: 1, text: 'click "Compose"', do: "act", act: { verb: "click", at: { name: "Compose" } } };
+const pressEnter: Step = { line: 2, text: "key enter", do: "act", act: { verb: "key", keys: "enter" }, claim: { leads: "none", what: "nothing" } };
+
+/** A list, after the agent has seen "Inbox". `title`: of the window after so many steps. `stale`: the key is looked at anew before it goes out. */
+async function endOfList(steps: Step[], title: (acts: number) => string, stale = false) {
+  const r = makeRig();
+  r.rig.on.see = () => ({ snap: { id: `snap-${r.rig.count("see")}`, app: "Mail", bundleId: "com.apple.mail", windowId: 1, title: title(r.rig.count("act")), display: {}, focus: 1, nodes: [node(1)] } });
+  r.rig.on.find = () => ({ snap: { id: "find-1", nodes: [{ ...node(7), name: "Compose" }] }, bundleId: "com.apple.mail" });
+  let moved = stale;
+  r.rig.on.probe = ({ act }) => {
+    const { verb } = act as { verb: string };
+    if (verb === "key" && moved) {
+      moved = false;
+      throw new HelperError("changed", "The screen changed.");
+    }
+    return { probe: verb === "key" ? probeOf("Message", { effect: "Next" }) : probeOf("Compose") }; // a default button that is not asked
+  };
+  r.rig.on.act = () => ({ outcome: "done" });
+  await see(r);
+  const list = async () => {
+    const going = r.broker.agent({ agent: A, do: "run", steps });
+    await r.rig.advance(5_000, 250);
+    const got = await going;
+    if (!got.ok || !got.run?.snap) throw new Error(`no list: ${JSON.stringify(got)}`);
+    return { run: got.run, said: got.run.snap.nodes.filter((n) => n.name === SAME_TEXT).length };
+  };
+  return { r, list };
+}
+
+test("a look taken in the middle of a list is not the agent's last look", async () => {
+  const { r, list } = await endOfList([compose, pressEnter], (acts) => (acts ? "New message" : "Inbox"), true);
+  const { run, said } = await list();
+  expect([run.stop, run.done.length, r.rig.count("see")]).toEqual([undefined, 2, 3]); // the agent's, the one in the middle, the end
+  expect(said).toBe(0);
+});
+
+test("a list that ends on what the agent was shown says so once, also a second list", async () => {
+  const { list } = await endOfList([compose], () => "Inbox");
+  expect((await list()).said).toBe(1);
+  expect((await list()).said).toBe(1);
+  // The window a list ends on was shown too, so the next list is compared with that one.
+  const moved = await endOfList([compose], (acts) => (acts ? "New message" : "Inbox"));
+  expect((await moved.list()).said).toBe(0);
+  expect((await moved.list()).said).toBe(1);
 });
 
 test("the one real instance wrote nothing when it was loaded", () => {

@@ -479,11 +479,11 @@ export async function runDesktop(args: string[], io: DesktopIo): Promise<number>
     else io.out(screenText(screen));
     return 0;
   }
-  const { snap, typed, presses, unseen, unconfirmed } = r;
+  const { snap, typed, presses, unconfirmed } = r;
   const unsure = unsureText(r);
   const typing = typed !== undefined ? `: ${typed} characters typed` : presses !== undefined ? `: pressed ${timesText(presses)}` : "";
   if (verb === "release") io.out(["Released.", ...(r.tidied ?? [])].join("\n"));
-  else if (snap && parsed.values.json) printJson({ ...saved(snap, agent), ...(unseen && { unseen }), ...(unconfirmed && { unconfirmed }) }, io);
+  else if (snap && parsed.values.json) printJson({ ...saved(snap, agent), ...(unconfirmed && { unconfirmed }) }, io);
   else {
     if (r.asks) io.out(`Sent; ${r.asks}.`);
     else if (unsure) io.out(`Sent${typing}; ${unsure}.`);
