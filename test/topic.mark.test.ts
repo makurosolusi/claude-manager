@@ -26,6 +26,15 @@ describe("takeMarks", () => {
     expect(r.marks.map((m) => m.id)).toEqual([1196, 12, 7, 3, 5, 6]);
     expect(r.marks.slice(0, 3).map((m) => r.text.slice(m.at, m.at + 8))).toEqual(["Done: th", "## Voice", "\n## Titl"]);
   });
+  test("a marker after a sentence opens a paragraph of its own; one a sentence only speaks of stays", () => {
+    const r = takeMarks("[T-1] Words are kept. [T-2] The judge sent it back: **look again!** [T-3] [T-4] Both wait.");
+    expect(r.text).toBe("Words are kept.\n\nThe judge sent it back: **look again!**\n\nBoth wait.");
+    expect(r.marks.map((m) => [m.id, r.text.slice(m.at, m.at + 4)])).toEqual([[1, "Word"], [2, "The "], [3, "Both"], [4, "Both"]]);
+    const stays = ["See [T-4] first.", "See it. [T-4] and [T-5] wait.", "Done. [T-4]", "Done. [T-4]\nNext", "- One. [T-4] Two", "2. One. [T-4] Two", "> One. [T-4] Two", "| One. [T-4] Two |",
+      "## One. [T-4] Two", "    one. [T-4] Two", "`x. [T-4] Y`", "Link. [T-4](url) Two", "```\nOne. [T-4] Two\n```", "e.g. [T-4] sudah", "  [T-4] Two", "Juga: [T-4] Two"];
+    for (const text of stays) expect(takeMarks(text)).toEqual({ text, marks: [] });
+    expect(takeMarks("Ok. [T-4] \u{1F44D} done").marks).toHaveLength(1);
+  });
   test("a line start is held only while it could still be a marker", () => {
     for (const line of ["[l", "[ ", "## T", "x", "[T-x", "[T-]", "[T-1](", "##x", "##### "]) expect(heldBack(line)).toBe(false);
     for (const line of ["", "[", "[T-", "[T-12", "[T-12]", "[T-12]  ", "##", "## ", "## [T-1] "]) expect(heldBack(line)).toBe(true);
@@ -39,6 +48,13 @@ describe("streamed deltas", () => {
     }
     expect(streamed([...RAW])).toBe(CLEAN);
   });
+  test("give the same clean text when a marker follows a sentence, at every delta boundary", () => {
+    for (const raw of ["[T-1] One. [T-2] Two! [T-3][T-4] Three.  [T-5] and. [T-6](u) X. [T-7] ", "- One. [T-2] Two\nOne. [T-2] Two. [T-", "Hm... [x] `a. [T-1] B` Ok. [T-1]  \n. [T-2] \u{1F44D}. [T-", "```\nA. [T-1] B\n```\nA. [T-1]\tB. "]) {
+      const clean = takeMarks(raw).text;
+      for (let i = 0; i <= raw.length; i++) expect(streamed([raw.slice(0, i), raw.slice(i)])).toBe(clean);
+      expect(streamed([...raw])).toBe(clean);
+    }
+  });
   test("a half marker at a block's end is released, and a new message starts at a line start", () => {
     expect(streamed(["a\n[T-"])).toBe("a\n[T-");
     const st = newMapState();
@@ -50,6 +66,10 @@ describe("streamed deltas", () => {
     const st = newMapState();
     expect(mapLine(delta("[T-"), st)).toBeNull();
     mapLine(assistant("[T-"), st);
+    expect(mapLine(stream("content_block_stop"), st)).toBeNull();
+    mapLine(stream("message_start", { message: { id: "m2" } }), st);
+    expect(mapLine(delta("Done. [T-"), st)).toMatchObject({ text: "Done." });
+    mapLine(assistant("Done. [T-"), st);
     expect(mapLine(stream("content_block_stop"), st)).toBeNull();
   });
 });

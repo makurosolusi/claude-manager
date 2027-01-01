@@ -122,6 +122,8 @@ export interface MapState {
   msgId: string;
   /** The start of the streamed line, held while it may still be a task marker; null past it; unset at a line's start. */
   held?: string | null;
+  /** What came after a sentence in the streamed line, held while it may still be the marker of another task. */
+  tail?: string;
   /** The streamed line so far, and the code fence open before it. */
   line?: string;
   fence?: string;
@@ -313,7 +315,7 @@ function mapAny(m: unknown, st: MapState): UiEvent | null {
       const { text, marks, refs } = takeBlockMarks(content.map((b) => textOf([b])), "");
       const e: UiEvent = { type: "message", msgId: str(j.message?.id), text, toolUses: toolUsesOf(content), ...(marks.length ? { marks } : {}), ...(refs ? { refs } : {}) };
       // The message holds the whole block: what is still held must not be streamed after it.
-      if (content.some((b) => b?.type === "text")) st.held = undefined;
+      if (content.some((b) => b?.type === "text")) st.held = st.tail = undefined;
       if (typeof j.error === "string") e.error = j.error;
       const status = apiStatusOf(j);
       if (status) e.status = status;

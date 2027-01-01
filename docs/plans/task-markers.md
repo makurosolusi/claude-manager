@@ -16,6 +16,9 @@ task. Labels are automatic; nothing for him to set. A percent is never guessed.
    only; the name stays normal text, so colour is never the only cue and never looks like ok/warning/error.
 5. **The journey card grows into the summary**; no second card.
 6. While a text streams it has no label yet; the label appears when the message lands.
+7. **A marker behind a sentence's end** ("… is saved. [T-9] The judge …") starts a paragraph and a part of its own (T-2764): before, the
+   second part stood under the first one's name. It stays text when a lowercase letter follows ("see it. [T-4] and [T-5] wait"), in code,
+   and in a list item, quote, table row or heading, which are never cut in two.
 
 ## Contracts
 - New `src/managers/topic.mark.ts`: `MARK = /^(#{1,4}[ \t]+)?\[T-(\d{1,7})\](?![(\[:])[ \t]*/gm`; `TopicMark = { at: number; id: number }`

@@ -2,7 +2,7 @@
 import { eventImageOf, imagesOfContent, type EventImage } from "../attachments/attachments.blocks.ts";
 import { withoutLabels } from "../attachments/picture.marks.ts";
 import { parsePeer, peerText } from "../managers/peer.message.ts";
-import { fenceAfter, heldBack, takeMarks } from "../managers/topic.mark.ts";
+import { fenceAfter, heldBack, tailHeld, tailWithoutMarks, takeMarks } from "../managers/topic.mark.ts";
 import { stripRef } from "../tasks/reply.line.ts";
 import { TURN_END_PREFIX } from "../policy/turn.end.ts";
 import { GATE_FEEDBACK_PREFIX } from "../verify/verify.types.ts";
@@ -92,14 +92,21 @@ export function mapWorker(j: Json): UiEvent {
   return ev;
 }
 
-/** The streamed text that can go out now: a line's start waits while it may still be a task marker. */
+/** The streamed text that can go out now: a line's start, and what follows a sentence, waits while it may still be a task marker. */
 function unmarked(chunk: string, st: MapState): string {
   let out = "";
   for (const c of chunk) {
     st.line = (st.line ?? "") + c;
-    // Past a line's start, and in a code block, nothing is a mark.
-    if (st.held === null || st.fence) out += c;
-    else {
+    // In a code block nothing is a mark.
+    if (st.fence) out += c;
+    else if (st.held === null) {
+      const tail = (st.tail ?? "") + c;
+      if (tailHeld(st.line, tail)) st.tail = tail;
+      else {
+        out += tailWithoutMarks(tail);
+        st.tail = undefined;
+      }
+    } else {
       const line = (st.held ?? "") + c;
       if (c !== "\n" && heldBack(line)) st.held = line;
       else {
@@ -117,7 +124,7 @@ function unmarked(chunk: string, st: MapState): string {
 }
 
 /** The next streamed text begins a block, outside any code. */
-const newBlock = (st: MapState): void => void (st.held = st.fence = st.line = undefined);
+const newBlock = (st: MapState): void => void (st.held = st.tail = st.fence = st.line = undefined);
 
 const textDelta = (st: MapState, text: string): UiEvent | null => (text ? { type: "delta", msgId: st.msgId, kind: "text", text } : null);
 
@@ -129,7 +136,7 @@ export function mapStream(m: Json, st: MapState): UiEvent | null {
     return null;
   }
   if (ev.type === "content_block_stop") {
-    const rest = st.held ? takeMarks(st.held).text : "";
+    const rest = st.held ? takeMarks(st.held).text : (st.tail ?? "");
     newBlock(st);
     return textDelta(st, rest);
   }
