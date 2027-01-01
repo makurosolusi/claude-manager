@@ -41,10 +41,13 @@ export interface QuickStepsDeps {
   broker: Pick<DesktopBroker, "agent" | "view">;
   mac(): string;
   after(ms: number, fn: () => void): () => void;
+  /** Whose steps they are; missing: the quick agent. Any other keeps the Mac afterwards, as after its own `desktop do`. */
+  agent?: Agent;
+  /** How long a list that began waits for the owner, another agent or its window; missing: `WAIT_MAX_MS`. */
+  waitMs?: number;
 }
 
 export const QUICK_AGENT: Agent = { id: "quick-voice", name: "Voice" };
-const AGENT = QUICK_AGENT;
 const POLL_MS = 2_000, AWAY_POLL_MS = 1_000, WAIT_MAX_MS = 120_000;
 /** He just typed the order: his hand may still move when its first step comes. */
 const HAND_MAX_MS = 15_000;
@@ -62,6 +65,7 @@ const waitable = (no: NotDone) => "held" in no || (WAITABLE.has(no.refused) && !
 
 /** `look`: null when nothing can be seen, "gone" when `behind` is not running. */
 export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Promise<SeenScreen | "gone" | null>; order(how?: QuickOrderHow): QuickOrder } {
+  const AGENT = d.agent ?? QUICK_AGENT;
   /** Orders that may hold the Mac: a look must not release it under them. All use one agent. */
   let holding = 0;
 
@@ -74,6 +78,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
     return user && user.id !== AGENT.id ? user.name : null;
   };
   async function release(): Promise<void> {
+    if (d.agent) return;
     try {
       await d.broker.agent({ agent: AGENT, do: "release" });
     } catch (err) {
@@ -228,7 +233,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
         }
         const hand = how.typed && reason === "paused" && !moved;
         if (!waitable(no) || (!started && !hand)) return reason;
-        const most = hand ? HAND_MAX_MS : WAIT_MAX_MS;
+        const most = hand ? HAND_MAX_MS : (d.waitMs ?? WAIT_MAX_MS);
         for (;;) {
           const ms = "refused" in no && no.refused === "away" ? AWAY_POLL_MS : POLL_MS;
           if (waited >= most) return reasonOf(no);

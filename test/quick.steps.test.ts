@@ -374,6 +374,25 @@ test("look gives the screen and releases; it is null when the broker refuses", a
   expect(await other.run(other.steps.look())).toBeNull();
 });
 
+test("steps for another agent run and look as that agent, and leave the Mac to it", async () => {
+  const r = makeRig();
+  onScreen(r);
+  await see(r, A);
+  const calls: AgentCall[] = [];
+  const steps = createQuickSteps({ broker: { view: r.broker.view, agent: (call, signal) => (calls.push(call), r.broker.agent(call, signal)) }, mac: () => "Studio", after: r.deps.after, agent: A });
+  const order = steps.order();
+  order.add('click "One"');
+  const round = order.rest(true);
+  await r.rig.advance(6_000, 250);
+  expect((await round).did).toEqual(['click "One"']);
+  const sight = order.look();
+  await r.rig.advance(6_000, 250);
+  expect(await sight).toMatchObject({ screen: { text: expect.stringContaining("Inbox") } });
+  await order.end();
+  expect(calls.every((c) => c.agent === A && c.do !== "release")).toBe(true);
+  expect(r.broker.view().user?.id).toBe(A.id);
+});
+
 test("a look does not release the Mac under an order that holds it", async () => {
   const q = quick();
   const looking = q.steps.look();

@@ -39,7 +39,7 @@ export const FEATURES: Feature[] = [
   { id: "browser", words: ["browser", "buka browser", "chrome", "peramban", "login web", "web page", "halaman web", "website", "browser qc", "cek tampilan", "periksa tampilan", "qc ui", "qc ux"], commands: ["browser"], pages: ["/browser"],
     line: (s) => `Browser: \`claude-manager browser open <url> --profile <profile> --task "<why>"\`, then \`wait --text <text>\`, don't repeat. Looks: \`browser qc <url>\`. Profiles: ${list(s.profiles, "none yet")}.` },
   { id: "desktop", words: ["desktop", "mouse", "keyboard", "layar mac", "screen of this mac", "kendali mac", "control the mac", "hands-free", "hands free", "free hand", "freehand", "bebas tangan"], commands: ["desktop"], pages: ["/desktop"],
-    line: () => `${DESKTOP_NAME} (mouse & keyboard): \`claude-manager desktop see\`, \`do\`.` },
+    line: () => `${DESKTOP_NAME}: \`claude-manager desktop job "<goal>"\`, \`see\`, \`do\`.` },
   { id: "telegram", words: ["telegram", "kirim ke telegram", "kirim telegram", "riwayat telegram", "test telegram", "send telegram", "tg"], commands: ["telegram"], pages: [],
     line: (s) => s.role === "node" ? "Telegram (on a node): `claude-manager nodes report --kind done --title \"<t>\" --telegram \"<text>\"`."
       : s.telegram === "linked" ? "Telegram: linked. `claude-manager telegram send --text \"<text>\"`; `claude-manager telegram photo <path>` for a screenshot, `telegram video <path>` for a `browser record` clip (save it in ~/.claude-manager/screenshots, a browser shot or a project folder)."

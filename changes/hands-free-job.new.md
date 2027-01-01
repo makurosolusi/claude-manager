@@ -1,0 +1,1 @@
+**Agents finish a whole job on your Mac in one go.** An agent says what must be reached, and Hands-free looks, works and checks until it is done, in about half the time. You still watch, get asked before anything risky, and can stop it. [Open Hands-free](#/desktop)

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { HelperError, type HelperEvent, type HelperMethod } from "../src/desktop/desktop.client.ts";
 import type { EnableResult } from "../src/desktop/desktop.install.ts";
-import type { AskChoice, Probe } from "../src/desktop/desktop.types.ts";
+import type { ActResult, AskChoice, Probe } from "../src/desktop/desktop.types.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { API_MODULES, isWriteRoute } from "../src/server/api.routes.ts";
-import { desktopApiDeps, desktopModule } from "../src/server/desktop.api.ts";
+import { desktopApiDeps, desktopModule, stopDesktopJobs } from "../src/server/desktop.api.ts";
 import { createDesktopBroker } from "../src/server/desktop.broker.ts";
 import type { BrokerDeps } from "../src/server/desktop.deps.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
@@ -491,6 +491,28 @@ test("steps a manager does itself turn its mode on; a worker's, the quick agent'
     await run("m1");
     expect([quiet, used.length]).toEqual([[], 1]);
   }
+});
+
+test("a job goes to the jobs, not to the broker; while one runs they may refuse the agent's own calls", async () => {
+  const seen: unknown[] = [];
+  let no: ActResult | null = null, ends = 0;
+  const view = { id: "j1", more: true, ms: 1, did: [], unsure: [], left: [] };
+  desktopApiDeps.jobs = { call: async (c) => (seen.push(c), { ok: true, job: view }), before: async (c) => (seen.push(c.do), no), end: async () => void ends++ };
+  expect((await agent({ do: "job", goal: "x", behind: "Mail" })).body).toEqual({ ok: true, job: view });
+  await agent({ do: "job-more", job: "j1" });
+  await agent({ do: "job-stop" });
+  expect(seen.splice(0)).toEqual([{ agent: AGENT, do: "job", goal: "x", behind: "Mail" }, { agent: AGENT, do: "job-more", job: "j1" }, { agent: AGENT, do: "job-stop" }]);
+  expect(calls).toEqual([]);
+  no = { ok: false, refused: "busy", message: "your own job" };
+  expect((await agent({ do: "see", image: true })).body).toEqual(no);
+  expect(calls).toEqual([]);
+  no = null;
+  expect((await agent({ do: "see", image: true })).body.ok).toBe(true);
+  seen.length = 0;
+  for (const bad of [{ do: "job" }, { do: "job", goal: " " }, { do: "job", goal: "x".repeat(4_001) }, { do: "job", goal: "x", behind: "/x" }, { do: "job-more", job: 5 }, { do: "job-stop", job: "" }]) expect((await agent(bad)).body.refused).toBe("bad-input");
+  expect(seen).toEqual([]);
+  await stopDesktopJobs();
+  expect(ends).toBe(1);
 });
 
 test("malformed agent calls are 200 with bad-input, and never reach the helper", async () => {

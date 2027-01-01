@@ -31,6 +31,7 @@ import { createLiveSocket, SPEECH_LIVE_PATH } from "../server/speech.live.ts";
 import { appPage } from "../server/app.assets.ts";
 import type { Command } from "./command.types.ts";
 import { registerDashboard, unregisterDashboard } from "../server/dashboard.registry.ts";
+import { stopDesktopJobs } from "../server/desktop.api.ts";
 import { desktop } from "../server/desktop.broker.ts";
 import { startMessagesWatch } from "../server/messages.watch.ts";
 import { startKeys } from "../server/keys.child.ts";
@@ -169,6 +170,7 @@ Options:
         stopPreviews();
         void stopShells().catch((err: Error) => console.warn(`dashboard: stop web shells: ${err.message}`));
         void stopQuick().catch((err: Error) => console.warn(`dashboard: stop voice orders: ${err.message}`));
+        void stopDesktopJobs().catch((err: Error) => console.warn(`dashboard: stop desktop jobs: ${err.message}`));
         cancelLogin(); // the detached `claude auth login` child would outlive the dashboard
         server.stop(true);
         db.close();

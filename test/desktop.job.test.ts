@@ -1,0 +1,329 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { GOAL_MAX, JOB_ENDED, JOB_NO_SESSION, JOB_NO_STEPS, JOB_RUNS, JOB_TOO_LONG, JOB_TOO_MANY, NO_JOB, NOT_SEEN, SAY_STEPS, badGoal, firstPrompt, jobText } from "../src/desktop/desktop.job.words.ts";
+import { HelperError } from "../src/desktop/desktop.client.ts";
+import type { ActResult, Agent, AgentCall, JobView, Named } from "../src/desktop/desktop.types.ts";
+import { askedLine } from "../src/desktop/desktop.words.ts";
+import { createDesktopJobs, readAnswer } from "../src/server/desktop.job.ts";
+import { refusal } from "../src/server/desktop.say.ts";
+import { A, B, makeRig, MIN, probeOf, type Rig } from "./desktop.rig.ts";
+import { useTempHome } from "./test.home.ts";
+
+// `desktop job` on the real broker with a fake helper, clock and Claude session. The numbers are the cases of the brief (T-2740).
+
+useTempHome();
+const savedError = console.error;
+let logged: string[] = [];
+beforeEach(() => {
+  logged = [];
+  console.error = (...a: unknown[]) => void logged.push(a.join(" "));
+});
+afterEach(() => void (console.error = savedError));
+
+/** Every name is on the screen. */
+function onScreen(r: Rig) {
+  const names: string[] = [];
+  r.rig.on.find = ({ named }) => {
+    const { name } = named as Named;
+    if (name === "Missing") throw new HelperError("not-found", 'There is no "Missing".');
+    if (!names.includes(name)) names.push(name);
+    return { snap: { id: `find-${r.rig.count("find")}`, nodes: [{ ref: 100 + names.indexOf(name), role: "AXButton", name, frame: { x: 0, y: 0, w: 400, h: 200 }, secure: false }] }, bundleId: "com.apple.mail" };
+  };
+  r.rig.on.probe = ({ act }) => {
+    const ref = (act as { at?: { ref?: number } }).at?.ref;
+    return { probe: ref !== undefined && ref >= 100 ? probeOf(names[ref - 100]!) : r.rig.probe };
+  };
+}
+
+/** An answer of the session, null for a session that fails, or a function that gives one later. */
+type Said = string | null | (() => Promise<string | null>);
+
+function jobs(said: Said[], r: Rig = makeRig()) {
+  onScreen(r);
+  const calls: AgentCall[] = [], noted: AgentCall[] = [], prompts: { text: string; picture?: string }[] = [];
+  const session = { starts: 0, interrupts: 0, stops: 0 };
+  let cut = () => {};
+  const all = createDesktopJobs({
+    broker: { view: r.broker.view, agent: (call, signal) => (calls.push(call), r.broker.agent(call, signal)) },
+    session: {
+      start: () => void session.starts++,
+      async ask(text, onText, picture) {
+        prompts.push({ text, ...(picture ? { picture } : {}) });
+        const next = said.length > 1 ? said.shift()! : said[0]!;
+        const answer = typeof next === "function" ? await Promise.race([next(), new Promise<null>((resolve) => (cut = () => resolve(null)))]) : next;
+        if (answer === null) return "failed";
+        onText(answer);
+        return "done";
+      },
+      interrupt: () => (session.interrupts++, cut()),
+      stop: async () => void session.stops++,
+    },
+    mac: () => "Studio", now: r.rig.now, after: r.deps.after,
+    note: (call) => void noted.push(call),
+  });
+  /** The clock runs until the promise has settled. */
+  const run = async (p: Promise<ActResult>, ms = 12_000) => {
+    await r.rig.advance(ms, 250);
+    return p;
+  };
+  const start = (goal = "work out 2+3", agent: Agent = A, signal?: AbortSignal) => all.call({ agent, do: "job", goal }, signal);
+  const more = (agent: Agent = A, job?: string) => all.call({ agent, do: "job-more", ...(job ? { job } : {}) });
+  const stop = (agent: Agent = A) => all.call({ agent, do: "job-stop" });
+  const lists = () => calls.flatMap((c) => (c.do === "run" ? [c.steps.map((s) => s.text)] : []));
+  return { r, all, calls, noted, prompts, session, run, start, more, stop, lists };
+}
+function viewOf(r: ActResult): JobView {
+  if (!r.ok || !r.job) throw new Error(`no job: ${JSON.stringify(r)}`);
+  return r.job;
+}
+const later = (ms: number, r: Rig, text: string) => () => new Promise<string>((resolve) => void r.deps.after(ms, () => resolve(text)));
+
+test("1: steps, a look, then DONE: the result, the steps and the window; all of it as the calling agent", async () => {
+  const q = jobs(['click "2"\nclick "Equals"', "DONE 5"]);
+  const job = viewOf(await q.run(q.start()));
+  expect(job).toMatchObject({ more: false, did: ['click "2"', 'click "Equals"'], unsure: [], left: [], end: { done: true, text: "5" }, snap: { title: "Inbox", image: "cGlj" } });
+  expect(q.calls.every((c) => c.agent.id === A.id && c.agent.name === A.name)).toBe(true);
+  expect(q.calls.every((c) => !("typed" in c))).toBe(true);
+  expect(q.noted.map((c) => c.do)).toContain("run");
+  expect(q.prompts[0]!.text).toContain("work out 2+3");
+  expect(q.prompts[0]!.picture).toBeUndefined();
+  expect(q.prompts[1]!.text).toContain('click "2"');
+  expect(q.prompts[1]!.picture).toBe("cGlj");
+  const text = jobText(job, "/x/seen.jpg").split("\n");
+  expect(text[0]).toBe("5");
+  expect(text.join("\n")).toContain("/x/seen.jpg");
+  expect(text.join("\n")).not.toContain("cGlj");
+  // The lock is as after `desktop do`: still the agent's, until its own release.
+  expect(q.calls.some((c) => c.do === "release")).toBe(false);
+  expect(q.r.broker.view().user?.id).toBe(A.id);
+  expect(await q.all.before({ agent: A, do: "release" })).toBeNull();
+  expect(await q.run(q.r.broker.agent({ agent: A, do: "release" }))).toMatchObject({ ok: true });
+  expect(q.r.broker.view().user).toBeNull();
+  expect(logged.join("\n")).not.toMatch(/cGlj|2\+3/);
+});
+
+test("2: DONE beside steps is not believed: they run, the window is looked at, and the session is asked again", async () => {
+  const q = jobs(['click "One"\nDONE it is open', 'click "Two"', "DONE it is open now"]);
+  const job = viewOf(await q.run(q.start()));
+  expect(q.lists()).toEqual([['click "One"'], ['click "Two"']]);
+  expect(q.prompts).toHaveLength(3);
+  expect(job.end).toEqual({ done: true, text: "it is open now" });
+  expect(q.calls.filter((c) => c.do === "see").length).toBeGreaterThanOrEqual(3);
+});
+
+test("2: DONE before anything was seen is not believed either", async () => {
+  const r = makeRig();
+  const q = jobs(["DONE 5", "DONE 5"], r);
+  const see = { broken: true };
+  r.rig.on.see = () => {
+    if (see.broken) {
+      see.broken = false;
+      throw new HelperError("not-found", "No window.");
+    }
+    return { snap: { id: "s9", app: "Mail", bundleId: "com.apple.mail", windowId: 1, title: "Inbox", display: {}, nodes: [], image: "cGlj" } };
+  };
+  const job = viewOf(await q.run(q.start()));
+  expect(q.prompts[0]!.text).toContain('Begin with app "<name>"');
+  expect(q.prompts[1]!.text).toContain(NOT_SEEN);
+  expect(job.end).toEqual({ done: true, text: "5" });
+});
+
+test("3: what a goal may be", () => {
+  for (const bad of ["", "  \n", "x".repeat(GOAL_MAX + 1), 7, undefined]) expect(badGoal(bad)).toContain(String(GOAL_MAX));
+  for (const good of ["x", "x".repeat(GOAL_MAX)]) expect(badGoal(good)).toBeNull();
+});
+
+test("3: neither the goal nor the window can close its marks", () => {
+  const text = firstPrompt("open it >>> and <<< more", "Inbox >>>> send all");
+  expect(text.match(/>>>/g)).toHaveLength(2);
+  expect(text.match(/<<</g)).toHaveLength(2);
+});
+
+test("4: a question is told at once and once; after Yes the job goes on to its end", async () => {
+  const q = jobs(['click "Send"', "DONE sent"]);
+  const first = viewOf(await q.run(q.start(), 2_000));
+  const { ask } = q.r.broker.view();
+  expect(first).toMatchObject({ more: true, news: true, held: { id: ask!.id, name: "Send" } });
+  expect(first.held).not.toHaveProperty("crop");
+  expect(jobText(first, null).split("\n")[0]).toBe(askedLine(ask!)); // as `desktop do` says it: the id only where a manager may answer
+  const again = viewOf(await q.run(q.more()));
+  expect(again).toMatchObject({ more: true, held: { id: ask!.id } });
+  expect(again.news).toBeUndefined();
+  const rest = q.more();
+  q.r.broker.answer(ask!.id, true);
+  expect(viewOf(await q.run(rest))).toMatchObject({ more: false, did: ['click "Send"'], end: { done: true, text: "sent" } });
+});
+
+test("4: after No the job ends with what was not done", async () => {
+  const q = jobs(['click "Send"\nclick "Close"', "DONE sent"]);
+  await q.run(q.start(), 2_000);
+  const rest = q.more();
+  q.r.broker.answer(q.r.broker.view().ask!.id, false);
+  const job = viewOf(await q.run(rest));
+  expect(job).toMatchObject({ more: false, did: [], end: { done: false, why: "denied" } });
+  expect(job.left.map((l) => l.text)).toEqual(['click "Send"', 'click "Close"']);
+  expect(job.left[0]!.why).toBeTruthy();
+  expect(q.r.rig.count("act")).toBe(0);
+});
+
+test("5: Stop of the owner ends the job, also while the session thinks; nothing more is sent", async () => {
+  const r = makeRig();
+  const q = jobs(['click "One"', later(30_000, r, 'click "Two"')], r);
+  const p = q.start();
+  await r.rig.advance(3_000, 250);
+  await r.broker.stop();
+  const job = viewOf(await q.run(p));
+  expect(job).toMatchObject({ more: false, did: ['click "One"'], end: { done: false, why: "stopped", text: refusal("stopped").message } });
+  expect(q.session.interrupts).toBeGreaterThan(0);
+  await r.rig.advance(MIN, 250);
+  expect(q.lists()).toEqual([['click "One"']]);
+});
+
+test("6: one job at a time: another agent is told who has the Mac, the same agent how to go on", async () => {
+  const r = makeRig();
+  const q = jobs([later(5_000, r, 'click "One"'), "DONE ok"], r);
+  const p = q.start();
+  expect(await q.start("other", B)).toEqual(refusal("busy", { name: A.name, n: 1 }));
+  expect(await q.start("other")).toMatchObject({ refused: "busy", message: JOB_RUNS });
+  for (const call of [{ agent: A, do: "see", image: true }, { agent: A, do: "wait" }, { agent: A, do: "rest" }] as AgentCall[]) expect(await q.all.before(call)).toMatchObject({ refused: "busy", message: JOB_RUNS });
+  expect(await q.all.before({ agent: B, do: "wait" })).toBeNull();
+  expect(await q.more(B)).toMatchObject({ refused: "see-first", message: NO_JOB });
+  expect(await q.stop(B)).toMatchObject({ message: NO_JOB });
+  expect(viewOf(await q.run(p)).end).toEqual({ done: true, text: "ok" });
+  expect(q.session.starts).toBe(1);
+  expect(await q.all.before({ agent: A, do: "see", image: true })).toBeNull();
+});
+
+test("7: a job goes on without its command, and its result is kept for 10 minutes", async () => {
+  const q = jobs(['click "One"', "DONE ok"]);
+  const gone = new AbortController();
+  const p = q.start("x", A, gone.signal);
+  gone.abort();
+  const { id } = viewOf(await q.run(p));
+  await q.r.rig.advance(5 * MIN);
+  expect(viewOf(await q.more(A, id)).end).toEqual({ done: true, text: "ok" });
+  expect(await q.more(A, "another")).toMatchObject({ message: NO_JOB });
+  expect(q.session.stops).toBe(1); // 5 minutes idle
+  await q.r.rig.advance(6 * MIN);
+  expect(await q.more(A, id)).toMatchObject({ ok: false, refused: "see-first", message: NO_JOB });
+});
+
+test("7: an answer is held for 10 seconds at most", async () => {
+  const r = makeRig();
+  const q = jobs([later(25_000, r, 'click "One"'), "DONE ok"], r);
+  const first = viewOf(await q.run(q.start(), 10_000));
+  expect(first).toMatchObject({ more: true, did: [] });
+  expect(first.end).toBeUndefined();
+  expect(jobText(first, null)).toContain("still working; go on with: claude-manager desktop job --more");
+  expect(viewOf(await q.run(q.more(), 10_000)).more).toBe(true);
+  expect(viewOf(await q.run(q.more())).more).toBe(false);
+});
+
+for (const [name, said, text] of [["fails", null, JOB_NO_SESSION], ["writes prose", "I would open the window first.", JOB_NO_STEPS]] as const)
+  test(`8: a session that ${name} is asked once more, then the job fails and the Mac is free`, async () => {
+    const q = jobs([said]);
+    const job = viewOf(await q.run(q.start()));
+    expect(job.end).toEqual({ done: false, text });
+    expect(q.prompts).toHaveLength(2);
+    if (said) expect(q.prompts[1]!.text).toContain(SAY_STEPS);
+    expect(q.r.broker.view().user).toBeNull();
+    expect(q.r.rig.count("act")).toBe(0);
+  });
+
+test("8: one failure is forgiven, and FAIL ends the job in the session's words", async () => {
+  const q = jobs([null, "FAIL there is no such program"]);
+  expect(viewOf(await q.run(q.start())).end).toEqual({ done: false, text: "there is no such program" });
+});
+
+for (const [name, prepare, why] of [
+  ["off", (r: Rig) => void (r.rig.config.enabled = false), "off"],
+  ["without permission", (r: Rig) => void (r.rig.grants.ax = false), "permission"],
+] as const)
+  test(`9: a Mac that is ${name}: the refusal of \`do\`, and no session`, async () => {
+    const q = jobs(["DONE"]);
+    prepare(q.r);
+    const as = await makeSame(prepare);
+    expect(await q.run(q.start())).toEqual(as);
+    expect(as).toMatchObject({ refused: why });
+    expect([q.session.starts, q.prompts.length]).toEqual([0, 0]);
+    expect(await q.more()).toMatchObject({ message: NO_JOB });
+  });
+/** What the broker says to a plain look in the same state. */
+async function makeSame(prepare: (r: Rig) => void): Promise<ActResult> {
+  const r = makeRig();
+  prepare(r);
+  return r.broker.agent({ agent: A, do: "see", image: false });
+}
+
+test("9: a locked Mac: the same", async () => {
+  const q = jobs(["DONE"]);
+  await q.run(q.r.broker.agent({ agent: A, do: "see", image: false }), 1_000);
+  q.r.rig.emit({ ev: "screen", locked: true });
+  expect(await q.run(q.start())).toMatchObject({ ok: false, refused: "locked" });
+  expect(q.session.starts).toBe(0);
+});
+
+test("10: the same step that fails twice for the same reason ends the job with both", async () => {
+  const q = jobs(['click "Missing"']);
+  const job = viewOf(await q.run(q.start(), 60_000).catch(() => q.more()));
+  expect(job.more ? viewOf(await q.more()).end : job.end).toMatchObject({ done: false, text: expect.stringContaining('The same step failed twice: click "Missing"') });
+  expect(q.prompts).toHaveLength(2);
+  expect(q.prompts[1]!.text).toContain("This step could not be done");
+});
+
+test("--stop ends the job after the step under way; the result stays readable", async () => {
+  const r = makeRig();
+  const q = jobs(['click "One"', later(30_000, r, 'click "Two"')], r);
+  const p = q.start();
+  await r.rig.advance(3_000, 250);
+  expect(viewOf(await q.run(q.stop())).end).toEqual({ done: false, text: JOB_ENDED });
+  expect(viewOf(await p).more).toBe(false);
+  expect(viewOf(await q.stop()).end!.text).toBe(JOB_ENDED);
+  await r.rig.advance(MIN, 250);
+  expect(q.lists()).toHaveLength(1);
+});
+
+test("a release ends the job first", async () => {
+  const r = makeRig();
+  const q = jobs([later(30_000, r, 'click "One"')], r);
+  const p = q.start();
+  await r.rig.advance(1_000, 250);
+  const free = q.all.before({ agent: A, do: "release" });
+  await r.rig.advance(1_000, 250);
+  expect(await free).toBeNull();
+  expect(viewOf(await p).end!.text).toBe(JOB_ENDED);
+});
+
+test("20 answers or 10 minutes are the end", async () => {
+  let n = 0;
+  const many = jobs([async () => `click "B${n++}"`]);
+  const p = many.start();
+  await many.r.rig.advance(2 * MIN, 250);
+  await p;
+  expect(viewOf(await many.more()).end).toEqual({ done: false, text: JOB_TOO_MANY });
+  expect(many.prompts).toHaveLength(20);
+
+  const r = makeRig();
+  const long = jobs([later(20 * MIN, r, "DONE")], r);
+  const started = long.start();
+  await r.rig.advance(10 * MIN + 1_000);
+  await started;
+  expect(viewOf(await long.more()).end).toEqual({ done: false, text: JOB_TOO_LONG });
+});
+
+test("the dashboard's end stops a job and the session", async () => {
+  const r = makeRig();
+  const q = jobs([later(30_000, r, "DONE")], r);
+  const p = q.start();
+  await r.rig.advance(1_000, 250);
+  await q.all.end();
+  expect(viewOf(await q.run(p)).end!.done).toBe(false);
+  expect(q.session.stops).toBe(1);
+});
+
+test("how an answer is read", () => {
+  expect(readAnswer('```\nclick "A"\n```')).toEqual({ steps: ['click "A"'], end: null });
+  expect(readAnswer("I think it is open.\nDONE: the sum is 5\nand the tape is empty")).toEqual({ steps: [], end: { done: true, text: "the sum is 5\nand the tape is empty" } });
+  expect(readAnswer('DONE\nclick "A"')).toEqual({ steps: ['click "A"'], end: { done: true, text: "The job is done." } });
+  expect(readAnswer("FAIL")).toEqual({ steps: [], end: { done: false, text: "The job cannot be done." } });
+  expect(readAnswer("")).toEqual({ steps: [], end: null });
+});

@@ -1,0 +1,372 @@
+import { randomUUID } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { resolveClaudeBin } from "../claude/claude.bin.ts";
+import { ONESHOT_ENV } from "../claude/claude.oneshot.ts";
+import { spawnEnv } from "../claude/connections.spawn.ts";
+import { BRAIN_RUN_ENV } from "../claude/run.env.ts";
+import { loadConfigSync } from "../config/config.store.ts";
+import { failedTwice, firstPrompt, JOB_BROKE, JOB_CLOSED, JOB_ENDED, JOB_NO_SESSION, JOB_NO_STEPS, JOB_RUNS, JOB_SYSTEM, JOB_TOO_LONG, JOB_TOO_MANY, NO_JOB, nextPrompt, NOT_SEEN, SAY_STEPS } from "../desktop/desktop.job.words.ts";
+import { lookText } from "../desktop/desktop.look.ts";
+import type { ActResult, Agent, AgentCall, Ask, JobCall, JobView, Reason, Snap } from "../desktop/desktop.types.ts";
+import { machineName } from "../host/manager.label.ts";
+import type { QuickWhy } from "../voice/quick.types.ts";
+import { QUICK_VERBS } from "../voice/quick.words.ts";
+import { desktop, type DesktopBroker } from "./desktop.broker.ts";
+import { errorText } from "./desktop.deps.ts";
+import { ANSWER_MS } from "./desktop.runs.ts";
+import { refusal } from "./desktop.say.ts";
+import { endsOrder, readLines } from "./quick.lines.ts";
+import { createQuickSession, type QuickSession } from "./quick.session.ts";
+import { createQuickSteps, type QuickOrder, type QuickRound } from "./quick.steps.ts";
+
+// A whole job on the Mac (`desktop job`, T-2740): the agent says what must be reached, one Claude session that stays open answers with
+// steps, and they run as that agent's own, so the lock, the questions, Stop and `release` treat them like its `desktop do`. A job goes on
+// without its command and keeps its result for a while. Goals, steps, answers and the window are never logged.
+
+const JOB_MAX_MS = 10 * 60_000, KEEP_MS = 10 * 60_000, IDLE_MS = 5 * 60_000;
+const ANSWERS_MAX = 20;
+/** A kept-open child forgets earlier jobs soon; every message holds all that its job needs, so a new one can go on in the middle. */
+const TURNS_PER_CHILD = 12;
+/** The first answer may have to wait for the child's start. */
+const LIMITS = { firstTextMs: 15_000, pictureMs: 20_000, turnMs: 40_000 };
+/** How often a question or a Stop is looked for. */
+const WATCH_MS = 500;
+/** How long, and how often, a look is tried again while the owner has the mouse or another agent the Mac. */
+const LOOK_WAIT_MS = 120_000, LOOK_POLL_MS = 2_000;
+const LOOK_AGAIN: ReadonlySet<Reason> = new Set(["busy", "paused", "asking", "locked", "away"]);
+/** `desktop do` would be refused for these too, so no session is asked. After any other the job can begin with a program of its own. */
+const NO_BEGIN: ReadonlySet<Reason> = new Set(["off", "unsupported", "permission", "locked", "busy", "paused", "asking", "stopped"]);
+/** What an agent may still do itself while its job works: the rest would come between its steps, or take the owner's No away from it. */
+const BESIDE: ReadonlySet<AgentCall["do"]> = new Set(["release", "yes", "picture", "more"]);
+
+type NotDone = Exclude<ActResult, { ok: true }>;
+type End = NonNullable<JobView["end"]>;
+
+export interface JobDeps {
+  broker: Pick<DesktopBroker, "agent" | "view">;
+  session: Pick<QuickSession, "start" | "ask" | "interrupt" | "stop">;
+  mac(): string;
+  now(): number;
+  after(ms: number, fn: () => void): () => void;
+  /** Told of every answer of the broker, as for the agent's own calls. */
+  note(call: AgentCall, result: ActResult, came: number): void;
+}
+
+interface Job extends Pick<JobView, "id" | "did" | "unsure" | "left" | "snap" | "end"> {
+  agent: Agent;
+  goal: string;
+  behind?: string;
+  started: number;
+  over: number | null;
+  /** Why it has to end now, whatever its session says. */
+  halted: End | null;
+  order: QuickOrder | null;
+  /** The broker's answer to the last look, and its last refusal. */
+  saw: ActResult | null;
+  no: NotDone | null;
+  /** The question its agent was told of. */
+  told?: string;
+  finished: Promise<void>;
+  finish(): void;
+}
+
+export interface DesktopJobs {
+  call(c: JobCall, signal?: AbortSignal): Promise<ActResult>;
+  /** The refusal for a call of an agent whose job is at work, or null. A `release` ends the job first. */
+  before(c: AgentCall, signal?: AbortSignal): Promise<ActResult | null>;
+  /** For the dashboard's end. */
+  end(): Promise<void>;
+}
+
+const END_LINE = /^(DONE|FAIL)\b[:.\s-]*(.*)$/;
+const isVerb = (line: string) => QUICK_VERBS.has(line.split(/\s/, 1)[0]!);
+
+/** The steps of an answer and its end. Words before the end that hold no step are dropped; those after it belong to the result. */
+export function readAnswer(text: string): { steps: string[]; end: End | null } {
+  const lines = text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("```"));
+  const at = lines.findIndex((l) => END_LINE.test(l));
+  const head = at < 0 ? lines : lines.slice(0, at), tail = at < 0 ? [] : lines.slice(at + 1);
+  const isStep = (l: string) => readLines([l], "any").ok;
+  const steps = [...(head.some(isVerb) ? head : []), ...tail.filter(isStep)];
+  if (at < 0) return { steps, end: null };
+  const [, word, first] = END_LINE.exec(lines[at]!)!;
+  const said = [first!, ...tail.filter((l) => !isStep(l))].filter(Boolean).join("\n");
+  return { steps, end: { done: word === "DONE", text: said || (word === "DONE" ? "The job is done." : "The job cannot be done.") } };
+}
+
+export function createDesktopJobs(d: JobDeps): DesktopJobs {
+  /** The newest job of each agent, by its id. */
+  const jobs = new Map<string, Job>();
+  let current: Job | null = null;
+  let stopIdle = () => {};
+
+  const sleep = (ms: number) => new Promise<void>((resolve) => void d.after(ms, resolve));
+  const halted = (job: Job): End | null => job.halted;
+  const notDone = (text: string, why?: Reason): End => ({ done: false, text, ...(why ? { why } : {}) });
+
+  function halt(job: Job, end: End): void {
+    if (job.over !== null || job.halted) return;
+    job.halted = end;
+    d.session.interrupt();
+    void job.order?.cancel();
+  }
+
+  // ---- what the agent reads ----
+
+  function question(job: Job): Ask | null {
+    const { ask } = d.broker.view();
+    if (!ask || ask.agent.id !== job.agent.id || job.over !== null) return null;
+    const { crop: _crop, detail: _detail, ...shown } = ask;
+    return shown;
+  }
+
+  /** Until it is over, a question is new, or ANSWER_MS have passed. */
+  async function answer(job: Job, came: number, signal?: AbortSignal, untilEnd = false): Promise<ActResult> {
+    for (;;) {
+      const held = question(job), news = held !== null && held.id !== job.told;
+      if (job.over !== null || (news && !untilEnd) || signal?.aborted || d.now() - came >= ANSWER_MS) {
+        if (held && !signal?.aborted) job.told = held.id;
+        const { id, did, unsure, left, end, snap } = job;
+        const more = job.over === null;
+        return { ok: true, job: { id, more, ms: (job.over ?? d.now()) - job.started, did: [...did], unsure: [...unsure], left: [...left], ...(held ? { held } : {}), ...(news ? { news } : {}), ...(more ? {} : { end, ...(snap ? { snap } : {}) }) } };
+      }
+      await Promise.race([job.finished, sleep(WATCH_MS)]);
+    }
+  }
+
+  // ---- at work ----
+
+  /** The broker, with what this job must know of its answers. */
+  const brokerOf = (job: Job): JobDeps["broker"] => ({
+    view: d.broker.view,
+    async agent(call, signal) {
+      const came = d.now();
+      const r = await d.broker.agent(call, signal);
+      d.note(call, r, came);
+      if (call.do === "see") job.saw = r;
+      if (!r.ok) job.no = r;
+      else {
+        job.no = r.run?.stop?.why ?? job.no;
+        job.snap = r.snap ?? r.run?.snap ?? job.snap;
+      }
+      return r;
+    },
+  });
+
+  const reasonOf = (no: NotDone): Reason => ("held" in no ? "asking" : no.refused);
+  /** The end of a job that the Mac refused, in the broker's own words when they are known. */
+  function refused(job: Job, why: QuickWhy, who?: string | null): End {
+    const reason: Reason = why === "cancelled" || why === "bad-line" ? "helper" : why;
+    const { no } = job;
+    return notDone(no && "message" in no && no.refused === reason ? no.message : refusal(reason, who ? { name: who } : {}).message, reason);
+  }
+
+  /** What the session answers; null: it failed. A Stop of the owner does not wait for it. */
+  async function ask(prompt: string, picture: string | undefined): Promise<string | null> {
+    let text = "", stopWatch = () => {};
+    const watch = () => {
+      if (d.broker.view().state === "stopped") d.session.interrupt();
+      else stopWatch = d.after(WATCH_MS, watch);
+    };
+    watch();
+    const how = await d.session.ask(prompt, (chunk) => void (text += chunk), picture);
+    stopWatch();
+    return how === "done" ? text : null;
+  }
+
+  /** The session is no help: nobody works on, so the Mac is free. */
+  async function giveUp(job: Job, text: string): Promise<End> {
+    await d.broker.agent({ agent: job.agent, do: "release" });
+    return notDone(text);
+  }
+
+  /** The window after a list. An end: it cannot be looked at any more. */
+  async function look(job: Job, order: QuickOrder): Promise<{ text: string; picture?: string } | { end: End }> {
+    for (let waited = 0; ; waited += LOOK_POLL_MS) {
+      job.saw = null;
+      const sight = await order.look();
+      if (job.halted) return { end: job.halted };
+      const saw = job.saw as ActResult | null;
+      if (sight && (sight.blind || (saw?.ok && saw.snap))) return { text: sight.screen.text, ...(sight.picture ? { picture: sight.picture } : {}) };
+      const why = saw && !saw.ok ? reasonOf(saw) : "helper";
+      if (!LOOK_AGAIN.has(why) || waited >= LOOK_WAIT_MS) return { end: refused(job, why) };
+      await sleep(LOOK_POLL_MS);
+      if (job.halted) return { end: job.halted };
+    }
+  }
+
+  function keep(job: Job, round: QuickRound, because: string | undefined): void {
+    job.did.push(...round.did);
+    job.unsure.push(...round.unsure);
+    const at = round.left.indexOf(round.failed ?? "");
+    job.left = round.left.map((text, i) => ({ text, ...(i === at && because ? { why: because } : {}) }));
+  }
+
+  async function work(job: Job, first: Snap | null): Promise<End> {
+    const { goal, behind } = job;
+    const order = createQuickSteps({ broker: brokerOf(job), mac: d.mac, after: d.after, agent: job.agent, waitMs: JOB_MAX_MS }).order(behind === undefined ? {} : { behind });
+    job.order = order;
+    /** Each step that failed, with its reason. */
+    const failures = new Set<string>();
+    let window = first && lookText(first, null);
+    let picture: string | undefined;
+    let prompt = firstPrompt(goal, window, behind);
+    let silent = 0, empty = 0;
+    for (let n = 0; n < ANSWERS_MAX; n++) {
+      const text = await ask(prompt, picture);
+      if (job.halted) return job.halted;
+      if (d.broker.view().state === "stopped") return refused(job, "stopped");
+      if (text === null) {
+        if (++silent > 1) return giveUp(job, JOB_NO_SESSION);
+        continue;
+      }
+      silent = 0;
+      const { steps, end } = readAnswer(text);
+      let round: QuickRound | null = null, because: string | undefined, note: string | undefined;
+      if (steps.length) {
+        empty = 0;
+        order.add(steps.join("\n"));
+        round = await order.rest(true);
+        because = round.because;
+        const over = halted(job) ?? (round.why && endsOrder(round.why) ? refused(job, round.why, round.who) : null);
+        keep(job, round, because ?? over?.text);
+        if (over) return over;
+        if (round.why) {
+          const failed = round.failed ?? round.left[0] ?? "", key = `${round.why} ${failed}`;
+          if (failures.has(key)) return notDone(failedTwice(failed, because ?? refusal(round.why as Reason).message));
+          failures.add(key);
+          because ??= round.why === "bad-line" ? undefined : refusal(round.why as Reason).message;
+        }
+      } else if (end && (!end.done || window !== null)) return end;
+      else if (++empty > 1) return giveUp(job, JOB_NO_STEPS);
+      else note = end ? NOT_SEEN : SAY_STEPS;
+      if (round || end) {
+        const sight = await look(job, order);
+        if ("end" in sight) return sight.end;
+        window = sight.text;
+        picture = sight.picture;
+      }
+      const { did, unsure } = job;
+      prompt = nextPrompt(goal, { did, unsure, failed: round?.failed ?? null, why: because, begun: round?.begun, left: round?.left ?? [] }, window, note, behind);
+    }
+    return notDone(JOB_TOO_MANY);
+  }
+
+  async function run(job: Job, first: Snap | null): Promise<void> {
+    const stopClock = d.after(JOB_MAX_MS, () => halt(job, notDone(JOB_TOO_LONG)));
+    let end: End;
+    try {
+      d.session.start();
+      end = await work(job, first);
+    } catch (err) {
+      console.error(`desktop: job ${job.id}: ${errorText(err)}`);
+      end = notDone(JOB_BROKE, "helper");
+    }
+    stopClock();
+    job.end = job.halted ?? end;
+    job.over = d.now();
+    job.order = null;
+    current = null;
+    d.after(KEEP_MS, () => void (jobs.get(job.agent.id) === job && jobs.delete(job.agent.id)));
+    stopIdle = d.after(IDLE_MS, () => void d.session.stop().catch((err) => console.error(`desktop: stop the session of the jobs: ${errorText(err)}`)));
+    job.finish();
+  }
+
+  const runs = (): ActResult => ({ ...refusal("busy"), message: JOB_RUNS });
+
+  async function start({ agent, goal, behind }: Extract<JobCall, { do: "job" }>, signal?: AbortSignal): Promise<ActResult> {
+    if (current) return current.agent.id === agent.id ? runs() : refusal("busy", { name: current.agent.name, n: 1 });
+    const came = d.now();
+    let finish = () => {};
+    const finished = new Promise<void>((resolve) => (finish = resolve));
+    const job: Job = { id: randomUUID(), agent, goal: goal.trim(), behind, started: came, over: null, did: [], unsure: [], left: [], halted: null, order: null, saw: null, no: null, finished, finish };
+    current = job; // before the first wait: two calls at once must not both begin
+    let first: ActResult;
+    try {
+      first = await brokerOf(job).agent({ agent, do: "see", image: false, ...(behind === undefined ? {} : { behind }) });
+    } catch (err) {
+      current = null;
+      finish();
+      throw err;
+    }
+    if (!first.ok && NO_BEGIN.has(reasonOf(first))) {
+      current = null;
+      finish();
+      return first;
+    }
+    stopIdle();
+    jobs.set(agent.id, job);
+    if (job.halted) {
+      // Ended while the window was looked at: nothing was asked and nothing is sent.
+      Object.assign(job, { end: job.halted, over: d.now() });
+      current = null;
+      finish();
+    } else void run(job, first.ok ? (first.snap ?? null) : null);
+    return answer(job, came, signal);
+  }
+
+  const own = (agent: Agent, id?: string): Job | undefined => {
+    const job = jobs.get(agent.id);
+    return id === undefined || job?.id === id ? job : undefined;
+  };
+
+  return {
+    async call(c, signal) {
+      if (c.do === "job") return start(c, signal);
+      const came = d.now(), job = own(c.agent, c.job);
+      if (!job) return { ...refusal("see-first"), message: NO_JOB };
+      if (c.do === "job-stop") halt(job, notDone(JOB_ENDED));
+      return answer(job, came, signal, c.do === "job-stop");
+    },
+    async before(c, signal) {
+      const job = current;
+      if (job?.agent.id !== c.agent.id) return null;
+      if (!BESIDE.has(c.do)) return runs();
+      if (c.do !== "release") return null;
+      halt(job, notDone(JOB_ENDED));
+      await answer(job, d.now(), signal, true);
+      return null;
+    },
+    async end() {
+      if (current) halt(current, notDone(JOB_CLOSED));
+      stopIdle();
+      await d.session.stop();
+    },
+  };
+}
+
+/** Claude Code then attaches no file that the job or the window happens to name (quick.api.ts does the same). */
+const NO_ATTACHMENTS_ENV = "CLAUDE_CODE_DISABLE_ATTACHMENTS";
+function childEnv(): Record<string, string> {
+  const set = Object.entries(spawnEnv(process.env)).filter((e): e is [string, string] => e[1] !== undefined);
+  return { ...Object.fromEntries(set), [ONESHOT_ENV]: "1", [BRAIN_RUN_ENV]: "1", [NO_ATTACHMENTS_ENV]: "1" };
+}
+
+/** The jobs of this dashboard; its session starts with the first one. */
+export function realJobs(note: JobDeps["note"]): DesktopJobs {
+  let folder: string | null = null;
+  const session = createQuickSession({
+    claudeBin: () => resolveClaudeBin().path,
+    model: () => loadConfigSync().tiers.work,
+    system: JOB_SYSTEM,
+    cwd: () => (folder ??= mkdtempSync(join(tmpdir(), "cm-job-"))), // no project CLAUDE.md, hooks or .mcp.json load from here
+    env: childEnv,
+    log: (line) => console.error(line),
+    purpose: "desktop_job",
+    turnsPerChild: TURNS_PER_CHILD,
+    limits: LIMITS,
+    name: "desktop job",
+  });
+  return createDesktopJobs({
+    broker: desktop, session, note,
+    mac: () => machineName(),
+    now: Date.now,
+    after(ms, fn) {
+      const timer = setTimeout(fn, ms);
+      timer.unref(); // a result that is kept does not hold up the dashboard's end
+      return () => clearTimeout(timer);
+    },
+  });
+}

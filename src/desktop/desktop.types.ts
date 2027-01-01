@@ -155,10 +155,17 @@ export interface RunView { id: string; of: number; done: DoneStep[]; ms: number;
   stop?: { line: number; why: Exclude<ActResult, { ok: true }>; near?: NearBy[]; numbers?: LookNumbers }; left: { line: number; text: string }[]; snap?: Snap;
   /** Of a list behind: its program's name, or the agent's words for it while it was not found. */
   behind?: string }
+/**
+ * A whole job of an agent (`desktop job`), running or ended. did, unsure, left: the steps as written, `left` only those of the last
+ * list. held: the question the owner is asked now; `news`: it was not told before. end: the result in the session's words, or why
+ * there is none; `why` when the Mac refused. Steps, `end.text` and the look are for the agent only, never for a log.
+ */
+export interface JobView { id: string; more: boolean; ms: number; did: string[]; unsure: string[]; left: { text: string; why?: string }[];
+  held?: Ask; news?: true; end?: { done: boolean; text: string; why?: Reason }; snap?: Snap }
 /** How far a step got: characters typed, or, for the verb `key`, presses of the key. Never both. */
 export interface Count { typed?: number; presses?: number }
 /** began: a button or key went out. A list that started always answers ok, also when it stopped. unseen, unconfirmed: sent, but nothing proves that it worked (`unsureText`). asks: what the window asks after a `file`, left unanswered. elsewhere: what is `away` is a window the step named, not the one at work: waiting does not bring it. */
-export type ActResult = ({ ok: true; snap?: Snap; screen?: ScreenView; unseen?: true; unconfirmed?: true; proof?: string; numbers?: LookNumbers; asks?: string; run?: RunView; tidied?: string[]; /** The question a manager chat just answered. */ answered?: string } & Count) | { ok: false; held: Ask } | ({ ok: false; refused: Reason; message: string; began?: true; elsewhere?: true; numbers?: LookNumbers } & Count);
+export type ActResult = ({ ok: true; snap?: Snap; screen?: ScreenView; unseen?: true; unconfirmed?: true; proof?: string; numbers?: LookNumbers; asks?: string; run?: RunView; job?: JobView; tidied?: string[]; /** The question a manager chat just answered. */ answered?: string } & Count) | { ok: false; held: Ask } | ({ ok: false; refused: Reason; message: string; began?: true; elsewhere?: true; numbers?: LookNumbers } & Count);
 export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Reason; what?: string };
 export type State = "unsupported" | "off" | "needs-grant" | "ready" | "working" | "paused" | "asking" | "stopped" | "locked";
 export interface DesktopStatus {
@@ -183,5 +190,7 @@ export type AgentCall = { agent: Agent; do: "see"; image: boolean; area?: { snap
   // after: how many done entries the command already has.
   // behind: the running program that is looked at, or that the whole list works in, whatever is in front.
   | { agent: Agent; do: "run"; steps: (Step | Needs)[]; snap?: string; behind?: string } | { agent: Agent; do: "rest" } | { agent: Agent; do: "more"; run: string; after: number };
+/** A whole job, done by a session of the dashboard; the broker does not know these. job: missing is the agent's own newest one. */
+export type JobCall = { agent: Agent; do: "job"; goal: string; behind?: string } | { agent: Agent; do: "job-more"; job?: string } | { agent: Agent; do: "job-stop"; job?: string };
 /** ~/.claude-manager/desktop/note.json, 0600: display only, never an answer. */
 export interface DesktopNote { kind: "ask" | "grant"; id: string; agent: Agent | null; verb: Act["verb"] | null; /** As in Ask. */ leads?: Consequence | Closes; name: string; app: string; at: number }

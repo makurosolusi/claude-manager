@@ -3,12 +3,14 @@ import { loadConfig, loadConfigSync, saveConfig } from "../config/config.store.t
 import { OLD_DASHBOARD } from "../desktop/desktop.controls.ts";
 import { badClaim } from "../desktop/desktop.claim.ts";
 import { badAppName, badInput, badPlace, badSteps, BEHIND_ONLY } from "../desktop/desktop.gate.ts";
-import { type Act, type ActResult, type Agent, type AgentCall, ASK_CHOICES, type AskChoice, type Box, type Claim, type DesktopStatus, type Needs, type Place, type Step, type Which } from "../desktop/desktop.types.ts";
+import { type Act, type ActResult, type Agent, type AgentCall, ASK_CHOICES, type AskChoice, type Box, type Claim, type DesktopStatus, type JobCall, type Needs, type Place, type Step, type Which } from "../desktop/desktop.types.ts";
+import { badGoal } from "../desktop/desktop.job.words.ts";
 import { whyProblem } from "../desktop/desktop.yes.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { desktop, type DesktopBroker, type DesktopView } from "./desktop.broker.ts";
 import { errorText } from "./desktop.deps.ts";
+import { type DesktopJobs, realJobs } from "./desktop.job.ts";
 import { ownerElsewhere } from "./desktop.remote.ts";
 import { refusal, tooOld } from "./desktop.say.ts";
 import { hostErrorResponse } from "./managers.service.ts";
@@ -30,7 +32,7 @@ import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 //   POST /api/desktop/answer { id, yes }                            -> DesktopStatus; a Yes only from a paired device elsewhere
 //   POST /api/desktop/allow                                         -> DesktopStatus, or 202 { card: true } on this Mac
 //   POST /api/desktop/choose { ask: "risky"|"unknown"|"nothing" }   -> DesktopStatus; what he wants to be asked before; "nothing" on this Mac: 202 { card: true }
-//   POST /api/desktop/agent AgentCall                               -> ActResult, always 200
+//   POST /api/desktop/agent AgentCall | JobCall                     -> ActResult, always 200; a job is not the broker's (desktop.job.ts)
 // An agent, or anything else in this process, may only ask (agent), stop, turn off and say No.
 
 const BASE = "/api/desktop";
@@ -68,8 +70,11 @@ async function storeAsk(ask: AskChoice): Promise<void> {
 }
 
 /** Replaced in tests. */
-export const desktopApiDeps: { broker: DesktopBroker; elsewhere: (req: Request) => boolean; itself: typeof usesMacItself; mode: Pick<QuickModeStore, "use" | "quiet">; asks: () => AskChoice; choose: (ask: AskChoice) => Promise<void> } =
-  { broker: desktop, elsewhere: ownerElsewhere, itself: usesMacItself, mode: quickMode, asks: storedAsk, choose: storeAsk };
+export const desktopApiDeps: { broker: DesktopBroker; elsewhere: (req: Request) => boolean; itself: typeof usesMacItself; mode: Pick<QuickModeStore, "use" | "quiet">; asks: () => AskChoice; choose: (ask: AskChoice) => Promise<void>; jobs: DesktopJobs } =
+  { broker: desktop, elsewhere: ownerElsewhere, itself: usesMacItself, mode: quickMode, asks: storedAsk, choose: storeAsk, jobs: realJobs((call, result, came) => void noteUse(call, result, came)) };
+
+/** For the dashboard's end: a running job is ended, and its session. */
+export const stopDesktopJobs = (): Promise<void> => desktopApiDeps.jobs.end();
 
 const actionOf = (path: string) => ACTIONS.find((a) => path === `${BASE}/${a}`);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -104,7 +109,7 @@ function isArea(v: unknown): v is { snap: string; px: Box } {
 }
 
 /** The call, or what is wrong with it in words for the agent. */
-function agentCallOf(body: unknown): AgentCall | string {
+function agentCallOf(body: unknown): AgentCall | JobCall | string {
   if (!isRecord(body)) return "Expected { agent, do }.";
   const a = body.agent;
   if (!isRecord(a) || !isShort(a.id) || !isShort(a.name)) return `agent: expected an id and a name of 1 to ${AGENT_TEXT_MAX} characters.`;
@@ -150,8 +155,16 @@ function agentCallOf(body: unknown): AgentCall | string {
     case "picture":
     case "rest":
       return { agent, do: body.do };
+    case "job": {
+      const bad = badGoal(body.goal) ?? (body.behind === undefined ? null : badAppName(body.behind));
+      return bad ?? { agent, do: "job", goal: body.goal as string, ...(body.behind === undefined ? {} : { behind: body.behind as string }) };
+    }
+    case "job-more":
+    case "job-stop":
+      if (body.job === undefined) return { agent, do: body.do };
+      return isShort(body.job) ? { agent, do: body.do, job: body.job } : "job: expected the id of a job.";
     default:
-      return "do: expected see, look, picture, act, run, rest, more, yes, wait or release.";
+      return "do: expected see, look, picture, act, run, rest, more, yes, wait, release, job, job-more or job-stop.";
   }
 }
 
@@ -176,8 +189,12 @@ async function noteUse(call: AgentCall, r: ActResult, came: number): Promise<voi
 async function agentRoute(body: unknown, signal: AbortSignal): Promise<Response> {
   const call = agentCallOf(body);
   if (typeof call === "string") return Response.json(call === OLD_DASHBOARD ? tooOld("bad-input", call) : refusal("bad-input", { what: call }));
+  const { broker, jobs } = desktopApiDeps;
   try {
-    const came = Date.now(), result = await desktopApiDeps.broker.agent(call, signal);
+    if (call.do === "job" || call.do === "job-more" || call.do === "job-stop") return Response.json(await jobs.call(call, signal));
+    const no = await jobs.before(call, signal);
+    if (no) return Response.json(no);
+    const came = Date.now(), result = await broker.agent(call, signal);
     void noteUse(call, result, came);
     return Response.json(result);
   } catch (err) {

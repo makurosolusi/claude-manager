@@ -9,9 +9,10 @@ import type { Api } from "../control/control.types.ts";
 import { readClaim } from "../desktop/desktop.claim.ts";
 import { OLD_DASHBOARD, withNeeds } from "../desktop/desktop.controls.ts";
 import { badInput, BEHIND_ONLY } from "../desktop/desktop.gate.ts";
+import { badGoal, JOB_MORE, jobText } from "../desktop/desktop.job.words.ts";
 import { lookText, runText, screenText } from "../desktop/desktop.look.ts";
 import { parseSteps, readPlace } from "../desktop/desktop.steps.ts";
-import { type Act, type ActResult, type Agent, type AgentCall, type Box, type Claim, type Place, type Point, type Reason, type RunView, type ScreenView, type Snap, YES_MS } from "../desktop/desktop.types.ts";
+import { type Act, type ActResult, type Agent, type AgentCall, type Box, type Claim, type JobCall, type JobView, type Place, type Point, type Reason, type RunView, type ScreenView, type Snap, YES_MS } from "../desktop/desktop.types.ts";
 import { heldText, refusalText, SCREEN_DATA_NOTE, timesText, unsureText } from "../desktop/desktop.words.ts";
 import { whyProblem } from "../desktop/desktop.yes.ts";
 import type { Command } from "./command.types.ts";
@@ -30,20 +31,22 @@ const POLL_MS = 2_000, AWAY_POLL_MS = 1_000, WAIT_DEFAULT = "10m";
 const ID_SHOWN = 8;
 /** One action may take the helper 9 s, after the connection and the proof of who it is. */
 const CALL_TIMEOUT_MS = 20_000;
+/** How long `job` waits before it says "still working", and how long the dashboard holds each answer about it. */
+const JOB_WAIT_MS = 100_000, JOB_ANSWER_MS = 10_000;
 const MB = 1024 * 1024, LIST_MAX_MB = 1, SVG_MAX_MB = 2;
 
 const USAGE = `Usage: claude-manager desktop <verb> [args]
 
 Use the mouse and keyboard of this Mac. The owner turns it on, watches, and is asked before anything risky.
 
+  desktop job "<what to reach>" [--behind "<app>"] [--json]   A whole job, told in your words (also on stdin: job -); a Claude session does it and you get the result
+  desktop job --more                      Go on waiting for your job, which works on without you, or read its result; --stop ends it
   desktop see [--behind "<app>"] [--no-image] [--json]   A window: its elements by number and name, and its picture's path
   desktop see --zoom 10,20,300,200 --snap <id>   That part of the picture (x,y,w,h) again, at full resolution
   desktop see --in "Settings"             The same of the window with that title, or of menubar, dock, desktop or notifications
   desktop see --screen [--no-image]       The whole screen: a picture of each display and the list of windows; --no-image: only the list, which is quicker
-  desktop do 'click "Save"' [--behind "<app>"] [--snap <id>] [--json]
-                                          A list of steps in one call, the fast way: one per argument or line on stdin (also do -), at most 50
-  desktop do --rest                       Go on with the step that stopped the last list
-  desktop picture                         The last look's picture as one data: address
+  desktop do 'click "Save"' [--behind "<app>"] [--snap <id>] [--json]   A list of steps in one call, the fast way: one per argument or line on stdin (also do -), at most 50
+  desktop do --rest                       Go on with the step that stopped the last list (desktop picture: the last look's picture as one data: address)
 
   claude-manager desktop do <<'EOF'
   app "Contacts"
@@ -141,6 +144,7 @@ const OPTIONS = {
   right: { type: "boolean" }, double: { type: "boolean" }, timeout: { type: "string" },
   json: { type: "boolean" }, zoom: { type: "string" }, rest: { type: "boolean" },
   behind: { type: "string" }, in: { type: "string" }, screen: { type: "boolean" }, close: { type: "boolean" }, as: { type: "string" }, why: { type: "string" },
+  more: { type: "boolean" }, stop: { type: "boolean" },
 } as const;
 const ACT_VERBS = ["click", "drag", "scroll", "type", "key", "file"] as const;
 type ActVerb = (typeof ACT_VERBS)[number];
@@ -272,7 +276,7 @@ const printSnap = (snap: Snap, io: DesktopIo): void => io.out(lookText(snap, sna
 
 const noResult = (what: string) => new CliError(`${what} without a result. It is not known what was done; do not retry blindly.`, 1, "conflict");
 
-async function send(api: Api, call: AgentCall): Promise<ActResult> {
+async function send(api: Api, call: AgentCall | JobCall): Promise<ActResult> {
   const res = await api("POST", "/api/desktop/agent", call);
   const body = res.body as ActResult | null;
   if (res.status === 200 && body && typeof body === "object" && typeof body.ok === "boolean") return body;
@@ -339,13 +343,13 @@ async function follow(agent: Agent, first: AgentCall, io: DesktopIo): Promise<{ 
 }
 
 /** An older dashboard stumbles over `needs`, or counts it as step 51; the steps themselves were checked before they were sent. */
-const tooOldFor = (call: AgentCall, r: NotDone): boolean => {
+const tooOldFor = (call: AgentCall | JobCall, r: NotDone): boolean => {
   if (!("refused" in r) || r.refused !== "bad-input") return false;
-  if (call.do === "look" || call.do === "yes") return r.message.startsWith("do: expected ");
+  if (call.do === "look" || call.do === "yes" || call.do === "job" || call.do === "job-more" || call.do === "job-stop") return r.message.startsWith("do: expected ");
   if (call.do === "act") return r.message.startsWith("Unknown action: ");
   return call.do === "run" && call.steps[0]!.do === "needs" && /^(?:Line 1: Unknown step\.|A list has 1 to \d+ steps\.)/.test(r.message);
 };
-const ofAge = (call: AgentCall, r: NotDone): NotDone => (tooOldFor(call, r) ? { ok: false, refused: "bad-input", message: OLD_DASHBOARD } : r);
+const ofAge = (call: AgentCall | JobCall, r: NotDone): NotDone => (tooOldFor(call, r) ? { ok: false, refused: "bad-input", message: OLD_DASHBOARD } : r);
 
 async function doSteps(agent: Agent, { values, positionals }: Parsed, io: DesktopIo): Promise<number> {
   const words = positionals.slice(1);
@@ -382,6 +386,46 @@ async function doSteps(agent: Agent, { values, positionals }: Parsed, io: Deskto
   return later ? LATER_EXIT : 1;
 }
 
+/** What `job` asks for: a new one, or the agent's own that is at work or just over. */
+async function jobCall(agent: Agent, { values: { more, stop, behind }, positionals: [, ...words] }: Parsed, io: DesktopIo): Promise<JobCall> {
+  if (more || stop) {
+    if ((more && stop) || words.length || behind !== undefined) throw usageError("desktop", "job --more and job --stop are for the job you have; each stands alone", USAGE);
+    return { agent, do: more ? "job-more" : "job-stop" };
+  }
+  const isStdin = !words.length || (words.length === 1 && words[0] === "-");
+  const goal = (isStdin ? await io.stdin() : words.join(" ")).trim();
+  const wrong = badGoal(goal);
+  if (wrong) throw bad(wrong);
+  return { agent, do: "job", goal, ...(behind === undefined ? {} : { behind }) };
+}
+
+/** Waits for a job's end, but not longer than an agent's own command may take: the job works on without it. */
+async function job(agent: Agent, parsed: Parsed, io: DesktopIo): Promise<number> {
+  const first = await jobCall(agent, parsed, io);
+  const api = io.api(), until = io.now() + JOB_WAIT_MS;
+  let call = first, view: JobView | undefined;
+  do {
+    let r: ActResult;
+    try {
+      r = await send(api, call);
+    } catch (err) {
+      if (view) io.err(`The job may be still working; go on with: ${JOB_MORE}`);
+      throw err;
+    }
+    if (!r.ok) return printRefusal(ofAge(call, r), io);
+    if (!r.job) throw noResult(`desktop ${call.do}: the dashboard answered`);
+    view = r.job;
+    call = { agent, do: "job-more", job: view.id };
+  } while (view.more && !view.news && first.do !== "job-stop" && io.now() + JOB_ANSWER_MS <= until);
+  const { news: _news, ...shown } = view;
+  const snap = shown.snap && saved(shown.snap, agent);
+  if (parsed.values.json) printJson({ ...shown, ...(snap && { snap }) }, io);
+  else io.out(jobText({ ...shown, ...(snap && { snap }) }, snap?.image ?? null));
+  const { end } = shown;
+  if (!end || (end.why && LATER.has(end.why))) return LATER_EXIT;
+  return end.done || first.do === "job-stop" ? 0 : 1;
+}
+
 /** One line and nothing else: Claude Code shows it to the model as a picture. */
 async function picture(agent: Agent, io: DesktopIo): Promise<number> {
   const api = io.api();
@@ -402,13 +446,15 @@ export async function runDesktop(args: string[], io: DesktopIo): Promise<number>
   const parsed = parse(args);
   const verb = parsed.positionals[0];
   const agent = agentOf(io.caller);
-  if (parsed.values.behind !== undefined && verb !== "do" && verb !== "see") throw usageError("desktop", "--behind works with see and do only", USAGE);
+  if (parsed.values.behind !== undefined && verb !== "do" && verb !== "see" && verb !== "job") throw usageError("desktop", "--behind works with see, do and job only", USAGE);
+  if ((parsed.values.more || parsed.values.stop) && verb !== "job") throw usageError("desktop", "--more and --stop work with job only", USAGE);
   if ((parsed.values.in !== undefined || parsed.values.screen) && verb !== "see") throw usageError("desktop", "--in and --screen work with see only; a step names its place itself, as in 'click \"Save\" in \"Settings\"'", USAGE);
   if (parsed.values.close && verb !== "release") throw usageError("desktop", "--close works with release only", USAGE);
   if (parsed.values.as !== undefined && !isActVerb(verb)) throw usageError("desktop", "--as works with a single action only; a step says it itself, as in 'key enter as \"none: opens the first result\"'", USAGE);
   if (parsed.values.why !== undefined && verb !== "yes") throw usageError("desktop", "--why works with yes only", USAGE);
   if (verb === "wait") return wait(agent, parsed.values.timeout ?? WAIT_DEFAULT, io);
   if (verb === "do") return doSteps(agent, parsed, io);
+  if (verb === "job") return job(agent, parsed, io);
   if (verb === "picture") return picture(agent, io);
   let call: AgentCall;
   if (verb === "see") call = lookCall(agent, parsed);
