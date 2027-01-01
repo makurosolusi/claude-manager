@@ -8,7 +8,7 @@ import { emptyView, reduceView } from "../src/web/components/manager.session.mod
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { TeamView } from "../src/web/components/workspace.team.tsx";
 import { agentKeyOf, isAgentKey, MODES, modeLabel, notASandbox,readLastAgent, rememberAgent, replySegments, startFields } from "../src/web/lib/workspace.model.ts";
-import { botsOf, contextLeft, delegationOf, spendByType, startSpendPoll, TEAM_SPEND_POLL_MS, teamOf, workingNow } from "../src/web/lib/workspace.team.ts";
+import { botsOf, contextLeft, delegationOf, startSpendPoll, TEAM_SPEND_POLL_MS, teamOf, workingNow } from "../src/web/lib/workspace.team.ts";
 
 // test-only fixtures
 const DIVISIONS = [{ id: "pencari-data", name: "pencari data" }];
@@ -65,7 +65,7 @@ describe("team view data", () => {
 
   test("botsOf: roster order, live state with the running worker, real model and spend, extra worker types appended", () => {
     const workers = [worker({}), worker({ taskId: "t0", status: "completed", startedAt: "2026-12-04T09:00:00.000Z" }), worker({ taskId: "t2", type: "general-purpose", status: "failed", toolUseId: "tu2" })];
-    const spend = spendByType({ agents: [{ agent_type: "researcher", cost_usd: 0.25, models: ["claude-sonnet-4-6"] }, { agent_type: "researcher", cost_usd: 0.05, models: ["claude-sonnet-4-6"] }, { agent_type: null, cost_usd: 9, models: [] }] as never });
+    const spend = { researcher: { usd: 0.3, models: ["claude-sonnet-4-6"] } };
     const bots = botsOf(division(), pool, workers, spend);
     expect(bots.map((b) => [b.name, b.state])).toEqual([["researcher", "working"], ["analyst", "idle"], ["general-purpose", "failed"]]);
     expect(bots[0]).toMatchObject({ job: "Searches the web for sources", model: "claude-sonnet-4-6", worker: { taskId: "t1" } });
@@ -150,15 +150,18 @@ describe("a reply reads in stream order (QA: the hand-off cards sat above the te
 });
 
 describe("bot spend loads at once", () => {
-  test("startSpendPoll reads the session before the first poll interval, then polls; a 404 (not synced yet) is quiet", async () => {
+  test("startSpendPoll reads the spend before the first poll interval, then polls; an answer after stop is dropped", async () => {
     const asked: string[] = [];
     const got: unknown[] = [];
     let polled: { fn: () => unknown; ms: unknown } | undefined;
-    const stop = startSpendPoll("s 1", (d) => got.push(d), (async (path: string) => { asked.push(path); return { agents: [] }; }) as never, ((fn: () => unknown, ms: unknown) => { polled = { fn, ms }; return () => {}; }) as never);
+    const stop = startSpendPoll("s 1", (s) => got.push(s), (async (path: string) => { asked.push(path); return {}; }) as never, ((fn: () => unknown, ms: unknown) => { polled = { fn, ms }; return () => {}; }) as never);
     await Bun.sleep(0);
-    expect(asked).toEqual(["/api/sessions/s%201"]);
-    expect(got).toEqual([{ agents: [] }]);
+    expect(asked).toEqual(["/api/sessions/s%201/spend"]);
+    expect(got).toEqual([{}]);
     expect(polled?.ms).toBe(TEAM_SPEND_POLL_MS);
     stop();
+    await polled!.fn();
+    expect(asked).toHaveLength(2);
+    expect(got).toHaveLength(1);
   });
 });

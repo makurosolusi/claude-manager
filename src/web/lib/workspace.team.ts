@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import type { SessionDetail } from "../../server/dashboard.types.ts";
+import type { SpendByType } from "../../server/session.detail.types.ts";
 import type { DivisionsResponse, DivisionView, PoolAgent } from "../../server/divisions.types.ts";
 import type { WorkerStatus, WorkerView } from "../../host/workers.types.ts";
-import { getJson, isNotFound, useApi } from "./api.client.ts";
+import { getJson, useApi } from "./api.client.ts";
 import { modelChip } from "./divisions.team.ts";
 import { jobOf } from "./divisions.view.ts";
 import { botName } from "./bot.persona.ts";
@@ -47,20 +47,8 @@ function latestOf(type: string, workers: readonly WorkerView[]): WorkerView | un
   return mine.find((w) => w.status === "running" || w.status === "stopping" || w.status === "paused") ?? mine.toSorted((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
 }
 
-/** Spend and models per agent type in one session, from the synced session detail. */
-export function spendByType(detail: Pick<SessionDetail, "agents"> | undefined): Record<string, { usd: number; models: string[] }> {
-  const out: Record<string, { usd: number; models: string[] }> = {};
-  for (const a of detail?.agents ?? []) {
-    if (!a.agent_type) continue;
-    const cur = (out[a.agent_type] ??= { usd: 0, models: [] });
-    cur.usd += a.cost_usd;
-    cur.models = [...new Set([...cur.models, ...a.models])];
-  }
-  return out;
-}
-
 /** The roster in order, plus any other agent type a worker ran as in this chat; each with its live state, model and spend. */
-export function botsOf(d: Pick<DivisionView, "roster">, pool: readonly PoolAgent[], workers: readonly WorkerView[] | null, spend: Record<string, { usd: number; models: string[] }>): Bot[] {
+export function botsOf(d: Pick<DivisionView, "roster">, pool: readonly PoolAgent[], workers: readonly WorkerView[] | null, spend: SpendByType): Bot[] {
   const list = workers ?? [];
   const names = [...d.roster, ...new Set(list.map((w) => w.type).filter((t) => !d.roster.includes(t)))];
   return names.map((name) => {
@@ -120,26 +108,25 @@ export const workingFirst = (bots: readonly Bot[]): Bot[] => [...bots.filter((b)
 export const contextLeft = (usedPct: number | null | undefined): number | null => (usedPct === null || usedPct === undefined ? null : Math.max(0, Math.min(100, Math.round(100 - usedPct))));
 
 /**
- * Reads a chat's synced session detail now, then again every TEAM_SPEND_POLL_MS while the page is visible (the poll itself
+ * Reads a chat's spend per agent type now, then again every TEAM_SPEND_POLL_MS while the page is visible (the poll itself
  * never calls on start, so without the first read the spend would read "no spend yet" for a whole interval). Returns the stop.
  */
-export function startSpendPoll(sessionId: string, onDetail: (d: SessionDetail) => void, fetchJson: typeof getJson = getJson, poll: typeof startVisiblePoll = startVisiblePoll): () => void {
+export function startSpendPoll(sessionId: string, onSpend: (s: SpendByType) => void, fetchJson: typeof getJson = getJson, poll: typeof startVisiblePoll = startVisiblePoll): () => void {
   let alive = true;
-  // A chat the sync has not ingested yet is a 404: no spend to show yet, which the Team view says.
-  const load = () => fetchJson<SessionDetail>(`/api/sessions/${encodeURIComponent(sessionId)}`).then((d) => { if (alive) onDetail(d); }, (e: unknown) => { if (!isNotFound(e)) throw e; });
+  const load = () => fetchJson<SpendByType>(`/api/sessions/${encodeURIComponent(sessionId)}/spend`).then((s) => { if (alive) onSpend(s); });
   load().catch((e: unknown) => console.warn(`team spend unavailable for session ${sessionId}: ${e instanceof Error ? e.message : String(e)}`));
   const stop = poll(load, TEAM_SPEND_POLL_MS);
   return () => { alive = false; stop(); };
 }
 
-/** The divisions snapshot and this chat's synced session detail (spend per bot); the detail is polled while the page is visible. */
-export function useTeamData(sessionId: string | undefined, enabled: boolean): { divisions?: DivisionsResponse; spend: ReturnType<typeof spendByType> } {
+/** The divisions snapshot and this chat's spend per bot; the spend is polled while the page is visible. */
+export function useTeamData(sessionId: string | undefined, enabled: boolean): { divisions?: DivisionsResponse; spend: SpendByType } {
   const { data: divisions, error } = useApi<DivisionsResponse>(enabled ? "/api/divisions" : null);
-  const [detail, setDetail] = useState<SessionDetail>();
+  const [spend, setSpend] = useState<SpendByType>({});
   useEffect(() => { if (error) console.warn(`team unavailable: ${error.message}`); }, [error]);
   useEffect(() => {
     if (!enabled || !sessionId) return;
-    return startSpendPoll(sessionId, setDetail);
+    return startSpendPoll(sessionId, setSpend);
   }, [enabled, sessionId]);
-  return { divisions, spend: spendByType(detail) };
+  return { divisions, spend };
 }

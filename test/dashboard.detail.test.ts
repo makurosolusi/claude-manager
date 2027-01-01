@@ -202,6 +202,40 @@ describe("session detail", () => {
     }
   });
 
+  test("spend: per agent type, models in order of first use; only this session's typed agents with requests", async () => {
+    const agent = (id: string, session: string, type: string | null) => db.run("INSERT INTO agents (id, session_id, agent_type, spawn_depth) VALUES (?, ?, ?, 1)", [id, session, type]);
+    const request = (id: string, session: string, agentId: string, sec: number, model: string, cost: number | null) =>
+      db.run(
+        `INSERT INTO requests (message_id, session_id, agent_id, ts, model, input, cache_5m, cache_1h, cache_read, output, thinking, web_search,
+          cost_usd, pricing_version, is_sidechain) VALUES (?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 0, ?, 'test', 1)`,
+        [id, session, agentId, `2026-01-02T00:00:0${sec}Z`, model, cost],
+      );
+    agent("rev1", "empty", "reviewer");
+    agent("rev2", "empty", "reviewer");
+    agent("cod", "empty", "coder");
+    agent("two", "empty", "tester");
+    agent("untyped", "empty", null);
+    agent("idle", "empty", "planner");
+    request("r1", "empty", "rev1", 1, "claude-sonnet-5", 1);
+    request("r2", "empty", "rev2", 2, "claude-sonnet-5", 0.5);
+    request("r3", "empty", "cod", 3, "claude-opus-5", 2);
+    request("r5", "empty", "two", 5, "claude-sonnet-5", null);
+    request("r4", "empty", "two", 4, "claude-haiku-5", 0.25);
+    request("r6", "empty", "untyped", 6, "claude-opus-5", 9);
+    expect(await get<unknown>("/api/sessions/empty/spend")).toEqual({
+      reviewer: { usd: 1.5, models: ["claude-sonnet-5"] },
+      coder: { usd: 2, models: ["claude-opus-5"] },
+      tester: { usd: 0.25, models: ["claude-haiku-5", "claude-sonnet-5"] },
+    });
+    // s1 has its own coder (ag1) and main-agent requests: neither chat sees the other's, main requests count for nobody
+    expect(await get<unknown>(`/api/sessions/${SID}/spend/`)).toEqual({ coder: { usd: 5, models: ["claude-sonnet-5", "claude-haiku-4-5"] } });
+  });
+
+  test("spend of an unknown session is empty, not an error", async () => {
+    expect(await get<unknown>("/api/sessions/nope/spend")).toEqual({});
+    expect(await get<unknown>("/api/sessions/no%20pe/spend")).toEqual({});
+  });
+
   test("other paths are left to the main router", () => {
     for (const p of ["/api/sessions", `/api/sessions/${SID}/timeline`, "/api/overview"]) {
       expect(routeSessionDetail(db, p, new URL(`http://127.0.0.1:5757${p}`))).toBeUndefined();

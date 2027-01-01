@@ -14,7 +14,7 @@ import {
 export const MAX_FACET_VALUES = 20;
 const MAX_VALUE_CHARS = 512;
 const SORT_DIRS = ["asc", "desc"] as const;
-const SESSION_PATH = /^\/api\/sessions\/([^/]+)(?:\/(requests)(?:\/(groups))?)?$/;
+const SESSION_PATH = /^\/api\/sessions\/([^/]+)(?:\/(requests)(?:\/(groups))?|\/(spend))?$/;
 
 const bad = (message: string) => new HttpError(HTTP.badRequest, message);
 const oneOf = <T extends string>(name: string, values: readonly T[], raw: string): T => {
@@ -83,12 +83,14 @@ function groups(db: Database, id: string, url: URL): RequestGroups {
   return { by, ...detail.requestGroups(db, id, by, f) };
 }
 
-/** Serves /api/sessions/:id, /requests and /requests/groups; undefined for any other path. */
+/** Serves /api/sessions/:id, /spend, /requests and /requests/groups; undefined for any other path. A session without spend
+ *  (an unknown id too: not synced yet) answers /spend with {}. */
 export function routeSessionDetail(db: Database, path: string, url: URL): Response | undefined {
   const m = SESSION_PATH.exec(path.replace(/\/+$/, ""));
   if (!m) return undefined;
   const id = m[1]!;
   try {
+    if (m[4]) return Response.json(detail.sessionSpend(db, id));
     return Response.json(m[3] ? groups(db, id, url) : m[2] ? requests(db, id, url) : sessionDetail(db, id));
   } catch (err) {
     if (err instanceof HttpError) return Response.json({ error: err.message } satisfies ApiError, { status: err.status });

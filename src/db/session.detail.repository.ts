@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { FacetCount, GroupRow, UsageRow } from "../server/dashboard.types.ts";
 import type {
   ContextSample, RequestDimension, RequestFacets, RequestFilter, RequestGroupBy, RequestQuery, RequestRow,
-  RequestSort, ToolCount,
+  RequestSort, SpendByType, ToolCount,
 } from "../server/session.detail.types.ts";
 import type { PageQuery } from "./dashboard.repository.ts";
 import { FAMILY_SQL, KEY, REROUTED_SQL } from "./stats.repository.ts";
@@ -105,6 +105,23 @@ export function sessionModels(db: Database, id: string): UsageRow[] {
   return db
     .query<UsageRow, Params>(`SELECT r.model AS key, ${USAGE} ${FROM} WHERE r.session_id = $id GROUP BY r.model ORDER BY cost_usd DESC, requests DESC, key`)
     .all({ id });
+}
+
+/** Spend and models per agent type of a session: the Team card's poll, so it reads only the session's agents and their requests. */
+export function sessionSpend(db: Database, id: string): SpendByType {
+  const rows = db
+    .query<{ type: string; model: string; usd: number }, Params>(
+      `SELECT a.agent_type AS type, r.model, COALESCE(SUM(r.cost_usd), 0) AS usd FROM agents a JOIN requests r ON r.agent_id = a.id
+      WHERE a.session_id = $id AND a.agent_type IS NOT NULL GROUP BY a.agent_type, r.model ORDER BY MIN(r.ts), r.model`,
+    )
+    .all({ id });
+  const out: SpendByType = {};
+  for (const row of rows) {
+    const spend = (out[row.type] ??= { usd: 0, models: [] });
+    spend.usd += row.usd;
+    spend.models.push(row.model);
+  }
+  return out;
 }
 
 /** Tool call counts of a session, most called first. */

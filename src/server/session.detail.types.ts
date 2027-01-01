@@ -39,6 +39,9 @@ export interface ToolCount { name: string; calls: number }
 /** Last main-agent request's context size, before the window is inferred. */
 export interface ContextSample { model: string; used: number; max_used: number }
 
+/** /api/sessions/:id/spend body: per agent type its spend and the models it ran on, in order of first use. */
+export type SpendByType = Record<string, { usd: number; models: string[] }>;
+
 /** /api/sessions/:id body: the base detail plus per-model, per-tool and context summaries. */
 export interface SessionDetailFull {
   session: SessionRow;
