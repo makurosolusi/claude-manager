@@ -63,9 +63,11 @@ export const FLAG_VALUE_PLACEHOLDER_RE = /^["']?(?:<[^>]*>|x{3,}|\*+|\.{3})["']?
 /**
  * `key: value` and `"key": "value"` (YAML, JSON, HTTP headers) whose key names a secret; `auth(?!ors?\b)` spares "author".
  * A value may open with an auth scheme word (`Authorization: Token abc`). Groups: 1 key and separator (kept), 2 the value.
+ * A key starts at a quote or the start of a word. That loses nothing: a match from inside a word also fits from its start,
+ * and no earlier match ends inside a word (a value ends at a space, comma, `}`, quote or the end of the text).
  */
 export const KV_RE = new RegExp(
-  String.raw`(["']?[\w.-]*(?:token|secret|passw|pwd|api[-_]?key|apikey|auth(?!ors?\b)|credential|private[-_]?key|access[-_]?key|client[-_]?secret)[\w.-]*["']?[ \t]*:[ \t]*)("[^"\n]*"|'[^'\n]*'|\$\{[^}]*\}|(?:(?:Basic|Bearer|Token|Digest)[ \t]+)?[^\s,}"']+)`,
+  String.raw`((?:["']|(?<![\w.-]))[\w.-]*(?:token|secret|passw|pwd|api[-_]?key|apikey|auth(?!ors?\b)|credential|private[-_]?key|access[-_]?key|client[-_]?secret)[\w.-]*["']?[ \t]*:[ \t]*)("[^"\n]*"|'[^'\n]*'|\$\{[^}]*\}|(?:(?:Basic|Bearer|Token|Digest)[ \t]+)?[^\s,}"']+)`,
   "gi",
 );
 /** A `key: value` value that is a count, a flag word or a `${VAR}` reference, never a credential. */

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { maskText } from "../src/claude/secret.mask.ts";
+import { KV_RE } from "../src/claude/secret.patterns.ts";
 import { MASKED } from "../src/server/claude.types.ts";
 
 // Every secret below is synthetic, test-only.
@@ -64,6 +65,51 @@ describe("key: value forms", () => {
   test("an already masked prefix is not masked twice", () => {
     expect(maskText("Authorization: Bearer abcdef0123456789").text).toBe(`Authorization: ${MASKED}`);
   });
+});
+
+describe("key: value pattern starts only at a quote or the start of a word", () => {
+  /** KV_RE as it was, trying every letter of a word as a start. */
+  const OLD_KV_RE =
+    /(["']?[\w.-]*(?:token|secret|passw|pwd|api[-_]?key|apikey|auth(?!ors?\b)|credential|private[-_]?key|access[-_]?key|client[-_]?secret)[\w.-]*["']?[ \t]*:[ \t]*)("[^"\n]*"|'[^'\n]*'|\$\{[^}]*\}|(?:(?:Basic|Bearer|Token|Digest)[ \t]+)?[^\s,}"']+)/gi;
+  const found = (re: RegExp, s: string) => [...s.matchAll(re)].map((m) => [m.index, m[1], m[2]]);
+
+  test("finds the same as the old pattern in 20,000 awkward texts", () => {
+    const parts = ["token", "Secret", "passw", "auth", "author", "api_key", "api-key", "a.b", "-", "_", ".", ":", " ", "\t"];
+    parts.push('"', "'", "${", "}", ",", "\n", "Bearer ", "Basic ", "abc123", "=", "é"); // test-only
+    let seed = 2773;
+    const next = (n: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return Math.floor((seed / 2 ** 32) * n);
+    };
+    let hits = 0;
+    for (let i = 0; i < 20_000; i++) {
+      const text = Array.from({ length: 2 + next(14) }, () => parts[next(parts.length)]).join("");
+      const old = found(OLD_KV_RE, text);
+      hits += old.length;
+      expect({ text, found: found(KV_RE, text) }).toEqual({ text, found: old });
+    }
+    expect(hits).toBeGreaterThan(500);
+  });
+
+  test("a key right after a closing quote is masked", () => leaks('x: "abc"token: hunter2pass', "hunter2pass")); // test-only
+  test("a key right after a closing brace is masked", () => leaks("a: ${X}password: hunter2pass", "hunter2pass")); // test-only
+  test("quoted and dotted key names are masked", () => {
+    leaks('"api_key": "hunter2pass"', "hunter2pass"); // test-only
+    leaks("'api_key': 'hunter2pass'", "hunter2pass"); // test-only
+    leaks("my.app-token:hunter2pass", "hunter2pass"); // test-only
+  });
+  test("an author is not a secret", () => {
+    const text = '"author": "Jane Doe Smith"';
+    expect(found(KV_RE, text)).toEqual([]);
+    clean(text);
+  });
+  test("long lines of dashes and letters answer at once", () => {
+    const lines = ["-".repeat(20_000), "x".repeat(20_000)];
+    const start = performance.now();
+    for (const line of lines) maskText(line);
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+  test("empty text", () => expect(maskText("")).toEqual({ text: "", masked: false }));
 });
 
 describe("Basic, Bearer and GitHub token prefixes", () => {
