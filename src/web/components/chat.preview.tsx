@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { words } from "../../lang/lang.ts";
+import { AudioPlayer } from "@/components/audio.player.tsx";
 import { fmtBytes } from "@/components/chat.images.tsx";
 import { BlobLightbox } from "@/components/chat.lightbox.tsx";
 import { PathMore } from "@/components/chat.path.tsx";
 import { PictureButton } from "@/components/picture.button.tsx";
 import { Stamp } from "@/components/stamp.tsx";
+import { VideoPlayer } from "@/components/video.player.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fetchServed, type FileInfo } from "@/lib/chat.paths.lookup.ts";
 import { fmtInt } from "@/lib/format.ts";
@@ -40,8 +42,8 @@ export function headingOf(info: FileInfo, said?: PictureWords): Heading {
 }
 
 const MB = 1024 * 1024;
-/** Largest file each kind loads for a preview; a bigger one says so and leaves it to Open. */
-export const PREVIEW_MAX_BYTES = { image: 20 * MB, pdf: 25 * MB, audio: 50 * MB, video: 100 * MB } as const;
+/** Largest file of the kinds loaded whole for a preview; a bigger one says so and leaves it to Open. */
+export const PREVIEW_MAX_BYTES = { image: 20 * MB, pdf: 25 * MB } as const;
 /** A text preview reads this many bytes from the start of the file (a Range request) and shows the first lines. */
 export const TEXT_PREVIEW_BYTES = 16 * 1024;
 export const TEXT_PREVIEW_LINES = 12;
@@ -53,8 +55,11 @@ export function firstLines(text: string, max: number, more: boolean): { text: st
   return { text: lines.slice(0, max).join("\n").replace(/\s+$/, ""), cut };
 }
 
+/** Video and sound play while they load (lib/media.link.ts), so nothing is fetched for them here and any size will do. */
+const streams = (kind: FileInfo["preview"]): kind is "video" | "audio" => kind === "video" || kind === "audio";
+
 /** True when the file is too big for its kind's preview. */
-export const tooBig = (info: FileInfo): boolean => info.preview !== null && info.preview !== "text" && info.preview !== "markdown" && info.size > PREVIEW_MAX_BYTES[info.preview];
+export const tooBig = (info: FileInfo): boolean => info.preview !== null && info.preview !== "text" && info.preview !== "markdown" && !streams(info.preview) && info.size > PREVIEW_MAX_BYTES[info.preview];
 
 /** A picture this much taller than wide (a screenshot of a phone or a whole page) shows its top, cut off. */
 const TALL_RATIO = 1.3;
@@ -75,11 +80,11 @@ export function useNearScreen<T extends Element>(): [React.RefObject<T | null>, 
   return [ref, near];
 }
 
-/** Loads the file once `enabled`: a blob address for media (revoked on unmount), the first lines for text. */
+/** Loads the file once `enabled`: a blob address for a picture or pdf (revoked on unmount), the first lines for text. */
 function useLoaded(info: FileInfo, enabled: boolean): Loaded {
   const [loaded, setLoaded] = useState<Loaded>(null);
   useEffect(() => {
-    if (!enabled || !info.preview || tooBig(info)) return;
+    if (!enabled || !info.preview || streams(info.preview) || tooBig(info)) return;
     let live = true;
     let url: string | null = null;
     const text = info.preview === "text" || info.preview === "markdown";
@@ -117,8 +122,11 @@ function Picture({ url, name, onOpen }: { url: string; name: string; onOpen?: ()
   return onOpen ? <PictureButton name={name} onOpen={onOpen} className={cn(PICTURE_H, "w-full")}>{img}</PictureButton> : <div className={cn(PICTURE_H, "flex items-center justify-center")}>{img}</div>;
 }
 
-function Body({ info, loaded, label, onOpen }: { info: FileInfo; loaded: Loaded; label: string; onOpen?: () => void }) {
+function Body({ info, loaded, label, title, onOpen }: { info: FileInfo; loaded: Loaded; label: string; title: string; onOpen?: () => void }) {
   if (tooBig(info)) return <p className={NOTE}>{SAY().tooLarge(fmtBytes(info.size))}</p>;
+  // No still is known here: a wide frame of its own, so nothing jumps when the first picture comes.
+  if (info.preview === "video") return <div className="p-2"><VideoPlayer file={info.real} name={label} className="aspect-video max-h-72 w-full rounded-md bg-foreground/[0.04]" /></div>;
+  if (info.preview === "audio") return <div className="p-2"><AudioPlayer tracks={[{ file: info.real }]} name={label} saveAs={machineMade(info.real) ? title : readableName(info.real)} /></div>;
   const note = info.preview === "image" ? cn(NOTE, PICTURE_H, "flex items-center justify-center") : NOTE;
   if (!loaded) return <p className={note} aria-busy="true">{SAY().loading}</p>;
   if (loaded.kind === "error") return <p role="alert" className={note}>{SAY().failed(loaded.why)}</p>;
@@ -127,15 +135,10 @@ function Body({ info, loaded, label, onOpen }: { info: FileInfo; loaded: Loaded;
       <pre className="max-h-64 overflow-auto px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">{loaded.text}{loaded.cut ? "\n…" : ""}</pre>
     );
   }
-  switch (info.preview) {
-    case "image": return <Picture url={loaded.url} name={label} onOpen={onOpen} />;
-    case "pdf": return <iframe src={loaded.url} title={label} className="h-64 w-full" />;
-    case "audio": return <audio controls preload="metadata" src={loaded.url} aria-label={label} className="w-full" />;
-    default: return <video controls preload="metadata" src={loaded.url} aria-label={label} className="max-h-72 w-full" />;
-  }
+  return info.preview === "image" ? <Picture url={loaded.url} name={label} onOpen={onOpen} /> : <iframe src={loaded.url} title={label} className="h-64 w-full" />;
 }
 
-/** One file's preview: a card that loads when it scrolls near (pdf in a viewer, audio and video with controls, text as its first lines, images). */
+/** One file's preview: a card that loads when it scrolls near (pdf in a viewer, audio and video with their players, text as its first lines, images). */
 export function PathPreview({ info, said, load = false, onPicture, onOpen, menu = true }: {
   info: FileInfo;
   /** The reply's words for this file. */
@@ -163,7 +166,7 @@ export function PathPreview({ info, said, load = false, onPicture, onOpen, menu 
         </div>
         {menu && <PathMore info={info} />}
       </figcaption>
-      <Body info={info} loaded={loaded} label={head.full} onOpen={onOpen} />
+      <Body key={info.real} info={info} loaded={loaded} label={head.full} title={head.title} onOpen={onOpen} />
     </figure>
   );
 }

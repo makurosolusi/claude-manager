@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { Play } from "lucide-react";
 import { words } from "../../lang/lang.ts";
+import { AudioPlayer } from "@/components/audio.player.tsx";
 import { ImagePlaceholder, loadFailed } from "@/components/chat.images.tsx";
 import { BlobLightbox } from "@/components/chat.lightbox.tsx";
 import { PICTURE_H, pictureRoom, pictureRow, useNearScreen } from "@/components/chat.preview.tsx";
 import { PictureButton } from "@/components/picture.button.tsx";
 import { Stamp } from "@/components/stamp.tsx";
+import { GoneLine, PlayOver, videoGone, VideoPlayer } from "@/components/video.player.tsx";
 import { authedFetch, serveUrl } from "@/lib/chat.paths.lookup.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtClock } from "@/lib/mic.record.ts";
@@ -13,15 +14,15 @@ import { stampOf } from "@/lib/stamp.ts";
 import type { Proof, ProofFile } from "../../proofs/proofs.types.ts";
 
 const SAY = words(
-  { proof: "Proof of the work", before: "Before", after: "After", yours: "Your picture", part: "After · part of the screen", video: "Video", play: "Play", noBefore: "No earlier picture", loading: "Loading…", gone: "This file is no longer on this computer.", allGone: "The pictures are no longer on this computer.", pictureGone: "The picture is no longer on this computer.", videoGone: "The video is no longer on this computer.", failed: (why: string) => `Could not load this: ${why}`, retry: "Try again" },
-  { proof: "Bukti pekerjaan", before: "Sebelum", after: "Sesudah", yours: "Gambar Anda", part: "Sesudah · bagian layar", video: "Video", play: "Putar", noBefore: "Tidak ada gambar sebelumnya", loading: "Memuat…", gone: "File ini sudah tidak ada di komputer ini.", allGone: "Gambarnya sudah tidak ada di komputer ini.", pictureGone: "Gambarnya sudah tidak ada di komputer ini.", videoGone: "Videonya sudah tidak ada di komputer ini.", failed: (why) => `Belum bisa dimuat: ${why}`, retry: "Coba lagi" },
+  { proof: "Proof of the work", before: "Before", after: "After", yours: "Your picture", part: "After · part of the screen", video: "Video", audio: "Audio", noBefore: "No earlier picture", loading: "Loading…", gone: "This file is no longer on this computer.", allGone: "The pictures are no longer on this computer.", pictureGone: "The picture is no longer on this computer.", failed: (why: string) => `Could not load this: ${why}`, retry: "Try again" },
+  { proof: "Bukti pekerjaan", before: "Sebelum", after: "Sesudah", yours: "Gambar Anda", part: "Sesudah · bagian layar", video: "Video", audio: "Audio", noBefore: "Tidak ada gambar sebelumnya", loading: "Memuat…", gone: "File ini sudah tidak ada di komputer ini.", allGone: "Gambarnya sudah tidak ada di komputer ini.", pictureGone: "Gambarnya sudah tidak ada di komputer ini.", failed: (why) => `Belum bisa dimuat: ${why}`, retry: "Coba lagi" },
 );
 
 const iso = (at: number) => new Date(at).toISOString();
 /** A side's name for the viewer and screen readers: the word and the time, never a file name. */
 const named = (label: string, at: number) => `${label} · ${stampOf(iso(at), Date.now())!.when}`;
 
-/** Above a picture or video: what it is, then when it was taken, on its own line so a narrow side never cuts it. */
+/** Above a picture, video or sound: what it is, then when it was taken, on its own line so a narrow side never cuts it. */
 function Label({ label, at }: { label: string; at: number }) {
   return (
     <p className="flex min-w-0 flex-col text-xs">
@@ -30,9 +31,6 @@ function Label({ label, at }: { label: string; at: number }) {
     </p>
   );
 }
-
-/** Said in place of the boxes once the files are gone. */
-const GoneLine = ({ children }: { children: string }) => <p role="status" className="text-xs text-muted-foreground">{children}</p>;
 
 type Loaded = { state: "loading" } | { state: "ready"; url: string; blob: Blob } | { state: "gone" } | { state: "failed"; why: string };
 
@@ -127,11 +125,9 @@ function Pictures({ before, after, beforeFrom, part, near, frame }: Pick<Proof, 
   );
 }
 
-/** A video is only downloaded once asked for; until then its still (or a quiet surface without one) carries a play button. */
+/** A video with its still; it is asked for when played. */
 function Video({ after, poster, ms, near, frame }: { after: ProofFile; poster?: string; ms?: number; near: boolean; frame: Frame }) {
-  const [asked, setAsked] = useState(false);
   const [still] = useProofFile(near ? poster : undefined);
-  const [loaded, retry] = useProofFile(asked ? after.file : undefined);
   const name = named(SAY().video, after.at);
   const stillUrl = still.state === "ready" ? still.url : undefined;
   const [vanished, setVanished] = useState(false);
@@ -145,36 +141,50 @@ function Video({ after, poster, ms, near, frame }: { after: ProofFile; poster?: 
     );
     return () => { live = false; };
   }, [still.state, after.file]);
-  if (vanished || loaded.state === "gone") return <GoneLine>{SAY().videoGone}</GoneLine>;
+  if (vanished) return <GoneLine>{videoGone()}</GoneLine>;
+  const label = <Label label={SAY().video} at={after.at} />;
+  if (after.file.endsWith(".gif")) return <Moving file={after.file} name={name} still={stillUrl} ms={ms} frame={frame} label={label} />;
+  return <VideoPlayer file={after.file} name={name} still={stillUrl} ms={ms} className={frame.className} style={frame.style}>{label}</VideoPlayer>;
+}
+
+/** A gif is a moving picture, which a video element cannot play: loaded whole, once asked for. */
+function Moving({ file, name, still, ms, frame, label }: { file: string; name: string; still?: string; ms?: number; frame: Frame; label: React.ReactNode }) {
+  const [asked, setAsked] = useState(false);
+  const [loaded, retry] = useProofFile(asked ? file : undefined);
+  if (loaded.state === "gone") return <GoneLine>{videoGone()}</GoneLine>;
   return (
     <div className="flex flex-col gap-1">
-      <Label label={SAY().video} at={after.at} />
-      <div className={frame.className} style={frame.style}>
-      {!asked ? (
-        <button type="button" aria-label={`${SAY().play} ${name}`} onClick={() => setAsked(true)} className="group relative flex size-full cursor-pointer items-center justify-center overflow-hidden rounded-md outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
-          {stillUrl && <img src={stillUrl} alt="" className="absolute inset-0 size-full object-contain" />}
-          <span aria-hidden className="relative inline-flex size-12 items-center justify-center rounded-full border bg-background text-foreground shadow-lg group-hover:bg-accent"><Play className="ml-0.5 size-5 fill-current" /></span>
-          {ms !== undefined && <span className="absolute right-2 bottom-2 rounded-md bg-background px-1.5 text-xs text-foreground tabular-nums">{fmtClock(ms)}</span>}
-        </button>
-      ) : loaded.state !== "ready" ? <Missing loaded={loaded} name={name} retry={retry} />
-        // A gif is a moving picture, which a video element cannot play.
-        : after.file.endsWith(".gif") ? <img src={loaded.url} alt={name} className="size-full object-contain" />
-        : <video controls autoPlay autoFocus playsInline poster={stillUrl} src={loaded.url} aria-label={name} className="size-full" />}
+      {label}
+      <div className={cn("relative", frame.className)} style={frame.style}>
+        {!asked ? <PlayOver name={name} still={still} time={ms === undefined ? undefined : fmtClock(ms)} onPlay={() => setAsked(true)} />
+          : loaded.state !== "ready" ? <Missing loaded={loaded} name={name} retry={retry} />
+          : <img src={loaded.url} alt={name} className="size-full object-contain" />}
       </div>
     </div>
   );
 }
 
+function Sound({ after, tracks, caption }: Pick<Proof, "after" | "tracks" | "caption">) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <Label label={SAY().audio} at={after.at} />
+      <AudioPlayer tracks={tracks?.length ? tracks : [after]} name={named(SAY().audio, after.at)} saveAs={caption} />
+    </div>
+  );
+}
+
 /** A shared proof as one card: before and after side by side, one above the other on a phone (a tap opens the viewer), a
- * single picture, or a video. Its pictures load when it scrolls near, a video when played. */
+ * single picture, a video or sound. Its pictures load when it scrolls near, a video and sound when played. */
 export function ProofCard({ proof }: { proof: Proof }) {
   const [ref, near] = useNearScreen<HTMLElement>();
   const frame = frameOf(proof);
   // Phone screens need no more width than it takes to read them.
-  const room = frame.tall ? cn("w-full", proof.before ? "max-w-lg" : "max-w-60") : proof.before ? pictureRoom(2) : "w-full sm:max-w-sm";
+  const room = proof.kind === "audio" ? "w-full sm:max-w-md" : frame.tall ? cn("w-full", proof.before ? "max-w-lg" : "max-w-60") : proof.before ? pictureRoom(2) : "w-full sm:max-w-sm";
   return (
     <figure ref={ref} aria-label={SAY().proof} className={cn("flex min-w-0 flex-col gap-2 rounded-xl bg-foreground/[0.04] p-2", room)}>
-      {proof.kind === "video" ? <Video after={proof.after} poster={proof.poster} ms={proof.ms} near={near} frame={frame} /> : <Pictures before={proof.before} after={proof.after} beforeFrom={proof.beforeFrom} part={proof.part} near={near} frame={frame} />}
+      {proof.kind === "audio" ? <Sound key={proof.after.file} after={proof.after} tracks={proof.tracks} caption={proof.caption} />
+        : proof.kind === "video" ? <Video key={proof.after.file} after={proof.after} poster={proof.poster} ms={proof.ms} near={near} frame={frame} />
+        : <Pictures before={proof.before} after={proof.after} beforeFrom={proof.beforeFrom} part={proof.part} near={near} frame={frame} />}
       <figcaption className="text-sm break-words">{proof.caption}</figcaption>
     </figure>
   );

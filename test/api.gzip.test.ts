@@ -35,6 +35,7 @@ describe("gzipJson", () => {
     expect(SECRET_PATHS).toEqual([
       "/api/session", "/api/devices/pair", "/api/devices/pair-code", "/api/telegram", "/api/peers/invite", "/api/claude/auth",
       "/api/workspace/files/dl", "/api/workspace/files/text", "/api/workspace/files/raw", "/api/workspace/changes/diff", "/api/browser/video/stream",
+      "/api/files/media",
     ]);
     for (const path of [...SECRET_PATHS, "/api/session/", "/api/telegram/pair", "/api/claude/auth/login", "/api/browser/video/stream/answer"]) {
       expect({ path, enc: await encodingOf(req(path), Response.json(BIG)) }).toEqual({ path, enc: null });

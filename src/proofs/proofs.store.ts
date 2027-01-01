@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
-import type { Proof, ProofList } from "./proofs.types.ts";
+import { isTracks, type Proof, type ProofList, type ProofTrack } from "./proofs.types.ts";
 
 // The `task_proofs` table (tasks.db) and the folder its files live in. Proofs are never pruned: the chat card and the
 // task's details keep showing them, unlike browser shots and chat attachments.
@@ -11,7 +11,7 @@ export const proofsDir = () => join(appDir(), "proofs");
 export interface ProofRow {
   taskId: number;
   managerId: string;
-  kind: "picture" | "video";
+  kind: Proof["kind"];
   caption: string;
   beforeFile: string | null;
   beforeAt: number | null;
@@ -31,22 +31,35 @@ export interface ProofRow {
   beforeFrom?: "shot" | "owner" | null;
   /** 1 when `after` is cropped to a part of the screen. */
   part?: number | null;
+  /** An audio proof's tracks as JSON. */
+  tracks?: string | null;
 }
 
-export type StoredProof = Pick<ProofRow, "beforeFile" | "beforeAt" | "afterFile" | "afterAt" | "posterFile" | "ms" | "beforeFrom" | "part" | "width" | "height"> & { id: number };
+export type StoredProof = Pick<ProofRow, "beforeFile" | "beforeAt" | "afterFile" | "afterAt" | "posterFile" | "ms" | "beforeFrom" | "part" | "width" | "height" | "tracks"> & { id: number };
 
 /** The newest proof since `after` with the same task, caption and files handed in. */
 export function findProof(db: Database, r: Pick<ProofRow, "taskId" | "caption" | "source">, after: number): StoredProof | null {
   return db.query<StoredProof, [number, string, string, number]>(
-    `SELECT id, before_file AS beforeFile, before_at AS beforeAt, after_file AS afterFile, after_at AS afterAt, poster_file AS posterFile, ms, before_from AS beforeFrom, part, width, height FROM task_proofs
+    `SELECT id, before_file AS beforeFile, before_at AS beforeAt, after_file AS afterFile, after_at AS afterAt, poster_file AS posterFile, ms, before_from AS beforeFrom, part, width, height, tracks FROM task_proofs
      WHERE task_id = ? AND caption = ? AND source = ? AND at > ? ORDER BY id DESC LIMIT 1`,
   ).get(r.taskId, r.caption, r.source, after);
 }
 
 type SharedRow = StoredProof & Pick<ProofRow, "taskId" | "kind" | "caption" | "at">;
 
-const SHARED = `SELECT id, task_id AS taskId, kind, caption, before_file AS beforeFile, before_at AS beforeAt, after_file AS afterFile, after_at AS afterAt, poster_file AS posterFile, ms, before_from AS beforeFrom, part, width, height, at FROM task_proofs
+const SHARED = `SELECT id, task_id AS taskId, kind, caption, before_file AS beforeFile, before_at AS beforeAt, after_file AS afterFile, after_at AS afterAt, poster_file AS posterFile, ms, before_from AS beforeFrom, part, width, height, tracks, at FROM task_proofs
      WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY at DESC, id DESC LIMIT ?`;
+
+/** The stored tracks, or undefined when the column is empty or damaged. */
+export function tracksOf(json: string | null | undefined): ProofTrack[] | undefined {
+  if (!json) return undefined;
+  try {
+    const v: unknown = JSON.parse(json);
+    return isTracks(v) ? v : undefined;
+  } catch {
+    return undefined; // a damaged row loses its sounds, never the whole list of proofs
+  }
+}
 
 const proofOf = (r: SharedRow): Proof => ({
   cmProof: r.id, task: r.taskId, kind: r.kind, caption: r.caption, after: { file: r.afterFile, at: r.afterAt },
@@ -54,6 +67,7 @@ const proofOf = (r: SharedRow): Proof => ({
   ...(r.posterFile !== null ? { poster: r.posterFile } : {}), ...(r.ms !== null ? { ms: r.ms } : {}),
   ...(r.beforeFrom === "owner" ? { beforeFrom: r.beforeFrom } : {}), ...(r.part ? { part: true as const } : {}),
   ...(r.width && r.height ? { width: r.width, height: r.height } : {}),
+  ...(r.kind === "audio" && tracksOf(r.tracks) ? { tracks: tracksOf(r.tracks) } : {}),
 });
 
 /** The newest proof shared on any of these tasks, as the chat shows it. */
@@ -97,17 +111,18 @@ export function addProofsTable(db: Database): void {
     before_from TEXT,
     after_file TEXT, after_at INTEGER, page TEXT, width INTEGER,
     height INTEGER, bytes INTEGER NOT NULL, at INTEGER NOT NULL,
-    source TEXT, poster_file TEXT, ms INTEGER, part INTEGER)`);
+    source TEXT, poster_file TEXT, ms INTEGER, part INTEGER, tracks TEXT)`);
   db.run("CREATE INDEX IF NOT EXISTS task_proofs_task ON task_proofs(task_id)");
   const cols = db.query<{ name: string }, []>("PRAGMA table_info(task_proofs)").all();
   if (!cols.some((c) => c.name === "part")) db.run("ALTER TABLE task_proofs ADD COLUMN part INTEGER");
+  if (!cols.some((c) => c.name === "tracks")) db.run("ALTER TABLE task_proofs ADD COLUMN tracks TEXT");
 }
 
 export function insertProof(db: Database, r: ProofRow): number {
   const res = db.run(
-    `INSERT INTO task_proofs (task_id, manager_id, kind, caption, before_file, before_at, after_file, after_at, width, height, bytes, at, source, poster_file, ms, before_from, part)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [r.taskId, r.managerId, r.kind, r.caption, r.beforeFile, r.beforeAt, r.afterFile, r.afterAt, r.width, r.height, r.bytes, r.at, r.source, r.posterFile, r.ms, r.beforeFrom ?? null, r.part ?? null],
+    `INSERT INTO task_proofs (task_id, manager_id, kind, caption, before_file, before_at, after_file, after_at, width, height, bytes, at, source, poster_file, ms, before_from, part, tracks)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [r.taskId, r.managerId, r.kind, r.caption, r.beforeFile, r.beforeAt, r.afterFile, r.afterAt, r.width, r.height, r.bytes, r.at, r.source, r.posterFile, r.ms, r.beforeFrom ?? null, r.part ?? null, r.tracks ?? null],
   );
   return Number(res.lastInsertRowid);
 }

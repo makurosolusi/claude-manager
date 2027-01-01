@@ -9,16 +9,17 @@ import { cleanText } from "../tasks/tasks.owner.ts";
 import { getTask } from "../tasks/tasks.store.ts";
 import type { TasksHost } from "../tasks/tasks.sync.ts";
 import { taskRef } from "../tasks/tasks.types.ts";
-import { expandHome, readScreenshot, type ScreenshotFile } from "../telegram/telegram.photo.file.ts";
+import { expandHome, readScreenshot, SOUND_EXTS, type ScreenshotFile, type ScreenshotOptions } from "../telegram/telegram.photo.file.ts";
+import { prepareSound } from "./proofs.audio.ts";
 import { findBefore, type FoundBefore } from "./proofs.before.ts";
 import { clampArea, cropPng, pixels } from "./proofs.crop.ts";
-import { findProof, insertProof, proofsDir, type StoredProof } from "./proofs.store.ts";
-import { CAPTION_MAX, type Proof, type ProofShareArgs } from "./proofs.types.ts";
+import { findProof, insertProof, proofsDir, tracksOf, type StoredProof } from "./proofs.store.ts";
+import { CAPTION_MAX, TRACK_TITLE_MAX, TRACKS_MAX, type Proof, type ProofShareArgs, type ProofTrack } from "./proofs.types.ts";
 import { stillOf, stripVideo } from "./proofs.video.ts";
 
-// `tasks.proof.add`: copies a manager's picture or video into the proofs folder and notes it on the task. The source is read
-// by the same checked reader as `telegram photo` (allowed folders only, no links, no secret paths, content checked). A picture
-// is re-encoded, which drops its EXIF data; a video is remuxed without its metadata when ffmpeg is there.
+// `tasks.proof.add`: copies a manager's picture, video or sounds into the proofs folder and notes it on the task. The source is
+// read by the same checked reader as `telegram photo` (allowed folders only, no links, no secret paths, content checked). A
+// picture is re-encoded, which drops its EXIF data; a video or sound is rewritten without its metadata when ffmpeg is there.
 
 const VIDEO_EXT = new Set([".mp4", ".webm", ".gif"]);
 const DIR_MODE = 0o700;
@@ -72,6 +73,28 @@ function store<T>(task: number, files: readonly Ready[], save: (paths: string[])
   }
 }
 
+const isSound = (path: string) => SOUND_EXTS.includes(extname(path).toLowerCase());
+const refused = (why: string) => new CliError(`${why} Nothing was shared.`);
+
+/** The sounds handed in, with their titles; null when `after` is a picture or video. */
+function soundsOf(a: ProofShareArgs): { file: string; title?: string }[] | null {
+  if (a.tracks === undefined) {
+    if (typeof a.after !== "string" || !a.after) throw refused("Give `after` (one file) or `tracks` (sounds to compare).");
+    return isSound(a.after) ? [{ file: a.after }] : null;
+  }
+  if (a.after !== undefined) throw refused("Give `after` or `tracks`, not both.");
+  if (!Array.isArray(a.tracks) || !a.tracks.length || a.tracks.length > TRACKS_MAX) throw refused(`\`tracks\` takes 1 to ${TRACKS_MAX} sounds.`);
+  const several = a.tracks.length > 1;
+  return a.tracks.map((t) => {
+    if (typeof t?.file !== "string" || !isSound(t.file)) throw refused(`Each track needs a sound file (${SOUND_EXTS.join(", ")}).`);
+    if (t.title !== undefined && typeof t.title !== "string") throw refused("A track's title must be text.");
+    const title = t.title?.replace(/[\r\n\t]+/g, " ").trim();
+    if (title && title.length > TRACK_TITLE_MAX) throw refused(`A track's title is at most ${TRACK_TITLE_MAX} characters.`);
+    if (!title && several) throw refused("Each of several tracks needs a title.");
+    return { file: t.file, ...(title ? { title: redactSecrets(title) } : {}) };
+  });
+}
+
 export async function addProof(d: { db: Database; host: Pick<TasksHost, "list">; now: () => number; log: (line: string) => void }, a: ProofShareArgs): Promise<Proof> {
   const m = d.host.list().find((x) => x.id === a?.managerId);
   if (!m) throw new CliError(`no manager ${String(a?.managerId).slice(0, 60)}; only a manager the host runs shares proof`, 1, "not_found");
@@ -79,13 +102,18 @@ export async function addProof(d: { db: Database; host: Pick<TasksHost, "list">;
   const task = Number.isSafeInteger(a.task) ? getTask(d.db, a.task) : null;
   if (!task) throw new CliError(`no task ${String(a.task).slice(0, 20)}. Nothing was shared.`, 1, "not_found");
   if (task.project !== m.projectKey) throw new CliError(`${taskRef(task.id)} belongs to another project. Nothing was shared.`, 1, "conflict");
-  const read = (path: unknown, video: boolean) => readScreenshot(expandHome(path) ?? "", [], { video, projects: [m.cwd], log: d.log });
-  const isVideo = typeof a.after === "string" && VIDEO_EXT.has(extname(a.after).toLowerCase());
+  const read = (path: unknown, as: Pick<ScreenshotOptions, "video" | "audio"> = {}) => readScreenshot(expandHome(path) ?? "", [], { ...as, projects: [m.cwd], log: d.log });
+  const sounds = soundsOf(a);
+  const isVideo = !sounds && VIDEO_EXT.has(extname(a.after!).toLowerCase());
   const given = a.before === "none" ? undefined : a.before;
+  if (sounds && given !== undefined) throw refused("`before` goes with a picture, not with sound.");
+  if (sounds && a.area !== undefined) throw refused("`area` goes with a picture, not with sound.");
   if (isVideo && given !== undefined) throw new CliError("`before` goes with a picture, not with a video. Nothing was shared.");
   if (isVideo && a.area !== undefined) throw new CliError("`area` goes with a picture, not with a video. Nothing was shared.");
-  const source = read(a.after, isVideo);
-  const earlier = given === undefined ? null : read(given, false);
+  // All are read before anything is stored, so one bad file stores nothing.
+  const sources = sounds ? sounds.map((s) => read(s.file, { audio: true })) : [read(a.after, { video: isVideo })];
+  const source = sources[0]!;
+  const earlier = given === undefined ? null : read(given);
   let note: string | undefined;
   let poster: Ready | null = null;
   let ms: number | undefined;
@@ -103,7 +131,18 @@ export async function addProof(d: { db: Database; host: Pick<TasksHost, "list">;
   let before: Ready | null = null;
   let beforeFrom: FoundBefore["from"] | null = null;
   let part: number | null = null;
-  if (isVideo) after = await video();
+  let tracks: { ready: Ready; track: Omit<ProofTrack, "file"> }[] = [];
+  if (sounds) {
+    tracks = await Promise.all(sources.map(async (f, i) => {
+      const s = await prepareSound(f.bytes, extname(f.real).toLowerCase(), d.log);
+      if (!s) throw refused(`${f.name} holds no sound that can be played.`);
+      if (s.why) note = `The sound was stored as it is, its metadata not removed (${s.why}).`;
+      const at = Math.round(f.mtimeMs);
+      const { title } = sounds[i]!;
+      return { ready: { bytes: s.bytes, ext: s.ext, at, width: null, height: null }, track: { at, ...(title ? { title } : {}), ...(s.ms === undefined ? {} : { ms: s.ms }), ...(s.wave ? { wave: s.wave } : {}) } };
+    }));
+    after = tracks[0]!.ready;
+  } else if (isVideo) after = await video();
   else {
     const whole = a.area === undefined ? null : await pixels(source.bytes).catch((err: unknown) => {
       throw new CliError(`the picture ${source.name} cannot be decoded (${(err as Error).message}). Nothing was shared.`);
@@ -123,7 +162,7 @@ export async function addProof(d: { db: Database; host: Pick<TasksHost, "list">;
       });
     } else if (a.before === undefined) {
       const size = whole ? `${whole.width}x${whole.height}` : await pixels(source.bytes).then((p) => `${p.width}x${p.height}`);
-      const found = findBefore({ db: d.db, task, after: source, size, read: (p) => read(p, false), log: d.log });
+      const found = findBefore({ db: d.db, task, after: source, size, read: (p) => read(p), log: d.log });
       if (found) {
         before = await beside(found.file).catch((err: unknown) => {
           d.log(`proof: the earlier picture found for ${taskRef(task.id)} cannot be used: ${(err as Error).message}`);
@@ -133,7 +172,7 @@ export async function addProof(d: { db: Database; host: Pick<TasksHost, "list">;
       }
     }
   }
-  const kind = isVideo ? "video" : "picture";
+  const kind = sounds ? "audio" : isVideo ? "video" : "picture";
   const answer = (r: StoredProof): Proof => {
     const found = r.beforeFrom && `No \`before\` was given, so ${r.beforeFrom === "shot" ? "an earlier screenshot of the same page" : "the newest picture the owner attached to this request"} is used; to replace it, share again with \`before\` set to another picture, or "none" for no earlier one.`;
     const said = [note, found].filter(Boolean).join(" ");
@@ -142,29 +181,36 @@ export async function addProof(d: { db: Database; host: Pick<TasksHost, "list">;
       ...(r.beforeFrom === "owner" ? { beforeFrom: r.beforeFrom } : {}), ...(r.part ? { part: true as const } : {}),
       ...(r.posterFile ? { poster: r.posterFile } : {}), ...(r.ms === null ? {} : { ms: r.ms }), ...(said ? { note: said } : {}),
       ...(r.width && r.height ? { width: r.width, height: r.height } : {}),
+      ...(r.tracks ? { tracks: tracksOf(r.tracks) } : {}),
     };
   };
   // A retry after a lost reply gets the proof already stored: the key holds what was handed in, not what was found.
   // Looked up after the last await, so two calls at once store one.
-  const handed = [source, earlier].map((f) => (f ? Bun.SHA256.hash(f.bytes, "hex") : ""))
-    .concat(a.before === "none" ? ["none"] : [], a.area ? [JSON.stringify([a.area.x, a.area.y, a.area.width, a.area.height])] : []).join(":");
+  const hash = (f: ScreenshotFile | null) => (f ? Bun.SHA256.hash(f.bytes, "hex") : "");
+  const handed = sounds
+    ? ["audio", ...sources.map(hash), JSON.stringify(sounds.map((s) => s.title ?? ""))].join(":")
+    : [source, earlier].map(hash).concat(a.before === "none" ? ["none"] : [], a.area ? [JSON.stringify([a.area.x, a.area.y, a.area.width, a.area.height])] : []).join(":");
   let same;
   try {
     same = findProof(d.db, { taskId: task.id, caption, source: handed }, d.now() - RETRY_MS);
   } catch (err) {
     throw new CliError(`the proofs of ${taskRef(task.id)} cannot be read (${(err as Error).message}). Nothing was shared.`);
   }
-  if (same && [same.afterFile, same.beforeFile, same.posterFile].every((f) => f === null || existsSync(f))) return answer(same);
+  const kept = same && (sounds ? tracksOf(same.tracks)?.map((t) => t.file) : [same.afterFile, same.beforeFile, same.posterFile]);
+  if (same && kept?.every((f) => f === null || existsSync(f))) return answer(same);
   // A picture may have an earlier one, a video may have a still; never both.
   const still = poster as Ready | null;
   const second = before ?? still;
-  return store(task.id, second ? [after, second] : [after], ([afterFile, secondFile]) => {
+  const files = sounds ? tracks.map((t) => t.ready) : second ? [after, second] : [after];
+  return store(task.id, files, (paths) => {
+    const [afterFile, secondFile] = paths;
     const beforeFile = before ? secondFile! : null;
     const posterFile = still ? secondFile! : null;
-    const row = { beforeFile, beforeAt: before?.at ?? null, afterFile: afterFile!, afterAt: after.at, posterFile, ms: ms ?? null, beforeFrom, part };
+    const json = sounds ? JSON.stringify(tracks.map((t, i) => ({ file: paths[i]!, ...t.track }))) : null;
+    const row = { beforeFile, beforeAt: before?.at ?? null, afterFile: afterFile!, afterAt: after.at, posterFile, ms: ms ?? null, beforeFrom, part, tracks: json };
     const id = insertProof(d.db, {
       ...row, taskId: task.id, managerId: m.id, kind, caption,
-      width: after.width, height: after.height, bytes: after.bytes.length + (second?.bytes.length ?? 0), at: d.now(), source: handed,
+      width: after.width, height: after.height, bytes: files.reduce((n, f) => n + f.bytes.length, 0), at: d.now(), source: handed,
     });
     return answer({ ...row, id, width: after.width, height: after.height });
   });

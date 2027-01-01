@@ -2,27 +2,32 @@ import type { Database } from "bun:sqlite";
 import { join, relative } from "node:path";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
-import { openable, previewOf, type PreviewKind } from "./files.serve.mime.ts";
+import { mintMedia, redeemMedia } from "./files.media.ts";
+import { kindOf, openable, previewOf, type PreviewKind } from "./files.serve.mime.ts";
 import { absolutePath, allowedRoots, resolveAllowed, type Root } from "./files.serve.roots.ts";
 import { serveFile } from "./files.serve.ts";
 import { fail } from "./policy.api.ts";
 import { privatePath } from "./privacy.state.ts";
 import { rootById } from "./workspace.api.ts";
-import { checkRead, type WriteSession } from "./write.guard.ts";
+import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 
 // GET|HEAD /api/files/serve?path=<absolute or ~/ path>  -> the file, streamed, with Range (files.serve.ts)
 // GET      /api/files/exists?path=a&path=b[&root=<project id>] (up to 50) -> { files: { [path]: null | { real, dir, size, preview, project, rel } } } in one call
 //          (`root`: a path that is not absolute or ~/ is read inside that project)
+// POST     /api/files/media { path } -> { url, type, size }: a link an <audio> or <video> element plays from (files.media.ts)
+// GET      /api/files/media/<token>  -> that file, in pieces; no page token, the link's token is the right to read
 // Read only, owner's page only (token and same-origin like the workspace file routes; an agent's request is refused), and only
 // inside the folders files.serve.roots.ts lists. HEAD is routed as a "write" only because the dashboard lets GET through alone.
 
 const SERVE = "/api/files/serve";
 const EXISTS = "/api/files/exists";
+const MEDIA = "/api/files/media";
 const EXISTS_MAX = 50;
 const FORBIDDEN = 403;
 const BAD_REQUEST = 400;
 const NOT_FOUND = 404;
 const AGENT_REFUSED = "Only the owner's page reads files through the dashboard; agents use their own tools.";
+const PATH_WANTED = "path: expected an absolute path or one that starts with ~/";
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 
@@ -62,18 +67,37 @@ async function answer(req: Request | undefined, db: Database, url: URL, session:
   const roots = await rootsOf(db);
   if (clean(url.pathname) === EXISTS) return exists(db, url, roots);
   const path = url.searchParams.get("path");
-  if (!path) return fail(BAD_REQUEST, "path: expected an absolute path or one that starts with ~/");
+  if (!path) return fail(BAD_REQUEST, PATH_WANTED);
   const r = await resolveAllowed(path, roots);
   return r.ok ? serveFile(req!, r, head) : fail(r.status, r.error);
 }
 
-/** The module; the folder list is injectable for tests. */
-export function makeFilesServeModule(rootsOf: (db: Database) => Promise<Root[]> = allowedRoots): ApiModule {
+/** POST: a media link for one audio or video file, under the same guard as the serve route. */
+async function link(req: Request, db: Database, session: WriteSession, port: number, now: number, rootsOf: (db: Database) => Promise<Root[]>): Promise<Response> {
+  const checked = await checkWrite(req, { ...session, port, isWriteRoute: true });
+  if (!checked.ok) return checked.res;
+  if (callerOfRequest(req)?.agent) return fail(FORBIDDEN, AGENT_REFUSED);
+  const path = (checked.body as { path?: unknown } | null)?.path;
+  if (typeof path !== "string" || !path) return fail(BAD_REQUEST, PATH_WANTED);
+  const r = await resolveAllowed(path, await rootsOf(db));
+  if (!r.ok) return fail(r.status, r.error);
+  const { type } = kindOf(r.real);
+  if (!type.startsWith("audio/") && !type.startsWith("video/")) return fail(BAD_REQUEST, "path: not an audio or video file");
+  return Response.json({ url: `${MEDIA}/${mintMedia(r.real, now)}`, type, size: r.size }, { headers: { "Cache-Control": "no-store" } });
+}
+
+/** The module; the folder list and the clock are injectable for tests. */
+export function makeFilesServeModule(rootsOf: (db: Database) => Promise<Root[]> = allowedRoots, clock: () => number = Date.now): ApiModule {
   return {
-    matches: (p) => [SERVE, EXISTS].includes(clean(p)),
-    isWrite: (method, p) => method === "HEAD" && clean(p) === SERVE,
-    read: (db, url, req, session) => answer(req, db, url, session, false, rootsOf),
-    write: (req, db, _pathname, session) => answer(req, db, new URL(req.url), session, true, rootsOf),
+    matches: (p) => [SERVE, EXISTS, MEDIA].includes(clean(p)) || p.startsWith(`${MEDIA}/`),
+    isWrite: (method, p) => (method === "HEAD" && clean(p) === SERVE) || (method === "POST" && clean(p) === MEDIA),
+    read: (db, url, req, session) => {
+      // Before checkRead: a player sends no page token, the one in the path is what it may read with.
+      if (url.pathname.startsWith(MEDIA)) return redeemMedia(url.pathname.slice(MEDIA.length + 1), clock(), () => rootsOf(db), req?.headers);
+      return answer(req, db, url, session, false, rootsOf);
+    },
+    write: (req, db, pathname, session, port) =>
+      req.method === "POST" && clean(pathname) === MEDIA ? link(req, db, session, port, clock(), rootsOf) : answer(req, db, new URL(req.url), session, true, rootsOf),
   };
 }
 
