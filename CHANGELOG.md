@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.39.0] - 2027-01-01
+
+### Added
+- **Choose how much agents ask you.** On [Mouse & keyboard](#/desktop), pick whether they ask before risky things only, also before unknown things, or never, and each question now says what the press leads to. Choosing "Nothing" on the Mac itself takes one click on a card there, so no agent can switch the questions off.
+- **Agents can close windows you asked them to close.** When a step on [Mouse & keyboard](#/desktop) only closes a window or quits a program such as Terminal or System Settings, your manager chat can now answer that question itself, with its reason in the decision log. Every other question stays yours, and a worker that tries is refused. The question now says "Quit Terminal?" in plain words.
+
+### Changed
+- **Mouse & keyboard asks for a reason.** You are asked when a step sends, pays, deletes, posts, calls, logs out, accepts, runs something or changes your Mac, no longer because a program or a button is unknown. [Open Mouse & keyboard](#/desktop)
+- **Quick things first.** The app knows how big each of your requests is and does the light ones before the hard ones, so a few minutes of work no longer wait behind hours of it. [Open My requests](#/requests)
+- **A question takes you to the place it is about.** When a manager asks you to look at or try something in the dashboard, its row in Needs you has an Open button that brings you right there. [Open Needs you](#/managers/needs-you)
+
+### Fixed
+- **Mouse & keyboard works where the text keeps moving.** A shortcut in a terminal with running output or in a list of processes now goes through, instead of "The screen changed".
+
 ## [3.38.0] - 2026-12-31
 
 ### Added

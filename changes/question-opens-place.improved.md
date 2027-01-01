@@ -1,1 +1,0 @@
-**A question takes you to the place it is about.** When a manager asks you to look at or try something in the dashboard, its row in Needs you has an Open button that brings you right there. [Open Needs you](#/managers/needs-you)
