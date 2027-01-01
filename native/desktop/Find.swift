@@ -68,6 +68,8 @@ struct Wish {
   /// The other end of a drag, when it lies in a place of its own. Without a name it is the middle of that window.
   struct End { let on: On, named: Named? }
   let end: End?
+  /// It may scroll only in this window, with this title: the dashboard judged no other.
+  var scrollIn: (windowId: CGWindowID, title: String)?
   /// The end alone, for the time that is left.
   init(end: Named, wait: Int, scroll: Bool) { named = [end]; self.wait = wait; self.scroll = scroll; gone = false; any = false; pid = nil; self.end = nil }
   init(_ v: Json) throws {
@@ -88,6 +90,10 @@ struct Wish {
     guard v["gone"] == nil || boolean(v["gone"]) != nil, v["pid"] == nil || integer(v["pid"]) != nil else { throw bad("gone is true or false, pid a number.") }
     guard v["any"] == nil || boolean(v["any"]) != nil else { throw bad("any is true or false.") }
     self.wait = wait; self.scroll = scroll; gone = boolean(v["gone"]) ?? false; any = boolean(v["any"]) ?? false; pid = integer(v["pid"])
+    if let only = v["scrollIn"] {
+      guard let only = only as? Json, let id = integer(only["windowId"]).flatMap(CGWindowID.init(exactly:)), let title = only["title"] as? String else { throw bad("scrollIn is a window with its title.") }
+      scrollIn = (id, title)
+    }
     let both = named.count > 1 || end != nil
     if gone && both { throw bad("Only one element can be waited for until it is gone.") }
     if any && (gone || scroll || both) { throw bad("any is only for waiting until one element is there.") } // never for a step that presses
@@ -114,7 +120,7 @@ struct Seen {
 }
 
 /// Where a round looked: the program and the window in front.
-struct Whereabouts { let pid: pid_t, windowId: CGWindowID, frame: CGRect, bundleId: String }
+struct Whereabouts { let pid: pid_t, windowId: CGWindowID, frame: CGRect, bundleId: String; var title = "" }
 /// Everything of the wanted kinds; `complete` is false when the walk was cut off by its limit or the program did not answer for a part.
 /// `page`: a web page lies in it.
 struct Round { let place: Whereabouts; var seen: [Seen]; let complete: Bool; var page = false }
@@ -160,6 +166,14 @@ func beginnings(_ n: Named, _ all: [Seen]) -> [Seen] {
     if ".,".contains(next) { return !after.isNumber }
     return !(next == " " && after.isNumber && n.name.last!.isNumber) // "5 000"; plainName made every kind of space this one
   } })
+}
+
+/// For a wait only: the title of the window says it, as a text in it would. Nil: it does not.
+func titled(_ n: Named, _ place: Whereabouts) -> Seen? {
+  guard n.kind == nil, n.nth == nil else { return nil }
+  func seen(_ role: String) -> Seen { Seen(el: AXUIElementCreateApplication(place.pid), role: role, subrole: "", name: clean(place.title), frame: place.frame, secure: false, enabled: true, on: nil, inside: nil, first: false) }
+  let asText = [seen(kAXStaticTextRole)]
+  return matches(n, asText).isEmpty && beginnings(n, asText).isEmpty ? nil : seen(kAXWindowRole) // by this role the dashboard tells it was the title
 }
 
 /// Top to bottom, then left to right. What has its middle within half a height of the first of a line belongs to that line.

@@ -6,7 +6,7 @@ import { isConsequence } from "../desktop/desktop.claim.ts";
 import { askKey, detailOf, differing, judge, type Judged, leansOnAround, missesField, nameOf, tooLong, warnings } from "../desktop/desktop.gate.ts";
 import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
 import { createLock } from "../desktop/desktop.lock.ts";
-import { type Act, type ActResult, type Agent, type AgentCall, ASK_CHOICES, ASK_MS, type Ask, type AskChoice, type Box, type Consequence, type Count, type DesktopStatus, IDLE_MS, type On, type Probe, QUIET_MS, type Reason, type ScreenView, type Snap, SPEAKS, type State, type Target, type Which } from "../desktop/desktop.types.ts";
+import { type Act, type ActResult, type Agent, type AgentCall, ASK_CHOICES, ASK_MS, type Ask, type AskChoice, type Box, type Consequence, type Count, type DesktopStatus, type Front, IDLE_MS, type On, type Probe, QUIET_MS, type Reason, type ScreenView, type Shown, type Snap, SPEAKS, type State, type Target, type Which } from "../desktop/desktop.types.ts";
 import { isVague, UNDER_OTHER_TEXT } from "../desktop/desktop.words.ts";
 import { managerYes } from "../desktop/desktop.yes.ts";
 import { createAsks } from "./desktop.asks.ts";
@@ -18,7 +18,7 @@ import { actedIn, askedText, comesAfter, isNeverWindow, located, mayQuote, shown
 import { ANSWER_MS, createRuns } from "./desktop.runs.ts";
 import { allowTitle, askTitle, detailLine, nothingTitle, counted, countOf, halfDone, lookBehind, refusal, type Refusal, tooOld } from "./desktop.say.ts";
 import { createSetup } from "./desktop.setup.ts";
-import { actLimitMs, type Acted, type ActOptions, type Mark, pinned, type Turn } from "./desktop.step.ts";
+import { actLimitMs, type Acted, type ActOptions, type Mark, pinned, staysInField, type Turn } from "./desktop.step.ts";
 import { createTidy, newReport } from "./desktop.tidy.ts";
 import { createWatch } from "./desktop.watch.ts";
 import { pressOf, settle as settled, type Settled } from "./desktop.witness.ts";
@@ -62,6 +62,8 @@ export type DesktopView = Omit<DesktopStatus, "canAnswer" | "canWatch"> & {
 /** Nothing an agent reads of the window tells the two looks apart. */
 export const isSameList = (a: Snap, b: Snap) => a.windowId === b.windowId && a.title === b.title && Bun.deepEquals(a.nodes, b.nodes);
 
+type Look = { agent: string; snap: Snap; focus?: number; behind: boolean; on?: On };
+
 export function createDesktopBroker(deps: BrokerDeps) {
   const asks = createAsks(deps.now);
   const watch = createWatch(deps.now);
@@ -77,7 +79,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   /** Pictures for an agent may be on the disk: left by a process before this one, or given to a holder since. */
   let pictures = true;
   /** The holder's last look (`see`). One made behind is never good for a call in front, nor one `on` a place of macOS for a window. */
-  let look: { agent: string; snap: Snap; focus?: number; behind: boolean; on?: On } | null = null;
+  let look: Look | null = null;
   /** The last look of a list's search by name. */
   let found: { id: string; behind: boolean; on?: On } | null = null;
   let seen: { image: string; app: string; at: number } | null = null;
@@ -355,6 +357,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     since = id === null ? null : deps.now();
     if (id === null) {
       freedAt = deps.now();
+      runs.freed();
       // Nobody works here now: the helper takes back what it switched on in programs. It does that too when the connection ends, so a failure changes nothing.
       void link.live()?.call("release").catch(() => {});
       return;
@@ -707,7 +710,13 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   /** The last look that went out to an agent. `look` is also taken anew in the middle of a list, where the agent sees nothing of it. */
-  let shownLook: { agent: string; snap: Snap; focus?: number } | null = null;
+  let shownLook: Look | null = null;
+  /** By agent, the window of its last look: its next list begins there. A look at a place of macOS says nothing of the windows, and one whose caller had left was shown to nobody. */
+  const shownWindow = new Map<string, Shown>();
+  function showed({ agent, on, gone }: Turn, { bundleId, windowId }: Shown) {
+    shownLook = look;
+    if (!on && !gone()) shownWindow.set(agent.id, { bundleId, windowId });
+  }
 
   /** A new look, with its picture: the owner's page shows it, and `picture` hands it over later. `same`: as the last look this agent was shown. */
   async function take(turn: Turn, area?: { snap: string; px: Box }): Promise<{ snap: Snap; same: boolean } | { no: Refusal }> {
@@ -722,6 +731,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (!turn.on && isNeverWindow({ bundleId: got.bundleId ?? "", app: got.app ?? "", title: got.title ?? "" })) return { no: refusal("never") }; // whatever the helper says
     const same = focus !== undefined && shownLook?.agent === turn.agent.id && shownLook.focus === focus && isSameList(shownLook.snap, got); // an older helper does not tell the focus
     look = { agent: turn.agent.id, snap: got, focus, behind: isBehind(turn), on: turn.on };
+    found = null; // the newest look wins: what names no place is based on this one, not on an older search
     if (got.image) seen = { image: got.image, app: got.app, at: deps.now() };
     return { snap: got, same };
   }
@@ -763,14 +773,14 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (area && !lookOf(turn, area.snap)?.view) return refusal("see-first");
     const got = await take(turn, area);
     if ("no" in got) return got.no;
-    shownLook = look;
+    showed(turn, got.snap);
     return shown(turn.agent, got.snap, withImage, turn.on);
   }
 
   /** The window at the end of a list: it goes out to the agent with the list's answer. */
   async function takeLast(turn: Turn): ReturnType<typeof take> {
     const got = await take(turn);
-    if (!("no" in got)) shownLook = look;
+    if (!("no" in got)) showed(turn, got.snap);
     return got;
   }
 
@@ -793,17 +803,26 @@ export function createDesktopBroker(deps: BrokerDeps) {
 
   /** What lies at the action's place now, for this turn only. crop: with the picture for a question; view: with those for the second look. */
   async function probed(turn: Turn, a: Act, picture?: "crop" | "view"): Promise<{ probe: Probe } | { no: Refusal }> {
-    const stale = () => a.snap !== foundFor(turn) && !lookOf(turn, a.snap);
-    if (stale()) return { no: refusal("see-first") };
-    let probe: Probe;
+    if (isStale(turn, a)) return { no: refusal("see-first") };
     try {
-      probe = located(turn, (await request<{ probe: Probe }>("probe", { act: a, ...(picture ? { [picture]: true } : {}), ...pinned(turn) }, picture ? CROP_TIMEOUT_MS : undefined)).probe);
+      return checked(turn, a, (await request<{ probe: Probe }>("probe", { act: a, ...(picture ? { [picture]: true } : {}), ...pinned(turn) }, picture ? CROP_TIMEOUT_MS : undefined)).probe);
     } catch (err) {
       return { no: failed("probe", err, turn, a) };
     }
-    const no = recheck(turn) ?? (stale() ? refusal("see-first") : turn.gone() ? nobodyWaits() : null);
+  }
+
+  const isStale = (turn: Turn, a: Act) => a.snap !== foundFor(turn) && !lookOf(turn, a.snap);
+  /** What every look at an action's place has to pass, whichever message brought it. */
+  function checked(turn: Turn, a: Act, raw: Probe): { probe: Probe } | { no: Refusal } {
+    let probe: Probe;
+    try {
+      probe = located(turn, raw);
+    } catch (err) {
+      return { no: failed("probe", err, turn, a) };
+    }
+    const no = recheck(turn) ?? (isStale(turn, a) ? refusal("see-first") : turn.gone() ? nobodyWaits() : null);
     if (no) return { no };
-    if (turn.pid !== undefined && probe.pid !== turn.pid) return { no: refusal("other-app") };
+    if (turn.pid !== undefined && probe.pid !== turn.pid) return { no: refusal(isNeverWindow(probe) ? "never" : "other-app") };
     const wanted = turn.end, { end } = probe;
     if (!wanted) return { probe };
     if (!end) return { no: refusal("helper") }; // without it nobody can judge where the drag ends
@@ -838,12 +857,12 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   /** Probed, checked, judged, sent; all of it again while the target changes and nothing went out. `differed` gets the names of what did. */
-  async function tried(turn: Turn, given: Act, { claim, set, relook, send, unique, first: seen = {}, tidy: tidying }: ActOptions, differed: Set<string>): Promise<Acted> {
+  async function tried(turn: Turn, given: Act, { claim, set, relook, send, unique, first: seen = {}, tidy: tidying, probe: searched }: ActOptions, differed: Set<string>): Promise<Acted> {
     const { agent, was } = turn;
     let whole = given;
     /** What goes out in one message: all of it, or a part of a drawing. */
     const part = (i: number): Act => (send && whole.verb === "draw" ? { ...whole, strokes: send.parts[i]!.strokes } : whole);
-    let first = await probed(turn, part(0));
+    let first = searched ? checked(turn, given, searched) : await probed(turn, part(0));
     if (relook && "no" in first && ["changed", "see-first"].includes(first.no.refused) && !recheck(turn) && !turn.gone()) {
       const got = await take(turn);
       if ("no" in got) return got.no;
@@ -961,7 +980,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     let count: Count = {};
     /** `unconfirmed`: of any part that went out. The rest is of the last one; `other` ends the action at once. */
     let unconfirmed = false, other = false;
-    let proof: string | undefined;
+    let proof: string | undefined, from: Front | null | undefined;
     /** What a closing window asks: it goes back to the agent, and nowhere else. */
     let asked: string | undefined;
     for (let i = 0; i < (send?.parts.length ?? 1); i++) {
@@ -993,9 +1012,9 @@ export function createDesktopBroker(deps: BrokerDeps) {
           if (!tidying) tidy.acted(turn, whole);
           try {
             const fields = { act: part(i), expect: probe.hash, ...(goes.lean ? { around: probe.around ?? "" } : {}), ...(set === undefined ? {} : { set }), ...(send ? { gapMs: send.gapMs } : {}), ...pinned(turn) };
-            const sent = await request<{ typed?: number; outcome?: string; proof?: string; same?: boolean | null; confirmed?: boolean; asks?: unknown }>("act", fields, send?.parts[i]!.timeoutMs ?? actLimitMs(part(i)));
+            const sent = await request<{ typed?: number; outcome?: string; proof?: string; same?: boolean | null; confirmed?: boolean; asks?: unknown; was?: Front | null }>("act", fields, send?.parts[i]!.timeoutMs ?? actLimitMs(part(i)));
             count = countOf(whole.verb, sent.typed);
-            ({ proof } = sent);
+            ({ proof, was: from } = sent);
             asked = askedText(sent.asks);
             const { outcome, same } = sent;
             if (outcome !== undefined) { // "sent": nothing could be read back, so nothing was compared; a word not known here is no proof
@@ -1056,7 +1075,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const comes = comesAfter(whole, probe);
     return {
       ok: true, ...count, ...(unconfirmed ? { unconfirmed: true } : proof === undefined ? {} : { proof }),
-      ...(comes ? { comes } : {}), ...(asked === undefined ? {} : { asks: asked }),
+      ...(comes ? { comes, from } : unconfirmed ? {} : { wrote: staysInField(whole, probe) }), ...(asked === undefined ? {} : { asks: asked }),
     };
   }
 
@@ -1229,7 +1248,10 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const isNew = call.do === "look" || (call.do === "run" ? needsNew(call.steps) : call.do === "act" && isNewAct(call.act));
     if (isNew && link.speaks() < SPEAKS) return tooOld("helper", OLD_HELPER);
     if ((call.do === "run" || call.do === "act") && settings().asks === "risky") deps.second.warm(); // with another choice nothing asks it
-    if (call.do === "run") return runs.start(agent, { ...call, steps: withoutNeeds(call.steps) }, by, signal);
+    if (call.do === "run") {
+      const { steps, shown = shownWindow.get(agent.id) ?? null } = call;
+      return runs.start(agent, { ...call, steps: withoutNeeds(steps), shown }, by, signal);
+    }
     if (call.do === "rest") return runs.rest(agent, by, signal);
     const work = async (): Promise<ActResult> => {
       if (signal?.aborted) return nobodyWaits();
@@ -1238,7 +1260,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       turn.was = { ...mark(), hands: turn.was.hands }; // his hand since it was asked for ends it, also when a list behind ran for longer than his quiet time
       const late = recheck(turn);
       if (late) return late;
-      if (call.do === "see") return (isBehind(turn) ? await runs.bind(turn) : null) ?? see(turn, call.image, call.area);
+      if (call.do === "see") return (isBehind(turn) ? await runs.bind(turn) : null) ?? (call.calm ? await runs.calm(turn) : null) ?? see(turn, call.image, call.area);
       if (call.do === "look") return call.what === "screen" ? screen(turn, call.image) : (await runs.openPlace(turn, call.what, by)) ?? see(turn, call.image);
       const left = () => cancel(turn);
       signal?.addEventListener("abort", left);
@@ -1247,7 +1269,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       try {
         const r = await act(turn, only, { claim });
         if (!r.ok) return r;
-        const { comes: _comes, ...rest } = r; // for a list only
+        const { comes: _comes, from: _from, wrote: _wrote, ...rest } = r; // for a list only
         return rest;
       } finally {
         signal?.removeEventListener("abort", left);
@@ -1284,7 +1306,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   const runs = createRuns({
     deps, mark, recheck, inTurn, request, cuttable, failed, act, cancel, take: takeLast, lookOf, show, blocked, putAway, tidy,
     newest: (turn) => foundFor(turn) ?? lookOf(turn, look?.snap.id)?.id ?? null,
-    found: foundIn, lookedOn,
+    found: foundIn, lookedOn, speaks: () => link.speaks(),
     touch: (agent) => lock.touch(agent), hinted,
   });
 

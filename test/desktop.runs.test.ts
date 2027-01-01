@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { HelperError } from "../src/desktop/desktop.client.ts";
 import { badSteps } from "../src/desktop/desktop.gate.ts";
-import type { ActResult, Agent, Ask, Named, Probe, Reason, RunView, Step, StepAct } from "../src/desktop/desktop.types.ts";
+import type { ActResult, Agent, Ask, Front, Named, Probe, Reason, RunView, Shown, Step, StepAct } from "../src/desktop/desktop.types.ts";
 import { runText } from "../src/desktop/desktop.look.ts";
 import { REFUSAL_TEXT } from "../src/desktop/desktop.words.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { desktopApiDeps, desktopModule } from "../src/server/desktop.api.ts";
 import { halfDone, inList, lookBehind as toldBehind, refusal } from "../src/server/desktop.say.ts";
 import { STILL_THERE } from "../src/server/desktop.step.ts";
-import { A, B, desk, makeRig, moving, NEVER, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
+import { A, B, desk, makeRig, moving, NEVER, probeOf, type Rig, see, settle, target, wait, why, type Win } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
 import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
@@ -1455,7 +1455,9 @@ test("hand 7: a key in front never leans on a look made behind, but takes its ow
   r.rig.on.front = () => ({ front: r.rig.front });
   r.rig.probe = probeOf("Search", { pid: 9, app: "Safari", bundleId: "com.apple.safari" });
   expect(r.rig.count("see")).toBe(1); // snap-1, made behind
-  expect(listOf(await run(r, [doing({ verb: "key", keys: "tab" })])).stop).toBeUndefined();
+  // Nor does it go to a window its agent was not shown; given none, a list works in what is in front.
+  expect(reason(listOf(await unseen(r, [key("tab")])))).toBe("see-first");
+  expect(listOf(await unseen(r, [key("tab")], { shown: null })).stop).toBeUndefined();
   expect(r.rig.last("act")).toMatchObject({ act: { snap: "snap-2" } });
 });
 
@@ -2102,6 +2104,570 @@ test("tidy 26: an HTTP call that says `tidy` never drops text: the owner is aske
     expect(mac.sent.filter((s) => s.startsWith("click"))).toEqual([]);
   } finally {
     Object.assign(desktopApiDeps, before);
+  }
+});
+
+test("`look`, `goesOn`, `shown` and `calm` of an HTTP call are dropped: its list begins anew and ends with a look, and its look waits for nothing", async () => {
+  const r = makeRig();
+  onScreen(r);
+  const before = { ...desktopApiDeps };
+  const base = "http://127.0.0.1:4569", path = "/api/desktop/agent", token = "k".repeat(64); // test-only values
+  const post = async (body: object) => {
+    const req = new Request(`${base}${path}`, { method: "POST", headers: { origin: base, "x-cm-token": token, "content-type": "application/json" }, body: JSON.stringify({ agent: A, ...body }) });
+    markActor(req, "manager:abcdef123456");
+    return (await (await desktopModule.write(req, undefined as never, path, { token, readOnly: false }, 4569)).json()) as Record<string, any>;
+  };
+  Object.assign(desktopApiDeps, { broker: r.broker, elsewhere: () => false });
+  try {
+    expect((await post({ do: "run", look: false, goesOn: true, shown: { bundleId: "com.apple.mail", windowId: 99 }, steps: [press("Name")] })).run.snap).toMatchObject({ app: "Mail" });
+    const settles = r.rig.count("settle");
+    expect((await post({ do: "see", image: false, calm: true })).snap).toMatchObject({ app: "Mail" });
+    expect(r.rig.count("settle")).toBe(settles);
+  } finally {
+    Object.assign(desktopApiDeps, before);
+  }
+});
+
+const unseen = (r: Rig, steps: Step[], o: { behind?: string; goesOn?: true; agent?: Agent; shown?: Shown | null } = {}) => r.broker.agent({ agent: A, do: "run", steps, look: false, ...o });
+const helped = (r: Rig) => r.rig.calls.map((c) => c.m).filter((m) => ["settle", "act", "see"].includes(m));
+
+test("a list whose caller looks itself ends without a look and a wait for it; what it was held for by a question does too", async () => {
+  for (const { r, o } of bothWays()) {
+    const got = listOf(await unseen(r, [press("Name"), press("Reload")], o));
+    expect([got.done.length, got.stop, got.snap, helped(r)]).toEqual([2, undefined, undefined, ["act", "act"]]);
+    expect(listOf(await unseen(r, [press("Send"), press("Close")], o)).stop!.why).toHaveProperty("held");
+    yes(r);
+    await wait(r);
+    const then = listOf(await goOn(r));
+    expect([then.done.length, then.snap, r.rig.count("see")]).toEqual([2, undefined, 0]);
+  }
+});
+
+test("the list that goes on waits for what such a list left moving, as between two steps; a calm look in between has done that for a new one", async () => {
+  for (const [looked, want] of [[false, ["act", "settle", "act"]], [true, ["act", "settle", "see", "act"]]] as const) {
+    const r = frontRig();
+    r.rig.probe = probeOf("Name", { target: target("Name", { role: "AXTextField" }) });
+    await unseen(r, [press("New")]);
+    if (looked) await r.broker.agent({ agent: A, do: "see", image: true, calm: true });
+    expect(listOf(await unseen(r, [doing({ verb: "type", text: "Rina" })], looked ? {} : ON)).stop).toBeUndefined();
+    expect([looked, helped(r).slice(0, want.length)]).toEqual([looked, [...want]]);
+  }
+});
+
+// ---- a list that goes on with the answer of the one before it (T-2740; the numbers are the cases of its brief) ----
+
+const ON = { goesOn: true } as const;
+const LETTER = { id: 6, pid: 10, title: "Letter" }, NOTE = { id: 5, pid: 10, title: "Note" }, INBOX = { id: 7, pid: 1, title: "Inbox" };
+function deskRig(...wins: Win[]) {
+  const r = makeRig(), mac = desk(r, wins);
+  mac.page = ["Ok"];
+  return { r, mac };
+}
+
+test("answer 1: a window that came in front between two lists of an answer gets nothing of the second, whose rest waits for the first one", async () => {
+  // By itself, by his click, and by his click on another window of the same program.
+  for (const [other, hand] of [[7, false], [7, true], [5, true]] as const) {
+    const { r, mac } = deskRig({ ...LETTER }, { ...NOTE }, { ...INBOX });
+    expect(listOf(await unseen(r, [press("Ok")])).stop).toBeUndefined();
+    if (hand) mac.ownerClicks(other);
+    else mac.raise(other);
+    await r.rig.advance(6_000);
+    expect([other, reason(listOf(await unseen(r, [write("x")], ON)))]).toEqual([other, hand ? "paused" : "other-app"]);
+    expect([other, reason(listOf(await goOn(r))), mac.sent]).toEqual([other, "see-first", ["click 6"]]);
+    mac.raise(6);
+    expect([other, listOf(await goOn(r)).stop, mac.sent]).toEqual([other, undefined, ["click 6", "type 6"]]);
+  }
+});
+
+test("answer 2: with its window in front the list that goes on asks the helper nothing more than one list would", async () => {
+  const { r, mac } = deskRig({ ...LETTER }, { ...INBOX });
+  await see(r);
+  await unseen(r, [press("Ok")]);
+  const from = r.rig.calls.length;
+  expect(listOf(await unseen(r, [write("x")], ON)).stop).toBeUndefined();
+  expect([r.rig.calls.slice(from).map((c) => c.m), mac.sent]).toEqual([["settle", "probe", "act"], ["click 6", "type 6"]]);
+});
+
+test("answer 3: after a drag into another window the next list works there", async () => {
+  const { r, mac } = deskRig({ ...LETTER }, { ...NOTE });
+  const { find, probe } = r.rig.on;
+  r.rig.on.find = (f) => (f.toOn ? { snap: { id: "ends", nodes: [1, 2].map((ref) => ({ ref, role: "AXImage", name: `end ${ref}`, frame: { x: 0, y: 0, w: 40, h: 20 }, secure: false })) }, bundleId: "com.apple.TextEdit" } : find!(f));
+  const own = { pid: 10, app: "TextEdit", bundleId: "com.apple.TextEdit" }, end = { ...own, title: "Note", windowId: 5 };
+  r.rig.on.probe = (f) => ((f.act as StepAct).verb === "drag" ? { probe: probeOf("foto", { ...own, title: "Letter", to: target("list"), end }) } : probe!(f));
+  const drag = step({ do: "act", act: { verb: "drag", at: { name: "foto" }, to: { name: "list" } }, place: { at: "window", title: "Letter" }, end: { at: "window", title: "Note" } }, "drag");
+  expect(listOf(await unseen(r, [drag])).stop).toBeUndefined();
+  expect(mac.ids()).toEqual([6, 5]); // the window it began in still covers the other
+  expect(listOf(await unseen(r, [write("x")], ON)).stop).toBeUndefined();
+  expect(mac.sent).toEqual(["drag 6", "type 5"]);
+});
+
+test("answer 4: behind, the next list stays in the window that was named, and in the one before it once that has closed", async () => {
+  const { r, mac } = deskRig({ ...NOTE }, { ...LETTER }, { id: 4, pid: 10, title: "Memo" }), o = { behind: "TextEdit", ...ON };
+  const named = step({ do: "act", act: { verb: "click", at: { name: "Ok" } }, place: { at: "window", title: "Letter" } }, "click");
+  expect(listOf(await unseen(r, [named], { behind: "TextEdit" })).stop).toBeUndefined();
+  mac.raise(4); // the program's own main window now
+  expect(listOf(await unseen(r, [press("Ok")], o)).stop).toBeUndefined();
+  mac.wins = mac.wins.filter((w) => w.id !== 6);
+  const then = unseen(r, [press("Ok")], o);
+  await r.rig.advance(1_000, 100);
+  expect(listOf(await then).stop).toBeUndefined();
+  expect(mac.sent).toEqual(["click 6", "click 6", "click 5"]);
+});
+
+test("answer 7: nothing goes on after another agent, a Stop, a locked screen, a release, a look that waits or a list that stopped, nor in another place", async () => {
+  const between: Record<string, (r: Rig) => unknown> = {
+    agent: async (r) => {
+      r.rig.skip(200_000); // B only looks: a list of its own would take the place of A's
+      await see(r, B);
+      expect(why(await unseen(r, [press("Ok")], ON))).toBe("busy");
+      await r.broker.agent({ agent: B, do: "release" });
+    },
+    stop: async (r) => (r.broker.stop(), await r.broker.allow(true)),
+    lock: (r) => (r.rig.emit({ ev: "screen", locked: true }), r.rig.emit({ ev: "screen", locked: false })),
+    release: (r) => r.broker.agent({ agent: A, do: "release" }),
+    look: (r) => r.broker.agent({ agent: A, do: "see", image: true, calm: true }),
+    failed: (r) => unseen(r, [press("Gone")]),
+    behind: () => {},
+  };
+  for (const [name, happens] of Object.entries(between)) {
+    const { r, mac } = deskRig({ ...LETTER }, { ...INBOX });
+    await unseen(r, [press("Ok")]);
+    const failing = happens(r);
+    await r.rig.advance(3_000, 250);
+    await failing;
+    const before = mac.sent.length;
+    expect([name, why(await unseen(r, [press("Ok")], { ...ON, ...(name === "behind" ? { behind: "TextEdit" } : {}) }))]).toEqual([name, "see-first"]);
+    expect([name, mac.sent.length]).toEqual([name, before]);
+  }
+});
+
+test("answer 9: after his Yes and the rest of that list the next one is still bound to its window", async () => {
+  for (const over of [false, true]) {
+    const { r, mac } = deskRig({ ...LETTER }, { ...INBOX });
+    mac.page = ["Ok", "Send"];
+    expect(reason(listOf(await unseen(r, [press("Ok"), press("Send")])))).toBe("held");
+    yes(r);
+    await wait(r);
+    expect(listOf(await goOn(r)).stop).toBeUndefined();
+    if (over) mac.raise(7);
+    expect(reason(listOf(await unseen(r, [write("x")], ON)))).toBe(over ? "other-app" : null);
+    expect(mac.sent).toEqual(["click 6", "click 6", ...(over ? [] : ["type 6"])]);
+  }
+});
+
+test("answer 10: writing on in the next list waits where it does within one: only before a key in a one-line field", async () => {
+  for (const [role, next, settles] of [["AXTextField", key("down"), true], ["AXTextField", write("b"), false], ["AXTextArea", key("down"), false], ["AXTextArea", write("b"), false]] as const)
+    for (const two of [true, false]) {
+      const r = frontRig();
+      r.rig.probe = probeOf("Name", { target: target("Name", { role }) });
+      if (two) await unseen(r, [write("a")]);
+      expect(listOf(await unseen(r, two ? [next] : [write("a"), next], two ? ON : {})).stop).toBeUndefined();
+      expect([role, two, helped(r).filter((m) => m !== "see")]).toEqual([role, two, settles ? ["act", "settle", "act"] : ["act", "act"]]);
+    }
+});
+
+test("answer 11: a window that the last step of one list opens late is the agent's in the list that goes on, as within one list", async () => {
+  // A new list knows nothing of that step, so there the window counts as the owner's.
+  for (const on of [true, false]) {
+    const { r, mac } = deskRig({ ...LETTER }), act = r.rig.on.act!;
+    r.rig.on.act = () => ({});
+    expect(listOf(await unseen(r, [key("cmd+n")])).stop).toBeUndefined();
+    r.rig.on.act = act;
+    mac.open({ pid: 10, title: "Untitled" });
+    expect([on, listOf(await unseen(r, [press("Ok")], on ? ON : {})).stop]).toEqual([on, undefined]);
+    const told = await r.broker.agent({ agent: A, do: "release", close: true });
+    expect([on, told, mac.ids()]).toEqual([on, { ok: true, ...(on ? { tidied: ["Closed 1 window you had opened."] } : {}) }, on ? [6] : [100, 6]]);
+  }
+});
+
+test("answer 12: once nobody holds the Mac his hand is not counted, so the next list does not go on; a kept rest does", async () => {
+  const { r, mac } = deskRig({ ...LETTER }, { ...INBOX });
+  await unseen(r, [press("Ok")]);
+  await r.rig.advance(121_000);
+  expect(r.broker.view().user).toBeNull();
+  expect([why(await unseen(r, [write("x")], ON)), mac.sent]).toEqual(["see-first", ["click 6"]]);
+  expect(reason(listOf(await unseen(r, [press("Later")])))).toBe("not-found");
+  await r.rig.advance(121_000);
+  expect(r.broker.view().user).toBeNull();
+  mac.page = ["Later"];
+  expect([listOf(await goOn(r)).stop, mac.sent]).toEqual([undefined, ["click 6", "click 6"]]);
+});
+
+// ---- the first list of an answer belongs to the window its agent was shown (T-2740) ----
+
+const aside = (r: Rig, steps: Step[], look?: false) => r.broker.agent({ agent: A, do: "run", steps, ...(look === false ? { look } : {}) });
+
+test("shown 1: a program that came in front after the look gets nothing; the list's own look shows it, and the next list works there", async () => {
+  for (const look of [undefined, false] as const) {
+    const { r, mac } = deskRig({ ...LETTER }, { ...INBOX });
+    await see(r);
+    mac.raise(7);
+    const got = listOf(await aside(r, [write("x")], look));
+    expect([reason(got), got.done, got.snap?.windowId, mac.sent]).toEqual(["see-first", [], look === false ? undefined : 7, []]);
+    if (look === false) await see(r);
+    expect(listOf(await aside(r, [write("x")], look)).stop).toBeUndefined();
+    expect(mac.sent).toEqual(["type 7"]);
+  }
+});
+
+test("shown 3: a first step that names its program or window goes, whatever is in front", async () => {
+  const note = { at: "window", title: "Note" } as const;
+  const firsts: [Step, string][] = [
+    [step({ do: "app", name: "TextEdit" }, "app"), "type 6"], [step({ do: "front", place: note }, "front"), "type 5"], [step({ do: "act", act: { verb: "click", at: { name: "Ok" } }, place: note }, "click"), "type 5"],
+  ];
+  for (const [first, want] of firsts) {
+    const { r, mac } = deskRig({ ...LETTER }, { ...NOTE }, { ...INBOX });
+    await see(r);
+    mac.raise(7);
+    expect([want, listOf(await aside(r, [first, write("x")])).stop]).toEqual([want, undefined]);
+    expect(mac.sent.at(-1)).toBe(want);
+  }
+});
+
+test("shown 4: with its window still in front a list asks the helper nothing more than without a look", async () => {
+  const asked = async (looked: boolean) => {
+    const { r, mac } = deskRig({ ...LETTER }, { ...INBOX });
+    await (looked ? see(r) : r.broker.agent({ agent: B, do: "see", image: true }).then(() => r.broker.agent({ agent: B, do: "release" })));
+    const from = r.rig.calls.length;
+    expect(listOf(await aside(r, [press("Ok")], false)).stop).toBeUndefined();
+    expect(mac.sent).toEqual(["click 6"]);
+    return r.rig.calls.slice(from).map((c) => c.m);
+  };
+  for (const looked of [true, false]) expect([looked, await asked(looked)]).toEqual([looked, ["front", "front", "find", "probe", "act"]]); // the second is for whether the search may scroll
+});
+
+test("shown 5, 6, 7: a look at a place of macOS, one of another agent and a release change nothing of what was shown; one behind shows its window", async () => {
+  const dock = (r: Rig) => {
+    const { place } = r.rig.on;
+    r.rig.on.place = (f) => ((f.place as { at: string }).at === "dock" ? { on: { at: "dock", pid: 99, windowId: 0 } } : place!(f));
+    return r.broker.agent({ agent: A, do: "look", what: { at: "dock" }, image: false });
+  };
+  const behind = (app: string) => (r: Rig) => r.broker.agent({ agent: A, do: "see", image: true, behind: app });
+  const looks: Record<string, [look: (r: Rig) => Promise<ActResult | void>, no: Reason | null]> = {
+    "behind, another window": [behind("TextEdit"), "see-first"],
+    "behind, this window": [behind("Mail"), null],
+    zone: [dock, null],
+    "zone after Letter": [async (r) => (await see(r), dock(r)), "see-first"],
+    other: [async (r) => {
+      await see(r);
+      await r.broker.agent({ agent: A, do: "release" });
+      await see(r, B);
+      await r.broker.agent({ agent: B, do: "release" });
+    }, "see-first"],
+    none: [async () => {}, null],
+  };
+  for (const [name, [look, no]] of Object.entries(looks)) {
+    const { r, mac } = deskRig({ ...LETTER }, { ...INBOX });
+    const got = await look(r);
+    if (got) expect([name, why(got)]).toEqual([name, "ok"]);
+    mac.raise(7);
+    expect([name, reason(listOf(await aside(r, [write("x")]))), mac.sent]).toEqual([name, no, no ? [] : ["type 7"]]);
+  }
+});
+
+test("shown 10: the window a call gives goes before the one the broker remembers, also when it is none", async () => {
+  const letter: Shown = { bundleId: "com.apple.TextEdit", windowId: 6 };
+  // Looked at, in front by then, given.
+  for (const [looked, front, given, no] of [[7, 7, letter, "see-first"], [6, 7, null, null], [7, 6, letter, null]] as const) {
+    const { r, mac } = deskRig({ ...LETTER }, { ...INBOX });
+    mac.raise(looked);
+    await see(r);
+    mac.raise(front);
+    expect([looked, front, reason(listOf(await unseen(r, [write("x")], { shown: given }))), mac.sent]).toEqual([looked, front, no, no ? [] : [`type ${front}`]]);
+  }
+});
+
+test("shown 11: a look whose caller had left is not what its agent was shown", async () => {
+  const { r, mac } = deskRig({ ...LETTER }, { ...INBOX }), left = new AbortController(), look = r.rig.on.see!;
+  await see(r);
+  mac.raise(7);
+  r.rig.on.see = (f) => (left.abort(), look(f));
+  await r.broker.agent({ agent: A, do: "see", image: true }, left.signal);
+  expect([reason(listOf(await unseen(r, [write("x")]))), mac.sent]).toEqual(["see-first", []]);
+});
+
+test("shown 12: `window front` as the first step is for the window that was shown", async () => {
+  for (const over of [false, true]) {
+    const { r, mac } = deskRig({ ...LETTER }, { ...INBOX });
+    await see(r);
+    if (over) mac.raise(7);
+    const got = listOf(await unseen(r, [step({ do: "front" }, "window front")]));
+    expect({ over, no: reason(got), notes: got.done.map((d) => d.note), ids: mac.ids(), sent: mac.sent }).toEqual({ over, ...(over ? { no: "see-first", notes: [], ids: [7, 6] } : { no: null, notes: ["already in front"], ids: [6, 7] }), sent: [] });
+  }
+});
+
+test("shown 13: behind, another window of the program that was shown gets nothing, unless the step names it; another program does", async () => {
+  const inNote = () => step({ do: "act", act: { verb: "click", at: { name: "Ok" } }, place: { at: "window", title: "Note" } }, "click");
+  for (const [first, behind, no, sent] of [[() => press("Ok"), "TextEdit", "see-first", []], [inNote, "TextEdit", null, ["click 5"]], [() => press("Ok"), "Mail", null, ["click 7"]]] as const) {
+    const { r, mac } = deskRig({ id: 8, pid: 20, title: "", tabs: ["News"] }, { ...LETTER }, { ...NOTE }, { ...INBOX });
+    expect(why(await r.broker.agent({ agent: A, do: "see", image: true, behind: "TextEdit" }))).toBe("ok");
+    mac.raise(5);
+    mac.raise(8);
+    expect([behind, reason(listOf(await unseen(r, [first()], { behind }))), mac.sent]).toEqual([behind, no, [...sent]]);
+  }
+});
+
+test("shown 8: the window that a list's own step opened is the one its last look showed, and the next list begins there", async () => {
+  const { r, mac } = deskRig({ ...LETTER }, { ...INBOX });
+  await see(r);
+  expect(listOf(await aside(r, [key("cmd+n")])).snap?.windowId).toBe(100);
+  expect(listOf(await aside(r, [write("x")])).stop).toBeUndefined();
+  expect(mac.sent).toEqual(["cmd+n 6", "type 100"]);
+});
+
+/**
+ * The places of macOS are there too, each with the button of the page; `brings`: what a click there does, by itself the one on the desktop opens a window.
+ * `tells`: what the helper says was in front right before the press, given what really was; undefined when it cannot tell.
+ */
+function withZones({ r, mac }: ReturnType<typeof deskRig>, brings = (at: Probe["where"]) => void (at === "desktop" && mac.open({ pid: 10, title: "Untitled" })), tells = (now: Front): Front | null | undefined => now) {
+  const { place, probe, act, front } = r.rig.on;
+  const zone = (f: Record<string, unknown>) => (f.on as { at: Probe["where"] } | undefined)?.at;
+  r.rig.on.place = (f) => {
+    const { at } = f.place as { at: string };
+    return at === "window" ? place!(f) : { on: { at, pid: 99, windowId: 0 } };
+  };
+  r.rig.on.probe = async (f) => {
+    const got = (await probe!(f)) as { probe: Probe };
+    return zone(f) ? { probe: { ...got.probe, pid: 99, where: zone(f) } } : got;
+  };
+  r.rig.on.act = async (f) => {
+    if (!zone(f)) return act!(f);
+    const was = tells(((await front!({})) as { front: Front }).front);
+    const done = await act!(f);
+    brings(zone(f));
+    return { ...(done as object), ...(was === undefined ? {} : { was }) };
+  };
+}
+const inZone = (at: "dock" | "desktop" | "notifications" | "menubar", name = "Ok") => step({ do: "act", act: { verb: "click", at: { name } }, place: { at } }, `click ${name}`);
+
+test("shown 9: a first step in a place of macOS goes, whatever is in front, and when it brings nothing the one after it is still for the window that was shown", async () => {
+  for (const at of ["dock", "desktop", "notifications", "menubar"] as const) for (const two of [false, true]) {
+    const d = deskRig({ ...LETTER }, { ...INBOX }), { r, mac } = d;
+    withZones(d, () => {});
+    await see(r);
+    mac.raise(7);
+    if (two) expect([at, listOf(await unseen(r, [inZone(at)])).stop]).toEqual([at, undefined]);
+    const got = listOf(await (two ? unseen(r, [write("x")], ON) : aside(r, [inZone(at), write("x")])));
+    expect([at, two, reason(got), got.done.length, mac.sent]).toEqual([at, two, "see-first", two ? 0 : 1, ["click 7"]]);
+  }
+});
+
+test("shown 14: a click in the Dock that opens a program which arrives: the next step goes there", async () => {
+  const d = deskRig({ ...LETTER }, { ...INBOX }, { id: 8, pid: 20, title: "", tabs: ["News"] }), { r, mac } = d;
+  withZones(d);
+  const { probe, act } = r.rig.on;
+  r.rig.on.probe = async (f) => {
+    const got = (await probe!(f)) as { probe: Probe };
+    return f.on ? { probe: { ...got.probe, app: "Dock", bundleId: "com.apple.dock", target: target("Safari", { role: "AXDockItem" }), opens: { kind: "program", app: "Safari", bundleId: "com.apple.Safari" } } } : got;
+  };
+  r.rig.on.act = async (f) => {
+    const done = await act!(f);
+    if (f.on) mac.raise(8);
+    return done;
+  };
+  await see(r);
+  mac.raise(7);
+  expect([listOf(await aside(r, [inZone("dock"), write("x")])).stop, mac.sent]).toEqual([undefined, ["click 7", "type 8"]]);
+});
+
+/** These steps as one list, or the last as a second one of the same answer, before which `between` happens. */
+async function inLists(r: Rig, two: boolean, steps: Step[], between = () => {}) {
+  if (!two) return listOf(await unseen(r, steps));
+  expect(listOf(await unseen(r, steps.slice(0, -1))).stop).toBeUndefined();
+  between();
+  return listOf(await unseen(r, steps.slice(-1), ON));
+}
+
+test("led 4: a program that comes by itself after a click in a place of macOS that brought nothing gets nothing of the next list", async () => {
+  for (const at of ["notifications", "menubar", "desktop"] as const) {
+    const d = deskRig({ ...LETTER }, { ...INBOX }), { r, mac } = d;
+    withZones(d, () => {});
+    const got = await inLists(r, true, [write("a"), inZone(at), write("x")], () => mac.raise(7));
+    expect([at, reason(got), mac.sent]).toEqual([at, "other-app", ["type 6", "click 6"]]);
+  }
+});
+
+test("led 5: the program that a click in a place of macOS brings at once is where the list goes on", async () => {
+  for (const at of ["notifications", "desktop"] as const) for (const two of [false, true]) {
+    const d = deskRig({ ...LETTER }, { ...INBOX }), { r, mac } = d;
+    withZones(d, () => mac.raise(7));
+    await see(r);
+    expect([at, two, reason(await inLists(r, two, [inZone(at), write("x")])), mac.sent]).toEqual([at, two, null, ["click 6", "type 7"]]);
+  }
+});
+
+test("led 5: once it was brought, another one that comes by itself gets nothing", async () => {
+  const d = deskRig({ ...LETTER }, { ...INBOX }, { id: 8, pid: 20, title: "", tabs: ["News"] }), { r, mac } = d;
+  withZones(d, () => mac.raise(7));
+  await see(r);
+  expect([reason(await inLists(r, true, [inZone("notifications"), write("x")], () => mac.raise(8))), mac.sent]).toEqual(["other-app", ["click 6"]]);
+});
+
+test("led 6: a program that was in front before the click that brought nothing gets nothing, also when it came while the step looked for its name or right before the press", async () => {
+  for (const comes of ["early", "find", "act"] as const) for (const two of [false, true]) {
+    const d = deskRig({ ...LETTER }, { ...INBOX }), { r, mac } = d;
+    withZones(d, () => {});
+    expect(listOf(await unseen(r, [write("a")])).stop).toBeUndefined();
+    if (comes === "early") mac.raise(7);
+    else {
+      const now = r.rig.on[comes]!;
+      r.rig.on[comes] = (f) => (f.on && mac.raise(7), now(f));
+    }
+    const zone = inZone("notifications");
+    const got = listOf(await unseen(r, two ? [zone] : [zone, write("x")], ON));
+    const last = two ? listOf(await unseen(r, [write("x")], ON)) : got;
+    expect([comes, two, reason(last), mac.sent]).toEqual([comes, two, "other-app", ["type 6", "click 7"]]);
+  }
+});
+
+test("led 8: cmd+tab leads where it leads, and no further", async () => {
+  for (const two of [false, true]) for (const then of [false, true]) {
+    const { r, mac } = deskRig({ ...LETTER }, { ...INBOX }), act = r.rig.on.act!;
+    r.rig.on.act = async (f) => {
+      const done = await act(f);
+      if ((f.act as { keys?: string }).keys === "cmd+tab") mac.raise(7);
+      return done;
+    };
+    const got = await inLists(r, two, [write("a"), key("cmd+tab"), write("x")], () => then && mac.raise(6));
+    const lost = two && then;
+    expect([two, then, reason(got), mac.sent]).toEqual([two, then, lost ? "other-app" : null, ["type 6", "cmd+tab 6", ...(lost ? [] : ["type 7"])]]);
+  }
+});
+
+test("led: only the press tells what was in front before it: a window or surely none lets the click lead, what it cannot tell leaves the list where it was", async () => {
+  const real = (now: Front) => now, none = () => null, untold = () => undefined;
+  // `up`: Mail is in front already, and the click brings nothing.
+  for (const [name, tells, up, leads] of [["real", real, false, true], ["none", none, false, true], ["untold", untold, true, false], ["untold", untold, false, false]] as const) for (const two of [false, true]) {
+    const d = deskRig({ ...LETTER }, { ...INBOX }), { r, mac } = d;
+    let clicked = false;
+    withZones(d, () => void (up || mac.raise(7), (clicked = true)), tells);
+    expect(listOf(await unseen(r, [write("a")])).stop).toBeUndefined();
+    if (up) mac.raise(7);
+    const { front } = r.rig.on;
+    r.rig.on.front = (f) => {
+      if (!f.on && !clicked) throw new HelperError("changed", "The app in front has no open window.");
+      return front!(f);
+    };
+    const zone = inZone("notifications"), first = listOf(await unseen(r, two ? [zone] : [zone, write("x")], ON));
+    const got = two ? listOf(await unseen(r, [write("x")], ON)) : first;
+    expect([name, up, two, reason(got), mac.sent]).toEqual([name, up, two, leads ? null : "other-app", ["type 6", up ? "click 7" : "click 6", ...(leads ? ["type 7"] : [])]]);
+  }
+});
+
+test("led: a front that cannot be told after the click leaves the list where it was", async () => {
+  const d = deskRig({ ...LETTER }, { ...INBOX }), { r, mac } = d, { front } = r.rig.on;
+  let clicked = false;
+  withZones(d, () => (mac.raise(7), void (clicked = true)));
+  r.rig.on.front = (f) => {
+    if (!f.on && clicked) throw new HelperError("changed", "The app in front has no open window.");
+    return front!(f);
+  };
+  const got = listOf(await unseen(r, [write("a"), inZone("notifications"), write("x")]));
+  expect([got.done.length, mac.sent]).toEqual([2, ["type 6", "click 6"]]);
+});
+
+test("led: a program that may never be worked in is not where the list goes on, whatever it knew of a window", async () => {
+  for (const knows of ["bound", "shown", "nothing"] as const) {
+    const d = deskRig({ ...LETTER }, { ...INBOX }), { r, mac } = d, { front } = r.rig.on;
+    let up = false;
+    withZones(d, () => void (up = true));
+    r.rig.on.front = (f) => (up ? { front: { pid: 66, title: "", windowId: 660, app: "SecurityAgent", bundleId: "com.apple.SecurityAgent" } } : front!(f));
+    if (knows === "shown") await see(r);
+    const first = [...(knows === "bound" ? [write("a")] : []), inZone("notifications")];
+    expect(listOf(await unseen(r, first)).stop).toBeUndefined();
+    const sent = mac.sent.length;
+    if (knows === "bound") up = false; // it has gone again: the list is still in its own window
+    expect([knows, reason(listOf(await unseen(r, [write("x")], ON))), mac.sent.slice(sent)]).toEqual([knows, knows === "bound" ? null : "never", knows === "bound" ? ["type 6"] : []]);
+  }
+});
+
+test("led: a list waits after such a click as long as before, and asks once more what is in front", async () => {
+  for (const at of ["notifications", "menubar"] as const) for (const brings of [false, true]) {
+    const d = deskRig({ ...LETTER }, { ...INBOX }), { r, mac } = d;
+    withZones(d, () => void (brings && mac.raise(7)));
+    expect(listOf(await unseen(r, [write("a")])).stop).toBeUndefined();
+    const from = r.rig.calls.length;
+    expect(listOf(await unseen(r, [inZone(at), write("x")], ON)).stop).toBeUndefined();
+    const all = r.rig.calls.slice(from).map((c) => c.m);
+    expect([at, brings, all.filter((m) => m === "settle").length, all.slice(all.indexOf("find") + 1)]).toEqual([at, brings, 1, ["probe", "act", "settle", "front", "probe", "act"]]);
+  }
+});
+
+test("rest shown a, b: after a stop before the first step the rest goes on in the window its answer showed, and only there", async () => {
+  for (const third of [false, true]) {
+    const { r, mac } = deskRig({ ...LETTER }, { ...INBOX }, { id: 8, pid: 1, title: "Sent" });
+    await see(r);
+    mac.raise(7);
+    expect(listOf(await aside(r, [write("x")]))).toMatchObject({ stop: { why: { refused: "see-first" } }, snap: { windowId: 7 } });
+    if (third) mac.raise(8);
+    expect([third, reason(listOf(await goOn(r))), mac.sent]).toEqual([third, third ? "see-first" : null, third ? [] : ["type 7"]]);
+  }
+});
+
+test("rest shown c: after a step that opened a window and one that found nothing, the rest belongs to the window shown", async () => {
+  // After the click on the desktop the list is bound to no window, and a step in the menu bar binds it to none.
+  for (const [opens, missing] of [[key("cmd+n"), press("Later")], [inZone("desktop"), inZone("menubar", "Later")]] as const) for (const third of [false, true]) {
+    const d = deskRig({ ...LETTER }, { ...INBOX }), { r, mac } = d;
+    withZones(d);
+    await see(r);
+    expect(listOf(await aside(r, [opens, missing, write("x")]))).toMatchObject({ done: [{}], stop: { why: { refused: "not-found" } }, snap: { windowId: 100 } });
+    mac.page = ["Ok", "Later"];
+    if (third) mac.raise(7);
+    // The step in the menu bar goes whatever is in front; what comes after it does not.
+    const sent = !third ? ["click 100", "type 100"] : missing.place ? ["click 7"] : [];
+    expect([missing.text, third, reason(listOf(await goOn(r))), mac.sent.slice(1)]).toEqual([missing.text, third, third ? "see-first" : null, sent]);
+  }
+});
+
+test("rest shown d: stopped by the owner's hand after such a step there is no look, and the rest goes on only with a step that says where", async () => {
+  // `two`: the step and what follows it are two lists of one answer, and his hand comes between them.
+  for (const opens of [() => key("cmd+n"), () => inZone("desktop")]) for (const two of [false, true]) for (const named of [false, true]) {
+    const d = deskRig({ ...LETTER }, { ...INBOX }), { r, mac } = d;
+    withZones(d);
+    const act = r.rig.on.act!;
+    if (!two) await see(r); // without a look a list knows of no window
+    const first = opens(), then = [...(named ? [step({ do: "app", name: "TextEdit" }, "app")] : []), write("x")];
+    const at = [first.text, two, named];
+    if (two) {
+      expect(listOf(await unseen(r, [first])).stop).toBeUndefined();
+      mac.ownerClicks(7);
+      await r.rig.advance(6_000);
+    } else
+      r.rig.on.act = async (f) => {
+        const done = await act(f);
+        r.rig.on.act = act;
+        queueMicrotask(() => mac.ownerClicks(7));
+        return done;
+      };
+    const got = listOf(await (two ? unseen(r, then, ON) : aside(r, [first, ...then])));
+    expect([at, reason(got), got.done.length, got.snap]).toEqual([at, "paused", two ? 0 : 1, undefined]);
+    await r.rig.advance(6_000);
+    expect([at, reason(listOf(await goOn(r))), mac.sent.slice(1)]).toEqual([at, named ? null : "see-first", named ? ["type 100"] : []]);
+  }
+});
+
+test("a calm look waits for the window first, also behind; whatever that says, the look tells how it is", async () => {
+  for (const behind of [undefined, "Mail"]) for (const fails of [false, true]) {
+    const r = behind ? behindRig().r : makeRig();
+    if (fails) r.rig.on.settle = () => Promise.reject(new HelperError("changed", "gone"));
+    expect(await r.broker.agent({ agent: A, do: "see", image: true, calm: true, ...(behind ? { behind } : {}) })).toMatchObject({ ok: true, snap: { app: "Mail" } });
+    expect(helped(r)).toEqual(["settle", "see"]);
+  }
+});
+
+test("Stop, or the end of its command, during the wait of a calm look: there is no look", async () => {
+  for (const how of ["stopped", "see-first"] as const) {
+    const r = makeRig(), gone = new AbortController();
+    let still = () => {};
+    r.rig.on.settle = () => new Promise((resolve) => (still = () => resolve({})));
+    const got = r.broker.agent({ agent: A, do: "see", image: true, calm: true }, gone.signal);
+    await settle();
+    expect(r.rig.count("settle")).toBe(1);
+    if (how === "stopped") await r.broker.stop();
+    else gone.abort();
+    still();
+    expect(why(await got)).toBe(how);
+    expect(r.rig.count("see")).toBe(0);
   }
 });
 

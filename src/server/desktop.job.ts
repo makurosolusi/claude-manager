@@ -9,7 +9,7 @@ import { BRAIN_RUN_ENV } from "../claude/run.env.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { failedTwice, firstPrompt, JOB_BROKE, JOB_CLOSED, JOB_ENDED, JOB_NO_SESSION, JOB_NO_STEPS, JOB_RUNS, JOB_SYSTEM, JOB_TOO_LONG, JOB_TOO_MANY, JOB_UNASKED, NO_JOB, nextPrompt, NOT_SEEN, ONLY_LOOKED, onlyLooked, SAY_STEPS, unchecked } from "../desktop/desktop.job.words.ts";
 import { lookText } from "../desktop/desktop.look.ts";
-import type { ActResult, Agent, AgentCall, Ask, JobCall, JobView, Reason, Snap } from "../desktop/desktop.types.ts";
+import { type ActResult, type Agent, type AgentCall, type Ask, type JobCall, type JobView, type Reason, type Snap, UNSEEN } from "../desktop/desktop.types.ts";
 import { machineName } from "../host/manager.label.ts";
 import type { QuickWhy } from "../voice/quick.types.ts";
 import { QUICK_VERBS } from "../voice/quick.words.ts";
@@ -23,7 +23,7 @@ import { createQuickSession, type QuickSession } from "./quick.session.ts";
 import { createQuickSteps, type QuickOrder, type QuickRound } from "./quick.steps.ts";
 
 // A whole job on the Mac (`desktop job`, T-2740): the agent says what must be reached, one Claude session that stays open answers with
-// steps, and they run as that agent's own, so the lock, the questions, Stop and `release` treat them like its `desktop do`. A job goes on
+// steps, and each runs once its line is written, as that agent's own, so the lock, the questions, Stop and `release` treat them like its `desktop do`. A job goes on
 // without its command and keeps its result for a while. Goals, steps, answers and the window are never logged.
 
 const JOB_MAX_MS = 10 * 60_000, KEEP_MS = 10 * 60_000, IDLE_MS = 5 * 60_000;
@@ -91,16 +91,42 @@ export interface DesktopJobs {
 const END_LINE = /^(DONE|FAIL)\b[:.\s-]*(.*)$/;
 const isVerb = (line: string) => QUICK_VERBS.has(line.split(/\s/, 1)[0]!);
 
-/** The steps of an answer and its end. Words before the end that hold no step are dropped; all after it is the result, also what reads like a step: it may quote the window. */
+/** Reads an answer while it is written; `give` gets each line to run once, when it is complete. Words without a step behind them are dropped; all after the end is the result, also what reads like a step: it may quote the window. */
+function answerReader(give: (line: string) => void) {
+  let open = "", end: { done: boolean; said: string[] } | null = null;
+  /** The words before the first step; null once it came. */
+  let held: string[] | null = [];
+  function take(raw: string): void {
+    const line = raw.trim();
+    if (!line || line.startsWith("```")) return;
+    if (end) return void end.said.push(line);
+    const [, word, first] = END_LINE.exec(line) ?? [];
+    if (word) return void (end = { done: word === "DONE", said: first ? [first] : [] });
+    if (held && !isVerb(line)) return void held.push(line);
+    const lines = [...(held ?? []), line];
+    held = null;
+    lines.forEach((l) => give(l));
+  }
+  return {
+    push(chunk: string): void {
+      const lines = (open + chunk).split("\n");
+      open = lines.pop()!;
+      lines.forEach(take);
+    },
+    /** The answer ended well: its last line counts too. */
+    end(): End | null {
+      take(open);
+      return end && { done: end.done, text: end.said.join("\n") || (end.done ? "The job is done." : "The job cannot be done.") };
+    },
+  };
+}
+
+/** The steps of a whole answer, and its end. */
 export function readAnswer(text: string): { steps: string[]; end: End | null } {
-  const lines = text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("```"));
-  const at = lines.findIndex((l) => END_LINE.test(l));
-  const head = at < 0 ? lines : lines.slice(0, at);
-  const steps = head.some(isVerb) ? head : [];
-  if (at < 0) return { steps, end: null };
-  const [, word, first] = END_LINE.exec(lines[at]!)!;
-  const said = [first!, ...lines.slice(at + 1)].filter(Boolean).join("\n");
-  return { steps, end: { done: word === "DONE", text: said || (word === "DONE" ? "The job is done." : "The job cannot be done.") } };
+  const steps: string[] = [];
+  const reader = answerReader((line) => void steps.push(line));
+  reader.push(text);
+  return { steps, end: reader.end() };
 }
 
 export function createDesktopJobs(d: JobDeps): DesktopJobs {
@@ -196,6 +222,7 @@ export function createDesktopJobs(d: JobDeps): DesktopJobs {
     view: d.broker.view,
     async agent(call, signal) {
       const came = d.now();
+      if (call.do === "run" || call.do === "rest") job.snap = undefined; // its steps change what the last look showed
       const r = await d.broker.agent(call, signal);
       d.note(call, r, came);
       if (call.do === "see") job.saw = r;
@@ -216,17 +243,19 @@ export function createDesktopJobs(d: JobDeps): DesktopJobs {
     return notDone(no && "message" in no && no.refused === reason ? no.message : refusal(reason, who ? { name: who } : {}).message, reason);
   }
 
-  /** What the session answers; null: it failed. A Stop of the owner does not wait for it. */
-  async function ask(prompt: string, picture: string | undefined): Promise<string | null> {
-    let text = "", stopWatch = () => {};
+  /** One answer; `give` gets its steps while it is written. broke: the session failed, so the last line and the end do not count. A Stop of the owner does not wait for it. */
+  async function ask(job: Job, prompt: string, picture: string | undefined, give: (line: string) => void): Promise<{ broke: boolean; end: End | null }> {
+    const reader = answerReader(give);
+    let stopWatch = () => {};
     const watch = () => {
       if (d.broker.view().state === "stopped") d.session.interrupt();
       else stopWatch = d.after(WATCH_MS, watch);
     };
     watch();
-    const how = await d.session.ask(prompt, (chunk) => void (text += chunk), picture);
+    // One that throws has failed too: steps may be under way, and they are to be waited for and told.
+    const how = await d.session.ask(prompt, reader.push, picture).catch((err) => (console.error(`desktop: the session of job ${job.id}: ${errorText(err)}`), "failed"));
     stopWatch();
-    return how === "done" ? text : null;
+    return how === "done" ? { broke: false, end: reader.end() } : { broke: true, end: null };
   }
 
   /** The window after a list; not `seen`: there is none that can be read. An end: it cannot be looked at any more. */
@@ -253,7 +282,7 @@ export function createDesktopJobs(d: JobDeps): DesktopJobs {
 
   async function work(job: Job, first: Snap | null): Promise<End> {
     const { goal, behind } = job;
-    const order = createQuickSteps({ broker: brokerOf(job), mac: d.mac, after: d.after, agent: job.agent, waitMs: JOB_MAX_MS }).order(behind === undefined ? {} : { behind });
+    const order = createQuickSteps({ broker: brokerOf(job), mac: d.mac, after: d.after, agent: job.agent, waitMs: JOB_MAX_MS, ownLook: true }).order({ behind, window: first ? { bundleId: first.bundleId, windowId: first.windowId } : UNSEEN });
     job.order = order;
     /** Each step that failed, with its reason. */
     const failures = new Set<string>();
@@ -268,24 +297,22 @@ export function createDesktopJobs(d: JobDeps): DesktopJobs {
     /** A DONE after nothing but looking is asked about once. */
     let doubted = false;
     for (let n = 0; n < ANSWERS_MAX; n++) {
-      const text = await ask(prompt, picture);
-      if (job.halted) return job.halted;
-      if (d.broker.view().state === "stopped") return refused(job, "stopped");
-      if (text === null) {
-        if (++silent > 1) return notDone(JOB_NO_SESSION);
-        continue;
-      }
-      silent = 0;
-      const { steps, end } = readAnswer(text);
-      let round: QuickRound | null = null, because: string | undefined, note: string | undefined;
-      if (steps.length) {
+      let gave = false as boolean;
+      const { broke, end } = await ask(job, prompt, picture, (line) => {
+        gave = true;
+        order.add(line);
+      });
+      // Whatever became of the answer: the steps it began are waited for, and told.
+      const round = gave ? await order.rest(true) : null;
+      let because = round?.because, note: string | undefined;
+      const over = halted(job) ?? (d.broker.view().state === "stopped" ? refused(job, "stopped") : null) ?? (round?.why && endsOrder(round.why) ? refused(job, round.why, round.who) : null);
+      if (round) keep(job, round, because ?? over?.text);
+      if (over) return over;
+      if (!broke) silent = 0;
+      else if (++silent > 1) return notDone(JOB_NO_SESSION);
+      else if (!round) continue;
+      if (round) {
         empty = unseen = 0;
-        order.add(steps.join("\n"));
-        round = await order.rest(true);
-        because = round.because;
-        const over = halted(job) ?? (round.why && endsOrder(round.why) ? refused(job, round.why, round.who) : null);
-        keep(job, round, because ?? over?.text);
-        if (over) return over;
         if (round.why) {
           const failed = round.failed ?? round.left[0] ?? "", key = `${round.why} ${failed}`;
           if (failures.has(key)) return notDone(failedTwice(failed, because ?? refusal(round.why as Reason).message));

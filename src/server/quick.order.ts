@@ -1,3 +1,4 @@
+import type { Shown } from "../desktop/desktop.types.ts";
 import type { QuickOut, QuickPast, QuickWhy } from "../voice/quick.types.ts";
 import type { QuickMore, QuickTrouble } from "../voice/quick.words.ts";
 import { endsOrder } from "./quick.lines.ts";
@@ -49,6 +50,8 @@ export interface Turn {
   typed?: true;
   /** What the prompts say beside his words. */
   more?: QuickMore;
+  /** The window in the question, null for none: its first steps are for that one. */
+  window?: Shown | null;
   goAt: number | null;
   dead: boolean;
   /** Steps written before go. */

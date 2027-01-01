@@ -247,8 +247,76 @@ private func pageCases() {
     ("one that offers no steps: it says how", refused.r?.message.contains("Leave out --behind.") == true && far.mac.quiet)])
 }
 
+// MARK: still, and the search of a step
+
+private func calmCases() {
+  /// 1000 squares, 40 in a row; `off`: how far these are from all the others.
+  func look(_ off: [Int: UInt8] = [:]) -> Calm {
+    var t = Tiles(width: 160, height: 100, parts: Array(repeating: Tiles.Part(repeating: 100), count: 1000))
+    for (i, by) in off { t.parts[i][5] = 100 + by }
+    return Calm(windowId: 1, title: "a", focus: nil, picture: t)
+  }
+  func box(_ wide: Int, _ high: Int, by: UInt8 = 150) -> [Int: UInt8] { Dictionary(uniqueKeysWithValues: (0..<high).flatMap { y in (0..<wide).map { (203 + y * 40 + $0, by) } }) }
+  func weak(_ n: Int, by: UInt8 = 15) -> [Int: UInt8] { Dictionary(uniqueKeysWithValues: (0..<n).map { ($0 * 37 % 1000, by) }) }
+  func rounds(_ all: [Calm]) -> Int { var n = 0; try? settled(ms: 1_000, { _ in n += 1; return all[min(n, all.count) - 1] }, check: {}); return n }
+  check("1 flicker, a fade, a line of text and a caret", [
+    ("14 weak squares: calm at the second look", rounds([look(), look(weak(14))]) == 2), ("20 weak, 2 %", look() == look(weak(20))), ("21 weak", look() != look(weak(21))), ("one off by 16", look() == look([7: 16])),
+    ("47 off by 55", look() != look(weak(47, by: 55))), ("a fade waits for its end", rounds([look(), look(weak(47, by: 55)), look(weak(47, by: 110)), look(weak(47, by: 110))]) == 4),
+    ("a line of text", look() != look(box(20, 1))), ("a caret", look() == look(box(1, 5))), ("2 x 8", look() == look(box(2, 8))), ("3 wide", look() != look(box(3, 1))), ("9 high", look() != look(box(1, 9))),
+    ("a caret and another letter far off", look() != look(box(1, 5).merging([990: 90]) { $1 })), ("a caret and much flicker", look() != look(box(1, 5).merging(weak(30)) { a, _ in a })),
+  ])
+}
+
+/// Sees what it is told, one round after the other, the last one for good.
+private final class Told: Sight {
+  let rounds: [Round]
+  var n = 0, reread = 0, brought = 0
+  init(_ rounds: [Round]) { self.rounds = rounds }
+  func round(_ named: [Named], whole: Bool, check: () throws -> Void) throws -> Round {
+    if whole { return Self.round(n: [Self.button("Far")]) }
+    n += 1; return rounds[min(n, rounds.count) - 1]
+  }
+  func reaches(_ s: Seen, _ place: Whereabouts, for use: Use?) -> Bool { true }
+  func same(_ s: Seen, _ place: Whereabouts) -> Bool { reread += 1; return true }
+  func bring(_ s: Seen) { brought += 1 }
+  static func button(_ name: String) -> Seen { Seen(el: AXUIElementCreateApplication(9_000_001), role: kAXButtonRole, subrole: "", name: name, frame: .zero, secure: false, enabled: true, on: nil, inside: nil, first: false) }
+  static func round(_ title: String = "Example Domain", window: CGWindowID = 7, n seen: [Seen] = []) -> Round {
+    Round(place: Whereabouts(pid: 9_000_001, windowId: window, frame: .zero, bundleId: "", title: title), seen: seen, complete: true)
+  }
+}
+
+private func stepCases() {
+  func go(_ wish: Json, _ sight: Told, stands: Stands? = nil) -> (hit: Seen?, r: Refused?) {
+    do { return (try search(Wish((["wait": 200, "scroll": false] as Json).merging(wish) { $1 }), sight, stands: stands) {}?.hits.first, nil) }
+    catch let e as Refused { return (nil, e) } catch { return (nil, nil) }
+  }
+  let named: Json = ["named": ["name": "Far"]], there = Told.round(n: [Told.button("Far")])
+  var looks = 0
+  let once = Told([there]), one = go(named, once) { _ in looks += 1; return true }
+  let moved = Told([there]), second = go(named, moved) { _ in looks += 1; return looks == 3 }
+  let moving = go(named, Told([there])) { _ in false }, plain = Told([there]), twice = go(named, plain)
+  check("5 the look at the step is the second reading", [("one round, no reading anew", one.hit != nil && once.n == 1 && once.reread == 0), ("it moved: searched again", second.hit != nil && moved.n == 2),
+    ("it moves to the end: changed", moving.r?.code == .changed), ("without a step: read twice", twice.hit != nil && plain.reread == 1)])
+
+  func scroll(_ title: String, _ id: Int, _ sight: Told) -> Refused? { go(["named": ["name": "Far"], "scroll": true, "wait": 0, "scrollIn": ["windowId": id, "title": title] as Json], sight).r }
+  let same = Told([Told.round()]), retitled = Told([Told.round()]), other = Told([Told.round()])
+  _ = scroll("Example Domain", 7, same)
+  let no = [scroll("Example", 7, retitled), scroll("Example Domain", 8, other)]
+  check("4 it scrolls only in the window that was judged", [("that one", same.brought == 1), ("another title, another window", no.allSatisfy { $0?.scrollsElsewhere == true } && retitled.brought + other.brought == 0)])
+
+  func wait(_ name: String, _ more: Json = [:], _ rounds: [Round] = [Told.round()]) -> (hit: Seen?, r: Refused?, n: Int) {
+    let sight = Told(rounds), got = go((["named": ["name": name] as Json, "any": true] as Json).merging(more) { $1 }, sight)
+    return (got.hit, got.r, sight.n)
+  }
+  let whole = wait("Example Domain"), start = wait("example"), flash = wait("Example Domain", [:], [Told.round(), Told.round("Loading")]), hop = wait("Example Domain", [:], [Told.round(), Told.round(window: 8), Told.round("x")])
+  let both = wait("Example Domain", [:], [Told.round(n: [Told.button("Example Domain")])]), gone = wait("Example Domain", ["any": false, "gone": true])
+  check("11 the title ends a wait", [("seen twice", whole.hit?.role == kAXWindowRole && whole.hit?.name == "Example Domain" && whole.n == 2), ("its beginning", start.hit?.role == kAXWindowRole), ("a part of a word", wait("Exam").hit == nil),
+    ("only once", flash.r?.code == .notFound), ("in two windows", hop.r?.code == .notFound), ("an element comes first", both.hit?.role == kAXButtonRole), ("a kind", wait("Example Domain", ["named": ["name": "Example Domain", "kind": "button"] as Json]).hit == nil),
+    ("never for a press", go(["named": ["name": "Example Domain"]], Told([Told.round()])).r?.code == .notFound), ("gone looks at no title", gone.hit == nil && gone.r == nil)])
+}
+
 func standsTest() -> Never {
   TrialClock.start()
-  momentCases(); windowCases(); listCases(); coveredCases(); farCases(); pageCases()
+  momentCases(); windowCases(); listCases(); coveredCases(); farCases(); pageCases(); calmCases(); stepCases()
   exit(failed ? 1 : 0)
 }

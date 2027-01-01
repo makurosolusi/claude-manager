@@ -283,6 +283,11 @@ private final class FakeEyes: Eyes {
     try world.whole.ask(4242, may: may)
     return ["pid": 4242, "app": "Trial", "bundleId": "com.example.trial", "title": "Trial", "windowId": 7]
   }
+  /// `front-none`: no window is in front. `front-untold`: nobody can say what is.
+  override func nowInFront() -> Any? {
+    if flag("front-untold") { return nil }
+    return flag("front-none") ? NSNull() : ["pid": 4242, "app": "Trial", "bundleId": "com.example.trial", "title": "Trial", "windowId": 7] as Json
+  }
   /// Only "Trial" is a made-up program; any other name is really looked for.
   override func window(of name: String) throws -> Pin {
     if name == "Trial" && flag("silent-name") { throw noAnswer }
@@ -998,11 +1003,11 @@ private func selfTest() -> Never {
 
   // Still or not: the same twice, never two rounds that saw nothing.
   func rounds(_ ms: Int, _ all: [Calm?]) -> Int { var n = 0; try? settled(ms: ms, { _ in n += 1; return all[min(n, all.count) - 1] }, check: {}); return n }
-  func calm(_ title: String, _ picture: String? = nil, _ window: CGWindowID = 1, focus: pid_t? = nil) -> Calm { Calm(windowId: window, title: title, focus: focus.map(AXUIElementCreateApplication), picture: picture.map { Tiles(width: 4, height: 4, parts: [Tiles.Part(repeating: UInt8($0)!)]) }) }
+  func calm(_ title: String, _ picture: String? = nil, _ window: CGWindowID = 1, focus: pid_t? = nil) -> Calm { Calm(windowId: window, title: title, focus: focus.map(AXUIElementCreateApplication), picture: picture.map { Tiles(width: 12, height: 4, parts: Array(repeating: Tiles.Part(repeating: UInt8($0)!), count: 3)) }) } // wider than a caret
   out["still when twice the same"] = rounds(5_000, [calm("a", "1")]) == 2
-  out["any of the four differs: not still"] = calm("a", "1") != calm("a", "6") && calm("a", "1") != calm("a") && calm("a", "1") != calm("b", "1") && calm("a", "1") != calm("a", "1", 2) && calm("a") != calm("a", focus: 9_000_001)
+  out["any of the four differs: not still"] = calm("a", "1") != calm("a", "60") && calm("a", "1") != calm("a") && calm("a", "1") != calm("b", "1") && calm("a", "1") != calm("a", "1", 2) && calm("a") != calm("a", focus: 9_000_001)
   out["the same focus is the same"] = calm("a", focus: 9_000_001) == calm("a", focus: 9_000_001) && calm("a", focus: 9_000_002) != calm("a", focus: 9_000_001)
-  out["still only after the last change"] = rounds(5_000, [calm("a", "1"), calm("a", "6"), calm("b", "6"), calm("b", "6")]) == 4
+  out["still only after the last change"] = rounds(5_000, [calm("a", "1"), calm("a", "60"), calm("b", "60"), calm("b", "60")]) == 4
   out["a shade that no eye sees is still"] = rounds(5_000, [calm("a", "1"), calm("a", "5")]) == 2
   out["nothing seen is not still"] = (2...4).contains(rounds(200, [nil])) && code { try settled(ms: 900, { _ in nil }) { throw Refused(.paused, "") } } == "paused"
 

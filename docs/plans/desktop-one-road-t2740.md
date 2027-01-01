@@ -43,14 +43,37 @@ Target: the three jobs in at most half of 58 s, through the real command.
 
 Target: at least 1,000 lines less, no stop because of a wrong verdict, one click with its look at most 1 s.
 
-## Step 3: fewer messages per step
+## Step 3: no time that buys nothing
 
-- Find and probe are one message, and the second read after 40 ms goes.
-- The calm look at the end takes at most 250 ms on a page that is already calm (now 0.6 to 1 s in Safari).
-- How: ours asks macOS for a new picture every time (`Capture.swift`: for the agent's picture also the list of all windows first), twice for the calm and once more for the look. DeskDive keeps one capture stream open and takes the newest frame (`deskdive-platform/src/macos/capture.rs`). Do the same: one `SCStream` of the display at work, opened with the first step and closed with `release` or after idle seconds. macOS says with each frame whether anything changed and where, so "calm" is read, not guessed: no changed place larger than a text cursor for 100 ms after the last input. The secret places are painted black as now, in the frame that leaves the helper.
-- Measure first, inside the helper, what one look costs in Safari (picture, element list, window list), so that the stream is built for the real cost.
+First written as "keep one capture stream open, as DeskDive does". Then every message was timed inside the helper and the dashboard (2 January 2027, the three jobs and one page in Safari). **The pictures are not the cost:** a picture takes 20 to 48 ms, the element list 13 to 62, a whole look 52 to 143. An open stream would win about 20 ms of a look and would cost a second way to see, so it is not built. The time goes here:
 
-Target: at most 100 ms from step to step in a simple program (now 180 to 250 ms).
+| # | Measured | At the root | Change |
+| --- | --- | --- | --- |
+| 1 | The dashboard stands still for 0.25 to 1.2 s, several times a minute; every step waits for it | Every second it adds up the whole history of the chat at work (43,000 requests) for one line of the page | Indexes that hold the sums, and a query that reads only those: 57 ms to 1.7 ms on a copy, same answers |
+| 2 | "Not calm" until its limit of 1 s in a window that stands still | A colour that is off by 5 to 15 of 255 in a handful of squares counts as movement | "Calm" gets its own rule: only a change that an eye would see |
+| 3 | A whole new look (55 to 140 ms) before every `type` and `key` | The older result of a search is preferred to the newer look | The newer one counts |
+| 4 | 110 to 290 ms between two lines typed into the same field | The window must be calm before every step that names nothing, although typed text keeps its order by itself | Calm only after a step that can move the keyboard elsewhere |
+| 5 | The same look twice at the end of every list | The list looks, and the job looks again for its picture | One look, by who reads it |
+| 6 | Four messages for a named click, about 290 ms | Front, search, check and act each read the window anew; the search reads twice, 40 ms apart | Search and check are one message, one `front` per step; the check is the second reading |
+| 7 | The steps wait for the last word of the model, 0.2 to 1.4 s per answer | The answer is collected first | Each complete line runs as soon as it is written |
+| 8 | 10 s for `wait "Example Domain"` | The name stood in the window's title, and a wait looks only at elements | A wait also reads the title |
+
+**What row 7 broke, and the rule that came of it.** A line that runs by itself is a list of its own, and a list forgot at its end which program it was bound to. When another program came in front between two lines, the next `type` would have gone there; inside one list that was always refused. Spoken orders had the same hole since they run line by line. Found in review, before it was installed. The rule: **what a list remembers lives as long as the answer it belongs to**, which ends when the session is shown the window again. The next list of an answer goes on with the same memory as a whole; when that is gone (a Stop, another agent, a lock), it is refused and nothing is sent. A line that opens a tab waits for the two after it, because they tell which page is meant.
+
+The same rule at the other end: **an answer belongs to the window its session was shown.** The session thinks for 1 to 5 s between the picture and its first line, which is the widest gap of all, and the first list took whatever was in front by then.
+
+A first version checked that at the entrance of a list and named the exceptions. A fresh reviewer went around it five times (the owner's own click between two lists, a first step in the Dock, a bare `window front`, a look that came late, a program behind with two windows). So the check is not at the entrances any more but at the one place where a list takes hold of a window that no step named:
+
+- A job carries `shown`: the window its session was shown, given by whoever showed it, never worked out from the newest look.
+- `bindNow` is the only way to take a window that no step named, in front and behind. It takes `shown`, and any window only when `shown` is null. Everything else is refused before anything is sent, and the session looks again.
+- Null means one thing: this session was never shown a window. It first also stood for "there is no window to read" and for "the click before may have brought one", and the second review went through both. The first is a window of its own now that no window equals; the second is answered at once, below.
+- A step that names its program or window binds by that name, so it never comes there. A click in the Dock, in the menu bar or in the notifications finds out itself where it led: another window in front than right before it is where the answer goes on; with the same one nothing has changed, and the rule still waits for the next step.
+- What was in front "right before" is told by the press itself, in its own answer, after the pointer arrived. The broker first asked it in a message of its own: that was earlier than the press, and a question that failed looked like "no window". Now it costs no message, and when it cannot be told the click leads nowhere: one more look.
+- Accepted: another window of the same program that opens by itself between two lists of one answer. It looks the same as the one that the answer's own cmd+n opens.
+- The lists of one answer are one list for the owner's hand too: what he moved since the first of them ends the turn.
+- What is not known is not guessed: when a list stops before anybody saw what its step brought, its rest may only go on with a step that names where.
+
+Target: at most 100 ms from step to step in a simple program (was 180 to 250); a calm look at the end at most 250 ms; no pause of the dashboard above 100 ms while nobody uses a page; the three jobs in at most 25 s (were 31 to 36).
 
 ## Later, unusual
 

@@ -3,7 +3,7 @@ import AppKit
 
 // MARK: one element
 
-/// How often a program did not answer in time, counted for each thread: another one that reads something else changes nothing here.
+/// How often a program, or macOS itself, did not answer in time, counted for each thread: another one that reads something else changes nothing here.
 enum Late {
   private static let key = "claude-manager.late"
   static var count: Int { Thread.current.threadDictionary[key] as? Int ?? 0 }
@@ -298,7 +298,7 @@ private func mainLoopWentRound(within seconds: Double = 0.5) -> Bool {
   let last = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeTimers.rawValue, false, .max) { _, _ in round.signal() }
   CFRunLoopAddObserver(main, last, .commonModes)
   CFRunLoopWakeUp(main)
-  guard round.wait(timeout: .now() + seconds) == .success else { CFRunLoopObserverInvalidate(last); return false }
+  guard round.wait(timeout: .now() + seconds) == .success else { CFRunLoopObserverInvalidate(last); Late.note(.cannotComplete); return false }
   return true
 }
 /// The program in front now; nil when macOS names none, or not in time. The only place that asks for it.

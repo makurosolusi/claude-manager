@@ -295,7 +295,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
 
   test("answers hello, acts, and ends soon after the connection", async () => {
     const p = await start(), h = await dial();
-    expect(h.greeting).toEqual({ version: "trialversion", speaks: 2, grants: { ax: true, screen: true }, stopped: false });
+    expect(h.greeting).toEqual({ version: "trialversion", speaks: 3, grants: { ax: true, screen: true }, stopped: false });
     expect(await h.call<any>("see", { image: false })).toEqual({ snap: { id: "s1", nodes: [] } });
     expect(await h.code("act", click)).toBe("ok");
     expect(posted().map((e) => e.type)).toEqual([5, 1, 2]);
@@ -779,6 +779,21 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
       expect(await h.call<any>("front" as "see")).toEqual({ front: { pid: 4242, app: "Trial", bundleId: "com.example.trial", title: "Trial", windowId: 7 } });
       flag("locked");
       expect(await h.code("front" as "see")).toBe("locked");
+    });
+
+    test("an act in a window does not say what was in front", async () => {
+      const h = await open();
+      for (const ask of [click, type("a")]) expect(await h.call<any>("act", ask)).not.toHaveProperty("was");
+    });
+
+    test("an act in a place of macOS says what was in front right before it, null for surely none, and nothing when that cannot be told", async () => {
+      const h = await open(), there = { ...click, on: { at: "notifications", pid: 99, windowId: 0 } };
+      expect((await h.call<any>("act", there)).was).toMatchObject({ pid: 4242, windowId: 7 });
+      expect(await h.call<any>("act", click)).not.toHaveProperty("was"); // nothing is left of the one before
+      flag("front-none");
+      expect((await h.call<any>("act", there)).was).toBeNull();
+      flag("front-untold");
+      expect(await h.call<any>("act", there)).not.toHaveProperty("was");
     });
 
     test("finds a whole name only, and names what is near", async () => {

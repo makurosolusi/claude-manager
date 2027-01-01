@@ -24,6 +24,8 @@ final class Helper {
   private var card: Card!
   /// Belong to the work queue: how many jobs it had, and the last look of a `probe` with the number of its job.
   private var jobs = 0, probed: (job: Int, act: Act, look: Look, ns: UInt64)?
+  /// Belongs to the work queue: what was in front right before the last press in a place of macOS, as `nowInFront` has it.
+  private var was: Any?
   /// Belongs to the work queue: the fields of a form that showed their text once, at `ns`, and wait for their second look together.
   private var fills: [(back: ReadBack, ns: UInt64, verdict: Verdict?)] = []
 
@@ -113,7 +115,7 @@ final class Helper {
       var n = 0
       on(asking, sent: { self.told(n) }) {
         let grants = self.grants().json, stopped = self.sync { n = self.escs; return n > self.heard }
-        return ["version": helperVersion, "speaks": 2, "grants": grants, "stopped": stopped] // 2: set, select, pick and choose
+        return ["version": helperVersion, "speaks": 3, "grants": grants, "stopped": stopped] // 2: set, select, pick and choose; 3: `scrollIn` of a find
       }
     case "grants": on(asking) { self.grants().json }
     case "ask-grant": on(nil) {
@@ -155,10 +157,12 @@ final class Helper {
     case "find": on(work) {
       guard let wish = try search?.get() else { throw bad("There is nothing to look for.") }
       try self.ready(run)
-      return try self.eyes.find(wish) {
+      let out = try self.eyes.find(wish, act: v["act"] as? Json) {
         try self.brake.check(run)
         if wish.scroll { try self.noQuestion() }
       }
+      self.probed = self.eyes.looked.map { (self.jobs, $0.act, $0.look, $0.ns) } // as after a `probe`
+      return out
     }
     case "read": on(work) {
       let ask = try ReadAsk(v)
@@ -177,7 +181,11 @@ final class Helper {
       self.probed = (self.jobs, act, look, ns) // as old as the look: the screen may change while a picture is taken
       return ["probe": probe]
     }
-    case "act": on(work) { try self.act(v, run) }
+    case "act": on(work) {
+      self.was = nil
+      let out = try self.act(v, run)
+      return self.was.map { out.merging(["was": $0]) { $1 } } ?? out
+    }
     case "settle": on(work) {
       try self.ready(run)
       if boolean(v["fills"]) == true { return ["fills": try self.formTold(run)] }
@@ -365,6 +373,7 @@ final class Helper {
       if look.secure { throw Refused(.secure, "This is a password field.") }
       guard fits(look) else { throw Refused(.changed, "The screen changed.") }
       judgedAt = look.at
+      if eyes.on?.zone != nil { was = eyes.nowInFront() }
       return look
     }
     func still(dragging: Bool, at start: CGPoint? = nil) throws {

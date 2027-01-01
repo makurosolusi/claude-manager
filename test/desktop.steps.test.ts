@@ -3,9 +3,10 @@ import { HelperError } from "../src/desktop/desktop.client.ts";
 import { withNeeds } from "../src/desktop/desktop.controls.ts";
 import { CLAIMLESS } from "../src/desktop/desktop.gate.ts";
 import { parseSteps } from "../src/desktop/desktop.steps.ts";
-import { CLAIM_MAX, type Step } from "../src/desktop/desktop.types.ts";
+import { type Act, type ActResult, CLAIM_MAX, type Node, type Probe, type Step } from "../src/desktop/desktop.types.ts";
 import { REFUSAL_TEXT, UNDER_OTHER_TEXT } from "../src/desktop/desktop.words.ts";
-import { A, makeRig, see } from "./desktop.rig.ts";
+import { SCROLLS_ELSEWHERE } from "../src/server/desktop.step.ts";
+import { A, makeRig, node, probeOf, type Rig, see, target, VIEW, why } from "./desktop.rig.ts";
 
 const noFile = () => {
   throw new Error("no such file");
@@ -58,6 +59,193 @@ test("the helper is told what a step does with what it names; a drag, draw and w
     expect([line, asked.length > 0, asked.map((f) => f.for ?? null)]).toEqual([line, true, asked.map(() => use ?? null)]);
     if (!use) for (const fields of asked) expect(fields).not.toHaveProperty("for");
   }
+});
+
+/** The numbers are the cases of the brief (task #751): the search brings the look at the step, and nothing waits that need not. */
+describe("one message for search and look", () => {
+  const AREA = target("", { role: "AXTextArea" }), FIELD = target("", { role: "AXTextField" });
+  /** A screen that shows every name. `over`: what is special about one. `speaks` 2 is the helper before this. */
+  function rigOf(over: Record<string, Partial<Probe>> = {}, { speaks = 3, focus = AREA } = {}): Rig {
+    const r = makeRig(), names: string[] = [];
+    r.rig.on.hello = () => ({ version: "1", grants: { ax: true, screen: true }, speaks });
+    const look = (name: string) => probeOf(name, over[name]);
+    r.rig.on.find = ({ named, to, act }) => {
+      const found = [named, to].flatMap((n) => (n ? [(n as { name: string }).name] : []));
+      names.splice(0, 2, ...found);
+      const probe = { ...look(found[0]!), ...(found[1] ? { to: target(found[1]) } : {}) };
+      return { snap: { id: `find-${r.rig.count("find")}`, nodes: found.map((name, i): Node => ({ ...node(i), name })) }, bundleId: probe.bundleId, ...(act && speaks > 2 ? { probe } : {}) };
+    };
+    r.rig.on.probe = ({ act, view }) => ({ probe: { ...("at" in (act as Act) ? look(names[0]!) : probeOf("", { app: "TextEdit", bundleId: "com.apple.TextEdit", target: focus })), ...(view ? { view: VIEW } : {}) } });
+    return r;
+  }
+  async function go(r: Rig, text: string): Promise<ActResult> {
+    const going = r.broker.agent({ agent: A, do: "run", steps: steps(text) });
+    await r.rig.advance(20_000);
+    return going;
+  }
+  const end = (got: ActResult) => (got.ok && got.run ? got.run.stop?.why ?? "done" : got);
+  const reason = (got: ActResult) => {
+    const last = end(got);
+    return typeof last === "string" ? last : why(last as ActResult);
+  };
+  /** The messages of the steps themselves, without the look at the end. */
+  const sent = (r: Rig) => r.rig.calls.map((c) => c.m).filter((m) => !["hello", "cancel", "release", "card"].includes(m));
+  const acts = (r: Rig) => r.rig.calls.filter((c) => c.m === "act").map((c) => c.fields);
+
+  test("5: two presses are find, act, find, act, and each press stands on the look its own search brought", async () => {
+    const r = rigOf();
+    expect(reason(await go(r, 'click "7"\nclick "8"'))).toBe("done");
+    expect(sent(r).slice(0, 5)).toEqual(["front", "find", "act", "find", "act"]);
+    expect(acts(r)).toMatchObject([{ expect: "h-7", act: { at: { ref: 0 }, snap: "find-1" } }, { expect: "h-8", act: { at: { ref: 0 }, snap: "find-2" } }]);
+    expect(r.rig.last("find")).toMatchObject({ act: { verb: "click", at: { ref: 0 } }, scroll: true, scrollIn: { windowId: 1, title: "Inbox" } });
+    const drag = rigOf();
+    expect(reason(await go(drag, 'drag "a" to "b"'))).toBe("done");
+    expect(sent(drag).slice(0, 3)).toEqual(["front", "find", "act"]);
+    expect(drag.rig.last("find")!.act).toMatchObject({ at: { ref: 0 }, to: { ref: 1 } });
+  });
+
+  test("5: an answer without the look, or from an older helper, is looked at as before", async () => {
+    const r = rigOf(), find = r.rig.on.find!;
+    r.rig.on.find = (f) => ({ ...(find(f) as Record<string, unknown>), probe: undefined });
+    expect(reason(await go(r, 'click "7"'))).toBe("done");
+    expect(sent(r).slice(0, 4)).toEqual(["front", "find", "probe", "act"]);
+    const old = rigOf({}, { speaks: 2 });
+    expect(reason(await go(old, 'click "7"'))).toBe("done");
+    expect(sent(old).slice(0, 5)).toEqual(["front", "front", "find", "probe", "act"]);
+    expect(old.rig.last("find")).not.toHaveProperty("act");
+    expect(old.rig.last("find")).not.toHaveProperty("scrollIn");
+  });
+
+  test("6: what moves until the wait is over, or changes before the press, is not pressed as it was", async () => {
+    const r = rigOf();
+    r.rig.on.find = async () => { throw new HelperError("changed", "The screen changed."); };
+    expect([reason(await go(r, 'click "7"')), acts(r)]).toEqual(["changed", []]);
+    // Another thing lies there when the press is about to go: looked at anew, and never pressed for the one that was meant.
+    const other = rigOf();
+    other.rig.on.act = async () => { throw new HelperError("changed", "The screen changed."); };
+    other.rig.on.probe = () => ({ probe: probeOf("8") });
+    expect(reason(await go(other, 'click "7"'))).toBe("changed");
+    expect(new Set(acts(other).map((a) => a.expect))).toEqual(new Set(["h-7"]));
+  });
+
+  test("7: what the search saw is refused exactly as what a look of its own saw", async () => {
+    const cases: [string, string, Partial<Probe>][] = [
+      ["secure", 'fill "x" "geheim"', { target: target("x", { role: "AXTextField", subrole: "AXSecureTextField", secure: true }) }],
+      ["never", 'click "x"', { app: "SecurityAgent", bundleId: "com.apple.SecurityAgent" }],
+      ["other-app", 'click "x"', { pid: 2 }],
+    ];
+    for (const [refused, line, special] of cases) {
+      const now = rigOf({ x: special }), before = rigOf({ x: special }, { speaks: 2 });
+      // A program in front is the turn's own once the list names it.
+      for (const r of [now, before]) r.rig.apps.Mail = { name: "Mail", path: "/Mail.app", bundleId: "com.apple.mail" };
+      const [a, b] = [await go(now, `app "Mail"\n${line}`), await go(before, `app "Mail"\n${line}`)];
+      expect([refused, reason(a), acts(now), now.rig.count("probe")]).toEqual([refused, refused, [], 0]);
+      expect([refused, end(a), acts(before), before.rig.count("probe")]).toEqual([refused, end(b), [], 1]);
+    }
+  });
+
+  test("8: the owner's question and the second look are the same, each with a picture taken for it", async () => {
+    const unnamed: Partial<Probe> = { target: target("") };
+    for (const [name, over, picture] of [["Send", {}, "crop"], ["Board", unnamed, "view"]] as const) {
+      const [now, before] = await Promise.all([3, 2].map(async (speaks) => {
+        const r = rigOf({ [name]: { ...over, app: "New", bundleId: "com.example.new" } }, { speaks });
+        Object.assign(r.rig.front, { app: "New", bundleId: "com.example.new" });
+        r.rig.second.word = "send";
+        const last = end(await go(r, `click "${name}" as "none: opens it"`)) as unknown as { held: Record<string, unknown> };
+        const { id: _id, until: _until, ...held } = last.held;
+        return { r, held, pictures: r.rig.calls.filter((c) => c.m === "probe" && (c.fields.crop || c.fields.view)).map((c) => c.fields) };
+      }));
+      expect(now!.pictures[0]).toMatchObject({ [picture]: true });
+      expect([now!.held, now!.pictures, now!.r.rig.second.asked, acts(now!.r)]).toEqual([before!.held, before!.pictures, before!.r.rig.second.asked, []]);
+    }
+  });
+
+  test("9: writing on waits for nothing; whatever may move the keyboard or the screen is waited for", async () => {
+    const waits = async (text: string, focus = AREA) => {
+      const r = rigOf({}, { focus });
+      r.rig.second.word = "none";
+      const got = await go(r, text);
+      expect([text, reason(got)]).toEqual([text, "done"]);
+      const all = sent(r), last = all.lastIndexOf("act"), before = all.lastIndexOf("act", last - 1);
+      return all.slice(before, last).includes("settle");
+    };
+    const on = ['type "a"\nkey enter', 'key enter\ntype "b"', 'key backspace\ntype "b"', 'key down\ntype "b"', 'key shift+left x3\nkey delete', 'key home\ntype "b"', 'type "a\\nb"\ntype "c"'];
+    for (const text of on) expect([text, await waits(text)]).toEqual([text, false]);
+    const settled = ['key tab\ntype "b"', 'key esc\ntype "b"', 'key cmd+b as "none: bold"\ntype "b"', 'key ctrl+a as "none: line start"\ntype "b"', 'type "a"\nkey cmd+b as "none: bold"', 'click "x"\ntype "b"', 'type "a"\nwait 100ms\ntype "b"', 'type "a\\tb"\ntype "c"'];
+    for (const text of settled) expect([text, await waits(text)]).toEqual([text, true]);
+    expect(await waits('type "a"\ntype "b"', FIELD)).toBe(false);
+    for (const text of ['type "a"\nkey enter as "none: next line"', 'type "a"\nkey down', 'key enter as "none: next line"\ntype "b"', 'key down\ntype "b"']) expect([text, await waits(text, FIELD)]).toEqual([text, true]);
+  });
+
+  test("9: whoever looks after the writing still waits, and a text that nothing confirms is waited for", async () => {
+    const r = rigOf();
+    await go(r, 'type "a"\nkey enter\ntype "b"');
+    expect(sent(r).slice(sent(r).indexOf("act"))).toEqual(["act", "probe", "act", "probe", "act", "settle", "see"]);
+    const unsure = rigOf();
+    unsure.rig.on.act = () => ({ outcome: "sent" });
+    await go(unsure, 'type "a"\ntype "b"');
+    expect(sent(unsure).slice(sent(unsure).indexOf("act")).slice(0, 3)).toEqual(["act", "settle", "probe"]);
+  });
+
+  test("10: after a look that is newer than the search the next text is based on that look", async () => {
+    const r = rigOf();
+    r.rig.on.probe = ({ act }) => {
+      const { snap } = act as Act;
+      if (!snap.startsWith("snap") && !("at" in (act as Act))) throw new HelperError("changed", "The screen changed."); // the helper knows its newest look only
+      return { probe: probeOf("", { target: AREA }) };
+    };
+    await go(r, 'click "x"\ntype "a"'); // `type` names the search, is refused and looks anew
+    const looks = r.rig.count("see"), from = r.rig.calls.length;
+    expect(looks).toBeGreaterThan(0);
+    expect(reason(await go(r, 'type "b"'))).toBe("done");
+    expect(r.rig.calls.slice(from).map((c) => c.m).filter((m) => m === "see" || m === "act")).toEqual(["act", "see"]); // only the one at the end
+  });
+
+  test("11: a wait ended by the window's title says so; for gone a title counts for nothing", async () => {
+    const r = rigOf();
+    r.rig.on.find = () => ({ snap: { id: "find-1", nodes: [{ ...node(0), role: "AXWindow", name: "Example Domain" }] }, bundleId: "com.apple.mail" });
+    const got = await go(r, 'wait "Example Domain"');
+    expect(got.ok && got.run?.done).toEqual([{ line: 1, note: `found in the window's title "Example Domain"` }]);
+    r.rig.on.find = () => ({});
+    const gone = await go(r, 'wait gone "Example Domain"');
+    expect(gone.ok && gone.run?.done).toEqual([{ line: 1 }]);
+    expect(r.rig.last("find")).toMatchObject({ gone: true });
+    expect(r.rig.last("find")).not.toHaveProperty("any");
+  });
+
+  test("12: a Stop, his hand, a lock or another program between search and press: refused as with a look of its own", async () => {
+    const ends: [string, (r: Rig) => void][] = [
+      ["stopped", (r) => r.rig.emit({ ev: "stop" })], ["paused", (r) => r.rig.emit({ ev: "owner" })], ["locked", (r) => r.rig.emit({ ev: "screen", locked: true })],
+    ];
+    for (const [refused, happens] of ends) {
+      const [now, before] = [rigOf(), rigOf({}, { speaks: 2 })];
+      for (const [r, m] of [[now, "find"], [before, "probe"]] as const) {
+        const own = r.rig.on[m]!;
+        r.rig.on[m] = (f) => (happens(r), own(f));
+      }
+      const [a, b] = [await go(now, 'click "7"'), await go(before, 'click "7"')];
+      expect([refused, end(a), acts(now), acts(before)]).toEqual([refused, end(b), [], []]);
+      expect(reason(a)).toBe(refused);
+    }
+    const r = rigOf();
+    r.rig.on.act = async () => { throw new HelperError("other-app", "Another program is in front."); };
+    expect(reason(await go(r, 'click "7"'))).toBe("other-app");
+  });
+
+  test("a window that was not judged is never scrolled: it is asked for, judged, and searched again", async () => {
+    for (const [title, scroll] of [["Inbox 2", true], ["Board", false]] as const) {
+      const now = scroll ? { title } : { title, app: "SecurityAgent", bundleId: "com.apple.SecurityAgent" };
+      const r = rigOf({ 7: now }), find = r.rig.on.find!;
+      r.rig.on.find = (f) => {
+        if (!f.scrollIn) return find(f);
+        Object.assign(r.rig.front, now);
+        throw new HelperError("changed", SCROLLS_ELSEWHERE);
+      };
+      const got = await go(r, 'click "7"');
+      expect([title, reason(got), acts(r).length, sent(r).slice(0, 4)]).toEqual([title, scroll ? "done" : "never", scroll ? 1 : 0, ["front", "find", "front", "find"]]);
+      expect(r.rig.calls.filter((c) => c.m === "find").slice(1).map((c) => [c.fields.scroll, "scrollIn" in c.fields])).toEqual([[scroll, false]]);
+    }
+  });
 });
 
 describe("parseSteps", () => {

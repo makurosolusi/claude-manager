@@ -29,6 +29,9 @@ extension Refused {
   static func partly(_ near: [Seen]) -> Refused { Refused(.ambiguous, notAllRead, near: near.prefix(8).map(\.near)) }
   /// `ambiguous` only since not all could be read, not since there are two.
   var partly: Bool { code == .ambiguous && message == Self.notAllRead }
+  /// These words are SCROLLS_ELSEWHERE in src/server/desktop.step.ts: it judges the window in front now, and searches again.
+  static let scrollsElsewhere = Refused(.changed, "This window was not judged for scrolling.")
+  var scrollsElsewhere: Bool { code == .changed && message == Self.scrollsElsewhere.message }
 }
 
 func pause(_ ms: UInt64, _ check: () throws -> Void) throws {
@@ -75,34 +78,40 @@ private func choose(_ n: Named, any: Bool, _ round: Round, brought: AXUIElement?
 }
 
 /// The one that has to be scrolled into view first. What is scrolled away inside a page looks covered. `sure`: all of the window was read.
-private func away(_ n: Named, _ round: Round, _ why: Reason, _ wide: inout UInt64, _ sure: inout Bool, _ end: UInt64, _ sight: Sight, _ check: () throws -> Void) throws -> Seen? {
+private func away(_ n: Named, _ round: Round, _ why: Reason, _ wide: inout UInt64, _ sure: inout Bool, _ end: UInt64, _ sight: Sight, _ check: () throws -> Void) throws -> (seen: Seen, place: Whereabouts)? {
   let here = matches(n, round.seen)
-  if why == .covered { return here.count == 1 ? here[0] : nil }
+  if why == .covered { return here.count == 1 ? (here[0], round.place) : nil }
   // All of the window is much to read: only when nothing is in view, and not in every round.
   guard why == .notFound, here.isEmpty, wide == 0 || (nowNs() < end && nowNs() - wide > 500_000_000) else { return nil }
   let whole = try sight.round([n], whole: true, check: check), all = matches(n, whole.seen), at = (n.nth ?? 1) - 1
   wide = nowNs(); sure = whole.complete
   if all.count > 1 && n.nth == nil { throw Refused(.ambiguous, "More than one has this name.", near: all.prefix(8).map(\.near)) }
   if !all.isEmpty && !enough(all, n, whole: whole.complete) { throw Refused.partly(all) }
-  return at < all.count ? all[at] : nil
+  return at < all.count ? (all[at], whole.place) : nil
 }
 
 typealias Found = (place: Whereabouts, hits: [Seen])
+/// Whether what was found is there a moment later too. Nil: read it once more, after a pause.
+typealias Stands = (Found) throws -> Bool
+private func stillThere(_ found: Found, _ stands: Stands?, _ sight: Sight, _ check: () throws -> Void) throws -> Bool {
+  if let stands { return try stands(found) }
+  try pause(40, check)
+  return found.hits.allSatisfy { sight.same($0, found.place) }
+}
 /// An entry of the menu bar is meant when the window has nothing of that name. Only once its time is over: a button may still come. The bar is always
 /// there, so it tells nothing to a wait.
-private func inBar(_ wish: Wish, _ sight: Sight, _ check: () throws -> Void) throws -> Found? {
+private func inBar(_ wish: Wish, _ sight: Sight, _ stands: Stands?, _ check: () throws -> Void) throws -> Found? {
   let n = wish.named[0]
   guard wish.named.count == 1, !wish.gone, !wish.any, n.use?.takes(kAXMenuBarItemRole) != false else { return nil }
   guard let round = try sight.bar(n, check: check), case let .one(s) = try choose(n, any: false, round, brought: nil, sight, check) else { return nil }
-  try pause(40, check)
-  return sight.same(s, round.place) ? (round.place, [s]) : nil
+  return try stillThere((round.place, [s]), stands, sight, check) ? (round.place, [s]) : nil
 }
 /// The same, and once more when a page may only not have told all of itself yet. Nothing is pressed here, so nothing was before.
-func searchWhole(_ wish: Wish, _ sight: Sight, asked: (pid_t) -> UInt64?, check: () throws -> Void) throws -> Found? {
+func searchWhole(_ wish: Wish, _ sight: Sight, asked: (pid_t) -> UInt64?, stands: Stands? = nil, check: () throws -> Void) throws -> Found? {
   var page: pid_t?, wait = wish.wait
   let found: Result<Found?, Error> = try untilWhole(asked: { _ in page.flatMap(asked) }, pause: { try pause(100, check) }, {
     defer { wait = 0 }
-    return Result { try search(wish, sight, wait: wait, saw: { page = $0.page ? $0.place.pid : nil }, check: check) }
+    return Result { try search(wish, sight, wait: wait, saw: { page = $0.page ? $0.place.pid : nil }, stands: stands, check: check) }
   }, lacks: {
     switch $0 {
     case let .success(found): return found?.hits.contains(where: \.lacks) == true
@@ -113,8 +122,8 @@ func searchWhole(_ wish: Wish, _ sight: Sight, asked: (pid_t) -> UInt64?, check:
 }
 
 /// Looks again and again until each name means exactly one element; nil when something was to be gone and is.
-func search(_ wish: Wish, _ sight: Sight, wait: Int? = nil, saw: (Round) -> Void = { _ in }, check: () throws -> Void) throws -> Found? {
-  var end = nowNs() + UInt64(wait ?? wish.wait) * 1_000_000, wide: UInt64 = 0, brought = [AXUIElement?](repeating: nil, count: wish.named.count), missing = 0
+func search(_ wish: Wish, _ sight: Sight, wait: Int? = nil, saw: (Round) -> Void = { _ in }, stands: Stands? = nil, check: () throws -> Void) throws -> Found? {
+  var end = nowNs() + UInt64(wait ?? wish.wait) * 1_000_000, wide: UInt64 = 0, brought = [AXUIElement?](repeating: nil, count: wish.named.count), missing = 0, titledIn: CGWindowID?
   var complete = false, page = false, sure = true
   while true {
     var why = Refused(.changed, "It is still there.") // these words are STILL_THERE in src/server/desktop.step.ts
@@ -129,30 +138,35 @@ func search(_ wish: Wish, _ sight: Sight, wait: Int? = nil, saw: (Round) -> Void
         if missing == 1 { try pause(40, check); continue }
       } else {
         var hits: [Seen] = []
+        let title = wish.any ? titled(wish.named[0], round.place) : nil, again = title != nil && titledIn == round.place.windowId
+        titledIn = title == nil ? nil : round.place.windowId
         for (i, n) in wish.named.enumerated() {
           var choice = try choose(n, any: wish.any, round, brought: brought[i], sight, check)
           if case let .no(refused) = choice, wish.scroll, brought[i] == nil {
             do {
-              if let far = try away(n, round, refused.code, &wide, &sure, end, sight, check) {
+              if let (far, place) = try away(n, round, refused.code, &wide, &sure, end, sight, check) {
                 try check() // the owner's hand may be on it by now
+                if let only = wish.scrollIn, only.windowId != place.windowId || only.title != place.title { throw Refused.scrollsElsewhere }
                 sight.bring(far); brought[i] = far.el
                 end = max(end, nowNs() + 400_000_000) // time to see it come
               }
             } catch let e as Refused where e.code == .ambiguous { choice = .no(e) }
           }
+          // Seen twice in a row, as an element is.
+          if case .no = choice, let title { if again { return (round.place, [title]) } else { break } }
           switch choice {
           case let .one(s): hits.append(s)
           case let .no(refused): var r = refused; r.second = i == 1; throw r
           }
         }
+        if hits.isEmpty { try pause(40, check); continue } // only the title, once
         if hits.count == 2 && CFEqual(hits[0].el, hits[1].el) { throw bad("Both ends are the same element.") }
-        try pause(40, check)
-        if hits.allSatisfy({ sight.same($0, round.place) }) { return (round.place, hits) }
+        if try stillThere((round.place, hits), stands, sight, check) { return (round.place, hits) }
         why = Refused(.changed, "It keeps moving.")
       }
-    } catch let e as Refused where [.notFound, .ambiguous, .covered, .disabled, .changed].contains(e.code) { why = e } // may be otherwise in the next round
+    } catch let e as Refused where !e.scrollsElsewhere && [.notFound, .ambiguous, .covered, .disabled, .changed].contains(e.code) { why = e } // may be otherwise in the next round
     if nowNs() >= end {
-      if why.code == .notFound, complete, sure, brought.allSatisfy({ $0 == nil }), var found = try inBar(wish, sight, check) {
+      if why.code == .notFound, complete, sure, brought.allSatisfy({ $0 == nil }), var found = try inBar(wish, sight, stands, check) {
         found.hits[0].lacks = page // `searchWhole` asks once more when the page may not have told all of itself
         return found
       }
@@ -240,14 +254,14 @@ struct ScreenSight: Sight {
     let roots = menus.enumerated().map { Root(el: $1, clip: .infinite, first: true, rank: $0) } + pulled.map { Root(el: $0, clip: .infinite, first: true, rank: menus.count) }
       + ([front.window] + [front.looseField()].compactMap { $0 }).map { Root(el: $0, clip: area, first: false, rank: menus.count) } + top.map { Root(el: $0, clip: .infinite, first: false, rank: menus.count) }
     let got = try gathered(roots, named, whole: whole, check: check)
-    return Round(place: Whereabouts(pid: front.pid, windowId: front.id, frame: front.frame, bundleId: front.bundleId), seen: got.seen, complete: got.complete, page: got.page)
+    return Round(place: Whereabouts(pid: front.pid, windowId: front.id, frame: front.frame, bundleId: front.bundleId, title: front.title), seen: got.seen, complete: got.complete, page: got.page)
   }
   func bar(_ named: Named, check: () throws -> Void) throws -> Round? {
     let front = try Front(pin, on)
     guard front.zone == nil, let bar = axElement(axValue(front.root, kAXMenuBarAttribute)) else { return nil }
     let got = try gathered(axElements(axValue(bar, kAXChildrenAttribute)).map { Root(el: $0, clip: .infinite, first: false) }, [named], whole: false, check: check)
     if pin != nil, !matches(named, got.seen).isEmpty { throw frontOnly }
-    return Round(place: Whereabouts(pid: front.pid, windowId: front.id, frame: front.frame, bundleId: front.bundleId), seen: got.seen, complete: got.complete)
+    return Round(place: Whereabouts(pid: front.pid, windowId: front.id, frame: front.frame, bundleId: front.bundleId, title: front.title), seen: got.seen, complete: got.complete)
   }
   func reaches(_ s: Seen, _ place: Whereabouts, for use: Use?) -> Bool { reach(s, place, use) }
   func isUnderOther(_ s: Seen, _ place: Whereabouts) -> Bool { underOther(s, place) }

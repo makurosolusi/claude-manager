@@ -1,4 +1,4 @@
-import type { QuickFacts, QuickScreen } from "../voice/quick.words.ts";
+import type { QuickFacts } from "../voice/quick.words.ts";
 import { errorText } from "./desktop.deps.ts";
 import type { SeenScreen } from "./quick.steps.ts";
 import type { QuickTurnsDeps } from "./quick.turns.ts";
@@ -39,7 +39,7 @@ export function createQuickAhead(d: Pick<QuickTurnsDeps, "steps" | "facts" | "no
     }));
   }
 
-  async function screen(): Promise<QuickScreen | null> {
+  async function screen(): Promise<SeenScreen | null> {
     if (last?.screen.behind) last = null; // what he speaks about is in front
     if (!last || d.now() - last.at > SCREEN_FRESH_MS) await soon(look(), undefined);
     return last && d.now() - last.at < SCREEN_LAST_MS ? last.screen : null;
@@ -57,7 +57,7 @@ export function createQuickAhead(d: Pick<QuickTurnsDeps, "steps" | "facts" | "no
       void factsOf(managerId);
       if (canLook && d.now() - lookedAt >= AHEAD_MS) void look();
     },
-    read: (managerId: string): Promise<[QuickFacts | null, QuickScreen | null]> => Promise.all([soon(factsOf(managerId), null), screen()]),
+    read: (managerId: string): Promise<[QuickFacts | null, SeenScreen | null]> => Promise.all([soon(factsOf(managerId), null), screen()]),
     /** For typed words: `app` is the program he works in. Without one there is no look: it would hold the Mac under his hand. */
     readTyped: (managerId: string, app: string | null): Promise<[QuickFacts | null, SeenScreen | "gone" | null]> =>
       Promise.all([soon(factsOf(managerId), null), app === null ? null : inside(app)]),

@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { ActResult, Agent, DoneStep, Reason, RunView, Snap, Step } from "../desktop/desktop.types.ts";
+import { type ActResult, type Agent, type DoneStep, type Reason, type RunView, type Shown, type Snap, type Step, UNSEEN } from "../desktop/desktop.types.ts";
 import { SAME_TEXT, unsureText } from "../desktop/desktop.words.ts";
 import { restOf } from "./desktop.away.ts";
 import { errorText } from "./desktop.deps.ts";
 import { behindName, inList, refusal, type Refusal } from "./desktop.say.ts";
-import { createStepper, type Filled, type Front, type Job, type Mark, RUN_MAX_MS, type StepHost, type Stopped, TEXT_ONCE, type Turn } from "./desktop.step.ts";
+import { createStepper, type Filled, type Job, type Mark, RUN_MAX_MS, type StepHost, type Stopped, TEXT_ONCE, type Turn } from "./desktop.step.ts";
 import type { Tidy } from "./desktop.tidy.ts";
 
 // Lists of steps (`desktop do`; docs/plans/desktop-fast-t2140.md, section 3): one step after the other, ended by the first that does
@@ -42,8 +42,8 @@ interface Run {
   steps: Step[];
   /** Steps of the list as the agent wrote it that were done before this rest of it. */
   before: number;
-  /** The window the kept rest belongs to. */
-  from: Front | null;
+  /** Its caller looks itself: no last look. */
+  look?: false;
   done: RunView["done"];
   /** Fields filled in a row after those, told only when their texts still stand. `once`: the helper owes the second look. */
   fills: { step: FillStep; done: DoneStep; once: boolean }[];
@@ -65,8 +65,8 @@ interface Run {
 type FillStep = Extract<Step, { do: "act" }> & { act: Extract<Extract<Step, { do: "act" }>["act"], { verb: "fill" }> };
 const isFill = (s: Step | undefined): s is FillStep => s?.do === "act" && s.act.verb === "fill" && !s.end;
 
-/** What a list begins with; `from` and `before` as in Run, `behind` and `app` as in Turn, `back` as in Job. */
-type Start = Pick<Run, "steps" | "before" | "from"> & Pick<Turn, "behind" | "app"> & Pick<Job, "back"> & { snap?: string };
+/** What a list begins with; `before` and `look` as in Run, `behind` and `app` as in Turn, the others as in Job. */
+type Start = Pick<Run, "steps" | "before" | "look"> & Pick<Turn, "behind" | "app"> & Pick<Job, "shown" | "back" | "snap">;
 interface Rest extends Start { agent: string; until: number }
 
 export function createRuns(host: RunHost) {
@@ -75,6 +75,8 @@ export function createRuns(host: RunHost) {
   const sleepers = new Set<() => void>();
   let rest: Rest | null = null;
   let drops = 0;
+  /** The job of the newest list, when that one ended without a stop: a list that goes on with its answer works on with a copy. */
+  let last: Job | null = null;
 
   function sleep(ms: number): Promise<void> {
     return new Promise((resolve) => {
@@ -141,29 +143,34 @@ export function createRuns(host: RunHost) {
 
   // ---- at work ----
 
-  function begin(agent: Agent, { steps: list, before, from, snap, behind, app, back }: Start, by: number, signal?: AbortSignal): Promise<ActResult> {
-    const now = deps.now();
+  function begin(agent: Agent, { steps: list, before, shown, look, snap, behind, app, back }: Start, by: number, signal?: AbortSignal, on?: Job): Promise<ActResult> {
+    const now = deps.now(), until = now + RUN_MAX_MS, was = host.mark();
     const gone = () => run.left || (run.waiting === 0 && deps.now() - run.quietSince >= ASK_AGAIN_MS);
-    const job: Job = { turn: { agent, was: host.mark(), gone, behind, app }, snap, bound: null, ...(back ? { back } : {}), stirred: false, until: now + RUN_MAX_MS };
-    const run: Run = { id: randomUUID(), job, steps: list, before, from, done: [], fills: [], drops, started: now, over: null, waiting: 0, quietSince: now, left: false, finished: Promise.resolve() };
+    // His hand between two lists of one answer counts as within one.
+    const job: Job = on ? { ...on, turn: { ...on.turn, was: { ...was, hands: on.turn.was.hands }, gone }, snap, until } : { turn: { agent, was, gone, behind, app }, snap, bound: null, shown, ...(back ? { back } : {}), stirred: false, until };
+    last = null;
+    const run: Run = { id: randomUUID(), job, steps: list, before, look, done: [], fills: [], drops, started: now, over: null, waiting: 0, quietSince: now, left: false, finished: Promise.resolve() };
     runs.set(run.id, run);
-    run.finished = host.inTurn(job.turn, () => work(run));
+    run.finished = host.inTurn(job.turn, () => work(run, !on));
     return answer(run, 0, by, signal);
   }
 
   /** Never throws: whatever happens, the caller reads which steps were done. */
-  async function work(run: Run): Promise<void> {
+  async function work(run: Run, fresh: boolean): Promise<void> {
     run.started = deps.now();
     run.job.until = run.started + RUN_MAX_MS;
-    let stop: Stopped | null;
+    let stop: Stopped | null, left: Rest | undefined;
     try {
+      if (fresh) run.job.book = host.tidy.begin(run.job.turn);
       stop = await stepAll(run);
       stop = (await prove(run)) ?? stop; // a field that was cut comes before whatever stopped the list after it
       if (stop) run.stop = { line: run.steps[run.done.length]!.line, ...stop };
       if (stop && isAway(stop)) host.putAway(run.job.turn);
       if (stop && "refused" in stop.why && stop.why.refused === "asking" && !run.done.length && kept()) run.stop!.why = { ...stop.why, message: NOT_BEGUN };
-      else if (stop) await keepRest(run, stop.why);
+      else if (stop) left = await keepRest(run, stop.why, fresh);
       if (!stop || !noLook(stop)) run.snap = await lastLook(run);
+      // Bound to no window, the rest belongs to the one its agent is shown now.
+      if (left && run.snap && !run.job.bound) left.shown = run.snap;
     } catch (err) {
       tell(run, []);
       console.error(`desktop: list ${run.id}, step ${run.before + run.done.length + 1} of ${run.before + run.steps.length}: ${errorText(err)}`);
@@ -173,17 +180,13 @@ export function createRuns(host: RunHost) {
     await host.tidy.end(run.job).catch((err) => console.error(`desktop: list ${run.id}: look at what it opened: ${errorText(err)}`));
     const { behind, app } = run.job.turn;
     if (run.stop) run.stop.why = inList(run.stop.why, behind === undefined ? undefined : app);
+    else if (run.drops === drops) last = run.job;
     run.over = deps.now();
   }
 
   async function stepAll(run: Run): Promise<Stopped | null> {
     const { job, steps: list } = run;
     const { turn } = job;
-    job.book = host.tidy.begin(turn);
-    if (run.from && !opensOwn(list[0]!, turn)) {
-      const no = await sameWindow(run, run.from);
-      if (no) return { why: no };
-    }
     for (let i = 0; i < list.length; i++) {
       const s = list[i]!;
       // Before a step that may empty or close the form.
@@ -236,45 +239,31 @@ export function createRuns(host: RunHost) {
     return { why: refusal("not-as-typed", { typed: [...cut[0]!.act.text].length, began: true }) };
   }
 
-  /** The rest goes on only where it stopped. */
-  async function sameWindow({ job }: Run, from: Front): Promise<Refusal | null> {
-    const no = steps.ended(job);
-    if (no) return no;
-    if (await steps.goBack(job)) return steps.ended(job); // the window it stopped in has closed; it goes on in the one before
-    const got = await steps.front(job.turn);
-    if ("no" in got) return got.no;
-    if (got.front.pid !== from.pid || got.front.windowId !== from.windowId) return refusal("see-first");
-    steps.bindTo(job, got.front); // now: a program that comes to the front after this is another one
-    return steps.ended(job);
-  }
-
-  /** These name the program or window to work in, so it does not matter what is in front now. */
-  const opensOwn = (step: Step, turn: Turn) => step.do === "app" || (turn.behind === undefined && (step.do === "front" || step.place?.at === "window"));
-
   /** The window at work is put away. One that only a step named is not waited for. */
   const isAway = ({ why }: Stopped) => "refused" in why && why.refused === "away" && !why.elsewhere;
   /** A silent helper shows nothing, and neither does a window that is put away. */
   const noLook = (stop: Stopped) => isAway(stop) || ("refused" in stop.why && stop.why.refused === "helper");
 
-  async function keepRest(run: Run, why: Stopped["why"]): Promise<void> {
+  async function keepRest(run: Run, why: Stopped["why"], fresh: boolean): Promise<Rest | undefined> {
     if ("refused" in why && (why.began || NO_REST_AFTER.has(why.refused))) return;
-    const { turn } = run.job;
-    // Not bound after steps that were done: they left it open what is in front, and the rest finds out.
-    let from = run.job.bound ?? (run.done.length ? null : run.from);
+    const { turn, bound } = run.job;
+    let shown: Shown | null = bound ?? run.job.shown;
     // The steps before may have opened another window of the same program.
-    if (run.job.bound && !turn.gone() && ("held" in why || !host.recheck(turn))) {
+    if (bound && !turn.gone() && ("held" in why || !host.recheck(turn))) {
       const got = await steps.front(turn);
-      if ("front" in got && got.front.pid === run.job.bound.pid) from = got.front;
+      if ("front" in got && got.front.pid === bound.pid) shown = got.front;
     }
+    if (!fresh || run.done.length) shown ??= UNSEEN;
     if (run.drops !== drops) return;
-    rest = { agent: turn.agent.id, steps: run.steps.slice(run.done.length), before: run.before + run.done.length, from, snap: run.job.snap, behind: turn.behind, app: turn.app, ...(run.job.back?.length ? { back: run.job.back } : {}), until: deps.now() + KEEP_MS };
+    return rest = { agent: turn.agent.id, steps: run.steps.slice(run.done.length), before: run.before + run.done.length, shown, look: run.look, snap: run.job.snap, behind: turn.behind, app: turn.app, ...(run.job.back?.length ? { back: run.job.back } : {}), until: deps.now() + KEEP_MS };
   }
 
-  /** How the window looks at the end; undefined when it may not be looked at now. */
-  async function lastLook({ job }: Run): Promise<Snap | undefined> {
+  /** How the window looks at the end; undefined when it may not be looked at now, or its caller looks itself. */
+  async function lastLook({ job, look }: Run): Promise<Snap | undefined> {
     const { turn } = job;
     if (host.recheck(turn) || turn.gone() || typeof turn.behind === "string") return; // a name: that window was never found
     await steps.goBack(job);
+    if (look === false) return;
     await steps.settle(job); // when it stays restless, the look is as good as it gets
     if (host.recheck(turn) || turn.gone()) return;
     const got = await host.take(turn);
@@ -290,15 +279,18 @@ export function createRuns(host: RunHost) {
   // ---- calls ----
 
   function drop(agentId?: string) {
-    if (agentId !== undefined && rest?.agent !== agentId && !working(agentId)) return;
-    rest = null;
+    if (agentId !== undefined && rest?.agent !== agentId && last?.turn.agent.id !== agentId && !working(agentId)) return;
+    rest = last = null;
     drops++;
   }
 
   return {
-    start(agent: Agent, { steps: list, snap, behind }: Pick<Start, "steps" | "snap"> & { behind?: string }, by: number, signal?: AbortSignal): Promise<ActResult> {
+    /** `shown`, `goesOn`: as in AgentCall. Without the job of the list before it nothing is known of its window, and the agent has to look. */
+    start(agent: Agent, { steps: list, shown, snap, behind, look, goesOn }: Pick<Start, "steps" | "shown" | "snap" | "look"> & { behind?: string; goesOn?: true }, by: number, signal?: AbortSignal): Promise<ActResult> | ActResult {
+      const on = goesOn && last?.turn.agent.id === agent.id && (last.turn.behind === undefined) === (behind === undefined) ? last : undefined;
+      if (goesOn && !on) return refusal("see-first");
       rest = null;
-      return begin(agent, { steps: list, before: 0, from: null, snap, behind, app: behind }, by, signal);
+      return begin(agent, { steps: list, before: 0, shown, look, snap, behind, app: behind }, by, signal, on);
     },
     /** This agent has a rest of a list kept. */
     rests: (agentId: string) => kept()?.agent === agentId,
@@ -332,6 +324,12 @@ export function createRuns(host: RunHost) {
       return run.over === null ? view(run, run.done.length) : null;
     },
     bind: steps.bind,
+    /** Before a look by who drives lists: waits until the window stands still. One that stays restless, or is gone, is the look's to tell. */
+    async calm(turn: Turn): Promise<Refusal | null> {
+      last = null;
+      await steps.settle({ turn, bound: null, shown: null, stirred: true, until: deps.now() + RUN_MAX_MS });
+      return host.recheck(turn) ?? (turn.gone() ? refusal("see-first") : null);
+    },
     openPlace: steps.openPlace,
     /** A list works, or its rest waits. */
     waits: () => kept() !== null || working() !== undefined,
@@ -339,6 +337,8 @@ export function createRuns(host: RunHost) {
     nudge,
     /** The rest is void: of everybody, or only of this agent. */
     drop,
+    /** Nobody holds the Mac: his hands are not counted now, so no list goes on with the one before. A rest finds its window by itself. */
+    freed: () => void (last = null),
     /** Nothing can be asked for any more. */
     clear() {
       drop();

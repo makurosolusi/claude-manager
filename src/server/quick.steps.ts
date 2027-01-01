@@ -1,8 +1,9 @@
 import { withNeeds } from "../desktop/desktop.controls.ts";
 import { badSteps, BROWSER_IDS } from "../desktop/desktop.gate.ts";
 import { lookText } from "../desktop/desktop.look.ts";
+import { opener } from "../desktop/desktop.opened.ts";
 import { parseSteps } from "../desktop/desktop.steps.ts";
-import type { ActResult, Agent, AgentCall, Reason, Snap, Step } from "../desktop/desktop.types.ts";
+import { type ActResult, type Agent, type AgentCall, type Reason, type Shown, type Snap, type Step, UNSEEN } from "../desktop/desktop.types.ts";
 import type { QuickWhy } from "../voice/quick.types.ts";
 import type { QuickScreen } from "../voice/quick.words.ts";
 import { plainName } from "./desktop.apps.ts";
@@ -14,8 +15,8 @@ import { endsOrder, readLines, WAS_BEHIND } from "./quick.lines.ts";
 // Step lines of a quick order, run through the desktop broker as they arrive: the first at once, later ones gathered into one
 // list. The broker decides everything about the Mac; this only sends, waits and tells what was done.
 
-/** `behind`: seen in a program that need not be in front. */
-export interface SeenScreen extends QuickScreen { app?: string; behind?: true; browser?: true }
+/** `behind`: seen in a program that need not be in front. `window`: for the broker only, never in a prompt, a log or an answer. */
+export interface SeenScreen extends QuickScreen { app?: string; behind?: true; browser?: true; window?: Shown }
 /** Step texts. unsure: sent, or begun, with nothing to show it worked. failed: the one that stopped the list, begun or not; or null.
  *  why: it ended the order (`endsOrder`), or only this round. because: the same for the session, in more words; it may hold text of the screen. begun: `failed` may have happened.
  *  app: the program of the last steps, when known. gone: the program to work in behind is not running. */
@@ -23,14 +24,14 @@ export interface QuickRound { did: string[]; unsure: string[]; left: string[]; f
 /** What the session is shown after a list. picture: base64, for the session alone. blind: there is no window to read, and `screen` only says so.
  *  gone: as in QuickRound. */
 export interface QuickSight { screen: SeenScreen; picture?: string; blind?: true; gone?: string }
-/** `behind`: the program a typed order works in while the page he types in stays in front. */
-export interface QuickOrderHow { typed?: true; behind?: string }
+/** `behind`: the program a typed order works in while the page he types in stays in front. `window`: as `shown` in AgentCall, of the screen in the session's prompt. */
+export interface QuickOrderHow { typed?: true; behind?: string; window?: Shown | null }
 export interface QuickOrder {
   /** Lines added after one failed are left, until the round is over. */
   add(line: string): void;
   /** `over`: no line of this round follows, so one that is held goes now. */
   rest(over?: boolean): Promise<QuickRound>;
-  /** The line added last waits for the next one. */
+  /** No line may go now: what is queued waits for the lines after it. */
   holds(): boolean;
   /** The screen after the last list, with a picture: the places of the next lines belong to it. Null: nothing can be seen. */
   look(): Promise<QuickSight | null>;
@@ -45,6 +46,8 @@ export interface QuickStepsDeps {
   agent?: Agent;
   /** How long a list waits for the owner, another agent or its window; missing: `WAIT_MAX_MS`. Without `agent` only one that began waits. */
   waitMs?: number;
+  /** The caller looks itself after its lists, with `look()`: then no list takes a last look, and that one waits until the window stands still. */
+  ownLook?: true;
 }
 
 export const QUICK_AGENT: Agent = { id: "quick-voice", name: "Voice" };
@@ -52,7 +55,9 @@ const POLL_MS = 2_000, AWAY_POLL_MS = 1_000, WAIT_MAX_MS = 120_000;
 /** He just typed the order: his hand may still move when its first step comes. */
 const HAND_MAX_MS = 15_000;
 /** Refused behind for one of these, a list does not go in front instead. */
-const NOT_IN_FRONT: ReadonlySet<Reason> = new Set(["off", "unsupported", "permission", "busy", "locked", "stopped", "denied", "never", "secure", "paused", "asking"]);
+const NOT_IN_FRONT: ReadonlySet<Reason> = new Set(["off", "unsupported", "permission", "busy", "locked", "stopped", "denied", "never", "secure", "paused", "asking", "see-first"]);
+/** So many lines after the one that opens a tab tell whether an open tab will do: its address, and Enter. */
+const TAB_NEEDS = 2;
 /** How long a cancelled call may still take to answer with what it did. */
 const GRACE_MS = 500;
 const WAITABLE: ReadonlySet<Reason> = new Set(["busy", "paused", "asking", "locked", "away"]);
@@ -70,7 +75,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
   let holding = 0;
 
   const screenOf = (snap: Snap, behind?: string): SeenScreen => ({
-    mac: d.mac(), text: lookText(snap, null), app: behind ?? snap.app,
+    mac: d.mac(), text: lookText(snap, null), app: behind ?? snap.app, window: { bundleId: snap.bundleId, windowId: snap.windowId },
     ...(behind === undefined ? {} : { behind: true }), ...(BROWSER_IDS.has(snap.bundleId?.toLowerCase()) ? { browser: true } : {}),
   });
   const otherUser = (): string | null => {
@@ -109,8 +114,14 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
     const queue: string[] = [];
     /** Undefined: in front, for the rest of the order. */
     let behind = how.behind;
+    /** The window the session was shown last. */
+    let window = how.window;
     /** No line of this round was taken yet. */
     let leading = true;
+    /** No line of this round follows. */
+    let complete = false;
+    /** Where the last list went that went through since the session was last shown the window: one in the same place goes on with it. */
+    let went: "front" | "behind" | null = null;
     let app: string | undefined, gone: string | undefined;
     /** A step of this order may have happened. */
     let moved = false;
@@ -170,7 +181,8 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
 
     /** One list to its end. `todo` loses what was done; what stays is left. Null: all of it went. "front": refused behind before anything began. */
     async function drive(steps: Step[], todo: Map<number, string>, inside?: string, snap?: string): Promise<QuickWhy | "front" | null> {
-      let next: AgentCall = { agent: AGENT, do: "run", steps: withNeeds(steps), ...(snap === undefined ? {} : { snap }), ...(inside === undefined ? {} : { behind: inside }) };
+      const side = inside === undefined ? "front" : "behind";
+      let next: AgentCall = { agent: AGENT, do: "run", steps: withNeeds(steps), ...(snap === undefined ? {} : { snap }), ...(inside === undefined ? {} : { behind: inside }), ...(d.ownLook ? { look: false } : {}), ...(went === side ? { goesOn: true } : window === undefined ? {} : { shown: window }) };
       const all = todo.size;
       let got = 0, waited = 0;
       let waitedFor: Reason | null = null;
@@ -217,7 +229,10 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
             return run.stop.why.refused;
           }
           if (abort.signal.aborted) return "cancelled";
-          if (!run.stop) return null;
+          if (!run.stop) {
+            went = side;
+            return null;
+          }
           no = run.stop.why;
         } else {
           if (abort.signal.aborted) return "cancelled";
@@ -227,7 +242,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
         }
         const reason = reasonOf(no);
         because = "message" in no ? no.message : undefined;
-        if (inside !== undefined && todo.size === all && "refused" in no && !no.began && !NOT_IN_FRONT.has(reason)) {
+        if (inside !== undefined && !went && todo.size === all && "refused" in no && !no.began && !NOT_IN_FRONT.has(reason)) {
           if (notRunning(no)) gone = inside;
           return "front";
         }
@@ -314,7 +329,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
 
     async function pump(): Promise<void> {
       try {
-        while (queue.length && !why && !stuck) {
+        for (let n = ready(); n && !why && !stuck; n = ready()) {
           if (!used) {
             const no = closedMac();
             if (no) {
@@ -324,7 +339,8 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
             used = true;
             holding++;
           }
-          const lines = queue.splice(0);
+          const lines = queue.splice(0, n);
+          leading = false;
           screen = null; // how it looked after an earlier list says nothing about this one
           const read = readLines(lines, shown);
           if (!read.ok) {
@@ -345,6 +361,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
             stop = "helper";
           }
           if (stop) {
+            went = null;
             fail(stop);
             // Refused before the list began, it is the first step that could not be done.
             if (stop !== "cancelled") failed = at ?? (stuck ? ([...todo.values()][0] ?? null) : null);
@@ -366,8 +383,9 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
       /** Seen by the last list, without a picture. */
       const before = screen ? { screen } : null;
       shown = undefined;
+      went = null;
       try {
-        const got = await call({ agent: AGENT, do: "see", image: true, ...(inside === undefined ? {} : { behind: inside }) });
+        const got = await call({ agent: AGENT, do: "see", image: true, ...(inside === undefined ? {} : { behind: inside }), ...(d.ownLook ? { calm: true } : {}) });
         if (!got) return null; // cancelled
         if (got.ok) {
           if (!got.snap) return before;
@@ -402,27 +420,36 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
     /** The next lines are another answer, which knows what failed. */
     function nextRound(): void {
       leading = true;
+      complete = false;
       stuck = failed = null;
       because = begun = undefined;
     }
 
     function start(): void {
-      if (running || !queue.length) return;
+      if (running || !ready()) return;
       running = true;
-      leading = false;
       idle = pump();
     }
 
-    /** `app "<that program>"` before anything else: with a next line it is not needed, so it waits for one. */
-    function holds(): boolean {
-      if (!leading || running || behind === undefined || queue.length !== 1) return false;
-      const one = parseSteps(queue[0]!, { readSvg: () => "" });
-      return one.ok && opens(one.steps[0]);
+    const stepOf = (line: string): Step | undefined => {
+      const one = parseSteps(line, { readSvg: () => "" });
+      return one.ok ? one.steps[0] : undefined;
+    };
+    const opensTab = (step: Step | undefined): boolean => step?.do === "act" && !step.place && opener(step.act) === "tab";
+
+    /** So many queued lines may go now. One that opens a tab waits for those after it, and so does `app "<the program behind>"` before anything else: with a next line it is not needed. */
+    function ready(): number {
+      if (complete || closed) return queue.length;
+      const tab = queue.findIndex((line, i) => i >= queue.length - TAB_NEEDS && opensTab(stepOf(line)));
+      const n = tab < 0 ? queue.length : tab;
+      return n === 1 && leading && opens(stepOf(queue[0]!)) ? 0 : n;
     }
+    const holds = (): boolean => queue.length > 0 && !ready();
 
     function finish(): Promise<QuickRound> {
       closed = true;
       if (!abort.signal.aborted) start();
+      else if (!running) left.push(...queue.splice(0));
       return (final ??= settle().then(async (round) => {
         await free();
         ended = true;
@@ -433,19 +460,24 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
     return {
       add(written) {
         const lines = written.split("\n").map((l) => l.trim()).filter(Boolean);
-        if (closed || why || !lines.length) return;
-        if (stuck) return void left.push(...lines);
+        if (closed || !lines.length) return;
+        if (why || stuck) return void left.push(...lines);
         queue.push(...lines);
-        if (!holds()) start();
+        start();
       },
       rest(over = false) {
         if (final) return final;
         if (!over) return settle();
+        complete = true;
         start();
         return settle().then((round) => (nextRound(), round));
       },
       holds,
-      look: lookAgain,
+      async look() {
+        const sight = await lookAgain();
+        if (sight) window = sight.screen.window ?? UNSEEN;
+        return sight;
+      },
       end: finish,
       cancel() {
         if (!ended && !abort.signal.aborted) {

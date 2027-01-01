@@ -9,8 +9,12 @@ import { createQuickSteps } from "../src/server/quick.steps.ts";
 import { createQuickTurns } from "../src/server/quick.turns.ts";
 import type { QuickCall, QuickOut } from "../src/voice/quick.types.ts";
 import type { QuickFacts } from "../src/voice/quick.words.ts";
+import { desk, makeRig } from "./desktop.rig.ts";
+import { useTempHome } from "./test.home.ts";
 
 // Early spoken words on the real step runner, with a made-up session, Mac and clock. The numbers are the cases of the brief (task #509).
+
+useTempHome();
 
 const BUSY: QuickFacts = { busy: "running tests", sinceMs: 1_000, unanswered: [], lastReply: null, tasks: [], name: null };
 const IDLE: QuickFacts = { ...BUSY, busy: null };
@@ -156,6 +160,41 @@ test("HOLD written after go answers it, also when go opened the turn", async () 
   expect(r.asks[0]!.prompt).toContain("heard 3 s ago");
   await r.write("HOLD");
   expect(await go).toEqual(HELD);
+});
+
+test("a look that comes too late for the question: the first step is for the window in the question, not for the one in front", async () => {
+  const r = makeRig(), mac = desk(r, [{ id: 6, pid: 10, title: "Letter" }, { id: 7, pid: 1, title: "Inbox" }]);
+  const asks: { prompt: string; answer(text: string): void }[] = [], told: string[] = [];
+  const turns = createQuickTurns({
+    session: {
+      start: () => {}, interrupt: () => {}, stop: async () => {},
+      ask: (prompt, onText) => new Promise((resolve) => void asks.push({ prompt, answer: (text) => (onText(text), resolve("done")) })),
+    },
+    mode: createQuickMode({ broker: r.broker, mac: () => "Studio", now: r.rig.now }),
+    steps: createQuickSteps({ broker: r.broker, mac: () => "Studio", after: r.deps.after }),
+    facts: async () => BUSY, say: async () => true, alert: (_id, text) => void told.push(text),
+    past: { keep: () => {}, drop: () => {}, reword: () => {} },
+    mac: () => "Studio", now: r.rig.now, after: r.deps.after, log: (line) => void told.push(line),
+  });
+  const call = (what: QuickCall["do"], turn: number, text?: string) => turns.handle({ do: what, managerId: "m1", page: "p1", turn, text });
+  await call("hint", 1, "halo");
+  await r.rig.advance(100, 50);
+  asks.at(-1)!.answer("PASS");
+  await r.rig.advance(6_000, 250);
+  mac.raise(7);
+  const look = r.rig.on.see!;
+  r.rig.on.see = (f) => new Promise((resolve) => void r.deps.after(1_500, () => resolve(look(f))));
+  await call("hint", 2, "tulis x");
+  await r.rig.advance(1_000, 50);
+  expect(asks).toHaveLength(2);
+  expect(asks[1]!.prompt).toContain("Letter");
+  await r.rig.advance(1_000, 50);
+  asks[1]!.answer('type "x"');
+  const go = call("go", 2);
+  await r.rig.advance(2_000, 50);
+  expect(mac.sent).toEqual([]);
+  expect(JSON.stringify([asks.map((a) => a.prompt), told, await go])).not.toMatch(/windowId|com\.apple/); // the window is told to nobody
+  await call("stop", 2);
 });
 
 test("another voice told with a hint is in the question", async () => {
@@ -415,18 +454,18 @@ test("6: stop during step 2 cancels it, also with a newer turn number and after 
     await r.call("hint", 1, "buka");
     await r.settle();
     const go = r.call("go", 1);
-    await r.write(`${SAFARI}\n${TAB}\n`, open ? { open } : {});
+    await r.write(`${SAFARI}\n${NEXT}\n`, open ? { open } : {});
     await r.advance(60);
     expect((await go).more).toBe(true);
     const stop = r.call("stop", 7);
     await r.advance(600);
     expect((await stop).more).toBe(false);
-    if (open) await r.write(`${NEXT}\n`);
+    if (open) await r.write(`${TAB}\n`);
     expect(await r.call("more", 1)).toEqual({ kind: "steps", mac: "Studio", did: [SAFARI], more: false });
     await r.advance(60_000);
-    expect(r.lists).toEqual([[SAFARI], [TAB]]);
+    expect(r.lists).toEqual([[SAFARI], [NEXT]]);
     expect(r.alerts.length).toBe(1);
-    expect(r.alerts[0]).toContain(`he stopped it. Done: ${SAFARI}. Not done: ${TAB}.`);
+    expect(r.alerts[0]).toContain(`he stopped it. Done: ${SAFARI}. Not done: ${NEXT}.`);
   }
 });
 

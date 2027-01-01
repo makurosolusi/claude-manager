@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { HelperError } from "../src/desktop/desktop.client.ts";
 import type { Agent, AgentCall, Named } from "../src/desktop/desktop.types.ts";
-import { createQuickSteps, QUICK_AGENT, type QuickRound, type QuickStepsDeps } from "../src/server/quick.steps.ts";
-import { A, B, makeRig, MIN, NEVER, probeOf, type Rig, see, settle } from "./desktop.rig.ts";
+import { createQuickSteps, QUICK_AGENT, type QuickOrderHow, type QuickRound, type QuickStepsDeps } from "../src/server/quick.steps.ts";
+import { A, B, desk, makeRig, MIN, NEVER, probeOf, type Rig, see, settle, type Win } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Spoken step lines on the real broker with a fake helper and clock. The numbers are the cases of the brief (task #504).
@@ -391,6 +391,201 @@ test("steps for another agent run and look as that agent, and leave the Mac to i
   await order.end();
   expect(calls.every((c) => c.agent === A && c.do !== "release")).toBe(true);
   expect(r.broker.view().user?.id).toBe(A.id);
+});
+
+test("only for a caller that looks itself no list looks and the one look is calm; a spoken order sends what it always did", async () => {
+  for (const own of [true, false]) for (const behind of [undefined, "Mail"]) {
+    const r = makeRig(), calls: AgentCall[] = [];
+    onScreen(r);
+    const steps = createQuickSteps({ broker: { view: r.broker.view, agent: (call, signal) => (calls.push(call), r.broker.agent(call, signal)) }, mac: () => "Studio", after: r.deps.after, agent: A, ...(own ? { ownLook: true } : {}) });
+    const order = steps.order(behind ? { behind } : {});
+    order.add('click "One"');
+    order.add('click "Two"');
+    const round = order.rest(true);
+    await r.rig.advance(6_000, 250);
+    const { did, screen, app } = await round;
+    expect([did, screen === null, app]).toEqual([['click "One"', 'click "Two"'], own, own && !behind ? undefined : "Mail"]);
+    const sight = order.look();
+    await r.rig.advance(2_000, 250);
+    expect((await sight)?.picture).toBe("cGlj");
+    const where = behind ? ["behind"] : [];
+    const list = ["agent", "do", "steps", ...where, ...(own ? ["look"] : [])];
+    expect(calls.map((c) => Object.keys(c))).toEqual([list, [...list, "goesOn"], ["agent", "do", "image", ...where, ...(own ? ["calm"] : [])]]);
+    if (own) expect(calls).toMatchObject([{ look: false }, { look: false }, { do: "see", image: true, calm: true }]);
+  }
+});
+
+// ---- several lists are one answer (T-2740; the numbers are the cases of its brief) ----
+
+/** An order on a small Mac; each line is added once the one before it is through. */
+function onDesk(wins: Win[], how?: QuickOrderHow, agent?: Agent) {
+  const r = makeRig(), calls: AgentCall[] = [], mac = desk(r, wins);
+  mac.page = ["Ok"];
+  const order = createQuickSteps({ broker: { view: r.broker.view, agent: (call, signal) => (calls.push(call), r.broker.agent(call, signal)) }, mac: () => "Studio", after: r.deps.after, agent }).order(how);
+  const time = async <T>(p: Promise<T>): Promise<T> => (await r.rig.advance(6_000, 250), p);
+  const say = async (...lines: string[]) => {
+    for (const line of lines) await time(Promise.resolve(order.add(line)));
+  };
+  return { r, mac, order, calls, time, say };
+}
+const letter = (): Win => ({ id: 6, pid: 10, title: "Letter" }), inbox = (): Win => ({ id: 7, pid: 1, title: "Inbox" });
+const github = (): Win => ({ id: 8, pid: 20, title: "", tabs: ["News", "GitHub"] });
+
+for (const agent of [undefined, A])
+  test(`answer 2: a program that came in front between two lines gets nothing of the second (${agent ? "an agent" : "the voice"})`, async () => {
+    const q = onDesk([letter(), inbox()], undefined, agent);
+    await q.say('click "Ok"');
+    q.mac.raise(7);
+    await q.say('type "x"');
+    expect(await q.time(q.order.end())).toMatchObject({ did: ['click "Ok"'], left: ['type "x"'], why: "other-app" });
+    expect(q.mac.sent).toEqual(["click 6"]);
+  });
+
+test("answer 5: behind, a step that fails goes in front only while no list of the answer went through", async () => {
+  for (const first of [true, false]) {
+    const q = onDesk([letter(), inbox()], { behind: "Mail" });
+    if (first) await q.say('click "Ok"');
+    await q.say('click "Gone"');
+    expect(await q.time(q.order.rest(true))).toMatchObject({ did: first ? ['click "Ok"'] : [], left: ['click "Gone"'], failed: 'click "Gone"', why: "not-found" });
+    expect([first, q.mac.ids(), q.r.rig.last("find")!.behind]).toEqual([first, first ? [6, 7] : [7, 6], first ? { pid: 1, windowId: 7 } : undefined]);
+    const from = q.r.rig.calls.length;
+    await q.say('click "Ok"');
+    expect(q.r.rig.calls.slice(from).find((c) => c.m === "front")!.fields).toEqual(first ? { behind: "Mail" } : {});
+    await q.time(q.order.end());
+  }
+});
+
+test("answer 6: a line that opens a tab waits for the address and Enter, and goes at the end without them", async () => {
+  const q = onDesk([github()]);
+  await q.say("key cmd+t", 'type "github.com"');
+  expect([q.order.holds(), q.calls]).toEqual([true, []]);
+  await q.say("key enter");
+  expect(q.order.holds()).toBe(false);
+  expect([q.mac.sent, q.mac.tabs(8)]).toEqual([["click 8"], ["News", "GitHub"]]);
+  expect(await q.time(q.order.rest(true))).toMatchObject({ did: ["key cmd+t", 'type "github.com"', "key enter"], left: [], why: null });
+  await q.say('click "Ok"', "key cmd+t");
+  expect([q.order.holds(), q.mac.sent.length]).toEqual([true, 2]); // the click is not held up
+  expect(await q.time(q.order.rest(true))).toMatchObject({ did: ['click "Ok"', "key cmd+t"], left: [] });
+  expect(q.mac.sent).toEqual(["click 8", "click 8", "cmd+t 8"]);
+  await q.say("key cmd+t");
+  expect(await q.order.cancel()).toMatchObject({ did: [], left: ["key cmd+t"], why: "cancelled" });
+});
+
+test("answer 6: a tab line that comes while a list runs waits in the same way, and the lines before it do not", async () => {
+  const q = onDesk([github()]);
+  q.order.add("wait 1s");
+  q.order.add('click "Ok"');
+  q.order.add("key cmd+t");
+  expect(q.order.holds()).toBe(false);
+  await q.time(Promise.resolve());
+  expect([q.order.holds(), q.mac.sent]).toEqual([true, ["click 8"]]);
+  await q.say('type "github.com"', "key enter");
+  expect(q.mac.sent).toEqual(["click 8", "click 8"]);
+  q.order.add("wait 1s");
+  q.order.add("key cmd+t");
+  expect(await q.time(q.order.end())).toMatchObject({ did: expect.arrayContaining(["key cmd+t"]), left: [], why: null });
+  expect(q.mac.sent.at(-1)).toBe("cmd+t 8");
+});
+
+for (const agent of [undefined, A])
+  test(`shown 2: a program that came in front after the look gets nothing of the first line (${agent ? "an agent" : "the voice"})`, async () => {
+    const q = onDesk([letter(), inbox()], undefined, agent);
+    await q.time(q.order.look());
+    q.mac.raise(7);
+    await q.say('type "x"');
+    expect(await q.time(q.order.rest(true))).toMatchObject({ did: [], left: ['type "x"'], why: "see-first" });
+    expect(q.mac.sent).toEqual([]);
+    await q.time(q.order.look());
+    await q.say('type "x"');
+    expect(await q.time(q.order.end())).toMatchObject({ did: ['type "x"'], left: [], why: null });
+    expect(q.mac.sent).toEqual(["type 7"]);
+  });
+
+const windowOf = (windowId: number) => ({ bundleId: "com.apple.TextEdit", windowId });
+
+for (const agent of [undefined, A])
+  test(`answer 9: his click between two lines holds the second back; then it goes in the window of the first, or the session looks again (${agent ? "an agent" : "the voice"})`, async () => {
+    for (const back of [true, false]) {
+      const q = onDesk([letter(), inbox()], { window: windowOf(6) }, agent);
+      await q.say('click "Ok"');
+      q.mac.ownerClicks(7);
+      q.order.add('type "x"');
+      await q.r.rig.advance(2_000, 250);
+      expect([back, q.mac.sent]).toEqual([back, ["click 6"]]);
+      if (back) q.mac.raise(6);
+      await q.r.rig.advance(12_000, 250);
+      const round = await q.time(q.order.rest(true));
+      expect([back, round.did, round.left, round.why]).toEqual(back ? [true, ['click "Ok"', 'type "x"'], [], null] : [false, ['click "Ok"'], ['type "x"'], "see-first"]);
+      if (!back) {
+        await q.time(q.order.look());
+        await q.say('type "x"');
+      }
+      await q.time(q.order.end());
+      expect([back, q.mac.sent]).toEqual([back, ["click 6", back ? "type 6" : "type 7"]]);
+    }
+  });
+
+test("shown 3: an order begins in the window its session was shown, whatever the broker showed since; given none, in what is in front", async () => {
+  for (const [window, sent] of [[windowOf(6), []], [null, ["type 7"]]] as const) {
+    const q = onDesk([letter(), inbox()], { window });
+    q.mac.raise(7);
+    if (window) await see(q.r, QUICK_AGENT); // a look that came too late for its session
+    await q.say('type "x"');
+    expect([await q.time(q.order.rest(true)), q.mac.sent]).toMatchObject([{ why: window && "see-first" }, [...sent]]);
+    await q.time(q.order.look());
+    await q.say('type "y"');
+    expect([await q.time(q.order.end()), q.mac.sent]).toMatchObject([{ why: null }, [...sent, "type 7"]]);
+  }
+});
+
+test("shown 5: told that there is no window to read, a session writes for none: what comes in front gets nothing unless a line names its program", async () => {
+  for (const named of [false, true]) {
+    const q = onDesk([letter(), inbox()]);
+    await q.say('click "Ok"');
+    await q.time(q.order.rest(true));
+    const look = q.r.rig.on.see;
+    q.r.rig.on.see = () => { throw new HelperError("changed", "The app in front has no open window."); };
+    expect(await q.time(q.order.look())).toMatchObject({ blind: true });
+    q.r.rig.on.see = look;
+    q.mac.raise(7);
+    await q.say(...(named ? ['app "Mail"'] : []), 'type "x"');
+    expect([named, await q.time(q.order.end())]).toMatchObject([named, named ? { left: [], why: null } : { did: [], left: ['type "x"'], why: "see-first" }]);
+    expect([named, q.mac.sent]).toEqual([named, ["click 6", ...(named ? ["type 7"] : [])]]);
+  }
+});
+
+test("shown 4: behind, another window of the program than the session was shown gets nothing, and the order does not go in front for it", async () => {
+  const q = onDesk([github(), { id: 5, pid: 10, title: "Note" }, letter()], { behind: "TextEdit", window: windowOf(6) });
+  await q.say('click "Ok"');
+  expect(await q.time(q.order.rest(true))).toMatchObject({ did: [], left: ['click "Ok"'], why: "see-first" });
+  expect([q.mac.sent, q.mac.ids()]).toEqual([[], [8, 5, 6]]);
+  await q.time(q.order.look());
+  await q.say('click "Ok"');
+  expect(await q.time(q.order.end())).toMatchObject({ did: ['click "Ok"'], why: null });
+  expect([q.mac.sent, q.mac.ids()]).toEqual([["click 5"], [8, 5, 6]]);
+});
+
+test("answer 8: after a look the next list works in what is in front then", async () => {
+  const q = onDesk([letter(), inbox()]);
+  await q.say('click "Ok"');
+  await q.time(q.order.rest(true));
+  q.mac.raise(7);
+  await q.time(q.order.look());
+  await q.say('click "Ok"', 'click "Ok"');
+  expect(await q.time(q.order.end())).toMatchObject({ left: [], why: null });
+  expect(q.mac.sent).toEqual(["click 6", "click 7", "click 7"]);
+});
+
+test("lines that come after the owner's No are told as left, and not run", async () => {
+  const q = quick();
+  const order = q.steps.order();
+  order.add('click "Send"');
+  await q.run(Promise.resolve(), 1_000);
+  q.r.broker.answer(q.r.broker.view().ask!.id, false);
+  await q.run(Promise.resolve());
+  order.add('click "Close"');
+  expect(await order.end()).toMatchObject({ did: [], left: ['click "Send"', 'click "Close"'], why: "denied" });
+  expect(pressed(q.r)).toBe(0);
 });
 
 /** One list of `agent` (missing: a spoken order) as its first, while something is in its way for 4 s. */

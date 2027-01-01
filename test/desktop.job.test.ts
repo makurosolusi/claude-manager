@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { GOAL_MAX, JOB_CLOSED, JOB_ENDED, JOB_NO_SESSION, JOB_NO_STEPS, JOB_RUNS, JOB_TOO_LONG, JOB_TOO_MANY, JOB_UNASKED, NO_JOB, NOT_SEEN, ONLY_LOOKED, SAID, SAY_STEPS, badGoal, firstPrompt, jobText, onlyLooked, unchecked } from "../src/desktop/desktop.job.words.ts";
 import { HelperError } from "../src/desktop/desktop.client.ts";
-import type { ActResult, Agent, AgentCall, JobView, Named } from "../src/desktop/desktop.types.ts";
+import { type ActResult, type Agent, type AgentCall, type JobView, type Named, UNSEEN } from "../src/desktop/desktop.types.ts";
 import { askedLine, SAME_TEXT } from "../src/desktop/desktop.words.ts";
 import { createDesktopJobs, readAnswer } from "../src/server/desktop.job.ts";
 import { refusal } from "../src/server/desktop.say.ts";
@@ -34,8 +34,8 @@ function onScreen(r: Rig) {
   };
 }
 
-/** An answer of the session, null for a session that fails, or a function that gives one later. */
-type Said = string | null | (() => Promise<string | null>);
+/** An answer of the session, null for a session that fails, or a function that gives one later; `write` sends text before its last. */
+type Said = string | null | ((write: (text: string) => void) => Promise<string | null>);
 
 function jobs(said: Said[], r: Rig = makeRig()) {
   onScreen(r);
@@ -59,10 +59,12 @@ function jobs(said: Said[], r: Rig = makeRig()) {
         session.log.push("ask");
         prompts.push({ text, ...(picture ? { picture } : {}) });
         const next = said.length > 1 ? said.shift()! : said[0]!;
-        const answer = typeof next === "function" ? await Promise.race([next(), new Promise<null>((resolve) => (cut = () => resolve(null)))]) : next;
-        if (answer === null) return "failed";
-        onText(answer);
-        return "done";
+        let over = false;
+        const write = (said: string) => void (over || (said.match(/[^]{1,3}/g) ?? []).forEach((piece) => onText(piece))); // never a whole line at once
+        const answer = typeof next === "function" ? await Promise.race([next(write), new Promise<null>((resolve) => (cut = () => resolve(null)))]) : next;
+        if (answer !== null) write(answer);
+        over = true;
+        return answer === null ? "failed" : "done";
       },
       interrupt: () => (session.interrupts++, cut()),
       stop: async () => void session.log.push("stop"),
@@ -120,6 +122,24 @@ test("2: DONE beside steps is not believed: they run, the window is looked at, a
   expect(q.calls.filter((c) => c.do === "see").length).toBeGreaterThanOrEqual(3);
 });
 
+test("the first steps are for the window the session was shown; told that there is none, it does nothing in one that comes before it has seen it; no prompt or answer names one", async () => {
+  for (const blind of [false, true]) {
+    const q = jobs(['click "One"', 'click "Two"', "DONE ok"]), see = q.r.rig.on.see;
+    if (blind) q.r.rig.on.see = () => {
+      q.r.rig.on.see = see;
+      throw new HelperError("not-found", "No window.");
+    };
+    const got = await q.run(q.start()), window = { bundleId: "com.apple.mail", windowId: 1 };
+    expect(viewOf(got).did).toEqual([...(blind ? [] : ['click "One"']), 'click "Two"']);
+    expect(q.r.rig.count("act")).toBe(blind ? 1 : 2);
+    if (blind) expect(q.prompts[1]!.text).toContain(`could not be done: click "One"\nWhy (may quote the screen): The screen changed.`);
+    expect([q.prompts[0]!.text.includes("Inbox"), q.prompts[1]!.text.includes("Inbox")]).toEqual([!blind, true]);
+    expect(q.calls.flatMap((c) => (c.do === "run" ? [c.shown] : []))).toEqual([blind ? UNSEEN : window, window]);
+    expect(JSON.stringify(q.prompts)).not.toMatch(/windowId|com\.apple/);
+    expect(jobText(viewOf(got), "/x/seen.jpg")).not.toMatch(/windowId|com\.apple/);
+  }
+});
+
 test("2: DONE before anything was seen is not believed either", async () => {
   const r = makeRig();
   const q = jobs(["DONE 5", "DONE 5"], r);
@@ -156,7 +176,7 @@ test("after only opening a program DONE is asked about once; the steps then run"
   const q = jobs(['app "TextEdit"', "DONE written", 'key cmd+n\ntype "a"', "DONE written"]);
   const job = viewOf(await q.run(q.start()));
   expect(job.end).toEqual({ done: true, text: "written", said: true });
-  expect(q.lists().flat()).toContain('type "a"');
+  expect(q.lists().flat()).toContain("key cmd+n"); // the fake window does not know this key, so the step after it is left
   expect(q.prompts).toHaveLength(4);
   expect(q.prompts.filter((p) => p.text.includes(ONLY_LOOKED))).toHaveLength(1);
 });
@@ -553,6 +573,119 @@ test("the owner's hand moves before the first list: the job waits for it and goe
   await r.rig.advance(20_000, 250);
   await p;
   expect(viewOf(await q.more())).toMatchObject({ did: ['click "One"'], end: { done: true, text: "ok" } });
+});
+
+// ---- steps run while the model writes ----
+
+const GAP = 2_700;
+/** An answer in parts, GAP apart, the first at once. A null at the end: the session fails then. */
+const parts = (r: Rig, ...all: (string | null)[]): Said => async (write) => {
+  for (const part of all.slice(0, -1)) {
+    write(part!);
+    await new Promise<void>((resolve) => void r.deps.after(GAP, resolve));
+  }
+  return all.at(-1)!;
+};
+const acts = (q: ReturnType<typeof jobs>) => q.r.rig.count("act");
+
+test("a step runs once its line is complete, and once only; a DONE in two parts is no step", async () => {
+  const r = makeRig();
+  const q = jobs([parts(r, 'click "1"\ncli', 'ck "2"', "\nDO", "NE all"), "DONE ok"], r);
+  const p = q.start();
+  const seen: unknown[] = [];
+  for (let i = 0; i < 3; i++) {
+    await r.rig.advance(GAP - 100, 100);
+    seen.push([q.lists().flat(), acts(q)]);
+    await r.rig.advance(100, 100);
+  }
+  expect(seen).toEqual([[['click "1"'], 1], [['click "1"'], 1], [['click "1"', 'click "2"'], 2]]);
+  expect(viewOf(await q.run(p))).toMatchObject({ did: ['click "1"', 'click "2"'], left: [], end: { done: true, text: "ok" } });
+  expect([q.lists(), acts(q), q.prompts.length]).toEqual([[['click "1"'], ['click "2"']], 2, 2]);
+});
+
+test("words before the first step fail as a bad line once the step comes, and nothing runs", async () => {
+  const r = makeRig();
+  const q = jobs([parts(r, "Sure, here:\n", 'click "1"\n', 'click "2"'), "FAIL no"], r);
+  const job = viewOf(await q.run(q.start()));
+  expect(job.left.map((l) => l.text)).toEqual(["Sure, here:", 'click "1"', 'click "2"']);
+  expect(q.prompts[1]!.text).toContain("This step could not be done: Sure, here:\nWhy (may quote the screen): that is no step");
+  expect(q.lists()).toEqual([]);
+});
+
+test("a step quoted after the end is not run, also while it is written", async () => {
+  const r = makeRig();
+  const q = jobs([parts(r, "DONE: I did this:\n", 'click "Delete"\n', 'click "1"'), 'DONE: I did this:\nclick "Delete"'], r);
+  expect(viewOf(await q.run(q.start())).end).toEqual({ done: true, text: 'I did this:\nclick "Delete"', said: true });
+  expect(q.lists()).toEqual([]);
+});
+
+test("a step fails while the model writes on: the later ones are left, and the next message tells it", async () => {
+  const r = makeRig();
+  const q = jobs([parts(r, 'click "Missing"\n', 'click "1"\n', 'click "2"'), "FAIL no"], r);
+  const job = viewOf(await q.run(q.start()));
+  expect(job.left.map((l) => l.text)).toEqual(['click "Missing"', 'click "1"', 'click "2"']);
+  expect(q.lists()).toEqual([['click "Missing"']]);
+  expect(q.prompts[1]!.text).toContain('This step could not be done: click "Missing"');
+  expect(q.prompts[1]!.text).toContain('Not done after it:\n- click "1"\n- click "2"');
+});
+
+for (const [how, halt, end, left] of [
+  ["Stop of the owner", (q: ReturnType<typeof jobs>) => void q.r.broker.stop(), { done: false, why: "stopped", text: refusal("stopped").message }, ['click "2"']],
+  ["--stop", (q: ReturnType<typeof jobs>) => void q.stop(), { done: false, text: JOB_ENDED }, []],
+] as const)
+  test(`${how} while the model writes: no further step happens, what was done is told, and no window of before it`, async () => {
+    const r = makeRig();
+    // The next line comes before the job has noticed the Stop.
+    const q = jobs(['click "0"', parts(r, 'click "1"\n', 'click "2"\n', 'click "3"')], r);
+    const p = q.start();
+    await r.rig.advance(GAP - 100, 100);
+    expect([acts(q), q.prompts.length]).toEqual([2, 2]);
+    halt(q);
+    const job = viewOf(await q.run(p));
+    expect(job).toMatchObject({ did: ['click "0"', 'click "1"'], unsure: [], end });
+    expect([job.left.map((l) => l.text), job.snap, acts(q)]).toEqual([[...left], undefined, 2]);
+  });
+
+for (const answer of [true, false])
+  test(`a question while the model writes: after his ${answer ? "Yes the later steps follow in order" : "No they are left"}`, async () => {
+    const r = makeRig();
+    const q = jobs([parts(r, 'click "Send"\n', 'click "1"\n', 'click "2"'), "DONE ok"], r);
+    expect(viewOf(await q.run(q.start(), 1_000))).toMatchObject({ news: true, held: { name: "Send" } });
+    if (answer) await r.rig.advance(2 * GAP, 100);
+    expect(acts(q)).toBe(0);
+    r.broker.answer(r.broker.view().ask!.id, answer);
+    const job = viewOf(await q.run(q.more()));
+    const all = ['click "Send"', 'click "1"', 'click "2"'];
+    expect([job.did, job.left.map((l) => l.text), acts(q)]).toEqual(answer ? [all, [], 3] : [[], all, 0]);
+    expect(job.end).toMatchObject(answer ? { done: true, text: "ok" } : { done: false, why: "denied" });
+  });
+
+test("a session that fails after a step: the step is told and kept, its unfinished line is not run, and a second failure ends the job", async () => {
+  const r = makeRig();
+  const thrown: Said = async (write) => {
+    write('click "1"\nclick "2"');
+    throw new Error("the child is gone");
+  };
+  for (const broken of [parts(r, 'click "1"\nclick "2"', null), thrown]) {
+    const q = jobs([broken, null], r);
+    const job = viewOf(await q.run(q.start()));
+    expect(job).toMatchObject({ did: ['click "1"'], left: [], end: { done: false, text: JOB_NO_SESSION }, snap: { title: "Inbox", image: "cGlj" } });
+    expect(q.prompts).toHaveLength(2);
+    expect(q.prompts[1]!.text).toContain('Done so far:\n- click "1"');
+    expect(q.lists()).toEqual([['click "1"']]);
+  }
+  const q = jobs([parts(r, 'click "1"\nDONE yes\n', null), "FAIL no", null], r);
+  expect(viewOf(await q.run(q.start())).end).toEqual({ done: false, text: "no", said: true }); // the end of an answer that broke off does not count
+});
+
+test("each round looks once, with a picture of a calm window, and no list looks", async () => {
+  const q = jobs(['click "1"\nclick "2"', 'click "3"', "DONE ok"]);
+  expect(viewOf(await q.run(q.start())).snap).toMatchObject({ image: "cGlj" });
+  const sees = q.calls.filter((c) => c.do === "see"), lists = q.calls.filter((c) => c.do === "run");
+  expect(sees).toEqual([{ agent: A, do: "see", image: false }, ...Array(2).fill({ agent: A, do: "see", image: true, calm: true })]);
+  expect(lists.length).toBe(3);
+  expect(lists.every((c) => c.look === false)).toBe(true);
+  expect(q.r.rig.count("see")).toBe(3);
 });
 
 test("no job sees the session of another: a fresh one waits for the next, and none starts at the dashboard's end", async () => {

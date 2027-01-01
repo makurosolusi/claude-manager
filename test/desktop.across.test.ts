@@ -45,6 +45,7 @@ function mac(...windows: Front[]) {
   r.rig.on = {
     hello: () => ({ version: "1", grants: { ax: true, screen: true }, speaks: 2 }),
     front: async () => ({ front: { ...m.front } }),
+    see: () => ({ snap: { ...m.front, id: `snap-${r.rig.count("see")}`, display: {}, nodes: [], image: "cGlj" } }),
     place: async ({ place, raise }) => {
       const p = place as Place;
       if (p.at !== "window") return { on: { at: p.at, pid: ZONES[p.at]!.pid, windowId: 0 }, front: m.front };

@@ -262,6 +262,13 @@ class Eyes {
     try prepare(f)
     return described(f)
   }
+  /// What is in front right now, whatever place the job works in. Null: surely no window to work in. Nil: it cannot be told.
+  func nowInFront() -> Any? {
+    let late = Late.count
+    var out: Any?
+    do { out = described(try Front()) } catch let e as Refused where e.code == .changed || e.code == .never { out = NSNull() } catch {}
+    return Late.count == late ? out : nil // a program that did not answer looks like one without a window
+  }
   private func described(_ f: Front) -> Json {
     var out: Json = ["pid": Int(f.pid), "app": f.app, "bundleId": f.bundleId, "title": f.title, "windowId": Int(f.id)]
     if let owner = f.owner { out["owner"] = owner.json }
@@ -304,11 +311,37 @@ class Eyes {
     return ((try? reach(seen.el, seen.frame, snap, front, parts: use == .set || use == .pick)) ?? nil) != nil
   } }
 
-  /// The elements with these names, as a look of its own; `{}` when something was to be gone and is.
-  func find(_ wish: Wish, check: @escaping () throws -> Void) throws -> Json {
+  /// The step's own look of the last `find`; nil when that had none.
+  private(set) var looked: (act: Act, look: Look, ns: UInt64)?
+
+  /// The elements with these names, as a look of its own; `{}` when something was to be gone and is. `act`: the step they are for, its places by their
+  /// numbers here. It is looked at right away, and that is also the second reading of what was found.
+  func find(_ wish: Wish, act: Json? = nil, check: @escaping () throws -> Void) throws -> Json {
     if wish.end != nil, pin != nil { throw frontOnly }
-    let began = nowNs()
-    guard var (place, hits) = try searchWhole(wish, sight(), asked: world.whole.asked, check: check) else { return [:] }
+    let began = nowNs(), sight = sight()
+    looked = nil
+    /// The brake is asked under the lock: what stops us also forgets, and it must not come between the two.
+    func keep(_ place: Whereabouts, _ hits: [Seen], drop: DropEnd? = nil) throws -> Kept {
+      let snap = Kept(id: UUID().uuidString.lowercased(), pid: place.pid, windowId: place.windowId, frame: place.frame, displays: Display.all(),
+                      nodes: hits.map { ($0.el, $0.role, $0.called, $0.frame) }, behind: pin != nil, drop: drop)
+      return try lock.withLock { try check(); found = snap; return snap }
+    }
+    var kept: Kept?
+    func stands(_ it: Found, _ act: Json) throws -> Bool {
+      looked = nil; kept = try keep(it.place, it.hits)
+      do {
+        let one = try Act(act.merging(["snap": kept!.id]) { $1 }), look = try look(one)
+        // What can no longer be used may have changed since the round, or be a part of what was found.
+        guard boolean(look.json["enabled"]) != false || it.hits.allSatisfy({ sight.same($0, it.place) }) else { return false }
+        looked = (one, look, nowNs())
+      } catch let e as Refused where e.code == .changed { return false } catch let e as Refused {
+        try check()
+        log("find: no look at the step: \(e.code)") // the dashboard asks for that look itself and gets this refusal
+      }
+      return true
+    }
+    let atOnce = wish.end == nil ? act.map { act in { try stands($0, act) } } : nil
+    guard var (place, hits) = try searchWhole(wish, sight, asked: world.whole.asked, stands: atOnce, check: check) else { return [:] }
     var drop: DropEnd?
     if let end = wish.end {
       let left = wish.wait - min(wish.wait, Int((nowNs() - began) / 1_000_000)), across = on?.zone != end.on.zone || place.pid != end.on.pid || place.windowId != end.on.windowId
@@ -317,14 +350,11 @@ class Eyes {
         hits.append(hit); drop = DropEnd(on: end.on, frame: frame, middle: end.named == nil, across: across)
       } catch var e as Refused { e.second = true; throw e }
     }
-    let snap = Kept(id: UUID().uuidString.lowercased(), pid: place.pid, windowId: place.windowId, frame: place.frame, displays: Display.all(),
-                    nodes: hits.map { ($0.el, $0.role, $0.called, $0.frame) }, behind: pin != nil, drop: drop)
-    // The brake is asked under the lock: what stops us also forgets, and it must not come between the two.
-    lock.lock(); defer { lock.unlock() }
-    try check()
-    found = snap
+    let snap = try kept ?? keep(place, hits, drop: drop)
     let nodes = hits.enumerated().map { i, h in node(i, role: h.role, name: h.name, frame: h.frame, secure: h.secure, on: h.on, enabled: h.enabled) }
-    return ["snap": ["id": snap.id, "nodes": nodes] as Json, "bundleId": place.bundleId]
+    var out: Json = ["snap": ["id": snap.id, "nodes": nodes] as Json, "bundleId": place.bundleId]
+    if let looked { out["probe"] = looked.look.json }
+    return out
   }
 
   // MARK: read

@@ -8,6 +8,10 @@ export type Display = Rect & { id: number; pxW: number; pxH: number };
 export interface Node { ref: number; role: string; name: string; frame: Rect; secure: boolean; on?: boolean | null; enabled?: boolean }
 /** view: what the picture shows, in global points, and its size in pixels. */
 export interface Snap { id: string; app: string; bundleId: string; windowId: number; title: string; display: Display; nodes: Node[]; view?: { frame: Rect; px: [number, number] }; image?: string }
+/** The window a look was made of. */
+export type Shown = Pick<Snap, "bundleId" | "windowId">;
+/** No window is this one: for who was told that there is none to read, or whose steps left it open. */
+export const UNSEEN: Shown = { bundleId: "", windowId: -1 };
 export type Point = { ref: number } | { px: [number, number] }; // px: pixel in the snap's image
 export type Kind = "button" | "link" | "field" | "checkbox" | "radio" | "menu" | "tab" | "row" | "image" | "text";
 /** nth counts from 1 in reading order; starts: the name may go on after this. */
@@ -181,7 +185,8 @@ export interface DesktopStatus {
   /** What he wants to be asked before; missing: "risky". */
   asks?: AskChoice;
 }
-export type AgentCall = { agent: Agent; do: "see"; image: boolean; area?: { snap: string; px: Box }; behind?: string } | { agent: Agent; do: "picture" }
+// calm: waits first until the window stands still. Like `look` of a list only for who drives lists inside the dashboard; no command sends it.
+export type AgentCall = { agent: Agent; do: "see"; image: boolean; area?: { snap: string; px: Box }; behind?: string; calm?: true } | { agent: Agent; do: "picture" }
   | { agent: Agent; do: "yes"; /** The id of the question that was read. */ ask: string; why: string }
   // Its own call, so that an older server refuses it whole. A place that is a window comes to the front unless `behind` is given.
   | { agent: Agent; do: "look"; what: "screen"; image?: boolean } | { agent: Agent; do: "look"; what: Place; image: boolean; behind?: string }
@@ -189,7 +194,10 @@ export type AgentCall = { agent: Agent; do: "see"; image: boolean; area?: { snap
   | { agent: Agent; do: "act"; act: Act; claim?: Claim } | { agent: Agent; do: "wait" } | { agent: Agent; do: "release"; close?: true }
   // after: how many done entries the command already has.
   // behind: the running program that is looked at, or that the whole list works in, whatever is in front.
-  | { agent: Agent; do: "run"; steps: (Step | Needs)[]; snap?: string; behind?: string } | { agent: Agent; do: "rest" } | { agent: Agent; do: "more"; run: string; after: number };
+  // look: false when the caller looks itself after its last list, so that no list pays for a look that nobody reads.
+  // goesOn: it follows another list of the same answer and works on where that one ended. Like `look` no command sends it.
+  // shown: the window the list was written for, null when its agent was never shown one, as little sent by a command; missing: the one this agent was shown last.
+  | { agent: Agent; do: "run"; steps: (Step | Needs)[]; snap?: string; behind?: string; look?: false; goesOn?: true; shown?: Shown | null } | { agent: Agent; do: "rest" } | { agent: Agent; do: "more"; run: string; after: number };
 /** A whole job, done by a session of the dashboard; the broker does not know these. job: missing is the agent's own newest one. */
 export type JobCall = { agent: Agent; do: "job"; goal: string; behind?: string } | { agent: Agent; do: "job-more"; job?: string } | { agent: Agent; do: "job-stop"; job?: string };
 /** ~/.claude-manager/desktop/note.json, 0600: display only, never an answer. */

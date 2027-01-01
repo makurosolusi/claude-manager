@@ -154,14 +154,17 @@ test("a window that already held something stays, and its first release gives no
 });
 
 test("a look that is cut, fails or does not fit proves nothing", async () => {
-  /** The first one only: the step looks too, and works. */
+  // `fail` and `seen` change the first one only: the step and the list look too, and see what is there.
   const fail = (m: "see" | "read") => ({ rig }: Rig) => {
     const works = rig.on[m];
     rig.on[m] = () => (rig.on[m] = works, Promise.reject(new HelperError("not-found", "Not there.")));
   };
   const seen = (change: (snap: Snap) => object) => (r: Rig) => {
     const look = r.rig.on.see!;
-    r.rig.on.see = async (f) => change(((await look(f)) as unknown as { snap: Snap }).snap) as Record<string, unknown>;
+    r.rig.on.see = async (f) => {
+      r.rig.on.see = look;
+      return change(((await look(f)) as unknown as { snap: Snap }).snap) as Record<string, unknown>;
+    };
   };
   const cases: Record<string, (r: Rig) => unknown> = {
     partly: seen((snap) => ({ snap, partly: true })),
