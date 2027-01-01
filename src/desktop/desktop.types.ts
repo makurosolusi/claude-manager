@@ -62,14 +62,16 @@ export type Spot = Point | Named;
 /** Where a drag into another window ends when nothing there is named. */
 export interface Middle { middle: true }
 export type StepAct = Exclude<Act, { verb: "draw" }> extends infer A ? A extends Act ? { [K in keyof A as K extends "snap" ? never : K]: A[K] extends Point ? (K extends "to" ? Spot | Middle : Spot) : A[K] } : never : never;
-/**
- * What a press leads to. none: one more press puts it back. send: something goes out to somebody. call: a call starts. delete: something of
- * the owner is removed. pay: money moves or an order is placed. post: others can see it. leave: he leaves or ends a call, a meeting or a
- * session. accept: somebody or something gets access, a permission or an agreement. run: a command, a script or a program is started or
- * ended, or a setting of this computer changes.
- */
+/** What a press leads to. */
 export const CONSEQUENCES = ["none", "send", "call", "delete", "pay", "post", "leave", "accept", "run"] as const;
 export type Consequence = (typeof CONSEQUENCES)[number];
+/** The same words explained, in every text an agent reads: a word without its meaning made one ask the owner before a sum. */
+export const CONSEQUENCES_MEAN =
+  "none = it stays here and nothing is lost: it opens, shows, types, calculates, moves, plays or changes something that can be put back; " +
+  "send = a message, a mail, a form or a file goes out; call = a call starts; delete = something of the owner is removed; " +
+  "pay = money moves or an order is placed; post = others can see it; leave = he ends a call, a meeting or a session, or signs out; " +
+  "accept = somebody or something gets access, a permission or an agreement; " +
+  "run = a command, a script or a program is started or ended, or a setting of this computer changes";
 /** What a step closes when a rule asks about it for that reason alone: a manager chat may answer such a question itself. Said by the rules, never by an agent. */
 export const CLOSES = ["program", "window", "windows"] as const;
 export type Closes = (typeof CLOSES)[number];

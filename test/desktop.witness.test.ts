@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { HelperError } from "../src/desktop/desktop.client.ts";
+import { JOB_SYSTEM } from "../src/desktop/desktop.job.words.ts";
 import { parseSteps } from "../src/desktop/desktop.steps.ts";
-import { type Act, type ActResult, type Ask, type Claim, CONSEQUENCES, type Consequence, type Probe, type Target } from "../src/desktop/desktop.types.ts";
+import { DESKTOP_TOPIC } from "../src/guide/guide.desktop.ts";
+import { type Act, type ActResult, type Ask, type Claim, CONSEQUENCES, CONSEQUENCES_MEAN, type Consequence, type Probe, type Target } from "../src/desktop/desktop.types.ts";
 import { A, act, click, makeRig, moving, NONE, probeOf, type Rig, see, settle, target, VIEW, why } from "./desktop.rig.ts";
 
 // What a press leads to decides who is asked: the agent's claim and the second look on the real broker, with a fake helper.
@@ -72,11 +74,17 @@ test("each word has its kind of question, from either witness", async () => {
   }
 });
 
+test("every text that asks an agent for the words also explains each of them", () => {
+  for (const word of CONSEQUENCES) expect(CONSEQUENCES_MEAN).toContain(`${word} = `);
+  expect(JOB_SYSTEM).toContain(CONSEQUENCES_MEAN);
+  expect(DESKTOP_TOPIC.text.some((t) => t.includes(CONSEQUENCES_MEAN))).toBe(true);
+});
+
 test("3: without a claim it goes back to the agent, nobody is asked", async () => {
   const r = rigOf(unnamed(), "none");
   const got = await press(r);
   expect(told(r, got)).toEqual(["bad-input", 0, 0, 0]);
-  expect(got).toMatchObject({ message: expect.stringContaining('This has no name. Look at the picture and end the step with what it leads to, as "none: …". The first word is one of none, send, call, delete, pay, post, leave, accept, run; none only when one more press puts it back.') });
+  expect(got).toMatchObject({ message: expect.stringContaining('This has no name. Look at the picture and end the step with what it leads to, as "none: …". The first word is one of these: none = it stays here and nothing is lost: it opens, shows, types, calculates') });
   expect(await press(r, undefined, key("cmd+k"))).toMatchObject({ refused: "bad-input", message: expect.stringContaining("Nobody can tell what this key does here.") });
   expect(r.rig.count("card")).toBe(0);
 });
