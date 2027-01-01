@@ -398,16 +398,13 @@ final class PanelStep {
   private func press() throws -> WindowResult {
     guard let button = panel.button(calls), isThere() == true, sheets(of: panel.el, calls).isEmpty else { throw changed }
     let before = questions()
-    var old = Witness(), now = Witness()
-    old.windowThere = true
     try arrived { try still() }; try check(); began = true; pressed = true
     _ = calls.press(button, kAXPressAction) // once: whatever it answers, what came of it is read
     let end = nowNs() + closesNs
     while true {
       if let asks = questions().lazy.filter({ q in !before.contains { CFEqual($0, q) } }).compactMap({ [self] in asked($0, pid, calls) }).first { return WindowResult(verdict: .sent, asks: asks) }
-      now.windowThere = isThere()
-      let verdict = judge(.press, old, now, left: true, proven: { _ in false })
-      guard verdict == .sent, nowNs() < end else { return WindowResult(verdict: verdict) }
+      if isThere() == false { return WindowResult(verdict: .done(.windowGone)) }
+      guard nowNs() < end else { return WindowResult(verdict: .sent) }
       try pause(50, check)
     }
   }

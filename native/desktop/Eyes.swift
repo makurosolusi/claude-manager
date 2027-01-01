@@ -157,11 +157,6 @@ class Eyes {
   /// The same for the menu of an icon in the Dock.
   private var dockMenu: DockMenu?
   private lazy var glance = camera.glance()
-  private let looker: Looker
-  /// Which parts of the last windows stand still, from every look that happens.
-  let ledgers: Ledgers
-  /// The window of the last look into one. Belongs to the work queue.
-  private var last: (id: CGWindowID, pid: pid_t)?
   /// The window to look at when it is not the one in front. Belongs to the work queue, where each job sets it.
   var pin: Pin?
   /// The place that was asked for. Set as `pin` is.
@@ -170,15 +165,7 @@ class Eyes {
   private var entered: Aim?
   /// The brake of that job.
   var may: () throws -> Void = {}
-  init(_ camera: Camera) {
-    self.camera = camera
-    let looker = Looker(windows: windows, tiles: camera.glance())
-    self.looker = looker; ledgers = Ledgers(waiting: looker.take)
-  }
-
-  /// Goes on looking at that window beside the work queue, for a short while or until `lookNoMore`, which may come from anywhere.
-  func lookOn() { if let last { looker.begin(last.id, last.pid) } }
-  func lookNoMore() { looker.end() }
+  init(_ camera: Camera) { self.camera = camera }
 
   /// Before anything in the window is read: a Chrome-like program is asked for all of its tree, and behind others for the newest one.
   private func prepare(_ front: Front, behind: Bool = false) throws {
@@ -210,10 +197,7 @@ class Eyes {
     if front.zone != nil { return try list(front, displays) }
     guard let display = Display.of(front.frame, in: displays) else { throw Refused(.locked, "No display is on.") }
     try prepare(front)
-    last = (front.id, front.host)
-    let began = nowNs(), drawn = windows(), beside = Beside { [glance] in try glance(front.id, $0) } // the agent's own picture is too large to compare
-    defer { if let tiles = try? beside.wait({}) { ledgers.saw(drawn, front.id, front.host, tiles, at: began) } }
-    let scene = { [pin] in try Scene(of: front, on: display.frame, all: windows(), behind: pin != nil) }
+    let drawn = windows(), scene = { [pin] in try Scene(of: front, on: display.frame, all: windows(), behind: pin != nil) }
     if let was {
       guard front.pid == was.pid, front.id == was.windowId, near(front.frame, was.frame), displays == was.displays else { throw changed }
     }
@@ -230,6 +214,7 @@ class Eyes {
     var out: Json = ["id": snap.id, "app": front.app, "bundleId": front.bundleId, "windowId": Int(front.id), "title": front.title, "display": display.json,
                      "nodes": picked.enumerated().map { i, n in node(i, role: n.e.role, name: n.name, frame: n.e.frame ?? .zero, secure: n.e.secure, on: n.e.on, enabled: n.e.enabled) }]
     if !nodes.whole { out["partly"] = true }
+    out["focus"] = focusMark(front)
     if image {
       let shots = try camera.window(front.id, on: display.id, part: part, scene: scene, black: { secrets(front, $0) }), picture = shots.part ?? shots.whole
       let after = try Front(pin, on)
@@ -249,7 +234,6 @@ class Eyes {
 
   /// What a place of macOS holds. Without a picture: it would show what lies around the place, and no single window is all of it.
   private func list(_ front: Front, _ displays: [Display]) throws -> Json {
-    last = nil
     let it = try front.parts(), at = it.all.first.flatMap(axFrame)
     guard let display = displays.first(where: { d in at.map { $0.intersects(d.frame) } == true }) ?? at.flatMap({ nearest($0, displays)?.display }) ?? displays.first else { throw Refused(.locked, "No display is on.") }
     let nodes = Nodes(it.menus + it.all, Listing(.inView, front.reading()), max: nodesMax, within: front.clip(it.all, displays))
@@ -259,9 +243,12 @@ class Eyes {
     var out: Json = ["id": snap.id, "app": front.app, "bundleId": front.bundleId, "windowId": Int(front.id), "title": front.title, "display": display.json,
                      "nodes": picked.enumerated().map { i, n in node(i, role: n.e.role, name: n.name, frame: n.e.frame ?? .zero, secure: n.e.secure, on: n.e.on, enabled: n.e.enabled) }]
     if !nodes.whole { out["partly"] = true }
+    out["focus"] = focusMark(front)
     lock.withLock { kept = snap }
     return out
   }
+  /// Tells only whether the keyboard is where it was: the dashboard compares it and hands it to nobody.
+  private func focusMark(_ front: Front) -> Int { element(keys(front)).map { Int(UInt32(truncatingIfNeeded: CFHash($0))) } ?? -1 }
 
   /// The password fields of the window at work, black in every picture of it. Nil: they cannot be told.
   private func secrets(_ front: Front, _ area: CGRect) -> [CGRect]? {
@@ -273,7 +260,6 @@ class Eyes {
   func front() throws -> Json {
     let f = try Front(pin, on)
     try prepare(f)
-    ledgers.saw(world.places.drawn(), f.id, f.host, nil, at: nowNs())
     return described(f)
   }
   private func described(_ f: Front) -> Json {
@@ -475,7 +461,7 @@ class Eyes {
     guard front.pid == snap.pid, front.id == snap.windowId, near(front.frame, snap.frame), Display.all() == snap.displays else { throw changed }
     guard front.zone == nil || ![.choose, .window, .file].contains(act.verb) else { throw bad("This works only in a window.") }
     try prepare(front)
-    judgedIn = front; last = front.zone == nil ? (front.id, front.host) : nil
+    judgedIn = front
 
     var json: Json = ["pid": Int(front.pid), "app": front.app, "bundleId": front.bundleId, "title": front.title]
     if let owner = front.owner { json["owner"] = owner.json }
@@ -741,11 +727,10 @@ class Eyes {
     { [self] seconds in
       guard let front = try? Front(pin, on) else { return nil }
       if front.zone != nil { return Calm(windowId: front.id, title: front.title, focus: element(keys(front)), picture: nil) }
-      let began = nowNs(), drawn = windows(), picture: Tiles?
+      let picture: Tiles?
       do { picture = try glance(front.id, seconds) }
       catch let e as Refused where e.code == .permission { picture = nil }
       catch { return nil } // busy or too slow says nothing about the window
-      ledgers.saw(drawn, front.id, front.host, picture, at: began)
       return Calm(windowId: front.id, title: front.title, focus: element(keys(front)), picture: picture)
     }
   }
@@ -754,28 +739,19 @@ class Eyes {
 
   /// What was judged last: what gets pressed, or what has the keys.
   var target: AXUIElement? { judged.e?.el ?? judged.keyed?.el }
-  /// Reads what the result of this step is compared with. Only for what was judged last.
-  func watch(_ act: Act, check: @escaping () throws -> Void) throws -> Watched {
-    guard let front = judgedIn else { throw changed }
-    let behind = pin != nil, chromeLike = behind && world.whole.isChromeLike(front.pid), go = { (try? check()) != nil }
-    // An icon in the menu bar opens a window of its own program.
-    let host = front.zone == .menubar ? target.flatMap { front.iconProgram($0)?.pid } ?? front.pid : front.host
-    let calls = WitnessCalls(windows: { front.zone == nil ? windows() : front.windowsWithPlace(host) }, isAway: { id, pid in world.places.isAway(id, pid, front.window) { world.places.names(front.window, pid) } }, keys: {
-      let late = Late.count
-      if let pid = front.keysOf { return whoGetsKeys(of: pid, in: front.window, while: go) }
-      // WebKit names nothing for the whole Mac either while its page has the keys.
-      return focused().map(Keys.element) ?? (Late.count == late ? whoGetsKeys(of: front.pid, in: front.window, while: go) : .unknown)
-    }, newest: { window in
-      guard chromeLike else { return }
-      var hit: AXUIElement? // as `refresh`, but a program that hangs is noticed
-      Late.note(AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(front.pid), Float(window.midX), Float(window.midY), &hit))
-    }, tiles: glance)
-    let web = act.verb == .scroll && target.map { rolesUp($0).contains { $0.role == "AXWebArea" } } == true
-    var crossing: CrossingWatch?
-    if act.verb == .drag, let far = judged.far, far.across, let drop = judged.drop, let start = target {
-      crossing = try CrossingWatch(start: start, in: front.id, end: far.front, drop: drop, at: far.point ?? .zero, calls: calls, check: check)
+  /// Reads back what this step is to reach; nil when it has no value, and is done once it went out. Only for what was judged last.
+  /// `on`: what a click is to leave a box at.
+  func readBack(_ act: Act, on: Bool?) -> ReadBack? {
+    let want: ReadBack.Want
+    switch act.verb {
+    case .fill: want = .text(act.text)
+    case .set, .select: guard let goal = act.goal else { return nil }; want = .goal(goal)
+    case .click: guard let on else { return nil }; want = .on(on)
+    default: return nil
     }
-    return try Watched(Want(act), of: Subject(pid: host, window: front.id, el: act.verb == .choose ? nil : target, web: web, behind: behind, entered: entered?.window == front.id ? entered?.el : nil, choosesRow: !behind && act.isPlainClick, frame: front.window), calls: calls, ledgers: ledgers, crossing: crossing, check: check)
+    // A Chrome-like program behind others tells its newest state only when it is asked what lies at a point.
+    let front = pin == nil ? nil : judgedIn.flatMap { world.whole.isChromeLike($0.pid) ? $0 : nil }
+    return ReadBack(want, of: target) { if let front { refresh(front.pid, window: front.frame) } }
   }
 
   // MARK: fill

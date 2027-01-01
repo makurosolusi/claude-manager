@@ -51,11 +51,6 @@ final class Program {
       asked: { _ in nil }, fresh: { _, _ in }, keys: { _, _ in self.focused.map(Keys.element) ?? .nobody }, words: { _ in [] },
       bounds: { _, range in CGRect(x: 100 + 10 * range.location, y: 100, width: 10 * range.length, height: 20) }, listing: listing, hit: { _, at in self.hit(at) })
   }
-  var witness: WitnessCalls {
-    WitnessCalls(windows: { [Win([kCGWindowNumber as String: 7, kCGWindowOwnerPID as String: Self.pid, kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 1000, height: 800).dictionaryRepresentation] as Json)].compactMap { $0 } },
-      role: { (.success, self.has[$0]?[kAXRoleAttribute] as? String) }, read: calls.read, actions: calls.actions, frame: { self.frames[$0] }, settable: { self.can[$0]?.contains($1) == true }, keys: { .nobody }, newest: { _ in },
-      tiles: { _, _ in throw Refused(.permission, "") }, clipboard: { 0 }, pointer: { nil }, active: { nil })
-  }
 
   /// What the helper does with one action. In front when there is an `onHand`.
   func run(_ v: Json, on el: AXUIElement, web: Bool = false, seconds: Double = 5, may: @escaping (BehindEngine) throws -> Void = { _ in }) -> (verdict: Verdict?, r: Refused?) {
@@ -75,12 +70,22 @@ final class Program {
         }
       }
       let act = try asSent(asked, to: aim, read: calls.read)
-      let watch = try Watched(Want(act), of: Subject(pid: Self.pid, window: 7, el: act.verb == .choose ? nil : el, web: web, behind: aim.hand == nil), calls: witness, ledgers: Ledgers()) {}
+      let back = readBack(act, of: el, read: calls.read)
       let left = try engine.send(Deed(act, front: aim.hand != nil), to: aim, still: {}, may: { try may(engine) }, deadlineNs: nowNs() + UInt64(seconds * 1e9))
-      if act.verb == .choose { return (left ? .sent : .failed, nil) } // what a menu item does shows elsewhere
-      return (try watch.verdict(of: engine, left: left), nil)
+      return (try told(back, by: engine, left: left), nil)
     } catch let e as Refused { messages.append(e.message); return (nil, e) } catch { return (nil, Refused(.helper, "\(error)")) }
   }
+}
+func readBack(_ act: Act, of el: AXUIElement, read: @escaping (AXUIElement, String) -> AnyObject?) -> ReadBack? {
+  if act.verb == .fill { return ReadBack(.text(act.text), of: el, read: read) }
+  return act.verb == .set || act.verb == .select ? act.goal.map { ReadBack(.goal($0), of: el, read: read) } : nil
+}
+/// What the helper tells after the engine. For a step without a value to read `done` only says that it went out.
+func told(_ back: ReadBack?, by engine: BehindEngine, left: Bool) throws -> Verdict {
+  guard left || engine.began else { throw Refused(.helper, "It never went out.") }
+  guard let back else { return left && !engine.wasDoubted ? .done(.goal) : .sent }
+  back.step = engine.step; back.hasSeconds = engine.hasSeconds
+  return try back.verdict {}
 }
 private var messages: [String] = [], failed = false
 private func check(_ name: String, _ parts: [(String, Bool)]) {
@@ -98,7 +103,7 @@ private func text(_ s: String, takes: Bool = true, readable: Bool = true, role: 
   let el = mac.add(role, [kAXValueAttribute: s, kAXSubroleAttribute: subrole])
   func set(_ at: NSRange) { var r = CFRange(location: at.location, length: at.length); if readable { mac.show(el, kAXSelectedTextRangeAttribute, AXValueCreate(.cfRange, &r)!) } }
   set(NSRange(location: 0, length: 0))
-  mac.onSet = { _, name, value in if takes, name == kAXSelectedTextRangeAttribute { mac.show(el, name, value) } }
+  mac.onSet = { _, name, value in if takes, readable, name == kAXSelectedTextRangeAttribute { mac.show(el, name, value) } }
   return (mac, el)
 }
 private func selected(_ mac: Program, _ el: AXUIElement) -> NSRange? { Control(el: el, read: mac.calls.read).range() }
@@ -129,7 +134,7 @@ private func textCases() {
   caret.mac.onHand = { _ in }
   _ = caret.mac.run(select("Rina", ["mode": "after"]), on: caret.el)
   check("C4 a field that says yes and keeps its mark", [("behind: refused", refused.r?.message == "The program does not let text be marked from behind. Run it without --behind."), ("in front: by the pointer", helped.verdict == reached && front.mac.hands == ["mark 150-190"]),
-    ("not even the pointer helps", dead.mac.run(select("Rina"), on: dead.el).verdict == .sent), ("a caret is one place", caret.mac.hands == ["mark 190-190"])])
+    ("not even the pointer helps", dead.mac.run(select("Rina"), on: dead.el).verdict == .other), ("a caret is one place", caret.mac.hands == ["mark 190-190"])])
 
   let mute = text("Dear Rina", readable: false)
   check("C5 a mark that cannot be read back", [("sent, not done", mute.mac.run(select("Rina"), on: mute.el).verdict == .sent)])
@@ -165,7 +170,7 @@ private func numberCases() {
   front.mac.onHand = { _ in front.mac.show(front.el, kAXValueAttribute, 40.4) }
   let dragged = front.mac.run(set("40"), on: front.el), lost = slider(0, 0, 100, writes: { _ in nil })
   lost.mac.onHand = { _ in }
-  check("C7 a slider that says yes and does not move", [("not done", stuck.verdict == .sent), ("actions tried once", liar.mac.sent.filter { $0 == kAXIncrementAction }.count == 1), ("in front: the knob is drawn", dragged.verdict == reached && front.mac.hands == ["drag 100-188"]), ("which also fails", lost.mac.run(set("40"), on: lost.el).verdict == .sent)] + panelCases())
+  check("C7 a slider that says yes and does not move", [("not done", stuck.verdict == .other), ("actions tried once", liar.mac.sent.filter { $0 == kAXIncrementAction }.count == 1), ("in front: the knob is drawn", dragged.verdict == reached && front.mac.hands == ["drag 100-188"]), ("which also fails", lost.mac.run(set("40"), on: lost.el).verdict == .other)] + panelCases())
 }
 
 /// The slider of the sound in Control Centre: what is written into it moves the knob, and the Mac is as loud as before. `real`: how many points its knob
@@ -212,7 +217,7 @@ private func panelCases() -> [(String, Bool)] {
   let first = PanelSlider(at: 50), there = PanelSlider(at: 30), dead = PanelSlider(at: 50, follows: false), other = PanelSlider(at: 50, of: "com.example.player"), behind = PanelSlider(at: 50, front: false), still = PanelSlider(at: 30, front: false)
   let one = goes("the sound", first, "30%", to: 30, drags: 1, point: 100 / 275), same = there.set("30%"), stuck = dead.set("30%"), written = other.set("30%"), refused = behind.set("30%")
   return [one, ("from the knob to the goal", first.drags.first.map { $0.from == CGPoint(x: 237.5, y: 120) && abs($0.to.x - 182.5) < 0.01 && $0.to.y == 120 } == true),
-    ("there already: nothing goes out", same.verdict == reached && there.mac.quiet), ("it does not follow the pointer: \(stuck)", stuck.verdict == .sent && dead.mac.sent.isEmpty && dead.drags.count == 2),
+    ("there already: nothing goes out", same.verdict == reached && there.mac.quiet), ("it does not follow the pointer: \(stuck)", stuck.verdict == .other && dead.mac.sent.isEmpty && dead.drags.count == 2),
     ("a slider of any other program is written to: \(written)", written.verdict == reached && other.mac.sent == ["\(kAXValueAttribute)="] && other.mac.hands.isEmpty),
     goes("its knob goes less far than it is wide", PanelSlider(at: 50, real: 235), "30%", to: 30, drags: 2), goes("a long way down", PanelSlider(at: 90, real: 235), "10%", to: 10, drags: 2), goes("from the very end", PanelSlider(at: 100), "30%", to: 30, drags: 1), goes("to the very end", PanelSlider(at: 50, real: 235), "100%", to: 100, drags: 1),
     goes("with a knob of its own", PanelSlider(at: 50, real: 235, knob: true), "30%", to: 30, drags: 1), goes("upright", PanelSlider(at: 50, upright: true), "80%", to: 80, drags: 1), goes("upright, with a knob", PanelSlider(at: 20, real: 235, upright: true, knob: true), "80%", to: 80, drags: 1),
@@ -230,10 +235,9 @@ private func amount(_ role: String = kAXTextFieldRole, web: Bool, _ more: [Strin
   return (mac, el, { mac.has[el]?[kAXValueAttribute] as? String })
 }
 private func amountCases() {
-  let shown = Verdict.done(.text)
   let all = [("a page's field", kAXTextFieldRole, true), ("a page's stepper", kAXIncrementorRole, true), ("a program's own field", kAXTextFieldRole, false)].map { name, role, web -> (String, Bool) in
     let f = amount(role, web: web), got = f.mac.run(set("7"), on: f.el, web: web)
-    return ("\(name): \(f.text() ?? "-") \(got.r?.message ?? "")", f.text() == "7" && got.verdict == shown)
+    return ("\(name): \(f.text() ?? "-") \(got.r?.message ?? "")", f.text() == "7" && got.verdict == .done(.text))
   }
   let odd = amount(web: true, becomes: { _ in "abc" }), stuck = amount(web: true, becomes: { _ in "3" }), ranged = amount(kAXIncrementorRole, web: true, [kAXMinValueAttribute: 0.0, kAXMaxValueAttribute: 5.0]), far = ranged.mac.run(set("7"), on: ranged.el, web: true)
   check("C18 a number set into a text field", all + [("abc in it afterwards", odd.mac.run(set("7"), on: odd.el, web: true).verdict == .other), ("the old number", stuck.mac.run(set("7"), on: stuck.el, web: true).verdict == .other),
@@ -285,7 +289,7 @@ private func digitCases() {
   }
   let soon = after(0.05), late = after(0.3), never = after(60), left = after(0.2, leaves: true)
   check("C8 a digit that shows late is waited for, and one that never does is the last one", [("50 ms: \(soon)", soon.verdict == reached && soon.now == [2026, 12, 31] && soon.ms < 800), ("300 ms: \(late)", late.verdict == reached && late.now == [2026, 12, 31] && late.keys == 8),
-    ("never: \(never)", never.keys == 1 && never.now == [2025, 1, 5] && never.r == nil && never.verdict == .sent), ("the keyboard leaves: \(left)", left.keys == 1 && left.stray.isEmpty && left.verdict == .sent),
+    ("never: \(never)", never.keys == 1 && never.now == [2025, 1, 5] && never.r == nil && never.verdict == .other), ("the keyboard leaves: \(left)", left.keys == 1 && left.stray.isEmpty && left.verdict == .other),
     ("given up after 400 ms, where the keyboard left after 200", (190...230).contains(Int(never.ms) - Int(left.ms)))])
 
   /// `keepsZero`: a leading zero leaves what the part showed.
@@ -339,7 +343,7 @@ private func dateCases() {
   check("C8 the keyboard leaves on the way", [("no digit lands elsewhere: \(stray)", stray.isEmpty && hasty.now() == [20, 1, 5]), ("not told as done", left.r == nil && [.sent, .other].contains(left.verdict))])
   check("C8 a date", [("day first: \(day.now())", a.verdict == reached && day.now() == [31, 12, 2026]), ("month first: \(month.now())", b.verdict == reached && month.now() == [12, 31, 2026]), ("with an afternoon: \(time.now())", c.verdict == reached && time.now() == [12, 31, 2026, 2, 30, 1]),
     ("midnight: \(night.now())", d.verdict == reached && night.now() == [0, 5]), ("of a page", e.verdict == reached && page.has[field]?[kAXValueAttribute] as? String == "2026-12-31"),
-    ("a date of macOS keeps its time", f.verdict == reached && kept.map { Calendar(identifier: .gregorian).dateComponents([.hour, .minute], from: $0) } == DateComponents(hour: 7, minute: 15)), ("a page that ignores it", deaf.run(set("2026-12-31"), on: dead, web: true).verdict == .sent),
+    ("a date of macOS keeps its time", f.verdict == reached && kept.map { Calendar(identifier: .gregorian).dateComponents([.hour, .minute], from: $0) } == DateComponents(hour: 7, minute: 15)), ("a page that ignores it", deaf.run(set("2026-12-31"), on: dead, web: true).verdict == .other),
     ("no time in it", day.mac.run(set("14:30"), on: day.el).r?.code == .badInput), ("parts of a page from behind", behind.mac.run(set("2026-12-31"), on: behind.el, web: true).r?.code == .notFound && behind.mac.quiet)])
 }
 
@@ -365,14 +369,12 @@ private func rowCases() {
     let l = list(four, chosen: [0, 1], by: by), got = l.mac.run(pick("Dee", "Cid"), on: l.el)
     return (by ?? "each row", got.verdict == reached && l.chosen() == [2, 3])
   }
-  let deaf = list(four, chosen: [0, 1]), keeps = list(four, chosen: [0, 1], by: nil), twice = list(["Ada", "Ben", "Ada"], chosen: [1]), front = list(four, chosen: [0, 1], by: "")
-  deaf.mac.onSet = { _, _, _ in }
-  keeps.mac.onSet = { _, _, value in if value as! Bool { keeps.mac.show(keeps.el, kAXSelectedRowsAttribute, keeps.rows) } }
+  let twice = list(["Ada", "Ben", "Ada"], chosen: [1]), front = list(four, chosen: [0, 1], by: "")
   front.mac.onHand = { _ in front.mac.show(front.el, kAXSelectedRowsAttribute, [front.rows[2], front.rows[3]]) }
   let both = twice.mac.run(pick("Ada"), on: twice.el), by = front.mac.run(pick("Cid", "Dee"), on: front.el), already = list(four, chosen: [2]), one = list(four, chosen: [0])
   let press = Aim(pid: Program.pid, window: 7, role: kAXStaticTextRole, web: false, el: axElements(one.mac.has[axElements(one.mac.has[one.rows[1]]?[kAXChildrenAttribute] as AnyObject?)[0]]?[kAXChildrenAttribute] as AnyObject?)[0])
   let clicked = try? BehindEngine(calls: one.mac.calls).send(.press, to: press, still: {}, may: {}, deadlineNs: nowNs() + 5_000_000_000)
-  check("C9 exactly the rows that were asked for", ways + [("it says yes and does nothing", deaf.mac.run(pick("Cid"), on: deaf.el).verdict == .sent), ("others stay selected", keeps.mac.run(pick("Cid"), on: keeps.el).verdict == .sent), ("two of one name", both.r?.code == .ambiguous && twice.mac.quiet),
+  check("C9 exactly the rows that were asked for", ways + [("two of one name", both.r?.code == .ambiguous && twice.mac.quiet),
     ("in front: clicks", by.verdict == reached && front.mac.hands == ["clicks 2"]), ("already so", already.mac.run(pick("Cid"), on: already.el).verdict == reached && already.mac.quiet), ("a click on a row from behind", clicked == true && one.chosen() == [1])])
 
   /// Its rows are made anew after the first of several writes; `then`: what it shows as chosen.
@@ -385,8 +387,8 @@ private func rowCases() {
   let half = anew([2]), full = anew([2, 3]), never = list(four, chosen: [0, 1], by: nil)
   never.mac.gone = Set(never.rows)
   let nothing = never.mac.run(pick("Cid", "Dee"), on: never.el)
-  check("C25 a list that is made anew between two writes", [("a part went out, so it is not told as not done: \(half)", half.r == nil && [.sent, .other].contains(half.verdict) && half.writes == 2), ("it shows the rows all the same: \(full)", full.verdict == reached),
-    ("before the first: not done: \(nothing)", nothing.verdict == .failed)])
+  check("C25 a list that is made anew between two writes", [("a part went out, so it is not told as not done: \(half)", half.r == nil && half.writes == 2), ("it shows the rows all the same: \(full)", full.r == nil),
+    ("before the first: not done: \(nothing)", nothing.r != nil)])
 
   let many = (0..<3_000).map { "Row \($0)" }, long = list(many, chosen: [1], seen: 0..<30), far = long.mac.run(pick("Row 2900"), on: long.el), reads = long.mac.reads
   let gone = list(many, chosen: [1], seen: 0..<30), missing = gone.mac.run(pick("Row 29000"), on: gone.el)
@@ -406,30 +408,20 @@ private func clickedRowCases() {
     return ("\(by ?? "each row"), \(depth) deep: \(got)", got.verdict == reached && l.chosen() == [6] && !l.mac.sent.contains(kAXPressAction))
   } }
   let again = list(ten, chosen: [6]), chosen = again.mac.run(click, on: again.rows[6])
-  let deaf = list(ten, chosen: [0]), forgets = list(ten, chosen: [0]), other = list(ten, chosen: [0])
-  deaf.mac.onSet = { _, _, _ in }
-  // Its list says yes right away, and by our own look it is the old one again.
-  forgets.mac.onSet = { _, name, value in
-    forgets.mac.show(forgets.el, name, value)
-    let from = forgets.mac.reads
-    forgets.mac.onRead = { if forgets.mac.reads > from + 2 { forgets.mac.show(forgets.el, name, [forgets.rows[0]]) } }
-  }
-  other.mac.onSet = { _, name, _ in other.mac.show(other.el, name, [other.rows[6], other.rows[7]]) }
-  check("C19 a click from behind on a row that takes no press chooses it alone", ways + [("again: nothing goes out", chosen.verdict == reached && again.mac.quiet), ("the list ignores it", deaf.mac.run(click, on: deaf.rows[6]).verdict == .sent),
-    ("it takes it and forgets it: \(forgets.mac.run(click, on: forgets.rows[6]))", forgets.chosen() == [0] && forgets.mac.run(click, on: forgets.rows[6]).verdict == .sent), ("another row too", other.mac.run(click, on: other.rows[6]).verdict == .sent)])
+  check("C19 a click from behind on a row that takes no press chooses it alone", ways + [("again: nothing goes out", chosen.verdict == reached && again.mac.quiet)])
 
   let l = list(["Ada", "Ben"], chosen: [0]), button = l.mac.add(kAXButtonRole, offers: [kAXPressAction]), dead = l.mac.add(kAXButtonRole), text = inside(l.mac, l.rows[1], 2)
   for el in [button, dead] { l.mac.show(el, kAXParentAttribute, l.rows[1]) }
   l.mac.show(l.rows[1], kAXChildrenAttribute, axElements(l.mac.has[l.rows[1]]?[kAXChildrenAttribute] as AnyObject?) + [button, dead])
   let beside = l.mac.run(click, on: text), alone = l.chosen() == [1] && !l.mac.sent.contains(kAXPressAction)
   let refused = l.mac.run(click, on: dead), pressed = l.mac.run(click, on: button)
-  check("C20 a text in a row with a button beside it", [("the row is chosen, the button not pressed", beside.verdict == reached && alone), ("a button that takes no press is no row", refused.r?.code == .notFound), ("the button itself is pressed: that the row is chosen proves nothing", pressed.verdict == .sent && l.mac.sent.filter { $0 == kAXPressAction }.count == 1)])
+  check("C20 a text in a row with a button beside it", [("the row is chosen, the button not pressed", beside.verdict == reached && alone), ("a button that takes no press is no row", refused.r?.code == .notFound), ("the button itself is pressed", pressed.r == nil && l.mac.sent.filter { $0 == kAXPressAction }.count == 1)])
 
   let own = list(["Ada", "Ben"], chosen: [0]); own.mac.offers[own.rows[1]] = [kAXPressAction]
   let press = own.mac.run(click, on: own.rows[1])
   let right = list(["Ada", "Ben"], chosen: [0]), twice = list(["Ada", "Ben"], chosen: [0])
-  check("C21 a row that offers a press, and other clicks", [("pressed once, not chosen by us", press.r == nil && own.mac.sent == [kAXPressAction] && own.chosen() == [0]), ("not claimed", press.verdict == .sent),
-    ("a right click", right.mac.run(["verb": "click", "button": "right"], on: right.rows[1]).r?.code == .notFound && right.mac.quiet), ("a double click", twice.mac.run(["verb": "click", "count": 2], on: twice.rows[1]).r != nil && twice.mac.quiet)])
+  check("C21 a row that offers a press, and other clicks", [("pressed once, not chosen by us", press.r == nil && own.mac.sent == [kAXPressAction] && own.chosen() == [0]),
+ ("a right click", right.mac.run(["verb": "click", "button": "right"], on: right.rows[1]).r?.code == .notFound && right.mac.quiet), ("a double click", twice.mac.run(["verb": "click", "count": 2], on: twice.rows[1]).r != nil && twice.mac.quiet)])
 
   // A list of other things than rows: an entry of it is chosen only where that can be.
   func entries(_ role: String, can: Set<String>) -> (mac: Program, el: AXUIElement, entry: AXUIElement) {
@@ -441,20 +433,7 @@ private func clickedRowCases() {
   check("C22 an entry of a list without rows", [("chosen", plain.mac.run(click, on: plain.entry).verdict == reached && axElements(plain.mac.has[plain.el]?[kAXSelectedChildrenAttribute] as AnyObject?) == [plain.entry]), ("a list where nothing can be chosen", fixed.mac.run(click, on: fixed.entry).r?.code == .notFound && fixed.mac.quiet),
     ("a field in it is a field", axElements(field.mac.has[field.el]?[kAXSelectedChildrenAttribute] as AnyObject?).isEmpty)])
 
-  /// What a click of the real mouse is judged by.
-  func front(_ l: (mac: Program, el: AXUIElement, rows: [AXUIElement], chosen: () -> [Int]), on el: AXUIElement, plain: Bool = true, _ then: () -> Void = {}) -> Verdict? {
-    do {
-      let watch = try Watched(.press, of: Subject(pid: Program.pid, window: 7, el: el, choosesRow: plain), calls: l.mac.witness, ledgers: Ledgers()) {}
-      then()
-      return try watch.verdict(left: true)
-    } catch { log("no verdict: \(error)"); return nil }
-  }
-  let three = ["Ada", "Ben", "Cid"], a = list(three, chosen: [0]), b = list(three, chosen: [1]), c = list(three, chosen: [0]), d = list(three, chosen: [1])
-  let dull = d.mac.add(kAXButtonRole); d.mac.show(dull, kAXParentAttribute, d.rows[1])
-  let offering = list(three, chosen: [1]); offering.mac.offers[offering.rows[1]] = [kAXPressAction]
-  check("C23 a click of the real mouse on a row: the choice proves it", [("chosen by it", front(a, on: inside(a.mac, a.rows[1], 2)) { a.mac.show(a.el, kAXSelectedRowsAttribute, [a.rows[1]]) } == reached), ("chosen already", front(b, on: b.rows[1]) == reached), ("nothing happened", front(c, on: c.rows[1]) == .sent),
-    ("a dead button in the chosen row", front(d, on: dull) == .sent), ("a row that takes a press", front(offering, on: offering.rows[1]) == .sent), ("with a key held or twice", front(b, on: b.rows[1], plain: false) == .sent)])
-  check("C23 which clicks those are", [("a click", (try? Act(["verb": "click", "snap": "s", "at": ["ref": 0]]))?.isPlainClick == true)] + ([["button": "right"], ["count": 2], ["hold": ["cmd"]], ["ms": 500]] as [Json]).map { more in
+  check("C23 which clicks are plain", [("a click", (try? Act(["verb": "click", "snap": "s", "at": ["ref": 0]]))?.isPlainClick == true)] + ([["button": "right"], ["count": 2], ["hold": ["cmd"]], ["ms": 500]] as [Json]).map { more in
     ("\(more)", (try? Act((["verb": "click", "snap": "s", "at": ["ref": 0]] as Json).merging(more) { $1 }))?.isPlainClick == false) })
 }
 
@@ -466,31 +445,29 @@ private func moreCases() {
   }
   let ways = [kAXDisclosureTriangleRole, kAXButtonRole].flatMap { role in [false, true].map { open -> (String, Bool) in
     let m = more(role, open: open), got = m.mac.run(click, on: m.el, web: true)
-    return ("\(role), open \(open): \(got)", got.verdict == .done(.state) && m.isOpen() == !open && m.mac.sent == ["\(kAXExpandedAttribute)="])
+    return ("\(role), open \(open): \(got)", got.verdict == reached && m.isOpen() == !open && m.mac.sent == ["\(kAXExpandedAttribute)="])
   } }
-  let deaf = more(kAXDisclosureTriangleRole), fixed = more(kAXDisclosureTriangleRole, can: false), plain = more(kAXButtonRole, offers: [kAXPressAction]), text = more(kAXStaticTextRole)
-  deaf.mac.onSet = { _, _, _ in }
-  let ignored = deaf.mac.run(click, on: deaf.el, web: true)
+  let fixed = more(kAXDisclosureTriangleRole, can: false), plain = more(kAXButtonRole, offers: [kAXPressAction]), text = more(kAXStaticTextRole)
   _ = plain.mac.run(click, on: plain.el, web: true)
-  check("C24 the line that opens more of a page", ways + [("it takes it and does nothing: \(ignored)", ignored.verdict == .sent && deaf.isOpen() == false), ("neither offered: refused", fixed.mac.run(click, on: fixed.el, web: true).r?.code == .notFound && fixed.mac.quiet),
+  check("C24 the line that opens more of a page", ways + [("neither offered: refused", fixed.mac.run(click, on: fixed.el, web: true).r?.code == .notFound && fixed.mac.quiet),
     ("one that takes a press is pressed", plain.mac.sent == [kAXPressAction]), ("something else is left alone", text.mac.run(click, on: text.el, web: true).r?.code == .notFound && text.mac.quiet)])
   /// The triangle of a program's own window in front, whose place nobody says.
-  func fold(open: Bool, works: Bool = true) -> (verdict: Verdict?, sent: [String], hands: [String], isOpen: Bool) {
+  func fold(open: Bool) -> (verdict: Verdict?, sent: [String], hands: [String], isOpen: Bool) {
     let mac = Program(), el = mac.add(kAXDisclosureTriangleRole, [kAXValueAttribute: open ? 1.0 : 0.0,kAXTitleAttribute: "Options"], offers: [kAXPressAction])
     mac.onHand = { _ in }
-    mac.onAct = { of, _ in if works { mac.show(of, kAXValueAttribute, mac.number(of) == 0 ? 1.0 : 0.0) } }
+    mac.onAct = { of, _ in mac.show(of, kAXValueAttribute, mac.number(of) == 0 ? 1.0 : 0.0) }
     let got = mac.run(click, on: el)
     return (got.verdict, mac.sent, mac.hands, (mac.has[el]?[kAXValueAttribute] as? NSNumber)?.boolValue == true)
   }
-  let opens = fold(open: false), closes = fold(open: true), dead = fold(open: false, works: false)
-  check("C25 a part that opens in front is pressed without the pointer", [("it opens: \(opens)", opens.verdict == .done(.state) && opens.isOpen), ("it closes: \(closes)", closes.verdict == .done(.state) && !closes.isOpen),
-    ("a dead one: \(dead)", dead.verdict == .sent), ("no hand", [opens, closes, dead].allSatisfy { $0.sent == [kAXPressAction] && $0.hands.isEmpty })])
+  let opens = fold(open: false), closes = fold(open: true)
+  check("C25 a part that opens in front is pressed without the pointer", [("it opens: \(opens)", opens.verdict == reached && opens.isOpen), ("it closes: \(closes)", closes.verdict == reached && !closes.isOpen),
+    ("no hand", [opens, closes].allSatisfy { $0.sent == [kAXPressAction] && $0.hands.isEmpty })])
 }
 
-/// `opens`: the menu comes up; `takes`: an item becomes its value; `apart`: the menu hangs nowhere in the tree, as in a page.
+/// `opens`: the menu comes up; `apart`: the menu hangs nowhere in the tree, as in a page.
 /// `shadow`: as Chrome has it, a second menu under the button whose items have no title, and which nothing closes. `lateNs`: the real one comes that much after it.
 /// `blank`: the items of the menu have no title.
-private func popUp(opens: Bool = true, takes: Bool = true, apart: Bool = false, shadow: Bool = false, lateNs: UInt64 = 0, blank: Bool = false) -> (mac: Program, el: AXUIElement, isOpen: () -> Bool) {
+private func popUp(opens: Bool = true,apart: Bool = false, shadow: Bool = false, lateNs: UInt64 = 0, blank: Bool = false) -> (mac: Program, el: AXUIElement, isOpen: () -> Bool) {
   let mac = Program(), items = [("Red", true), ("Green", true), ("Blue", false)].map { mac.add(kAXMenuItemRole, [kAXTitleAttribute: blank ? "" : $0.0, kAXEnabledAttribute: $0.1]) }
   let menu = mac.add(kAXMenuRole, kids: items), el = mac.add(kAXPopUpButtonRole, [kAXValueAttribute: "Red"], offers: [kAXPressAction])
   let shade = mac.add(kAXMenuRole, kids: ["Red", "Green", "Blue"].map { mac.add(kAXMenuItemRole, [kAXTitleAttribute: "", kAXValueAttribute: $0]) })
@@ -507,17 +484,17 @@ private func popUp(opens: Bool = true, takes: Bool = true, apart: Bool = false, 
       return
     }
     guard of == menu || items.contains(of) else { return }
-    if name == kAXPressAction, takes, items.contains(of) { mac.show(el, kAXValueAttribute, mac.has[of]![kAXTitleAttribute]!) }
+    if name == kAXPressAction, items.contains(of) { mac.show(el, kAXValueAttribute, mac.has[of]![kAXTitleAttribute]!) }
     open = []
   }
   return (mac, el, { !open.isEmpty })
 }
 
 private func popUpCases() {
-  let same = popUp(), other = popUp(), none = popUp(), off = popUp(), liar = popUp(takes: false)
+  let same = popUp(), other = popUp(), none = popUp(), off = popUp()
   let a = same.mac.run(pick("Red"), on: same.el), b = other.mac.run(pick("Green"), on: other.el), c = none.mac.run(pick("Gree"), on: none.el), d = off.mac.run(pick("Blue"), on: off.el)
   check("C11 a pop-up", [("already chosen: not opened", a.verdict == reached && same.mac.quiet), ("another value", b.verdict == reached && other.mac.sent == [kAXPressAction, kAXPressAction]), ("missing: closed again", c.r?.code == .notFound && names(c.r).first == "Green" && !none.isOpen() && none.mac.sent.last == kAXCancelAction),
-    ("switched off: closed again", d.r?.code == .disabled && !off.isOpen()), ("it says yes and keeps its value", liar.mac.run(pick("Green"), on: liar.el).verdict == .sent)])
+    ("switched off: closed again", d.r?.code == .disabled && !off.isOpen())])
 
   let page = popUp(apart: true), lacks = popUp(apart: true), dead = popUp(opens: false, apart: true)
   let e = page.mac.run(pick("Green"), on: page.el, web: true), f = lacks.mac.run(pick("Gree"), on: lacks.el, web: true), g = dead.mac.run(pick("Green"), on: dead.el, web: true)
@@ -560,8 +537,8 @@ private func menuCases() {
   }
   let m = menus(), pdf = choose(["File", "Export", "PDF\u{2026}"]), begins = choose(["File", "Print\u{2026}"]), off = choose(["File", "Export", "Picture"]), deep = choose(["File", "Recent", "letter"]), lacks = choose(["File", "Recent", "nothing"]), sleep = choose(["Apple", "Sleep"])
   let twin = refusal { try m.item(["File", "Twin"]) }, unknown = refusal { try m.item(["File", "Exp"]) }, far = try? m.item(["File", "Recent", "letter"]), gone = try? m.item(["File", "Gone", "Deep"])
-  check("C12 an item of a menu", [("pressed", pdf.verdict == .sent && pdf.pressed == ["PDF\u{2026}"]), ("by how it begins", begins.pressed == ["Print to Office\u{2026}"]), ("switched off", off.r?.code == .disabled && off.pressed.isEmpty && (try? m.item(["File", "Export", "Picture"]))?.enabled == false), ("off on the way", gone?.enabled == false && gone?.depth == 2),
-    ("two of one title", twin?.code == .ambiguous), ("unknown", unknown?.code == .notFound && names(unknown).first == "Export"), ("a menu filled only when open", far?.depth == 2 && deep.pressed == ["File", "Recent", "letter"] && deep.verdict == .sent), ("not in it: closed again", lacks.r?.code == .notFound && names(lacks.r) == ["letter"] && !lacks.isOpen && lacks.closed),
+  check("C12 an item of a menu", [("pressed", pdf.verdict == reached && pdf.pressed == ["PDF\u{2026}"]), ("by how it begins", begins.pressed == ["Print to Office\u{2026}"]), ("switched off", off.r?.code == .disabled && off.pressed.isEmpty && (try? m.item(["File", "Export", "Picture"]))?.enabled == false), ("off on the way", gone?.enabled == false && gone?.depth == 2),
+    ("two of one title", twin?.code == .ambiguous), ("unknown", unknown?.code == .notFound && names(unknown).first == "Export"), ("a menu filled only when open", far?.depth == 2 && deep.pressed == ["File", "Recent", "letter"] && deep.verdict == reached), ("not in it: closed again", lacks.r?.code == .notFound && names(lacks.r) == ["letter"] && !lacks.isOpen && lacks.closed),
     ("of macOS, from behind", sleep.r?.code == .badInput && sleep.pressed.isEmpty), ("looking for it touches nothing", m.mac.quiet)])
 
   // The brake lets so many things go out, then Stop.

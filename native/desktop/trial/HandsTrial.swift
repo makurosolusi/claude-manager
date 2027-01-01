@@ -239,22 +239,15 @@ private final class LongList {
     }, value: { [self] in value($0, $1) }, frame: { [self] in frame($0) }, ask: { _, _ in nil })
     return c
   }
-  private var witness: WitnessCalls {
-    WitnessCalls(windows: { [Win([kCGWindowNumber as String: 7, kCGWindowOwnerPID as String: 4242, kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 800, height: 600).dictionaryRepresentation] as Json)].compactMap { $0 } },
-      role: { [self] in (.success, value($0, kAXRoleAttribute) as? String) }, read: { [self] in value($0, $1) }, frame: { [self] in frame($0) }, settable: { [self] el, _ in canSet && el == Self.bar }, keys: { .nobody }, newest: { _ in },
-      tiles: { _, _ in throw Refused(.permission, "") }, clipboard: { 0 }, pointer: { nil }, active: { nil })
-  }
 
-  /// As the helper does it: the real engine, then the real reader and judge. `front`: with a wheel. `still` is the look before each move.
+  /// As the helper does it, with the real engine. `front`: with a wheel. `still` is the look before each move.
   func run(_ more: Json, front: Bool = false, still: () throws -> Void = {}) -> (verdict: Verdict?, r: Refused?) {
     do {
       let act = try Act(with(scroll, more)), engine = BehindEngine(calls: calls)
       var aim = Aim(pid: 4242, window: 7, role: kAXScrollAreaRole, web: false, el: Self.area)
       if front { aim.hand = { [self] move in if case let .wheel(_, dy) = move { wheels += 1; stand(offset + dy) } } }
-      let watch = try Watched(Want(act), of: Subject(pid: 4242, window: 7, el: Self.area, behind: !front), calls: witness, ledgers: Ledgers()) {}
       let left = try engine.send(Deed(act, front: front), to: aim, still: still, may: {}, deadlineNs: nowNs() + 12_000_000_000)
-      watch.found = engine.found
-      return (try watch.verdict(left: left), nil)
+      return (try told(nil, by: engine, left: left), nil)
     } catch let e as Refused { return (nil, e) } catch { return (nil, Refused(.helper, "\(error)")) }
   }
 }
@@ -265,7 +258,7 @@ private func scrollCases(_ out: inout Json) {
   out["8 to the bottom: the bar stands at 1, done"] = down.verdict == reached && stands == 1 && whole.offset == 0 && up.verdict == reached
   out["8 twice: at the end already"] = again.r?.code == .notFound && again.r?.message == "This is already scrolled all the way down." && again.r?.began == false
   let by = LongList(), moves = by.run(["dx": 0, "dy": 300]), loose = LongList(.recycled), looseMoves = loose.run(["dx": 0, "dy": 300])
-  out["8 by 300 points in a list whose length is told, and in one with only a bar"] = moves.verdict == .done(.bar) && abs(by.offset - 300) < 1 && looseMoves.verdict == .done(.bar) && loose.offset > 0
+  out["8 by 300 points in a list whose length is told, and in one with only a bar"] = moves.verdict == reached && abs(by.offset - 300) < 1 && looseMoves.verdict == reached && loose.offset > 0
   let grows = LongList(.growing), all = grows.run(bottom)
   out["8 a list that grows meanwhile is scrolled on, \(grows.sets) times"] = all.verdict == reached && grows.place == 1 && grows.shows("Line 100") && (4...10).contains(grows.sets)
   let front = LongList(canSet: false), turned = front.run(bottom, front: true), behind = LongList(canSet: false).run(bottom)

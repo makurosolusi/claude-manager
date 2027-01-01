@@ -46,8 +46,6 @@ private let everyMonthHas = 28
 private let noDay = Moment(month: 2, day: 30)
 /// The time WebKit gives for a field whose time still has an empty part.
 private let standIn = (hour: 12, minute: 30)
-/// Of more selected rows the names are not read: nobody can ask for that many.
-private let shownRowsMax = 60
 
 // MARK: reading
 
@@ -112,7 +110,7 @@ func pageParts(_ now: [Double?], says: [String], date: Date?, locale: Locale = .
   return isTime ? time(now.indices) : day()
 }
 
-/// One control as it can be read now. The engine and the judge read it the same way.
+/// One control as it can be read now. The engine and `ReadBack` read it the same way.
 struct Control {
   /// `bySteps`: of a page of WebKit, where a part only goes up and down by one.
   typealias Part = (kind: DatePart, el: AXUIElement, now: Double?, min: Double, max: Double, bySteps: Bool)
@@ -127,11 +125,7 @@ struct Control {
     case .marked:
       guard let text = read(el, kAXValueAttribute) as? String, let at = range() else { return nil }
       return .marked(text: text, at)
-    case .rows:
-      if popUpRoles.contains(role(el)) { return value().map { .rows([[$0]]) } }
-      guard let rows = chosen() else { return nil }
-      return .rows(rows.count > shownRowsMax ? rows.map { _ in [] } : rows.map(names))
-    case .edge, .inView: return nil // no control shows it: Witness.swift reads the scroll bar and what was found
+    case .rows, .edge, .inView: return nil // the engine looks itself while it works, and nothing is read back afterwards
     }
   }
 
@@ -245,8 +239,6 @@ struct ListRow {
           let list = up[row...].dropFirst().first(where: { listRoles.contains($0.role) }) else { return nil }
     el = up[row].el; self.list = list.el; isRow = up[row].role == kAXRowRole
   }
-  /// Whether it is the only one chosen. Nil: the list does not say.
-  func alone(_ read: @escaping (AXUIElement, String) -> AnyObject?) -> Bool? { Control(el: list, read: read).chosen().map { Set($0) == [el] } }
 }
 
 /// How a step goes to this element: a number for a text field, or for a stepper that is one, goes in as text and is read back as text. One out of the
@@ -349,7 +341,7 @@ extension BehindEngine {
     if entered {
       let range = try axRange(CFRange(location: want.location, length: want.length))
       guard try left(deadlineNs, { calls.set(aim.el, kAXSelectedTextRangeAttribute, range) }) else { return false }
-      if try comes(deadlineNs, stands) || !isRead { return true } // what cannot be read is for the judge to say
+      if try comes(deadlineNs, stands) || !isRead { return true } // `ReadBack` says so when it cannot be read
     }
     guard aim.hand != nil else { throw Refused(.helper, "The program does not let text be marked from behind. Run it without --behind.") }
     guard let ends = points(of: want, in: text, aim) else { throw Refused(.helper, "The program does not let this text be marked.") }
@@ -426,7 +418,7 @@ extension BehindEngine {
     var now = first, seen: (at: CGPoint, length: CGFloat)?
     for _ in 0..<dragsMax {
       guard let min, let max, max > min, let all = calls.frame(aim.el), let way = track(control, now: now, want: want, min: min, max: max, aim, seen: seen) else {
-        if began { return true } // the judge says what it shows now
+        if began { return true } // `ReadBack` tells what it shows now
         throw Refused(.notFound, "This slider does not say where its knob is, so it cannot be set.")
       }
       let near = (max - min) / Double(way.length) * 1.01, was = now // a whole point still counts
@@ -473,7 +465,7 @@ extension BehindEngine {
       if try comes(deadlineNs, stands) { return true }
     }
     guard let parts = try answered({ control(aim).parts() }) else {
-      if began { return true } // the judge says what it shows now
+      if began { return true } // `ReadBack` tells what it shows now
       throw Refused(.notFound, "This is no date or time that can be set.")
     }
     let kinds = Set(parts.map(\.kind)), hours = kinds.contains(.hour) || kinds.contains(.hourOf12)
@@ -632,7 +624,7 @@ extension BehindEngine {
         }
         _ = try out(deadlineNs) { calls.act(part.el, way > 0 ? kAXIncrementAction : kAXDecrementAction) }
       }
-      guard try comes(deadlineNs, { let n = now(); return n != nil && (n == to || old == nil) }) else { return true } // the judge says what it shows
+      guard try comes(deadlineNs, { let n = now(); return n != nil && (n == to || old == nil) }) else { return true } // `ReadBack` tells what it shows
     }
     return true
   }
@@ -777,7 +769,6 @@ extension BehindEngine {
     guard let row = ListRow(try answered { climb(aim.el) }) else { return nil }
     // Lists of other things than rows show many a text that nobody can choose, and fields to write in.
     if !row.isRow, try fieldRoles.contains(aim.role) || !answered({ [(row.list, kAXSelectedChildrenAttribute), (row.el, kAXSelectedAttribute)].contains { calls.settable($0.0, $0.1) == true } }) { return nil }
-    self.row = row
     return try choose([row.el], in: Control(el: row.list, read: calls.read), aim, still, deadlineNs)
   }
 

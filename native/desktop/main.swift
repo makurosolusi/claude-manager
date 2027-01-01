@@ -25,7 +25,7 @@ final class Helper {
   /// Belong to the work queue: how many jobs it had, and the last look of a `probe` with the number of its job.
   private var jobs = 0, probed: (job: Int, act: Act, look: Look, ns: UInt64)?
   /// Belongs to the work queue: the fields of a form that showed their text once, at `ns`, and wait for their second look together.
-  private var fills: [(watch: Watched, ns: UInt64, verdict: Verdict?)] = []
+  private var fills: [(back: ReadBack, ns: UInt64, verdict: Verdict?)] = []
 
   init(folder: URL) {
     held = Held(folder: folder)
@@ -106,7 +106,7 @@ final class Helper {
           c.send(out)
         } catch { c.send(["id": id, "ok": false, "code": Reason.helper.rawValue, "message": error.localizedDescription]) }
       }
-      if q === work { work.async { self.jobs += 1; self.eyes.lookNoMore(); job() } } else if let q { q.async(execute: job) } else { job() }
+      if q === work { work.async { self.jobs += 1; job() } } else if let q { q.async(execute: job) } else { job() }
     }
     switch v["m"] as? String {
     case "hello":
@@ -127,9 +127,7 @@ final class Helper {
       guard image || zoom == nil else { throw bad("area is a part of a picture, so image must be true.") }
       try self.ready(run)
       defer { self.leaveIfLarge() }
-      let snap = try self.eyes.see(image: image, zoom: zoom)
-      self.lookOn(run)
-      return ["snap": snap]
+      return ["snap": try self.eyes.see(image: image, zoom: zoom)]
     }
     case "front": on(work) {
       try self.ready(run)
@@ -179,7 +177,7 @@ final class Helper {
       self.probed = (self.jobs, act, look, ns) // as old as the look: the screen may change while a picture is taken
       return ["probe": probe]
     }
-    case "act": on(work) { defer { self.lookOn(run) }; return try self.act(v, run) }
+    case "act": on(work) { try self.act(v, run) }
     case "settle": on(work) {
       try self.ready(run)
       if boolean(v["fills"]) == true { return ["fills": try self.formTold(run)] }
@@ -240,17 +238,11 @@ final class Helper {
   }
 
   /// It sends nothing once this has returned, and the next step gets a new one. What ends a step tells the brake first: a step
-  /// that is only now about to get its engine is refused there. The looking on after a step ends with it.
-  private func endEngine() { eyes.lookNoMore(); sync { () -> Background? in defer { engine = nil }; return engine }?.cancel() }
-  /// The brake may have been told in between, so it is asked again once the looking has begun.
-  private func lookOn(_ run: Run) {
-    if brake.isEnded(run) { return }
-    eyes.lookOn()
-    if brake.isEnded(run) { eyes.lookNoMore() }
-  }
+  /// that is only now about to get its engine is refused there.
+  private func endEngine() { sync { () -> Background? in defer { engine = nil }; return engine }?.cancel() }
 
   /// One judged step. What the engine refuses is the answer: nothing is sent twice, and our own hands never take over.
-  private func behind(_ deed: Deed, _ act: Act, to aim: Aim, _ watch: Watched, _ run: Run, still: (_ moving: Bool) throws -> Void, inField: () throws -> Bool) throws -> Json {
+  private func behind(_ deed: Deed, _ act: Act, to aim: Aim, _ back: ReadBack?, _ run: Run, still: (_ moving: Bool) throws -> Void, inField: () throws -> Bool) throws -> Json {
     let engine = startedEngine()
     var began = false, asked = false
     /// A step in parts moves what was judged: a page scrolls, a field grows, a Tab gives the keyboard on. From the second part on, its place says
@@ -269,13 +261,11 @@ final class Helper {
       if left, act.verb == .type || act.verb == .fill { typed = act.text.unicodeScalars.count }
       if act.verb == .key, act.times > 1 { typed = left ? act.times : engine.typed } // what its keys press can be gone after some of them
       if !left, let typed, typed > 0 { throw Refused(.helper, "Only \(typed) of \(act.times) presses went out.") }
-      let once = isKept(act), verdict = own(try judged(run) { try watch.verdict(of: engine, left: left, once: once) }, run)
-      var done = false
-      if case .done = verdict { done = true }
-      if fieldRoles.contains(aim.role), act.verb == .fill || act.verb == .select || (act.verb == .click && act.button != .right && done) { eyes.went(into: aim) }
-      var out = try answer(verdict, act, typed: typed, why: watch.why)
-      if once, done { keep(watch, &out) }
-      if act.verb != .fill { out["confirmed"] = done } // for a dashboard that does not know `outcome` yet
+      guard began else { throw Refused(.helper, "The program did not do the step (error \(AXError.invalidUIElement.rawValue)).") }
+      if fieldRoles.contains(aim.role), act.verb == .fill || act.verb == .select || (act.verb == .click && act.button != .right && left) { eyes.went(into: aim) }
+      back?.step = engine.step; back?.hasSeconds = engine.hasSeconds
+      var out = try told(back, act, run, typed: typed, isSure: left && !engine.wasDoubted)
+      if act.verb != .fill { out["confirmed"] = out["outcome"] as? String == "done" } // for a dashboard that does not know `outcome` yet
       return out
     } catch let e as Refused {
       var why = e
@@ -293,25 +283,24 @@ final class Helper {
   private func judged(_ run: Run, _ look: () throws -> Verdict) throws -> Verdict {
     do { return try look() } catch is Refused where !brake.isEnded(run) { return .sent }
   }
-  /// The owner may work beside a step from behind. A window that comes or goes then can be his doing, so it proves nothing.
-  private func own(_ verdict: Verdict, _ run: Run) -> Verdict {
-    guard run.behind != nil, [.done(.windowGone), .done(.newWindow)].contains(verdict), brake.handMoved(since: run) else { return verdict }
-    return .sent
+  /// The answer of a step that went out. `back`: nil when it has no value to read, and then it is done. `isSure`: no program answered with an error.
+  private func told(_ back: ReadBack?, _ act: Act, _ run: Run, typed: Int?, isSure: Bool = true) throws -> Json {
+    guard let back else { return answer(isSure ? nil : .sent, act, typed: typed) }
+    let once = isKept(act), verdict = try judged(run) { try back.verdict(once: once) { [brake] in try brake.check(run) } }
+    var out = answer(verdict, act, typed: typed)
+    if once, case .done = verdict { fills.append((back, nowNs(), nil)); out["proof"] = "text-once" }
+    return out
   }
 
   // The fields of a form wait once together, not one after the other: `later` of a fill says how many wait already, and `settle` with `fills` tells of all.
 
   /// Whether the second look at this field is asked for later. One that does not fit what waits here is waited for at once.
   private func isKept(_ act: Act) -> Bool { act.verb == .fill && integer(act.raw["later"]) == fills.count }
-  private func keep(_ watch: Watched, _ out: inout Json) {
-    fills.append((watch, nowNs(), nil))
-    out["proof"] = "text-once"
-  }
   /// Takes the second look at those that had none yet; `of`: only at the field that this step is about to fill anew.
-  private func proveFills(_ run: Run, of step: Watched? = nil) throws {
-    for i in fills.indices where fills[i].verdict == nil && step.map(fills[i].watch.isIn) != false {
+  private func proveFills(_ run: Run, of step: ReadBack? = nil) throws {
+    for i in fills.indices where fills[i].verdict == nil && step.map(fills[i].back.isIn) != false {
       let fill = fills[i]
-      fills[i].verdict = try judged(run) { try fill.watch.stillFilled(since: fill.ns) { [brake] in try brake.check(run) } }
+      fills[i].verdict = try judged(run) { try fill.back.stillFilled(since: fill.ns) { [brake] in try brake.check(run) } }
     }
   }
   private func formTold(_ run: Run) throws -> [String] {
@@ -326,16 +315,15 @@ final class Helper {
     }
   }
 
-  /// What the dashboard is told of a step that was judged by what is different after it; `why` only when that did not prove it.
-  private func answer(_ verdict: Verdict, _ act: Act, typed: Int?, why: Why? = nil) throws -> Json {
+  /// What the dashboard is told of a step that went out. No verdict: it has no value that could be read back, and the next look shows what came of it.
+  private func answer(_ verdict: Verdict?, _ act: Act, typed: Int?) -> Json {
     var out: Json = [:], same: Any = NSNull()
     switch verdict {
+    case nil: out["outcome"] = "done"
     case let .done(proof): out["outcome"] = "done"; out["proof"] = proof.rawValue; same = true
     case .sent: out["outcome"] = "sent"
     case .other: out["outcome"] = "other"; same = false
-    case .failed: throw Refused(.helper, "The program did not do the step (error \(AXError.invalidUIElement.rawValue)).")
     }
-    if let why, same as? Bool != true { out["why"] = why.json }
     if let typed { out["typed"] = typed }
     if act.verb == .fill { out["same"] = same } // for a dashboard that does not know `outcome` yet
     return out
@@ -363,7 +351,8 @@ final class Helper {
     let around = v["around"] as? String
     guard v["around"] == nil || around?.isEmpty == false else { throw bad("What is around the target cannot be empty.") }
     func fits(_ look: Look) -> Bool { look.hash == expect && (around == nil || look.around == around) }
-    let gap = try gapMs(v["gapMs"]), front = eyes.pin == nil
+    // What a check or uncheck is to leave the box at; any other click has no value to read.
+    let on = boolean(v["set"]), gap = try gapMs(v["gapMs"]), front = eyes.pin == nil
     var deed = act.op != nil || front && !act.isControl ? nil : try Deed(act, front: front), judgedAt: CGPoint?
     if act.verb != .fill || integer(act.raw["later"]) == 0 { fills = [] } // another form, or none
     if act.op == .full, !front { throw frontOnly } // a full screen is a desktop of its own, which comes to the front
@@ -421,7 +410,7 @@ final class Helper {
       let step = try eyes.windowStep { [brake] in try brake.check(run) }
       do {
         let got = try step.run(op)
-        var out = try answer(own(got.verdict, run), act, typed: nil)
+        var out = answer(got.verdict, act, typed: nil)
         if let holds = got.holds { out["holds"] = rect(holds) }
         if let asks = got.asks { out["asks"] = asks }
         return out
@@ -436,24 +425,23 @@ final class Helper {
       }, still: { try still(dragging: false) }, check: { [brake] in try brake.check(run) })
       do {
         let got = try step.run(file)
-        var out = try answer(got.verdict, act, typed: nil)
+        var out = answer(got.verdict, act, typed: nil)
         if let asks = got.asks { out["asks"] = asks }
         return out
       } catch var e as Refused {
         // As `judged` has it: once the last press went out, his hand or the end of the time ends only the looking.
-        if step.pressed, !brake.isEnded(run) { return try answer(.sent, act, typed: nil) }
+        if step.pressed, !brake.isEnded(run) { return answer(.sent, act, typed: nil) }
         e.began = step.began
         throw e
       }
     }
     let types = act.verb == .type || act.verb == .fill || (act.verb == .key && act.times > 1), changed = Refused(.changed, "The screen changed.")
-    func watch(_ act: Act) throws -> Watched { try eyes.watch(act) { [brake] in try brake.check(run) } }
     if deed != nil {
       /// Only the judged element tells whether a number goes in as text.
-      func made(_ aim: Aim) throws -> (act: Act, deed: Deed, before: Watched) {
-        let sent = try asSent(act, to: aim, read: axValue), before = try watch(sent)
-        try proveFills(run, of: before)
-        return (sent, try Deed(sent, front: front), before)
+      func made(_ aim: Aim) throws -> (act: Act, deed: Deed, back: ReadBack?) {
+        let sent = try asSent(act, to: aim, read: axValue), back = eyes.readBack(sent, on: on)
+        if let back { try proveFills(run, of: back) }
+        return (sent, try Deed(sent, front: front), back)
       }
       // A probe or a quick look does not see that a list has put another row on the same button, so the full look comes after the proof.
       // His own hand is as good a proof, and a move of ours would tug at his pointer.
@@ -465,7 +453,7 @@ final class Helper {
         _ = try same()
         var judged = try eyes.aim(aim)
         if front { judged.hand = byHand }
-        if let aim, let step, CFEqual(aim.el, judged.el) { return try behind(step.deed, step.act, to: judged, step.before, run, still: { try still(dragging: $0) }, inField: inField) }
+        if let aim, let step, CFEqual(aim.el, judged.el) { return try behind(step.deed, step.act, to: judged, step.back, run, still: { try still(dragging: $0) }, inField: inField) }
         aim = judged; step = try made(judged)
       }
       throw changed
@@ -474,31 +462,18 @@ final class Helper {
     /// Where the pointer goes; for what is hidden, once it is out.
     var lies = look.at
     let start = eyes.comes(act).map { c in Comes(edge: c.edge, now: { lies = try c.now(); return lies }, late: c.late) }
-    /// What the step is compared with. Hovering starts with the way to the target; keys and text go to no place, so there is no second look to read it beside.
-    var before: Watched? = act.verb == .hover ? try watch(act) : nil
     func again() throws {
-      for _ in 0..<2 {
-        let of = eyes.target
-        if act.verb != .hover { before = try watch(act) }
-        if let before { try proveFills(run, of: before) }
-        let now = try same()
-        // The hash says nothing of where an icon lies that can hide.
-        guard now.at == lies, look.to == nil || now.to == look.to else { throw changed }
-        if of == eyes.target { return }
-        if act.verb == .hover { break } // the pointer lies on it by now
-      }
-      throw changed
+      if act.verb == .fill, let back = eyes.readBack(act, on: nil) { try proveFills(run, of: back) }
+      let now = try same()
+      // The hash says nothing of where an icon lies that can hide.
+      guard now.at == lies, look.to == nil || now.to == look.to else { throw changed }
     }
     var over = false
     do {
-      try hands.perform(act, at: look.at, to: look.to, run: run, again: again, still: { if before == nil { before = try watch(act) }; try still(dragging: $0) }, waits: { try eyes.waits() }, restMs: look.json["end"] == nil && end == nil ? 0 : dropRestMs, field: Field(ready: inField),
+      try hands.perform(act, at: look.at, to: look.to, run: run, again: again, still: { try still(dragging: $0) }, waits: { try eyes.waits() }, restMs: look.json["end"] == nil && end == nil ? 0 : dropRestMs, field: Field(ready: inField),
                         pen: Pen(lines: look.lines, gapMs: gap, start: { try still(dragging: false, at: $0) }), comes: (start, end))
       over = true
-      guard let before else { throw Refused(.helper, "The step was sent, but nothing was read before it.") }
-      let once = isKept(act), verdict = try judged(run) { try before.verdict(left: true, once: once) }
-      var out = try answer(verdict, act, typed: types ? hands.typed : nil, why: before.why)
-      if once, case .done = verdict { keep(before, &out) }
-      return out
+      return try told(eyes.readBack(act, on: on), act, run, typed: types ? hands.typed : nil)
     } catch var e as Refused {
       if types { e.typed = hands.typed }
       e.began = hands.began || over

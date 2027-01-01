@@ -299,7 +299,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
       return { why, numbers };
     }
     if (r.note) return { note: r.note };
-    if (a.verb !== "hover") job.stirred = true;
+    job.stirred = true;
     const more = r.asks ?? unsureText(r);
     return { ...(more ? { note: `sent; ${more}` } : {}), ...(r.proof === undefined ? {} : { proof: r.proof }), ...(r.numbers && { numbers: r.numbers }), ...(r.comes ? { comes: r.comes } : {}) };
   }
@@ -335,7 +335,10 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
       const no = await panelComes(job, a);
       return no ? { why: no } : act(job, { ...a, snap: host.newest(job.turn) ?? "" }, { relook: true, ...again });
     }
-    if (at === undefined) return act(job, { ...a, snap: host.newest(job.turn) ?? "" } as Act, { relook: true, claim: again.claim });
+    if (at === undefined) { // it names nothing to wait for, so what the step before began has to be over
+      const no = await settle(job);
+      return no ? { why: no } : act(job, { ...a, snap: host.newest(job.turn) ?? "" } as Act, { relook: true, claim: again.claim });
+    }
     if (to !== undefined && !isMiddle(to) && isNamed(at) !== isNamed(to)) return bad(MIXED_DRAG);
     if (!isNamed(at)) {
       const no = await settle(job);

@@ -173,13 +173,9 @@ func zoneTest() -> Never {
     let none = try? go("menubar")
     return v?["on"] != nil && !said(v, nil).contains("security") && found != nil && none?["on"] != nil
   }()
-  out["3 settling and the result of a step know that the place is still there"] = { () -> Bool in
+  out["3 settling knows that the place is still there"] = { () -> Bool in
     _ = try? go("menubar")
-    guard let at = try? find("Drive"), let act = try? click(at), (try? eyes.look(act)) != nil, let front = try? Front(nil, eyes.on) else { return false }
-    let before = Witness(front.windowsWithPlace(M.drive), 0, M.drive)
-    mac.windows.insert(mac.window(91, M.drive, "", CGRect(x: 800, y: 30, width: 200, height: 200), layer: 25), at: 0); defer { mac.windows.removeFirst() }
-    let after = Witness(front.windowsWithPlace(M.drive), 0, M.drive)
-    return before.windowThere == true && after.windowThere == true && after.windows != before.windows && eyes.calm()(1) == eyes.calm()(1) && eyes.calm()(1) != nil && (try? eyes.watch(act) {}) != nil
+    return eyes.calm()(1) == eyes.calm()(1) && eyes.calm()(1) != nil
   }()
   out["3 a step for a window is refused in a place"] = refusal { _ = try eyes.look(Act(["verb": "choose", "snap": click(find("Drive")).snap, "path": ["File", "New"]] as Json)) }?.code == .badInput
 

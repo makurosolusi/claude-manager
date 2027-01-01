@@ -51,8 +51,10 @@ final class BehindEngine: Background {
   /// Of the last step, and only for the work queue: whether anything went out, and how much text surely did.
   var began = false
   private(set) var typed = 0
-  /// How far a control went at once in the last step, what a scroll found, and the row that a press chose.
-  var step: Double?, found: AXUIElement?, row: ListRow?
+  /// Whether the program answered the last step with an error.
+  private(set) var wasDoubted = false
+  /// How far a control went at once in the last step.
+  var step: Double?
   /// Whether the time that it set has its seconds.
   var hasSeconds = false
   /// The clipboard words of the program, kept while the same window is worked in. Only for the work queue.
@@ -79,7 +81,7 @@ final class BehindEngine: Background {
   }
 
   func send(_ deed: Deed, to aim: Aim, still: () throws -> Void, may: @escaping () throws -> Void, deadlineNs: UInt64) throws -> Bool {
-    began = false; typed = 0; step = nil; found = nil; row = nil; hasSeconds = false; self.may = may
+    began = false; typed = 0; wasDoubted = false; step = nil; hasSeconds = false; self.may = may
     do {
       switch deed {
       case .press:
@@ -238,7 +240,7 @@ final class BehindEngine: Background {
   private func cannot(_ behind: String, _ aim: Aim) -> Refused { Refused(.notFound, aim.hand == nil ? behind : "This control cannot be set. Click it and use the keys.") }
   private func cannotUse(_ aim: Aim) -> Refused { cannot("This field cannot be used from behind. Leave out --behind.", aim) }
 
-  /// A field takes no press: it gets the keyboard, with the caret at the end. The judge looks who has it then, whatever the program answered.
+  /// A field takes no press: it gets the keyboard, with the caret at the end.
   /// On a web page only by the caret: AXFocused there makes WebKit bring the browser to the front.
   private func pressField(_ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
     let end = try axRange(CFRange(location: value(aim.el)?.utf16.count ?? 0, length: 0))
@@ -247,7 +249,7 @@ final class BehindEngine: Background {
     try still()
     if aim.web { return try left(deadlineNs, caret) }
     guard try left(deadlineNs, { calls.set(aim.el, kAXFocusedAttribute, kCFBooleanTrue) }) else { return false }
-    // The press is out with the focus. What keeps the caret from following ends the look after it too, so it is told there.
+    // The press is out with the focus. What keeps the caret from following is no failure of it.
     if calls.settable(aim.el, kAXSelectedTextRangeAttribute) == true { _ = try? out(deadlineNs, caret) }
     return true
   }
@@ -323,7 +325,11 @@ final class BehindEngine: Background {
   /// For what only prepares the step: it has to work.
   private func sent(_ deadlineNs: UInt64, _ call: () -> AXError) throws -> Bool { try confirmed(try out(deadlineNs, call)) }
   /// For the step itself: programs answer with all kinds of errors to what they did. Only "there is no such element" proves that nothing arrived.
-  func left(_ deadlineNs: UInt64, _ call: () -> AXError) throws -> Bool { try out(deadlineNs, call) != .invalidUIElement }
+  func left(_ deadlineNs: UInt64, _ call: () -> AXError) throws -> Bool {
+    let answer = try out(deadlineNs, call)
+    wasDoubted = ![.success, .cannotComplete].contains(answer) // a dialog that the step opens keeps a program from answering in time
+    return answer != .invalidUIElement
+  }
   /// Between two reads of a long search.
   func goesOn(_ deadlineNs: UInt64) throws {
     try may()

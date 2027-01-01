@@ -55,18 +55,16 @@ protocol Background: AnyObject {
   func cancel()
   /// Once and never again; the step is over when this returns. `still` looks whether the target is what was judged: before each part, and every 40 ms
   /// while text goes out. `may` asks the brake, right before every single thing that goes out. False: the element was gone already, so the step
-  /// itself never went out. Whether it did anything is not said here (Witness.swift).
+  /// itself never went out. Whether a value was reached is not said here (`ReadBack`).
   func send(_ deed: Deed, to aim: Aim, still: () throws -> Void, may: @escaping () throws -> Void, deadlineNs: UInt64) throws -> Bool
   /// Whether anything of the last step went out.
   var began: Bool { get }
   /// How many presses of a repeated key, or letters, surely went out in the last step. All of them only when `send` said true.
   var typed: Int { get }
+  /// Whether the program answered the last step with an error, so that nobody knows what it did.
+  var wasDoubted: Bool { get }
   /// How far the last control was seen to go at once.
   var step: Double? { get }
-  /// What the last scroll to a name found.
-  var found: AXUIElement? { get }
-  /// The row that the last press chose instead, since it takes none.
-  var row: ListRow? { get }
   /// Whether the seconds of the time that the last step set were seen to be filled.
   var hasSeconds: Bool { get }
 }

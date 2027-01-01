@@ -16,9 +16,9 @@ func windowTest() -> [String: Bool] {
   out["5 a window lies where it was put, with the size it was given"] = lies(.move(CGPoint(x: 0, y: 40)), at: CGRect(x: 0, y: 40, width: 400, height: 300)) && lies(.size(CGSize(width: 900, height: 700)), at: CGRect(x: 100, y: 100, width: 900, height: 700))
   let stubborn = mac(); stubborn.ignoresAll = true
   let ignored = [.move(CGPoint(x: 0, y: 40)), .size(CGSize(width: 900, height: 700)), .fill, .left, .right, .min, .full].map { (op: WindowOp) in try? step(stubborn).run(op).verdict }
-  out["5 a window that ignores it is never done"] = ignored.allSatisfy { $0 == .sent }
+  out["5 a window that ignores it is never done"] = ignored.allSatisfy { $0 == .other }
   let near = mac(CGRect(x: 2, y: 42, width: 400, height: 300)), far = mac(CGRect(x: 3, y: 40, width: 400, height: 300)); near.ignoresAll = true; far.ignoresAll = true
-  out["5 two points off are the same place, three are not"] = (try? step(near).run(.move(CGPoint(x: 0, y: 40))).verdict) == .done(.goal) && (try? step(far).run(.move(CGPoint(x: 0, y: 40))).verdict) == .sent
+  out["5 two points off are the same place, three are not"] = (try? step(near).run(.move(CGPoint(x: 0, y: 40))).verdict) == .done(.goal) && (try? step(far).run(.move(CGPoint(x: 0, y: 40))).verdict) == .other
 
   let small = mac(); small.widest = 800
   let held = try? step(small).run(.size(CGSize(width: 900, height: 700)))

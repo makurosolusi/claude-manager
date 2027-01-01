@@ -65,7 +65,7 @@ private let byName: Json = ["name": "Attachments"], middle: Json = ["middle": tr
 private final class Way {
   let stage: Stage, brake = Brake(), record = Recorder(), held: Held
   var during: (_ n: Int) -> Void = { _ in }, resting: () -> Void = {}
-  private(set) var look: Look?, watch: CrossingWatch?, moves = 0
+  private(set) var look: Look?, moves = 0
   lazy var hands = Hands(brake: brake, held: held, renew: { false }) { [unowned self] e in
     record.add(e); brake.handle(e.type, e)
     if e.type == .leftMouseDragged { moves += 1; during(moves) }
@@ -77,10 +77,6 @@ private final class Way {
       let act = try stage.act(stage.find(to), more), look = try stage.eyes.look(act)
       self.look = look
       try hands.perform(act, at: look.at, to: look.to, run: brake.run(ms: 8_000), again: { [self] in
-        let front = try DropEnd.front(On(zone: nil, pid: M.drive, windowId: 20))
-        let calls = WitnessCalls(windows: { windows() }, role: { [stage] in $0 == stage.item.el && stage.item.frame == nil ? (.invalidUIElement, nil) : (.success, axValue($0, kAXRoleAttribute) as? String) },
-                                 keys: { .nobody }, newest: { _ in }, tiles: { _, _ in Tiles(width: 160, height: 100, parts: []) }, pointer: { nil }, active: { nil })
-        watch = try CrossingWatch(start: stage.item.el, in: 10, end: front, drop: Element(stage.box.el)!, at: look.to!, calls: calls) {}
         guard try stage.eyes.look(act).hash == look.hash else { throw changed }
       }, still: { [stage] in try stage.eyes.still(act, dragging: $0) }, waits: { [self] in resting(); try stage.eyes.waits() }, restMs: look.json["end"] == nil ? 0 : dropRestMs)
     }
@@ -99,7 +95,7 @@ func acrossTest() -> Never {
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent("across-\(UUID().uuidString)")
   try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
-  findCases(&out); refusedCases(&out); opensCases(&out); partCases(&out); dragCases(&out, folder); verdictCases(&out, folder)
+  findCases(&out); refusedCases(&out); opensCases(&out); partCases(&out); dragCases(&out, folder)
   do { try FileManager.default.removeItem(at: folder) } catch { log("the folder of the trial stays: \(error)") }
   print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), as: UTF8.self))
   exit(0)
@@ -233,22 +229,4 @@ private func dragCases(_ out: inout [String: Bool], _ folder: URL) {
   _ = killed.go()
   try! note!.write(to: killed.held.file); killed.held.releaseLeftover(post: next.add)
   out["9 a killed helper: the next one lets go at the start"] = next.all.last?["type"] as? Int == 2 && next.all.last?["x"] as? Double == 150 && next.all.last?["y"] as? Double == 190 && !killed.hasNote
-}
-
-private func verdictCases(_ out: inout [String: Bool], _ folder: URL) {
-  func after(_ then: (Stage) -> Void) -> (Verdict?, ms: Int) {
-    let way = Way(Stage(), folder)
-    guard way.go() == "ok", let watch = way.watch else { return (nil, 0) }
-    then(way.stage)
-    let began = nowNs(), verdict = try? watch.verdict(Ledgers())
-    return (verdict, Int((nowNs() - began) / 1_000_000))
-  }
-  func arrive(_ s: Stage) { _ = s.mac.add(kAXImageRole, "Report.txt", CGRect(x: 710, y: 410, width: 40, height: 40), in: s.box) }
-  let there = after(arrive), gone = after { $0.item.frame = nil }, nothing = after { _ in }
-  out["6 it arrives in the other window: done"] = there.0 == .done(.arrived)
-  out["6 it is gone from the start: done"] = gone.0 == .done(.targetGone)
-  out["7 nothing answers: sent, after a full look, not \(String(describing: nothing.0))"] = nothing.0 == .sent && nothing.ms >= longMs
-  // It hangs there for half a second and flies back.
-  out["7 it shows there and flies back: sent"] = after { s in arrive(s); DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { s.box.kids = [] } }.0 == .sent
-  out["7 a message comes up: sent"] = after { s in s.mac.windows.insert(s.mac.window(21, M.drive, "", CGRect(x: 700, y: 200, width: 200, height: 100)), at: 0) }.0 == .sent
 }

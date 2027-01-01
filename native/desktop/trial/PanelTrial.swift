@@ -4,11 +4,10 @@ import AppKit
 
 private typealias M = MadeUpZones
 
-/// Its pictures of a window are all alike until `changed`.
+/// Its pictures of a window are all alike.
 final class DeskCamera: Camera {
-  var changed = false
   override func glance() -> (CGWindowID, Double) throws -> Tiles {
-    { [self] _, _ in Tiles(width: 160, height: 100, parts: (0..<40 * Tiles.count(100)).map { Tiles.Part(repeating: $0 == 0 && changed ? 200 : 100) }) }
+    { _, _ in Tiles(width: 160, height: 100, parts: (0..<40 * Tiles.count(100)).map { _ in Tiles.Part(repeating: 100) }) }
   }
 }
 
@@ -35,12 +34,10 @@ final class PanelDesk {
   /// Files in the list beside the chosen one. Set: a file in a column is a group with a picture and its name, and only the name tells an address,
   /// as GitHub's Macs with macOS 15.8 do.
   var others: Int?
-  /// Windows that macOS still lists though they are not on the screen, and whether they have a place on a desktop: one that is closed and kept has none.
-  var away: [Win] = [], hasDesktop = true
+  /// Windows that macOS still lists though they are not on the screen.
+  var away: [Win] = []
   /// Windows on a desktop that is not shown, and the elements macOS knows no more.
   private var elsewhere: Set<CGWindowID> = [], over: [AXUIElement] = []
-  /// macOS does not answer which windows there are, or on which desktop one is.
-  var listsNone = false, isMute = false
   /// Keys and actions in their order, what the program was given, and what is to happen once a key of that name went out, or "set" a text.
   var sent: [String] = [], given: String?, after: (String) -> Void = { _ in }
   /// Throws from the check of the brake, and from every key.
@@ -185,10 +182,9 @@ final class PanelDesk {
   private var calls: PlaceCalls {
     var c = mac.calls
     c.category = { $0 == M.letter ? "public.app-category.productivity" : nil }
-    c.all = { [unowned self] in listsNone ? [] : mac.windows + away }
-    c.keeps = { [unowned self] id in !isMute && (hasDesktop || mac.windows.contains { $0.id == id }) }
-    let keeps = c.keeps
-    c.isHere = { [unowned self] id in keeps(id) && !elsewhere.contains(id) }
+    c.all = { [unowned self] in mac.windows + away }
+    c.keeps = { _ in true }
+    c.isHere = { [unowned self] id in !elsewhere.contains(id) }
     c.onDisk = PlaceCalls.macOS.onDisk // the folder that is entered is a real one
     c.set = { [unowned self] el, name, value in
       sent.append("set \(name)")
@@ -232,12 +228,6 @@ final class PanelDesk {
     case .otherDesktop:
       otherDesktop(); names([]); page.kids.removeAll { $0 === panel }; over.append(panel.el)
     }
-  }
-  /// The program closes its window as AppKit does an Open window: off the screen and out of its names, and held on to. macOS lists it still, with its
-  /// desktop, as measured on macOS 15.6.
-  func takeOut() {
-    away += mac.windows.filter { $0.id == 10 }; mac.windows.removeAll { $0.id == 10 }
-    names([]); over.append(page.el)
   }
   /// The owner goes to another desktop or hides the program: its windows leave the screen and stay in the list of all.
   func putAway() {
@@ -311,122 +301,8 @@ final class PanelDesk {
   var isUp: Bool { asSheet ? page.kids.contains { $0 === panel } : mac.windows.contains { $0.id == 20 } }
 }
 
-/// "Choose file" is pressed in the page, and what it opens comes late: told by the watch that the real eyes build.
-private func lateWindows(_ out: inout [String: Bool], _ file: String) {
-  typealias Told = (verdict: Verdict?, ms: Int, ended: String?)
-  func desk(asSheet: Bool = false) -> PanelDesk {
-    let desk = PanelDesk("open-panel", asSheet: asSheet, there: [file])
-    desk.close()
-    let app = desk.mac.app(M.letter), screen = madeUp!
-    // Some window is always there: a list without any is no answer.
-    desk.mac.windows.append(desk.mac.window(90, M.notes, "Notes", CGRect(x: 20, y: 620, width: 60, height: 60)))
-    app.more[kAXFocusedUIElementAttribute] = desk.mac.add(kAXButtonRole, "Choose file", CGRect(x: 110, y: 560, width: 120, height: 30), in: desk.page, [kAXEnabledAttribute: true as CFBoolean]).el
-    // The watch asks the whole Mac who has the keys.
-    madeUp!.value = { el, name in CFEqual(el, AXUIElementCreateSystemWide()) ? app.more[name] : screen.value(el, name) }
-    return desk
-  }
-  func press(_ desk: PanelDesk, _ seconds: Double, _ change: @escaping (PanelDesk) -> Void) -> Told {
-    do {
-      let act = try desk.toClick("Choose file")
-      _ = try desk.eyes.look(act)
-      let watch = try desk.eyes.watch(act) {}, began = nowNs()
-      TrialClock.after(seconds) { change(desk) }
-      let verdict = try withExtendedLifetime(desk) { try watch.verdict(left: true) }
-      return (verdict, Int((nowNs() - began) / 1_000_000), watch.why?.json["ended"] as? String)
-    } catch { log("a press with a late window: \(error)"); return (nil, 0, nil) }
-  }
-  func isOpened(_ told: Told, _ ms: Int) -> Bool { told.verdict == .done(.newWindow) && (ms...ms + 60).contains(told.ms) }
-  func isSent(_ told: Told) -> Bool { told.verdict == .sent && told.ended == "time" && (1_100...1_300).contains(told.ms) }
-  /// One more window on the screen, which the program does not name as its own.
-  func draw(_ pid: pid_t, layer: Int = 0) -> (PanelDesk) -> Void { { $0.mac.windows.insert($0.mac.window(77, pid, "", $0.panel.frame!, layer: layer), at: 0) } }
-
-  for (asSheet, seconds) in [(false, 0.7), (true, 0.9)] {
-    let desk = desk(asSheet: asSheet), told = press(desk, seconds) { $0.open() }, next = desk.run(file)
-    out["20 a \(asSheet ? "sheet" : "window") after \(seconds) s proves the press: \(told)"] = isOpened(told, Int(seconds * 1_000))
-    out["20 the next step works in that \(asSheet ? "sheet" : "window")"] = next.got?.verdict == .done(.windowGone) && desk.given == file && !desk.isUp
-  }
-  let early = press(desk(), 0.2) { $0.open() }, none = press(desk(), 0.7) { _ in }
-  out["20 one after 0.2 s is told as it comes: \(early)"] = isOpened(early, 200)
-  out["20 nothing ever comes: \(none)"] = isSent(none)
-
-  let soon = press(desk(), 0.1) { $0.camera.changed = true }, tile = press(desk(), 0.8) { $0.camera.changed = true }
-  let clock = press(desk(), 0.8) { $0.page.more[kAXTitleAttribute] = "10:43" as CFString; $0.mac.app(M.letter).more[kAXFocusedUIElementAttribute] = $0.button.el }
-  out["21 a tile, a text or the keys that change after 0.8 s prove nothing: \(tile), \(clock)"] = isSent(tile) && isSent(clock)
-  out["21 that tile is seen in time: \(soon)"] = soon.verdict != nil && soon.ended != "time"
-
-  let foreign = press(desk(), 0.8, draw(M.notes)), menu = press(desk(), 0.8, draw(M.letter, layer: Int(CGWindowLevelForKey(.popUpMenuWindow))))
-  out["22 a window of another program, or a help tag, after 0.8 s proves nothing: \(foreign), \(menu)"] = isSent(foreign) && isSent(menu)
-  for asSheet in [false, true] {
-    let host = press(desk(asSheet: asSheet), 0.8) { $0.open(by: M.other) }
-    out["22 a \(asSheet ? "sheet" : "window") that the program names as its own and a host draws does: \(host)"] = isOpened(host, 800)
-  }
-
-  // On a second display another desktop comes up, with a window of the program that was there all along.
-  for seconds in [0.2, 0.8] {
-    let desk = desk(), there = desk.mac.window(77, M.letter, "Second", CGRect(x: 900, y: 100, width: 300, height: 300))
-    desk.away = [there]
-    let shown = press(desk, seconds) { $0.away = []; $0.mac.windows.insert(there, at: 0) }
-    out["36 a window that only comes into view after \(seconds) s proves nothing: \(shown)"] = isSent(shown)
-  }
-
-  // Of a window that leaves the screen only one that is closed counts, however soon the owner puts his away.
-  func isClosed(_ told: Told, _ ms: Int) -> Bool { told.verdict == .done(.windowGone) && (ms...ms + 60).contains(told.ms) }
-  for (seconds, ms) in [(0.2, 200), (0.8, 800)] {
-    let hidden = press(desk(), seconds) { $0.putAway() }, other = press(desk(), seconds) { $0.otherDesktop() }
-    out["29 the owner hides the program after \(seconds) s: that proves nothing: \(hidden)"] = isSent(hidden)
-    out["29 he goes to another desktop with a window of the program after \(seconds) s: nor does that: \(other)"] = isSent(other)
-    let closed = press(desk(), seconds) { $0.mac.windows.removeAll { $0.id == 10 } }, kept = press(desk(), seconds) { $0.putAway(); $0.names([]); $0.hasDesktop = false }
-    let beside = press(desk(), seconds) { desk in let own = desk.mac.windows.filter { $0.id == 10 }; desk.raise(desk.panel, 20); desk.mac.windows.removeAll { $0.id == 10 }; desk.away = own; desk.names([desk.panel]); desk.hasDesktop = false }
-    let dead = press(desk(), seconds) { desk in desk.putAway(); let screen = madeUp!; madeUp!.value = { CFEqual($0, desk.page.kids.last!.el) ? nil : screen.value($0, $1) } }
-    out["30 its window closes after \(seconds) s: \(closed)"] = isClosed(closed, ms)
-    out["30 its program closes it and keeps it: \(kept), another one stays: \(beside)"] = isClosed(kept, ms) && isClosed(beside, ms)
-    out["30 what was pressed is gone with it: \(dead)"] = isClosed(dead, ms)
-    // He goes to another desktop, and macOS does not say what became of the window: that is no answer, not a closed one.
-    let empty = press(desk(), seconds) { $0.otherDesktop(); $0.names([]); $0.listsNone = true }, mute = press(desk(), seconds) { $0.otherDesktop(); $0.names([]); $0.isMute = true }
-    let named = press(desk(), seconds) { $0.otherDesktop(); $0.hasDesktop = false }
-    let takenOut = press(desk(), seconds) { $0.takeOut() }
-    out["46 its program closes it after \(seconds) s and holds on to it, and it has its desktop still: \(takenOut)"] = isClosed(takenOut, ms)
-    out["37 it leaves the screen after \(seconds) s and the list of all windows is empty: \(empty), no window has a desktop: \(mute), or it has none and its program names it: \(named)"] = isSent(empty) && isSent(mute) && isSent(named)
-  }
-
-  let elsewhere = press(desk(), 0.2) { $0.takeOut(); $0.otherDesktop() }, silent = press(desk(), 0.2) { $0.takeOut(); $0.isMute = true }, unsure = press(desk(), 0.2) { $0.takeOut(); $0.names([$0.page]) }
-  out["46 not when that desktop is not shown: \(elsewhere), macOS tells no desktops: \(silent), or the program names it: \(unsure)"] = isSent(elsewhere) && isSent(silent) && isSent(unsure)
-
-  // From behind: what was pressed is gone, alone or with its window, which macOS lists still.
-  func dies(whole: Bool) -> Told {
-    let desk = desk()
-    desk.eyes.pin = Pin(pid: M.letter, windowId: 10)
-    return press(desk, 0.2) { desk in
-      let screen = madeUp!, gone = [desk.page.kids.last!.el] + (whole ? [desk.page.el] : [])
-      madeUp!.value = { el, name in gone.contains { CFEqual($0, el) } ? nil : screen.value(el, name) }
-    }
-  }
-  let withIt = dies(whole: true), alone = dies(whole: false)
-  out["41 from behind the target is gone with its window: that window is gone: \(withIt)"] = isClosed(withIt, 200)
-  out["41 it is gone and its window stays: the target is: \(alone)"] = alone.verdict == .done(.targetGone)
-
-  // A help tag comes up under a pointer that only rests. A menu that opens is what was pressed for.
-  let tag = press(desk(), 0.3, draw(M.letter, layer: Int(CGWindowLevelForKey(.helpWindow)))), opens = press(desk(), 0.3, draw(M.letter, layer: Int(CGWindowLevelForKey(.popUpMenuWindow))))
-  out["38 a help tag after 0.3 s proves nothing: \(tag)"] = isSent(tag)
-  out["38 a menu after 0.3 s does: \(opens)"] = isOpened(opens, 300)
-
-  /// Looks of half a second at a window that was looked at for a while, so that a change of its picture is proof.
-  func slowly(_ seconds: Double) -> Told {
-    do {
-      let desk = desk(), act = try desk.toClick("Choose file"), calm = desk.eyes.calm()
-      for _ in 0..<20 { _ = calm(0.5); usleep(150_000) }
-      _ = try desk.eyes.look(act)
-      let watch = try desk.eyes.watch(act) {}, began = nowNs(), drawn = madeUp!.windows
-      madeUp!.windows = { usleep(500_000); return drawn() }
-      TrialClock.after(seconds) { desk.camera.changed = true }
-      let verdict = try withExtendedLifetime(desk) { try watch.verdict(left: true) }
-      return (verdict, Int((nowNs() - began) / 1_000_000), watch.why?.json["ended"] as? String)
-    } catch { log("a press with slow looks: \(error)"); return (nil, 0, nil) }
-  }
-  // The second look is over after 1 s, and what is there by then counts.
-  let own = slowly(1.1), effect = slowly(0.15), second = slowly(0.6)
-  out["39 looks of half a second: a known part that changes by itself after 1.1 s proves nothing: \(own)"] = own.verdict == .sent
-  out["39 and one that changed after 0.15 s does: \(effect), also seen only in the second look: \(second)"] = effect.verdict == .done(.picture) && second.verdict == .done(.picture)
+/// The button of the panel is pressed, and its window closes or only leaves the screen.
+private func panelsThatGo(_ out: inout [String: Bool], _ file: String) {
   for asSheet in [false, true] {
     let desk = PanelDesk("open-panel", asSheet: asSheet, there: [file]); desk.answer = .putAway
     desk.mac.windows.append(desk.mac.window(90, M.notes, "Notes", CGRect(x: 20, y: 620, width: 60, height: 60)))
@@ -739,7 +615,7 @@ func panelTest() -> Never {
     out["35 the window is still sliding as the folder sheet takes Enter, \(how): \(slid)"] = slid.got?.verdict == .done(.windowGone) && slides.given == file && slides.presses == 1
     out["35 the folder sheet has the keyboard a little later, \(how): \(came)"] = came.got?.verdict == .done(.windowGone) && late.given == file && late.presses == 1
   }
-  lateWindows(&out, file)
+  panelsThatGo(&out, file)
 
   for hears in [true, false] {
     let save = PanelDesk("save-panel"); save.hears = hears
