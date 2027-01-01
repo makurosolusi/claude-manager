@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { AudioLines, ChevronDown, PhoneOff, Volume2, VolumeX, X } from "lucide-react";
+import { AudioLines, ChevronDown, Ear, PhoneOff, Volume2, VolumeX, X } from "lucide-react";
 import { KeyHint } from "@/components/ui/key.hint.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ComposerEntry } from "@/components/workspace.composer.menu.tsx";
 import { CHIP, CONV_BUTTON_SAY, liveLabel, pauseLabel, RESUME_CHIP, ResumeButton, useConversation, VOICE_BTN, VOICE_NOTE } from "@/components/conversation.button.tsx";
 import { TalkButton, useTalk, type Talk, type TalkProps } from "@/components/mic.button.tsx";
+import { WAKE_SAY, wakeChip, wakeQuiet } from "@/components/wake.pill.tsx";
 import { cn } from "@/lib/cn.ts";
 import { usePlainMicBusy } from "@/lib/conversation.lock.ts";
 import type { ConvDeps } from "@/lib/conversation.loop.ts";
@@ -16,6 +17,7 @@ import { ariaKeys, useKeyLabel, type ActionId } from "@/lib/shortcuts.keys.ts";
 import { onSpeechChange, speechReady } from "@/lib/speech.client.ts";
 import { REPLIES_SAY, useVoiceReplies, VOICE_KEY_HREF } from "@/lib/voice.replies.ts";
 import { dropHeld } from "@/lib/voice.browser.ts";
+import { dismissWakeNote, toggleWake, useWake, type Wake } from "@/lib/wake.app.ts";
 
 /** Notes that only say voice was never set up: one calm line takes their place. */
 const NOT_SET_UP: ReadonlySet<string> = new Set([CONV_SAY.noKeys, CONV_SAY.noListenKey, CONV_SAY.noSpeakKey, MIC_SAY.noKey]);
@@ -47,7 +49,7 @@ export function VoiceNote({ text, href, onDismiss }: { text: string; href: strin
   const t = SAY();
   return (
     <span role="status" className={VOICE_NOTE}>
-      <span className="flex-1">{(NOT_SET_UP.has(text) || text === REPLIES_SAY().setupText) && href ? <SetUp href={href} /> : <>{convNote(micNote(text))}{href && <> <a href={href} className={LINK}>{t.openVoice}</a></>}</>}</span>
+      <span className="min-w-0 flex-1 break-words">{(NOT_SET_UP.has(text) || text === REPLIES_SAY().setupText) && href ? <SetUp href={href} /> : <>{convNote(micNote(text))}{href && <> <a href={href} className={LINK}>{t.openVoice}</a></>}</>}</span>
       <button type="button" aria-label={t.dismiss}onClick={onDismiss} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-accent max-sm:size-11"><X aria-hidden className="size-3" /></button>
     </span>
   );
@@ -59,24 +61,32 @@ interface MenuProps {
   replies: Pick<ReturnType<typeof useVoiceReplies>, "view" | "turnOn" | "turnOff"> & Partial<Pick<ReturnType<typeof useVoiceReplies>, "loading">>;
   /** Where voice is set up; only while it is not. */
   setUp?: string;
+  /** "Hai manager"; left out where no conversation can be held. Only its switch-on is offered here: on, the ear is in the row. */
+  wake?: Ears & { busy?: boolean };
 }
+
+/** The call's switch, as the buttons draw it. */
+export type Ears = Pick<Wake, "on" | "state"> & { toggle: () => void };
 
 /**
  * What a phone draws beside the mic: a button where it can, the arrow only for two things at once (conversation, and replies
  * not read aloud yet). While dictating the recording button has the room, so whatever there is waits under the arrow.
+ * The ear stands in the row when it is on, or when there is no arrow to hold its entry.
  */
-export function phoneVoice(view: MenuProps["replies"]["view"], canConverse: boolean, dictating: boolean) {
+export function phoneVoice(view: MenuProps["replies"]["view"], canConverse: boolean, dictating: boolean, listening = false) {
   const arrow = dictating ? canConverse || !!view : canConverse && !!view && !(view.on && view.ready);
-  return { speaker: !!view && !dictating && !arrow, wave: canConverse && !dictating && !arrow, arrow };
+  return { speaker: !!view && !dictating && !arrow, wave: canConverse && !dictating && !arrow, ear: canConverse && !dictating && (listening || !arrow), arrow };
 }
 
 /** The arrow's entries, on a phone. A host that does not know voice replies has no entry for them. */
-export function VoiceMenu({ conversation: c, replies: { view, turnOn, turnOff }, setUp }: MenuProps) {
+export function VoiceMenu({ conversation: c, replies: { view, turnOn, turnOff }, setUp, wake }: MenuProps) {
   const t = SAY();
   return (
     <div role="menu" aria-label={t.voice} className="w-80 max-w-full py-1">
       {c && <ComposerEntry icon={AudioLines} name={t.conv} state={t.talk} disabled={c.busy} onSelect={c.start} />}
       {c && <p className="px-3 pb-2 text-xs text-muted-foreground">{CONV_BUTTON_SAY().does}</p>}
+      {wake && !wake.on && <ComposerEntry icon={Ear} name={WAKE_SAY().name} state={t.off} disabled={wake.busy} onSelect={wake.toggle} />}
+      {wake && !wake.on && <p className="px-3 pb-2 text-xs text-muted-foreground">{WAKE_SAY().offQuiet}</p>}
       {view && <ComposerEntry icon={Volume2} name={t.replies} state={!view.on ? t.off : view.ready ? t.aloud : t.onceSetUp} mark={view.on && view.ready ? "info" : undefined} onSelect={view.on ? turnOff : turnOn} />}
       {setUp && <p className="border-t px-3 py-2 text-xs text-muted-foreground"><SetUp href={setUp} /></p>}
     </div>
@@ -102,16 +112,35 @@ const pressReplies = ({ view, turnOn, turnOff }: MenuProps["replies"]): boolean 
 /** A button that waits for dictation to end: it keeps its place, so the mic does not move under the pointer. */
 const WAITING = "disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-muted-foreground";
 
+/** A switch that is on. */
+const LIT = "bg-tone-info-bg text-tone-info-fg hover:bg-tone-info-bg hover:text-tone-info-fg";
+
+/** The ear: on, it listens for "hai manager"; pressed but quiet while it cannot. It pulses softly while it waits for the sentence. */
+function EarButton({ wake: { on, state, toggle }, dictating, phone }: { wake: Ears; dictating: boolean; phone: boolean }) {
+  const t = WAKE_SAY();
+  const quiet = on ? wakeQuiet(state) : null;
+  const lit = on && !dictating;
+  return (
+    <Tooltip side="top" content={on ? <Tip text={quiet ? t[quiet] : t.onTip} id="wake" /> : <span className="flex flex-col gap-1"><Tip text={t.offTip} id="wake" /><span className="text-muted-foreground">{t.offQuiet}</span></span>}>
+      <button type="button" data-focus-skip="" aria-label={t.name} aria-keyshortcuts={ariaKeys("wake")} aria-pressed={on} disabled={dictating} onClick={toggle}
+        className={cn(VOICE_BTN, WAITING, !phone && "max-sm:hidden", lit && LIT, lit && quiet && "opacity-50", lit && state === "called" && "motion-safe:animate-pulse")}>
+        <Ear aria-hidden className="size-4" />
+      </button>
+    </Tooltip>
+  );
+}
+
 /**
- * Conversation and voice replies as their own buttons beside the microphone; `phoneVoice` says which of them a phone shows.
+ * Conversation, the call's ear and voice replies as their own buttons beside the microphone; `phoneVoice` says which of them a phone shows.
  * Replies switched on before voice works look off, and a click opens the voice settings.
  */
-export function VoiceToggles({ conversation: c, replies, dictating = false }: Pick<MenuProps, "conversation" | "replies"> & { dictating?: boolean }) {
+export function VoiceToggles({ conversation: c, replies, wake, dictating = false }: Pick<MenuProps, "conversation" | "replies"> & { wake?: Ears; dictating?: boolean }) {
   const t = SAY();
   const { view } = replies;
   useKeyLabel("conversation"); // drawn again when a key changes, for `aria-keyshortcuts`
   useKeyLabel("replies");
-  const phone = phoneVoice(view, !!c, dictating);
+  useKeyLabel("wake");
+  const phone = phoneVoice(view, !!c, dictating, wake?.on);
   const state = view && `${t.replies}: ${!view.on ? t.off : view.ready ? t.aloud : t.onceSetUp}`;
   const heard = !!view?.on && view.ready;
   const Speaker = heard ? Volume2 : VolumeX;
@@ -122,12 +151,14 @@ export function VoiceToggles({ conversation: c, replies, dictating = false }: Pi
           <button type="button" data-focus-skip="" aria-label={t.conv} aria-keyshortcuts={ariaKeys("conversation")} disabled={c.busy || dictating} onClick={c.start} className={cn(VOICE_BTN, WAITING, !phone.wave && "max-sm:hidden")}><AudioLines aria-hidden className="size-4" /></button>
         </Tooltip>
       )}
+      {/* Off, it waits for the replies' state on a phone: it may belong under the arrow, and must not show first and move. */}
+      {wake && <EarButton wake={wake} dictating={dictating} phone={phone.ear && (wake.on || !!view || !replies.loading)} />}
       {/* The speaker's room while its state is read, so the button before it does not move when it comes. */}
       {!view && replies.loading && <span aria-hidden className={cn(VOICE_BTN, "invisible", !phone.speaker && "max-sm:hidden")} />}
       {view && state && (
         <Tooltip side="top" content={<Tip text={state} id="replies" />}>
           <button type="button" data-focus-skip="" aria-label={state} aria-keyshortcuts={ariaKeys("replies")} aria-pressed={heard} disabled={dictating} onClick={() => pressReplies(replies)}
-            className={cn(VOICE_BTN, WAITING, !phone.speaker && "max-sm:hidden", heard && !dictating && "bg-tone-info-bg text-tone-info-fg hover:bg-tone-info-bg hover:text-tone-info-fg")}>
+            className={cn(VOICE_BTN, WAITING, !phone.speaker && "max-sm:hidden", heard && !dictating && LIT)}>
             <Speaker aria-hidden className="size-4" />
           </button>
         </Tooltip>
@@ -155,6 +186,8 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
   const talk = useTalk({ onText, onLive }, false, { managerId: canConverse ? managerId : undefined, replies: view ? () => pressReplies(switches) : undefined });
   const conv = useConversation({ managerId: canConverse ? managerId : undefined, send, working, onLive });
   const micBusy = usePlainMicBusy(); // the plain mic records: one recording at a time
+  const wake = useWake();
+  const ears = canConverse && managerId ? { on: wake.on, state: wake.state, toggle: toggleWake } : undefined;
   const [noKey, setNoKey] = useState(false);
   // Known before the menu opens, so the menu does not grow under the pointer.
   const check = () => void speechReady().then((r) => setNoKey(!r.listen));
@@ -168,8 +201,9 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
   const note = mic.message ? { text: mic.code === "no-key" ? MIC_SAY.noKey : mic.message, href: needsKey(mic.message, mic.code) ? SPEECH_SETTINGS_HREF : null, onDismiss: mic.dismiss }
     : conv.note ? { text: conv.note, href: conv.noteHref, onDismiss: conv.dismiss }
     : replies.unready ? { text: REPLIES_SAY().setupText, href: VOICE_KEY_HREF, onDismiss: replies.dismiss }
-    : view?.idle && !view.on ? { text: REPLIES_SAY().idle, href: null, onDismiss: replies.dismiss } : null;
-  return <VoiceControls talk={talk} conv={conv} replies={switches} managed={!!managerId} canConverse={canConverse} micBusy={micBusy} onMenu={check} note={note}
+    : view?.idle && !view.on ? { text: REPLIES_SAY().idle, href: null, onDismiss: replies.dismiss }
+    : ears && wake.note ? { ...wake.note, onDismiss: dismissWakeNote } : null;
+  return <VoiceControls talk={talk} conv={conv} replies={switches} wake={ears} managed={!!managerId} canConverse={canConverse} micBusy={micBusy} onMenu={check} note={note}
     setUp={noKey ? SPEECH_SETTINGS_HREF : view?.on && !view.ready ? VOICE_KEY_HREF : undefined} />;
 }
 
@@ -177,6 +211,7 @@ interface ControlsProps {
   talk: Talk;
   conv: Pick<ReturnType<typeof useConversation>, "state" | "hearing" | "pause" | "resumable" | "sendNow" | "resume" | "start" | "stop">;
   replies: MenuProps["replies"];
+  wake?: Ears;
   /** The chat has a manager. */
   managed: boolean;
   canConverse: boolean;
@@ -186,8 +221,8 @@ interface ControlsProps {
   note: Parameters<typeof VoiceNote>[0] | null;
 }
 
-/** What `VoiceButton` draws, from plain values: at most one of its controls is lit, the one that names what runs now. */
-export function VoiceControls({ talk, conv, replies, managed, canConverse, micBusy, setUp, onMenu, note }: ControlsProps) {
+/** What `VoiceButton` draws, from plain values: a lit control names what runs or is switched on, so the ear and the speaker may both be. */
+export function VoiceControls({ talk, conv, replies, wake, managed, canConverse, micBusy, setUp, onMenu, note }: ControlsProps) {
   const t = SAY();
   useKeyLabel("conversation"); // drawn again when a key changes, for the `aria-keyshortcuts` of Resume and End
   useKeyLabel("endConversation");
@@ -198,8 +233,12 @@ export function VoiceControls({ talk, conv, replies, managed, canConverse, micBu
   const more = speaks ? t.moreAnd(speaks) : t.more;
   const paused = conv.state === "paused";
   const conversation = canConverse ? { busy: micBusy, start: conv.start } : undefined;
+  const ears = canConverse && managed ? wake : undefined;
+  const called = !on && ears?.on ? wakeChip(ears.state) : null;
   return (
-    <span className="inline-flex min-w-0 items-center justify-end gap-1 max-sm:flex-wrap">
+    // With the call's words beside four buttons a narrow box has no room for one line, so they go above.
+    <span className={cn("inline-flex min-w-0 items-center justify-end gap-1 max-sm:flex-wrap", called && "flex-wrap")}>
+      {called && <span role="status" aria-live="polite" className={cn(STATE_CHIP, "whitespace-normal")}>{called}</span>}
       {/* The state sits in its own slot beside the button, in the row's flow, so it never covers other composer text. A pause counting
           down turns it into a button that sends at once. */}
       {on && (conv.pause !== null
@@ -222,7 +261,7 @@ export function VoiceControls({ talk, conv, replies, managed, canConverse, micBu
           </Tooltip>
         ) : <TalkButton talk={talk} tip={t.talkTip} />}
         {/* A running conversation takes their place, menu included: answers are always spoken in it. */}
-        {!on && managed && <VoiceToggles conversation={conversation} replies={replies} dictating={dictating} />}
+        {!on && managed && <VoiceToggles conversation={conversation} replies={replies} wake={ears} dictating={dictating} />}
         {!on && managed && phoneVoice(view, canConverse, dictating).arrow && (
           <Popover align="end" label={t.voice} trigger={(p) => (
             <Tooltip side="top" content={more} suppressed={p["aria-expanded"]}>
@@ -232,7 +271,7 @@ export function VoiceControls({ talk, conv, replies, managed, canConverse, micBu
               </button>
             </Tooltip>
           )}>
-            <VoiceMenu conversation={conversation} replies={replies} setUp={setUp} />
+            <VoiceMenu conversation={conversation} replies={replies} setUp={setUp} wake={ears && { ...ears, busy: dictating }} />
           </Popover>
         )}
       </span>

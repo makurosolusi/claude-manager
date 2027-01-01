@@ -25,7 +25,18 @@ export const COMPOSER_SELECTOR = "#workspace-composer";
 const AWAY = `[inert], [${KEPT_HIDDEN}]`;
 
 /** The chat's buttons can be seen: not folded away, and nothing laid over the chat (both make it inert). */
-const composerSeen = (): boolean => [...document.querySelectorAll(COMPOSER_SELECTOR)].some((el) => !el.closest(AWAY));
+export const composerSeen = (): boolean => [...document.querySelectorAll(COMPOSER_SELECTOR)].some((el) => !el.closest(AWAY));
+
+/** `look`, asked again while `on` whenever the page covers, folds away or brings something; `server` is the answer without a page. */
+export function usePageLook(on: boolean, look: () => boolean, server: boolean): boolean {
+  const watch = useCallback((again: () => void) => {
+    if (!on) return () => {};
+    const seen = new MutationObserver(again);
+    seen.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["inert", "open", KEPT_HIDDEN] });
+    return () => seen.disconnect();
+  }, [on]);
+  return useSyncExternalStore(watch, look, () => server);
+}
 
 /** The running talk while nothing else on screen shows it, else null. */
 export function useTalkUnseen(): AppConversation | null {
@@ -33,14 +44,8 @@ export function useTalkUnseen(): AppConversation | null {
   const on = isRunning(conv);
   const face = useCompanionMode() === "on";
   const chat = useChatDrawn(on ? conv.activeId : null);
-  const watch = useCallback((again: () => void) => {
-    if (!on) return () => {};
-    const seen = new MutationObserver(again);
-    seen.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["inert", "open", KEPT_HIDDEN] });
-    return () => seen.disconnect();
-  }, [on]);
   const look = () => on && ((face && !pictureOpen(document)) || (chat && composerSeen()));
-  const shown = useSyncExternalStore(watch, look, () => face || chat);
+  const shown = usePageLook(on, look, face || chat);
   return on && !conv.popOut && !shown ? conv : null; // popped out, that window shows it
 }
 

@@ -43,8 +43,8 @@ const options = (over: Partial<Options> = {}) => renderToStaticMarkup(createElem
 } as Options));
 
 describe("E1: one Options button on a phone", () => {
-  test("the box has +, camera, mic, conversation, and Send; nothing else", () => {
-    expect(onScreen(box())).toEqual(["Add files", "Take a screenshot", "Talk", "Conversation", "Send message"]);
+  test("the box has +, camera, mic, conversation, the call's ear, and Send; nothing else", () => {
+    expect(onScreen(box())).toEqual(["Add files", "Take a screenshot", "Talk", "Conversation", "Call the manager", "Send message"]);
   });
 
   test("the button writes what matters, its name says all of it", () => {
