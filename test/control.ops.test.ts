@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../src/cli.ts";
+import { CLAUDE_BIN_ENV } from "../src/claude/claude.bin.ts";
 import { CliError } from "../src/cli.error.ts";
 import { runApp, runGroup } from "../src/commands/app.command.ts";
 import { loadConfig } from "../src/config/config.store.ts";
@@ -26,6 +27,10 @@ const AGENT_ENV = { CLAUDE_MANAGER_HOST_SESSION: MID };
 let db: Database;
 let host: { stop(): void } | null = null;
 const calls: { verb: string; args: Record<string, unknown> }[] = [];
+// A dry run reads the state before it, the plugin list included: never through the Claude installed on this Mac.
+const claudeBefore = process.env[CLAUDE_BIN_ENV];
+beforeEach(() => { process.env[CLAUDE_BIN_ENV] = join(ctx.home, "no-claude"); });
+afterAll(() => { if (claudeBefore === undefined) delete process.env[CLAUDE_BIN_ENV]; else process.env[CLAUDE_BIN_ENV] = claudeBefore; });
 beforeEach(() => { db = openDb(); calls.length = 0; });
 afterEach(() => { db.close(); host?.stop(); host = null; });
 

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Board, Card, Step } from "../src/board/board.types.ts";
@@ -202,6 +202,8 @@ describe("what is done", () => {
 });
 
 describe("the closing card", () => {
+  beforeAll(() => { setSystemTime(new Date("2026-12-30T00:00:00Z")); }); // a stamp of another year also names the year
+  afterAll(() => { setSystemTime(); });
   const card = (over: Partial<Card> = {}): Card => ({ at: "2026-12-14T10:00:00Z", state: "open", done: [], debt: [], next: ["Build it"], open: 24, ...over });
   const html = (c: Card) => text(renderToStaticMarkup(createElement(WorkCard, { card: c })));
   const steps = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ id: `T-${from + i}`, text: `T-${from + i} Task ${from + i}` }));
