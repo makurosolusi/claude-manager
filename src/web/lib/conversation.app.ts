@@ -10,7 +10,7 @@ import { callNameOf } from "@/lib/manager.callname.ts";
 import { getManagerRows } from "@/lib/managers.list.store.ts";
 import { chatDraftKey, loadDraft, saveDraft } from "@/lib/chat.draft.ts";
 import { ManagersApiError, NotConfirmedError, sendUntilLanded } from "@/lib/managers.client.ts";
-import { sendWorkspaceMessage } from "@/lib/workspace.client.ts";
+import { sendWorkspaceMessage, type Spoken } from "@/lib/workspace.client.ts";
 import { isWorking } from "@/lib/workspace.sidebar.model.ts";
 import { withNote } from "@/lib/quick.client.ts";
 import { isRecording } from "@/lib/shortcuts.keys.ts";
@@ -82,13 +82,16 @@ function workingOf(id: string): boolean {
   return row ? isWorking(row) : false;
 }
 
+/** The manager whose chat is on screen now; null on a page without one. */
+export const chatOnScreen = (): string | null => (snap.boundId !== null && links.has(snap.boundId) ? snap.boundId : [...links.keys()].at(-1) ?? null);
+
 /** Sends through the open chat (its pending bubble and draft), else straight to the host as dictated words. */
-function sendTo(id: string, text: string): void | Promise<boolean | { failed: string }> {
+export function sendTo(id: string, text: string, spoken: Spoken = true): void | Promise<boolean | { failed: string }> {
   const link = links.get(id);
-  if (link) return link.send(text);
+  if (link) return link.send(text, spoken);
   const uuid = crypto.randomUUID(); // kept over the retries: the host answers an ask again from its ledger, not with a second turn
   const context = withNote(id, text, takeFocusLine(text, true, undefined, id));
-  return sendUntilLanded(() => sendWorkspaceMessage(id, text, undefined, false, false, uuid, true, context), SEND_WAITS_MS).then(() => true, (err: unknown) => {
+  return sendUntilLanded(() => sendWorkspaceMessage(id, text, undefined, false, false, uuid, spoken, context), SEND_WAITS_MS).then(() => true, (err: unknown) => {
     const why = sendWhy(err);
     console.warn(`conversation: sending to ${id} failed (${why})`, err);
     keepWords(id, text);

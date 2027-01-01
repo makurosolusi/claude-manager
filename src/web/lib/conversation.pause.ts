@@ -17,7 +17,7 @@ export const PAUSE_SAY = {
 } as const;
 
 /** "manager" and how speech-to-text tends to write it (after accents are dropped: "mänager" is "manager"). */
-const MANAGER = new Set(["manager", "menejer", "manajer", "manejer", "menajer", "maneger", "menager"]);
+export const MANAGER: ReadonlySet<string> = new Set(["manager", "menejer", "manajer", "manejer", "menajer", "maneger", "menager"]);
 const PAUSE_PHRASES = [
   "jangan dengarkan", "jangan dengar", "jangan mendengarkan", "jangan mendengar", "berhenti mendengarkan", "berhenti mendengar", "berhenti dengarkan",
   "berhenti dengar", "stop dengar", "stop mendengarkan", "stop mendengar", "stop listening", "jeda", "tunggu", "diam", "pause", "hold on",

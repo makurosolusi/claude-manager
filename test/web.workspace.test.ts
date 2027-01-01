@@ -341,6 +341,10 @@ describe("workspace client wire shapes", () => {
       expect(posted[0]!.body).toEqual({ text: "look", uuid, attachments: ["img-1", "img-2"] });
       await sendWorkspaceMessage("m1", "spoken", undefined, false, false, "u2", true);
       expect(posted[1]!.body).toEqual({ text: "spoken", uuid: "u2", dictated: true });
+      await sendWorkspaceMessage("m1", "called", undefined, false, false, "u3", "called");
+      expect(posted[2]!.body).toEqual({ text: "called", uuid: "u3", dictated: true, aloud: true });
+      await sendWorkspaceMessage("m1", "typed after a call", undefined, false, false, "u4");
+      expect(posted[3]!.body).toEqual({ text: "typed after a call", uuid: "u4" });
     } finally {
       globalThis.fetch = real;
     }

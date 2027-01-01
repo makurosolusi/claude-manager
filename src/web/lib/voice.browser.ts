@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getSession, loadSession } from "./api.write.ts";
 import { useManagersSocket } from "./use.managers.ts";
 import { VOICE_API } from "./voice.client.ts";
+import { anyCalled, forgetCalls, onCalled, resetCalled, wasCalled } from "./voice.called.ts";
 import { clipQueued, clipState, endTalkClips, resetGiven } from "./voice.given.ts";
 import { ClipQueue, SEQ_WAIT_MS, type QueuedClip } from "./voice.queue.ts";
 import { isRecording } from "./shortcuts.keys.ts";
@@ -45,6 +46,7 @@ export function setBrowserVoice(on: boolean): void {
 /** The switch was turned, here or in another tab of this browser. */
 export function voiceSwitched(on = browserVoiceOn()): void {
   asked = null; // the switch is his newer word
+  forgetCalls();
   tellPage(); // first: another page may read on what this one drops
   if (!on) { dropHeld(); shared?.stop(); } // also beside a conversation, which goes on
   if (typeof window !== "undefined") window.dispatchEvent(new Event(PREF_EVENT));
@@ -72,8 +74,9 @@ export function dropSpeechAsk(): void {
 }
 const settleAsk = (): void => { if (asked?.ended && getSpeech().state === "idle") dropSpeechAsk(); };
 onSpeechChange(settleAsk);
-/** Sound is wanted here: the switch is on, a conversation is taking clips, or he asked for an answer. */
-export const soundOn = (): boolean => browserVoiceOn() || claim !== null || asked !== null;
+onCalled(tellPage); // he called a manager by voice: like Read aloud, its answer sounds here whatever the switch says
+/** Sound is wanted here: the switch is on, a conversation is taking clips, or he asked for an answer or called for one. */
+export const soundOn = (): boolean => browserVoiceOn() || claim !== null || asked !== null || anyCalled();
 /** A conversation runs here. */
 export const talking = (): boolean => claim !== null;
 /** Sound is allowed here: it can play and is wanted. */
@@ -97,6 +100,7 @@ export function dropHeld(): void { for (const p of [...holding]) p.stop(); }
 export function resetVoiceBrowser(): void {
   unlocked = false; blocked = false; claim = null; asked = null; toasted.length = 0; holding.clear();
   shared?.dispose(); shared = null;
+  resetCalled();
   resetTabAudio();
   resetGiven();
 }
@@ -368,7 +372,7 @@ export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (c:
   }
   const his = !ev.elsewhere && asked !== null && (ev.end ? ev.turn !== undefined && ev.turn === asked.turn : ev.msgId !== undefined && asked.ids.has(ev.msgId));
   if (his && !ev.end) asked!.turn = ev.turn;
-  const sound = !ev.elsewhere && (browserVoiceOn() || his); // a page that cannot play yet keeps the clip for his next click
+  const sound = !ev.elsewhere && (browserVoiceOn() || his || wasCalled(ev.managerId)); // a page that cannot play yet keeps the clip for his next click
   if (ev.end) {
     if (sound) d.enqueue(ev);
     if (his && asked) { asked.ended = true; settleAsk(); }

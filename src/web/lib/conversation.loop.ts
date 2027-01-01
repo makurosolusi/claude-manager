@@ -26,6 +26,7 @@ import { addsNothing, callsName, gateOf, replaces, sendsIt } from "@/lib/convers
 import { getHeld, keepHeld, sendHeld, sentSince, setHeld, type HeldRow } from "@/lib/held.client.ts";
 import { goneMs, playCueSound } from "@/lib/conversation.cue.ts";
 import { addSpeechPlayer, speechChanged, stopAllSpeech, whileHeTalks } from "@/lib/voice.stop.ts";
+import type { Spoken } from "@/lib/workspace.client.ts";
 
 // The conversation mic (docs/plans/conversation-mic-t756.md): listen until the owner stops talking, write it down and send it, wait for the
 // manager, play its spoken reply in this tab, listen again, until the owner turns it off. One microphone stays open from the first turn to
@@ -47,7 +48,7 @@ export { repliesOffNote } from "@/lib/conversation.start.ts";
 export interface ConvDeps {
   managerId: string;
   /** Sends the owner's words as a dictated message; false (or `{ failed: reason }`, the reason in plain words) when it was not accepted. */
-  send: (text: string) => void | Promise<boolean | { failed: string }>;
+  send: (text: string, spoken?: Spoken) => void | Promise<boolean | { failed: string }>;
   /** The manager's turn is running. */
   working: () => boolean;
   onState: (s: ConvState) => void;

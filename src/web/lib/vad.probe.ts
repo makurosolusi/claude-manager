@@ -47,6 +47,20 @@ function addWorklet(ctx: BaseAudioContext): Promise<void> {
   return p;
 }
 
+const NO_WORKLET = "this browser has no AudioWorklet";
+const canFrame = (ctx: BaseAudioContext): boolean => typeof AudioWorkletNode !== "undefined" && !!ctx.audioWorklet;
+
+/** Gives `frame` each piece of `source` (VAD_FRAME samples at VAD_RATE), also in a hidden tab; the returned function ends it. */
+export async function framesOf(ctx: BaseAudioContext, source: AudioNode, frame: (f: Float32Array) => void): Promise<() => void> {
+  if (!canFrame(ctx)) throw new Error(NO_WORKLET);
+  await addWorklet(ctx);
+  const node = new AudioWorkletNode(ctx, WORKLET);
+  node.port.onmessage = (e: MessageEvent<Float32Array>) => frame(e.data);
+  source.connect(node);
+  node.connect(ctx.destination); // silent output: keeps the node pulled by the graph in every browser
+  return () => { node.port.onmessage = null; node.disconnect(); };
+}
+
 /** Frames that reached the model's queue and how many of them were dropped (T-877: a dropped frame breaks the model's context). */
 export interface ProbeStats { frames: number; dropped: number }
 
@@ -80,19 +94,16 @@ export interface Probe { read(): number | null; close(): void; /** The frames so
 /** The neural detector on `source` (a mic on `ctx`); `read()` is null while it does not run. */
 export function speechProbe(ctx: BaseAudioContext, source: AudioNode, loader?: VadLoader): Probe {
   let probs: ReturnType<typeof createProbs> | null = null;
-  let node: AudioWorkletNode | null = null;
+  let unframe: (() => void) | null = null;
   let closed = false;
   void (async () => {
-    if (typeof AudioWorkletNode === "undefined" || !ctx.audioWorklet) throw new Error("this browser has no AudioWorklet");
+    if (!canFrame(ctx)) throw new Error(NO_WORKLET);
     const make = await loadVad(loader);
     if (!make || closed) return;
-    await addWorklet(ctx);
-    if (closed) return;
     const p = createProbs(make());
-    node = new AudioWorkletNode(ctx, WORKLET);
-    node.port.onmessage = (e: MessageEvent<Float32Array>) => p.frame(e.data);
-    source.connect(node);
-    node.connect(ctx.destination); // silent output: keeps the node pulled by the graph in every browser
+    const off = await framesOf(ctx, source, (f) => p.frame(f));
+    if (closed) return off();
+    unframe = off;
     probs = p;
   })().catch(vadFailed);
   return {
@@ -101,8 +112,8 @@ export function speechProbe(ctx: BaseAudioContext, source: AudioNode, loader?: V
     close() {
       closed = true;
       probs = null;
-      if (node) { node.port.onmessage = null; node.disconnect(); }
-      node = null;
+      unframe?.();
+      unframe = null;
     },
   };
 }

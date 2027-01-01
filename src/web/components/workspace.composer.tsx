@@ -42,6 +42,7 @@ import { usePictureMarks } from "@/lib/picture.marks.use.ts";
 import { withoutMarks } from "../../attachments/picture.marks.ts";
 import { ownItems, type Handlers } from "@/lib/workspace.commands.ts";
 import { ASIDE_MAX, useCommands } from "@/lib/workspace.commands.use.ts";
+import type { Spoken } from "@/lib/workspace.client.ts";
 import type { ChatMeta } from "@/lib/workspace.meta.ts";
 import { withMentions, type Mention } from "@/lib/workspace.mention.ts";
 import { Z } from "@/lib/layers.ts";
@@ -160,7 +161,7 @@ interface Props {
   /** Sends the text (files already named in it) with the staged image ids. */
   /** `dictated`: the mic wrote into this message (it does not change spoken replies). */
   /** `landed`: call it if a send that resolved false gets through later, so the saved draft goes. */
-  onSend: (text: string, images: DraftImage[], question?: boolean, dictated?: boolean, landed?: () => void) => void | Promise<boolean>;
+  onSend: (text: string, images: DraftImage[], question?: boolean, dictated?: Spoken, landed?: () => void) => void | Promise<boolean>;
   /** Where this box keeps its unsent text (`chatDraftKey`, `newChatDraftKey`): it survives leaving the page and reloads; cleared when `onSend` resolves true (or returns nothing). */
   draftKey?: string;
   /** A turn is running: Send goes to the manager at once, Stop and "Send now" appear, and Esc stops. */
@@ -543,7 +544,7 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
           </div>
           {/* Under 22rem a running conversation's label goes above the voice buttons instead of over the camera. */}
           <div className="col-start-3 row-start-2 flex min-w-0 items-center justify-end @max-[26rem]/box:col-end-5 @max-[26rem]/box:self-end @max-[22rem]/box:row-start-3 @max-[22rem]/box:[&>span]:flex-wrap @[64rem]/box:row-start-1">
-            <VoiceButton managerId={managerId} canConverse={!!managerId && !blockedReason} canSwitch={!readOnly} working={working} send={(t) => { if (standing) { const said = withoutMarks(t).trim(); return said ? standing(said) : undefined; } setQuestion(false); return onSend(t, [], allowQuestion && question, true); }} onLive={setLive}
+            <VoiceButton managerId={managerId} canConverse={!!managerId && !blockedReason} canSwitch={!readOnly} working={working} send={(t, spoken = true) => { if (standing) { const said = withoutMarks(t).trim(); return said ? standing(said) : undefined; } setQuestion(false); return onSend(t, [], allowQuestion && question, spoken); }} onLive={setLive}
               onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
           </div>
           {allowQuestion && (

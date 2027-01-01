@@ -1,6 +1,7 @@
 import { getReply, sendWithReply } from "./chat.reply.ts";
 import { loadPast } from "./quick.past.ts";
 import { screenMode } from "./screen.mode.ts";
+import type { Spoken } from "./workspace.client.ts";
 import type { SentImage } from "./workspace.send.ts";
 
 // Which typed words go to the quick agent of the mouse and keyboard first (docs/plans/on-screen-mode-t2674.md, D2), and the order
@@ -60,7 +61,7 @@ const judging = new Map<string, Promise<void>>();
 export interface BoxSend {
   chat: string;
   out: {
-    send(text: string, images?: SentImage[], now?: boolean, question?: boolean, dictated?: boolean, landed?: () => void, uuid?: string, named?: boolean): Promise<boolean>;
+    send(text: string, images?: SentImage[], now?: boolean, question?: boolean, dictated?: Spoken, landed?: () => void, uuid?: string, named?: boolean): Promise<boolean>;
     hold(text: string, images?: number): (() => void) & { took?(): void };
   };
   /** Send now needs a chat that was just read. */
@@ -76,7 +77,7 @@ export interface BoxSend {
   read?: (chat: string) => Promise<void>;
 }
 
-type Send = (text: string, images: SentImage[], question?: boolean, dictated?: boolean, landed?: () => void) => Promise<boolean>;
+type Send = (text: string, images: SentImage[], question?: boolean, dictated?: Spoken, landed?: () => void) => Promise<boolean>;
 
 /** `onSend`, `onSendNow` and `onDraft` of the message box. */
 export function boxSends(d: BoxSend): { onSend: Send; onSendNow: Send; onDraft(text: string, images: number): void } {
@@ -85,7 +86,7 @@ export function boxSends(d: BoxSend): { onSend: Send; onSendNow: Send; onDraft(t
   const read = d.read ?? loadPast;
 
   /** `replied`: he had picked a message to reply to when he sent this one. */
-  function route(text: string, images: SentImage[], question: boolean, dictated: boolean, landed: (() => void) | undefined, replied: boolean, waited: boolean): Promise<boolean> {
+  function route(text: string, images: SentImage[], question: boolean, dictated: Spoken, landed: (() => void) | undefined, replied: boolean, waited: boolean): Promise<boolean> {
     const plain = () => out.send(text, images, false, question, dictated, landed, d.uuid(text), d.named(text));
     // A reply picked while these words waited belongs to his next message.
     const ordinary = () => (waited && !replied ? plain()
@@ -95,7 +96,7 @@ export function boxSends(d: BoxSend): { onSend: Send; onSendNow: Send; onDraft(t
       const off = out.hold(text, images.length);
       return ahead.then(() => { off(); return route(text, images, question, dictated, landed, replied, true); });
     }
-    const takes = (mode: boolean) => forScreen({ text, mode, images: images.length, question, dictated, reply: replied });
+    const takes = (mode: boolean) => forScreen({ text, mode, images: images.length, question, dictated: !!dictated, reply: replied });
     /** Holds his words and keeps the next message behind them until the returned call. */
     const claim = () => {
       const off = out.hold(text);

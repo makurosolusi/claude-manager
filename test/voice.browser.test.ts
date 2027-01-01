@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { askSpeech, audioReady, browserVoiceOn, claimClips, ClipPlayer, fetchClip, noteInput, onVoiceEvent, PREF_EVENT, resetVoiceBrowser, setBrowserVoice, soundOn, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
+import { noteWritten } from "../src/web/lib/voice.called.ts";
 import { resetSpeechStop } from "../src/web/lib/voice.stop.ts";
 import type { QueuedClip } from "../src/web/lib/voice.queue.ts";
 
@@ -186,6 +187,21 @@ test("switch off, Read aloud stopped, or the switch turned: no more sound is wan
   expect(soundOn()).toBe(true);
   setBrowserVoice(false);
   expect(soundOn()).toBe(false);
+});
+
+test("switch off: the answer of a manager he called sounds here, until he types to it or turns the switch", () => {
+  setBrowserVoice(false);
+  expect(deliver(ev({ id: "a", managerId: "m" })).queued).toEqual([]);
+  noteWritten("m", true);
+  expect(soundOn()).toBe(true);
+  expect(deliver(ev({ id: "b", managerId: "m" })).queued).toEqual(["b"]);
+  expect(deliver(ev({ id: "c", managerId: "other" })).queued).toEqual([]);
+  expect(deliver(ev({ id: "d", managerId: "m", elsewhere: true })).queued).toEqual([]);
+  noteWritten("m", false);
+  expect([soundOn(), deliver(ev({ id: "e", managerId: "m" })).queued]).toEqual([false, []]);
+  noteWritten("m", true);
+  setBrowserVoice(false);
+  expect([soundOn(), browserVoiceOn()]).toEqual([false, false]);
 });
 
 test("switch on: Read aloud changes nothing of what is heard", async () => {
