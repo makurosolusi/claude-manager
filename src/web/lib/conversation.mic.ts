@@ -2,7 +2,7 @@ import { getSession, loadSession } from "@/lib/api.write.ts";
 import { MIC_SAY, pickMime, sendAudio, trimClip, type MicResult } from "@/lib/mic.record.ts";
 import { fetchClip } from "@/lib/voice.browser.ts";
 import { CONV, CONV_SAY, createVad, rmsOf, speechWindows, type Hear, type Span, type Vad } from "@/lib/conversation.vad.ts";
-import { speechProbe, type Probe } from "@/lib/vad.probe.ts";
+import { keepClock, speechProbe, type Probe } from "@/lib/vad.probe.ts";
 import { warn } from "@/lib/conversation.start.ts";
 import { micTap } from "@/lib/companion.mouth.ts";
 
@@ -74,6 +74,7 @@ function turnSound(ctx: AudioContext, real: MediaStream): Pick<Mic, "stream" | "
   out.channelCount = 1; // recorded in one channel, like the microphone itself
   head.connect(source);
   source.connect(out);
+  keepClock(ctx); // what is recorded comes out of `ctx`
   return { stream: out.stream, source, head };
 }
 

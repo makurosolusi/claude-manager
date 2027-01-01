@@ -50,10 +50,25 @@ function addWorklet(ctx: BaseAudioContext): Promise<void> {
 const NO_WORKLET = "this browser has no AudioWorklet";
 const canFrame = (ctx: BaseAudioContext): boolean => typeof AudioWorkletNode !== "undefined" && !!ctx.audioWorklet;
 
+/** A level no ear can hear (-120 dB), and not the exact silence the browser looks for. */
+const KEPT_LEVEL = 1e-6;
+const kept = new WeakSet<BaseAudioContext>();
+/** Keeps `ctx` running in real time. After half a minute in which it plays nothing at all Chrome takes the sound card away from it and
+ *  runs it by a timer, here at half the speed: half of every word said after a silence was lost (measured, T-2760). */
+export function keepClock(ctx: BaseAudioContext): void {
+  if (kept.has(ctx) || typeof ctx.createConstantSource !== "function") return;
+  kept.add(ctx);
+  const sound = ctx.createConstantSource();
+  sound.offset.value = KEPT_LEVEL;
+  sound.connect(ctx.destination);
+  sound.start();
+}
+
 /** Gives `frame` each piece of `source` (VAD_FRAME samples at VAD_RATE), also in a hidden tab; the returned function ends it. */
 export async function framesOf(ctx: BaseAudioContext, source: AudioNode, frame: (f: Float32Array) => void): Promise<() => void> {
   if (!canFrame(ctx)) throw new Error(NO_WORKLET);
   await addWorklet(ctx);
+  keepClock(ctx);
   const node = new AudioWorkletNode(ctx, WORKLET);
   node.port.onmessage = (e: MessageEvent<Float32Array>) => frame(e.data);
   source.connect(node);

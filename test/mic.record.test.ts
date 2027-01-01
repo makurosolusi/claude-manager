@@ -217,7 +217,7 @@ test("the voice button starts off, dictates on a click, and says what a conversa
   expect(html).not.toContain(" title="); // each button has one tooltip, not the browser's as well
   expect(html).toContain('aria-pressed="false"');
   expect(html).toContain("max-sm:h-11 max-sm:min-w-11"); // 44 px on phones
-  expect(html.match(/<button[^>]*focus-visible:ring-\[3px\]/g)).toHaveLength(2); // a visible focus ring on mic and conversation
+  expect(html.match(/<button[^>]*focus-visible:ring-\[3px\]/g)).toHaveLength(3); // a visible focus ring on mic, conversation and the call
   expect(html).not.toContain('role="status"'); // no state label while off
   expect(html).not.toMatch(/aria-label="Talk"[^>]*disabled/);
   expect(CONV_BUTTON_SAY("en").tip).toContain("Esc ends it");
