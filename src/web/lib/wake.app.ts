@@ -167,8 +167,9 @@ function openCtx(): AudioContext {
     // The system took the sound away (a call, a sleep): the microphone is opened anew, or a click is asked for.
     c.onstatechange = () => { if (ctx === c && c.state !== "running" && snap.state !== "starting" && ear) { closeMic(true); sync(); } };
   }
-  if (ctx.state !== "running") ctx.resume().catch((err: unknown) => console.warn("[wake] the browser held the audio reader", err));
-  return ctx;
+  const c = ctx;
+  if (c.state !== "running") c.resume().catch((err: unknown) => { if (ctx === c) console.warn("[wake] the browser held the audio reader", err); }); // closed meanwhile: nothing to tell
+  return c;
 }
 async function runs(c: AudioContext): Promise<boolean> {
   if (c.state !== "running") await new Promise<void>((done) => { const off = env.later(done, RESUME_MS); void c.resume().then(() => { off(); done(); }, () => undefined); }); // refused: the time limit ends the wait
