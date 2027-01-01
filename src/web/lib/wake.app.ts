@@ -14,7 +14,7 @@ import { lockHeld } from "@/lib/rec.browser.ts";
 import { getSubtitle } from "@/lib/subtitle.store.ts";
 import { VAD_RATE } from "@/lib/vad.silero.ts";
 import { lastWritten } from "@/lib/voice.called.ts";
-import { getSpeech, stopAllSpeech } from "@/lib/voice.stop.ts";
+import { getSpeech, stopAllSpeech, whileHeTalks } from "@/lib/voice.stop.ts";
 import { atNextGesture } from "@/lib/voice.unlock.ts";
 import { openEars } from "@/lib/wake.ears.ts";
 import { createListener, type ListenerDeps, type Written } from "@/lib/wake.listener.ts";
@@ -98,7 +98,19 @@ const OFF: Wake = { on: false, state: "off", note: null };
 const subs = new Set<() => void>();
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 let snap: Wake = OFF;
-const set = (next: Partial<Wake>) => { snap = { ...snap, ...next }; subs.forEach((f) => f()); };
+/** From his call until his words are on their way he has the floor: an answer that arrives meanwhile is read after that. */
+const HIS_TURN: readonly WakeState[] = ["called", "writing", "sending"];
+let hushed = false;
+function hush(on: boolean): void {
+  if (!on && !hushed) return; // a Conversation may be holding the voices itself
+  hushed = on;
+  whileHeTalks(on ? "wait" : "go on");
+}
+const set = (next: Partial<Wake>) => {
+  snap = { ...snap, ...next };
+  if (!HIS_TURN.includes(snap.state)) hush(false);
+  subs.forEach((f) => f());
+};
 export const getWake = (): Wake => snap;
 export const useWake = (): Wake => useSyncExternalStore(subscribe, getWake, () => OFF);
 
@@ -113,6 +125,9 @@ let offRetry: (() => void) | null = null;
 let offGesture: (() => void) | null = null;
 /** It gave up; a new device, a new press or a pause for another microphone tries again. */
 let broken = false;
+/** When his press let sound run again (performance.now); the click that ends the same press comes within SAME_PRESS_MS. */
+let rousedAt = -Infinity;
+const SAME_PRESS_MS = 1_000;
 let cues: CuePrefs | null = null;
 
 const stored = (): boolean => { try { return localStorage.getItem(WAKE_KEY) === "on"; } catch { return false; } }; // storage can be off in private modes
@@ -207,7 +222,7 @@ async function openMic(): Promise<void> {
     if (!(await runs(c))) {
       if (!mine.live) return;
       closeMic();
-      offGesture = atNextGesture(() => { offGesture = null; if (snap.on) { openCtx(); sync(); } });
+      offGesture = atNextGesture(rouse);
       return set({ state: "click" });
     }
     if (!mine.live) return;
@@ -303,7 +318,7 @@ function depsOf(c: AudioContext, mine: { live: boolean }, sounds: Set<AudioBuffe
       cues ??= await loadCuePrefs();
       if (mine.live) await playCueSound(c, name, cueChoiceOf(cues, name));
     })(),
-    stopSpeech: () => void stopAllSpeech(),
+    stopSpeech: () => { stopAllSpeech(); hush(true); },
     greeting: async () => {
       if (await noteRuns()) return null;
       const buffer = await env.greeting(c, () => (mine.live ? c : null));
@@ -338,8 +353,19 @@ function depsOf(c: AudioContext, mine: { live: boolean }, sounds: Set<AudioBuffe
   };
 }
 
-/** On or off; must run inside the click. */
+/** His click after a reload: the browser lets sound run again. */
+function rouse(): void {
+  offGesture?.(); offGesture = null;
+  if (!snap.on) return;
+  rousedAt = performance.now();
+  openCtx();
+  sync();
+}
+
+/** On or off; must run inside the click. The press that lets sound run again, on the ear itself, does not also switch it off. */
 export function toggleWake(): void {
+  if (snap.on && snap.state === "click") return rouse();
+  if (snap.on && performance.now() - rousedAt < SAME_PRESS_MS) return;
   turn(!snap.on);
   keep(snap.on);
 }
@@ -381,5 +407,6 @@ export function resetWake(fake: Partial<WakeEnv> = {}): void {
   tries = 0;
   cues = null;
   clipWithCall = null;
+  rousedAt = -Infinity;
   env = { ...BROWSER, ...fake };
 }

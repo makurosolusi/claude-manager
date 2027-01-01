@@ -7,6 +7,7 @@ import type { Hear } from "../src/web/lib/conversation.vad.ts";
 import { resetCuePrefs } from "../src/web/lib/cue.options.ts";
 import { MIC_SAY } from "../src/web/lib/mic.record.ts";
 import { resetVoiceBrowser } from "../src/web/lib/voice.browser.ts";
+import { addSpeechPlayer } from "../src/web/lib/voice.stop.ts";
 import { openTabAudio } from "../src/web/lib/voice.unlock.ts";
 import { FRAME_MS } from "../src/web/lib/wake.ears.ts";
 import { dismissWakeNote, getWake, resetWake, RETRY_MS, startWake, toggleWake, WAKE_KEY, type WakeEnv } from "../src/web/lib/wake.app.ts";
@@ -121,6 +122,38 @@ test("on a page without a chat the words go to the chat opened last, dictated an
   const msg = posts.find((p) => p.url.endsWith("/messages"))!;
   expect(msg.url).toBe("/api/managers/m-last/messages");
   expect(msg.body).toMatchObject({ text: "Buka laporan", dictated: true, aloud: true });
+});
+
+/** A voice of this tab that writes down what is asked of it. */
+function fakePlayer() {
+  const asked: string[] = [];
+  const off = addSpeechPlayer({ active: () => false, stop: () => { asked.push("stop"); return false; }, pause: () => { asked.push("wait"); }, resume: () => { asked.push("go on"); }, paused: () => false, who: () => undefined });
+  return { asked, off };
+}
+
+test("from his call until his words are sent an answer that arrives waits; then it is read", async () => {
+  const p = fakePlayer();
+  let atSend: string[] = [];
+  attachChat("m-open", { send: async () => { atSend = [...p.asked]; return true; }, working: () => false });
+  toggleWake();
+  await tick();
+  await call("Hai manager, cek pekerjaan hari ini.");
+  expect(atSend).toEqual(["stop", "wait"]);
+  expect(p.asked).toEqual(["stop", "wait", "go on"]);
+  p.off();
+});
+
+test("switched off in the middle of his sentence, the other voices go on", async () => {
+  const p = fakePlayer();
+  attachChat("m-open", { send: async () => true, working: () => false });
+  toggleWake();
+  await tick();
+  heard = "Hai manager, cek";
+  await speak(1200); await quiet(500);
+  expect([getWake().state, p.asked]).toEqual(["called", ["stop", "wait"]]);
+  toggleWake();
+  expect(p.asked.at(-1)).toBe("go on");
+  p.off();
 });
 
 test("a send that fails is told, and so is nobody to send to", async () => {
@@ -253,6 +286,24 @@ test("the browser wants a click first: the microphone is closed until then", asy
   await tick();
   expect([getWake().state, openMics()]).toEqual(["waiting", 1]);
 });
+
+for (const order of ["the sound runs before the click ends", "the click ends first"] as const)
+  test(`that click on the ear itself starts it, it does not switch it off: ${order}`, async () => {
+    store.set(WAKE_KEY, "on");
+    end!();
+    ctxState = "suspended";
+    end = startWake();
+    await tick();
+    later.shift()!();
+    await tick();
+    expect(getWake().state).toBe("click");
+    ctxState = "running";
+    openTabAudioNow();
+    if (order === "the sound runs before the click ends") await tick();
+    toggleWake();
+    await tick();
+    expect([getWake().on, getWake().state, openMics(), store.get(WAKE_KEY)]).toEqual([true, "waiting", 1, "on"]);
+  });
 
 /** His click, in a browser whose audio element opens at once. */
 function openTabAudioNow(): void {

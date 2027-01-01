@@ -31,7 +31,10 @@ export function looksComplete(text: string): boolean {
 }
 
 /** Commands that still need their object: "buka" alone is not an order yet. */
-const NEEDS_OBJECT = new Set(["buka", "klik", "tekan", "ketik", "cari", "pilih", "isi", "open", "click", "press", "type", "search", "find", "select"]);
+const NEEDS_OBJECT = new Set([
+  "tolong", "coba", "buka", "klik", "tekan", "ketik", "cari", "pilih", "isi", "cek", "buatkan", "tulis", "jelaskan",
+  "open", "click", "press", "type", "search", "find", "select", "check", "make", "write", "show", "create",
+]);
 
 /** True when the words cannot be the end of a sentence (or there are none), so nothing may be asked about them yet. */
 export function soundsOpen(text: string): boolean {

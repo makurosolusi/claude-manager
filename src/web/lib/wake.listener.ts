@@ -1,4 +1,4 @@
-import { looksComplete } from "@/lib/conversation.endpoint.ts";
+import { looksComplete, soundsOpen } from "@/lib/conversation.endpoint.ts";
 import { CONV, createVad, phantomThanks, type Hear, type Vad } from "@/lib/conversation.vad.ts";
 import type { CueName } from "@/lib/cue.sets.ts";
 import { createRing, FRAME_MS } from "@/lib/wake.ears.ts";
@@ -30,6 +30,8 @@ export const WAKE = {
   BEGIN_MS: 8000,
   /** A pause this long asks whether the sentence sounds finished. */
   HINT_MS: 500,
+  /** The pause that ends one whose last word could end it. After "dan", "untuk", "buka" he is still thinking: the long pause counts. */
+  PAUSED_MS: 2000,
   /** The longest sentence. */
   TURN_MS: 60_000,
   /** This many failed checks in a row are worth a note. */
@@ -38,6 +40,9 @@ export const WAKE = {
 
 /** A call that was written down wrong the second time has no more words than this. */
 const CALL_WORDS = 3;
+
+/** How long a pause after these words ends the sentence. */
+const pauseAfter = (text: string): number => (looksComplete(text) ? CONV.QUICK_SILENCE_MS : soundsOpen(text) ? CONV.END_SILENCE_MS : WAKE.PAUSED_MS);
 
 /** What the recogniser made of a piece ("" = no speech in it), or why it could not. */
 export type Written = { text: string } | { error: string };
@@ -75,7 +80,7 @@ type Phase =
   | { at: "waiting"; vad: Vad; /** First frame of this speech. */ from: number | null; due: number }
   | { at: "begin"; turn: Turn; vad: Vad; /** Its words so far began here; null: after the greeting. */ from: number | null; quietFrom: number; askedAt: number; greet: { play: () => Promise<void> } | null | undefined; /** The end of his time to begin; null before the greeting. */ till: number | null }
   | { at: "deaf"; turn: Turn; till: number }
-  | { at: "sentence"; turn: Turn; vad: Vad; from: number; /** The pause (its first frame) that was asked about, and whether the words sound finished. */ asked: number; done: boolean }
+  | { at: "sentence"; turn: Turn; vad: Vad; from: number; /** The pause (its first frame) that was asked about, and how long it must last after those words (ms). */ asked: number; endMs: number }
   | { at: "busy" }
   | { at: "off" };
 
@@ -174,21 +179,21 @@ export function createListener(d: ListenerDeps) {
 
   /** His words, from frame `from` on; speech is known to have begun at `spoke`. */
   function sentence(turn: Turn, from: number, spoke: number): void {
-    const s: Phase = { at: "sentence", turn, vad: createVad(ms(from), floor, ms(spoke), 0), from, asked: -1, done: false };
+    const s: Phase = { at: "sentence", turn, vad: createVad(ms(from), floor, ms(spoke), 0), from, asked: -1, endMs: CONV.END_SILENCE_MS };
     phase = s;
     for (let k = from; k < n && phase === s; k++) hearWords(s, ring.hear(k), k + 1);
   }
   function hearWords(s: Phase & { at: "sentence" }, h: Hear | undefined, k: number): void {
     if (!h) return;
-    const r = s.vad.feed(h, ms(k), s.done ? CONV.QUICK_SILENCE_MS : CONV.END_SILENCE_MS);
+    const r = s.vad.feed(h, ms(k), s.endMs);
     const quiet = s.vad.quiet(ms(k)) ?? 0;
     const spoke = k - at(quiet);
-    if (spoke !== s.asked) s.done = false; // he went on
+    if (spoke !== s.asked) s.endMs = CONV.END_SILENCE_MS; // he went on
     if (r !== "speech" || ms(k - s.from) >= WAKE.TURN_MS) return void finish(s, spoke);
     if (quiet < WAKE.HINT_MS || spoke === s.asked || k < n) return; // what is replayed asks nothing
     s.asked = spoke;
     d.write(ring.cut(Math.max(s.from, k - frames(WAKE.PIECE_MS)), k), true).then(
-      (w) => { if (phase === s && s.asked === spoke && "text" in w) s.done = looksComplete(w.text); },
+      (w) => { if (phase === s && s.asked === spoke && "text" in w) s.endMs = pauseAfter(w.text); },
       (err: unknown) => console.warn("[wake] whether the sentence is finished is not known; the longer pause ends it", err));
   }
 

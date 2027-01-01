@@ -84,6 +84,19 @@ test("case 1: a pause inside the sentence does not end it, a finished sentence e
   expect(sent).toEqual([["m-open", "Tolong cek laporan itu dong"]]);
 });
 
+test("case 1: words that could end it are sent after 2 s, after an open word it waits the long pause", async () => {
+  await say("Hai manager, cek laporan kemarin");
+  await quiet(1900);
+  expect(states.at(-1)).toBe("called");
+  await quiet(300);
+  expect(sent).toEqual([["m-open", "Cek laporan kemarin"]]);
+  await say("Hai manager, cek laporan dan");
+  await quiet(2800);
+  expect(sent).toHaveLength(1);
+  await quiet(400);
+  expect(sent).toHaveLength(2);
+});
+
 test("case 2: only the call gets the greeting, then he has his turn without a call", async () => {
   await say("Oke manager");
   await quiet(1000);

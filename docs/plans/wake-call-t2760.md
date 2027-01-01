@@ -23,7 +23,7 @@ Nothing is recorded to a file and no `MediaRecorder` runs. The AudioWorklet fram
 
 1. **Waiting.** Speech starts (0.5 s before it is kept). A piece of at most 2.4 s is checked: at the first pause, or when 2 s of speech are there; while speech goes on without a pause, another piece every 1.5 s. One check at a time; when one is late the newest piece wins.
 2. **Check.** The piece goes to `POST /api/speech/transcribe` with `x-wake: 1`: the recogniser gets the hint "Hai manager. Oke manager.", nothing goes into the usage ledger. The words are matched by `callIn`. No match: the sound is thrown away. The engine is asked to get ready at the first speech after a quiet time, not kept in memory all day.
-3. **Called.** The tone; any reading stops; recording goes on from the start of the piece that matched. The sentence ends as in Conversation (`conversation.endpoint.ts`: 3 s, or 1.5 s after a finished sentence), at most 60 s.
+3. **Called.** The tone; any reading stops; recording goes on from the start of the piece that matched. The sentence ends after a pause of 2 s, 1.5 s when the words sound finished, 3 s when the last word cannot end a sentence (`conversation.endpoint.ts`), at most 60 s.
 4. **Writing and sending.** The whole sentence is transcribed (without `x-wake`), the call and what is before it are taken off. Nothing left, or only the call: step "only the call". Only a stop word (berhenti, stop, diam, cukup, batal, tidak jadi, sudah): nothing is sent. Otherwise it is sent as a spoken message with `aloud: true`.
 5. **A call in the answer itself.** While this tab plays a clip whose text contains a call, matches do not count.
 
