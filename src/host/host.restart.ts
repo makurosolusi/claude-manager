@@ -131,7 +131,7 @@ export interface RestartHostDeps {
   call: typeof hostCall;
   /** Gets the old host out of the way (`replaceHost`), waiting up to `waitMs` for a host that took the shutdown request. */
   end: (pid: number, stopping: boolean, waitMs: number) => Promise<void>;
-  start: () => Promise<{ pid: number }>;
+  start: () => Promise<{ pid: number; stoppedByOwner?: true }>;
   /** Why `start` would be refused (`startBlocker`), checked before the old host is stopped; fakes may leave it out. */
   blocker?: () => string | null;
   silentPid: () => number | null;
@@ -144,6 +144,8 @@ const REAL_RESTART: RestartHostDeps = {
   start: () => ensureHost({ allowStart: true, deliberate: true }), blocker: startBlocker,
   silentPid: silentHostPid, now: Date.now, sleep: (ms) => Bun.sleep(ms),
 };
+/** For a restart nobody asked for: a `host stop` made while the old host is ending stays in force. */
+export const BACKGROUND_RESTART: RestartHostDeps = { ...REAL_RESTART, start: () => ensureHost({ allowStart: true, explicit: false, deliberate: true }) };
 
 /** The new host's boot report, once its adoption settled; undefined past BOOT_REPORT_WAIT_MS. */
 async function bootReport(d: RestartHostDeps): Promise<BootReport | undefined> {
@@ -180,7 +182,7 @@ export function buildReport(ms: number, running: number, handoff: { handedOff: s
  * them (a one-time cut, so the first upgrade still works). While it runs, the `restarting` marker lets MCP tools and
  * hooks retry instead of failing. A host that no longer answers hands over or is ended, its chats left
  * running (`replaceHost`): never two hosts at once.
- * Returns null when no host ran. A restart that could not start the next host is refused before the old one is
+ * Returns null when no host ran, or the owner stopped it meanwhile (`BACKGROUND_RESTART`). A restart that could not start the next host is refused before the old one is
  * stopped (CliError naming the pid that keeps running). `report.ms` runs from `since` (the CLI passes its own start
  * time, so it is what the owner waits) to the new host's first ping.
  */
@@ -200,6 +202,7 @@ export async function restartHostReport(d: RestartHostDeps = REAL_RESTART, since
     if (live) await d.call({ verb: "shutdown", args: handoff ? { handoff: true } : {} });
     await d.end(pid, live !== null, handoff ? HANDOFF_EXIT_WAIT_MS : HOST_STOP_WAIT_MS);
     const next = await d.start();
+    if (next.stoppedByOwner) return null;
     const ms = d.now() - t0;
     const summary = takeHandoffSummary(); // a silent host that heard the signal writes one too; null without a handoff
     const report = buildReport(ms, running, summary, await bootReport(d), !handoff && running > 0);
