@@ -48,11 +48,12 @@ struct WholeScreen {
     }
   }
 
-  func look() throws -> Json {
+  /// `pictures` false: only the list, at once. No program is asked for its whole tree, as there is nothing to paint black.
+  func look(pictures: Bool = true) throws -> Json {
     var late: Set<pid_t> = []
     for last in [false, true] {
       var now = try round()
-      guard calls.mayShoot() else { return answer(now, without: now.late) }
+      guard pictures, calls.mayShoot() else { return answer(now, without: now.late) }
       if try waitedForPages(now.fine) { now = try round() }
       late.formUnion(now.late)
       let front = calls.places.front()?.pid

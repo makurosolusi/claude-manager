@@ -54,8 +54,8 @@ private final class MadeUpDisplays {
       return c.makeImage()!
     }, pack: { [self] image, quality in painted.append(image); qualities.append(quality); return Data(count: size(quality)) })
   }
-  func look(ms: UInt64 = 7_500) throws -> Json {
-    try WholeScreen(calls: calls, check: { [self] in if ended { throw Refused(.helper, "The look was ended.") } }, endNs: nowNs() + ms * 1_000_000).look()
+  func look(ms: UInt64 = 7_500, pictures: Bool = true) throws -> Json {
+    try WholeScreen(calls: calls, check: { [self] in if ended { throw Refused(.helper, "The look was ended.") } }, endNs: nowNs() + ms * 1_000_000).look(pictures: pictures)
   }
   /// Whether this point of the picture is black, in the picture's own pixels from its top left.
   func isBlack(_ picture: Int, _ x: Int, _ y: Int) -> Bool {
@@ -217,9 +217,22 @@ func screenTest() -> Never {
   short.onShot = { _, _ in usleep(250_000) }
   out["it ends when its time is over"] = refusal { _ = try short.look(ms: 200) }?.code == .helper && short.shots.count == 1
 
+  // 13: only the list is asked for
+  let listed = MadeUpDisplays([letter, ideas]), only = try? listed.look(pictures: false)
+  out["13 without pictures the windows, frames and displays are there, and no picture is taken"] = titles(only) == ["Letter", "Ideas"] && NSDictionary(dictionary: windows(only).first ?? [:]) == NSDictionary(dictionary: firstWindow ?? [:])
+    && windows(only).map { integer($0["display"]) } == [1, 2] && (only?["displays"] as? [Json])?.count == 2 && pictured(only) == [] && leftOut(only) == 0 && listed.shots.isEmpty
+  let unseen = MadeUpDisplays([secret, letter]), without = try? unseen.look(pictures: false)
+  out["13 without pictures a forbidden window is counted and not named"] = leftOut(without) == 1 && titles(without) == ["Letter"] && !["Vault", "SecurityAgent"].contains(where: text(without).contains)
+  let hung = MadeUpDisplays([ideas, letter, aside])
+  hung.hangs = [MadeUpMac.notes]
+  let partly = try? hung.look(pictures: false)
+  out["13 without pictures a program that hangs is left out and counted, and the rest is listed"] = titles(partly) == ["Letter"] && leftOut(partly) == 2 && !text(partly).contains("Notes")
+
   // A Chrome-like program is asked for its whole page first, once
   var set = 0
   world.whole = WholeTree(calls: WholeTreeCalls(started: { _ in 1 }, chromeLike: { $0 == MadeUpMac.notes }, isOn: { _, _ in false }, set: { _, _, _ in set += 1; return .success }))
+  let quick = MadeUpDisplays([letter, ideas]), asked = nowNs(), list = try? quick.look(pictures: false)
+  out["13 without pictures a program like Chrome is not asked and not waited for"] = titles(list) == ["Letter", "Ideas"] && set == 0 && nowNs() - asked < 500_000_000
   let chrome = MadeUpDisplays([letter, ideas]), begun = nowNs(), whole = try? chrome.look(), took = nowNs() - begun, again = nowNs()
   let twice = try? chrome.look()
   out["a program like Chrome gets the time to tell its fields, and only once"] = pictured(whole) == [1, 2] && pictured(twice) == [1, 2] && set == 1 && took > 2_500_000_000 && nowNs() - again < 1_500_000_000

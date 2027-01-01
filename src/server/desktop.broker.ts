@@ -727,10 +727,10 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   /** The whole screen: only to look at, so no number or pixel of it is good for an action. */
-  async function screen(turn: Turn): Promise<ActResult> {
+  async function screen(turn: Turn, image?: boolean): Promise<ActResult> {
     let got: ScreenView | null;
     try {
-      got = visible(await request<ScreenView>("screen", {}));
+      got = visible(await request<ScreenView>("screen", image === false ? { image } : {}));
     } catch (err) {
       return failed("screen", err, turn);
     }
@@ -1226,7 +1226,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       const late = recheck(turn);
       if (late) return late;
       if (call.do === "see") return (isBehind(turn) ? await runs.bind(turn) : null) ?? see(turn, call.image, call.area);
-      if (call.do === "look") return call.what === "screen" ? screen(turn) : (await runs.openPlace(turn, call.what, by)) ?? see(turn, call.image);
+      if (call.do === "look") return call.what === "screen" ? screen(turn, call.image) : (await runs.openPlace(turn, call.what, by)) ?? see(turn, call.image);
       const left = () => cancel(turn);
       signal?.addEventListener("abort", left);
       const { act: only, claim } = call as Extract<AgentCall, { do: "act" }>; // the only one left; TypeScript cannot rule out "release" | "wait"

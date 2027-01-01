@@ -120,7 +120,11 @@ function agentCallOf(body: unknown): AgentCall | string {
     }
     case "look": {
       const { what, image, behind } = body;
-      if (what === "screen") return behind === undefined ? { agent, do: "look", what } : "The whole screen is not behind anything. Leave out --behind.";
+      if (what === "screen") {
+        if (behind !== undefined) return "The whole screen is not behind anything. Leave out --behind.";
+        if (image !== undefined && typeof image !== "boolean") return "image: expected true or false.";
+        return { agent, do: "look", what, ...(image === undefined ? {} : { image }) };
+      }
       const bad = badPlace(what) ?? (typeof image !== "boolean" ? "image: expected true or false." : behind === undefined ? null : badAppName(behind));
       if (bad) return bad;
       const place = what as Place;

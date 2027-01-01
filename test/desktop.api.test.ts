@@ -456,6 +456,17 @@ test("a look at the whole screen or at the Dock reaches the helper", async () =>
   expect(calls.filter((c) => ["screen", "place", "see"].includes(c))).toEqual(["screen", "place", "see"]);
 });
 
+test("the helper is told to take no picture of the whole screen only when asked so", async () => {
+  const sent: unknown[] = [];
+  replies.hello = { version: "1", grants: { ax: true, screen: true }, speaks: 2 };
+  replies.screen = (fields: unknown) => (sent.push(fields), { displays: [], windows: [], leftOut: 0 });
+  await agent({ do: "look", what: "screen" });
+  await agent({ do: "look", what: "screen", image: false });
+  expect(sent).toEqual([{}, { image: false }]);
+  expect((await agent({ do: "look", what: "screen", image: "no" })).body.message).toStartWith("image: expected true or false.");
+  expect(sent).toHaveLength(2);
+});
+
 test("steps a manager does itself turn its mode on; a worker's, the quick agent's and a host that is down do not", async () => {
   const used: unknown[] = [];
   const quiet: boolean[] = [];

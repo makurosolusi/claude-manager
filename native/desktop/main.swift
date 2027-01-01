@@ -152,7 +152,7 @@ final class Helper {
       // Only a look: the owner's hand does not end it. The last half second is for packing.
       return try WholeScreen(calls: .macOS(self.camera), check: { [brake = self.brake] in
         if brake.isOver(run) { try brake.check(run); throw Refused(.helper, "The look was ended.") }
-      }, endNs: run.deadlineNs - 500_000_000).look()
+      }, endNs: run.deadlineNs - 500_000_000).look(pictures: boolean(v["image"]) ?? true) // an older dashboard says nothing: pictures
     }
     case "find": on(work) {
       guard let wish = try search?.get() else { throw bad("There is nothing to look for.") }

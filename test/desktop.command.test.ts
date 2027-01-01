@@ -181,6 +181,15 @@ describe("looking elsewhere", () => {
     expect(f.out[1]).toEndWith("3 windows were left out because agents may not see them.");
   });
 
+  test("see --screen --no-image asks for no picture and lists the windows", async () => {
+    const f = fake([{ ok: true, screen: { displays: [{ id: 7, frame }], windows, leftOut: 0 } }]);
+    expect(await runDesktop(["see", "--screen", "--no-image"], f.io)).toBe(0);
+    expect(f.sent).toEqual([{ agent: who, do: "look", what: "screen", image: false }]);
+    const lines = f.out[0]!.split("\n");
+    expect(lines[2]).toBe("display 1 0,0 1440x900");
+    expect(lines[3]).toBe('window "Inbox" Mail 10,40 700x500 · display 1');
+  });
+
   test("an older dashboard is told as that; any other refusal of a look stays as it is", async () => {
     const old = { ok: false, refused: "bad-input", message: "do: expected see, picture, act, run, rest, more, wait or release." } as const;
     for (const args of [["--screen"], ["--in", "dock"]]) {

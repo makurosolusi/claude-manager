@@ -39,7 +39,7 @@ Use the mouse and keyboard of this Mac. The owner turns it on, watches, and is a
   desktop see [--behind "<app>"] [--no-image] [--json]   A window: its elements by number and name, and its picture's path
   desktop see --zoom 10,20,300,200 --snap <id>   That part of the picture (x,y,w,h) again, at full resolution
   desktop see --in "Settings"             The same of the window with that title, or of menubar, dock, desktop or notifications
-  desktop see --screen                    The whole screen: a picture of each display and the list of windows
+  desktop see --screen [--no-image]       The whole screen: a picture of each display and the list of windows; --no-image: only the list, which is quicker
   desktop do 'click "Save"' [--behind "<app>"] [--snap <id>] [--json]
                                           A list of steps in one call, the fast way: one per argument or line on stdin (also do -), at most 50
   desktop do --rest                       Go on with the step that stopped the last list
@@ -227,7 +227,7 @@ function lookCall(agent: Agent, { values }: Parsed): AgentCall {
   const image = !values["no-image"];
   if (screen) {
     if (where !== undefined || behind !== undefined || zoom !== undefined || snap !== undefined) throw bad("see --screen shows the whole screen and takes no --in, --behind, --zoom or --snap. Nothing was sent.");
-    return { agent, do: "look", what: "screen" };
+    return { agent, do: "look", what: "screen", ...(image ? {} : { image }) };
   }
   const window = behind === undefined ? {} : { behind };
   if (where === undefined) return { agent, do: "see", image, ...areaOf(values), ...window };
