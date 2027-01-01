@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { fetchUsage, parseUsage, runsOutAt } from "../src/claude/connection.quota.ts";
+import { fetchUsage, paceOf, parseUsage, runsOutAt } from "../src/claude/connection.quota.ts";
 import { shortTokens } from "../src/claude/connection.tokens.ts";
 import { tokenEntry } from "./connection.port.fixture.ts";
 
@@ -117,6 +117,24 @@ describe("runsOutAt", () => {
     expect(runsOutAt(readings.map((r) => ({ ...r, at: r.at / 2 })), 1_000, 15 * MIN)).toBeNull();
     expect(runsOutAt(readings.map((r) => ({ ...r, used: 100 })), 1_000, 30 * MIN)).toBeNull();
     expect(runsOutAt(readings, 1_000_000, 30 * MIN)).toBeNull();
+  });
+});
+
+describe("paceOf", () => {
+  const at = (min: number, used: number) => ({ at: min * MIN, used });
+
+  test("tokens per hour over the readings and the latest one", () => {
+    expect(paceOf([at(0, 1_000_000), at(5, 1_100_000)], at(10, 1_200_000), 10 * MIN)).toBe(1_200_000);
+    // only the last 60 minutes
+    expect(paceOf([at(0, 0), at(70, 500)], at(100, 800), 100 * MIN)).toBe(600);
+  });
+
+  test("null under five minutes, 0 without growth, and after a reset only what came after it", () => {
+    expect(paceOf([], at(10, 100), 10 * MIN)).toBeNull();
+    expect(paceOf([at(6, 100)], at(10, 200), 10 * MIN)).toBeNull();
+    expect(paceOf([at(0, 100)], at(10, 100), 10 * MIN)).toBe(0);
+    expect(paceOf([at(0, 9_000_000)], at(10, 100_000), 10 * MIN)).toBeNull();
+    expect(paceOf([at(0, 9_000_000), at(5, 100_000)], at(15, 200_000), 15 * MIN)).toBe(600_000);
   });
 });
 

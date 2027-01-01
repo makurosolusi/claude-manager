@@ -4,6 +4,7 @@ import { findEntry, ownerPick } from "../claude/connections.use.ts";
 import type { ConnTestResult, ConnUsedBy, Fingerprint } from "../claude/connections.types.ts";
 import { hostCall, HostDownError } from "../host/host.client.ts";
 import type { HostEnvFound } from "../host/connection.hostenv.ts";
+import type { HostResult } from "../host/host.types.ts";
 
 // The connections API's calls into the host: who uses what, hot swap after an owner change, the owner's pick, and the
 // credentials in the host's own env (names and fingerprints only).
@@ -15,6 +16,16 @@ export async function usedByNow(): Promise<Record<string, ConnUsedBy> | null> {
   } catch (err) {
     if (err instanceof HostDownError) return null;
     throw new Error(`connections.usedBy: ${(err as Error).message}`, { cause: err });
+  }
+}
+
+/** The chat's connection, asked just now. HostDownError when the host is not running. */
+export async function lookNow(managerId: string | undefined): Promise<HostResult<"connections.look">> {
+  try {
+    return await hostCall<HostResult<"connections.look">>({ verb: "connections.look", args: { managerId } });
+  } catch (err) {
+    if (err instanceof HostDownError) throw err;
+    throw new Error(`connections.look: ${(err as Error).message}`, { cause: err });
   }
 }
 

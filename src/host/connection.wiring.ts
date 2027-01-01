@@ -262,6 +262,17 @@ export function wireConnections(reg: ManagerRegistry, o: {
         if (ok) later("the vision check after a test", refreshCaps(port, capsStore, { log: o.log }));
         return { recorded: true as const };
       },
+      "connections.look": async ({ managerId }) => {
+        const m = reg.list().find((x) => x.id === managerId);
+        const conn = m && m.pid !== null ? m.conn : undefined;
+        const entries = port.list().entries;
+        // A settings file or the host env decides for this chat: no list entry is its connection.
+        if (conn && conn.source !== "list" && conn.source !== "login") return { id: null, inUse: false, told: "untold" };
+        const own = conn?.id ? entries.find((e) => e.id === conn.id) : undefined;
+        const entry = own ?? port.pick(new Date()).entry;
+        if (!entry) return { id: null, inUse: false, told: "untold" };
+        return { id: entry.id, inUse: !!own, told: await quota.look(entry) };
+      },
       "connections.usedBy": () => ({ usedBy: connectionsUsedBy(port, reg.list(), (id) => failover.runningWorkers(id), new Date()) }),
     },
   };
