@@ -69,11 +69,13 @@ describe("the words", () => {
     expect(say("en", { stuck: 1, due: 1 })).toEqual({ tone: "warning", to: "reminders", text: "1 reminder is due, 1 stuck" });
   });
   test("a connection without tokens is never calm: after what waits, is due or is stuck, before everything else", () => {
-    expect(say("en", { tokens: "out" })).toEqual({ tone: "danger", to: "connection", text: "This connection has no tokens left" });
-    expect(say("id", { tokens: "out", working: 2 }).text).toBe("Token koneksi ini habis, 2 bekerja");
-    expect(say("en", { tokens: "almost", ready: 1 })).toEqual({ tone: "warning", to: "connection", text: "Tokens are almost used up" });
-    expect(say("id", { tokens: "almost" }).text).toBe("Token hampir habis");
-    for (const over of [{ waits: 1 }, { due: 1 }, { stuck: 1 }]) expect(say("en", { ...over, tokens: "out" })).toEqual(say("en", over));
+    expect(say("en", { connection: "out" })).toEqual({ tone: "danger", to: "connection", text: "This connection has no tokens left" });
+    expect(say("id", { connection: "out", working: 2 }).text).toBe("Token koneksi ini habis, 2 bekerja");
+    expect(say("en", { connection: "almost", ready: 1 })).toEqual({ tone: "warning", to: "connection", text: "Tokens are almost used up" });
+    expect(say("id", { connection: "almost" }).text).toBe("Token hampir habis");
+    expect(say("en", { connection: "trouble" })).toEqual({ tone: "warning", to: "connection", text: "This connection has a problem" });
+    expect(say("id", { connection: "trouble" }).text).toBe("Koneksi ini bermasalah");
+    for (const over of [{ waits: 1 }, { due: 1 }, { stuck: 1 }]) expect(say("en", { ...over, connection: "out" })).toEqual(say("en", over));
   });
   test("calm with requests ready to check: they are named, in a calm tone, and the sentence leads to them", () => {
     expect(say("en", { ready: 1 })).toEqual({ tone: "success", to: "requests", text: "All calm, 1 request is ready to check" });
@@ -142,7 +144,7 @@ describe("the headline", () => {
     expect(location.hash).toContain("status=blocked");
   });
   test("no tokens left leads to the Connection card, opened; hidden, to the connections in Settings", () => {
-    expect(draw({ tokens: "out" })).toMatch(/<button type="button"[^>]*><svg/);
+    expect(draw({ connection: "out" })).toMatch(/<button type="button"[^>]*><svg/);
     const card = { open: false, scrollIntoView: () => {}, querySelector: () => null };
     const location = { hash: "" };
     Object.assign(globalThis, { document: { getElementById: (id: string) => (id === "dock-connection" ? card : null) }, matchMedia: () => ({ matches: true }), window: { location } });

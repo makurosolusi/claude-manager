@@ -13,11 +13,11 @@ import { settingsHref } from "@/lib/settings.routes.ts";
 
 const SAY = words(
   {
-    connection: "Claude connected · via custom endpoint", tip: "Claude Code talks to an API endpoint you set instead of your Claude sign-in. Change it in Settings › Claude Code.",
+    connection: "Claude · custom endpoint", tip: "Claude Code talks to an API endpoint you set instead of your Claude sign-in. Change it in Settings › Claude Code.",
     unknown: "Unknown · Check now", checking: "Checking sign-in…", signingIn: "Signing in…", signedIn: "Signed in to Claude", signedOut: "Not signed in · Sign in", missing: "Claude Code is not installed", settings: "Claude connection settings",
   },
   {
-    connection: "Claude tersambung · endpoint sendiri", tip: "Claude Code memakai endpoint API yang Anda atur, bukan akun Claude Anda. Ubah di Settings › Claude Code.",
+    connection: "Claude · endpoint sendiri", tip: "Claude Code memakai endpoint API yang Anda atur, bukan akun Claude Anda. Ubah di Settings › Claude Code.",
     unknown: "Tidak diketahui · Cek", checking: "Memeriksa login…", signingIn: "Sedang masuk…", signedIn: "Sudah masuk ke Claude", signedOut: "Belum masuk · Masuk", missing: "Claude Code belum terpasang", settings: "Pengaturan koneksi Claude",
   },
 );
@@ -30,7 +30,8 @@ export function authStatus(auth: Pick<Auth, "view" | "err">): { text: string; to
   if (!v) return auth.err ? { text: t.unknown, tone: "warning", sheet: true } : { text: t.checking, tone: "neutral", act: "look", sheet: false, checking: true };
   if (v.login.state === "waiting") return { text: t.signingIn, tone: "info", act: "web", sheet: true };
   if (v.state === "signed-in") return { text: t.signedIn, tone: "success", sheet: false };
-  if (v.state === "connection") return { text: t.connection, tone: "success", sheet: false, tip: t.tip };
+  // A setting, not a check: whether that endpoint answers is for the Connection card to say.
+  if (v.state === "connection") return { text: t.connection, tone: "neutral", sheet: false, tip: t.tip };
   if (v.state === "signed-out") return { text: t.signedOut, tone: "warning", sheet: true };
   if (v.state === "missing") return { text: t.missing, tone: "danger", sheet: true };
   return { text: t.unknown, tone: "warning", sheet: true };
