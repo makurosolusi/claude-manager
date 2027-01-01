@@ -110,7 +110,7 @@ export function claimed(have: unknown, known: (id: string) => boolean, at: numbe
     const key = turn?.split("~")[0] ?? c.id;
     const t = out.get(turn ?? c.id) ?? { ...newTurn(key, turn === undefined, at, Number(c.at) || 0), sent: true, started: true, name: turn === undefined || turn === key ? null : turn, base };
     out.set(turn ?? c.id, t);
-    t.kept.push({ type: "voice", id: c.id, text: c.text, at: Number(c.at) || 0, ...(typeof c.managerId === "string" ? { managerId: c.managerId } : {}), ...(turn === undefined ? {} : { turn: key, seq: c.seq! + base }) });
+    t.kept.push({ type: "voice", id: c.id, text: c.text, at: Number(c.at) || 0, ...(typeof c.managerId === "string" ? { managerId: c.managerId } : {}), ...(typeof c.msgId === "string" ? { msgId: c.msgId } : {}), ...(turn === undefined ? {} : { turn: key, seq: c.seq! + base }) });
   }
   return [...out.values()];
 }

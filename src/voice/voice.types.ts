@@ -30,6 +30,8 @@ export interface BrowserClip {
   at: number;
   /** The manager whose reply this is, when known: a tab in conversation mode claims clips of its own manager. */
   managerId?: string;
+  /** The chat message this clip reads, as the host's events name it. */
+  msgId?: string;
   /** A streamed reply: the id shared by all clips of one reply turn, and this clip's order in it (from 0). */
   turn?: string;
   seq?: number;

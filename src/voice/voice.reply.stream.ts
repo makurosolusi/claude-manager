@@ -29,8 +29,9 @@ type Where = Exclude<VoiceRoute, "text">;
 
 /** A manager turn being read out chunk by chunk while the manager still writes it. */
 export interface ReplyStream {
-  /** Queues one chunk of the message being written (cleaned, masked, made ahead and spoken in order). Returns at once. */
-  say(chunk: string): void;
+  /** Queues one chunk of the message being written (cleaned, masked, made ahead and spoken in order). Returns at once. `msgId`: the chat
+   *  message it is from, sent with its clips. */
+  say(chunk: string, msgId?: string): void;
   /** The message is complete (`chars` long); the next chunk begins a new one, with its own checks. */
   next(chars?: number): void;
   /** The turn is complete: after the last chunk the tabs get the closing `end` frame. */
@@ -43,8 +44,9 @@ export interface ReplyStream {
 
 /** `ownerAt`: when the owner sent the message it answers, if known (for the timing). `bridge`: when this reply cuts an older one short,
  *  it leads with BRIDGE (not for an answer to the owner's own message: he knows a new reply is coming). `onUnread`: this many characters
- *  were not read, and why; once for each message, or for the whole turn when it was stopped. `quick`: marks every frame of the stream. */
-export interface ReplyOptions { ownerAt?: number; bridge?: boolean; quick?: true; onUnread?: (chars: number, why: string) => void }
+ *  were not read, and why; once for each message, or for the whole turn when it was stopped. `quick`: marks every frame of the stream.
+ *  `all`: he asked to hear it, so no short message is left out for the speech still ahead. */
+export interface ReplyOptions { ownerAt?: number; bridge?: boolean; quick?: true; all?: true; onUnread?: (chars: number, why: string) => void }
 
 export interface StreamDeps {
   c: ExplicitCore;
@@ -61,12 +63,14 @@ export interface StreamDeps {
 interface Lane { turn: string; seq: number; where: Where; cfg: SpeakAs; follows: boolean; cut: boolean; last: Msg; timing: TurnTiming }
 /** `ours`: the bridge's language. `before`: that of the message's last chunk. */
 interface Ctx { s: VoiceSettings; redact: (t: string) => string; lead: string; ours: string; before?: string }
+/** One piece as it was given, and the chat message it is from. */
+interface Chunk { text: string; msgId?: string }
 interface Msg {
   /** undefined = not opened yet; null = it cannot speak. */
   ctx?: Ctx | null;
   lane: Lane | null;
   /** Its chunks while it is not sure that it is read (SHORT_CHARS); null = it is. */
-  hold?: string[] | null;
+  hold?: Chunk[] | null;
   /** No more chunks of it come. */
   whole: boolean;
   /** Its first clip is made (or failed). */
@@ -152,10 +156,10 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
   }
   const tag = (l: Lane) => ({ count: false, managerId, turn: l.turn, seq: l.seq, follows: l.follows, quick: o.quick });
   /** Delivers one chunk in the engine's queue, after its audio is made; skipped once its message stopped (it does not wait for the audio then). */
-  async function deliverChunk(m: Msg, l: Lane, text: string, cfg: SpeakAs, audio: Promise<Uint8Array | null> | null, given: number): Promise<void> {
+  async function deliverChunk(m: Msg, l: Lane, text: string, cfg: SpeakAs, audio: Promise<Uint8Array | null> | null, given: number, msgId?: string): Promise<void> {
     if (!off(m)) await audio?.then(() => {}, () => {}); // a failure is reported by `guarded` below, with the engine's rules
     if (off(m)) return;
-    const ok = await c.guarded(l.where, cfg, text, { ...tag(l), ...(audio ? { audio: audio as Promise<Uint8Array> } : {}) });
+    const ok = await c.guarded(l.where, cfg, text, { ...tag(l), msgId, ...(audio ? { audio: audio as Promise<Uint8Array> } : {}) });
     if (!ok) return void ((m.why = c.problem().error ?? "it did not play"), (m.dead = true)); // a failed chunk stops the rest of its message
     l.seq++; // counted once it went out, so what was dropped leaves no gap a tab would wait for
     m.spoken = true;
@@ -195,13 +199,13 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     return ctx;
   }
   /** Queues one clip of the turn. This Mac plays one sentence while it makes the next (voice.host.ts playSentences); a tab gets clips made ahead. */
-  function queue(m: Msg, l: Lane, text: string, cfg: SpeakAs, given: number): void {
+  function queue(m: Msg, l: Lane, text: string, cfg: SpeakAs, given: number, msgId?: string): void {
     const audio = l.where === "browser" ? synthAhead(m, l, text, cfg) : null;
     audio?.catch(() => {}); // reported where it is delivered
     d.floor.queued(l.turn, text.length);
-    void c.serial(() => deliverChunk(m, l, text, cfg, audio, given)).catch((err) => fail(m, err)).then(() => d.floor.queued(l.turn, -text.length));
+    void c.serial(() => deliverChunk(m, l, text, cfg, audio, given, msgId)).catch((err) => fail(m, err)).then(() => d.floor.queued(l.turn, -text.length));
   }
-  async function speakChunk(m: Msg, chunk: string): Promise<void> {
+  async function speakChunk(m: Msg, { text: chunk, msgId }: Chunk): Promise<void> {
     if (off(m) || m.full) return;
     if (!cleanForSpeech(chunk, REPLY_CHUNK_MAX_CHARS)) return void (m.used += chunk.length); // words that say nothing aloud cut nobody short
     if (m.ctx === undefined) m.ctx = await open(m, chunk);
@@ -218,14 +222,14 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     const cfg = { voice: s.voice, lang: c.textLang(s, m.ctx.redact(chunk), before) };
     Object.assign(m.ctx, { lead: "", before: cfg.lang });
     // A chunk in another language than the bridge: the bridge is spoken on its own, in its own language.
-    if (lead && cfg.lang !== ours) queue(m, m.lane!, lead.trim(), { voice: s.voice, lang: ours }, 0);
+    if (lead && cfg.lang !== ours) queue(m, m.lane!, lead.trim(), { voice: s.voice, lang: ours }, 0, msgId);
     else text = lead + text; // the bridge rides in the first chunk's own speech request
-    queue(m, m.lane!, text, cfg, chunk.length);
+    queue(m, m.lane!, text, cfg, chunk.length, msgId);
   }
 
-  const crowded = () => d.floor.ahead(managerId) > BACKLOG_MS;
+  const crowded = () => !o.all && d.floor.ahead(managerId) > BACKLOG_MS;
   /** One chunk, in the manager's line. With much speech ahead a message is held until it is long enough, or known to be its turn's last. */
-  async function take(m: Msg, chunk: string): Promise<void> {
+  async function take(m: Msg, chunk: Chunk): Promise<void> {
     if (parked && parked !== m) await unpark(false);
     if (m.hold === undefined) m.hold = crowded() ? [] : null;
     if (!m.hold) return speakChunk(m, chunk);
@@ -284,11 +288,11 @@ export function openReplyStream(d: StreamDeps, scope: VoiceScope, managerId: str
     });
   }
   return {
-    say(chunk) {
+    say(chunk, msgId) {
       const m = msg;
       m.given += chunk.length;
       live.add(m);
-      d.line(() => take(m, chunk).catch((err) => fail(m, err)));
+      d.line(() => take(m, { text: chunk, msgId }).catch((err) => fail(m, err)));
     },
     next: complete,
     end: close,

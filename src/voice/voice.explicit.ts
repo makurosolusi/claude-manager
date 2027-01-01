@@ -60,6 +60,8 @@ export interface DeliverOptions {
   seq?: number;
   /** The turn waits in the tab behind the same manager's earlier ones. */
   follows?: boolean;
+  /** The chat message the clip reads, sent with the browser clip. */
+  msgId?: string;
   /** A clip of the quick sentence, sent with the browser clip. */
   quick?: true;
   /** Sends the turn's closing frame (no audio) to the tabs instead of speaking. */
