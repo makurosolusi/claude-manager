@@ -12,8 +12,13 @@ export interface Called { id?: string; name?: string; input?: unknown; task?: nu
 /** What is read of a live message (`toolIds`) or a transcript item (`steps`, `agents`); both fit as they are. */
 export interface TopicItem {
   id: string;
+  /** The answer a stored line is a part of; a live message is the whole answer. */
+  mid?: string;
   role: string;
   text: string;
+  /** When it came: a live message's (ms), a stored one's. */
+  at?: number;
+  ts?: string | null;
   /** His row, whatever it looks like. */
   own?: true;
   marks?: readonly TopicMark[];
@@ -26,9 +31,9 @@ export interface TopicItem {
 }
 
 export type Piece =
-  | { kind: "text"; msg: string; text: string; marks: TopicMark[]; refs: readonly string[] }
+  | { kind: "text"; msg: string; answer: string; text: string; marks: TopicMark[]; refs: readonly string[] }
   /** `tasks`: the numbers the call itself says. */
-  | { kind: "call"; msg: string; id: string; tasks: readonly number[] }
+  | { kind: "call"; msg: string; answer: string; id: string; tasks: readonly number[] }
   /** A marker with no text after it: what follows is about that task. */
   | { kind: "mark"; msg: string; task: number }
   /** A message of his. */
@@ -44,6 +49,7 @@ const tasksOf = (c: Called | undefined): readonly number[] => c?.tasks ?? (c?.ta
 
 function answerPieces(m: TopicItem, tools: Record<string, Called>): Piece[] {
   const out: Piece[] = [];
+  const answer = m.mid ?? m.id;
   let marks = [...(m.marks ?? [])];
   let from = 0;
   const say = (text: string) => {
@@ -51,9 +57,9 @@ function answerPieces(m: TopicItem, tools: Record<string, Called>): Piece[] {
     from = start + text.length;
     const own = marks.filter((x) => x.at < from).map((x) => ({ ...x, at: Math.max(x.at - start, 0) }));
     marks = marks.slice(own.length);
-    out.push({ kind: "text", msg: m.id, text, marks: own, refs: m.refs ?? [] });
+    out.push({ kind: "text", msg: m.id, answer, text, marks: own, refs: m.refs ?? [] });
   };
-  const call = (id: string, c: Called | undefined) => out.push({ kind: "call", msg: m.id, id, tasks: tasksOf(c) });
+  const call = (id: string, c: Called | undefined) => out.push({ kind: "call", msg: m.id, answer, id, tasks: tasksOf(c) });
   if (m.toolIds) {
     for (const s of replySegments({ text: m.text, toolIds: m.toolIds, toolAt: m.toolAt })) {
       if (s.kind === "text") say(s.text);

@@ -149,6 +149,7 @@ test("an old saved card with raw verify text and Reply only shows plain words an
   expect(done).toContain("ship");
   expect(done).not.toMatch(/Unverified|r-[0-9a-f]|T-\d/);
   expect(stripTaskId("T-3")).toBe("T-3");
+  expect(stripTaskId("T-3: Run the tests")).toBe("Run the tests");
 });
 
 test("Next shows at most 3 tasks plus Show more (N) to the Tasks tab", () => {

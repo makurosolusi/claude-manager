@@ -100,6 +100,9 @@ export interface Topic {
   id: number; name: string; hue: 0 | 1 | 2 | 3; steps: number[]; runs: string[];
   /** The request's whole title; absent when the name already says it, and from an older host. */
   title?: string;
+  /** When it came in and, once closed, when that was (ms); absent from an older host. */
+  from?: number;
+  to?: number;
 }
 
 export interface Board {

@@ -228,8 +228,8 @@ describe("journeys", () => {
     const { topics } = await s.board.handlers.board!({ managerId: MID }, undefined as never);
     expect(topics!.map((t) => ({ ...t, runs: t.runs.toSorted() }))).toEqual([
       // A cut name never ends on a connecting word ("yang").
-      { id: plain.id, name: "Perbaiki login", title: "Perbaiki login yang gagal terus di ponsel", hue: 1, steps: [step.id], runs: ["own", "step"] },
-      { id: named.id, name: "Halaman rapi", title: "Rapikan halaman Aktivitas", hue: 0, steps: [], runs: [] },
+      { id: plain.id, name: "Perbaiki login", title: "Perbaiki login yang gagal terus di ponsel", from: T0, hue: 1, steps: [step.id], runs: ["own", "step"] },
+      { id: named.id, name: "Halaman rapi", title: "Rapikan halaman Aktivitas", from: T0, to: T0, hue: 0, steps: [], runs: [] },
     ]);
   });
 

@@ -113,6 +113,37 @@ describe("what a text is about", () => {
     expect([long(38), long(39), long(40)]).toEqual(["?", "?", 1]);
   });
 
+  test("of a stored answer only its own calls count, not those of the answers after it", () => {
+    const about = (mid: string, tasks: number[] = [2]) => topicsOf([
+      { id: "u1", role: "user", text: "two jobs please" },
+      { id: "a", mid: "m0", role: "assistant", text: "Here.", marks: [{ at: 0, id: 1 }] },
+      { id: "b", mid: "m0", role: "assistant", text: "", steps: [{ id: "s0", name: "Agent", tasks: [2] }] },
+      { id: "c", mid: "m1", role: "assistant", text: "Meanwhile I look at it." },
+      { id: "d", mid: "m1", role: "assistant", text: "", steps: [{ id: "s1", name: "Bash" }] },
+      { id: "e", mid, role: "assistant", text: "", steps: [{ id: "s2", name: "Agent", tasks }, { id: "s3", name: "Bash" }] },
+    ], topics);
+    const said = (m: ReturnType<typeof about>) => m.get("c")!.texts[0]![0]!.topic?.id;
+    expect([said(about("m1")), said(about("m2")), said(about("m1", [1]))]).toEqual([2, undefined, 1]);
+    // A step without a name of its own: known from the note of the same answer, and from one before it only while no other is in play.
+    expect(callTopics(about("m1"))(["s3"]).map((t) => t.id)).toEqual([2]);
+    expect(callTopics(about("m2"))(["s3"])).toEqual([]);
+  });
+
+  test("a text between two requests, one that is back and one it goes on with, is about neither alone", () => {
+    const start = [user, say("m0", "[T-2] The other.", 2), say("m1", "[T-1] Started.", 1)];
+    expect(saidOf([...start, ended("n1", "cm1"), say("m2", "It is back, now the other.", 2)])).toEqual([2, 1, "?"]);
+    expect(saidOf([...start, ended("n1", "cm1"), say("m2", "It is back, now its review.", 1)])).toEqual([2, 1, 1]);
+  });
+
+  test("a request that was open when the first loaded message came may have been named before it", () => {
+    const at = (from?: number, to?: number): Topic[] => [topics[0]!, { ...topics[1]!, ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) }];
+    const events = [{ ...user, at: 100 }, { ...say("m1", "[T-1] Here."), at: 101 }, { ...say("m2", "More."), at: 102 }];
+    const last = (list: Topic[], more: object[] = events) => saidOf(more, { topics: list }).at(-1);
+    expect([last(at(50)), last(at(50, 120)), last(at(50, 90)), last(at(101)), last(at())]).toEqual(["?", "?", 1, 1, 1]);
+    const long = [events[0]!, ...Array.from({ length: 41 }, (_, i) => say(`b${i}`, "[T-1] Here.")), say("z", "More.")];
+    expect([last(at(50), long.toSpliced(1, 1)), last(at(50), long)]).toEqual(["?", 1]);
+  });
+
   test("an unmarked report is about the one request of its turn, and about none when there were two", () => {
     const reports = ["r"];
     expect(saidOf([user, say("m1", "[T-1] Here.", 1), say("r", "All done.")], { reports })).toEqual([1, 1]);

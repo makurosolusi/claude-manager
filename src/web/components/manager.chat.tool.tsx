@@ -10,6 +10,7 @@ import { toolIcon } from "@/lib/icon.map.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { toolAnchor } from "@/lib/shells.view.ts";
+import { stripTaskId } from "@/lib/task.title.ts";
 import { fmtSpan } from "@/lib/workspace.turn.ts";
 
 /** How long the row's Copy button shows "Copied", in ms. */
@@ -66,7 +67,7 @@ export function ToolRow({ tool, hidePaths, bare = false, defaultOpen = false, br
           <span className="flex min-w-0 flex-1 flex-col leading-tight">
             <span className={cn("truncate", line.mono && "font-mono text-xs", failed && "text-tone-danger-fg", note && "text-muted-foreground")}>{line.text}</span>
             {note && <span className="truncate text-xs text-muted-foreground">{noteReason(tool)}</span>}
-            {tool.status === "running" && <span className="truncate text-xs text-muted-foreground">{act === "you" ? SAY().answer : typeof wait === "string" && wait ? wait : SAY().waiting}</span>}
+            {tool.status === "running" && <span className="truncate text-xs text-muted-foreground">{act === "you" ? SAY().answer : typeof wait === "string" && wait ? stripTaskId(wait) : SAY().waiting}</span>}
           </span>
           {!!line.added && <span className="shrink-0 text-xs text-tone-success-fg tabular-nums">+{line.added}</span>}
           {!!line.removed && <span className="shrink-0 text-xs text-tone-danger-fg tabular-nums">−{line.removed}</span>}

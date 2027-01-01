@@ -5,6 +5,10 @@ import type { ToolCall } from "../src/web/lib/managers.model.ts";
 
 const call = (name: string, input: object, status: ToolCall["status"]): ToolCall => ({ id: `${name}-1`, name, input, status });
 
+test("a step's own words are shown without the number of its request", () => {
+  expect(toolLine(call("Bash", { command: "ls", description: "T-12: List the files" }, "done")).title).toBe("List the files");
+});
+
 describe("failed tool titles", () => {
   test("a failed brain note is not titled as saved", () => {
     const t = call("mcp__cm__brain_add", { text: "hello" }, "error");

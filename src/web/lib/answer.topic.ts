@@ -22,7 +22,7 @@ export type TextTopic =
 /** A piece of one text about one thing. */
 export type TopicPart = TextTopic & { text: string };
 
-/** What one call is about: the requests it names, else (`note`) the one of the text that announced it. */
+/** What one call is about: the requests it names, else (`note`) the one of the text in the same answer, or before it while no other is in play. */
 interface CallAbout { named: readonly Topic[]; note?: Topic }
 
 /** What one message is about: the pieces of each of its texts and its calls, and every request it has something to do with. */
@@ -100,6 +100,12 @@ const agreed = (all: readonly TextTopic[]): TextTopic => (new Set(all.map(idOf))
 interface Turn { named: Named; his: Named; messages: Map<string, TextTopic>; strange: boolean }
 const newTurn = (): Turn => ({ named: new Map(), his: new Map(), messages: new Map(), strange: false });
 
+/** The requests that were open when the first of `items` came; none from an older host, which does not say. */
+function openAt(topics: readonly Topic[], items: readonly TopicItem[]): Topic[] {
+  const first = items.map((m) => m.at ?? Date.parse(m.ts ?? "")).find((ms) => ms > 0);
+  return topics.filter((t) => t.from !== undefined && (first === undefined ? t.to === undefined : t.from <= first && (t.to ?? Infinity) >= first));
+}
+
 export interface TopicFacts {
   tools?: Record<string, Called>;
   voices?: ReadonlyMap<string, readonly Voice[]>;
@@ -111,9 +117,9 @@ export interface TopicFacts {
 
 /**
  * What every assistant message is about, by id. A text without a marker takes, in this order: the message its `[re:…]` names; the one
- * request its own next calls name; the helper, command or message of his it is the first text after; the text before it in the same
- * turn. The last two of his own words' and of a text before count only while no other request is in play. `items`: the earlier
- * messages, then the live ones.
+ * request the calls of the same answer name, unless what just ended was about another; the helper, command or message of his it is
+ * the first text after; the text before it in the same turn. A message of his and a text before it count only while no other request
+ * is in play. `items`: the earlier messages, then the live ones.
  */
 export function topicsOf(items: readonly TopicItem[], topics: readonly Topic[] | undefined, { tools = {}, voices, fates = [], running = false }: TopicFacts = {}): Map<string, About> {
   const out = new Map<string, About>();
@@ -147,7 +153,8 @@ export function topicsOf(items: readonly TopicItem[], topics: readonly Topic[] |
 
   /** How many texts came before the one being read, and after how many each request was named last. */
   let count = 0;
-  const play = new Map<number, number>();
+  // What was named before the first message the page holds is not known: each request that was open then counts as named there.
+  const play = new Map<number, number>(openAt(topics, items).map((t) => [t.id, 0]));
   const othersInPlay = (but?: Topic) => [...play].some(([id, at]) => id !== but?.id && count - at <= IN_PLAY_TEXTS);
   let turn = newTurn();
   const name = (named: Named, into: Named = turn.named) => { for (const [id, t] of named) { play.set(id, count); into.set(id, t); } };
@@ -156,6 +163,8 @@ export function topicsOf(items: readonly TopicItem[], topics: readonly Topic[] |
   /** What ended or was said since the last text. `mid`: while the turn was at work, so the next text need not be about it. */
   let opened: { topic: TextTopic; his: boolean; mid: boolean }[] = [];
   let before = NONE;
+  /** The answer the newest text stands in. */
+  let saidIn: string | undefined;
   const started = new Map<string, { named: Named; note?: Topic }>();
   /** The turn's newest piece is a call, so what comes now came while it worked. */
   let atWork = false;
@@ -194,7 +203,8 @@ export function topicsOf(items: readonly TopicItem[], topics: readonly Topic[] |
     // One mark for a message of several texts does not say which of them it stands on.
     if (p.refs.length) return textsIn.get(p.msg) === 1 ? agreed(p.refs.map(ofRef)) : NONE;
     if (report) return ofTurn(after);
-    if (after.size) return only(after);
+    // "That one is back, now the other": a text between two requests is about both.
+    if (after.size) return opened.every((o) => o.topic.kind !== "request" || after.has(o.topic.topic.id)) ? only(after) : NONE;
     if (opened.length) return ofOpened();
     return othersInPlay(before.topic) ? NONE : before;
   };
@@ -210,7 +220,7 @@ export function topicsOf(items: readonly TopicItem[], topics: readonly Topic[] |
     atWork = p.kind === "call";
     if (p.kind === "call") {
       const named = callNames(p);
-      const note = named.size ? undefined : before.topic;
+      const note = named.size || (p.answer !== saidIn && othersInPlay(before.topic)) ? undefined : before.topic;
       name(named);
       const shown = [...named.values()].filter((t) => t !== undefined);
       about.calls.set(p.id, { named: shown, ...(note ? { note } : {}) });
@@ -225,6 +235,7 @@ export function topicsOf(items: readonly TopicItem[], topics: readonly Topic[] |
       opened = [];
       return;
     }
+    saidIn = p.answer;
     let parts: TopicPart[];
     if (p.marks.length) {
       parts = sectionsOf(p.text, p.marks).map((s): TopicPart => {
@@ -237,7 +248,8 @@ export function topicsOf(items: readonly TopicItem[], topics: readonly Topic[] |
     } else {
       const after: Named = new Map();
       let j = i + 1;
-      for (let next = pieces[j]; next?.kind === "call"; next = pieces[++j]) for (const [id, t] of callNames(next)) after.set(id, t);
+      // A call of a later answer came after more thought, and need not be what this text announced.
+      for (let next = pieces[j]; next?.kind === "call" && next.answer === p.answer; next = pieces[++j]) for (const [id, t] of callNames(next)) after.set(id, t);
       const topic = ofUnmarked(p, after, voices?.get(p.msg)?.[about.texts.length] === "report");
       if (p.refs.length) nameTopic(topic);
       const waits = running && i === lastText && i === pieces.length - 1 && !p.refs.length;

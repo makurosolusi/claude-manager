@@ -2,6 +2,7 @@ import { words } from "../../lang/lang.ts";
 import { summarizeInput } from "@/lib/approval.summary.ts";
 import { fmtInt } from "@/lib/format.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
+import { stripTaskId } from "@/lib/task.title.ts";
 import { knownTool, type Said } from "@/lib/tool.kinds.ts";
 import { toolSentence } from "@/lib/workspace.model.ts";
 import { taskText } from "@/lib/workspace.team.ts";
@@ -150,7 +151,7 @@ function successLine(t: ToolCall, hidePaths?: boolean): ToolLine {
     case "Bash": {
       const command = firstLine(str(i.command));
       const description = str(i.description);
-      return { text: hidePaths === true ? taskText(command, true) : command, mono: true, ...(description ? { title: description } : {}) };
+      return { text: hidePaths === true ? taskText(command, true) : command, mono: true, ...(description ? { title: stripTaskId(description) } : {}) };
     }
     case "AskUserQuestion": return { text: say.asked, mono: false };
     case "ExitPlanMode": return { text: say.planned, mono: false };

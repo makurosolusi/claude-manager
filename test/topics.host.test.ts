@@ -30,6 +30,16 @@ describe("buildTopics", () => {
     expect(topics.some((t) => t.id === done)).toBe(false);
   });
 
+  test("a request says when it came in, and when it was closed once it is", () => {
+    const s = setup();
+    const when = (title: string, status: TaskStatus, at: number, done: number | null, changed: number) =>
+      s.db.run("UPDATE tasks SET created_at = ?, done_at = ?, updated_at = ? WHERE id = ?", [at, done, changed, s.ask(title, status)]);
+    when("open", "review", 10, null, 40);
+    when("done", "done", 20, 30, 50);
+    when("dropped", "cancelled", 25, null, 60);
+    expect(buildTopics(s.db, MANAGER).map((t) => [t.name, t.from, "to" in t, t.to]).sort()).toEqual([["done", 20, true, 30], ["dropped", 25, true, 60], ["open", 10, false, undefined]]);
+  });
+
   test("an automatic short name never ends on a connecting word; a given label stays as written", () => {
     const s = setup();
     s.ask("Halaman masuk dengan nomor telepon", "todo");

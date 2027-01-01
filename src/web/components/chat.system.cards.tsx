@@ -16,6 +16,7 @@ import { useWriteMode } from "@/lib/agent.write.ts";
 import type { SysMessage } from "@/lib/chat.system.ts";
 import { answerApproval } from "@/lib/managers.client.ts";
 import { needAnchor } from "@/lib/needs.jump.ts";
+import { stripTaskId } from "@/lib/task.title.ts";
 
 /** What an approval card needs from the page (a subset of SysCtx, kept here so the two files do not import each other). */
 export interface ApprovalCtx { approvals?: readonly Approval[]; deviceNames?: Record<string, string>; readOnly?: boolean; checking?: Checking }
@@ -49,7 +50,7 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
   };
   const settled = done ?? (live && live.status !== "pending" ? { text: settledText(live, names), at: live.answeredAt } : null);
   const gone = !settled && ctx?.approvals !== undefined && !live;
-  const reason = typeof live?.input.description === "string" ? live.input.description : null;
+  const reason = typeof live?.input.description === "string" ? stripTaskId(live.input.description) : null;
   const pending = !settled && !gone && live?.status === "pending" && live.kind === "tool";
   // From the request itself, never from the message, whose command may be cut.
   const words = pending ? actionWords(live) : null;

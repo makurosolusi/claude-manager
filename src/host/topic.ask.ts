@@ -8,7 +8,7 @@ import { isRefusal } from "./host.condense.turns.ts";
 // The manager is asked to name the request when a note of its came without one (docs/plans/topic-every-bubble-t2764.md, decision 6).
 // Only `message` events are its own words: a helper's lines are `worker` events (chat.events.ts).
 
-export const NAME_IT = '[claude-manager] Your last note named no request, so the owner sees it as "Topic not named". Start every note with its [T-n], or [re:…] for a message of his that is no request.';
+export const NAME_IT = '[claude-manager] Your last note reached the owner without its request ("Topic not named"). Start every note with its [T-n], or [re:…] for a message of his that is no request, and keep it under 200 characters: Claude Code rewrites a longer note between steps and drops its marker. Begin the `description` of your next call with T-n too.';
 /** One chat gets the line at most this often. */
 export const ASK_EVERY_MS = 10 * 60_000;
 
