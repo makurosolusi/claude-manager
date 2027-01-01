@@ -51,7 +51,7 @@ export function genderOfMatch(match: string | undefined): VoiceInfo["gender"] {
 
 /** Where a test can be sent: a named place, or `here` = make a clip and hand its id back for the asking tab to play. */
 export type VoiceTestWhere = "computer" | "browser" | "here";
-export interface VoiceTestResult { ok: boolean; ms: number; error?: string; kind?: string; id?: string }
+export interface VoiceTestResult { ok: boolean; ms: number; error?: string; kind?: string; id?: string; /** What a greeting says. */ text?: string }
 type Where = Exclude<VoiceRoute, "text">;
 export interface DeliverOptions {
   /** The clip goes to this callback (the asking tab plays it) instead of every tab. */
@@ -300,7 +300,8 @@ export function createExplicit(c: ExplicitCore): Explicit {
     const t0 = c.now();
     if ((await c.token()) === null) return { ok: false, ms: 0, error: SAY.cantHere };
     const lang = c.langOf(s);
-    return clipOf({ voice: s.voice, lang }, GREET_SPEECH[lang][greeted++ % GREET_SPEECH[lang].length]!, t0, "The greeting did not play");
+    const text = GREET_SPEECH[lang][greeted++ % GREET_SPEECH[lang].length]!;
+    return { ...(await clipOf({ voice: s.voice, lang }, text, t0, "The greeting did not play")), text };
   };
 
   return { speak, openReply, stopReply, prepare: c.prepare, samples, voices, test, preview, greet };

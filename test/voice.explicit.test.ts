@@ -444,7 +444,7 @@ describe("test and preview still answer through the engine", () => {
     const said: string[] = [];
     for (let i = 0; i < 4; i++) {
       const r = await h.host.handlers["voice.greet"]();
-      expect(r.ok).toBe(true);
+      expect([r.ok, r.text]).toEqual([true, GREET_SPEECH.id[i % GREET_SPEECH.id.length]]);
       expect(await h.host.handlers["voice.clip"]({ id: r.id! })).not.toBeNull();
       said.push(r.id!);
     }

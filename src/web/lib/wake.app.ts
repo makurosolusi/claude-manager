@@ -77,7 +77,7 @@ export interface WakeEnv {
   ears: typeof openEars;
   locks: () => Pick<LockManager, "request"> | undefined;
   later: (fn: () => void, ms: number) => () => void;
-  greeting: (ctx: AudioContext, current: () => AudioContext | null) => Promise<AudioBuffer | null>;
+  greeting: (ctx: AudioContext, current: () => AudioContext | null) => Promise<{ text: string; sound: AudioBuffer } | null>;
   /** Another tab records for him. */
   micElsewhere: () => Promise<boolean>;
 }
@@ -90,8 +90,9 @@ const BROWSER: WakeEnv = {
   later: (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
   greeting: async (ctx, current) => {
     try {
-      const r = await sendJson<{ ok: boolean; id?: string }>("POST", GREET_PATH, {}, "*");
-      return r.ok && r.id ? await loadClip(r.id, ctx, current) : null;
+      const r = await sendJson<{ ok: boolean; id?: string; text?: string }>("POST", GREET_PATH, {}, "*");
+      const sound = r.ok && r.id ? await loadClip(r.id, ctx, current) : null;
+      return sound && { text: r.text ?? "", sound };
     } catch (err) {
       if (!(err instanceof ApiWriteError && err.status === 404)) console.warn("[wake] the greeting could not be made", err); // 404: an older host
       return null;
@@ -345,11 +346,11 @@ function depsOf(c: AudioContext, mine: { live: boolean }, sounds: Set<AudioBuffe
     stopSpeech: () => { stopEverywhere(); hush(true); },
     greeting: async () => {
       if (await noteRuns()) return null;
-      const buffer = await env.greeting(c, () => (mine.live ? c : null));
-      return buffer && { play: () => new Promise<void>((done) => {
+      const g = await env.greeting(c, () => (mine.live ? c : null));
+      return g && { text: g.text, play: () => new Promise<void>((done) => {
         if (!mine.live) return done();
         const node = c.createBufferSource();
-        node.buffer = buffer;
+        node.buffer = g.sound;
         node.connect(c.destination);
         node.onended = () => { sounds.delete(node); done(); };
         sounds.add(node);

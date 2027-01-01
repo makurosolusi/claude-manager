@@ -69,6 +69,18 @@ export function withoutCall(text: string, names: readonly CallName[]): string {
   return text;
 }
 
+/** `text` without our own greeting, which the microphone may have heard before (or under) his first words: known by its last two words.
+ *  A text with no other words than the greeting's is only the greeting. */
+export function afterGreeting(text: string, greeting: string): string {
+  const plain = (x: Word) => (x.plain === "iya" ? "ya" : x.plain);
+  const w = wordsIn(text), said = w.map(plain), own = wordsIn(greeting).map(plain);
+  if (said.length <= own.length && said.every((x) => own.includes(x))) return "";
+  for (let i = Math.min(said.length, own.length + 1) - 1; i > 0; i--) {
+    if (said[i] === own.at(-1) && said[i - 1] === own.at(-2)) return sentenceOf(text.slice(w[i]!.end));
+  }
+  return text;
+}
+
 /** His words are only a stop word: what runs ends and nothing is sent. */
 export function onlyStop(text: string): boolean {
   const said = wordsIn(text).map((x) => x.plain).filter((x) => !SOFT.has(x));

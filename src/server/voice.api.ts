@@ -24,7 +24,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   PUT /api/voice/settings  { key, value } -> { settings }            (only the voice.* keys below)
 //   POST /api/voice/test       { where? } -> { ok, ms, error?, kind?, id? }         (speaks one fixed sentence; where "here" answers a clip id for this tab)
 //   POST /api/voice/preview    { voice } -> { ok, ms, error?, kind?, id? }          (a short sample of one voice as a clip id; not counted toward the hourly cap)
-//   POST /api/voice/greet      {} -> { ok, ms, error?, kind?, id? }                  (the next short greeting as a clip id, for a call with nothing after it)
+//   POST /api/voice/greet      {} -> { ok, ms, error?, kind?, id?, text? }           (the next short greeting as a clip id, and its words, for a call with nothing after it)
 //   POST /api/voice/seen       { visible, audio, input? } -> { ok }      (this tab is visible, sound can play in it, and `input`: the owner just clicked or typed; a heartbeat sends false); a visible tab also starts fetching the listening files, once
 //   POST /api/voice/stop       {} -> { ok, stopped }                      (the owner cut a spoken reply short: the host stops making it, this computer stops playing, every tab gets a stop frame)
 //   POST /api/voice/read       { managerId, parts: [{ id, text }] } -> { spoken, why? } (the owner asks to hear one answer; also with voice replies off and in quiet hours)

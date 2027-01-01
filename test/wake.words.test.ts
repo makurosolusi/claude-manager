@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { callIn, onlyStop, withoutCall, type CallName } from "../src/web/lib/wake.words.ts";
+import { afterGreeting, callIn, onlyStop, withoutCall, type CallName } from "../src/web/lib/wake.words.ts";
 
 const NAMES: CallName[] = [{ id: "m-open", name: "Amel" }, { id: "m-two", name: "Amel" }, { id: "m-sari", name: "Sari Dewi" }, { id: "m-s", name: "Sari" }];
 const call = (text: string, anywhere = false) => callIn(text, NAMES, anywhere);
@@ -34,6 +34,21 @@ test("a name that stands apart at the beginning is what is left of a call; a nam
     ["", ""],
   ];
   for (const [said, words] of left) expect([said, withoutCall(said, NAMES)]).toEqual([said, words]);
+});
+
+test("our own greeting before his words is not his; words like it are", () => {
+  const heard: [string, string, string][] = [
+    ["Iya, saya mendengarkan.", "Iya, saya mendengarkan. Cek laporan", "Cek laporan"],
+    ["Iya, saya mendengarkan.", "saya mendengarkan, buka tugas", "Buka tugas"],
+    ["Iya, saya mendengarkan.", "Mendengarkan.", ""],
+    ["Ya, silakan.", "Iya, silakan. Cek laporan", "Cek laporan"],
+    ["Iya, saya mendengarkan.", "Ya, saya mau cek laporan", "Ya, saya mau cek laporan"],
+    ["Iya, ada yang bisa saya bantu?", "Tolong bantu saya cek laporan", "Tolong bantu saya cek laporan"],
+    ["Yes, how can I help?", "I need help with the report", "I need help with the report"],
+    ["", "Cek laporan", "Cek laporan"],
+    ["Ya, silakan.", "", ""],
+  ];
+  for (const [greeting, said, words] of heard) expect([said, afterGreeting(said, greeting)]).toEqual([said, words]);
 });
 
 test("in the middle of a talk a call counts only where it may", () => {

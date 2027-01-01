@@ -2,7 +2,7 @@ import { looksComplete, soundsOpen } from "@/lib/conversation.endpoint.ts";
 import { CONV, createVad, phantomThanks, type Hear, type Vad } from "@/lib/conversation.vad.ts";
 import type { CueName } from "@/lib/cue.sets.ts";
 import { createRing, FRAME_MS } from "@/lib/wake.ears.ts";
-import { callIn, onlyStop, withoutCall, type Call, type CallName } from "@/lib/wake.words.ts";
+import { afterGreeting, callIn, onlyStop, withoutCall, type Call, type CallName } from "@/lib/wake.words.ts";
 
 // The call "hai manager" (T-2760): what is heard, step by step. It waits for speech, has short pieces of it written down and looks for
 // the call; after one it records his sentence and sends it. Times are counted in frames of sound: a hidden tab's timers are slowed down,
@@ -47,6 +47,9 @@ const pauseAfter = (text: string): number => (looksComplete(text) ? CONV.QUICK_S
 /** What the recogniser made of a piece ("" = no speech in it), or why it could not. */
 export type Written = { text: string } | { error: string };
 
+/** `text`: what it says; `play` ends with the sound. */
+export interface Greeting { text: string; play: () => Promise<void> }
+
 export interface ListenerDeps {
   /** The managers he may call by name, the likeliest first. */
   names: () => CallName[];
@@ -61,8 +64,8 @@ export interface ListenerDeps {
   stopSpeech: () => void;
   /** What is read aloud now has a call in its own words. */
   readsCall: () => boolean;
-  /** Fetches the spoken greeting; null: there is none. `play` ends with the sound. */
-  greeting: () => Promise<{ play: () => Promise<void> } | null>;
+  /** Fetches the spoken greeting; null: there is none. */
+  greeting: () => Promise<Greeting | null>;
   /** Sends his words: true when they arrived. What goes wrong is told there. */
   send: (managerId: string, text: string) => Promise<boolean>;
   onState: (s: "waiting" | "called" | "writing" | "sending") => void;
@@ -74,12 +77,12 @@ export interface ListenerDeps {
 
 /** Sound to look through, in frame numbers; `anywhere`: it may begin in the middle of a talk. `spoke`: its last speech. */
 interface Piece { from: number; to: number; anywhere: boolean; spoke: number }
-/** One call and what follows it. */
-interface Turn { id: string; /** The call was all that was heard. */ bare: boolean; greeted: boolean }
+/** One call and what follows it. `own`: the greeting, which the microphone may have heard in what came before frame `to`. */
+interface Turn { id: string; /** The call was all that was heard. */ bare: boolean; greeted: boolean; own: { text: string; to: number } | null }
 type Phase =
   | { at: "waiting"; vad: Vad; /** First frame of this speech. */ from: number | null; due: number }
-  | { at: "begin"; turn: Turn; vad: Vad; /** Its words so far began here; null: after the greeting. */ from: number | null; quietFrom: number; askedAt: number; greet: { play: () => Promise<void> } | null | undefined; /** The end of his time to begin; null before the greeting. */ till: number | null }
-  | { at: "deaf"; turn: Turn; till: number }
+  | { at: "begin"; turn: Turn; vad: Vad; /** Its words so far began here; null: after the greeting. */ from: number | null; quietFrom: number; askedAt: number; greet: Greeting | null | undefined; /** The end of his time to begin; null before the greeting. */ till: number | null }
+  | { at: "greeting"; turn: Turn; /** He may already speak from here on. */ from: number; text: string; till: number }
   | { at: "sentence"; turn: Turn; vad: Vad; from: number; /** The pause (its first frame) that was asked about, and how long it must last after those words (ms). */ asked: number; endMs: number }
   | { at: "busy" }
   | { at: "off" };
@@ -142,7 +145,7 @@ export function createListener(d: ListenerDeps) {
     want = null;
     const id = call.id ?? d.target();
     if (id === null) { d.stopSpeech(); d.onLost(null); return wait(); }
-    const turn: Turn = { id, bare: !call.rest, greeted: false };
+    const turn: Turn = { id, bare: !call.rest, greeted: false, own: null };
     d.onState("called");
     d.stopSpeech();
     d.tone("turn");
@@ -172,12 +175,19 @@ export function createListener(d: ListenerDeps) {
     b.from = null;
     b.till = k + frames(WAKE.BEGIN_MS);
   }
-  function greet(turn: Turn, g: { play: () => Promise<void> }): void {
+  function greet(turn: Turn, g: Greeting): void {
     turn.greeted = true;
-    const p: Phase = { at: "deaf", turn, till: n + frames(WAKE.GREET_MAX_MS) };
+    const p: Phase = { at: "greeting", turn, from: Math.max(0, n - frames(WAKE.PRE_MS)), text: g.text, till: n + frames(WAKE.GREET_MAX_MS) };
     phase = p;
     const over = () => { p.till = Math.min(p.till, n + frames(WAKE.OWN_MS)); };
     g.play().then(over, (err: unknown) => { console.warn("[wake] the greeting did not play", err); over(); });
+  }
+
+  /** After the greeting: his turn without a call, until frame `till`. What was heard since frame `since` counts. */
+  function yours(turn: Turn, since: number, till: number): void {
+    const b: Phase = { at: "begin", turn, vad: createVad(ms(since), floor), from: null, quietFrom: n, askedAt: n, greet: null, till };
+    phase = b;
+    for (let k = since; k < n && phase === b; k++) began(b, ring.hear(k), k + 1);
   }
 
   /** His words, from frame `from` on; speech is known to have begun at `spoke`. */
@@ -206,16 +216,21 @@ export function createListener(d: ListenerDeps) {
     phase = busy;
     floor = s.vad.floor();
     d.onState("writing");
-    const w = await d.write(ring.cut(s.from, spoke + frames(CONV.TRIM_PAD_MS)), false);
+    const pcm = ring.cut(s.from, spoke + frames(CONV.TRIM_PAD_MS));
+    const since = n; // he may go on while this is written down
+    ring.forget(since);
+    const w = await d.write(pcm, false);
     if (phase !== busy) return;
     if ("error" in w) { d.onLost(w.error); return wait(); }
-    const call = callIn(w.text, d.names(), !turn.greeted);
-    const text = w.text.trim();
+    const own = turn.own && s.from < turn.own.to ? turn.own : null;
+    turn.own = null;
+    const text = own ? afterGreeting(w.text, own.text).trim() : w.text.trim();
+    const call = callIn(text, d.names(), !turn.greeted);
     const words = call ? call.rest : turn.greeted ? text : turn.bare && text.split(/\s+/).length <= CALL_WORDS && !onlyStop(text) ? "" : withoutCall(text, d.names());
     if (!words) {
-      if (turn.greeted || leaving) return close();
+      if (leaving || (turn.greeted && !own)) return close();
       d.onState("called");
-      return begin(turn, n, n, spoke);
+      return own ? yours(turn, since, own.to + frames(WAKE.BEGIN_MS)) : begin(turn, since, since, spoke);
     }
     if (onlyStop(words) || phantomThanks(words, s.vad.clear())) return close();
     d.onState("sending");
@@ -266,10 +281,10 @@ export function createListener(d: ListenerDeps) {
       if (phase.at === "waiting") waiting(phase, h);
       else if (phase.at === "begin") began(phase, h, n);
       else if (phase.at === "sentence") hearWords(phase, h, n);
-      else if (phase.at === "busy") ring.forget(n);
-      else if (n >= phase.till) { // the greeting is over: his turn
-        phase = { at: "begin", turn: phase.turn, vad: createVad(ms(n), floor), from: null, quietFrom: n, askedAt: n, greet: null, till: n + frames(WAKE.BEGIN_MS) };
-        ring.forget(n);
+      else if (phase.at === "greeting" && n >= phase.till) {
+        const { turn, from, text } = phase;
+        turn.own = { text, to: n };
+        yours(turn, from, n + frames(WAKE.BEGIN_MS));
       }
     },
     /** Ends it: what was heard is dropped and nothing of it is sent. `finish`: a whole sentence that is being written down still goes. */

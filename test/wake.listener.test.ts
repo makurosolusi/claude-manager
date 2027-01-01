@@ -9,6 +9,8 @@ const WORD_MS = 320;
 const FRAME = 512;
 const SCALE = 1 / 4096;
 
+const HELLO = "Iya, saya mendengarkan.";
+
 let words: string[] = [];
 let states: string[] = [], tones: string[] = [], sent: [string, string][] = [], troubles: (string | null)[] = [], lost: (string | null)[] = [];
 let writes: { check: boolean; ms: number; text: string }[] = [];
@@ -39,7 +41,7 @@ beforeEach(() => {
   words = []; states = []; tones = []; sent = []; troubles = []; lost = []; writes = [];
   open = mostOpen = stops = readied = played = greetAsked = 0;
   answer = async (text) => ({ text });
-  greeting = async () => ({ play: async () => { played++; } });
+  greeting = async () => ({ text: HELLO, play: async () => { played++; } });
   target = "m-open";
   reads = false;
   arrives = true;
@@ -128,17 +130,52 @@ test("case 2: silence after the greeting closes with a tone, nothing is sent", a
   expect([states.at(-1), tones, sent]).toEqual(["waiting", ["turn", "pause"], []]);
 });
 
-test("case 2: what the microphone hears during the greeting is not used", async () => {
-  let over = () => {};
-  greeting = async () => ({ play: () => new Promise<void>((r) => { played++; over = r; }) });
+/** A greeting that sounds until `over` is called. */
+let over = () => {};
+const longGreeting = async () => ({ text: HELLO, play: () => new Promise<void>((r) => { played++; over = r; }) });
+
+test("case 2: the greeting itself, heard by the microphone, is no word of his", async () => {
+  greeting = longGreeting;
+  for (const pause of [300, 1000, 4000]) {
+    await say("Oke manager");
+    await quiet(1300);
+    await say(HELLO);
+    over();
+    await quiet(pause);
+    await say("Buka laporan kemarin sore");
+    await quiet(4000);
+    expect(sent.splice(0)).toEqual([["m-open", "Buka laporan kemarin sore"]]);
+  }
   await say("Oke manager");
   await quiet(1300);
-  await say("Iya, saya mendengarkan.");
+  await say(HELLO);
   over();
-  await quiet(1000);
-  await say("Buka laporan kemarin sore");
+  await quiet(7000);
+  expect(states.at(-1)).toBe("called");
+  await quiet(2500);
+  expect([states.at(-1), sent]).toEqual(["waiting", []]);
+});
+
+test("case 2: words said while the greeting still sounds, or right after it, are whole", async () => {
+  greeting = longGreeting;
+  await say("Oke manager");
+  await quiet(1300);
+  await say("Buka laporan");
+  over();
+  await say("kemarin sore");
   await quiet(4000);
-  expect(sent).toEqual([["m-open", "Buka laporan kemarin sore"]]);
+  await say("Oke manager");
+  await quiet(1300);
+  over();
+  await say("Cek tugas kemarin");
+  await quiet(4000);
+  await say("Oke manager");
+  await quiet(1300);
+  await say("Buka tugas kemarin");
+  await quiet(1000);
+  over();
+  await quiet(4000);
+  expect(sent.map(([, text]) => text)).toEqual(["Buka laporan kemarin sore", "Cek tugas kemarin", "Buka tugas kemarin"]);
 });
 
 test("case 12: no greeting, or one that comes too late: the tone alone, and he still has his turn", async () => {
