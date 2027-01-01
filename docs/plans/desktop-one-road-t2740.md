@@ -148,6 +148,26 @@ Known and left:
 - The Requests tab of one chat counts its filter options five times over every request of that chat: 0.3 s on the largest chat here (44,000 requests, 127,000 tool calls), a few ms on an ordinary one. One pass for four of them and an index for the fifth were tried on a copy: 0.16 s. Not worth another index yet.
 - An owner's `host stop` that lands in the few milliseconds between the handover and the start of the new host leaves the chats running without a host; the next `host stop` ends them.
 
+## What the steps brought
+
+Measured on the same Mac with the installed app, 1 and 2 January 2027.
+
+| | Before | Now | Target |
+|---|---|---|---|
+| Three desktop jobs, command to answer | 31 to 36 s (57.8 s by an agent that types each command) | 21.7 to 24.7 s | 25 s, met |
+| A job in a web page | 18.9 s | 6.7 to 9.5 s | |
+| One click in a simple program | 0.29 s | 0.16 s | 0.1 s, **not met** |
+| Sweep of 254 scenes: said "done" and was not | 11 | 0 | 0, met |
+| Sweep: could not at all | 7 | 0 | |
+| Overview page, 30 days | 0.9 to 1.6 s | 0.10 to 0.25 s | 0.15 s, mostly met |
+| Longest pause of the app in a quiet minute | 0.86 s | 0.075 s | 0.1 s, met |
+
+The reads were timed with other trials running beside them, so they are on the slow side.
+
+Loading the service afresh switched the dashboard off for 1.3 s and the host for 3.1 s, once. From the last review, known and left: a request written in an odd time format falls outside a slice of a trend (0 of 111,216 real ones), chats of equal cost may swap places in a list, and the first start of the new version builds its indexes for 1 to 2 s.
+
+Not tried on a real screen: a job that raises a real question to the owner, and two agents at work at once. Both are covered by tests only.
+
 ## Later, unusual
 
 A job that succeeded is kept as its list of steps and is played again without a model when the same job comes in the same program; the first step that does not fit gives it back to the session.

@@ -1,0 +1,113 @@
+# A Machine card beside the chat (T-2783)
+
+## What he asked
+
+> "pada widget card tambahkan penggunaan mesin seperti cpu dan ram agar mudah dan cepat terpantaunya jadi bisa tahu mengapa pekerja sedikit yang
+> berkejad, mengapa lambat dan informsi lainnya yang penting" (2 Jan 2027)
+
+So the card answers, in this order and without a click: how busy are processor and memory, why do only so many helpers run, what makes it slow.
+
+## What is true today
+
+- The Machine page calls the 5-minute **load average** divided by the cores "busy". Measured here at the same moments: real use 41–46 %, the page's number
+  72–74 %. Load counts jobs that wait, on macOS also ones that wait for something else than the processor. As a share of use it is wrong, so a card with
+  the right number would contradict the page.
+- How many helpers fit is decided by `workerCap` in `src/policy/worker.governor.ts`: at most 4, one per 400 MB free, and cores × 1.5 − load (1 minute).
+  The card must not work this out a second time: it asks the same functions.
+- `GET /api/machine/apps` runs `top`, about a second of processor time per look. A card that is always on screen must not call it.
+
+## One number for "busy"
+
+`SystemView` gets `cpuPct?: number | null`: the real use of all cores together, from the difference of two `os.cpus()` readings (0.02 ms each, no process).
+New file `src/machine/cpu.share.ts`:
+
+- It remembers the last reading. A reading 1–90 s old is the start of the span. Younger than 1 s: the last answer again. Older than 90 s, or none: read,
+  wait 300 ms, read again.
+- No difference in ticks (or a negative one, after sleep) → `null`. Whole number 0–100.
+
+Used by: the card; the Machine page's processor figure and bar (`cpuGauge`: `cpuPct`, else the load as today); the 24 h history (`loadPct` stores `cpuPct`, else
+the load as today). The **level** word of the page (Quiet, Busy, Very busy) keeps its rule: a long queue is what makes a machine feel slow.
+
+## The read: `GET /api/machine/now?chat=<manager id>`
+
+`src/server/machine.now.ts`, an open read like `/api/machine/system`, `no-store`. Type `MachineNow` in `machine.types.ts`:
+
+```ts
+interface MachineNow {
+  system: SystemView;
+  /** What one manager may run at once, by the governor's own rule, and what sets it. */
+  helpers: { fit: number; most: number; limit: "most" | "memory" | "memory-short" | "processor"; here: number; elsewhere: number;
+    /** The last launch of this chat that was held, while it is recent (HOLD_EPISODE_GAP_MS); else null. */
+    held: { at: string; by: "memory" | "processor" } | null };
+  /** Who uses the most, hardest first, at most 3 each; null in privacy mode or when processes can't be read. */
+  top: { cpu: { who: Who; pct: number }[]; memory: { who: Who }[] } | null;
+}
+type Who = { group: "managers" | "self" | "sessions" } | { name: string };
+```
+
+- `limit` comes from a new `capLimit(m)` beside `memoryBound` in the governor: `memoryShort` → "memory-short"; cap = `WORKERS_MAX` → "most"; `memoryBound` →
+  "memory"; else "processor". `holdReason` keeps its words.
+- The `MachineLoad` is made from `getSystem()` (available bytes, pressure, `load[0]`, cores). Memory unreadable (`null`): count it as plenty, as nothing may be
+  blamed on an unread number.
+- `here` = `runningWorkers(chat, now).length`; `elsewhere` = the same summed over the other `*.running.json` files of that folder. A chat id that is not
+  `[A-Za-z0-9_-]{1,100}` or is absent: `here: 0`, all in `elsewhere`, `held: null`. An unreadable file counts as none and never breaks the answer.
+- `top`: one `ps` of all users' processes (`listPsRows({ uid: null })`), cached 15 s, joined with the classes the existing scanner gives by pid. A process
+  below a manager belongs to "managers" (its tests and builds). Groups as on the page (`groupProcs`): managers, self (dashboard, host), sessions. Anything else is
+  named by its outermost `….app` folder, else by the program's file name; never by its arguments or path. `pct` = share of the whole processor (`ps` counts one core
+  as 100, so divide by the cores), whole numbers, under 1 left out. `memory` ranks by resident memory and gives names only: the page's sizes are measured
+  another way and two different sizes would confuse.
+
+## The card (`src/web/components/workspace.dock.machine.tsx`)
+
+Id `machine`, title "Machine" / "Mesin", icon `Cpu`, right after `connection` everywhere the connection is registered: a block, watched (`still`), never absent.
+Polls every 5 s while it is shown and the page is visible (`useDockRead`), kept under `card:machine`, rule "never" in `view.tab.allow.ts`.
+
+```
+Mesin                                      (folded: Prosesor 42% · RAM 68%)
+Prosesor                 RAM
+42%  Santai              68%  Lega
+▇▇▇▇▁▁▁▁▁                ▇▇▇▇▇▇▁▁▁
+8 inti                   2,5 GB kosong dari 8,0 GB
+
+Helper   1 berjalan, muat 4
+Mesin tidak menahan helper lain: manager belum memulainya.
+
+Mesin tidak sedang lambat. Kalau jawaban terasa lama, penyebabnya bukan mesin ini.
+Paling banyak memakai: claude-manager 9% · Safari 6% · WindowServer 4%
+
+diperbarui baru saja                        Halaman Mesin →
+```
+
+Numbers and levels come from `gauges()` (machine.judge.ts), so card and page never disagree; colours by level (good plain, warn warning, bad danger).
+
+**Helpers**, first line `<here> running, room for <fit>`; with helpers in other chats ` · <n> in other chats`. Second line, the first that is true:
+
+| When | English | Indonesian |
+|---|---|---|
+| limit memory-short | Only one at a time: memory is almost used up. | Hanya satu sekaligus: RAM hampir habis. |
+| limit memory | Free memory is what limits it. | Yang membatasi: RAM yang kosong. |
+| limit processor | The processor is what limits it: too much is waiting for its turn. | Yang membatasi: prosesor, terlalu banyak yang mengantre. |
+| here ≥ most | That is the most at once. | Itu yang terbanyak sekaligus. |
+| else | The machine holds none back: the manager has not started more. | Mesin tidak menahan helper lain: manager belum memulainya. |
+
+With `held`, one more line: "A helper was held back at 07:40: memory was short." / "Satu helper ditahan pukul 07:40: RAM kurang." (processor: "the processor was too
+busy" / "prosesor terlalu sibuk").
+
+**Slow**, every true cause on its own line, worst first, in the tone of its level:
+
+| When | English | Indonesian |
+|---|---|---|
+| `cpuPct` ≥ 90 or the processor's level is bad | The processor is full; <who> uses the most. | Prosesor penuh; <siapa> paling banyak memakainya. |
+| memory level warn or bad | Memory is almost full, so the Mac uses the disk instead: that is slow. | RAM hampir penuh, jadi sebagian memakai disk: itu lambat. |
+| disk level warn or bad | The disk is almost full: <left> free. | Disk hampir penuh: kosong <sisa>. |
+| none | The machine is not slow now. If an answer takes long, this machine is not why. | Mesin tidak sedang lambat. Kalau jawaban terasa lama, penyebabnya bukan mesin ini. |
+
+"Mac" only on darwin, else "the computer" / "komputer". No culprit known: leave its half out. A reading that is unknown says "—" and blames nothing.
+While a read fails: the shared `StaleNote`, the old numbers stay in the muted colour and the "slow" part is left out (old numbers raise no alarm).
+
+The large layer shows the same body plus the two 24 h lines (processor, memory) the Machine page has (`historyLine`, `MachineSpark`, `/api/machine/history` every 5 min).
+
+## Not in this step
+
+The governor keeps its rule. The measurement above says load overstates use by about 30 points on macOS, so helpers may be held too early; changing that needs its own
+trial of how this 8 GB machine behaves with a fuller processor.
