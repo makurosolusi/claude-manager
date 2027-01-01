@@ -2,6 +2,8 @@
 
 Facts and sources: docs/research/personal-messengers-2026-12.md (31 Dec 2026). This is the design; nothing is built yet. Building starts after the terminal and the voice work. Step 1 file by file: at the end.
 
+**1 Jan 2027: the own Telegram account (Decided 2, step 3) is cancelled for now, on his word.** It was built, and its first step asked him to register an app at my.telegram.org: too much work for him. It stays on the branch `feat/telegram-own-chats`. To bring it back, revert the commit that took it out; merging the branch alone changes nothing. Only worth doing when linking is one scan, with nothing to register.
+
 ## What he asked
 "A fast Telegram or WhatsApp: for example something in the widget, so I quickly know that a message came in, answer it quickly", also for other apps, "we already have a browser we can use", and my opinion.
 
@@ -35,7 +37,7 @@ Why the change: the hidden page was the first idea because we have a browser. It
 
 ## Try before building
 1. The Dock's number read by our helper: first with an app that is here already (Messages, Mail or System Settings with a badge), then WhatsApp and Telegram while their window is closed, the app is hidden, the Dock hides itself, and the Mac is locked. Only after the last round of the mouse and keyboard work: its engine is frozen until then.
-2. mtcute under Bun. Done on 1 Jan 2027 without an account: it connects from a compiled binary (+1.4 MB on disk, about 16 MB of memory); a real QR sign-in address comes in 2 s, lasts 30 s and renews itself; stopping works at once. Not possible without an account: list, history and sending, because Telegram switched the fixed codes of its test numbers off (tdlib/td issue 3083). His own link is that trial.
+2. mtcute under Bun: QR login, last 20 conversations, one sent message to "Saved Messages", memory after 1 hour. Needs his registration.
 3. A small window opened from the card on his laptop: opens at once, comes back to the front on the second click instead of opening again.
 
 ## Order
@@ -138,66 +140,3 @@ The office Mac has neither Telegram nor WhatsApp, so without this every row ther
 0 contracts → A1 hub and verbs, A2 both stream ends, B server, C page (no shared file) → a reviewer → a trial with two hosts on this Mac.
 
 Later, on its own: from a computer that has the app itself, "Open the app on this computer" (`tg://`, `whatsapp://`) in the row's menu, remembered for the next click.
-
-## Step 3: Telegram whole in the card (my design of 1 Jan 2027)
-Facts: docs/research/telegram-personal-link-2027-01.md. He said yes to it on 1 Jan ("Ya, lanjutkan").
-
-**Looked at and dropped:** Telegram's "Chat Automation" (his bot connected to his profile). It needs no registration, but it has no groups and no older messages, and it can only answer within 24 hours.
-
-### What he does, once
-1. Card, "Connect". A button opens my.telegram.org; the card gives the words for the form with a copy button each.
-2. He copies the whole result page and pastes it into **one field**. The page finds both values itself; only they leave the page. If the hash is shown as dots, the card asks for the hash alone.
-3. The QR code appears at once. He scans it from Telegram on his phone (Settings, Devices, Link Desktop Device). With two-step verification he types that password once; it is never stored or logged.
-
-The registration numbers stay on this computer. Shipping them with the app, so other people only scan, is his decision for later.
-
-### What he sees
-- **Closed card:** the unread number and the newest names, as today; the account's own number replaces the one from the Telegram icon.
-- **Open card:** his conversations, Telegram's order, five a page: picture, name, last line, time, unread. WhatsApp and the others stay rows under them, then the bot's part, unchanged.
-- **A click on a conversation** turns the card's body into that conversation: back arrow, messages, typing box. Expand opens the same conversation large, with the list beside it. In the drawer (a phone, a narrow window) the conversation covers the whole drawer; the large layer would lie behind it.
-- **Shown:** text, answers, photos, sender names in groups, ticks. A video, voice message, file, sticker, poll or place is a line with its kind, name and length and "Open in Telegram".
-- **Not listed:** channels (the API terms want their adverts shown too) and secret chats (they exist on one phone only). A group with topics is listed with its number and opens the real Telegram.
-
-### Rules
-- **Read** is only sent for messages that were on his screen, in the open conversation, with the page in front.
-- **Sent once.** The page makes a key for each message; the same key is Telegram's `random_id`, so "Try again" can't send twice.
-- **Nothing on disk** but two secrets in the existing vault: the registration (`personal-chats-app`) and the session (`personal-chats-session`). Both are host-only: no agent and no `secret get` reads them. mtcute runs with memory storage. No name, text, id or phone number in a log line.
-- **Agents:** the API answers 403 to them, the command guard knows the address and the modules, and the page's parts carry `data-drive="private"`.
-- **Alive only while a page shows it.** `GET /api/chats` is the heartbeat; two minutes after the last one the connection closes. The list stays in memory, so coming back shows it at once with "as of", then fresh.
-- The library loads on first use, never at the server's start.
-
-### Shapes
-`src/chats/chats.types.ts` is the contract for both sides.
-
-### How the page hears of a change
-The server sends `{ type: "chats" }` over the managers' socket, at most one per 0.7 s, without any content; the page then asks `GET /api/chats`. It is not one of the data topics (`topics.ts`): those make the whole page read again, and a busy group writes every second.
-
-### Parts
-| Part | Files | Who |
-|---|---|---|
-| 0 contract | `src/chats/chats.types.ts` | me |
-| A server | `src/chats/chats.{vault,map,feed,link}.ts`, `src/server/chats.api.ts`, `api.routes.ts`, the frame in `managers.ws.ts` (the guard's lists are done, by me) | one worker |
-| B connect | `src/web/components/chats.connect.tsx`, `src/web/lib/chats.paste.ts`, its words | one worker |
-| C1 store and words | `src/web/lib/chats.{client,store,use,say,words}.ts`, `src/web/components/chats.face.tsx` | done |
-| C2 conversation | `src/web/components/chats.thread.tsx`, optional props on `PeopleBubble` and `PeopleComposer` | one worker |
-| C3 list and card | `src/web/components/chats.{list,view}.tsx`, the card itself, its large layer | one worker |
-
-Then a reviewer, pictures with made-up conversations, a critic, install on this Mac, and his link as the real trial.
-
-### After the review (1 Jan): one rule each
-1. **Opened far behind.** `firstUnread` is null only when nothing is unread. When the first unread message is older than the page it is the number after the last read one. The page loads back to it for up to 200 unread; above that it opens at the newest.
-2. **Seen** means: the conversation's box is inside the window, the page is in front, and the chat has unread messages or the hand-set mark. A box he scrolled away with the column counts as not seen.
-3. **An agent's browser is open (409).** His chats are hidden with one sentence that says why and a link to the browsers. Nothing he wrote is lost; it all comes back by itself, the open conversation too. A 403 still shows nothing.
-4. **Linked, but no list** (no network, refused registration, failure): the heading with "Disconnect" stays, so there is always a way out. A refused registration shows the form.
-5. **Channels** cost nothing: their posts are dropped before anything is asked.
-6. **Nobody looks:** a question that has to connect starts the two-minute clock when it is not running, and closing drops the questions still planned.
-7. **No answer to a message that was handed over** is `unsure`, not "not sent". The page asks once more by itself with the same key; after that it says "It may have been sent".
-8. **A message that failed** marks its row in the list too.
-9. **A quote from another chat** has no number (`quote.id` is ""), so it is not a button.
-10. **Disconnect** also removes the unsent texts kept in this browser for these chats.
-
-### Limits, set before the trial
-Memory at most 60 MB more while connected; list in 3 s after the card opens; a sent message on his phone in 2 s; a message he gets shows in the card in 3 s. What misses its limit is fixed before I call it done.
-
-### Later
-Playing voice messages, sending pictures, topics, "Open the app on this computer" in a row's menu.

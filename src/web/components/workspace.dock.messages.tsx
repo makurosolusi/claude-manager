@@ -110,28 +110,28 @@ export function badgeText(a: MessagesApp): string {
 /** "Telegram 12"; a badge that is no number leaves the name alone. */
 const withNumber = (a: MessagesApp): string => [nameOf(a), a.count ? fmtInt(a.count) : OVER.test(a.badge ?? "") ? a.badge : ""].filter(Boolean).join(" ");
 
-/** The first few names with their numbers, the others as "+n". */
-export function named(names: readonly string[]): string {
-  const more = names.length - CLOSED_NAMES;
-  return [...names.slice(0, CLOSED_NAMES), ...(more > 0 ? [`+${fmtInt(more)}`] : [])].join(" · ");
+/** The first few apps with their numbers, the others as "+n". */
+function named(apps: readonly MessagesApp[]): string {
+  const more = apps.length - CLOSED_NAMES;
+  return [...apps.slice(0, CLOSED_NAMES).map(withNumber), ...(more > 0 ? [`+${fmtInt(more)}`] : [])].join(" · ");
 }
 
-/** The closed card's words about the apps: who wrote, most first, after `chats` ("Ana 2"). `news`: they come before what the bot says. */
-export function tallyText({ state, apps }: MessagesAnswer, { rows }: Tally, chats: readonly string[] = []): { text: string; news: boolean } {
+/** The closed card's words about the apps: who wrote, most first. `news`: they come before what the bot says. */
+export function tallyText({ state, apps }: MessagesAnswer, { rows }: Tally): { text: string; news: boolean } {
   const t = SAY();
-  const wrote = [...chats, ...rows.filter(isUnread).map(withNumber)];
+  const wrote = rows.filter(isUnread);
   if (wrote.length) return { text: named(wrote), news: true };
   if (rows.some((a) => a.badge === null) || (apps.every((a) => a.from) && (state === "failed" || state === "permission"))) return { text: state === "permission" ? t.permission.short : t.unreadable, news: true };
   // An old number is not "nothing new": it is told after the time of the oldest one, which a narrow card must not cut.
   const old = rows.filter((a) => isOld(a) && (a.count || unnumbered(a)));
-  if (old.length) return { text: t.old(stamp(Math.min(...old.map((a) => a.from!.since!))), named(old.map(withNumber))), news: false };
+  if (old.length) return { text: t.old(stamp(Math.min(...old.map((a) => a.from!.since!))), named(old)), news: false };
   return { text: rows.length ? t.none : "", news: false };
 }
 
 /** Why the closed card has no app to speak of; "" when all of them are hidden. */
 export const noAppsText = ({ state, apps, here, mac }: MessagesAnswer): string => (apps.length ? "" : state === "off" ? SAY().off.line : here ? SAY().noApps : SAY().noAppsAway(mac ?? ""));
 
-export const tallyCount = ({ sum, least }: Pick<Tally, "sum" | "least">): CardCount | undefined => cardCount(sum, SAY().one, SAY().many, { more: least, warn: true });
+export const tallyCount = ({ sum, least }: Tally): CardCount | undefined => cardCount(sum, SAY().one, SAY().many, { more: least, warn: true });
 
 /** A page that may not read them (read-only, or not the owner's) has none, which is no error. */
 async function readMessages(): Promise<MessagesAnswer> {
@@ -143,15 +143,7 @@ async function readMessages(): Promise<MessagesAnswer> {
   }
 }
 
-export interface Messages extends DockRead<MessagesAnswer> { tally: Tally | null; /** His Telegram stands above as conversations: no app left is no news. */ linked?: boolean }
-
-const TELEGRAM = new Set(CHAT_APPS.filter((a) => a.phone === "tg://").map((a) => a.id));
-/** The apps beside his linked Telegram, whose own conversations say what its three apps would only count. */
-export function withoutTelegram(m: Messages): Messages {
-  if (!m.data || !m.tally) return { ...m, linked: true };
-  const apps = m.data.apps.filter((a) => !TELEGRAM.has(a.id));
-  return { ...m, linked: true, data: { ...m.data, apps }, tally: tallyOf(apps, m.tally.hidden) };
-}
+export interface Messages extends DockRead<MessagesAnswer> { tally: Tally | null }
 
 export function useMessages(on: boolean): Messages {
   const read = useDockRead(readMessages, { on, ms: MESSAGES_POLL_MS, name: "card:messages" });
@@ -171,7 +163,7 @@ export const LINK = "focus-ring rounded-sm underline underline-offset-4";
 /** The time of a reading, with its date when that was not today. */
 const stamp = (at: number): string => (new Date(at).toDateString() === new Date().toDateString() ? clockAt(at) : fmtTime(at));
 
-function StateLine({ state, at, apps, here, mac = "", linked }: MessagesAnswer & Pick<Messages, "linked">) {
+function StateLine({ state, at, apps, here, mac = "" }: MessagesAnswer) {
   const t = SAY();
   if (state === "off" || state === "permission") return (
     <div className={cn("flex flex-wrap items-center gap-2 pb-1", TAP_ROW)}>
@@ -180,7 +172,7 @@ function StateLine({ state, at, apps, here, mac = "", linked }: MessagesAnswer &
     </div>
   );
   if (state === "failed") return <p className={QUIET}>{at === null ? t.never : t.since(stamp(at))}</p>;
-  return apps.length || linked ? null : <p className={QUIET}>{here ? t.noApps : t.noAppsAway(mac)}</p>;
+  return apps.length ? null : <p className={QUIET}>{here ? t.noApps : t.noAppsAway(mac)}</p>;
 }
 
 const ROW = "focus-ring flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded px-1 py-1 text-left max-sm:min-h-11 pointer-coarse:min-h-11";
@@ -253,9 +245,10 @@ function AppRow({ app, here, home, beside, unread, main, onHide }: { app: Messag
     : under && <span className="truncate">{under}</span>;
   const head = (
     <>
-      {/* In a narrow column the words after the number give way first, then the name. */}
-      <span className="min-w-0 flex-auto truncate text-sm">{name}</span>
-      {unread && <span className={cn("min-w-0 shrink-999 truncate text-xs tabular-nums", isUnread(app) ? "font-medium" : "text-muted-foreground")}>{unread}</span>}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-sm">{name}</span>
+      </span>
+      {unread && <span className={cn("shrink-0 text-xs tabular-nums", isUnread(app) ? "font-medium" : "text-muted-foreground")}>{unread}</span>}
     </>
   );
   const face = (
@@ -333,7 +326,7 @@ export function MessagesApps({ messages: m }: { messages: Messages }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {stale}
-      <StateLine {...m.data} linked={m.linked} />
+      <StateLine {...m.data} />
       {visible.length > 0 && <ul aria-label={t.list} className="flex min-w-0 flex-col">{visible.map((a) => (
         <AppRow key={rowKey(a)} app={a} here={here && !a.from} home={mac} beside={beside} unread={mute && !a.from ? "" : badgeText(a)} onHide={() => hide(a)} main={(el) => { if (el) mains.current.set(rowKey(a), el); else mains.current.delete(rowKey(a)); }} />
       ))}</ul>}

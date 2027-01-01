@@ -34,12 +34,12 @@ const SHELLS = ["Bash", "Monitor", "PowerShell"];
  */
 const SEGMENT = String.raw`(?:[^/\s'"\x60?#{]|\{[^/{}]{0,200}\}|\{(?![^/{}]{0,200}\}))+`;
 /**
- * The owner-only dashboard APIs: the Telegram channel, the chat between people, his own Telegram conversations (/api/chats), the feedback tokens, Claude Code's update on the remotes, the owner's word on a shared tool
+ * The owner-only dashboard APIs: the Telegram channel, the chat between people, the feedback tokens, Claude Code's update on the remotes, the owner's word on a shared tool
  * and the browser questions put to them (a site's permission question, a profile's remembered answers, a held action's yes or no; one path segment for the session or profile).
  * Not seen: a route put together at run time, or one named in a script file.
  */
 const API_RE = new RegExp(
-  `/api/(?:telegram|people-chat|chats|feedback|claude/remotes|tools/toolbox/act|browser/(?:sessions/${SEGMENT}/(?:permission|gate)|profiles/${SEGMENT}/permissions))(?![\\w-])`,
+  `/api/(?:telegram|people-chat|feedback|claude/remotes|tools/toolbox/act|browser/(?:sessions/${SEGMENT}/(?:permission|gate)|profiles/${SEGMENT}/permissions))(?![\\w-])`,
   "i",
 );
 /** A network client or code that can make a request, anywhere in the command (an alias or function body included). */

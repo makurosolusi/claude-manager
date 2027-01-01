@@ -105,7 +105,6 @@ export interface Exempt { method: string; path: string; reason: string }
 const CONSENT = "the owner's own consent: an agent answering it would approve itself";
 const VOICES = "owner only, dashboard only: people's voices; the route refuses agent callers";
 const PEOPLE_CHAT = "owner only, dashboard only: private messages between people; the route refuses agent callers";
-const OWN_CHATS = "owner only, dashboard only: the owner's own Telegram conversations, read and answered as himself; the route refuses agent callers";
 const IMAGE_DELETE ="dashboard only: the owner deletes stored chat images; the route refuses agent callers";
 const IDEAS = "owner only, dashboard only: the ideas he has not sent yet are his alone; the route refuses agent callers";
 const DESKTOP_SETUP = "owner only, dashboard only: part of letting agents use this Mac's mouse and keyboard; the route refuses agent callers";
@@ -203,11 +202,6 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "PATCH", path: "/api/people-chat/:device", reason: PEOPLE_CHAT }, // and /settings
   { method: "DELETE", path: "/api/people-chat/:device", reason: PEOPLE_CHAT },
   { method: "DELETE", path: "/api/people-chat/:device/messages/:id", reason: PEOPLE_CHAT },
-  { method: "POST", path: "/api/chats/link", reason: OWN_CHATS },
-  { method: "DELETE", path: "/api/chats/link", reason: OWN_CHATS },
-  { method: "POST", path: "/api/chats/password", reason: OWN_CHATS },
-  { method: "POST", path: "/api/chats/:chat/send", reason: OWN_CHATS },
-  { method: "POST", path: "/api/chats/:chat/read", reason: OWN_CHATS },
   { method: "PUT", path: "/api/workspace/files/text", reason: "dashboard only: the Workspace editor saves a file with an etag check; an agent edits files with its own tools" },
   { method: "POST", path: "/api/workspace/files/ops", reason: "dashboard only: the Workspace file tree creates, renames and deletes with the owner's click and confirmation; an agent uses its own tools" },
   { method: "POST", path: "/api/workspace/files/chmod", reason: "dashboard only: the Info panel changes permission bits with the owner's click; agents are refused and use their own tools" },

@@ -65,8 +65,6 @@ describe("the chat's API: always refused", () => {
     "curl http://studio.localhost:5858/api/people-chat",
     "curl http://127.0.0.1:5757/api/x/../people%2Dchat/../people-chat",
     "curl http://127.0.0.1:5757/api/{people-chat,peers}",
-    "curl http://127.0.0.1:5757/api/chats",
-    "curl http://127.0.0.1:5757/api/chats/-1001/photo/7",
     "wget -qO- http://127.0.0.1:5757/api/people-chat",
     `bun -e "await fetch('http://127.0.0.1:5757/api/people-chat')"`,
     "python3 - <<'EOF'\nimport requests\nrequests.get('http://127.0.0.1:5757/api/people-chat')\nEOF",
@@ -75,7 +73,7 @@ describe("the chat's API: always refused", () => {
 
 describe("code that opens the chat or the keys", () => {
   test("the plan's key modules and the identity's are listed", () => {
-    for (const n of ["people.crypto", "people.db", "people.store", "people.out", "people.send", "people.receive", "people.host", "people.secret", "people.api", "peopleModule", "peers.identity", "chats.vault", "chats.link", "chats.api", "chatsModule"]) expect(SECRET_CODE_NAMES).toContain(n);
+    for (const n of ["people.crypto", "people.db", "people.store", "people.out", "people.send", "people.receive", "people.host", "people.secret", "people.api", "peopleModule", "peers.identity"]) expect(SECRET_CODE_NAMES).toContain(n);
   });
   test("inline or in a script file named on the command line", () => {
     expect(shell(`bun -e "import { openPeopleDb } from './src/people/people.db.ts'"`)).toEqual(REFUSED);
