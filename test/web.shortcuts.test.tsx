@@ -39,10 +39,10 @@ describe("F21: one sheet with the shortcuts", () => {
     const sheet = (app: boolean) => renderToStaticMarkup(<ShortcutsList mac all={false} app={app} onAll={noop} />).match(/New chat<\/dt>.*?<\/dd>/)![0].match(/>([^<]+)<\/kbd>/g)!.join("");
     expect([sheet(true), sheet(false)]).toEqual([">⌘</kbd>>N</kbd>", ">⌘</kbd>>⇧</kbd>>O</kbd>"]);
   });
-  test("fourteen first, the voice keys on top, all behind one button", () => {
+  test("fifteen first, the voice keys on top, all behind one button", () => {
     const html = renderToStaticMarkup(<ShortcutsList mac all={false} onAll={noop} />);
-    expect(html.match(/<dt/g)).toHaveLength(14);
-    expect(TOP_SHORTCUTS.slice(0, 4).map((s) => [s.what, keysOf(s, true).join("")])).toEqual([["Dictate (tap, or hold while you talk)", "⌥V"], ["Start or pause a conversation", "⌥⇧V"], ["End the conversation", "⌥⇧E"],["Voice replies on or off", "⌥⇧S"]]);
+    expect(html.match(/<dt/g)).toHaveLength(15);
+    expect(TOP_SHORTCUTS.slice(0, 5).map((s) => [s.what, keysOf(s, true).join("")])).toEqual([["Dictate (tap, or hold while you talk)", "⌥V"], ["Start or pause a conversation", "⌥⇧V"], ["End the conversation", "⌥⇧E"],["Voice replies on or off", "⌥⇧S"], ["Call the manager", "⌥⇧H"]]);
     expect(html).toContain("Show all shortcuts");
     expect(renderToStaticMarkup(<ShortcutsList mac all onAll={noop} />).match(/<dt/g)).toHaveLength(ALL.length);
   });

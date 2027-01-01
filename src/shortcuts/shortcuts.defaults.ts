@@ -8,6 +8,7 @@ export const DEFAULTS = {
   conversation: { code: "KeyV", alt: true, shift: true },
   endConversation: { code: "KeyE", alt: true, shift: true },
   replies: { code: "KeyS", alt: true, shift: true },
+  wake: { code: "KeyH", alt: true, shift: true },
   search: { code: "KeyK", mod: true },
   newChat: { code: "KeyO", mod: true, shift: true },
   findProject: { code: "KeyP", mod: true },
