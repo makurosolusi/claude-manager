@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { heldLabel, HeldWords, reduced, useHeldAway, useKeepHeld } from "@/components/held.row.tsx";
-import { onScreen } from "@/components/keep.tsx";
 import { useAppConversation } from "@/lib/conversation.app.ts";
 import { BALLOON, balloonOf, createHold, errorLabel, wakingOf, type BalloonStatus } from "@/lib/companion.status.ts";
+import { stackBox } from "@/lib/composer.stack.ts";
 import type { HeldRow } from "@/lib/held.client.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
@@ -16,7 +16,6 @@ import { useVoiceOrders } from "@/lib/quick.past.ts";
 
 export type Place = "side" | "above" | "below";
 export interface Box { x: number; y: number; w: number; h: number }
-const COMPOSER_STACK = "[data-composer-stack]"; // workspace.active.foot.tsx; the same selector the companion dodges
 const GAP_PX = 12;
 const EXIT_MS = 160;
 const EDGE_PX = 8;
@@ -160,7 +159,7 @@ export function CompanionBalloon({ size, toward, open, greet = false }: { size: 
     const at = boxOf(face.getBoundingClientRect()), ball = { w: me.offsetWidth + spare, h: me.offsetHeight + 2 * spare };
     const by = words ? slideOf(at, me.offsetWidth) : 0;
     setSlide(by);
-    setPlace(pickPlace(at, ball, toward, (() => { const s = [...document.querySelectorAll(COMPOSER_STACK)].find(onScreen)?.getBoundingClientRect(); return s && s.width > 0 ? boxOf(s) : null; })(), innerWidth, innerHeight, by));
+    setPlace(pickPlace(at, ball, toward, stackBox(), innerWidth, innerHeight, by));
   };
   useEffect(put, [shownKey, toward, size]); // eslint-disable-line react-hooks/exhaustive-deps -- `shownKey` is the balloon drawn
   // The words are large: they follow the avatar as it moves (each move draws this anew) and a composer stack that comes or grows.

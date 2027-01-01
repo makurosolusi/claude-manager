@@ -12,6 +12,7 @@ const FRAME = (line: string): boolean => /(?<![\w-])border-input(?![\w/-])/.test
 
 /** file → why its line stays. It may only shrink: an entry that matches nothing fails. */
 const ALLOWED: Record<string, string> = {
+  "components/audio.player.tsx": "where the playing is, on the sound's time axis",
   "components/claude.md.preview.tsx": "Markdown blockquote: the typographic convention, one neutral thin line",
   "components/companion.balloon.tsx": "the tail of a speech balloon: two sides of a turned square",
   "components/gantt.header.tsx": "the today marker on a time axis",
@@ -47,6 +48,7 @@ const KEPT: Record<string, string> = {
   "components/files.toolbar.tsx": "segmented controls: their buttons share one outline",
   "components/gantt.history.tsx": "bars and markers on the time axis: data marks",
   "components/people.menu.tsx": "a floating menu",
+  "components/reading.mark.tsx": "the pause and stop strip, floating over the answer being read",
   "components/screenshot.editor.tsx": "the text input drawn on the picture",
   "components/ui/input.tsx": "the shared text input",
   "components/view.age.tsx": "a pill floating over the page",

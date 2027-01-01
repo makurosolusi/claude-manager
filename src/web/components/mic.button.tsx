@@ -114,7 +114,7 @@ export function MicButton(props: TalkProps) {
     <span className="inline-flex">
       <TalkButton talk={talk} />
       {mic.message && (
-        <span role="status" className={VOICE_NOTE}>
+        <span role="status" data-above-box="" className={VOICE_NOTE}>
           <span className="flex-1">
             {micNote(mic.message)}
             {needsKey(mic.message, mic.code) && <> <a href={SPEECH_SETTINGS_HREF} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{SAY().openVoice}</a></>}

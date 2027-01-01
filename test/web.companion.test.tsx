@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CompanionFace, FACE_CSS, moodOf, NOD, nodHead } from "../src/web/components/companion.avatar.tsx";
 import { SpeechBubble } from "../src/web/components/companion.subtitle.tsx";
-import { clampSpot, clearArea, restSpot, nextSpot, dropSpot,staysClear, COMPOSER_STACK_SELECTOR, COMPANION_ROOT, companionHost, liveWords, columnRight, companionOn, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeControls, dodgeField, gutterSpot, PHONE_SIZE_PX, pictureOpen, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
+import { clampSpot, clearArea, restSpot, nextSpot, dropSpot,staysClear, COMPANION_ROOT, companionHost, liveWords, columnRight, companionOn, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeControls, dodgeField, gutterSpot, PHONE_SIZE_PX, pictureOpen, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
+import { ABOVE_BOX_SELECTOR, COMPOSER_STACK_SELECTOR, stackBox } from "../src/web/lib/composer.stack.ts";
 import { radialLayout, TOUCH_BUTTON_PX } from "../src/web/components/companion.menu.tsx";
 import { CompanionSetting }from "../src/web/components/companion.setting.tsx";
 import { FULL_PICTURE, FULL_PICTURE_SELECTOR } from "../src/web/lib/layers.ts";
@@ -426,6 +427,21 @@ describe("clear of the page", () => {
     expect(place(clear, SIZE_PX)).toBe(clear);
     win(1440, 900, [composer()]); // closed
     expect(place(on, SIZE_PX)).toBe(on);
+  });
+
+  test("a note over the message box counts as part of it: the avatar stands above the note, and back down once it is closed", () => {
+    const stack = (notes: Fake[]) => fake([COMPOSER_STACK_SELECTOR], [300, 700, 800, 160], notes), note = fake([ABOVE_BOX_SELECTOR], [804, 600, 288, 92]);
+    const at = { right: 1440 - 1000 - SIZE_PX, bottom: 900 - 690 }; // over the message box's right half, where the note opens
+    win(1440, 900, [stack([note])]);
+    expect(stackBox()).toEqual({ x: 300, y: 600, w: 800, h: 260 });
+    const s = dodgeComposer(at, SIZE_PX, 1440, 900, stackBox());
+    expect(overlaps(s, SIZE_PX, note)).toBe(false);
+    expect(s.bottom).toBe(900 - 600 + 12);
+    win(1440, 900, [stack([fake([ABOVE_BOX_SELECTOR], [0, 0, 0, 0])])]); // one that is not drawn
+    expect(stackBox()).toEqual({ x: 300, y: 700, w: 800, h: 160 });
+    expect(dodgeComposer(at, SIZE_PX, 1440, 900, stackBox())).toBe(at); // clear of the box alone: it stays
+    win(1440, 900, []);
+    expect(stackBox()).toBeNull();
   });
 
   test("a sheet over the whole phone: inside it, off its buttons and fields", () => {

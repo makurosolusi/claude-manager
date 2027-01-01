@@ -6,7 +6,7 @@ import { MessageList } from "../src/web/components/manager.chat.list.tsx";
 import { emptyView, type ChatView } from "../src/web/components/manager.session.model.tsx";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import type { MessageFate } from "../src/board/journey.types.ts";
-import { asks, callTopics, sectionsOf, topicsOf } from "../src/web/lib/answer.topic.ts";
+import { asks, callTopics, sectionsOf, startOf, topicsOf } from "../src/web/lib/answer.topic.ts";
 import { applyEvents, emptyChat } from "../src/web/lib/managers.model.ts";
 import { RequestOpenContext } from "../src/web/lib/request.open.ts";
 
@@ -128,6 +128,12 @@ describe("what a text is about", () => {
     expect(saidOf([user, say("m0", "[T-2] Working."), next, say("m1", "Fine.")])).toEqual([2, "u2"]);
     const [part] = aboutOf([next, say("m1", "Fine.")]).get("m1")!.texts[0]!;
     expect(part).toEqual({ kind: "message", uuid: "u2", start: "how is it going?", text: "Fine." });
+  });
+
+  test("the start of a long message ends on a word, with a mark that it goes on", () => {
+    expect(startOf("fitur percakapan bisa dibilang lancar namun masih itu ada beberapa bug yang muncul")).toBe("fitur percakapan bisa dibilang lancar namun masih itu ada…");
+    expect(startOf("[Gambar 1] how is it going?")).toBe("how is it going?");
+    expect(startOf("")).toBe("");
   });
 
   test("[re:…] names his message, and so its request; one that fits none or two is not named", () => {

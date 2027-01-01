@@ -1,4 +1,4 @@
-import { COMPOSER_STACK_SELECTOR } from "@/components/companion.layer.tsx";
+import { COMPOSER_STACK_SELECTOR } from "./composer.stack.ts";
 import { COMPANION_ATTR } from "./conversation.app.ts";
 
 // Where the floating recorder stands (recording.pill.tsx): the first place, the place he dragged it to, and how it keeps off what he clicks.

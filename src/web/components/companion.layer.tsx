@@ -3,13 +3,13 @@ import { createPortal } from "react-dom";
 import { MessageSquare, Mic, Minimize2, Pause, PhoneOff, PictureInPicture, PictureInPicture2, Play, Send } from "lucide-react";
 import { CompanionBalloon } from "@/components/companion.balloon.tsx";
 import { HeldNotice, HeldPopOut } from "@/components/held.notice.tsx";
-import { onScreen } from "@/components/keep.tsx";
 import { DRAWER_WIDE } from "@/components/shell.drawer.tsx";
 import { CompanionFace, MOOD_SAY, moodOf } from "@/components/companion.avatar.tsx";
 import { BUTTON_PX, RadialMenu, StatusPill, TOUCH_BUTTON_PX, type MenuAction } from "@/components/companion.menu.tsx";
 import { SpeechBubble } from "@/components/companion.subtitle.tsx";
 import { raiseRegion } from "@/components/toaster.tsx";
 import { useCompanionPip } from "@/lib/companion.pip.ts";
+import { stackBox } from "@/lib/composer.stack.ts";
 import { GREET_MS, watchVoiceReady } from "@/lib/companion.ready.ts";
 import { DOCK_ID } from "@/lib/workspace.layout.ts";
 import { centralHref, centralOf } from "@/lib/central.ts";
@@ -53,8 +53,6 @@ export const COMPANION_MIGRATED_KEY = "cm.voice.companion.v2";
 /** Set once voice was usable while the owner had not chosen: the companion then stays open in this browser. Not his choice. */
 export const COMPANION_OPENED_KEY = "cm.voice.companion.opened";
 const POS_KEY = "cm-companion-pos";
-/** The chat's whole bottom block (workspace.active.foot.tsx; the new chat's hint strip to composer, workspace.new.tsx): banners, strips, cards and the composer. The companion must not cover any of it. */
-export const COMPOSER_STACK_SELECTOR = "[data-composer-stack]";
 /** Avatar size: desktop, and below PHONE_BELOW_PX. */
 export const SIZE_PX = 84;
 export const PHONE_SIZE_PX = 60;
@@ -236,8 +234,6 @@ const rectBox = (el: Element | null | undefined): Box | null => {
   return r && r.width > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
 };
 const boxOf = (id: string): Box | null => rectBox(document.getElementById(id));
-/** The composer stack in front: a hidden chat page comes first in the document and would win a plain query. */
-const stackBox = (): Box | null => rectBox([...document.querySelectorAll(COMPOSER_STACK_SELECTOR)].find(onScreen));
 /** The focused field, unless it is the companion's own. */
 const focusedBox = (): Box | null => {
   const el = document.activeElement;

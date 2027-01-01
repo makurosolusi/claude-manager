@@ -23,7 +23,7 @@ export const TITLE_MAX = 60;
 /** A longer line stays in the text too: the card's two lines cannot hold it. */
 const HIDE_MAX = 200;
 
-const cutOnWord = (text: string, max: number): string => {
+export const cutOnWord = (text: string, max: number): string => {
   if (text.length <= max) return text;
   const cut = text.slice(0, max + 1);
   return `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : max)}…`;

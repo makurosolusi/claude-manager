@@ -7,6 +7,7 @@ import { topicOfRun, topicOfStep } from "@/components/topic.tag.tsx";
 import { piecesOf, type Called, type Piece, type TopicItem } from "./answer.topic.pieces.ts";
 import type { Voice } from "./answer.voice.ts";
 import { gist } from "./chat.reply.ts";
+import { cutOnWord } from "./picture.words.ts";
 
 // What each text of an answer is about: one of the owner's requests, a message of his, or not known. Only facts count, never the
 // nearest guess (docs/plans/topic-every-bubble-t2764.md, decisions 2 to 5). Pure.
@@ -39,8 +40,8 @@ export function repliedTopic(topics: readonly Topic[] | undefined, text: string)
 
 /** Enough of his message to know it by. */
 const START_CHARS = 60;
-/** How a message of his starts. Picture marks say nothing beside his words; alone they are all there is to know it by. */
-export const startOf = (said: string): string => gist(onlyMarks(said) ? said.replace(/[[\]]/g, "") : withoutMarks(said)).slice(0, START_CHARS);
+/** How a message of his starts, cut on a word. Picture marks say nothing beside his words; alone they are all there is to know it by. */
+export const startOf = (said: string): string => cutOnWord(gist(onlyMarks(said) ? said.replace(/[[\]]/g, "") : withoutMarks(said)), START_CHARS);
 
 /** A text that asks him something: a line that ends with a question mark. */
 export const asks = (text: string): boolean => /\?[\s"')\]*_]*$/m.test(text);

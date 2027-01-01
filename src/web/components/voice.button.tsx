@@ -48,7 +48,7 @@ const SetUp = ({ href }: { href: string }) => <>{REPLIES_SAY().setupText} <a hre
 export function VoiceNote({ text, href, link, onDismiss }: { text: string; href: string | null; /** The words of the link; else the way to Settings. */ link?: string; onDismiss: () => void }) {
   const t = SAY();
   return (
-    <span role="status" className={VOICE_NOTE}>
+    <span role="status" data-above-box="" className={VOICE_NOTE}>
       <span className="min-w-0 flex-1 break-words">{(NOT_SET_UP.has(text) || text === REPLIES_SAY().setupText) && href ? <SetUp href={href} /> : <>{convNote(micNote(text))}{href && <> <a href={href} className={LINK}>{link ?? t.openVoice}</a></>}</>}</span>
       <button type="button" aria-label={t.dismiss} onClick={onDismiss} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-accent max-sm:size-11"><X aria-hidden className="size-3" /></button>
     </span>
