@@ -176,7 +176,7 @@ describe("the card with a quota", () => {
 describe("case 4: without a quota it is a tile with one line and no bar", () => {
   const cases: [string, Partial<ConnMeter>, string][] = [
     ["unlimited", { told: "unlimited", quota: null }, "no token limit"],
-    ["untold", { told: "untold", quota: null }, "this connection does not report its usage"],
+    ["untold", { told: "untold", quota: null }, "this connection does not report its token use"],
     ["login", { told: "untold", quota: null, entry: entry({ kind: "login", baseUrl: null }) }, "Claude login: its limits are in Usage"],
     ["paused", { told: "paused", entry: entry({ paused: true }) }, "this connection is paused"],
     ["late before any number", { told: "late", quota: null }, "the proxy did not answer just now"],
@@ -192,6 +192,13 @@ describe("case 4: without a quota it is a tile with one line and no bar", () => 
       expect(placeOf(card.facts, true)).toBe("line");
     });
   }
+
+  test("the central account is shown also where no tokens are counted", async () => {
+    await shows(meter({ told: "unlimited", quota: null, central: { fiveHour: { pct: 91, resetsAt: null, at: iso(NOW) } } }));
+    expect(plain()).toContain("no token limit");
+    expect(plain()).toContain("Central account · 5 hours 91%");
+    expect(html().match(/role="meter"/g)).toHaveLength(1);
+  });
 
   test("no list entry, or no chat, is no card at all", async () => {
     await shows(meter({ entry: null, quota: null }));

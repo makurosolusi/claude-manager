@@ -33,7 +33,7 @@ const SAY = words(
     central: "Central account", fiveHour: "5 hours", sevenDay: "7 days", resets: (when: string) => `resets ${when}`,
     thisChat: "this chat", helpers: (n: number) => `${n} ${n === 1 ? "helper" : "helpers"}`, others: (n: number) => `${n} other ${n === 1 ? "chat" : "chats"}`,
     seconds: (n: number) => `${n}s ago`, updated: (age: string) => `updated ${age}`, late: (at: string) => `the proxy did not answer just now · numbers from ${at}`, noAnswer: "the proxy did not answer just now",
-    paused: "this connection is paused", unlimited: "no token limit", untold: "this connection does not report its usage", login: "Claude login: its limits are in Usage",
+    paused: "this connection is paused", unlimited: "no token limit", untold: "this connection does not report its token use", login: "Claude login: its limits are in Usage",
     all: "All connections",
   },
   {
@@ -44,7 +44,7 @@ const SAY = words(
     central: "Akun pusat", fiveHour: "5 jam", sevenDay: "7 hari", resets: (when) => `reset ${when}`,
     thisChat: "chat ini", helpers: (n) => `${n} helper`, others: (n) => `${n} chat lain`,
     seconds: (n) => `${n} detik lalu`, updated: (age) => `diperbarui ${age}`, late: (at) => `proxy baru saja tidak menjawab · angka dari ${at}`, noAnswer: "proxy baru saja tidak menjawab",
-    paused: "koneksi ini dijeda", unlimited: "tanpa batas token", untold: "koneksi ini tidak melaporkan pemakaiannya", login: "Login Claude: batasnya ada di Usage",
+    paused: "koneksi ini dijeda", unlimited: "tanpa batas token", untold: "koneksi ini tidak melaporkan pemakaian tokennya", login: "Login Claude: batasnya ada di Usage",
     all: "Semua koneksi",
   },
 );
@@ -150,7 +150,12 @@ function ConnectionBody({ read, chat }: { read: DockRead<ConnMeter>; chat: strin
         <ToneBadge tone={chip.tone} icon={null}>{chip.text}</ToneBadge>
       </div>
       {!meter.inUse && <p className="text-xs text-muted-foreground">{t.next}</p>}
-      {quotaOf(meter) ? <Numbers meter={meter} chat={chat} now={now} /> : <p className="text-xs text-muted-foreground">{plainLine(meter)}</p>}
+      {quotaOf(meter) ? <Numbers meter={meter} chat={chat} now={now} /> : (
+        <>
+          <p className="text-xs text-muted-foreground">{plainLine(meter)}</p>
+          <Central central={meter.central} now={now} />
+        </>
+      )}
       <a href={settingsHref("claude-code", { focus: "claude-connections" })} className={cn("inline-flex min-h-7 items-center gap-1 self-start rounded text-xs text-muted-foreground hover:underline max-sm:min-h-11", FOCUS)}>
         {t.all}<ArrowRight aria-hidden className="size-3" />
       </a>
