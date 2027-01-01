@@ -17,7 +17,7 @@ export const JOB_ENDED = "The job was ended by your own command.";
 export const JOB_CLOSED = "The dashboard was closed during the job.";
 export const JOB_TOO_LONG = "The job was not done within 10 minutes.";
 export const JOB_UNASKED = "Stopped: nobody asked about this job for a minute.";
-export const JOB_TOO_MANY ="The job was not done after many tries.";
+export const JOB_TOO_MANY = "The job was not done after many tries.";
 export const JOB_NO_SESSION = "The Claude session for this job did not answer twice. Do it yourself with `claude-manager desktop see` and `do`.";
 export const JOB_NO_STEPS = "The Claude session gave no step and no result twice. Do it yourself with `claude-manager desktop see` and `do`.";
 export const JOB_BROKE = "The job broke off by a fault in the dashboard. Look with `claude-manager desktop see` before you do anything else.";
@@ -90,7 +90,7 @@ const steps = (title: string, all: string[]): string[] => (all.length ? [`${titl
 export function jobText(job: JobView, picture: string | null): string {
   const { end, held, snap } = job;
   const seconds = `${(job.ms / 1000).toFixed(1)} s`;
-  const first = end ? [(end.said ? SAID : "") + plainText(end.text),`${end.done ? "Done" : "Not done"} after ${seconds}.`]
+  const first = end ? [(end.said ? SAID : "") + plainText(end.text), `${end.done ? "Done" : "Not done"} after ${seconds}.`]
     : held ? [askedLine(held), `After the answer go on with: ${JOB_MORE}`] : [`Not done yet after ${seconds}: still working; go on with: ${JOB_MORE}`];
   return [
     ...first,

@@ -1,7 +1,7 @@
 import { connect, type Socket } from "node:net";
 import { type Ran, runTool } from "../secrets/secrets.run.ts";
 import { DESKTOP_BUNDLE_ID, desktopSocketPath } from "./desktop.install.ts";
-import type { NearBy, Reason }from "./desktop.types.ts";
+import type { NearBy, Reason } from "./desktop.types.ts";
 import { DESKTOP_NAME } from "./desktop.name.ts";
 
 // The dashboard's side of the helper socket (docs/plans/desktop-build-t2081.md, sections 3 and 11): each frame is a 4-byte
