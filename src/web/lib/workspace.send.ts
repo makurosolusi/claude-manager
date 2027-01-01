@@ -5,7 +5,7 @@ import { stripRef } from "../../tasks/reply.line.ts";
 import { ManagersApiError, NotConfirmedError, sendUntilLanded, takeBack, whyOf } from "./managers.client.ts";
 import type { DraftImage } from "./chat.draft.ts";
 import { splitPointing, takeFocusLine } from "./companion.focus.ts";
-import { sendWorkspaceMessage } from "./workspace.client.ts";
+import { sendWorkspaceMessage, type Spoken } from "./workspace.client.ts";
 import { withNote } from "./quick.client.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -42,7 +42,7 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
    * Resolves true once the host accepted the message (or its outcome stayed unknown: it may have arrived), false when the send
    * failed. `landed` runs when a later `retry` gets it through (the composer's saved draft goes then). `uuid`: the id it was tried under before.
    */
-  const send = (text: string, attachments?: SentImage[], now = false, question = false, dictated = false, landed?: () => void, uuid: string = crypto.randomUUID(), named = false): Promise<boolean> => {
+  const send = (text: string, attachments?: SentImage[], now = false, question = false, dictated: Spoken = false, landed?: () => void, uuid: string = crypto.randomUUID(), named = false): Promise<boolean> => {
     const key = crypto.randomUUID();
     setPending((l) => [...l, { key, text, at: Date.now(), ...(attachments?.length ? { imageCount: attachments.length } : {}) }]);
     return entryFor(key, uuid, text, attachments, now, question, dictated, landed, named).go();
@@ -58,10 +58,10 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
    * How `key` is sent; `uuid` is kept across asks and retries: the host files one message per uuid, so it is never sent twice.
    * `named`: it ends with the ref line of the uuid it goes under (reply.line.ts).
    */
-  const entryFor = (key: string, uuid: string, text: string, attachments?: SentImage[], now = false, question = false, dictated = false, landed?: () => void, named = false) => {
+  const entryFor = (key: string, uuid: string, text: string, attachments?: SentImage[], now = false, question = false, dictated: Spoken = false, landed?: () => void, named = false) => {
     // What the owner points at, taken once for every retry. A row made from the record has it in its words: what he points at now stays his.
     // A quick answer's note (T-2373) travels the same way.
-    const context = built.current.has(key) ? undefined : withNote(id, text, takeFocusLine(text, dictated, undefined, id));
+    const context = built.current.has(key) ? undefined : withNote(id, text, takeFocusLine(text, !!dictated, undefined, id));
     if (context) patch(key, { context });
     let retried = false;
     const go = () => sendUntilLanded(() => sendWorkspaceMessage(id, text, attachments, now, question, entry.uuid, dictated, context, named)).then((r) => {

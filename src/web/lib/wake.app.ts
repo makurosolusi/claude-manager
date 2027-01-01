@@ -1,4 +1,26 @@
 import { useSyncExternalStore } from "react";
+import { ApiWriteError, getSession, loadSession, sendJson } from "@/lib/api.write.ts";
+import { centralOf } from "@/lib/central.ts";
+import { chatOnScreen, sendTo } from "@/lib/conversation.app.ts";
+import { playCueSound } from "@/lib/conversation.cue.ts";
+import { isConversationOn, isPlainMicBusy, onMicLock } from "@/lib/conversation.lock.ts";
+import { bargeStream, loadClip } from "@/lib/conversation.mic.ts";
+import { wavOf } from "@/lib/conversation.vad.ts";
+import { cueChoiceOf, loadCuePrefs, type CuePrefs } from "@/lib/cue.options.ts";
+import { callNameOf } from "@/lib/manager.callname.ts";
+import { getManagerRows } from "@/lib/managers.list.store.ts";
+import { getReady, MIC_SAY, micError, micNote, micUnavailable, sendAudio, SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
+import { lockHeld } from "@/lib/rec.browser.ts";
+import { getSubtitle } from "@/lib/subtitle.store.ts";
+import { VAD_RATE } from "@/lib/vad.silero.ts";
+import { lastWritten } from "@/lib/voice.called.ts";
+import { getSpeech, stopAllSpeech } from "@/lib/voice.stop.ts";
+import { atNextGesture } from "@/lib/voice.unlock.ts";
+import { openEars } from "@/lib/wake.ears.ts";
+import { createListener, type ListenerDeps, type Written } from "@/lib/wake.listener.ts";
+import { callIn, type CallName } from "@/lib/wake.words.ts";
+import { readLastChat, readLastRoot } from "@/lib/workspace.restore.ts";
+import { words } from "../../lang/lang.ts";
 
 // "Hai manager" (T-2760, docs/plans/wake-call-t2760.md): the app's one listener for the call. It lives across pages.
 
@@ -16,12 +38,348 @@ export interface Wake {
   note: { text: string; href: string | null } | null;
 }
 
+/** localStorage: "on" while the switch is on in this browser. */
+export const WAKE_KEY = "cm.wake";
+/** The Web Lock of the one tab that listens. */
+export const WAKE_LOCK = "cm-wake";
+export const GREET_PATH = "/api/voice/greet";
+/** A look for the call is worthless after this long; his sentence is waited for longer. */
+const CHECK_LIMIT_MS = 8000;
+const WRITE_LIMIT_MS = 60_000;
+/** A microphone that went away or did not open is tried again after these times. */
+export const RETRY_MS: readonly number[] = [1000, 3000];
+/** A browser that lets sound run does so within this. */
+const RESUME_MS = 1000;
+
+const SAY = words(
+  {
+    deaf: (why: string) => `The call “hai manager” can't be heard right now. ${why}`,
+    unwritten: (why: string) => `Your words after the call could not be written down. ${why}`,
+    nobody: "There is no manager to send this to. Open a chat first.",
+    unsent: (why: string) => `Not sent, your words are kept in the chat box.${why && ` ${why}`}`,
+  },
+  {
+    deaf: (why) => `Panggilan “hai manager” sedang tidak bisa didengar. ${why}`,
+    unwritten: (why) => `Ucapan Anda setelah panggilan tidak bisa dituliskan. ${why}`,
+    nobody: "Belum ada manager untuk menerima ini. Buka sebuah chat dulu.",
+    unsent: (why) => `Belum terkirim, kata-kata Anda disimpan di kotak chat.${why && ` ${why}`}`,
+  },
+);
+
+/** What the browser gives; a test brings its own. */
+export interface WakeEnv {
+  mic: () => Promise<MediaStream>;
+  context: () => AudioContext;
+  ears: typeof openEars;
+  locks: () => Pick<LockManager, "request"> | undefined;
+  later: (fn: () => void, ms: number) => () => void;
+  greeting: (ctx: AudioContext, current: () => AudioContext | null) => Promise<AudioBuffer | null>;
+}
+const BROWSER: WakeEnv = {
+  mic: () => { if (!navigator.mediaDevices?.getUserMedia) throw new Unsupported(); return bargeStream(); },
+  context: () => new AudioContext(),
+  ears: openEars,
+  locks: () => navigator.locks,
+  later: (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
+  greeting: async (ctx, current) => {
+    try {
+      const r = await sendJson<{ ok: boolean; id?: string }>("POST", GREET_PATH, {}, "*");
+      return r.ok && r.id ? await loadClip(r.id, ctx, current) : null;
+    } catch (err) {
+      if (!(err instanceof ApiWriteError && err.status === 404)) console.warn("[wake] the greeting could not be made", err); // 404: an older host
+      return null;
+    }
+  },
+};
+/** This browser cannot listen here at all. */
+class Unsupported extends Error {}
+
 const OFF: Wake = { on: false, state: "off", note: null };
 const subs = new Set<() => void>();
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
-const snap: Wake = OFF;
+let snap: Wake = OFF;
+const set = (next: Partial<Wake>) => { snap = { ...snap, ...next }; subs.forEach((f) => f()); };
 export const getWake = (): Wake => snap;
 export const useWake = (): Wake => useSyncExternalStore(subscribe, getWake, () => OFF);
+
+let env: WakeEnv = BROWSER;
+let ctx: AudioContext | null = null;
+/** The open microphone, or the one that is opening. */
+let ear: { live: boolean; close: () => void } | null = null;
+/** This tab's claim to be the one that listens. */
+let tab: { has: boolean; elsewhere: boolean; leave: () => void } | null = null;
+let tries = 0;
+let offRetry: (() => void) | null = null;
+let offGesture: (() => void) | null = null;
+/** It gave up; a new device, a new press or a pause for another microphone tries again. */
+let broken = false;
+let cues: CuePrefs | null = null;
+
+const stored = (): boolean => { try { return localStorage.getItem(WAKE_KEY) === "on"; } catch { return false; } }; // storage can be off in private modes
+function keep(on: boolean): void {
+  try { localStorage.setItem(WAKE_KEY, on ? "on" : "off"); } catch (err) { console.warn("[wake] the switch is not remembered", err); }
+}
+
+function closeMic(): void {
+  offRetry?.(); offRetry = null;
+  offGesture?.(); offGesture = null;
+  const cur = ear;
+  ear = null;
+  if (cur) { cur.live = false; cur.close(); }
+}
+function closeAll(): void {
+  closeMic();
+  const c = ctx;
+  ctx = null;
+  c?.close().catch((err: unknown) => console.warn("[wake] the audio reader did not close", err));
+}
+function leaveTab(): void { const t = tab; tab = null; t?.leave(); }
+
+/** An AudioContext, started at once: made in the click, the browser lets it run. */
+function openCtx(): AudioContext {
+  if (!ctx) {
+    const c = (ctx = env.context());
+    // The system took the sound away (a call, a sleep): the microphone is opened anew, or a click is asked for.
+    c.onstatechange = () => { if (ctx === c && c.state !== "running" && snap.state !== "starting" && ear) { closeMic(); sync(); } };
+  }
+  if (ctx.state !== "running") ctx.resume().catch((err: unknown) => console.warn("[wake] the browser held the audio reader", err));
+  return ctx;
+}
+async function runs(c: AudioContext): Promise<boolean> {
+  if (c.state !== "running") await new Promise<void>((done) => { const off = env.later(done, RESUME_MS); void c.resume().then(() => { off(); done(); }, () => undefined); }); // refused: the time limit ends the wait
+  return c.state === "running";
+}
+
+/** Brings the microphone in line with the switch, the other tabs and whoever else records here. */
+function sync(): void {
+  if (!snap.on) {
+    closeAll();
+    leaveTab();
+    if (snap.state !== "failed" && snap.state !== "off") set({ state: "off" });
+    return;
+  }
+  if (!tab) claimTab();
+  if (!tab!.has) { // the answer of the lock brings it back here; until then the audio opened in his click stays
+    if (tab!.elsewhere) closeAll();
+    return set({ state: tab!.elsewhere ? "elsewhere" : "starting" });
+  }
+  if (isConversationOn() || isPlainMicBusy()) {
+    broken = false;
+    tries = 0;
+    closeMic();
+    return set({ state: "aside" });
+  }
+  if (!ear && !broken && !offRetry && !offGesture) void openMic();
+}
+
+/** Asks to be the one tab that listens; if another one is, this tab takes over when that one ends. */
+function claimTab(): void {
+  const locks = env.locks();
+  const stop = new AbortController();
+  let release: () => void = () => undefined;
+  const mine: NonNullable<typeof tab> = (tab = { has: !locks, elsewhere: false, leave: () => { stop.abort(); release(); } });
+  if (!locks) return;
+  const hold = (lock: Lock | null): Promise<void> | "taken" => {
+    if (!lock) return "taken";
+    if (tab !== mine) return Promise.resolve();
+    mine.has = true;
+    mine.elsewhere = false;
+    const held = new Promise<void>((r) => { release = r; });
+    sync();
+    return held;
+  };
+  void (async () => {
+    if ((await locks.request(WAKE_LOCK, { ifAvailable: true }, hold)) !== "taken" || tab !== mine) return;
+    mine.elsewhere = true;
+    sync();
+    await locks.request(WAKE_LOCK, { signal: stop.signal }, hold);
+  })().catch((err: unknown) => { if (tab === mine) console.warn("[wake] which tab listens could not be settled", err); });
+}
+
+async function openMic(): Promise<void> {
+  const mine: NonNullable<typeof ear> = (ear = { live: true, close: () => undefined });
+  set({ state: "starting" });
+  try {
+    const c = openCtx();
+    const stream = await env.mic();
+    mine.close = () => stream.getTracks().forEach((t) => t.stop());
+    if (!mine.live) return mine.close();
+    if (!(await runs(c))) {
+      if (!mine.live) return;
+      closeMic();
+      offGesture = atNextGesture(() => { offGesture = null; if (snap.on) { openCtx(); sync(); } });
+      return set({ state: "click" });
+    }
+    if (!mine.live) return;
+    let listener: ReturnType<typeof createListener> | null = null;
+    const close = await env.ears(c, stream, {
+      frame: (s, h) => listener?.frame(s, h),
+      gone: () => { if (mine.live) again(new Error("the microphone went away")); },
+    });
+    if (!mine.live) return close();
+    const sounds = new Set<AudioBufferSourceNode>();
+    listener = createListener(depsOf(c, mine, sounds));
+    mine.close = () => { listener?.stop(); sounds.forEach((n) => n.stop()); close(); };
+    tries = 0;
+    if (snap.note?.text === micNote(MIC_SAY.none) || snap.note?.text === micNote(MIC_SAY.failed)) set({ note: null });
+    void loadCuePrefs().then((p) => { cues = p; });
+  } catch (err) {
+    if (mine.live) again(err);
+  }
+}
+
+/** The microphone did not open or went away: once more, or it says why and stops. */
+function again(err: unknown): void {
+  closeMic();
+  const name = (err as { name?: string } | null)?.name;
+  const refused = name === "NotAllowedError" || name === "SecurityError";
+  const text = micNote(err instanceof Unsupported ? micUnavailable() : micError(err));
+  console.warn("[wake] the microphone is not open", err);
+  if (refused || err instanceof Unsupported) {
+    keep(false);
+    set({ on: false, state: "failed", note: { text, href: null } });
+    return sync();
+  }
+  const ms = RETRY_MS[tries++];
+  if (ms === undefined) {
+    broken = true;
+    return set({ state: "failed", note: { text, href: null } });
+  }
+  set({ state: "starting" });
+  offRetry = env.later(() => { offRetry = null; sync(); }, ms);
+}
+
+/** His managers by call name: the chat on screen first, then the one he wrote to last, then the latest to do something. */
+function callNames(): CallName[] {
+  const rank = (id: string): number => (id === chatOnScreen() ? 0 : id === lastWritten() ? 1 : 2);
+  return [...(getManagerRows() ?? [])]
+    .sort((a, b) => rank(a.id) - rank(b.id) || (b.lastEventAt ?? "").localeCompare(a.lastEventAt ?? ""))
+    .map((m) => ({ id: m.id, name: callNameOf(m) }));
+}
+/** Who "manager" is: the chat on screen, else Central, else the chat opened last, else the one he wrote to last. */
+function target(): string | null {
+  const rows = getManagerRows();
+  const root = readLastRoot();
+  const there = (id: string | null | undefined): id is string => !!id && (!rows || rows.some((m) => m.id === id));
+  return [chatOnScreen(), rows && centralOf(rows)?.id, root && readLastChat(root), lastWritten()].find(there) ?? null;
+}
+
+let clipWithCall: { id: string; call: boolean } | null = null;
+/** The clip that sounds now has a call in its own words. */
+function readsCall(): boolean {
+  const cur = getSubtitle().cur;
+  if (!cur?.clock || getSpeech().state === "paused") return false;
+  if (clipWithCall?.id !== cur.id) clipWithCall = { id: cur.id, call: callIn(cur.text, callNames(), true) !== null };
+  return clipWithCall.call;
+}
+
+/** Writes `pcm` down on this computer; `check` asks for the quick look only. */
+async function write(pcm: Float32Array, check: boolean): Promise<Written> {
+  if (!pcm.length) return { text: "" };
+  const signal = AbortSignal.timeout(check ? CHECK_LIMIT_MS : WRITE_LIMIT_MS);
+  const once = (init: RequestInit | undefined, url: string | URL | Request, token?: string) =>
+    fetch(url, { ...init, signal, headers: { ...(init?.headers as Record<string, string>), ...(check ? { "x-wake": "1" } : {}), ...(token ? { "X-CM-Token": token } : {}) } });
+  const fetcher = async (url: string | URL | Request, init?: RequestInit) => {
+    const res = await once(init, url);
+    return res.status === 403 ? once(init, url, (await loadSession()).token ?? "") : res; // the page is older than the dashboard that runs now
+  };
+  const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
+  const r = await sendAudio(wavOf(pcm, VAD_RATE), pcm.length / VAD_RATE, token, fetcher as typeof fetch);
+  if ("text" in r) return { text: r.text };
+  return r.code === "silence" ? { text: "" } : { error: micNote(r.error) };
+}
+
+/** A note is being recorded in some tab: nothing of ours may sound in it. */
+const noteRuns = (): Promise<boolean> => lockHeld().catch((err: unknown) => { console.warn("[wake] whether a note is recorded is not known", err); return false; });
+
+function depsOf(c: AudioContext, mine: { live: boolean }, sounds: Set<AudioBufferSourceNode>): ListenerDeps {
+  let trouble: string | null = null;
+  const say = (text: string, href: string | null = null) => { if (mine.live) set({ note: { text, href } }); };
+  return {
+    names: callNames, target, write, readsCall,
+    ready: () => { getReady(); void loadCuePrefs().then((p) => { cues = p; }); },
+    tone: (name) => void (async () => {
+      if (await noteRuns()) return;
+      cues ??= await loadCuePrefs();
+      if (mine.live) await playCueSound(c, name, cueChoiceOf(cues, name));
+    })(),
+    stopSpeech: () => void stopAllSpeech(),
+    greeting: async () => {
+      if (await noteRuns()) return null;
+      const buffer = await env.greeting(c, () => (mine.live ? c : null));
+      return buffer && { play: () => new Promise<void>((done) => {
+        if (!mine.live) return done();
+        const node = c.createBufferSource();
+        node.buffer = buffer;
+        node.connect(c.destination);
+        node.onended = () => { sounds.delete(node); done(); };
+        sounds.add(node);
+        node.start();
+      }) };
+    },
+    send: async (id, text) => {
+      // Told also when the microphone was closed meanwhile: his words are at stake.
+      const failed = (why: string) => set({ note: { text: SAY().unsent(why), href: null } });
+      try {
+        const r = await sendTo(id, text, "called");
+        if (r === false) failed("");
+        else if (typeof r === "object") failed(r.failed);
+      } catch (err) {
+        console.warn(`[wake] sending to ${id} failed`, err);
+        failed(err instanceof Error ? err.message : String(err));
+      }
+    },
+    onState: (state) => { if (ear === mine) set(state === "called" ? { state, note: null } : { state }); },
+    onTrouble: (why) => {
+      if (why !== null) say((trouble = SAY().deaf(why)), SPEECH_SETTINGS_HREF);
+      else if (snap.note?.text === trouble) set({ note: null });
+    },
+    onLost: (why) => say(why === null ? SAY().nobody : SAY().unwritten(why)),
+  };
+}
+
 /** On or off; must run inside the click. */
-export function toggleWake(): void {}
-export function dismissWakeNote(): void {}
+export function toggleWake(): void {
+  turn(!snap.on);
+  keep(snap.on);
+}
+function turn(on: boolean): void {
+  broken = false;
+  tries = 0;
+  set({ on, state: on ? "starting" : "off", note: null });
+  if (on && !tab?.elsewhere) openCtx();
+  sync();
+}
+export function dismissWakeNote(): void {
+  if (snap.note) set({ note: null, ...(snap.on ? {} : { state: "off" as const }) });
+}
+
+/** Starts with the app, and listens at once when the switch was left on; returns what ends it. */
+export function startWake(): () => void {
+  const fromOther = (e: StorageEvent) => { if (e.key === WAKE_KEY && stored() !== snap.on) turn(stored()); };
+  const plugged = () => { if (snap.on && broken) { broken = false; tries = 0; sync(); } };
+  const offLock = onMicLock(sync);
+  window.addEventListener("storage", fromOther);
+  navigator.mediaDevices?.addEventListener?.("devicechange", plugged);
+  if (stored()) { set({ on: true, state: "starting" }); sync(); }
+  return () => {
+    offLock();
+    window.removeEventListener("storage", fromOther);
+    navigator.mediaDevices?.removeEventListener?.("devicechange", plugged);
+    closeAll();
+    leaveTab();
+    set(OFF);
+  };
+}
+
+/** Test hook: everything off, and what the browser gives from `fake`. */
+export function resetWake(fake: Partial<WakeEnv> = {}): void {
+  snap = OFF;
+  closeAll();
+  leaveTab();
+  broken = false;
+  tries = 0;
+  cues = null;
+  clipWithCall = null;
+  env = { ...BROWSER, ...fake };
+}

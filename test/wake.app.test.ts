@@ -1,0 +1,263 @@
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { attachChat, resetAppConversation } from "../src/web/lib/conversation.app.ts";
+import { holdPlainMic, setConversationOn } from "../src/web/lib/conversation.lock.ts";
+import type { Hear } from "../src/web/lib/conversation.vad.ts";
+import { resetCuePrefs } from "../src/web/lib/cue.options.ts";
+import { MIC_SAY } from "../src/web/lib/mic.record.ts";
+import { resetVoiceBrowser } from "../src/web/lib/voice.browser.ts";
+import { openTabAudio } from "../src/web/lib/voice.unlock.ts";
+import { FRAME_MS } from "../src/web/lib/wake.ears.ts";
+import { dismissWakeNote, getWake, resetWake, RETRY_MS, startWake, toggleWake, WAKE_KEY, type WakeEnv } from "../src/web/lib/wake.app.ts";
+import type { Spoken } from "../src/web/lib/workspace.client.ts";
+
+const g = globalThis as Record<string, unknown>;
+const saved = { localStorage: g.localStorage, window: g.window, fetch: globalThis.fetch };
+const tick = async (n = 3) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
+
+let store: Map<string, string>;
+let posts: { url: string; headers: Record<string, string>; body: unknown }[];
+let heard: string;
+let transcribeFails: number | null;
+let mics: { stopped: boolean }[];
+let micFails: (() => Error | null);
+let ctxState: string;
+let later: (() => void)[];
+let ear: { frame: (s: Float32Array, h: Hear) => void; gone: () => void } | null;
+let end: (() => void) | null;
+let warn: ReturnType<typeof spyOn>;
+
+/** Web Locks for one name, as the browser queues them. */
+function fakeLocks() {
+  let busy = false;
+  const queue: (() => void)[] = [];
+  const run = async (fn: (l: unknown) => unknown) => { busy = true; try { return await fn({}); } finally { busy = false; queue.shift()?.(); } };
+  return { request: async (_: string, o: { ifAvailable?: boolean; signal?: AbortSignal }, fn: (l: unknown) => unknown) => {
+    if (!busy) return run(fn);
+    if (o.ifAvailable) return fn(null);
+    await new Promise<void>((go, no) => { queue.push(go); o.signal?.addEventListener("abort", () => no(new Error("aborted"))); });
+    return run(fn);
+  } };
+}
+const env = (over: Partial<WakeEnv> = {}): Partial<WakeEnv> => ({
+  mic: async () => {
+    const err = micFails();
+    if (err) throw err;
+    const m = { stopped: false };
+    mics.push(m);
+    return { getTracks: () => [{ stop: () => { m.stopped = true; } }] } as never;
+  },
+  context: () => ({ get state() { return ctxState; }, resume: () => (ctxState === "running" ? Promise.resolve() : new Promise(() => {})), close: async () => undefined, onstatechange: null }) as never,
+  ears: async (_ctx, stream, d) => { ear = d; return () => { ear = null; stream.getTracks().forEach((t) => t.stop()); }; },
+  locks: () => undefined,
+  later: (fn) => { later.push(fn); return () => { later = later.filter((f) => f !== fn); }; },
+  greeting: async () => null,
+  ...over,
+});
+const openMics = () => mics.filter((m) => !m.stopped).length;
+async function speak(ms: number): Promise<void> { for (let t = 0; t < ms; t += FRAME_MS) ear?.frame(new Float32Array(512).fill(0.1), { rms: 0.1, prob: 0.99 }); await tick(); }
+async function quiet(ms: number): Promise<void> { for (let t = 0; t < ms; t += FRAME_MS) ear?.frame(new Float32Array(512), { rms: 0.001, prob: 0 }); await tick(); }
+/** One call with a sentence, all the way to its send. */
+async function call(text: string): Promise<void> { heard = text; await speak(1200); await quiet(500); await quiet(3200); await tick(10); }
+
+beforeEach(() => {
+  store = new Map(); posts = []; heard = ""; transcribeFails = null; mics = []; micFails = () => null; ctxState = "running"; later = []; ear = null;
+  setCurrentLang("en");
+  resetSession(); resetCuePrefs(); resetAppConversation(); resetVoiceBrowser();
+  g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+  g.window = new EventTarget();
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (url === "/api/session") return Response.json({ token: "t" });
+    if (init?.method === "POST") posts.push({ url, headers: init.headers as Record<string, string>, body: typeof init.body === "string" ? JSON.parse(init.body) : init.body });
+    if (url === "/api/speech/transcribe") return transcribeFails ? Response.json({ error: "Busy." }, { status: transcribeFails }) : Response.json({ text: heard });
+    return Response.json({ accepted: true, settings: [] });
+  }) as never;
+  warn = spyOn(console, "warn").mockImplementation(() => undefined);
+  resetWake(env());
+  end = startWake();
+});
+afterEach(() => {
+  end?.();
+  resetWake(); resetAppConversation(); resetVoiceBrowser(); setConversationOn(false);
+  g.localStorage = saved.localStorage; g.window = saved.window; globalThis.fetch = saved.fetch;
+  warn.mockRestore();
+});
+
+test("off until he presses it; kept in this browser, back after a reload, and the microphone is closed when off", async () => {
+  await tick();
+  expect([getWake().state, mics.length]).toEqual(["off", 0]);
+  toggleWake();
+  await tick();
+  expect([getWake().on, getWake().state, openMics(), store.get(WAKE_KEY)]).toEqual([true, "waiting", 1, "on"]);
+  end!();
+  expect(openMics()).toBe(0);
+  end = startWake(); // the page loads again
+  await tick();
+  expect([getWake().state, openMics()]).toEqual(["waiting", 1]);
+  toggleWake();
+  expect([getWake().on, getWake().state, openMics(), store.get(WAKE_KEY)]).toEqual([false, "off", 0, "off"]);
+});
+
+test("case 1: a call in the open chat goes through that chat as called words; the checks say that they are checks", async () => {
+  const lent: [string, Spoken | undefined][] = [];
+  attachChat("m-open", { send: async (t, s) => { lent.push([t, s]); return true; }, working: () => false });
+  toggleWake();
+  await tick();
+  await call("Hai manager, cek pekerjaan hari ini.");
+  expect(lent).toEqual([["Cek pekerjaan hari ini.", "called"]]);
+  expect(getWake().state).toBe("waiting");
+  const wrote = posts.filter((p) => p.url === "/api/speech/transcribe");
+  expect(wrote.at(0)!.headers["x-wake"]).toBe("1");
+  expect(wrote.at(-1)!.headers["x-wake"]).toBeUndefined();
+});
+
+test("on a page without a chat the words go to the chat opened last, dictated and aloud", async () => {
+  store.set("cm-workspace-last-root", "r1");
+  store.set("cm-workspace-last-chat:r1", "m-last");
+  toggleWake();
+  await tick();
+  await call("Oke manager, buka laporan");
+  const msg = posts.find((p) => p.url.endsWith("/messages"))!;
+  expect(msg.url).toBe("/api/managers/m-last/messages");
+  expect(msg.body).toMatchObject({ text: "Buka laporan", dictated: true, aloud: true });
+});
+
+test("a send that fails is told, and so is nobody to send to", async () => {
+  const off = attachChat("m-open", { send: async () => ({ failed: "Network down (no answer)." }), working: () => false });
+  toggleWake();
+  await tick();
+  await call("Hai manager, cek ini");
+  expect(getWake()).toMatchObject({ state: "waiting", note: { text: "Not sent, your words are kept in the chat box. Network down (no answer)." } });
+  off();
+  setCurrentLang("id");
+  await call("Hai manager, cek ini");
+  expect(getWake().note?.text).toBe("Belum ada manager untuk menerima ini. Buka sebuah chat dulu.");
+  dismissWakeNote();
+  expect(getWake()).toEqual({ on: true, state: "waiting", note: null });
+});
+
+test("case 7: the mic button, a note or a Conversation gets the microphone at once; then it waits by itself", async () => {
+  const lent: string[] = [];
+  attachChat("m-open", { send: async (t) => { lent.push(t); return true; }, working: () => false });
+  toggleWake();
+  await tick();
+  heard = "Hai manager, cek";
+  await speak(1200);
+  await quiet(500);
+  expect(getWake().state).toBe("called");
+  const free = holdPlainMic("note");
+  expect([getWake().state, openMics()]).toEqual(["aside", 0]);
+  free();
+  await tick();
+  expect([getWake().state, openMics()]).toEqual(["waiting", 1]);
+  await quiet(5000);
+  expect(lent).toEqual([]); // the half sentence is gone
+  setConversationOn(true);
+  expect([getWake().state, openMics()]).toEqual(["aside", 0]);
+  setConversationOn(false);
+  await tick();
+  expect(getWake().state).toBe("waiting");
+});
+
+test("case 8: a refused microphone says so and turns the switch off", async () => {
+  micFails = () => Object.assign(new Error("no"), { name: "NotAllowedError" });
+  g.window = Object.assign(new EventTarget(), { isSecureContext: true });
+  toggleWake();
+  await tick();
+  expect(getWake()).toEqual({ on: false, state: "failed", note: { text: MIC_SAY.blocked, href: null } });
+  expect(store.get(WAKE_KEY)).toBe("off");
+  setConversationOn(true); // others may record; the word about it stays
+  expect(getWake().state).toBe("failed");
+  setConversationOn(false);
+  dismissWakeNote();
+  expect(getWake()).toEqual({ on: false, state: "off", note: null });
+});
+
+test("case 8: an unplugged microphone is tried again, then told; the next press starts anew", async () => {
+  toggleWake();
+  await tick();
+  micFails = () => Object.assign(new Error("gone"), { name: "NotFoundError" });
+  ear!.gone();
+  for (let i = 0; i < RETRY_MS.length; i++) {
+    expect([getWake().state, later.length, openMics()]).toEqual(["starting", 1, 0]);
+    later.shift()!();
+    await tick();
+  }
+  expect(getWake()).toEqual({ on: true, state: "failed", note: { text: MIC_SAY.none, href: null } });
+  micFails = () => null;
+  toggleWake();
+  toggleWake();
+  await tick();
+  expect(getWake()).toEqual({ on: true, state: "waiting", note: null });
+});
+
+test("case 9: three failed checks in a row leave a note that says why; it listens on", async () => {
+  toggleWake();
+  await tick();
+  transcribeFails = 500;
+  for (let i = 1; i <= 3; i++) {
+    await speak(1200);
+    await quiet(1200);
+    expect(getWake().note?.text ?? null).toBe(i < 3 ? null : "The call “hai manager” can't be heard right now. Busy.");
+  }
+  expect(getWake().state).toBe("waiting");
+  transcribeFails = null;
+  await speak(1200);
+  await quiet(1200);
+  expect(getWake().note).toBeNull();
+});
+
+test("case 10: while another tab listens this one waits, and takes over when it ends", async () => {
+  const locks = fakeLocks();
+  let closeOther = () => {};
+  void locks.request("cm-wake", {}, () => new Promise<void>((r) => { closeOther = r; }));
+  end!();
+  resetWake(env({ locks: () => locks as never }));
+  end = startWake();
+  toggleWake();
+  await tick();
+  expect([getWake().state, mics.length]).toEqual(["elsewhere", 0]);
+  closeOther();
+  await tick();
+  expect([getWake().state, openMics()]).toEqual(["waiting", 1]);
+  toggleWake();
+  await tick();
+  expect(await locks.request("cm-wake", { ifAvailable: true }, (l) => l !== null)).toBe(true); // given back
+});
+
+test("case 11: switched off in the middle of a sentence sends nothing", async () => {
+  toggleWake();
+  await tick();
+  heard = "Hai manager, cek";
+  await speak(1200);
+  await quiet(500);
+  const last = ear!;
+  toggleWake();
+  for (let i = 0; i < 200; i++) last.frame(new Float32Array(512), { rms: 0.001, prob: 0 });
+  await tick();
+  expect([posts.filter((p) => p.url.endsWith("/messages")), openMics(), getWake().state]).toEqual([[], 0, "off"]);
+});
+
+test("the browser wants a click first: the microphone is closed until then", async () => {
+  store.set(WAKE_KEY, "on");
+  end!();
+  ctxState = "suspended";
+  end = startWake();
+  await tick();
+  later.shift()!(); // the browser did not let sound run
+  await tick();
+  expect([getWake().state, openMics()]).toEqual(["click", 0]);
+  ctxState = "running";
+  openTabAudioNow();
+  await tick();
+  expect([getWake().state, openMics()]).toEqual(["waiting", 1]);
+});
+
+/** His click, in a browser whose audio element opens at once. */
+function openTabAudioNow(): void {
+  const real = g.Audio;
+  g.Audio = class { src = ""; srcObject = null; play() { return Promise.resolve(); } };
+  const url = spyOn(URL, "createObjectURL").mockReturnValue("blob:silent");
+  try { openTabAudio(); } finally { g.Audio = real; url.mockRestore(); }
+}

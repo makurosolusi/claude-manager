@@ -53,6 +53,7 @@ import { useSoundRing } from "@/lib/sound.ring.ts";
 import { useTabStatus } from "@/lib/tab.status.use.ts";
 import { useVoiceSeen } from "@/lib/use.voice.seen.ts";
 import { useVoiceClips } from "@/lib/voice.browser.ts";
+import { startWake } from "@/lib/wake.app.ts";
 import { ReplyNotice } from "@/components/reply.notice.tsx";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
 import { renderPage } from "./app.routes.tsx";
@@ -104,6 +105,7 @@ export function App() {
   useTabStatus();
   useAppBadge();
   useEffect(loadShortcuts, []);
+  useEffect(startWake, []);
   const route = useHashRoute();
   const { path, params } = route;
   const { meta, error, dataVersion } = useSyncMeta();

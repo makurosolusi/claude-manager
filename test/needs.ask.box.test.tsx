@@ -18,6 +18,7 @@ import { ASK_MAX, forgetAsks } from "../src/web/lib/needs.ask.ts";
 import { askAbout, useNeedArrival } from "../src/web/lib/needs.point.ts";
 import { refreshNeeds, subscribeNeeds } from "../src/web/lib/needs.store.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import type { Spoken } from "../src/web/lib/workspace.client.ts";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -115,8 +116,8 @@ type Over = { attach?: object; aside?: boolean; blockedReason?: string; working?
 function box(id: string, { aside = true, attach: files, ...over }: Over = {}) {
   const sent: unknown[][] = [];
   const beside: unknown[][] = [];
-  const dictated: boolean[] = [];
-  const onSend = (text: string, images: unknown[], question?: boolean, spoken = false) => { dictated.push(spoken); sent.push([text, images.length, !!question, takeFocusLine(text, spoken, undefined, id)]); };
+  const dictated: Spoken[] = [];
+  const onSend = (text: string, images: unknown[], question?: boolean, spoken: Spoken = false) => { dictated.push(spoken); sent.push([text, images.length, !!question, takeFocusLine(text, !!spoken, undefined, id)]); };
   const el = draw(createElement(WorkspaceComposer, {
     managerId: id, onSend, working: false, onStop() {}, onNewChat() {}, meta: EMPTY_META, attach: { ...attach, ...files } as never, placeholder: "Reply",
     ...(aside ? { onAside: (q: string, shown?: string) => { beside.push([q, shown]); } } : {}), ...over,
