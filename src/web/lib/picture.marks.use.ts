@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ClipboardEvent, type RefObject } from "react";
 import { isLongPaste } from "../../attachments/pasted.text.ts";
-import { markInsertion,pictureMark, pictureWord, withoutPicture, type PictureWord } from "../../attachments/picture.marks.ts";
+import { markInsertion, pictureMark, pictureWord, withoutPicture, type PictureWord } from "../../attachments/picture.marks.ts";
 import { getJson } from "./api.client.ts";
 import { CONFIG_PATH, type ConfigView } from "./settings.client.ts";
 import type { Attachment, useAttachments } from "./workspace.attach.ts";

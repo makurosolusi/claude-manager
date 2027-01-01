@@ -24,12 +24,12 @@ describe("the text form", () => {
     expect(isLongPaste(" \n".repeat(600))).toBe(false);
   });
   test("what goes in comes out exactly", () => {
-    const hard = ["a </pasted-text> b\n<pasted-text>\nc", "one\r\ntwo\r\n", "👍🏽 é\n\n", "x".repeat(300_000)];
+    const hard = ["a </pasted_content> b\n<pasted_content>\nc", "one\r\ntwo\r\n", "👍🏽 é\n\n", "x".repeat(300_000)];
     for (const words of ["", "look at this", "two\n\nparts\n"]) expect(splitPasted(withPasted(words, hard))).toEqual({ words, pasted: hard });
     expect(splitPasted("plain words")).toEqual({ words: "plain words", pasted: [] });
   });
   test("a cut transcript keeps what is there", () => {
-    expect(splitPasted("hi\n\n<pasted-text>\nhalf of it")).toEqual({ words: "hi", pasted: ["half of it"] });
+    expect(splitPasted("hi\n\n<pasted_content>\nhalf of it")).toEqual({ words: "hi", pasted: ["half of it"] });
   });
   test("a short line takes the words, else the card's first line", () => {
     expect(shortOf(withPasted("see this", [LONG]))).toBe("see this");
@@ -43,7 +43,7 @@ describe("the text form", () => {
     const html = renderToStaticMarkup(createElement(SentText, { text: withPasted("see this", [LONG]), children: (w: string) => w }));
     expect(html).toContain("see this");
     expect(html).toContain("200 lines");
-    expect(html).not.toContain("pasted-text&gt;");
+    expect(html).not.toContain("pasted_content");
     expect(html).not.toContain("line 200");
   });
 });
@@ -200,6 +200,41 @@ describe("the card in the message box", () => {
     const field = find((p, node) => node.nodeName === "TEXTAREA" && p["aria-label"] === "Pasted text");
     flushSync(() => propsOf(field).onChange({ target: { value: "" } }));
     await press("Done");
+    expect(cards()).toHaveLength(0);
+  });
+  test("Put in the message box moves the text to the cursor, and the card goes", async () => {
+    await open();
+    await type("ab");
+    await paste(LONG);
+    Object.assign(area(), { selectionStart: 1, selectionEnd: 1 });
+    put("requestAnimationFrame", (f: () => void) => setTimeout(f, 0));
+    await press("Open pasted text: line 1");
+    await press("Put in the message box");
+    expect(value()).toBe(`a${LONG}b`);
+    expect(cards()).toHaveLength(0);
+  });
+  test("Copy in a sent card gives the clipboard the exact text", async () => {
+    let copied = "";
+    const clip = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t: string) => { copied = t; } }, configurable: true });
+    const text = `  <pasted_content>\r\n👍\n${LONG}\n`;
+    box = tinyBox();
+    root = createRoot(box);
+    flushSync(() => root!.render(createElement(SentText, { text: withPasted("", [text]), children: (w: string) => w })));
+    await press("Open pasted text: <pasted_content>");
+    await press("Copy");
+    expect(copied).toBe(text);
+    if (clip) Object.defineProperty(navigator, "clipboard", clip);
+    else delete (navigator as unknown as Record<string, unknown>).clipboard;
+  });
+  test("a side question carries the card's text", async () => {
+    const asked: string[] = [];
+    const short = Array.from({ length: 13 }, (_, i) => `row ${i}`).join("\n");
+    await open({ working: true, onAside: (w: string) => { asked.push(w); } });
+    await type("what is this");
+    await paste(short);
+    await press("Ask on the side");
+    expect(asked).toEqual([withPasted("what is this", [short])]);
     expect(cards()).toHaveLength(0);
   });
   test("card and words are there after leaving and coming back", async () => {

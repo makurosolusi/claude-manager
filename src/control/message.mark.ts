@@ -1,4 +1,6 @@
 import { stripReply } from "../tasks/reply.line.ts";
+import { stripPointing } from "../tasks/pointing.line.ts";
+import { firstLine, splitPasted } from "../attachments/pasted.text.ts";
 import type { Caller } from "./control.caller.ts";
 
 /** Start of every message a command or peer sends: `by` is `cli` or `manager:<id>`. Shared by the server and the web page. */
@@ -46,7 +48,10 @@ export function withoutBriefing(text: string): string {
  * titles read clean too.
  */
 export function titleText(raw: string): string {
-  const text = withoutBriefing(stripReply(raw)); // quoted words are no topic
+  // A long paste is not the topic when he wrote words with it; alone, its first line is.
+  const { words, pasted } = splitPasted(raw);
+  if (pasted.length && !stripPointing(words)) return firstLine(pasted[0]!);
+  const text = withoutBriefing(stripReply(pasted.length ? words : raw)); // quoted words are no topic
   const unmarked = text.replace(TITLE_MARK_RE, "");
   const own = unmarked.replace(PEER_HEADER_RE, "");
   if (unmarked !== text || !text.startsWith(HOST_PREFIX)) return HANDOVER_RE.test(own) ? "" : own;

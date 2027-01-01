@@ -336,14 +336,14 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
   /** He pressed Ctrl/Cmd+S while the box could not be saved: the reason shows for as long as it lasts. */
   const [askedSave, setAskedSave] = useState(false);
   useEffect(() => { if (why === null) setAskedSave(false); }, [why]);
-  const holds = composed.trim() !== "" ||attach.items.length > 0 || mentions.items.length > 0;
+  const holds = composed.trim() !== "" || attach.items.length > 0 || mentions.items.length > 0;
   /** He pressed Enter while Send was off. */
   const [tried, setTried] = useState(false);
   const notice = tooLong ? [typeof filing === "object" ? filing.error : "", t.tooLong(excess)].filter(Boolean).join(" ")
-    : (typeof filing === "object" ? filing.error : "") || attach.notice || mentions.notice|| againError || (askedSave ? why : null) || (holds || tried || !isSignInFirst(blockedReason) ? blockedReason : null) || (attach.failed ? t.failedUpload : null) || (standing && attach.items.length ? why : null);
+    : (typeof filing === "object" ? filing.error : "") || attach.notice || mentions.notice ||againError || (askedSave ? why : null) || (holds || tried || !isSignInFirst(blockedReason) ? blockedReason : null) || (attach.failed ? t.failedUpload : null) || (standing && attach.items.length ? why : null);
   const stay = !notice && standing && attach.items.length > 0;
   const canSend = !starting && !blockedReason && why === null && (goes !== "" || pasted.cards.length > 0 || (!standing && attach.items.some((a) => a.status === "done")));
-  const commands = useCommands({ draftKey, sendAway: (words) => (overLimit(words) ? Promise.resolve(false) : deliver(words, { away: true })), empty: () => { setText(""); pasted.set([]); attach.clear();mentions.clear(); }, text, setText, meta, can, readOnly, canSend, blocked: blockedReason, why, send: () => submit(), managerId, onAside, onNewChat, openPicker: (picker) => openPicker(wrap.current, picker), showList: () => typeSign("/") });
+  const commands = useCommands({ draftKey, sendAway: (words) => (overLimit(words) ? Promise.resolve(false) : deliver(words, { away: true })), empty: () => { setText(""); pasted.set([]); attach.clear(); mentions.clear(); }, text, setText, meta, can, readOnly, canSend, blocked: blockedReason, why, send: () => submit(), managerId, onAside, onNewChat, openPicker: (picker) => openPicker(wrap.current, picker), showList: () => typeSign("/") });
   /** A side question is words only, and short: it reads the chat, not files. */
   const canAside = !!onAside && !standing && canSend && !attach.items.length && !text.trim().startsWith("/") && withPasted(sent, pasted.texts).trim() !== "" && withPasted(sent, pasted.texts).trim().length <= ASIDE_MAX;
   const askAside = (ask: (words: string) => void) => { ask(withPasted(goes, pasted.texts)); setText(""); pasted.set([]); mentions.clear(); focusComposer(); };
@@ -406,7 +406,7 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
     const discussed = ideas.sent();
     // A box drawn anew for the same chat may hold other words by then: their draft is not this one's to drop.
     const taken = () => { if (!away || !draftKey || loadDraft(draftKey)?.text === composed) draft.sent(); };
-    const result = (now && onSendNow ? onSendNow : onSend)(outgoing(words, cards),done.filter((a) => a.image && a.id).map(stagedImage), allowQuestion && question, dictated, () => { taken(); discussed(true); });
+    const result = (now && onSendNow ? onSendNow : onSend)(outgoing(words, cards), done.filter((a) => a.image && a.id).map(stagedImage), allowQuestion && question, dictated, () => { taken(); discussed(true); });
     setQuestion(false);
     draft.hold();
     setText("");

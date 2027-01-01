@@ -52,7 +52,7 @@ export function getReply(chat: string): PendingRef | null {
 }
 
 export function setReply(chat: string, ref: PendingRef | null): void {
-  const next = ref && { ...ref, text: shortOf(ref.text).slice(0, KEPT_CHARS),...(ref.part !== undefined && { part: ref.part.slice(0, KEPT_CHARS) }) };
+  const next = ref && { ...ref, text: shortOf(ref.text).slice(0, KEPT_CHARS), ...(ref.part !== undefined && { part: ref.part.slice(0, KEPT_CHARS) }) };
   held.set(chat, next);
   try {
     if (next) localStorage.setItem(keyOf(chat), JSON.stringify(next));
@@ -206,4 +206,4 @@ export function previewWords(text: string): string {
 }
 
 /** A message's own words on one line: no reply quote, pointing line, task marks or `@` of a mention. */
-export const gist = (text: string): string => previewWords(shortOf(titleText(splitPointing(splitReply(text).text).text)));
+export const gist = (text: string): string => previewWords(titleText(splitPointing(splitReply(text).text).text));
