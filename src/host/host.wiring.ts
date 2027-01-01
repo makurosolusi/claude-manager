@@ -383,7 +383,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       }
     } } : {}),
     board, drive, brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id, "lost"), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
-    stopping: () => shuttingDown, log, voiceOwner: (id, text, dictated) => void replies?.ownerText(id, text, "web", dictated),
+    stopping: () => shuttingDown, log, voiceOwner: (id, text, dictated, aloud) => void replies?.ownerText(id, text, "web", dictated, aloud),
   });
   const needsYou = needsYouHandler({ notify: (n) => tg?.onBrowserNeedsYou(n), notice, withdraw, mask: maskPaths });
   const folders = hostProjects();

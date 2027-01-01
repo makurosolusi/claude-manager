@@ -115,6 +115,7 @@ describe("voice replies hooks", () => {
     await send({ text: "cek status", owner: true, dictated: true });
     expect(seen).toEqual([["m1", "bacakan jawabannya", false], ["m1", "cek status", true]]);
     await expect(send({ text: "x", owner: true, dictated: "yes" })).rejects.toThrow("dictated must be true or false");
+    await expect(send({ text: "x", owner: true, aloud: "yes" })).rejects.toThrow("aloud must be true or false");
   });
 
   test("a voiceMode event goes to every subscriber, whichever manager it watches", () => {

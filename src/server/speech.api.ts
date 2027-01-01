@@ -6,7 +6,7 @@ import { type LocalFiles, localFiles } from "../speech/local/local.ready.ts";
 import { OLD_KEYS } from "../speech/speech.catalog.ts";
 import { ownLang } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
-import { AUDIO_MAX_BYTES, audioFileName, SAY, transcribe } from "../speech/speech.listen.ts";
+import { AUDIO_MAX_BYTES, audioFileName, SAY, transcribe, WAKE_PROMPT } from "../speech/speech.listen.ts";
 import { type MacVoice, systemMacVoice } from "../speech/speech.mac.ts";
 import type { OldKey, SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "../speech/speech.types.ts";
 import { appendUsage, clipFacts, type ClipRow, readUsage } from "../speech/speech.usage.ts";
@@ -26,6 +26,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   POST   /api/speech/files           { role } -> SpeechView        (fetches what this computer needs for `role` in the owner's language, now)
 //   POST   /api/speech/transcribe      raw audio/* body, optional x-audio-seconds -> Heard | 422 { error, notice, code }
 //          x-live (LIVE_MISSES) and x-live-ms: why the live words were not used, and how long after Stop this was sent; kept in the usage row.
+//          x-wake: 1 = a check for "hai manager": the recogniser gets WAKE_PROMPT; no usage row, no health record.
 //          code: "too-long", "silence", "type" (audio kind not readable) or "failed" (anything else); `error` is the plain sentence to
 //          show. An unreadable Content-Type is refused before the body is read: 415 { error, code: "type" }.
 
@@ -106,9 +107,11 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
     return speechViewResponse(d);
   }
 
-  async function heard(audio: Uint8Array, mime: string, seconds: number | undefined, facts: ReturnType<typeof clipFacts>): Promise<Response> {
+  /** `wake`: a check for a call, many a minute; it gets the hint and leaves no usage row and no mark on the health record. */
+  async function heard(audio: Uint8Array, mime: string, seconds: number | undefined, facts: ReturnType<typeof clipFacts>, wake: boolean): Promise<Response> {
     const usage = (row: UsageRow) => d.usage({ ...row, ...facts });
-    const r = await transcribe(audio, mime, seconds === undefined ? {} : { seconds }, { lang: ownLang(await d.config()), health: d.health, fetch: d.fetch, usage, files: d.files });
+    const kept = wake ? { prompt: WAKE_PROMPT, health: new SpeechHealth() } : { health: d.health, usage };
+    const r = await transcribe(audio, mime, seconds === undefined ? {} : { seconds }, { lang: ownLang(await d.config()), fetch: d.fetch, files: d.files, ...kept });
     if (!("why" in r)) return Response.json(r);
     const code: HeardCode = r.why === SAY.silence ? "silence" : r.why === SAY.big ? "too-long" : r.why === SAY.type ? "type" : "failed";
     return Response.json({ error: r.why, notice: r.notice, code }, { status: UNPROCESSABLE });
@@ -142,7 +145,7 @@ export function makeSpeechModule(over: Partial<SpeechApiDeps> = {}): ApiModule {
       try {
         if (listen) {
           const raw = Number(req.headers.get("x-audio-seconds"));
-          return await heard(checked.body as Uint8Array, mime, Number.isFinite(raw) && raw > 0 ? raw : undefined, clipFacts(req.headers.get("x-live"), req.headers.get("x-live-ms")));
+          return await heard(checked.body as Uint8Array, mime, Number.isFinite(raw) && raw > 0 ? raw : undefined, clipFacts(req.headers.get("x-live"), req.headers.get("x-live-ms")), req.headers.get("x-wake") === "1");
         }
         return route === "DELETE key" ? await removeKey(KEY_ROUTE.exec(trim(pathname))?.[1]) : await postFiles(checked.body);
       } catch (err) {

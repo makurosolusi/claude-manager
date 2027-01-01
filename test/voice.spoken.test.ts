@@ -29,6 +29,21 @@ describe("spoken owner messages", () => {
     expect(file).not.toContain("prom"); // a hash, never the text
   });
 
+  test("a called send records aloud and reaches voiceOwner with it; without owner it does neither", async () => {
+    const manager = { id: "m7" } as ManagerRecord;
+    const reg = { status: () => ({ manager, events: [], openCalls: [], approvals: [] }), send: async () => undefined } as unknown as ManagerRegistry;
+    const seen: unknown[] = [];
+    const h = buildHandlers({ registry: reg, approvals: {} as never, subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null, voiceOwner: (...a) => void seen.push(a) });
+    const send = (args: Record<string, unknown>) => h.send!({ managerId: "m7", uuid: crypto.randomUUID(), text: "cek build", dictated: true, aloud: true, ...args } as never, {} as HandlerContext);
+    const entry = () => JSON.parse(readFileSync(spokenPath(), "utf8")).m7;
+    await send({ owner: false });
+    expect(entry()).not.toHaveProperty("aloud");
+    expect(seen).toEqual([]);
+    await send({ owner: true });
+    expect(entry().aloud).toBe(true);
+    expect(seen).toEqual([["m7", "cek build", true, true]]);
+  });
+
   test("the hook adds the line only for that exact prompt, that manager, within 10 minutes", () => {
     const now = 1_800_000_000_000;
     recordSpoken("m2", "tolong cek build", noLog, now);

@@ -19,6 +19,8 @@ export interface ListenDeps {
   lang: string;
   /** The audio is a part of a longer recording: short answers at its edges are kept (speech.clean.ts). */
   keepEdges?: boolean;
+  /** Words the recogniser should expect. */
+  prompt?: string;
   health: SpeechHealth;
   /** Instead of the engine of this computer (tests). */
   fetch?: typeof fetch;
@@ -31,6 +33,9 @@ export interface ListenDeps {
   /** The files of this computer (tests: never the network). */
   files?: LocalFiles;
 }
+
+/** The words a check for a call expects. */
+export const WAKE_PROMPT = "Hai manager. Oke manager.";
 
 const FILE_NAMES: Readonly<Record<string, string>> = {
   "audio/webm": "voice.webm", "video/webm": "voice.webm",
@@ -74,6 +79,7 @@ async function ask(model: string, audio: Uint8Array, mime: string, file: string,
   form.append("language", d.lang);
   form.append("response_format", "verbose_json");
   form.append("temperature", "0");
+  if (d.prompt) form.append("prompt", d.prompt);
   const res = await speechCall(`${LOCAL_BASE}/audio/transcriptions`, { method: "POST", body: form }, NO_KEY, { fetch: d.fetch, timeoutMs, now: d.now });
   const json = (await res.json().catch(() => null)) as { text?: unknown; duration?: unknown } | null;
   if (!json || typeof json.text !== "string") throw new SpeechCallError("server", "answered without a transcript");

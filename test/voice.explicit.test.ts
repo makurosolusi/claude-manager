@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { SAY } from "../src/speech/speech.listen.ts";
 import { FALLBACK_VOICES, VOICE_DEFAULTS, type VoiceSettings } from "../src/voice/voice.config.ts";
-import { EXPLICIT_PER_HOUR, genderOfMatch, NO_TELEGRAM_WHY, SAMPLES_GAP_MS } from "../src/voice/voice.explicit.ts";
+import { EXPLICIT_PER_HOUR, genderOfMatch, GREET_SPEECH, NO_TELEGRAM_WHY, SAMPLES_GAP_MS } from "../src/voice/voice.explicit.ts";
 import { SPOKEN_MS_PER_CHAR } from "../src/voice/voice.floor.ts";
 import { startVoice } from "../src/voice/voice.host.ts";
 import type { BrowserClip } from "../src/voice/voice.types.ts";
@@ -437,5 +437,21 @@ describe("test and preview still answer through the engine", () => {
     expect(r.ok).toBe(true);
     expect(h.host.clip(r.id!)).not.toBeNull();
     expect(h.speech[0]!.voice).toBe("M1");
+  });
+
+  test("greet takes the next sentence each time, in the owner's voice, with no gap and no cap", async () => {
+    const h = rig({ voice: "M2", maxPerHour: 0 });
+    const said: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const r = await h.host.handlers["voice.greet"]();
+      expect(r.ok).toBe(true);
+      expect(await h.host.handlers["voice.clip"]({ id: r.id! })).not.toBeNull();
+      said.push(r.id!);
+    }
+    expect(new Set(said).size).toBe(4);
+    expect(h.speech.map((s) => s.input)).toEqual([...GREET_SPEECH.id, GREET_SPEECH.id[0]!]);
+    expect(h.speech.every((s) => s.voice === "M2")).toBe(true);
+    h.token = null;
+    expect(await h.host.handlers["voice.greet"]()).toEqual({ ok: false, ms: 0, error: SAY.cantHere });
   });
 });

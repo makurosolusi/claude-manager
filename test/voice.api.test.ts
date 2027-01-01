@@ -132,6 +132,16 @@ describe("POST /api/voice/test and /seen", () => {
     expect((await send("POST", "/api/voice/preview", { voice: "F1" }, { agent: true })).status).toBe(409);
   });
 
+  test("a greeting passes through to the host; an agent may not ask for one", async () => {
+    reply = () => ({ ok: true, ms: 200, id: "clip-2" });
+    expect((await send("POST", "/api/voice/greet", {})).body).toEqual({ ok: true, ms: 200, id: "clip-2" });
+    expect(calls).toEqual([{ verb: "voice.greet", args: {}, opts: { timeoutMs: 40_000 } }]);
+    expect((await send("POST", "/api/voice/greet", {}, { agent: true })).status).toBe(409);
+    expect(calls).toHaveLength(1);
+    reply = () => { throw new HostCallError('unknown verb "voice.greet"', 400); };
+    expect((await send("POST", "/api/voice/greet", {})).status).toBe(503);
+  });
+
   test("a host whose voice could not start passes its reason through instead of the update text", async () => {
     reply = () => ({ ...STATUS, running: false, reason: "The voice could not start: boom" });
     const r = await get();

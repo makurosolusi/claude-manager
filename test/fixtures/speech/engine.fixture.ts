@@ -17,7 +17,7 @@ export const fakeFiles = (here = true): LocalFiles & { asked: string[]; there: b
   return f;
 };
 
-export interface EngineCall { path: string; model: unknown; lang?: unknown; voice?: unknown; input?: unknown }
+export interface EngineCall { path: string; model: unknown; lang?: unknown; prompt?: unknown; voice?: unknown; input?: unknown }
 export function fakeEngine() {
   const e = {
     /** Every address asked that is not this computer's engine; each one threw. */
@@ -34,7 +34,8 @@ export function fakeEngine() {
       const path = url.slice(LOCAL_BASE.length);
       const form = init.body instanceof FormData ? init.body : null;
       const json = form ? null : (JSON.parse(String(init.body)) as Record<string, unknown>);
-      e.calls.push({ path, model: form ? form.get("model") : json!.model, ...(form ? { lang: form.get("language") } : { voice: json!.voice, input: json!.input }) });
+      const prompt = form?.get("prompt");
+      e.calls.push({ path, model: form ? form.get("model") : json!.model, ...(form ? { lang: form.get("language"), ...(prompt ? { prompt } : {}) } : { voice: json!.voice, input: json!.input }) });
       if (e.status !== 200) return new Response("no", { status: e.status });
       return form ? Response.json({ text: e.text, duration: 4 }) : new Response(WAV);
     }) as unknown as typeof fetch,
