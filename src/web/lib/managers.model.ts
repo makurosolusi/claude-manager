@@ -38,6 +38,8 @@ export interface ChatMessage {
   own?: true;
   /** Where each task's part of `text` begins (topic.mark.ts); unset when none. */
   marks?: TopicMark[];
+  /** What its `[re:…]` marks name: the first six hex digits of a message's uuid; unset when none. */
+  refs?: string[];
   /** His row: what became of it. An answer: `app` when the app began its turn and it names a task. Unset when not known (turn.links.ts). */
   link?: RowLink;
   /** An answer: uuids of his messages it is for. */
@@ -159,7 +161,7 @@ function applyMessage(s: ChatState, ev: Extract<UiEvent, { type: "message" }> & 
   const { [ev.msgId]: _done, ...streaming } = s.streaming;
   const prior = s.messages.find((m) => m.id === ev.msgId);
   // An older host sends the markers inside the text.
-  const said = ev.marks ? { text: ev.text, marks: ev.marks } : takeMarks(ev.text);
+  const said = ev.marks || ev.refs ? { text: ev.text, marks: ev.marks ?? [], refs: ev.refs } : takeMarks(ev.text);
   if (prior) {
     const newTools = ev.toolUses.filter((t) => !prior.toolIds.includes(t.id));
     const newText = said.text !== "" && !prior.text.includes(said.text);
@@ -167,18 +169,19 @@ function applyMessage(s: ChatState, ev: Extract<UiEvent, { type: "message" }> & 
     const from = prior.text ? prior.text.length + 1 : 0;
     const newMarks = (newText || said.text === "" ? said.marks : []).map((m) => ({ ...m, at: m.at + from }))
       .filter((m) => !prior.marks?.some((p) => p.at === m.at && p.id === m.id));
-    if (!newTools.length && !newText && !newMarks.length && !(ev.error && !prior.error)) return s;
+    const newRefs = (said.refs ?? []).filter((r) => !prior.refs?.includes(r));
+    if (!newTools.length && !newText && !newMarks.length && !newRefs.length && !(ev.error && !prior.error)) return s;
     const tools = { ...s.tools };
     for (const t of newTools) tools[t.id] ??= openTool(t, ev.at);
     const text = newText ? (prior.text ? `${prior.text}\n${said.text}` : said.text) : prior.text;
     const toolAt = { ...prior.toolAt, ...Object.fromEntries(newTools.map((t) => [t.id, text.length])) };
-    const merged: ChatMessage = { ...prior, text, toolIds: [...prior.toolIds, ...newTools.map((t) => t.id)], toolAt, ...(newMarks.length ? { marks: [...(prior.marks ?? []), ...newMarks] } : {}), ...(ev.error ? { error: ev.error } : {}), ...(ev.model && !prior.model ? { model: ev.model } : {}) };
+    const merged: ChatMessage = { ...prior, text, toolIds: [...prior.toolIds, ...newTools.map((t) => t.id)], toolAt, ...(newMarks.length ? { marks: [...(prior.marks ?? []), ...newMarks] } : {}), ...(newRefs.length ? { refs: [...(prior.refs ?? []), ...newRefs] } : {}), ...(ev.error ? { error: ev.error } : {}), ...(ev.model && !prior.model ? { model: ev.model } : {}) };
     return { ...s, streaming, servedModel: ev.model ?? s.servedModel, tools, retry: null, turn: "running", messages: s.messages.map((m) => (m === prior ? merged : m)) };
   }
   const tools = { ...s.tools };
   for (const t of ev.toolUses) tools[t.id] ??= openTool(t, ev.at);
   const toolAt = Object.fromEntries(ev.toolUses.map((t) => [t.id, said.text.length]));
-  const msg: ChatMessage = { id: ev.msgId, role: "assistant", text: said.text, toolIds: ev.toolUses.map((t) => t.id), toolAt, ...(said.marks.length ? { marks: said.marks } : {}), ...atOf(ev.at), ...(ev.error ? { error: ev.error } : {}), ...(ev.model ? { model: ev.model } : {}) };
+  const msg: ChatMessage = { id: ev.msgId, role: "assistant", text: said.text, toolIds: ev.toolUses.map((t) => t.id), toolAt, ...(said.marks.length ? { marks: said.marks } : {}), ...(said.refs?.length ? { refs: said.refs } : {}), ...atOf(ev.at), ...(ev.error ? { error: ev.error } : {}), ...(ev.model ? { model: ev.model } : {}) };
   return { ...s, streaming, servedModel: ev.model ?? s.servedModel, tools, retry: null, turn: "running", messages: [...s.messages, msg] };
 }
 
@@ -200,8 +203,8 @@ export function endTurn(s: ChatState): ChatState {
   return {
     ...s, turn: "idle", pending: [], retry: null, streaming: {},
     messages: [...s.messages, ...cut.map(([id, x]): ChatMessage => {
-      const { text, marks } = takeMarks(x.text);
-      return { id, role: "assistant", text, toolIds: [], ...(marks.length ? { marks } : {}) };
+      const { text, marks, refs } = takeMarks(x.text);
+      return { id, role: "assistant", text, toolIds: [], ...(marks.length ? { marks } : {}), ...(refs ? { refs } : {}) };
     })],
     tools: open.length ? { ...s.tools, ...Object.fromEntries(open.map((t) => [t.id, { ...t, status: "error" as const, preview: "It stopped before this finished." }])) } : s.tools,
   };

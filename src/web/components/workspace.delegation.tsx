@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Check, ChevronRight, FileDiff, PanelRight } from "lucide-react";
+import type { Topic } from "../../board/board.types.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
@@ -12,7 +13,9 @@ import { Prose } from "@/components/workspace.message.tsx";
 import { Elapsed, Face, STATE_TONE } from "@/components/workspace.team.tsx";
 import { StateLead, WorkerTree } from "@/components/workspace.worker.tree.tsx";
 import { ActMark } from "@/components/act.mark.tsx";
+import { TopicOpen } from "@/components/topic.tag.tsx";
 import { actOfTool } from "@/lib/act.ts";
+import { onlyTopic, type CallTopics } from "@/lib/answer.topic.ts";
 import type { Handoff } from "@/lib/answer.shape.ts";
 import { fmtInt, fmtTokens, fmtUsd, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
@@ -77,7 +80,7 @@ const DoneStatus = ({ manager }: { manager?: string }) => (
 );
 
 /** One hand-off: the bot's face and name, its task and live state; opens to its steps, the files it touched, its cost and its result. */
-export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCall; worker?: WorkerView; steps?: WorkerGroup; ctx?: CardContext }) {
+export function DelegatedCard({ call, worker, steps, ctx = {}, topic }: { call: ToolCall; worker?: WorkerView; steps?: WorkerGroup; ctx?: CardContext; topic?: Topic }) {
   const d = delegationOf(call)!;
   const kids = childrenOf(call.id, ctx.workers ?? null);
   const waiting = runningUnder(call.id, ctx.workers ?? null).length;
@@ -113,6 +116,8 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
           {task && <span className="truncate text-xs text-muted-foreground">{task}</span>}
           {/* One line for both, kept blank between two steps: the card keeps its height while the helper works. */}
           {(now || note || state === "working") && <span className={`truncate text-xs ${now ? "text-tone-info-fg" : "text-muted-foreground"}`}>{now ? `${now}…` : note ? noteLine(note, d.worker ?? worker?.name ?? nick) : " "}</span>}
+          {/* Its click opens the request, not the card. */}
+          {topic && <span data-topic={topic.id} onClick={(e) => e.preventDefault()} className="mt-0.5 flex w-fit max-w-full text-xs text-muted-foreground select-none"><TopicOpen topic={topic} hidePaths={ctx.hidePaths} /></span>}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
           {entry && entry.files.length > 0 && <span className="max-sm:hidden">{t.files(entry.files.length)}</span>}
@@ -159,11 +164,11 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
 }
 
 /** The delegation cards of one reply. */
-export function DelegatedCards({ handoffs, groups, ctx }: { handoffs: readonly Handoff[]; groups: WorkerGroup[]; ctx?: CardContext }) {
+export function DelegatedCards({ handoffs, groups, ctx, about }: { handoffs: readonly Handoff[]; groups: WorkerGroup[]; ctx?: CardContext; about?: CallTopics }) {
   if (handoffs.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">
-      {handoffs.map(({ call, worker }) => <DelegatedCard key={call.id} call={call} worker={worker} steps={groups.find((g) => g.parentToolUseId === call.id)} ctx={ctx} />)}
+      {handoffs.map(({ call, worker }) => <DelegatedCard key={call.id} call={call} worker={worker} steps={groups.find((g) => g.parentToolUseId === call.id)} ctx={ctx} topic={onlyTopic(about, call.id)} />)}
     </div>
   );
 }

@@ -63,7 +63,7 @@ const click = (name: string) => {
   flushSync(() => props.onClick({ currentTarget: { focus: () => void focused.push(name), isConnected: true } }));
 };
 
-const report = <VoicedText voice="report" text="x" parts={[{ topic: topics[0]!, text: "Form done.", named: true }, { topic: topics[1]!, text: "Report done.", named: true }, { topic: topics[0]!, text: "More.", named: true }]} />;
+const report = <VoicedText voice="report" text="x" parts={[{ kind: "request", topic: topics[0]!, text: "Form done." }, { kind: "request", topic: topics[1]!, text: "Report done." }, { kind: "request", topic: topics[0]!, text: "More." }]} />;
 
 function Kept() {
   const keep = useKeptRows();

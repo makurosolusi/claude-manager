@@ -9,8 +9,7 @@ import { COMPACT_TEXT, commandLine,LOCAL_OUTPUT_RE, SUMMARY_RE, summaryPreview }
 import type { RowLink } from "../host/turn.links.ts";
 import { parsePick, PICK_MARK, PICK_TOOL } from "../needs/pick.types.ts";
 import { parseProof, PROOF_MARK, PROOF_TOOL } from "../proofs/proofs.types.ts";
-import { explicitRef } from "../tasks/tasks.link.ts";
-import { parentOf } from "../tasks/tasks.mirror.ts";
+import { tasksNamed } from "./call.tasks.ts";
 import { peerText } from "./peer.message.ts";
 import { saidBlocks } from "./said.blocks.ts";
 import { takeBlockMarks, type TopicMark } from "./topic.mark.ts";
@@ -48,6 +47,8 @@ export interface UiMessage {
   summary?: string;
   /** Where each task's part of `text` begins (topic.mark.ts); absent when none. */
   marks?: TopicMark[];
+  /** What its `[re:…]` marks name: the first six hex digits of a message's uuid; absent when none. */
+  refs?: string[];
   /** Names of the tools the assistant called in this entry. */
   tools: string[];
   /** Its Agent/Task calls (hand-offs to a worker), so a reloaded chat still shows who got which task; absent when none. */
@@ -68,7 +69,7 @@ export interface UiMessage {
 export const isSaid = (m: UiMessage): m is UiMessage & { role: "user" | "assistant" } => m.role !== "notice";
 
 /** One non-Agent tool call as a reloaded chat lists it. */
-export interface TranscriptStep { id: string; name: string; input: Record<string, string | object[]>; /** The task the call names (`taskOf`). */ task?: number; /** Images its result returned (a screenshot); absent when none. */ images?: AttachmentRef[]; /** Set when the call failed, as on a live one. */ status?: "error"; /** The error of a failed call, or the result line a `proof_share` or pick card is drawn from. */ preview?: string }
+export interface TranscriptStep { id: string; name: string; input: Record<string, string | object[]>; /** The task the call names (`taskOf`). */ task?: number; /** All of them, when it names several. */ tasks?: number[]; /** Images its result returned (a screenshot); absent when none. */ images?: AttachmentRef[]; /** Set when the call failed, as on a live one. */ status?: "error"; /** The error of a failed call, or the result line a `proof_share` or pick card is drawn from. */ preview?: string }
 /** Input fields a step line may show, first match wins (never a file's content or a prompt). */
 const STEP_KEYS = ["command", "file_path", "notebook_path", "pattern", "description", "url", "query"] as const;
 const STEP_INPUT_MAX = 300;
@@ -168,7 +169,7 @@ export function toMessage(e: Json, offset: number, showUserText: boolean, sessio
   }
   if (e.type !== "assistant" || e.message?.model === "<synthetic>") return null;
   const blocks = saidBlocks(e);
-  const { text, marks } = takeBlockMarks(blocks.filter((b) => b?.type === "text").map((b) => String(b.text ?? "")), "\n");
+  const { text, marks, refs } = takeBlockMarks(blocks.filter((b) => b?.type === "text").map((b) => String(b.text ?? "")), "\n");
   const uses = blocks.filter((b) => b?.type === "tool_use" && str(b.name));
   const tools = uses.map((b) => b.name as string);
   const agents = uses.filter((b) => (b.name === "Agent" || b.name === "Task") && str(b.id)).map((b) => ({ id: b.id as string, input: agentInput(b.input), ...taskOf(b) }));
@@ -181,15 +182,13 @@ export function toMessage(e: Json, offset: number, showUserText: boolean, sessio
   });
   const kept = marks.filter((m) => m.at < MAX_TEXT_CHARS);
   const mid = str(e.message?.id);
-  return text || tools.length ? { id, ...(mid ? { mid } : {}), role: "assistant", ts, text: cut(text),...(kept.length ? { marks: kept } : {}), tools,...(agents.length ? { agents } : {}), ...(steps.length ? { steps } : {}) } : null;
+  return text || tools.length ? { id, ...(mid ? { mid } : {}), role: "assistant", ts, text: cut(text),...(kept.length ? { marks: kept } : {}), ...(refs ? { refs } : {}), tools,...(agents.length ? { agents } : {}), ...(steps.length ? { steps } : {}) } : null;
 }
 
-/** `{ task }` when a tool call names one: `task: T-n` or `parent: T-n` in what it says, else the task a filing merges into. */
-function taskOf(call: Json): { task?: number } {
-  const i = (call.input && typeof call.input === "object" ? call.input : {}) as Json;
-  const said = [i.description, i.prompt, i.message].filter((v) => typeof v === "string").join("\n");
-  for (const ref of [explicitRef(said), parentOf(said)]) if (ref && "id" in ref) return { task: ref.id };
-  return String(call.name).endsWith("__request_file") && Number.isInteger(i.into) ? { task: i.into } : {};
+/** `{ task }` when a tool call names one (call.tasks.ts); `tasks` too when it names several. */
+function taskOf(call: Json): { task?: number; tasks?: number[] } {
+  const tasks = tasksNamed(String(call.name), call.input);
+  return tasks.length ? { task: tasks[0], ...(tasks.length > 1 ? { tasks } : {}) } : {};
 }
 
 /** The card fields of an Agent/Task input (never the prompt, which can be long and private), each cut like message text. */
