@@ -4,7 +4,7 @@ import { kindOf, warningOf } from "../src/web/lib/rec.hosted.ts";
 import { RecordingPillView, type PillProps } from "../src/web/components/recording.pill.tsx";
 import { StopButton } from "../src/web/components/recording.start.tsx";
 import { RecorderBigView } from "../src/web/components/recording.wave.tsx";
-import { atOf, clampAt, covers, defaultAt, EDGE_PX, fractionOf, placeFor, readPlace, stepFree, writePlace, type Keep } from "../src/web/lib/rec.place.ts";
+import { atOf, clampAt, covers, defaultAt, EDGE_PX, fractionOf, placeFor, readKeep, readPlace, stepFree, writePlace, type Keep } from "../src/web/lib/rec.place.ts";
 import { createHistory, KEPT, levelOf, QUIET_MS, quietAfter, TICK_MS } from "../src/web/lib/rec.wave.ts";
 import { createStage } from "../src/web/lib/rec.stage.ts";
 import { REC_SAY } from "../src/web/lib/rec.recorder.ts";
@@ -45,6 +45,18 @@ describe("where the recorder stands", () => {
     const keep = [box(0, 0, 390, 200), box(0, 200, 390, 200, false)];
     const at = placeFor(defaultAt(size, win), size, win, keep);
     expect(covers(at, size, keep[0]!)).toBe(false);
+  });
+  test("the sign of an open microphone in the top bar is kept off as a whole, its words too", () => {
+    const g = globalThis as unknown as { document: unknown; innerWidth: number; innerHeight: number }, old = { document: g.document, innerWidth: g.innerWidth, innerHeight: g.innerHeight };
+    const at = (x: number, w: number) => ({ getBoundingClientRect: () => ({ left: x, top: 8, width: w, height: 32 }), contains: () => false, closest: () => null });
+    const ear = at(740, 304), turnOff = at(976, 68), self = at(455, 515);
+    const drawn: [string, object][] = [["[data-wake-pill]", ear], ["button", turnOff]];
+    Object.assign(g, { innerWidth: 1440, innerHeight: 813, document: { querySelectorAll: (sel: string) => drawn.flatMap(([is, el]) => (sel.split(", ").includes(is) ? [el] : [])), elementsFromPoint: () => [] } });
+    try {
+      const keep = readKeep(self as unknown as Element, false, false);
+      expect(keep).toEqual([{ x: 740, y: 8, w: 304, h: 32, fixed: true }]);
+      expect(covers({ x: 455, y: 8 }, { w: 515, h: 32 }, keep[0]!)).toBe(true);
+    } finally { Object.assign(g, old); }
   });
   test("a free place he chose is kept exactly", () => {
     const win = { w: 1440, h: 900 };

@@ -94,8 +94,8 @@ const CONTROLS = "a, button, summary, input, textarea, select, [contenteditable=
 const PANELS = "dialog[open], [role=dialog]";
 /** What stays where it is while the page scrolls. */
 const FIXED = `header, nav, ${PANELS}`;
-/** Read as a whole: the chat's bottom block, the robot, a panel's title row (it is dragged by it) and the words in a top bar. */
-const WHOLE = `${COMPOSER_STACK_SELECTOR}, [${COMPANION_ATTR}], [role=dialog] > header, header :is(h1, h2, p)`;
+/** Read as a whole: the chat's bottom block, the robot, a panel's title row (it is dragged by it), the words in a top bar and its signs of an open microphone, whose words are no button. */
+const WHOLE = `${COMPOSER_STACK_SELECTOR}, [${COMPANION_ATTR}], [role=dialog] > header, header :is(h1, h2, p), [data-wake-pill], [data-talk-pill]`;
 
 export const boxOf = (el: Element): Box => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
 export const onScreen =(b: Box): boolean => b.w > 0 && b.h > 0 && b.x < innerWidth && b.y < innerHeight && b.x + b.w > 0 && b.y + b.h > 0;
