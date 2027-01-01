@@ -102,6 +102,7 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
   const requests = useRequestsCard(true,board?.journeys, { project: data.root, hidePaths: data.hidePaths, readOnly: run.readOnly === true, onAsk: data.onAsk, listed }, requestsSearch, plan?.journeys);
   // No board yet: the chat page does not say why, the read beside it, of the same server, does.
   const boardFail = board ? null : requests.facts.fail;
+  const connection = useConnectionCard(!off("connection"), run.managerId);
   const cards: Record<DockCardId, CardView> = {
     video: { facts: { content: !!video.site, still: true }, meta: video.site ? SITES[video.site].name : "", body: <VideoBody video={video} /> },
     // Work in progress is news also while the chat runs: Working now says who, this says which tasks.
@@ -117,7 +118,7 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
     requests,
     needs,
     since: useSinceCard(!off("since"), run.readOnly === true),
-    connection: useConnectionCard(!off("connection"), run.managerId),
+    connection,
     now: nowCard({ ...run, hints: useNowHints(!off("now") && run.bots.length > 0, run.managerId) }, team, others, picture && !off("browser") ? <HerePicture list={browsers} chat={run.managerId} /> : undefined),
     terminal: useTerminalCard(!off("terminal"), files?.root, data.onLeave),
     coming,
@@ -133,7 +134,7 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
   const asked = new Set(needItems.map((i) => i.taskId));
   const stuck = work?.stuck.filter((s) => !asked.has(taskNumber(s.id) ?? -1)).length ?? 0;
   return {
-    cards, prefs, brief: needs.brief, due: coming.due, reminders: coming.reminders, stuck, ready: requests.ready,
+    cards, prefs, brief: needs.brief, due: coming.due, reminders: coming.reminders, stuck, tokens: connection.tokens, ready: requests.ready,
     working: nowFacts(run, waits).working,
     /** How many wait for him as Working now sees it, here and in other chats. */
     waiting: nowFacts(run, waits).waiting + others.filter((r) => r.waits).length,

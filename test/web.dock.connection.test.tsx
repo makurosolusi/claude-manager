@@ -43,7 +43,7 @@ const realFetch = globalThis.fetch;
 let restore = () => {};
 let box: HTMLElement;
 let root: Root;
-let card: CardView;
+let card: CardView & { tokens?: "out" | "almost" | null };
 let n = 0;
 let chat = "";
 
@@ -110,12 +110,44 @@ describe("the card with a quota", () => {
     expect(text()).toContain("100% used used up 0 left");
     expect(text()).not.toContain("Runs out");
     expect(html()).toMatch(/<SPAN class="text-2xl[^"]*text-tone-danger-fg">100%/);
+    // Its last call went well, yet it cannot take the next one.
+    expect(text()).toContain("Work proxy Tokens used up");
+    expect(text()).not.toContain("Connected");
+    expect(text()).toContain("Use another connection");
+    expect(text()).not.toContain("All connections");
+    expect(card.tokens).toBe("out");
   });
 
-  test("from 95% it says almost used up; a speed not yet known is said; a far end is not dated", async () => {
+  test("from 95% it says almost used up; a speed and an end not yet known are being worked out", async () => {
     await shows(meter({ quota: quota({ usedPct: 95, perHour: null, emptyAt: null }) }));
     expect(text()).toContain("95% used almost used up");
-    expect(text()).toContain("Speed not known yet");
+    expect(text()).toContain("Speed being worked out Runs out being worked out");
+    expect(text()).toContain("Work proxy Connected");
+    expect(card.tokens).toBe("almost");
+  });
+
+  test("the headline is told of a shortage only by numbers from now", async () => {
+    await shows(meter({ quota: quota({ usedPct: 94.9 }) }));
+    expect(card.tokens).toBeNull();
+    for (const told of ["late", "paused", "untold", "unlimited"] as const) {
+      chat = `${chat}-${told}`;
+      await shows(meter({ told, quota: quota({ left: 0, usedPct: 100 }) }));
+      expect([told, card.tokens]).toEqual([told, null]);
+    }
+  });
+
+  test("the last real call with its time; a state worse than connected keeps its own badge", async () => {
+    await shows(meter({ entry: entry({ lastOk: iso(new Date(2027, 0, 1, 18, 58).getTime()) }) }));
+    expect(plain()).toContain("Last real call: ok at 18:58");
+    chat = `${chat}-b`;
+    await shows(meter({ told: "late", entry: entry({ health: { status: "dead", reason: "billing" } as ConnEntryView["health"] }) }));
+    expect(text()).toContain("Work proxy No balance left");
+    expect(text()).not.toContain("Not answering");
+  });
+
+  test("a reading of this moment is just now", async () => {
+    await shows(meter({ quota: quota({ at: iso(NOW - 2_000) }) }));
+    expect(text()).toContain("updated just now");
   });
 
   test("the run-out day within a week, and beyond it", async () => {
@@ -134,8 +166,8 @@ describe("the card with a quota", () => {
       inUse: false, entry: entry({ usedBy: { host: true, managers, workers: [...workers, { id: "d", name: "d", managerId: "x" }] } }),
       central: { fiveHour: { pct: 42, resetsAt: iso(new Date(2027, 0, 1, 22, 10).getTime()), at }, sevenDay: { pct: 12, resetsAt: iso(new Date(2027, 0, 4, 9, 0).getTime()), at } },
     }));
-    expect(plain()).toContain("Central account5 hours · resets 22:1042%");
-    expect(plain()).toContain("7 days · resets Mon 4 Jan12%");
+    expect(plain()).toContain("Limits of the central account5 hours · refills 22:1042%");
+    expect(plain()).toContain("7 days · refills Mon 4 Jan12%");
     expect(plain()).toContain("Used by this chat · 3 helpers · 2 other chats");
     expect(plain()).toContain("used once this chat starts");
     expect(html().match(/role="meter"/g)).toHaveLength(3);
@@ -143,9 +175,9 @@ describe("the card with a quota", () => {
 
   test("an absent window and an empty part are left out", async () => {
     await shows(meter({ entry: entry({ usedBy: { host: true, managers: [{ id: "x", name: "x" }], workers: [] } }), central: { sevenDay: { pct: 12, resetsAt: null, at: iso(NOW) } } }));
-    expect(plain()).toContain("Central account7 days12%");
+    expect(plain()).toContain("Limits of the central account7 days12%");
     expect(plain()).not.toContain("5 hours");
-    expect(plain()).not.toContain("resets");
+    expect(plain()).not.toContain("refills");
     expect(plain()).toContain("Used by 1 other chat");
     expect(plain()).not.toContain("this chat");
     expect(plain()).not.toContain("helper");
@@ -154,8 +186,11 @@ describe("the card with a quota", () => {
   test("a late proxy keeps the numbers and says from when", async () => {
     await shows(meter({ told: "late", quota: quota({ at: iso(new Date(2027, 0, 1, 19, 43).getTime()) }) }));
     expect(plain()).toContain("87%");
-    expect(plain()).toContain("the proxy did not answer just now · numbers from 19:43");
+    expect(plain()).toContain("the connection does not answer · numbers from 19:43");
     expect(plain()).not.toContain("updated");
+    // Old numbers raise no alarm, and the badge does not say that all is well.
+    expect(text()).toContain("Work proxy Not answering, trying again");
+    expect(html()).toMatch(/<SPAN class="text-2xl[^"]*text-muted-foreground">87%/);
   });
 
   test("a paused connection keeps its last numbers, without a speed or a run-out time", async () => {
@@ -199,7 +234,7 @@ describe("case 4: without a quota it is a tile with one line and no bar", () => 
     ["untold", { told: "untold", quota: null }, "this connection does not report its token use"],
     ["login", { told: "untold", quota: null, entry: entry({ kind: "login", baseUrl: null }) }, "Claude login: its limits are in Usage"],
     ["paused before any number", { told: "paused", quota: null, entry: entry({ paused: true }) }, "this connection is paused"],
-    ["late before any number", { told: "late", quota: null }, "the proxy did not answer just now"],
+    ["late before any number", { told: "late", quota: null }, "the connection does not answer"],
   ];
   for (const [name, over, line] of cases) {
     test(name, async () => {
@@ -216,7 +251,7 @@ describe("case 4: without a quota it is a tile with one line and no bar", () => 
   test("the central account is shown also where no tokens are counted", async () => {
     await shows(meter({ told: "unlimited", quota: null, central: { fiveHour: { pct: 91, resetsAt: null, at: iso(NOW) } } }));
     expect(plain()).toContain("no token limit");
-    expect(plain()).toContain("Central account5 hours91%");
+    expect(plain()).toContain("Limits of the central account5 hours91%");
     expect(html().match(/role="meter"/g)).toHaveLength(1);
   });
 
