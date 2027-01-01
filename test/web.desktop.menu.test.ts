@@ -43,6 +43,16 @@ describe("the menu and the search", () => {
       }
     }
   });
+  test("its row says it is about the mouse and keyboard, following the language; other rows keep their hint", () => {
+    const pages = (q: string) => mergeItems(q, [], []).filter((i) => i.group === "Pages");
+    const row = (q: string, href: string) => pages(q).find((i) => i.href === href)!;
+    for (const [lang, q, hint] of [["id", "mouse dan key", "mouse dan keyboard"], ["en", "hands", "mouse & keyboard"]] as const) {
+      setCurrentLang(lang);
+      expect(pages(q).map((i) => [i.label, i.hint])).toEqual([[DESKTOP_NAME, hint]]);
+      expect(row("browser", "#/browser").hint).toBeUndefined();
+      expect(row("roles", "#/roles").hint).toBe("Team");
+    }
+  });
   test("the link map and the feature map name the page and the command", async () => {
     expect((await linkMap()).find((r) => r.path === "/desktop")).toMatchObject({ sidebar: `Work > ${DESKTOP_NAME}`, command: "claude-manager desktop see" });
     expect(FEATURES.find((f) => f.id === "desktop")).toMatchObject({ commands: ["desktop"], pages: ["/desktop"] });

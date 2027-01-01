@@ -34,7 +34,7 @@ const STATES: [State, Partial<DesktopStatus>, Record<Lang, [string, string[]]>][
   ["unsupported", {}, { en: ["Not available on this computer yet.", []], id: ["Belum tersedia di komputer ini.", []] }],
   ["off", {}, { en: ["Agents can use the mouse and keyboard", ["Turn on"]], id: ["Agent bisa memakai mouse dan keyboard", ["Nyalakan"]] }],
   ["needs-grant", { grants: { ax: false, screen: false } }, { en: ["Turn on two switches", ["Turn off", "Open settings", "Open settings"]], id: ["Nyalakan dua sakelar", ["Matikan", "Buka pengaturan", "Buka pengaturan"]] }],
-  ["ready", {}, { en: ["Ready. No agent is using it.", ["Turn off"]], id: ["Siap. Belum ada agent", ["Matikan"]] }],
+  ["ready", {}, { en: ["Ready. No agent is using the mouse and keyboard.", ["Turn off"]], id: ["Siap. Belum ada agent yang memakai mouse dan keyboard.", ["Matikan"]] }],
   ["working", held, { en: ["is using the Mac.", ["Stop"]], id: ["sedang memakai Mac.", ["Hentikan"]] }],
   ["paused", held, { en: ["You have the mouse. The agent is waiting.", ["Stop"]], id: ["Mouse sedang Anda pakai.", ["Hentikan"]] }],
   ["paused", { ...held, behind: "TextEdit", away: "TextEdit" }, {
@@ -65,7 +65,7 @@ describe("hints", () => {
     test(`no-service, reset-failed, old-row and dead in ${lang}`, () => {
       setCurrentLang(lang);
       const noService = draw(view(status({ state: "off", hint: "no-service" })));
-      expect(noService).toContain(lang === "en" ? "to start by itself on this Mac." : "berjalan otomatis di Mac ini.");
+      expect(noService).toContain(lang === "en" ? "Agents can use the mouse and keyboard of this Mac once claude-manager starts by itself on it." : "Agent bisa memakai mouse dan keyboard Mac ini setelah claude-manager berjalan otomatis di sini.");
       expect(noService).not.toContain("Terminal");
       expect(buttons(noService)).toEqual([lang === "en" ? "Set it up" : "Siapkan"]);
       expect(buttons(draw(view(status({ state: "off", hint: "reset-failed" }))))).toEqual([lang === "en" ? "Try again" : "Coba lagi"]);
@@ -79,6 +79,15 @@ describe("hints", () => {
       for (const html of [noService, oldRow, dead]) expect(html).not.toMatch(INSIDE_WORDS);
     });
   }
+  test("an unsupported computer is told it is about the mouse and keyboard, in both languages", () => {
+    for (const [lang, next] of [
+      ["en", "Agents can use the mouse and keyboard of a Mac with macOS 14 or newer."],
+      ["id", "Agent bisa memakai mouse dan keyboard di Mac dengan macOS 14 atau lebih baru."],
+    ] as const) {
+      setCurrentLang(lang);
+      expect(draw(view(status({ state: "unsupported" })))).toContain(next);
+    }
+  });
   test("a permission lost while ready shows only that row", () => {
     setCurrentLang("en");
     const html = draw(view(status({ lost: "screen", grants: { ax: true, screen: false } })));
@@ -265,7 +274,7 @@ describe("failures", () => {
   test("stale keeps the last state; an old server says to update", () => {
     setCurrentLang("en");
     const stale = draw(view(status(), { stale: true }));
-    expect(stale).toContain("Ready. No agent is using it.");
+    expect(stale).toContain("Ready. No agent is using the mouse and keyboard.");
     expect(stale).toContain("Not up to date, trying again.");
     const old = draw(view(status(), { old: true }));
     expect(old).toContain(`Update claude-manager to use ${DESKTOP_NAME}.`);
