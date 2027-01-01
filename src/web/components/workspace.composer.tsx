@@ -340,7 +340,7 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
   /** He pressed Enter while Send was off. */
   const [tried, setTried] = useState(false);
   const notice = tooLong ? [typeof filing === "object" ? filing.error : "", t.tooLong(excess)].filter(Boolean).join(" ")
-    : (typeof filing === "object" ? filing.error : "") || attach.notice || mentions.notice ||againError || (askedSave ? why : null) || (holds || tried || !isSignInFirst(blockedReason) ? blockedReason : null) || (attach.failed ? t.failedUpload : null) || (standing && attach.items.length ? why : null);
+    : (typeof filing === "object" ? filing.error : "") || attach.notice || mentions.notice || againError || (askedSave ? why : null) || (holds || tried || !isSignInFirst(blockedReason) ? blockedReason : null) || (attach.failed ? t.failedUpload : null) || (standing && attach.items.length ? why : null);
   const stay = !notice && standing && attach.items.length > 0;
   const canSend = !starting && !blockedReason && why === null && (goes !== "" || pasted.cards.length > 0 || (!standing && attach.items.some((a) => a.status === "done")));
   const commands = useCommands({ draftKey, sendAway: (words) => (overLimit(words) ? Promise.resolve(false) : deliver(words, { away: true })), empty: () => { setText(""); pasted.set([]); attach.clear(); mentions.clear(); }, text, setText, meta, can, readOnly, canSend, blocked: blockedReason, why, send: () => submit(), managerId, onAside, onNewChat, openPicker: (picker) => openPicker(wrap.current, picker), showList: () => typeSign("/") });

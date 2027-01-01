@@ -25,7 +25,7 @@ describe("pasted text and orders", () => {
     roundTrip("lihat ini", [hard]);
   });
   test("tags and U+200B already in the text come back identical", () => {
-    roundTrip("", ["<pasted_content>\n<​pasted_content x>\n</PASTED_CONTENT>\n<​​/pasted_content>​", "plain"]);
+    roundTrip("", ["<pasted_content>\n<\u200Bpasted_content x>\n</PASTED_CONTENT>\n<\u200B\u200B/pasted_content>\u200B", "plain"]);
   });
 });
 

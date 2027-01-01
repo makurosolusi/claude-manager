@@ -16,11 +16,11 @@ export const firstLine = (text: string): string => /\S[^\r\n]*/.exec(text)?.[0].
 
 // Claude Code's own form of pasted text, which the order detection already leaves out. A tag inside a card gets a U+200B
 // after its `<`, so it cannot end the block and let the rest pass for the owner's words; reading takes that one away.
-const TAG_IN_TEXT = /<(?=​*\/?pasted_content)/gi;
-const MARKED_TAG = /<​(?=​*\/?pasted_content)/gi;
+const TAG_IN_TEXT = /<(?=\u200B*\/?pasted_content)/gi;
+const MARKED_TAG = /<\u200B(?=\u200B*\/?pasted_content)/gi;
 const CLOSE = "\n</pasted_content>";
 
-const block = (text: string): string => `<pasted_content>\n${text.replace(TAG_IN_TEXT, "<​")}${CLOSE}`;
+const block = (text: string): string => `<pasted_content>\n${text.replace(TAG_IN_TEXT, "<\u200B")}${CLOSE}`;
 
 /** The one string of a message: his words, an empty line, then a block per card. */
 export function withPasted(words: string, pasted: readonly string[]): string {
