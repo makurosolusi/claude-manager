@@ -11,6 +11,7 @@ import { isDeliveredPrompt } from "../policy/policy.orders.detect.ts";
 import type { HookInput } from "../policy/policy.types.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
 import { sweepDue } from "../reminders/reminder.store.ts";
+import { TELEGRAM_LABEL } from "../telegram/telegram.label.ts";
 import { SPOKEN_LINE, TALK_LINE, wasSpoken } from "../voice/voice.spoken.ts";
 import { windowsLine } from "../windows/windows.context.ts";
 import { anyDue, eventsBlock } from "./hook.reminders.ts";
@@ -145,7 +146,9 @@ export async function runPromptContextHook(args: string[]): Promise<number> {
       if (!noOrder && anyDue()) await sweepDue(); // the sweep can wait longer than this hook may run
       const first = voiceFirstLine(input, process.env);
       const spoken = spokenLine(input, process.env);
-      out = contextOutput([noOrder, first, spoken, first || spoken ? TALK_LINE : "", closedWindowLine(input, process.env), pendingContext(input, process.env, owned, main)].filter(Boolean).join("\n"));
+      // Only for an answer that is heard: words dictated at the computer with replies off are answered in writing.
+      const heard = first || (spoken && typeof input.prompt === "string" && input.prompt.includes(TELEGRAM_LABEL));
+      out = contextOutput([noOrder, first, spoken, heard ? TALK_LINE : "", closedWindowLine(input, process.env), pendingContext(input, process.env, owned, main)].filter(Boolean).join("\n"));
     }
   } catch (err) {
     failed(err);

@@ -1,6 +1,7 @@
 // The sounds of the trial: voices made once by this computer's own engine, ringtones of macOS, and the timeline they are laid on.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { VOICE_TAKE } from "../../src/speech/local/local.tts.ts";
 
 export const RATE = 48_000;
 /** The level of what is said, and of the room, in dB below full scale. */
@@ -131,7 +132,8 @@ export function shape(s: Sound, x: Float32Array): Float32Array {
   return s.db ? y.map((v) => v * gain) : y;
 }
 
-const pathOf = (dir: string, { db: _, ...s }: Sound): string => join(dir, `${isSpeech(s) ? s.voice : "tone"}-${Bun.hash(JSON.stringify(s)).toString(36)}.wav`);
+// Speech is made again when the voice sounds different (VOICE_TAKE).
+const pathOf = (dir: string, { db: _, ...s }: Sound): string => join(dir, `${isSpeech(s) ? s.voice : "tone"}-${Bun.hash(JSON.stringify(isSpeech(s) ? { ...s, take: VOICE_TAKE } : s)).toString(36)}.wav`);
 
 async function convert(file: string, to: string): Promise<void> {
   const proc = Bun.spawn(["afconvert", "-f", "WAVE", "-d", `LEI16@${RATE}`, "-c", "1", file, to], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });

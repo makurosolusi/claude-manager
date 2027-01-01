@@ -270,6 +270,7 @@ test("the rest fits the piece's last mark, and its length after a sentence or a 
     ["هل؟", 0.55 + 3 * 0.0012],
     ['Dia bilang "halo!"', 0.36 + 18 * 0.0012],
     ["（はい。）", 0.36 + 5 * 0.0012],
+    ["नमस्ते।", 0.36 + 7 * 0.0012],
     [hundred("Satu"), 0.36 + 0.12],
     [`Satu ${"a".repeat(200)}.`, 0.36 + 0.16],
     ["Nah...", 0.55],
@@ -320,9 +321,9 @@ test("warm loads the voice once, also when asked twice at once, and says why it 
 
 test("one sentence a piece; short ones and marks are joined, and a long one stays whole", async () => {
   const { speaker, seen } = setup();
-  const said = async (input: string) => {
+  const said = async (input: string, lang = "id") => {
     seen.said.length = 0;
-    await speaker.speak(ask({ input }));
+    await speaker.speak(ask({ input, lang }));
     return seen.said.map((s) => s.text);
   };
   expect(await said("Sudah selesai. Saya lanjut.")).toEqual(["Sudah selesai. Saya lanjut."]);
@@ -332,6 +333,17 @@ test("one sentence a piece; short ones and marks are joined, and a long one stay
   expect(await said(`Oke. ${THREE[0]} ${THREE[1]}`)).toEqual([`Oke. ${THREE[0]}`, THREE[1]!]);
   const two = ["Ini kalimat pertama yang cukup panjang.", "Ini kalimat kedua yang cukup panjang."];
   expect(await said(two.join(" "))).toEqual(two);
+  const done = ["Pekerjaan yang pertama sudah selesai.", "Andi sedang melanjutkan sisanya."];
+  expect(await said(done.join(" "))).toEqual(done);
+  // The full stop of an abbreviation ends no piece; what follows is long enough to be a piece of its own.
+  for (const [input, lang] of [
+    ["Besok pagi saya akan bertemu dengan dr. Andi di rumah sakit.", "id"],
+    ["Besok pagi saya akan bertemu dengan dr. Andi di rumah sakit umum daerah.", "id"],
+    ["Surat itu sudah saya kirimkan ke PT. Maju Bersama Sejahtera Abadi Sentosa.", "id"],
+    ["Kantor barunya sekarang pindah ke Jl. Merdeka Selatan nomor dua belas.", "id"],
+    ["Tomorrow morning I am going to meet Mr. Smith at the city hospital downtown.", "en"],
+  ] as const) expect(await said(input, lang)).toEqual([input]);
+  expect(await said("dr.")).toEqual(["dr."]);
   for (const input of ["...", " ?! - "]) {
     const err = await failure(speaker.speak(ask({ input })));
     expect([err.status, err.message]).toEqual([400, "There is nothing to say."]);
@@ -438,8 +450,24 @@ test("sound adds up, and no more than 30 seconds of one request is counted", asy
     const long = timed(3);
     long.clock.seconds = 60;
     await long.steps();
-    long.clock.ms += later;
+    const made = long.clock.ms;
+    long.clock.seconds = 0.001;
+    while (long.clock.ms + 1_900 < made + later) {
+      long.clock.ms += 1_900; // the same answer goes on
+      await long.steps("a");
+    }
+    long.clock.ms = made + later;
     expect(await long.steps()).toBe(expected);
+  }
+});
+
+test("a request long after the last sound is a new answer and starts quick", async () => {
+  for (const [later, expected] of [[500, 8], [2_001, 6]] as const) {
+    const { clock, steps } = timed(3);
+    clock.seconds = 60;
+    await steps();
+    clock.ms += later;
+    expect([later, await steps()]).toEqual([later, expected]);
   }
 });
 

@@ -72,6 +72,12 @@ describe("createChunker", () => {
     expect(got[0]!.length).toBeLessThanOrEqual(50);
   });
 
+  test("a cut in a streamed sentence keeps the space before the next delta, so no two words are glued", () => {
+    const c = createChunker({ max: 50 });
+    const got = [...c.push("satu dua tiga empat lima enam tujuh delapan sembilan sepuluh "), ...c.push("sebelas."), ...c.flush()];
+    expect(got.join(" ")).toBe("satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas.");
+  });
+
   test("fenced code is dropped, also when the fence arrives in pieces", () => {
     const out = run(["Ini perubahannya. Kode:\n``", "`ts\nconst a = 1. ", "Not speech.\n```\nSudah ", "selesai semuanya."]);
     expect(out.join(" ")).toBe("Ini perubahannya. Kode: Sudah selesai semuanya.");

@@ -138,7 +138,7 @@ describe("hook processes", () => {
     }
   }, 30_000);
 
-  test("prompt-context: TALK_LINE once with either voice line, never without one, never for a worker", async () => {
+  test("prompt-context: TALK_LINE once when the answer is heard (replies on, or a Telegram voice note), never for a worker", async () => {
     const e = hookEnv();
     try {
       const env = { ...e.env, CLAUDE_MANAGER_HOME: appDir(), CLAUDE_MANAGER_HOST_SESSION: "mgr-talk" };
@@ -156,7 +156,8 @@ describe("hook processes", () => {
       expect(await lines("spoken words", { session_id: "w1", agent_type: "coder", agent_id: "ag1" })).toEqual([0, 0, 0]);
       expect(await lines(`${TELEGRAM_LABEL}\nspoken words`)).toEqual([0, 1, 1]); // a Telegram voice note
       replies(false);
-      expect(await lines("spoken words")).toEqual([0, 1, 1]);
+      expect(await lines("spoken words")).toEqual([0, 1, 0]); // dictated at the computer: he reads the answer
+      expect(await lines(`${TELEGRAM_LABEL}\nspoken words`)).toEqual([0, 1, 1]);
       expect(await lines("typed words")).toEqual([0, 0, 0]);
     } finally {
       e.cleanup();

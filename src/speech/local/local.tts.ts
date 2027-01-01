@@ -2,6 +2,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isAbbreviation } from "../../voice/voice.abbreviations.ts";
 import { createRepair, type Repair } from "./local.files.ts";
 import { EngineError, untilAborted, type Speaker } from "./local.types.ts";
 import { wavOf } from "./local.wav.ts";
@@ -24,6 +25,8 @@ const STEPS_QUICK = 6;
 const PACE_MARGIN = 1.25;
 /** More than this of one request is not counted as still to be played: a long voice note is not played in this queue. */
 const HEARD_MAX_MS = 30_000;
+/** A request this long after the last sound begins a new answer: inside one, the next is already in line. */
+const NEW_ANSWER_MS = 2_000;
 /** A piece shorter than this takes a neighbouring sentence: one word alone is at times said twice. */
 const SHORT_CHARS = 30;
 /** Longer than the engine lives without use (3 minutes), so the voice stays as long as the engine does. */
@@ -206,7 +209,8 @@ function piecesOf(text: string, lang: string): string[] {
   const pieces: string[] = [];
   let piece = "";
   for (const { segment } of new Intl.Segmenter(lang, { granularity: "sentence" }).segment(text)) {
-    if (SAYABLE.test(piece) && SAYABLE.test(segment) && piece.trim().length >= SHORT_CHARS) {
+    const mark = piece.trimEnd().length - 1; // the segmenter also ends a sentence after "dr." before a name
+    if (SAYABLE.test(piece) && SAYABLE.test(segment) && piece.trim().length >= SHORT_CHARS && !(piece[mark] === "." && isAbbreviation(piece, mark))) {
       pieces.push(piece);
       piece = "";
     }
@@ -222,7 +226,7 @@ function restAfter(text: string): number {
   const end = text.replace(CLOSERS, "");
   const longer = Math.min(REST_LENGTH_MAX_SECONDS, text.length * REST_PER_CHAR_SECONDS);
   if (/(…|\.\.\.)$/.test(end)) return REST_TRAILING_SECONDS;
-  if (/[.!。！]$/.test(end)) return REST_SENTENCE_SECONDS + longer;
+  if (/[.!。！।]$/.test(end)) return REST_SENTENCE_SECONDS + longer;
   if (/[?？؟]$/.test(end)) return REST_QUESTION_SECONDS + longer;
   if (end.endsWith(":")) return REST_COLON_SECONDS;
   return /[,;]$/.test(end) ? REST_COMMA_SECONDS : REST_SECONDS;
@@ -270,6 +274,7 @@ export function createSpeaker(deps: Pick<TtsDeps, "files"> & Partial<TtsDeps>): 
   const d: TtsDeps = { load: loadVoice, repair: createRepair(), freeAfterMs: FREE_AFTER_MS, now: () => performance.now(), ...deps };
   let voice: Voice | null = null;
   let heardUntil = 0; // when the sound made so far has been played
+  let madeAt = 0; // when the last sound was finished
   let pace: number | null = null; // ms of work per character per step
   let last: Promise<unknown> = Promise.resolve();
   let rest: ReturnType<typeof setTimeout> | undefined;
@@ -315,6 +320,7 @@ export function createSpeaker(deps: Pick<TtsDeps, "files"> & Partial<TtsDeps>): 
   }
 
   async function soundOf({ text, ...how }: Sentence, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+    if (d.now() - madeAt > NEW_ANSWER_MS) heardUntil = 0; // nobody tells of a stop, so a new answer must not wait on an old one's sound
     const held = await voiceFor(signal);
     // Full quality only when it is ready before the sound made so far has run out.
     const steps = pace !== null && text.length * STEPS * pace * PACE_MARGIN < heardUntil - d.now() ? STEPS : STEPS_QUICK;
@@ -343,6 +349,7 @@ export function createSpeaker(deps: Pick<TtsDeps, "files"> & Partial<TtsDeps>): 
     }
     const whole = joined(sounds);
     heardUntil = Math.max(d.now(), heardUntil) + Math.min((whole.length / rate) * 1000, HEARD_MAX_MS);
+    madeAt = d.now();
     return wavOf(whole, rate);
   }
 

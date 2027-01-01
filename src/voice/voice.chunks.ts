@@ -3,6 +3,7 @@
 // chunk's clause mark (T-827; the second chunk's only in a long sentence, T-2727), or (when a sentence runs past `max`) at
 // a comma or space, so a word, and with it a secret, is never split.
 import { maskText } from "../claude/secret.mask.ts";
+import { isAbbreviation } from "./voice.abbreviations.ts";
 
 export interface ChunkOptions {
   /** The first chunk goes out as soon as it has this many characters at a sentence end, so speech starts early. */
@@ -32,18 +33,10 @@ export const CHUNK_LONG_SENTENCE = 110;
 export const CHUNK_MIN = 80;
 export const CHUNK_MAX = 260;
 
-/** Words whose full stop does not end a sentence. */
-const ABBREVIATIONS: ReadonlySet<string> = new Set(["dll", "dsb", "dst", "dkk", "yg", "tsb", "hlm", "no", "vs", "etc", "dr", "mr", "mrs", "ms", "mis", "spt", "sbb", "dg", "pt", "cv", "jl"]);
 /** Sentence end marks (and closing quotes or brackets), followed by white space. */
 const END_RE = /[.!?…]+["'”’)\]]*(?=\s)/g;
 /** A clause end inside a sentence, followed by white space (so "1,5" or "https://" is never cut). */
 const CLAUSE_RE = /[,;:](?=\s)/g;
-
-/** Where the sentence that ends at `end` starts matters for abbreviations: the word right before the mark. */
-function isAbbreviation(text: string, markAt: number): boolean {
-  const word = /([\p{L}.]+)$/u.exec(text.slice(0, markAt))?.[1]?.toLowerCase().replace(/^\.+/, "");
-  return word !== undefined && ABBREVIATIONS.has(word);
-}
 
 /** The text up to the last complete sentence end of `text` (its sentences), and the rest. */
 function sentencesOf(text: string): { done: string[]; rest: string } {
@@ -198,7 +191,7 @@ export function createChunker(o: ChunkOptions = {}): Chunker {
     while (buf.trim().length > max) {
       const { head, tail } = hardCut(buf.trim(), max);
       add(head);
-      keep(tail);
+      keep(tail + /\s*$/.exec(buf)![0]); // the space before the next delta stays, or two words are glued
     }
   }
   const take = () => {
