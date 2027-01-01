@@ -30,7 +30,7 @@ import type { CheckedReport } from "../../server/checked.api.ts";
 import { evidenceOf } from "@/lib/answer.evidence.ts";
 import { riskLine } from "@/lib/answer.risk.ts";
 import { answerParts, earlierParts } from "@/lib/answer.shape.ts";
-import { asks, callsKey, callTopics, repliedTopic, tasksSaid, topicsOf } from "@/lib/answer.topic.ts";
+import { asks, callsKey, callTopics, onlyTopic, repliedTopic, tasksSaid, topicsOf } from "@/lib/answer.topic.ts";
 import type { Topic } from "../../board/board.types.ts";
 import { voicesOf } from "@/lib/answer.voice.ts";
 import { newestReports } from "@/lib/request.state.ts";
@@ -448,12 +448,12 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const to = m.role === "assistant" ? answersOf(m) : [];
         const from = [
           m, at, stamp, newest.get(m.id), to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, callsIn(m, liveRuns.extra.get(m.id)), only, m.id === newAt, m.role === "user" ? hisOf(m.id) : null, own ? null : sysParts, cutBy, blocked, reply?.ids.map((id) => byId.get(id)), first, end !== undefined, end === lastReply, isLast,
-          calls, tools, liveRuns.extra.get(m.id), live, failedId, card, closing, moodOf(reply), foot, turnWorkers, turnWorkers.length > 0 && crew.entries, changed, end && footer, model, again && [again, onRetry, onRefill, retryOff], !!onRefill,
+          calls, tools, liveRuns.extra.get(m.id), live, failedId, card, closing, moodOf(reply), foot, turnWorkers, turnWorkers.length > 0 && crew.entries, callsKey(callsAbout, turnWorkers.flatMap((w) => w.toolUseId ?? [])), changed, end && footer, model, again && [again, onRetry, onRefill, retryOff], !!onRefill,
           thoughts[m.id], pictures.at.get(m.id), answeredAt.get(m.id), plan && [...working], tools.some((t) => delegationOf(t)) && handoffs,
           risk, crew.speaker, crew.pool, crew.roster, crew.hidePaths, ctx.onOpenWorker, onAsk, turnWorkers.length > 0 && crew.checked,
         ];
         return keep(m.id, from, () => {
-        const recap = end ? recapOf(turnWorkers, crew.entries ?? [], crew.pool) : [];
+        const recap = end ? recapOf(turnWorkers, crew.entries ?? [], crew.pool, (call) => onlyTopic(callsAbout, call)) : [];
         const text = end ? replyText(end.ids) : "";
         const result = first && isLast && replyText(reply.ids).length >= LONG_ANSWER ? resultLine(closing, moodOf(reply)) : null;
         // Deleted files are said once: by the risk line when it knows them.

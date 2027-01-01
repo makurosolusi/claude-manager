@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, CircleAlert, Sparkles, Square, type LucideIcon } from "lucide-react";
 import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
+import { TopicOpen } from "@/components/topic.tag.tsx";
 import { Face } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
 import { words } from "../../lang/lang.ts";
@@ -43,23 +44,26 @@ export function recapRows(items: readonly RecapItem[], all: boolean): RecapItem[
   return all ? grouped : grouped.filter((r, i) => i < RECAP_ROWS || r.outcome === "failed");
 }
 
-interface Props { items: readonly RecapItem[]; onOpen?: (taskId: string) => void }
+interface Props { items: readonly RecapItem[]; hidePaths?: boolean; onOpen?: (taskId: string) => void }
 
-/** The team recap at the end of a reply: who, what task and how it ended; each row opens that worker when `onOpen` is given. */
-export function TeamRecap({ items, onOpen }: Props) {
+/** The team recap at the end of a reply: who, what task, for which request and how it ended; each row opens that worker when `onOpen` is given. */
+export function TeamRecap(props: Props) {
   const [all, setAll] = useState(false);
-  return <RecapList items={items} onOpen={onOpen} all={all} onAll={setAll} />;
+  return <RecapList {...props} all={all} onAll={setAll} />;
 }
 
-export function RecapList({ items, onOpen, all, onAll }: Props & { all: boolean; onAll: (all: boolean) => void }) {
+export function RecapList({ items, hidePaths, onOpen, all, onAll }: Props & { all: boolean; onAll: (all: boolean) => void }) {
   const t = SAY();
   const rows = recapRows(items, all);
   const folds = recapRows(items, false).length < items.length;
+  // All for one request: its name stands once, over the rows.
+  const shared = items.every((r) => r.topic?.id === items[0]?.topic?.id) ? items[0]?.topic : undefined;
   return (
     <section aria-label={t.recap} className="@container/recap w-full min-w-0 overflow-hidden rounded-md bg-foreground/[0.04]">
-      <p className="flex items-center gap-1.5 px-3 py-2 text-xs text-muted-foreground">
-        <Sparkles aria-hidden className="size-3.5 shrink-0 text-tone-info-fg" />{t.recapLine(items.length, items.filter((r) => r.outcome === "failed").length)}
-      </p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs text-muted-foreground">
+        <p className="flex items-center gap-1.5"><Sparkles aria-hidden className="size-3.5 shrink-0 text-tone-info-fg" />{t.recapLine(items.length, items.filter((r) => r.outcome === "failed").length)}</p>
+        {shared && <TopicOpen topic={shared} hidePaths={hidePaths} />}
+      </div>
       <ul className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-3 gap-y-0.5 @max-md/recap:grid-cols-1">
         {rows.map((r, i) => {
           const first = rows[i - 1]?.role !== r.role;
@@ -79,6 +83,8 @@ export function RecapList({ items, onOpen, all, onAll }: Props & { all: boolean;
           return (
             <li key={r.taskId} className="col-span-full grid min-w-0 grid-cols-subgrid">
               {onOpen ? <button type="button" aria-label={t.open(recapWords(r), r.nick)} onClick={() => onOpen(r.taskId)} className={cn(ROW, "motion-safe:transition-colors", CHIP_CLICKABLE)}>{body}</button> : <span className={ROW}>{body}</span>}
+              {/* Beside the row's own button, not in it: its click opens the request. */}
+              {r.topic && !shared && <span data-topic={r.topic.id} className="col-start-2 flex min-w-0 pb-1.5 text-xs text-muted-foreground select-none @max-md/recap:col-start-1 @max-md/recap:px-3"><TopicOpen topic={r.topic} hidePaths={hidePaths} /></span>}
             </li>
           );
         })}

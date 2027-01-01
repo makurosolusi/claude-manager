@@ -119,7 +119,7 @@ export interface TopicFacts {
  * What every assistant message is about, by id. A text without a marker takes, in this order: the message its `[re:…]` names; the one
  * request the calls of the same answer name, unless what just ended was about another; the helper, command or message of his it is
  * the first text after; the text before it in the same turn. A message of his and a text before it count only while no other request
- * is in play. `items`: the earlier messages, then the live ones.
+ * is in play. What is left answers the message the host recorded for it. `items`: the earlier messages, then the live ones.
  */
 export function topicsOf(items: readonly TopicItem[], topics: readonly Topic[] | undefined, { tools = {}, voices, fates = [], running = false }: TopicFacts = {}): Map<string, About> {
   const out = new Map<string, About>();
@@ -268,6 +268,11 @@ export function topicsOf(items: readonly TopicItem[], topics: readonly Topic[] |
     opened = [];
     count++;
   });
+  // What no fact names still answers a message of his when the host recorded it: that is said, and not that nothing is known.
+  for (const { id, answers: [uuid] = [] } of items) {
+    const about = uuid && out.get(id);
+    if (about) about.texts = about.texts.map((parts) => parts.map((p): TopicPart => (p.kind === "none" && !p.pending ? { kind: "message", uuid, start: startOf(his.get(uuid) ?? ""), text: p.text } : p)));
+  }
   for (const about of out.values()) {
     about.key = JSON.stringify([[...about.ids], about.texts.map((parts) => parts.map((s) => [s.kind, s.kind === "message" ? [s.uuid, s.start] : s.kind === "request" ? shownOf(s.topic) : s.pending]))]);
   }

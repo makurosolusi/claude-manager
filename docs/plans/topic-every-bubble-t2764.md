@@ -35,11 +35,14 @@ way that survives; and the app asks when it forgot.
    Otherwise it is not known, and the note says "Topic not named". Never the nearest guess.
 3. **Not a request.** A text that answers a message of his that is filed under no request (a question, "ok") has that message as its
    topic: "Answering: <its first words>"; a click goes to the message.
+   A text no fact names gets the same when the host recorded which message of his it answers: "Topic not named" is only for a text of
+   which nothing at all is known.
 4. **Work steps, hand-offs and proofs.** The requests their own calls name: the number the `description` begins with, else the brief's
    `task:` line (also behind a step's list number: `Task: #7 (task: T-12)`), else what the host linked the helper to (running ones and the
    newest 60 that ended, as a card stays after its helper is done). The number itself is never shown. Without one the topic of the note in the same answer; else of the
    note before it, only when no other request is in play. Not known = nothing is shown: only a text says "not named".
-5. **A report without markers:** the one request its turn was about by facts 1 to 5; more than one or none = not named, said in its head.
+5. **A report without markers:** the one request its turn was about by facts 1 to 5; more than one or none = the message of his it answers,
+   else not named, said in its head.
 6. **The manager names it.** The rule becomes "start every note with `[T-n]`", not "when the topic changes"; notes between steps stay under
    200 characters, and the `description` of each step begins with `T-n:` (shown to the owner without the number). The host looks at each
    text as it lands: no marker, no `[re:…]`, no task named by its calls (read as the page reads them), and an open request of his = one line
@@ -54,6 +57,7 @@ way that survives; and the app asks when it forgot.
 - **Work steps:** "12 work steps · <topic>" in the same row, the topic its own click target; the rest of the row still opens the steps.
   Two requests: both names; more: the first two and "+n".
 - **Hand-off and proof cards:** the topic line inside the card's head, where the card does not say it yet.
+- **Team recap:** the request under each row; when it is the same for all rows, once, beside the recap's title.
 - **Not named:** the same line, grey, a question mark picture, "Topic not named"; no click. Its tooltip: "The manager did not say which
   request this is about."
 - **Phone (390 px):** the topic keeps at least half of the line; the clock never wraps; 44 px tap area as `TAP`.

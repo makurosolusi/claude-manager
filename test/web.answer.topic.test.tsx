@@ -274,6 +274,29 @@ describe("the chat", () => {
     expect(count(thread(view, { topics: [] }), 'data-jump="u1"')).toBe(1); // the line under it, as before
   });
 
+  test("what no fact names still says which message of his it answers, when the host recorded it; a report in its head", () => {
+    const both: [string, object][] = [["Agent", { prompt: "task: T-1" }], ["Agent", { prompt: "task: T-2" }]];
+    const view = (...answers: string[]) => {
+      const v = viewOf({ ...user, text: "two jobs please" }, calls("m1", "Both.", ...both), { type: "user", uuid: "u2", text: "and quickly" }, say("m2", "All done."));
+      if (answers.length) v.chat.messages.at(-1)!.answers = answers;
+      return v;
+    };
+    expect(lines(thread(view())).at(-1)).toBe("none");
+    const one = thread(view("u1"));
+    expect(lines(one)).toEqual(["none", "message"]);
+    expect(count(one, 'data-jump="u1"')).toBe(1);
+    expect(one.indexOf("Answering: two jobs please</span>")).toBeLessThan(one.indexOf("All done."));
+    // Two of his: the first on top, the other under the answer.
+    const two = thread(view("u1", "u2"));
+    expect([count(two, 'data-jump="u1"'), count(two, 'data-jump="u2"')]).toEqual([1, 1]);
+    expect(lines(two)).toEqual(["none", "message"]);
+    // His message is not loaded: it is said all the same.
+    expect(thread(view("u9"))).toContain("Answering an earlier message of yours");
+    // While it is being written nothing is said yet.
+    const open = aboutOf([user, say("m1", "All done.")], { running: true });
+    expect(open.get("m1")!.texts[0]![0]).toMatchObject({ kind: "none", pending: true });
+  });
+
   test("no requests at all: no line, nothing not named", () => {
     const view = viewOf(user, say("m1", "Looking.", 77), say("m2", "All done."));
     expect(lines(thread(view, { topics: [] }))).toEqual([]);

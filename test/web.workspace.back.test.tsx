@@ -151,8 +151,8 @@ describe("15: an empty Overview card stays as one calm line", () => {
   test("every card he did not hide is on screen, closed, and says so", () => {
     const out = dock();
     const drawn = [...out.matchAll(/<details id="dock-([a-z]+)"( open="")?/g)].filter((m) => m[1] !== "session");
-    // Every widget he did not hide.
-    expect(drawn.map((m) => m[1])).toEqual(DOCK_CARD_IDS.filter((id) => id !== "video" && id !== "needs" && id !== "files"));
+    // Every widget he did not hide; what the chat runs on has a card once it was read.
+    expect(drawn.map((m) => m[1])).toEqual(DOCK_CARD_IDS.filter((id) => id !== "video" && id !== "needs" && id !== "files" && id !== "connection"));
     expect(drawn.some((m) => m[2])).toBe(false);
   });
 });

@@ -22,6 +22,8 @@ export interface TopicItem {
   /** His row, whatever it looks like. */
   own?: true;
   marks?: readonly TopicMark[];
+  /** Which messages of his the host recorded that it answers (turn.links.ts). */
+  answers?: readonly string[];
   /** What its `[re:…]` marks name: the first six hex digits of a message's uuid. */
   refs?: readonly string[];
   toolIds?: string[];

@@ -244,6 +244,8 @@ describe("recap and footer", () => {
     const got = recapOf(ws, [entry({ files: [{ path: "a.ts" }, { path: "b.ts" }] as never })], pool);
     expect(got.map((r) => [r.taskId, r.nick, r.task, r.outcome, r.files])).toEqual([["t1", "Cody", "Build the form", "ok", 2], ["t2", "Tess", "Build the form", "ok", 0], ["t4", "Tess", "Build the form", "failed", 0]]);
     expect(recapOf([worker({})], [])).toEqual([]);
+    const login = { id: 1, name: "Login page", hue: 1 as const, steps: [], runs: [] };
+    expect(recapOf(ws, [], pool, (call) => (call === "tu2" ? login : undefined)).map((r) => r.topic?.name)).toEqual([undefined, "Login page", undefined]);
   });
 
   test("recap: a bot that failed then finished the same task is one retried item; ids are cut from the task", () => {

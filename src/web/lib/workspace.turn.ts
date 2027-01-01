@@ -1,4 +1,5 @@
 import type { PoolAgent } from "../../server/divisions.types.ts";
+import type { Topic } from "../../board/board.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
 import { words } from "../../lang/lang.ts";
@@ -156,16 +157,17 @@ export const changesOfWorker = (w: Pick<WorkerView, "taskId">, entries: readonly
 
 /** How one bot's job in a reply ended: ok, failed, retried (failed, then the same bot finished the same task) or stopped. */
 export type RecapOutcome = "ok" | "failed" | "retried" | "stopped";
-/** One item of the team recap: who, what task, how it ended and how many files it wrote; `taskId` opens that worker. */
-export interface RecapItem { taskId: string; role: string; nick: string; task: string; outcome: RecapOutcome; files: number }
+/** One item of the team recap: who, what task, the request it was for, how it ended and how many files it wrote; `taskId` opens that worker. */
+export interface RecapItem { taskId: string; role: string; nick: string; task: string; topic?: Topic; outcome: RecapOutcome; files: number }
 
 const RECAP_OUTCOME = { done: "ok", failed: "failed", stopped: "stopped" } as const;
 
 /**
  * The end-of-turn recap, one item per finished worker (a worker listed twice counts once); bots still working are left out.
+ * `topicOf`: the request a worker's call is about.
  * A bot that failed and then finished the same task (same type and description) is one "retried" item pointing at the run that finished.
  */
-export function recapOf(turnWorkers: readonly WorkerView[], entries: readonly ChangeEntry[], pool: readonly PoolAgent[] = []): RecapItem[] {
+export function recapOf(turnWorkers: readonly WorkerView[], entries: readonly ChangeEntry[], pool: readonly PoolAgent[] = [], topicOf?: (call: string) => Topic | undefined): RecapItem[] {
   const out: RecapItem[] = [];
   const failedAt = new Map<string, number>();
   const unique = [...new Map(turnWorkers.map((x) => [x.taskId, x])).values()].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
@@ -173,7 +175,8 @@ export function recapOf(turnWorkers: readonly WorkerView[], entries: readonly Ch
     const state = botStateOf(w.status);
     if (state !== "done" && state !== "failed" && state !== "stopped") continue;
     const key = `${w.type}\u0000${w.description}`;
-    const item: RecapItem = { taskId: w.taskId, role: w.type, nick: personaFor(w.type, pool).nickname, task: stripTaskId(w.description), outcome: RECAP_OUTCOME[state], files: changesOfWorker(w, entries)?.files.length ?? 0 };
+    const topic = w.toolUseId ? topicOf?.(w.toolUseId) : undefined;
+    const item: RecapItem = { taskId: w.taskId, role: w.type, nick: personaFor(w.type, pool).nickname, task: stripTaskId(w.description), ...(topic && { topic }), outcome: RECAP_OUTCOME[state], files: changesOfWorker(w, entries)?.files.length ?? 0 };
     const failed = failedAt.get(key);
     if (state === "done" && failed !== undefined) {
       out[failed] = { ...item, outcome: "retried" };

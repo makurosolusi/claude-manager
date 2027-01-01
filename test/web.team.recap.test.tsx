@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { RecapList, recapRows, TeamRecap } from "../src/web/components/team.recap.tsx";
 import { AnswerBody } from "../src/web/components/workspace.answer.tsx";
+import type { Topic } from "../src/board/board.types.ts";
+import { RequestOpenContext } from "../src/web/lib/request.open.ts";
 import type { RecapItem, RecapOutcome } from "../src/web/lib/workspace.turn.ts";
 
 // test-only fixtures
@@ -34,6 +36,23 @@ describe("team recap", () => {
   test("five or fewer, or nothing left to hide: no button", () => {
     expect(list(false, MANY.slice(0, 5))).not.toContain("aria-expanded");
     expect(list(false, [...MANY.slice(0, 5), item("8", "scout", "Scout", "failed")])).not.toContain("aria-expanded");
+  });
+
+  test("the request stands once over the rows when it is the same for all, else under each row it is known for, outside the row's button", () => {
+    const login: Topic = { id: 1, name: "Login page", hue: 1, steps: [], runs: [] };
+    const sleep: Topic = { id: 2, name: "Sleep report", hue: 0, steps: [], runs: [] };
+    const draw = (...of: (Topic | undefined)[]) => renderToStaticMarkup(
+      <RequestOpenContext.Provider value={noop}><RecapList items={of.map((topic, i) => ({ ...MANY[i]!, topic }))} onOpen={noop} all onAll={noop} /></RequestOpenContext.Provider>);
+    const opens = (html: string) => [...html.matchAll(/aria-label="Open details: ([^"]+)"/g)].map((m) => m[1]);
+    const same = draw(login, login);
+    expect(opens(same)).toEqual(["Login page"]);
+    expect(same.indexOf("Login page")).toBeLessThan(same.indexOf("<ul"));
+    const mixed = draw(login, sleep, undefined);
+    expect(opens(mixed)).toEqual(["Login page", "Sleep report"]);
+    expect(mixed.indexOf("Login page")).toBeGreaterThan(mixed.indexOf("<ul"));
+    let depth = 0;
+    for (const tag of mixed.match(/<\/?button/g)!) expect((depth += tag === "<button" ? 1 : -1)).toBeLessThan(2);
+    expect(opens(draw(undefined, undefined))).toEqual([]);
   });
 
   test("Indonesian", () => {
