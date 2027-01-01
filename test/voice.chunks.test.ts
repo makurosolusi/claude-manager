@@ -18,10 +18,30 @@ describe("createChunker", () => {
     const s = "Ini kalimat kedua yang cukup panjang.";
     const out = run(["Halo, ini kalimat pertama. ", `${s} `, `${s} `, `${s} `, `${s} `, `${s} `]);
     expect(out).toEqual(["Halo, ini kalimat pertama.", `${s} ${s}`, `${s} ${s} ${s}`]); // 37+1+37 >= 40, three of them >= 80
+  });
+
+  test("the second chunk is not cut at a comma in a sentence under 110 characters: it waits for the end", () => {
     const c = createChunker();
     c.push("Halo, ini kalimat pertama. ");
-    expect(c.push("Lalu saya periksa lagi semua berkas lama, satu per satu")).toEqual(["Lalu saya periksa lagi semua berkas lama,"]); // 41
-    expect(c.push(" sampai selesai, dan hasilnya saya catat di sana, ya")).toEqual([]); // the third waits for 80
+    expect(c.push("Lalu saya periksa lagi semua berkas lama, satu per satu")).toEqual([]);
+    expect(c.push(" sampai selesai. Lalu")).toEqual(["Lalu saya periksa lagi semua berkas lama, satu per satu sampai selesai."]);
+  });
+
+  test("the second chunk ends at a comma once the open sentence has 110 characters; the third never does", () => {
+    const head = "Lalu saya periksa lagi semua berkas lama,";
+    const open = `${head} ${"satu ".repeat(14)}`.padEnd(110, "a");
+    const c = createChunker();
+    c.push("Halo, ini kalimat pertama. ");
+    expect(c.push(open.slice(0, 109))).toEqual([]);
+    expect(c.push(open.slice(109))).toEqual([head]);
+    expect(c.push(`, dan hasilnya saya catat di sana, ${"lagi ".repeat(20)}`)).toEqual([]);
+  });
+
+  test("short sentences still go out as the second chunk from 40 characters at a sentence end", () => {
+    const c = createChunker();
+    c.push("Halo, ini kalimat pertama. ");
+    expect(c.push("Sudah saya cek. ")).toEqual([]);
+    expect(c.push("Semua berkasnya aman. Lagi. ")).toEqual(["Sudah saya cek. Semua berkasnya aman. Lagi."]);
   });
 
   test("a sentence is spoken only once the space after its mark arrives, so 3.5 stays whole", () => {
@@ -50,6 +70,12 @@ describe("createChunker", () => {
     const got = c.push("satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas dua belas");
     expect(got.length).toBeGreaterThan(0);
     expect(got[0]!.length).toBeLessThanOrEqual(50);
+  });
+
+  test("a cut in a streamed sentence keeps the space before the next delta, so no two words are glued", () => {
+    const c = createChunker({ max: 50 });
+    const got = [...c.push("satu dua tiga empat lima enam tujuh delapan sembilan sepuluh "), ...c.push("sebelas."), ...c.flush()];
+    expect(got.join(" ")).toBe("satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas.");
   });
 
   test("fenced code is dropped, also when the fence arrives in pieces", () => {

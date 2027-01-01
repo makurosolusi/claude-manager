@@ -85,6 +85,7 @@ const SYSTEM = (lang: "id" | "en") =>
   [
     `You write what a manager says aloud to its owner. Write ${lang === "id" ? "Indonesian" : "English"}, 2 to 4 short sentences, at most ${SPEECH_MAX_CHARS} characters.`,
     "Say who it is about and what the owner must do, if anything. Spell numbers in words.",
+    "Write it the way a person says it: everyday words, sentences that lead into each other, no official language.",
     "Never read out code, file paths, links, ids, hashes or secrets. Plain speech only, no lists or markup.",
     KEEP_NAMES,
     'Reply as JSON: {"speech": "..."}.',

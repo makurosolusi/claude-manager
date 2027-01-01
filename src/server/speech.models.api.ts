@@ -1,6 +1,7 @@
 import type { Config } from "../config/config.store.ts";
 import { localHere } from "../speech/local/local.here.ts";
 import { localFiles } from "../speech/local/local.ready.ts";
+import { VOICE_TAKE } from "../speech/local/local.tts.ts";
 import { ownLang, speakLang } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
 import { audioFileName, SAY, transcribe } from "../speech/speech.listen.ts";
@@ -135,7 +136,7 @@ export function makeSpeechModelsModule(over: Partial<SpeechModelsDeps> = {}): Ap
     const voice = localVoice(body.voice);
     const lang = speakLang(c);
     const text = sampleText(lang);
-    const key = previewKey("local", localSpeaker(lang)?.id ?? "", voice, text);
+    const key = previewKey("local", `${localSpeaker(lang)?.id ?? ""}@${VOICE_TAKE}`, voice, text);
     const hit = await previewGet(key);
     if (hit) return audioAnswer(hit.bytes, d.now() - started, { "x-speech-cached": "1" });
     const release = take("speak");

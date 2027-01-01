@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { createSpeaker, SPEAK_LANGUAGES, VOICES, type TtsDeps, type Voice } from "../src/speech/local/local.tts.ts";
+import { existsSync, statSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { blended, createSpeaker, SPEAK_LANGUAGES, VOICES, withBlended, type TtsDeps, type Voice } from "../src/speech/local/local.tts.ts";
 import { EngineError } from "../src/speech/local/local.types.ts";
 
 // The voice is made up: the addon is never loaded and nothing is fetched.
@@ -11,6 +15,7 @@ interface Said {
   sid: number;
   speed: number;
   lang: string;
+  steps: number;
 }
 
 /** A speaker over a made-up voice; `gate` holds a sentence until the test lets it go. */
@@ -39,6 +44,7 @@ function setup(o: Partial<TtsDeps> & { sound?: (text: string) => Float32Array; g
       return o.load ? o.load(files) : voice;
     },
     ...(o.freeAfterMs === undefined ? {} : { freeAfterMs: o.freeAfterMs }),
+    ...(o.now ? { now: o.now } : {}),
   });
   return { speaker, seen, voice };
 }
@@ -57,15 +63,15 @@ async function until(done: () => boolean) {
 }
 
 test("a sentence becomes a WAV of the voice's sound", async () => {
-  const { speaker, seen } = setup();
+  const { speaker, seen } = setup({ sound: () => new Float32Array(1_000).fill(0.5) });
   const res = await speaker.speak(ask({ model: "m", input: "Sudah selesai.", voice: "F3", lang: "id", response_format: "mp3" }));
   expect(res.status).toBe(200);
   expect(res.headers.get("content-type")).toBe("audio/wav");
   const wav = new Uint8Array(await res.arrayBuffer());
   expect(new TextDecoder().decode(wav.subarray(0, 4))).toBe("RIFF");
   expect(new DataView(wav.buffer).getUint32(24, true)).toBe(44_100);
-  expect([...new Int16Array(wav.buffer, 44)]).toEqual([16384, -16383]);
-  expect(seen.said).toEqual([{ text: "Sudah selesai.", sid: 2, speed: 1.05, lang: "id" }]);
+  expect(new Int16Array(wav.buffer, 44)[0]).toBe(16384);
+  expect(seen.said).toEqual([{ text: "Sudah selesai.", sid: 2, speed: 0.95, lang: "id", steps: 6 }]);
 });
 
 test("voice, speed and language are read leniently", async () => {
@@ -81,14 +87,14 @@ test("voice, speed and language are read leniently", async () => {
     { speed: "1.4", lang: "" },
   ]) await speaker.speak(ask({ input: "  Halo.  ", ...body }));
   expect(seen.said.map((s) => [s.sid, s.speed, s.lang])).toEqual([
-    [0, 1.05, "id"],
-    [0, 1.05, "id"],
-    [0, 1.05, "id"],
-    [2, 1.05, "id"],
+    [0, 0.95, "id"],
+    [0, 0.95, "id"],
+    [0, 0.95, "id"],
+    [2, 0.95, "id"],
     [9, 0.7, "id"],
     [0, 1.5, "id"],
     [0, 1.2, "en"],
-    [0, 1.05, "id"],
+    [0, 0.95, "id"],
   ]);
   expect(seen.said.every((s) => s.text === "Halo.")).toBe(true);
   expect(seen.loads).toBe(1);
@@ -219,14 +225,13 @@ test("a sentence that throws or gives no sound drops the voice", async () => {
 const hundred = (start: string) => `${start} ${"a".repeat(98 - start.length)}.`;
 const THREE = [hundred("Satu"), hundred("Dua"), hundred("Tiga")];
 
-test("long sentences are said one by one, and nothing is put between them", async () => {
-  const { speaker, seen } = setup({ sound: (text) => new Float32Array(text.startsWith("Satu") ? 10 : text.startsWith("Dua") ? 20 : 30).fill(1) });
+test("long sentences are said one by one and their sounds joined", async () => {
+  const { speaker, seen } = setup({ sound: (text) => new Float32Array(text.startsWith("Satu") ? 10 : text.startsWith("Dua") ? 20 : 30) });
   const res = await speaker.speak(ask({ input: THREE.join(" ") }));
   const samples = new Int16Array(await res.arrayBuffer(), 44);
   expect(THREE.map((s) => s.length)).toEqual([100, 100, 100]);
   expect(seen.said.map((s) => s.text)).toEqual(THREE);
   expect(samples.length).toBe(60);
-  expect(samples.every((s) => s > 0)).toBe(true);
 });
 
 const RATE = 44_100;
@@ -250,18 +255,45 @@ function around(samples: Int16Array): [number, number] {
   return [samples.findIndex(tone) / RATE, (samples.length - 1 - samples.findLastIndex(tone)) / RATE];
 }
 
-test("the silence around the words is cut: 60 ms before, 260 ms after a sentence, 90 ms else", async () => {
-  for (const [text, tail] of [["Halo.", 0.26], ['Dia bilang "halo!"', 0.26], ["Catatan:", 0.26], ["Halo, saya", 0.09]] as const) {
-    const samples = await spoken(text, () => padded(0.5, 0.7));
-    const [before, after] = around(samples);
-    expect(Math.abs(before - 0.06)).toBeLessThan(0.01);
-    expect(Math.abs(after - tail)).toBeLessThan(0.01);
+test("60 ms before the words; after them the rest, cut or filled with silence to the same length", async () => {
+  const whole = at(0.06) + at(0.3) + at(0.36 + 5 * 0.0012);
+  for (const after of [0.03, 0.7]) {
+    const samples = await spoken("Halo.", () => padded(0.5, after));
+    expect(samples.length).toBe(whole);
+    expect(Math.abs(around(samples)[0] - 0.06)).toBeLessThan(0.01);
   }
 });
 
-test("shorter silence is kept as it is, and only silence is left unchanged", async () => {
-  expect((await spoken("Halo.", () => padded(0.02, 0.03))).length).toBe(at(0.02) + at(0.3) + at(0.03));
+test("the rest fits the piece's last mark, and its length after a sentence or a question", async () => {
+  for (const [text, rest] of [
+    ["Benarkah?", 0.55 + 9 * 0.0012],
+    ["هل؟", 0.55 + 3 * 0.0012],
+    ['Dia bilang "halo!"', 0.36 + 18 * 0.0012],
+    ["（はい。）", 0.36 + 5 * 0.0012],
+    ["नमस्ते।", 0.36 + 7 * 0.0012],
+    [hundred("Satu"), 0.36 + 0.12],
+    [`Satu ${"a".repeat(200)}.`, 0.36 + 0.16],
+    ["Nah...", 0.55],
+    ["Nah…", 0.55],
+    ["Catatan:", 0.33],
+    ["Baik,", 0.25],
+    ["Baik;", 0.25],
+    ["Halo, saya", 0.12],
+  ] as const) {
+    const samples = await spoken(text, () => padded(0.5, 0.7));
+    expect([text, samples.length]).toEqual([text, at(0.06) + at(0.3) + at(rest)]);
+  }
+});
+
+test("shorter silence before the words is kept, and only silence is left unchanged", async () => {
+  expect((await spoken("Halo.", () => padded(0.02, 0.03))).length).toBe(at(0.02) + at(0.3) + at(0.366));
   expect((await spoken("Halo.", () => new Float32Array(1_000))).length).toBe(1_000);
+});
+
+test("a sound that ends loud fades out before the silence that fills its rest", async () => {
+  const samples = await spoken("Halo.", () => new Float32Array(at(0.3)).fill(0.5));
+  expect(samples.length).toBe(at(0.3) + at(0.366));
+  expect([samples[at(0.3) - 1000], samples[at(0.3) - 1], samples[at(0.3)]]).toEqual([16384, 0, 0]);
 });
 
 test("a quiet sound before the loud one is part of the word, and a cut edge fades", async () => {
@@ -275,7 +307,7 @@ test("a quiet sound before the loud one is part of the word, and a cut edge fade
 
 test("every piece is trimmed, also between the inner ones", async () => {
   const samples = await spoken(THREE.join(" "), () => padded(0.5, 0.7));
-  expect(samples.length).toBe(3 * (at(0.06) + at(0.3) + at(0.26)));
+  expect(samples.length).toBe(3 * (at(0.06) + at(0.3) + at(0.48)));
 });
 
 test("warm loads the voice once, also when asked twice at once, and says why it could not", async () => {
@@ -287,17 +319,31 @@ test("warm loads the voice once, also when asked twice at once, and says why it 
   expect((await failure(broken.speaker.warm())).status).toBe(500);
 });
 
-test("short sentences and marks are joined, and a long one stays whole", async () => {
+test("one sentence a piece; short ones and marks are joined, and a long one stays whole", async () => {
   const { speaker, seen } = setup();
-  const said = async (input: string) => {
+  const said = async (input: string, lang = "id") => {
     seen.said.length = 0;
-    await speaker.speak(ask({ input }));
+    await speaker.speak(ask({ input, lang }));
     return seen.said.map((s) => s.text);
   };
   expect(await said("Sudah selesai. Saya lanjut.")).toEqual(["Sudah selesai. Saya lanjut."]);
   expect(await said("a".repeat(5000))).toEqual(["a".repeat(5000)]);
   expect(await said(`...\n${THREE[0]}\n!!!\n${THREE[1]} ?!`)).toEqual([`...\n${THREE[0]}\n!!!`, `${THREE[1]} ?!`]);
   expect(await said(`${THREE[0]}\n2026.`)).toEqual([`${THREE[0]}\n2026.`]);
+  expect(await said(`Oke. ${THREE[0]} ${THREE[1]}`)).toEqual([`Oke. ${THREE[0]}`, THREE[1]!]);
+  const two = ["Ini kalimat pertama yang cukup panjang.", "Ini kalimat kedua yang cukup panjang."];
+  expect(await said(two.join(" "))).toEqual(two);
+  const done = ["Pekerjaan yang pertama sudah selesai.", "Andi sedang melanjutkan sisanya."];
+  expect(await said(done.join(" "))).toEqual(done);
+  // The full stop of an abbreviation ends no piece; what follows is long enough to be a piece of its own.
+  for (const [input, lang] of [
+    ["Besok pagi saya akan bertemu dengan dr. Andi di rumah sakit.", "id"],
+    ["Besok pagi saya akan bertemu dengan dr. Andi di rumah sakit umum daerah.", "id"],
+    ["Surat itu sudah saya kirimkan ke PT. Maju Bersama Sejahtera Abadi Sentosa.", "id"],
+    ["Kantor barunya sekarang pindah ke Jl. Merdeka Selatan nomor dua belas.", "id"],
+    ["Tomorrow morning I am going to meet Mr. Smith at the city hospital downtown.", "en"],
+  ] as const) expect(await said(input, lang)).toEqual([input]);
+  expect(await said("dr.")).toEqual(["dr."]);
   for (const input of ["...", " ?! - "]) {
     const err = await failure(speaker.speak(ask({ input })));
     expect([err.status, err.message]).toEqual([400, "There is nothing to say."]);
@@ -361,4 +407,146 @@ test("close waits for the sentence, frees the voice once, and harms nothing othe
   expect(seen.closed).toBe(1);
   expect((await speaker.speak(ask({ input: "dua" }))).status).toBe(200);
   expect(seen.loads).toBe(2);
+});
+
+/** A speaker on the test's own clock: work takes `pace` ms per character and step, each piece gives `seconds` of sound. */
+function timed(pace: number) {
+  const clock = { ms: 0, seconds: 5 };
+  const made = setup({
+    now: () => clock.ms,
+    sound: (text) => {
+      if (text.startsWith("Gagal")) throw new RangeError("inside");
+      clock.ms += text.length * made.seen.said.at(-1)!.steps * pace;
+      return new Float32Array(clock.seconds * RATE);
+    },
+  });
+  /** The steps the request's first piece was made with. */
+  const steps = async (input = "a".repeat(80)) => {
+    const from = made.seen.said.length;
+    await made.speaker.speak(ask({ input }));
+    return made.seen.said[from]!.steps;
+  };
+  return { ...made, clock, steps };
+}
+
+test("8 steps only when the sound before plays long enough for the work at the known pace", async () => {
+  for (const [pace, second] of [[3, 8], [6, 6]] as const) {
+    const { clock, steps } = timed(pace);
+    expect(await steps()).toBe(6); // nothing is playing
+    clock.ms += 1_000;
+    expect(await steps()).toBe(second);
+    clock.ms += 60_000; // all of it was heard
+    expect(await steps()).toBe(6);
+  }
+});
+
+test("sound adds up, and no more than 30 seconds of one request is counted", async () => {
+  const two = timed(3);
+  two.clock.seconds = 2;
+  await two.steps();
+  await two.steps();
+  expect(await two.steps()).toBe(8); // 2 s of one alone would not cover 2.4 s
+  for (const [later, expected] of [[27_000, 8], [29_000, 6]] as const) {
+    const long = timed(3);
+    long.clock.seconds = 60;
+    await long.steps();
+    const made = long.clock.ms;
+    long.clock.seconds = 0.001;
+    while (long.clock.ms + 1_900 < made + later) {
+      long.clock.ms += 1_900; // the same answer goes on
+      await long.steps("a");
+    }
+    long.clock.ms = made + later;
+    expect(await long.steps()).toBe(expected);
+  }
+});
+
+test("a request long after the last sound is a new answer and starts quick", async () => {
+  for (const [later, expected] of [[500, 8], [2_001, 6]] as const) {
+    const { clock, steps } = timed(3);
+    clock.seconds = 60;
+    await steps();
+    clock.ms += later;
+    expect([later, await steps()]).toEqual([later, expected]);
+  }
+});
+
+test("after a hang-up nothing is left to play, and a failed request is not counted", async () => {
+  const hung = timed(3);
+  await hung.steps();
+  const gone = new AbortController();
+  const left = hung.speaker.speak(ask({ input: "satu" }, gone.signal)).catch((e) => e);
+  await Bun.sleep(0); // it is in line
+  gone.abort(new Error("hung up"));
+  expect((await left).message).toBe("hung up");
+  expect(await hung.steps()).toBe(6);
+
+  const failed = timed(3);
+  await failed.steps();
+  failed.clock.ms += 10_000; // all of it was heard
+  await failure(failed.speaker.speak(ask({ input: `${THREE[0]} Gagal ${"a".repeat(40)}.` })));
+  expect(await failed.steps()).toBe(6);
+});
+
+const VOICE_BYTES = 517_168;
+const SECOND_BLOCK = 48 + 10 * 12_800 * 4;
+/** A voice file of the right layout: every number of voice `sid` is sid + 1 in the first block, 100 + sid in the second. */
+function voiceFile(): Uint8Array<ArrayBuffer> {
+  const file = new Uint8Array(VOICE_BYTES);
+  const view = new DataView(file.buffer);
+  [10, 50, 256, 10, 8, 16].forEach((n, i) => view.setBigInt64(i * 8, BigInt(n), true));
+  for (let sid = 0; sid < 10; sid++) {
+    for (let i = 0; i < 12_800; i++) view.setFloat32(48 + (sid * 12_800 + i) * 4, sid + 1, true);
+    for (let i = 0; i < 128; i++) view.setFloat32(SECOND_BLOCK + (sid * 128 + i) * 4, 100 + sid, true);
+  }
+  return file;
+}
+
+test("the other voices carry 30 % of F1 or M1, in both blocks", () => {
+  const file = voiceFile();
+  const mixed = blended(file)!;
+  const view = new DataView(mixed.buffer);
+  const first = (sid: number) => view.getFloat32(48 + sid * 12_800 * 4, true);
+  const second = (sid: number) => view.getFloat32(SECOND_BLOCK + sid * 128 * 4, true);
+  expect(first(1)).toBeCloseTo(0.7 * 2 + 0.3 * 1, 5);
+  expect(first(9)).toBeCloseTo(0.7 * 10 + 0.3 * 6, 5);
+  expect(second(1)).toBeCloseTo(0.7 * 101 + 0.3 * 100, 4);
+  expect(second(9)).toBeCloseTo(0.7 * 109 + 0.3 * 105, 4);
+  for (const sid of [0, 5]) {
+    for (const [from, size] of [[48, 12_800 * 4], [SECOND_BLOCK, 128 * 4]] as const) {
+      const part = (bytes: Uint8Array) => Buffer.from(bytes.subarray(from + sid * size, from + (sid + 1) * size));
+      expect(part(mixed).equals(part(file))).toBe(true);
+    }
+  }
+  expect(Buffer.from(file).equals(Buffer.from(voiceFile()))).toBe(true); // the original is not touched
+  expect(blended(file.subarray(0, VOICE_BYTES - 1))).toBeNull();
+  new DataView(file.buffer).setBigInt64(8, 51n, true);
+  expect(blended(file)).toBeNull();
+});
+
+test("the mixed voices are there only while the addon loads them, also when it fails", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "cm-voice-test-"));
+  try {
+    const path = join(folder, "voice.bin");
+    await Bun.write(path, voiceFile());
+    let given = "";
+    const mode = await withBlended(path, (voices) => {
+      given = voices;
+      return statSync(voices).mode & 0o777;
+    });
+    expect([mode, given !== path, existsSync(dirname(given))]).toEqual([0o600, true, false]);
+    const failed = withBlended(path, (voices) => {
+      given = voices;
+      throw new TypeError("no load");
+    });
+    await expect(failed).rejects.toThrow("no load");
+    expect([given !== path, existsSync(dirname(given))]).toEqual([true, false]);
+    expect(Buffer.from(await Bun.file(path).bytes()).equals(Buffer.from(voiceFile()))).toBe(true);
+    await Bun.write(path, "not voices");
+    expect(await withBlended(path, (voices) => voices)).toBe(path);
+    const missing = join(folder, "missing.bin");
+    expect(await withBlended(missing, (voices) => voices)).toBe(missing);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 });

@@ -1,16 +1,19 @@
 // Cuts a streamed reply into speakable chunks, one sentence or a few merged, as the text arrives (T-802). Pure: no clock,
-// no model. Fenced code is dropped, a table is read row by row; text is cut only at sentence ends, newlines, the first two
-// chunks' clause mark (T-827), or (when a sentence runs past `max`) at a comma or space, so a word, and with it a secret,
-// is never split.
+// no model. Fenced code is dropped, a table is read row by row; text is cut only at sentence ends, newlines, the first
+// chunk's clause mark (T-827; the second chunk's only in a long sentence, T-2727), or (when a sentence runs past `max`) at
+// a comma or space, so a word, and with it a secret, is never split.
 import { maskText } from "../claude/secret.mask.ts";
+import { isAbbreviation } from "./voice.abbreviations.ts";
 
 export interface ChunkOptions {
   /** The first chunk goes out as soon as it has this many characters at a sentence end, so speech starts early. */
   firstMin?: number;
   /** The first chunk may also end at a comma, semicolon or colon once it has this many characters (a sentence end that comes first still wins). */
   firstClauseMin?: number;
-  /** The second chunk goes out from this many characters, at a sentence end or a clause mark. */
+  /** The second chunk goes out from this many characters, at a sentence end, or at a clause mark inside a long sentence. */
   secondMin?: number;
+  /** The second chunk may end at a clause mark only once the open sentence has this many characters. */
+  longSentence?: number;
   /** Later chunks merge sentences until they reach this many characters. */
   min?: number;
   /** No chunk is longer than this. */
@@ -26,21 +29,14 @@ export interface Chunker {
 export const CHUNK_FIRST_MIN = 12;
 export const CHUNK_FIRST_CLAUSE_MIN = 24;
 export const CHUNK_SECOND_MIN = 40;
+export const CHUNK_LONG_SENTENCE = 110;
 export const CHUNK_MIN = 80;
 export const CHUNK_MAX = 260;
 
-/** Words whose full stop does not end a sentence. */
-const ABBREVIATIONS: ReadonlySet<string> = new Set(["dll", "dsb", "dst", "dkk", "yg", "tsb", "hlm", "no", "vs", "etc", "dr", "mr", "mrs", "ms", "mis", "spt", "sbb", "dg", "pt", "cv", "jl"]);
 /** Sentence end marks (and closing quotes or brackets), followed by white space. */
 const END_RE = /[.!?…]+["'”’)\]]*(?=\s)/g;
 /** A clause end inside a sentence, followed by white space (so "1,5" or "https://" is never cut). */
 const CLAUSE_RE = /[,;:](?=\s)/g;
-
-/** Where the sentence that ends at `end` starts matters for abbreviations: the word right before the mark. */
-function isAbbreviation(text: string, markAt: number): boolean {
-  const word = /([\p{L}.]+)$/u.exec(text.slice(0, markAt))?.[1]?.toLowerCase().replace(/^\.+/, "");
-  return word !== undefined && ABBREVIATIONS.has(word);
-}
 
 /** The text up to the last complete sentence end of `text` (its sentences), and the rest. */
 function sentencesOf(text: string): { done: string[]; rest: string } {
@@ -100,6 +96,7 @@ export function createChunker(o: ChunkOptions = {}): Chunker {
   const firstMin = o.firstMin ?? CHUNK_FIRST_MIN;
   const firstClauseMin = o.firstClauseMin ?? CHUNK_FIRST_CLAUSE_MIN;
   const secondMin = o.secondMin ?? CHUNK_SECOND_MIN;
+  const longSentence = o.longSentence ?? CHUNK_LONG_SENTENCE;
   const min = o.min ?? CHUNK_MIN;
   const max = o.max ?? CHUNK_MAX;
   let buf = ""; // the current line, not finished yet
@@ -168,8 +165,9 @@ export function createChunker(o: ChunkOptions = {}): Chunker {
     taken += buf.slice(0, buf.length - tail.length);
     buf = tail;
   }
-  /** The first or second chunk, still open, ends at the first clause mark where it is long enough, so speech goes on sooner. */
+  /** The first chunk (or the second, in a long sentence), still open, ends at the first clause mark where it is long enough, so speech goes on sooner. */
   function clause(): boolean {
+    if (sent === 1 && buf.trim().length < longSentence) return false;
     const least = sent === 0 ? firstClauseMin : secondMin;
     for (const m of buf.matchAll(CLAUSE_RE)) {
       const head = buf.slice(0, m.index + 1).trim();
@@ -193,7 +191,7 @@ export function createChunker(o: ChunkOptions = {}): Chunker {
     while (buf.trim().length > max) {
       const { head, tail } = hardCut(buf.trim(), max);
       add(head);
-      keep(tail);
+      keep(tail + /\s*$/.exec(buf)![0]); // the space before the next delta stays, or two words are glued
     }
   }
   const take = () => {
