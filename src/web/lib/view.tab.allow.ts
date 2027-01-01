@@ -160,7 +160,7 @@ const RULES: Readonly<Record<string, TabRule>> = {
   "card:checked": "keep", "card:changes": "keep", "card:archived": "keep", "card:timeline.projects": "keep",
   "card:requests": noWorkingRequest, "card:timeline": noWorkingRequest, "card:browsers": keptBrowsers, "card:request.cards": stillCard, "card:pictures": keptPictures,
   // Held between pages only: private, running now, or his messages with a helper's steps.
-  "card:people": "never", "card:telegram": "never", "card:messages": "never", "card:managers": "never", "card:now.hints": "never",
+  "card:connection": "never", "card:people": "never", "card:telegram": "never", "card:messages": "never", "card:managers": "never", "card:now.hints": "never",
   "card:request.detail": "never", "card:task.messages": "never",
 };
 
