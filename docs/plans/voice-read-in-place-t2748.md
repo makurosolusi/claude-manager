@@ -48,8 +48,10 @@ Host contract:
 - **Card.** In the row of the attachments: its first words, and how long it is. A press opens it to read and edit; there also "Put in the
   message box". Remove as with every attachment. Several pastes, several cards.
 - **What goes.** Inside the message, after his own words, so Claude has it at once and no file lands in his project:
-  `<pasted-text>` … `</pasted-text>`, one block a card. One module writes and reads that form, so a draft, a failed send and a message taken
-  back come back as cards too. Over the limit of one message, the largest card goes as a file of the project, by the way that exists.
+  `<pasted_content>` … `</pasted_content>`, one block a card. One module writes and reads that form, so a draft, a failed send and a message
+  taken back come back as cards too. Over the limit of one message, the largest card goes as a file of the project, by the way that exists.
+- **Never an order.** It is the form Claude Code itself uses, and the order guard already leaves it out: "push" in a text he copied from
+  somewhere is not his order. A text that holds the closing tag itself must not end its block early.
 - **After sending.** His message shows his words and the same cards; a press opens the text, with Copy.
 
 ## Left out on purpose
