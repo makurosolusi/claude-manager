@@ -19,6 +19,7 @@ export const SECRET_PATHS: readonly string[] = [
   "/api/workspace/files/raw",
   "/api/workspace/changes/diff", // lines of a changed file, which may be the same
   "/api/browser/video/stream", // the stream's key
+  "/api/files/media", // a media link with its token
 ];
 
 /** Any of these on an answer means its body or headers must go out as they are. */

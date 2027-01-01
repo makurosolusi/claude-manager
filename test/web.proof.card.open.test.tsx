@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { ProofCard } from "../src/web/components/proof.card.tsx";
 import type { Proof } from "../src/proofs/proofs.types.ts";
+import { fakeMediaPage } from "./media.fake.helpers.ts";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
 // What a shared proof does once drawn: what it asks the server for, and what opens when pressed.
@@ -75,13 +76,18 @@ test("a picture is a button the keyboard reaches, and it opens the viewer on tha
   expect(all("IMG", body()[0]!).map((i) => i.getAttribute!("alt")).join()).toContain("After · ");
 });
 
-test("a video is not downloaded until played, then plays at once", async () => {
-  await draw(video);
-  expect(asked).toEqual([]);
-  expect(inBox("VIDEO")).toHaveLength(0);
-  await tap(labels().find((l) => l.startsWith("Play Video"))!);
-  expect(asked).toEqual(["/r.mp4"]);
-  expect(inBox("VIDEO")).toHaveLength(1);
+test("a video asks for nothing until played, then plays from a link, never as a whole download", async () => {
+  const page = fakeMediaPage();
+  try {
+    await draw(video);
+    expect([page.links, page.asked, page.made[0]!.hasAttribute("src")]).toEqual([[], [], false]);
+    await tap(labels().find((l) => l.startsWith("Play Video"))!);
+    expect([page.links, page.asked]).toEqual([["/r.mp4"], []]);
+    expect([page.made[0]!.getAttribute("src"), page.made[0]!.paused]).toEqual(["/api/files/media/1", false]);
+    flushSync(() => root.render(null));
+  } finally {
+    page.restore();
+  }
 });
 
 test("a video shows its still and length, loading only the still", async () => {

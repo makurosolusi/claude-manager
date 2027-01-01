@@ -52,6 +52,15 @@ describe("proof card", () => {
     expect(html).toContain(">Video<");
     expect(html).not.toContain("No earlier picture");
   });
+  test("sound has a card of its own, also when its tracks are missing from a damaged record", () => {
+    for (const tracks of [undefined, [], [{ file: "/a.m4a", at, title: "Calm" }]]) {
+      const html = renderToStaticMarkup(<ProofCard proof={{ ...proof, kind: "audio", before: undefined, after: { file: "/a.m4a", at }, tracks }} />);
+      expect(html).toContain(">Audio<");
+      expect(html).toContain("sm:max-w-md");
+      expect(html.match(/<audio/g)).toHaveLength(1);
+      expect(html).not.toContain("No earlier picture");
+    }
+  });
   test("the card stands under the folded work line, live and after a reload", () => {
     const html = renderToStaticMarkup(<ToolGroup tools={[call(), call({ id: "t2", name: "Bash", preview: "ok" })]} />);
     expect(html).toContain('aria-expanded="false"');

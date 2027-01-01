@@ -185,21 +185,38 @@ describe("previews", () => {
   });
 
   test("a file over its kind's cap is not loaded: the card says so", () => {
-    const big = info({ real: "/m/v.mp4", preview: "video", size: PREVIEW_MAX_BYTES.video + 1 });
-    expect(tooBig(big)).toBe(true);
+    for (const big of [info({ real: "/m/p.png", preview: "image", size: 21 * 1024 ** 2 }), info({ real: "/m/d.pdf", preview: "pdf", size: PREVIEW_MAX_BYTES.pdf + 1 })]) {
+      expect(tooBig(big)).toBe(true);
+      expect(renderToStaticMarkup(<PathPreview info={big} />)).toContain("Too large to preview");
+    }
     expect(tooBig(info({ size: 10 ** 9 }))).toBe(false); // text reads a few KB whatever the size
-    const html = renderToStaticMarkup(<PathPreview info={big} />);
-    expect(html).toContain("Too large to preview");
-    expect(html).not.toContain("<video");
+  });
+
+  test("video and sound have no cap: a long one shows its player", () => {
+    for (const [real, preview, player] of [["/m/v.mp4", "video", "<video"], ["/m/s.mp3", "audio", "<audio"]] as const) {
+      const long = info({ real, preview, size: 300 * 1024 ** 2 });
+      expect(tooBig(long)).toBe(false);
+      const html = renderToStaticMarkup(<PathPreview info={long} />);
+      expect(html).toContain(player);
+      expect(html).not.toContain("Too large");
+    }
   });
 
   test("a card names the file and loads lazily (nothing is fetched while rendering)", () => {
-    const html = renderToStaticMarkup(<PathPreviews infos={[info({ real: "/m/talk.mp3", preview: "audio", size: 2048 })]} />);
+    const html = renderToStaticMarkup(<PathPreviews infos={[info({ real: "/m/talk.pdf", preview: "pdf", size: 2048 })]} />);
+    expect(html).toContain('aria-label="More about talk.pdf"');
+    expect(html).toContain("Loading preview");
+    expect(renderToStaticMarkup(<PathPreviews infos={[]} />)).toBe("");
+  });
+
+  test("sound and video are ready to play at once: nothing loads before a press", () => {
+    const html = renderToStaticMarkup(<PathPreviews infos={[info({ real: "/m/talk.mp3", preview: "audio", size: 2048 }), info({ real: "/m/clip.mp4", preview: "video", size: 2048 })]} />);
     expect(html).toContain("Preview of Recording");
     expect(html).toContain('aria-label="More about talk.mp3"');
-    expect(html).toContain("Loading preview");
-    expect(html).not.toContain("<audio");
-    expect(renderToStaticMarkup(<PathPreviews infos={[]} />)).toBe("");
+    expect(html).toMatch(/<audio(?![^>]*src=)/);
+    expect(html).toMatch(/<video(?![^>]*src=)/);
+    expect(html).toContain('aria-label="Play"');
+    expect(html).not.toContain("Loading preview");
   });
 
   const picture = (n: string) => info({ real: `/m/${n}`, preview: "image" });

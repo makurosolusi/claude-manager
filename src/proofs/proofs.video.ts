@@ -2,7 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// A shared video loses its location and device metadata when ffmpeg is already on the machine (a plain remux, no re-encoding).
+// A shared video loses its location and device metadata when ffmpeg is already on the machine (a plain remux, no re-encoding);
+// an mp4 gets its index first, so it plays before it is loaded.
 
 /** The host may run as a service with a short PATH, so the usual install folders are searched too. */
 const EXTRA_PATH = "/opt/homebrew/bin:/usr/local/bin";
@@ -10,8 +11,8 @@ const TIMEOUT_MS = 60_000;
 /** The demuxer is named, never guessed, so a file cannot pass itself off as a playlist that pulls in other files. */
 const DEMUXER: Record<string, string> = { ".mp4": "mov", ".webm": "matroska" };
 
-const findFfmpeg = () => Bun.which("ffmpeg", { PATH: `${process.env.PATH ?? ""}:${EXTRA_PATH}` });
-const INPUT = ["-nostdin", "-protocol_whitelist", "file", "-f"];
+export const findFfmpeg = () => Bun.which("ffmpeg", { PATH: `${process.env.PATH ?? ""}:${EXTRA_PATH}` });
+export const INPUT = ["-nostdin", "-protocol_whitelist", "file", "-f"];
 const STILL_TIMEOUT_MS = 20_000;
 
 /** A still from near the start of the video (10 % in, at most 1 s) as PNG, and its length. Both are extras: null or absent without ffmpeg or when it fails. */
@@ -54,7 +55,7 @@ export async function stripVideo(bytes: Uint8Array, ext: string, log: (line: str
     writeFileSync(from, bytes, { mode: 0o600 });
     // Picture and sound only: phones keep GPS in data tracks too.
     const run = Bun.spawn([ffmpeg, "-v", "error", "-nostdin", "-protocol_whitelist", "file", "-f", demuxer, "-i", from,
-      "-map", "0:v", "-map", "0:a?", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy", "-fflags", "+bitexact", to],
+      "-map", "0:v", "-map", "0:a?", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy", "-fflags", "+bitexact", ...(ext === ".mp4" ? ["-movflags", "+faststart"] : []), to],
     { stdout: "ignore", stderr: "ignore", timeout: TIMEOUT_MS });
     const code = await run.exited;
     if (code !== 0) {
