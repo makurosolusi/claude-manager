@@ -6,9 +6,8 @@ import { compileHelper, DESKTOP_TRIAL, swiftFiles } from "../scripts/build.deskt
 
 /** The names in native/desktop/trial/StandsTrial.swift. */
 const CASES = [
-  "1 a pop-up whose program puts the old value back",
   "2 a pop-up that takes the value",
-  "9 a checkbox that switches itself back is never done",
+  "9 a box is done only when it stays on",
   "9 a number that comes late, never, or for a moment",
   "3 a window that moves late, never or elsewhere",
   '4 "List" of a scroll in AppKit',

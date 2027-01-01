@@ -154,13 +154,13 @@ private func inOrder(_ folder: URL, _ what: String) {
 /// `breaks-off`: the target changes after the first part.
 /// `engine-refuses`: the element has no press. `renamed`: the target changes while it reads, and only our own look sees it. `engine-reads`: it reads until it is
 /// cancelled or the flag goes, and then goes on. `engine-looks`: `looking` is there until the test takes it away, and our own look waits for that.
-/// `engine-types`: a letter in `letters` every millisecond, without an end; with `engine-ends` as many as the text has. `unconfirmed`: nothing is different afterwards.
+/// `engine-types`: a letter in `letters` every millisecond, without an end; with `engine-ends` as many as the text has.
 /// `no-element`: the step itself is answered with "there is no such element". `engine-lasts`: it comes back just before the time of the step is over.
 private final class FakeBackground: Background {
   private let folder: URL, flag: (String) -> Bool, field: FakeField, lock = NSLock()
   private var stopped = false
   private(set) var began = false, typed = 0
-  let step: Double? = nil, found: AXUIElement? = nil, row: ListRow? = nil, hasSeconds = false
+  let step: Double? = nil, hasSeconds = false, wasDoubted = false
   init(_ folder: URL, _ flag: @escaping (String) -> Bool, _ field: FakeField) { self.folder = folder; self.flag = flag; self.field = field; note(["made": true]); inOrder(folder, "engine") }
   func cancel() { lock.withLock { stopped = true; note(["cancelled": true]) } }
   private func note(_ v: Json) {
@@ -208,13 +208,6 @@ private final class FakeBackground: Background {
     if flag("no-element") { began = parts; return false }
     began = true
     while flag("engine-lasts"), nowNs() + 100_000_000 < deadlineNs { usleep(5_000) }
-    if flag("unconfirmed") { return true }
-    switch deed {
-    case .press, .menu, .key: field.pressed()
-    case let .type(text): field.add(text)
-    case .scroll: field.scrolled()
-    case .fill, .goal, .until, .choose: break
-    }
     return true
   }
   private func type(_ count: Int, _ still: () throws -> Void, _ may: () throws -> Void) throws {
@@ -256,12 +249,13 @@ private final class FakeEyes: Eyes {
   private let camera: Camera, folder: URL, flag: (String) -> Bool, field: FakeField
   init(_ camera: Camera, _ folder: URL, _ flag: @escaping (String) -> Bool, _ field: FakeField) { self.camera = camera; self.folder = folder; self.flag = flag; self.field = field; super.init(camera) }
   override func inField(_ act: Act) throws -> Bool { try field.ready() }
-  /// The real reader and judge, of a pretended window.
-  override func watch(_ act: Act, check: @escaping () throws -> Void) throws -> Watched {
-    inOrder(folder, "watch")
-    return try Watched(Want(act), of: Subject(pid: 4242, window: 7, el: FakeField.handle(FakeField.ref(act)), behind: pin != nil, frame: FakeField.frame), calls: field.witness(act) { [folder] in
-      FileManager.default.createFile(atPath: folder.appendingPathComponent("read").path, contents: nil)
-    }, ledgers: ledgers, check: check)
+  /// The real reading back, of a pretended field. A box is one of our own process, which answers for its role.
+  override func readBack(_ act: Act, on: Bool?) -> ReadBack? {
+    inOrder(folder, "read-back")
+    let read = field.read(act) { [folder] in FileManager.default.createFile(atPath: folder.appendingPathComponent("read").path, contents: nil) }
+    if act.verb == .fill { return ReadBack(.text(act.text), of: FakeField.handle(FakeField.ref(act)), read: read) }
+    if act.verb == .set || act.verb == .select { return ReadBack(.goal(act.goal!), of: AXUIElementCreateApplication(getpid())) } // it has no such value
+    return act.verb == .click ? on.map { ReadBack(.on($0), of: AXUIElementCreateApplication(getpid()), read: read) } : nil
   }
   /// Holds the end of a connection, so the test can make the next one meanwhile.
   override func forget() {

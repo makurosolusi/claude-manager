@@ -12,7 +12,7 @@ extension Element {
 /// The flags are what a page may do. `cuts-60-2`: field 2 keeps 3 characters, 60 ms after it was filled. `mutes-2`: it gives no text from 100 ms on, `goes-2`:
 /// it is gone then.
 final class FakeField {
-  private var texts: [Int: String] = [:], filledNs: [Int: UInt64] = [:], now = 0, all = false, focus = false, secret = false, opened = 0, closed = false, gone = false, bar = 0.0
+  private var texts: [Int: String] = [:], filledNs: [Int: UInt64] = [:], now = 0, all = false, focus = false, secret = false
   private var text: String { get { texts[now] ?? "Old" } set { texts[now] = newValue; filledNs[now] = nowNs() } }
   private let flag: (String) -> Bool, lock = NSLock()
   init(_ flag: @escaping (String) -> Bool) { self.flag = flag }
@@ -26,8 +26,6 @@ final class FakeField {
   func take(_ e: CGEvent) {
     lock.lock(); defer { lock.unlock() }
     if e.type == .leftMouseDown { focus = !flag("moves-focus"); secret = flag("turns-secret") }
-    if e.type == .leftMouseUp || e.type == .rightMouseUp { opened += 1 }
-    if e.type == .scrollWheel { bar += 0.01 }
     guard e.type == .keyDown else { return }
     if e.flags.contains(.maskCommand) { all = true; if flag("leaves") { focus = false }; return }
     var n = 0, units = [UniChar](repeating: 0, count: 64)
@@ -47,39 +45,21 @@ final class FakeField {
   private func shown(_ ref: Int) -> String? {
     lock.lock(); defer { lock.unlock() }
     let text = texts[ref] ?? "Old"
-    if flag("mutes-\(ref)"), isSince(100, ref) { return nil }
+    if flag("mutes-\(ref)") || flag("goes-\(ref)"), isSince(100, ref) { return nil }
     if [0, 60, 150].contains(where: { flag("cuts-\($0)-\(ref)") && isSince($0, ref) }) { return String(text.prefix(3)) }
     return flag("no-value") ? nil : flag("formats") ? text.replacingOccurrences(of: " ", with: "-") : flag("shows-other") ? text + " 2" : text
   }
 
-  // MARK: what a step leaves behind
-
-  /// As that engine types into it.
-  func add(_ new: String) { lock.lock(); defer { lock.unlock() }; text += new }
-  /// The window itself.
-  static let frame = AXUIElementCreateApplication(4246)
-  /// Each press opens a window, with `closes` it ends the one that is there, with `target-goes` only what was pressed, and with `window-dies` beside it that
-  /// window too, though macOS lists it still. Each scroll moves the bar.
-  func pressed() { lock.lock(); defer { lock.unlock() }; if flag("closes") { closed = true } else if flag("target-goes") { gone = true } else { opened += 1 } }
-  func scrolled() { lock.lock(); defer { lock.unlock() }; bar += 0.01 }
-  /// `read`: the text was asked for.
-  func witness(_ act: Act, _ read: @escaping () -> Void) -> WitnessCalls {
-    let role = act.verb == .scroll ? kAXScrollAreaRole : act.verb == .fill || act.verb == .type ? kAXTextFieldRole : kAXButtonRole, upright = AXUIElementCreateApplication(4243), flat = AXUIElementCreateApplication(4244), ref = Self.ref(act)
-    return WitnessCalls(windows: { [self] in
-      lock.lock(); defer { lock.unlock() }
-      // Number 8 is another program's: a list without any window is no answer.
-      return ([8] + (closed ? [] : [7]) + (0..<opened).map { 100 + $0 }).compactMap { Win([kCGWindowNumber as String: $0, kCGWindowOwnerPID as String: $0 == 8 ? 4245 : 4242,kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 1000, height: 800).dictionaryRepresentation] as Json) }
-    }, role: { [self] of in lock.withLock { gone || flag("goes-\(ref)") && isSince(100, ref) } && (of != Self.frame || flag("window-dies")) ?(.invalidUIElement, nil) : (.success, role) }, read: { [self] of, name in
-      if of == upright || of == flat { return lock.withLock { bar } as CFNumber }
+  /// What it says when it is asked after a step. `asked`: for its text.
+  func read(_ act: Act, _ asked: @escaping () -> Void) -> (AXUIElement, String) -> AnyObject? {
+    { [self] _, name in
       switch name {
-      case kAXHorizontalScrollBarAttribute: return flat
-      case kAXVerticalScrollBarAttribute: return upright
       case kAXSubroleAttribute: return lock.withLock { secret } ? kAXSecureTextFieldSubrole as CFString : nil
-      case kAXValueAttribute: read(); return shown(ref) as CFString?
+      case kAXValueAttribute where act.verb == .click: return (flag("ticked") ? 1 : 0) as CFNumber
+      case kAXValueAttribute: asked(); return shown(Self.ref(act)) as CFString?
       default: return nil
       }
-    }, frame: { _ in CGRect(x: 100, y: 100, width: 80, height: 20) }, settable: { _, _ in true }, keys: { .nobody }, newest: { _ in }, tiles: { _, _ in throw Refused(.permission, "") },
-       clipboard: { 0 }, pointer: { nil }, active: { nil })
+    }
   }
 }
 

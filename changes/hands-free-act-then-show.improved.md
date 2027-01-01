@@ -1,0 +1,1 @@
+**Hands-free gets through its work without stopping to doubt itself.** A click or key that went out counts as done, and your agent looks at the window afterwards to see what came of it. Texts, sliders and boxes are still checked.

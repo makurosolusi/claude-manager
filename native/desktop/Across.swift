@@ -1,13 +1,11 @@
-// A drag that ends in another place than it began in: where it may end, and what tells that the thing arrived. Eyes.swift judges both ends with it.
+// A drag that ends in another place than it began in: where it may end. Eyes.swift judges both ends with it.
 import AppKit
 
 /// How long a drag stays over the end before the button is let go: programs show there where the thing will land.
 let dropRestMs = 400
 /// The least height of a title bar, and the least side of a free part worth aiming at.
 private let titleBar: CGFloat = 28, leastSide: CGFloat = 20
-/// How far around the pointer something may light up only because it is there.
-private let pointerMark: CGFloat = 16
-/// How much of the end's window is read to see what arrived. A larger one is told by its picture.
+/// How much of the desktop is read for the icons that cover it.
 private let heldMax = 1_500, heldMs: UInt64 = 400
 
 /// The end of a drag, as `find` saw it. `middle`: nothing there was named. `across`: it is not the place the drag begins in.
@@ -120,59 +118,4 @@ func programOpens(_ el: AXUIElement, in end: Front, _ calls: PlaceCalls = world.
   let it = try opens(url, calls)
   // Where a look inside is not allowed, only the name on the icon is known.
   return it["kind"] as? String == "program" ? it : ["kind": "program", "app": clean(url.deletingPathExtension().lastPathComponent)]
-}
-
-/// Both windows of a drag under watch: made right before the press, asked right after the release.
-final class CrossingWatch {
-  private let start: AXUIElement, end: Front, drop: Element, at: CGPoint, source: CGWindowID, calls: WitnessCalls, check: () throws -> Void
-  /// What lies beside the start: a list that only scrolled moves both.
-  private let beside: AXUIElement?
-  private var before = Crossing(), beforeNs = nowNs(), windows: Set<CGWindowID> = [], isBehind = false, active: pid_t?
-
-  init(start: AXUIElement, in source: CGWindowID, end: Front, drop: Element, at: CGPoint, calls: WitnessCalls, check: @escaping () throws -> Void) throws {
-    self.start = start; self.source = source; self.end = end; self.drop = drop; self.at = at; self.calls = calls; self.check = check
-    beside = axElement(calls.read(start, kAXParentAttribute)).flatMap { up in axElements(calls.read(up, kAXChildrenAttribute)).prefix(20).first { !CFEqual($0, start) && calls.frame($0) != nil } }
-    let all = calls.windows()
-    windows = ofEnd(all); isBehind = behind(all); active = calls.active()
-    before = try look(whole: true, first: true)
-  }
-
-  func verdict(_ ledgers: Ledgers) throws -> Verdict {
-    let lights = pressable.contains(drop.role) || [kAXRowRole, "AXCell", kAXImageRole, dockItemRole].contains(drop.role)
-    let marked = [CGRect(origin: at, size: .zero).insetBy(dx: -pointerMark, dy: -pointerMark)] + (lights ? drop.frame.map { [$0] } ?? [] : [])
-    return try ledgers.use(end.id, end.pid) { ledger in
-      ledger.see(at: beforeNs, Witness(window: before.window, tiles: before.tiles))
-      ledger.step(at: nowNs())
-      return try crossed(before, marked: marked, &ledger, now: nowNs, sleep: { try pause($0 / 1_000_000, check) }, look: { try look(whole: $0, first: false) })
-    }
-  }
-
-  private func ofEnd(_ all: [Win]) -> Set<CGWindowID> { Set(all.filter { $0.pid == end.pid }.map(\.id)) }
-  private func behind(_ all: [Win]) -> Bool { all.first { $0.id == source || $0.id == end.id }?.id != end.id }
-
-  private func look(whole: Bool, first: Bool) throws -> Crossing {
-    try check()
-    var now = Crossing()
-    let all = calls.windows(), picture = end.id == kCGNullWindowID ? nil : Beside { [calls, end] in try calls.tiles(end.id, $0) }
-    now.window = all.first { $0.id == end.id && $0.pid == end.pid }?.frame
-    if whole {
-      let answer = calls.role(start).0
-      now.startThere = answer == .success ? true : answer == .invalidUIElement ? false : nil
-      if now.startThere == true, let f = calls.frame(start) {
-        let from = beside.map(calls.frame) ?? .zero
-        now.start = from.map { f.offsetBy(dx: -$0.minX, dy: -$0.minY) }
-      }
-      if end.zone != .menubar, let roots = try? end.parts().all {
-        var held: [Crossing.Kind: Int] = [:]
-        let late = Late.count, all = walk(roots, limit: heldMax, ms: heldMs) { held[Crossing.Kind(role: $0.role, name: $0.label), default: 0] += 1; return true }
-        if all, Late.count == late { now.holds = held }
-      }
-      if fieldRoles.contains(drop.role), !drop.secure { now.count = integer(calls.read(drop.el, kAXNumberOfCharactersAttribute)) }
-      func sheets(_ of: Crossing) -> Int { of.holds?.reduce(0) { $0 + ($1.key.role == kAXSheetRole ? $1.value : 0) } ?? 0 }
-      now.asks = !first && (!ofEnd(all).isSubset(of: windows) || sheets(now) > sheets(before))
-    }
-    // The owner's pointer lights up what it goes over, and a window that came to the front looks different.
-    if let tiles = try picture?.wait(check), first || (calls.active() == active && behind(all) == isBehind && calls.pointer().map { hypot($0.x - at.x, $0.y - at.y) <= 1 } != false) { now.tiles = tiles }
-    return now
-  }
 }

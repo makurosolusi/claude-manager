@@ -199,11 +199,4 @@ extension Front {
     }
     return Round(place: Whereabouts(pid: pid, windowId: id, frame: frame, bundleId: bundleId), seen: seen, complete: got.complete, page: got.page)
   }
-
-  /// What the result of a step is read from: the drawn windows, and one that stands for the place, which cannot close.
-  func windowsWithPlace(_ pid: pid_t) -> [Win] {
-    let all = windows()
-    guard !all.isEmpty, let own = Win([kCGWindowNumber as String: Int(id), kCGWindowOwnerPID as String: Int(pid), kCGWindowBounds as String: frame.dictionaryRepresentation] as Json) else { return all }
-    return all + [own]
-  }
 }

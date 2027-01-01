@@ -30,14 +30,14 @@ extension BehindEngine {
       }
     }
     guard aim.hand != nil else {
-      if began { return true } // the judge reads where it stands
+      if began { return true }
       throw cannotScroll
     }
     // In a page the last thing at that end tells where it stands, as from behind. The wheel brings nothing that lies beside the view.
     func isThere() throws -> Bool {
       guard aim.web, aim.role != kAXWindowRole, let view = try pageView(aim), !view.isEmpty else { return false }
       let across: ClosedRange<Double> = edge.isVertical ? view.minX...view.maxX : view.minY...view.maxY
-      found = try answered { outermost(in: aim.el, at: edge, view: view, across: across, value: calls.read, frame: calls.frame) }
+      let found = try answered { outermost(in: aim.el, at: edge, view: view, across: across, value: calls.read, frame: calls.frame) }
       return found.map { endShows($0, of: aim.el, at: edge, value: calls.read, frame: calls.frame) == true } == true
     }
     if try isThere() { throw isAtEnd(edge) }
@@ -48,7 +48,7 @@ extension BehindEngine {
       quiet = try wheel(edge.isVertical ? .wheel(dx: 0, dy: far) : .wheel(dx: far, dy: 0), aim, still, deadlineNs) ? 0 : quiet + 1
       if try isThere() { return true }
     }
-    return true // the judge reads where it stands
+    return true
   }
 
   /// The part of a page's element that can be seen.
@@ -59,8 +59,8 @@ extension BehindEngine {
     } }
   }
 
-  /// In a page from behind the last thing at that end is brought into view, and looked for again: a list may load more then. The judge looks at `found`.
-  /// Until it moves, a slow page is waited for as long as the judge would; only one that stands still then takes no scroll.
+  /// In a page from behind the last thing at that end is brought into view, and looked for again: a list may load more then.
+  /// Until it moves, a slow page is waited for as long as any control; only one that stands still then takes no scroll.
   private func scrollPage(to edge: Edge, _ aim: Aim, _ still: () throws -> Void, _ deadlineNs: UInt64) throws -> Bool {
     guard aim.role != kAXWindowRole else { throw cannotScrollPage } // the browser's own parts lie around the page
     guard let view = try pageView(aim), !view.isEmpty else { throw cannotScrollPage }
@@ -70,12 +70,11 @@ extension BehindEngine {
     func isThere(_ el: AXUIElement) -> Bool { endShows(el, of: aim.el, at: edge, value: calls.read, frame: calls.frame) == true }
     var brought = 0, scrolls = false
     while let el = try last() {
-      found = el
       if isThere(el) {
         guard brought > 0 else { throw isAtEnd(edge) }
         return true
       }
-      guard brought < setsMax, nowNs() + spareNs < deadlineNs else { return true } // the judge sees that it is not there
+      guard brought < setsMax, nowNs() + spareNs < deadlineNs else { return true }
       let was = calls.frame(el)
       try still()
       let answer = try out(deadlineNs) { calls.act(el, "AXScrollToVisible") }
@@ -164,7 +163,6 @@ extension BehindEngine {
       let end = began ? " The list stays where the search ended." : "", cut = wasCut || quiet < 2 ? " Not all of it could be read." : ""
       throw Refused(.notFound, "Nothing there has this name.\(cut)\(end)", near: nearby(name, seen))
     }
-    found = hit
     func isThere() -> Bool { liesInView(hit, value: calls.read, frame: calls.frame) == true }
     if isThere() { return true }
     try bringIntoView(hit, FarCalls(value: calls.read, frame: calls.frame, act: { [self] el, action in noting(calls.act(el, action)) }, set: { [self] el, name, value in noting(calls.set(el, name, value)) })) {

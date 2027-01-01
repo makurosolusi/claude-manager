@@ -484,6 +484,8 @@ Tried with the finished version (29 Dec, 09:36 to 09:46): the tab closed in ever
 
 This is one more exception for one number, not the cure. The cause of the whole group and the way out: `desktop-root-cause-t2081.md`.
 
+**Since T-2740 points 2 and 3 are gone:** the helper does not judge any more whether a press worked. A step that went out is `done`; an error other than -25202 makes it `sent`, and -25202 alone is refused. Only a step with a value to reach (fill, select, set, check, a window's place, an Open or Save window) is read back: `done`, `other` when it is not there in the end, `sent` when it cannot be read. Before a step that names nothing the dashboard waits for a calm window (`settle`, at most 1 s), and the look at the end of a list says when nothing in it differs from the agent's last look.
+
 ## Work split
 C writes `desktop.types.ts` first. A, B, C and E run in parallel, D starts when B and C are done; E is given in two briefs, first the page, then the menu, Needs you and the documents; no file has two owners. All work in the one checkout; the manager commits each part by path.
 

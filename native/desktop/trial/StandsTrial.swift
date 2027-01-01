@@ -25,42 +25,33 @@ extension Program {
 
 // MARK: a state for a moment, and a late one
 
-/// A pop-up of AppKit: its item is chosen, the menu goes away after `closes`, and `back` later its program chooses the old one again. `takes`: nothing is put back.
-private func popUp(closes: Double, back: Double?) -> (mac: Program, el: AXUIElement) {
+/// A pop-up of AppKit: its item is chosen, and the menu goes away after `closes`.
+private func popUp(closes: Double) -> (mac: Program, el: AXUIElement) {
   let mac = Program(), items = ["Red", "Green"].map { mac.add(kAXMenuItemRole, [kAXTitleAttribute: $0]) }, menu = mac.add(kAXMenuRole, kids: items)
   let el = mac.add(kAXPopUpButtonRole, [kAXValueAttribute: "Green"], offers: [kAXPressAction])
   mac.onAct = { of, _ in
     if of == el { return mac.show(el, kAXChildrenAttribute, [menu]) }
     mac.show(el, kAXValueAttribute, mac.has[of]![kAXTitleAttribute]!)
-    func gone() {
-      mac.show(el, kAXChildrenAttribute, [AXUIElement]())
-      guard let back else { return }
-      if back == 0 { mac.show(el, kAXValueAttribute, "Green") } else { TrialClock.after(back) { mac.show(el, kAXValueAttribute, "Green") } }
-    }
+    func gone() { mac.show(el, kAXChildrenAttribute, [AXUIElement]()) }
     if closes == 0 { gone() } else { TrialClock.after(closes, gone) }
   }
   return (mac, el)
 }
 
 private func momentCases() {
-  check("1 a pop-up whose program puts the old value back", [0, 0.06, 0.3].flatMap { closes in [0, 0.05, 0.15].map { back in
-    let p = popUp(closes: closes, back: back), got = p.mac.run(pick("Red"), on: p.el)
-    return ("menu gone after \(closes) s, back after \(back) s: \(got)", got.verdict == .sent && p.mac.has[p.el]?[kAXValueAttribute] as? String == "Green")
-  } })
-  var got: Verdict?, again: Verdict?
-  let taken = popUp(closes: 0, back: nil), slow = popUp(closes: 0.3, back: nil)
-  let long = seconds { got = taken.mac.run(pick("Red"), on: taken.el).verdict }, right = seconds { again = taken.mac.run(pick("Red"), on: taken.el).verdict }
-  check("2 a pop-up that takes the value", [("done after \(long) s", got == reached && long <= 0.3), ("its menu goes away slowly", slow.mac.run(pick("Red"), on: slow.el).verdict == reached), ("what was right before, sooner: \(right) s", again == reached && right < long)])
+  let taken = popUp(closes: 0), slow = popUp(closes: 0.3)
+  check("2 a pop-up that takes the value", [("done", taken.mac.run(pick("Red"), on: taken.el).verdict == reached), ("its menu goes away slowly", slow.mac.run(pick("Red"), on: slow.el).verdict == reached)])
 
-  /// `back`: it switches itself off again after so long.
-  func box(back: Double?) -> (mac: Program, el: AXUIElement) {
-    let mac = Program(), el = mac.add(kAXCheckBoxRole, [kAXValueAttribute: 0], offers: [kAXPressAction])
-    mac.onAct = { of, _ in mac.show(of, kAXValueAttribute, 1); if let back { TrialClock.after(back) { mac.show(of, kAXValueAttribute, 0) } } }
-    return (mac, el)
+  /// A box that is off, and what it shows each so long after the press; nil: it is gone.
+  func box(_ shows: [(Double, Int?)]) -> Verdict? {
+    let mac = Program(), el = mac.add(kAXCheckBoxRole, [kAXValueAttribute: 0])
+    madeUp = MadeUpScreen(value: mac.calls.read, pid: { _ in Program.pid }, hit: { _ in nil }, windows: { [] }, displays: []); defer { madeUp = nil }
+    let back = ReadBack(.on(true), of: el)
+    for (after, now) in shows { TrialClock.after(after) { if let now { mac.show(el, kAXValueAttribute, now) } else { mac.has[el] = nil } } }
+    return try? back.verdict {}
   }
-  let boxes = [0.05, 0.1, 0.2].map { back in let b = box(back: back), got = b.mac.run(click, on: b.el); return ("back after \(back) s: \(got)", got.verdict == .sent) }, on = box(back: nil)
-  let onItself = on.mac.run(click, on: on.el).verdict
-  check("9 a checkbox that switches itself back is never done", boxes + [("one that stays on is done, not \(String(describing: onItself))", onItself == .done(.state))])
+  let boxes: [(String, [(Double, Int?)], Verdict)] = [("at once", [(0, 1)], reached), ("late", [(0.9, 1)], reached), ("never", [], .other), ("for a moment", [(0.01, 1), (0.15, 0)], .other), ("neither on nor off", [(0, 2)], .sent)]
+  check("9 a box is done only when it stays on", boxes.map { name, shows, want in let got = box(shows); return ("\(name): \(String(describing: got))", got == want) })
 
   /// A slider at 0 that shows these numbers, each so long after it was written to.
   func slider(_ shows: [(Double, Double)]) -> (verdict: Verdict?, r: Refused?) {
@@ -68,7 +59,7 @@ private func momentCases() {
     mac.onSet = { _, _, _ in for (after, n) in shows { TrialClock.after(after) { mac.show(el, kAXValueAttribute, n) } } }
     return mac.run(set("40"), on: el)
   }
-  let sliders: [(String, [(Double, Double)], Verdict)] = [("late", [(0.9, 40)], reached), ("not at all", [], .sent), ("elsewhere for good", [(0.1, 70)], .other), ("by way of another number", [(0.1, 20), (0.2, 30), (0.3, 40)], reached), ("for a moment", [(0.01, 40), (0.15, 0)], .sent)]
+  let sliders: [(String, [(Double, Double)], Verdict)] = [("late", [(0.9, 40)], reached), ("not at all", [], .other), ("elsewhere for good", [(0.1, 70)], .other), ("by way of another number", [(0.1, 20), (0.2, 30), (0.3, 40)], reached), ("for a moment", [(0.01, 40), (0.15, 0)], .other)]
   check("9 a number that comes late, never, or for a moment", sliders.map { name, shows, want in let got = slider(shows); return ("\(name): \(got)", got.verdict == want) })
 }
 
@@ -83,8 +74,8 @@ private func windowCases() {
     return try? WindowStep(MadeUpMac.el(10), id: 10, pid: MadeUpMac.letter, calls, check: {}).run(op ?? .move(wanted))
   }
   let late = move(after: 0.7, to: wanted), never = move(after: 0, to: nil), astray = move(after: 0.1, to: CGPoint(x: 500, y: 500)), sized = move(after: 0.1, to: wanted, .size(CGSize(width: 800, height: 600)))
-  check("3 a window that moves late, never or elsewhere", [("after 700 ms: \(String(describing: late))", late?.verdict == reached && late?.holds?.origin == wanted), ("never: \(String(describing: never))", never?.verdict == .sent && never?.holds == start),
-    ("elsewhere: \(String(describing: astray))", astray?.verdict == .other && astray?.holds?.origin == CGPoint(x: 500, y: 500)), ("a size it ignores, though it moves", sized?.verdict == .sent)])
+  check("3 a window that moves late, never or elsewhere", [("after 700 ms: \(String(describing: late))", late?.verdict == reached && late?.holds?.origin == wanted), ("never: \(String(describing: never))", never?.verdict == .other && never?.holds == start),
+    ("elsewhere: \(String(describing: astray))", astray?.verdict == .other && astray?.holds?.origin == CGPoint(x: 500, y: 500)), ("a size it ignores, though it moves", sized?.verdict == .other)])
 }
 
 // MARK: which list
@@ -213,7 +204,7 @@ private func pageCases() {
   mac.onSet = { of, name, to in for el in [of, line] { mac.show(el, name, to) } }
   let opened = mac.run(click, on: line, web: true), isOpen = mac.has[line]?[kAXExpandedAttribute] as? Bool, closed = mac.run(click, on: line, web: true)
   mac.can[around] = []
-  check("8 the first line of details in a page", [("opens: \(opened)", opened.verdict == .done(.state) && isOpen == true), ("closes: \(closed)", closed.verdict == .done(.state) && mac.has[line]?[kAXExpandedAttribute] as? Bool == false),
+  check("8 the first line of details in a page", [("opens: \(opened)", opened.verdict == reached && isOpen == true), ("closes: \(closed)", closed.verdict == reached && mac.has[line]?[kAXExpandedAttribute] as? Bool == false),
     ("one that takes nothing: refused", mac.run(click, on: line, web: true).r?.code == .notFound)])
 
   /// A date or time field: parts without a range that go up and down by one, and a Date of the whole that says today, or now, while a part is empty.
@@ -252,7 +243,7 @@ private func pageCases() {
     sets(day, [2, 1, 2026], "2026-12-31", [31, 12, 2026]), sets(us, [1, 2, 2026], "2026-12-31", [12, 31, 2026]), sets(day, [31, 1, 2026], "2025-02-28", [28, 2, 2025]), sets(us, [5, 5, 2024], "2026-12-31", [12, 31, 2026]), sets(day, [5, 5, 2024], "2026-12-31", [31, 12, 2026]),
     sets([.hour, .minute], [9, 5], "14:30", [14, 30]), sets([.hourOf12, .minute, .half], [9, 5, 0], "14:30", [2, 30, 1]), sets([.hourOf12, .minute, .half], [2, 30, 1], "00:05", [12, 5, 0]),
     sets(day, [0, 0, 0], "2026-12-31", [31, 12, 2026]), sets(us, [0, 0, 0], "2026-12-31", [12, 31, 2026]), sets([.hourOf12, .minute, .half], [0, 0, -1], "14:30", [2, 30, 1]), sets(us + [.hourOf12, .minute, .half], [3, 4, 2026, 5, 6, 1], "2026-12-31 14:30", [12, 31, 2026, 2, 30, 1]),
-    ("right already: nothing goes out", same.mac.run(set("2026-12-31"), on: same.el, web: true).verdict == reached && same.mac.quiet), ("one that does nothing: \(ignored)", ignored.verdict == .sent),
+    ("right already: nothing goes out", same.mac.run(set("2026-12-31"), on: same.el, web: true).verdict == reached && same.mac.quiet), ("one that does nothing: \(ignored)", ignored.verdict == .other),
     ("one that offers no steps: it says how", refused.r?.message.contains("Leave out --behind.") == true && far.mac.quiet)])
 }
 

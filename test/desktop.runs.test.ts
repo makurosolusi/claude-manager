@@ -1014,6 +1014,56 @@ test("outcome: another text in the field stops the list there, also when the old
   }
 });
 
+test("a box that is not as asked in the end stops the list: the helper is told what the click is to leave it at", async () => {
+  for (const { r, o } of bothWays()) {
+    r.rig.on.act = ({ set }) => ({ outcome: set === undefined ? "done" : "other" });
+    const got = listOf(await run(r, [press("Name"), check("News"), press("Reload")], o));
+    expect([got.done.length, got.stop!.why, r.rig.last("act")]).toMatchObject([1, { refused: "not-as-typed", began: true }, { set: true }]);
+  }
+});
+
+test("a step that names nothing waits for a calm window after one that went out; a name waits for itself, and the first step for nothing", async () => {
+  for (const { r, o } of bothWays()) {
+    r.rig.on.act = () => ({ outcome: "done" });
+    r.rig.probe = probeOf("Name", { target: target("Name", { role: "AXTextField" }), enterIn: { web: false, text: "" } });
+    const got = listOf(await run(r, [doing({ verb: "key", keys: "tab" }), press("New"), doing({ verb: "key", keys: "down" }), doing({ verb: "type", text: "Rina" }), press("Name")], o));
+    expect([got.stop, got.done.map((d) => d.note)]).toEqual([undefined, Array(5).fill(undefined)]);
+    const order = r.rig.calls.filter((c) => ["settle", "find", "act"].includes(c.m));
+    expect(order.map((c) => c.m)).toEqual(["act", "find", "act", "settle", "act", "settle", "act", "find", "act", "settle"]); // the last one is for the look at the end
+    expect(order.find((c) => c.m === "settle")!.fields.max).toBe(1000);
+  }
+});
+
+test("Stop during the wait for a calm window: the next step does not go out", async () => {
+  const r = frontRig();
+  r.rig.on.settle = () => Promise.reject(new HelperError("stopped", "Stop"));
+  const got = listOf(await run(r, [press("New"), doing({ verb: "key", keys: "enter" })]));
+  expect([reason(got), got.done.length, pressed(r)]).toEqual(["stopped", 1, 1]);
+});
+
+test("the look at the end says so when nothing in it differs from the agent's last look, and only then", async () => {
+  const same = "Nothing in the list differs from your last look.";
+  const node = (name: string) => ({ ref: 4, role: "AXButton", name, frame: { x: 0, y: 0, w: 10, h: 10 }, secure: false });
+  const before = { focus: 5, title: "Inbox", windowId: 1, nodes: [node("Reload")] };
+  for (const [what, was, now, told] of [
+    ["the same", before, before, true], ["another focus", before, { ...before, focus: 6 }, false], ["another title", before, { ...before, title: "Sent" }, false],
+    ["another name", before, { ...before, nodes: [node("Stop")] }, false], ["one more", before, { ...before, nodes: [node("Reload"), node("Stop")] }, false],
+    ["another window", before, { ...before, windowId: 2 }, false], ["an older helper", { ...before, focus: undefined }, { ...before, focus: undefined }, false],
+    ["no look before", null, before, false],
+  ] as const) {
+    const r = frontRig();
+    let shows: object = was ?? now;
+    r.rig.on.see = () => ({ snap: { id: `snap-${r.rig.count("see")}`, app: "Mail", bundleId: "com.apple.mail", display: {}, ...shows } });
+    r.rig.on.act = () => ({ outcome: "done" });
+    if (was) await see(r);
+    shows = now;
+    const got = listOf(await run(r, [press("Reload")]));
+    expect([what, got.done[0]!.note, got.snap!.nodes.slice(now.nodes.length).map((n) => [n.ref, n.name])]).toEqual([what, undefined, told ? [[5, same]] : []]);
+    expect(got.snap).not.toHaveProperty("focus"); // it is only compared
+    expect(got.snap!.nodes.slice(0, now.nodes.length)).toEqual([...now.nodes]);
+  }
+});
+
 /** Ten fields and a click, with a helper that keeps every field that is sent with `later`; `looks`: what it says of those in the end. */
 function formOf(r: Rig, looks: (n: number) => unknown) {
   const kept: number[] = [], list = [...Array.from({ length: 10 }, (_, i) => doing({ verb: "fill", at: { name: "Name" }, text: `secret${i}` })), press("Reload")];

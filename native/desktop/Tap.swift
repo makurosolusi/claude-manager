@@ -57,8 +57,6 @@ final class Brake {
 
   /// Whether a Stop, a lock or a cancel ended it.
   func isEnded(_ run: Run) -> Bool { sync { stopped || locked || epoch != run.epoch } }
-  /// Whether the owner's hand did anything since it began. What works behind goes on then.
-  func handMoved(since run: Run) -> Bool { sync { hand != run.hand } }
   /// The same or its time. His hand does not count: this is for what only asks and sends nothing.
   func isOver(_ run: Run) -> Bool { isEnded(run) || nowNs() > run.deadlineNs }
 

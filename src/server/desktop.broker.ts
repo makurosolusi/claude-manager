@@ -74,7 +74,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   /** Pictures for an agent may be on the disk: left by a process before this one, or given to a holder since. */
   let pictures = true;
   /** The holder's last look (`see`). One made behind is never good for a call in front, nor one `on` a place of macOS for a window. */
-  let look: { agent: string; snap: Snap; behind: boolean; on?: On } | null = null;
+  let look: { agent: string; snap: Snap; focus?: number; behind: boolean; on?: On } | null = null;
   /** The last look of a list's search by name. */
   let found: { id: string; behind: boolean; on?: On } | null = null;
   let seen: { image: string; app: string; at: number } | null = null;
@@ -703,20 +703,23 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return check(agent, behind);
   }
 
-  /** A new look, with its picture: the owner's page shows it, and `picture` hands it over later. */
-  async function take(turn: Turn, area?: { snap: string; px: Box }): Promise<{ snap: Snap } | { no: Refusal }> {
-    let got: Snap;
+  const isSameList = (a: Snap, b: Snap) => a.windowId === b.windowId && a.title === b.title && Bun.deepEquals(a.nodes, b.nodes);
+
+  /** A new look, with its picture: the owner's page shows it, and `picture` hands it over later. `same`: as this agent's last look of that window. */
+  async function take(turn: Turn, area?: { snap: string; px: Box }): Promise<{ snap: Snap; same: boolean } | { no: Refusal }> {
+    let got: Snap, focus: number | undefined;
     try {
-      got = (await request<{ snap: Snap }>("see", { image: true, ...(area ? { area } : {}), ...pinned(turn) })).snap;
+      ({ focus, ...got } = (await request<{ snap: Snap & { focus?: number } }>("see", { image: true, ...(area ? { area } : {}), ...pinned(turn) })).snap);
     } catch (err) {
       return { no: failed("see", err, turn) };
     }
     const no = recheck(turn);
     if (no) return { no };
     if (!turn.on && isNeverWindow({ bundleId: got.bundleId ?? "", app: got.app ?? "", title: got.title ?? "" })) return { no: refusal("never") }; // whatever the helper says
-    look = { agent: turn.agent.id, snap: got, behind: isBehind(turn), on: turn.on };
+    const same = focus !== undefined && look?.agent === turn.agent.id && look.focus === focus && isSameList(look.snap, got); // an older helper does not tell the focus
+    look = { agent: turn.agent.id, snap: got, focus, behind: isBehind(turn), on: turn.on };
     if (got.image) seen = { image: got.image, app: got.app, at: deps.now() };
-    return { snap: got };
+    return { snap: got, same };
   }
 
   function shown(agent: Agent, snap: Snap, withImage: boolean, on: On | undefined): ActResult {
@@ -978,7 +981,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
           acting = turn;
           if (!tidying) tidy.acted(turn, whole);
           try {
-            const fields = { act: part(i), expect: probe.hash, ...(goes.lean ? { around: probe.around ?? "" } : {}), ...(send ? { gapMs: send.gapMs } : {}), ...pinned(turn) };
+            const fields = { act: part(i), expect: probe.hash, ...(goes.lean ? { around: probe.around ?? "" } : {}), ...(set === undefined ? {} : { set }), ...(send ? { gapMs: send.gapMs } : {}), ...pinned(turn) };
             const sent = await request<{ typed?: number; outcome?: string; proof?: string; same?: boolean | null; confirmed?: boolean; asks?: unknown; why?: unknown }>("act", fields, send?.parts[i]!.timeoutMs ?? actLimitMs(part(i)));
             count = countOf(whole.verb, sent.typed);
             ({ proof } = sent);

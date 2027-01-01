@@ -53,7 +53,8 @@ final class WindowStep {
 
   /// The one rule for the numbers that a window is to hold. `old`: before anything went out.
   private func judged(_ want: [Double], from old: [Double], within: Double = offBy, _ held: () -> [Double]?) throws -> Verdict {
-    try settled(from: old, now: nowNs, sleep: { try pause(30, check) }, wanted: { zip(want, $0).allSatisfy { abs($0 - $1) < within } }, look: held).verdict
+    func isIt(_ now: [Double]) -> Bool { zip(want, now).allSatisfy { abs($0 - $1) < within } }
+    return try settled(from: old, already: isIt(old), now: nowNs, sleep: { try pause(30, check) }, wanted: isIt, look: held)
   }
 
   private func place(_ op: WindowOp) throws -> WindowResult {
@@ -108,18 +109,14 @@ final class WindowStep {
   private func close() throws -> WindowResult {
     guard let button = axElement(calls.value(window, kAXCloseButtonAttribute)), boolean(calls.value(button, kAXEnabledAttribute)) != false else { throw Refused(.disabled, "This window cannot be closed.") }
     let before = questions()
-    var old = Witness(), now = Witness() // another window of the program says nothing about this one
-    func isThere() -> Bool? { calls.isThere(id, pid, window) { calls.names(window, pid) } }
-    old.windowThere = isThere() ?? true // its button was just read, so without an answer it is there
     try check(); began = true
     _ = calls.press(button, kAXPressAction)
     let end = nowNs() + closeNs
     while true {
-      now.windowThere = isThere() // the owner can have gone to another desktop meanwhile
-      let verdict = judge(.press, old, now, left: true, proven: { _ in false })
-      if verdict != .sent { return WindowResult(verdict: verdict) }
+      // Nil while the owner is on another desktop.
+      if calls.isThere(id, pid, window, isNamed: { calls.names(window, pid) }) == false { return WindowResult(verdict: .done(.windowGone)) }
       if let new = questions().first(where: { q in !before.contains { CFEqual($0, q) } }), let asks = asked(new, pid, calls) { return WindowResult(verdict: .sent, asks: asks) }
-      guard nowNs() < end else { return WindowResult(verdict: verdict) }
+      guard nowNs() < end else { return WindowResult(verdict: .sent) }
       try pause(50, check)
     }
   }
