@@ -26,7 +26,7 @@ import { words } from "../../lang/lang.ts";
 // The floating manager companion (T-857): on every page, draggable, its place remembered. Click it for its radial menu of icon buttons
 // (start or end the conversation, resume, open the chat, pop out, minimize: companion.menu.tsx); Esc closes the menu. Its speech bubble
 // (companion.subtitle.tsx) shows the owner's live words as he speaks; on an open chat the composer shows them instead. Minimize
-// (T-879)tucks it into the header's manager menu (presence.pill.tsx), where Central's row brings it back. It sits in the top layer, inside
+// (T-879) tucks it into the header's manager menu (presence.pill.tsx), where Central's row brings it back. It sits in the top layer, inside
 // a full-screen view or open modal dialog when there is one, so it stays on top and clickable on every page (T-911).
 
 const SAY = words(
@@ -508,7 +508,7 @@ function Companion({ route, minimized, greet, onGreeted }: { route: Route; minim
 
   if (pip.win) return createPortal(
     <div {...{ [COMPANION_ATTR]: "" }} className="flex h-dvh flex-col items-center justify-end gap-2 bg-background p-3 text-foreground">
-      <HeldPopOut>{live ? <SpeechBubble live={live} /> :<p className="text-xs text-muted-foreground">{label}</p>}</HeldPopOut>
+      <HeldPopOut>{live ? <SpeechBubble live={live} /> : <p className="text-xs text-muted-foreground">{label}</p>}</HeldPopOut>
       <CompanionFace mood={moodOf(conv.state)} hearing={conv.hearing} size={SIZE_PX} />
       <div className="flex gap-2">
         <button type="button" onClick={() => (isRunning(conv) ? stopConversation() : startConversation(target))} disabled={!isRunning(conv) && !target}

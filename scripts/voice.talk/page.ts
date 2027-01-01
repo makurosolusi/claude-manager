@@ -7,7 +7,7 @@ import { RATE, wavOf } from "./sounds.ts";
 const CALL_MS = 15_000;
 /** Each request for a microphone is answered after this long, as Chrome's own took (the median of 270 openings). */
 const OPEN_MS = 330;
-const HELD_LABEL = "Terdengar, tidak dikirim", BAR_LABEL = "Subtitel";
+const HELD_LABEL = "Terdengar, tidak dikirim", MARK_LABEL = "Sedang dibacakan";
 const START = 'button[aria-label="Percakapan"]', END = 'button[aria-label="Akhiri percakapan"]';
 
 /** What is told of an answer of the speech engine; `j` is null when it could not be read. Runs in the page too. */
@@ -78,7 +78,7 @@ export function reads(node: object, sources: { has(n: object): boolean }, inputs
 }
 
 /** Runs in the page: it must not use anything from outside. */
-function hook(heldLabel: string, endSelector: string, companion: string, barLabel: string, headerEnd: string, rate: number, openMs: number, eventOf: typeof speechEvent, turnsOf: typeof turnTeller, comesFrom: typeof reads): void {
+function hook(heldLabel: string, endSelector: string, companion: string, markLabel: string, headerEnd: string, rate: number, openMs: number, eventOf: typeof speechEvent, turnsOf: typeof turnTeller, comesFrom: typeof reads): void {
   const w = window as unknown as Record<string, unknown> & { talkEvent(s: string): void };
   if (w.talkPlay) return;
   const tell = (e: Record<string, unknown>) => w.talkEvent(JSON.stringify({ t: Date.now(), ...e }));
@@ -274,8 +274,7 @@ function hook(heldLabel: string, endSelector: string, companion: string, barLabe
     }
     const now = document.querySelector(endSelector) ? "on" : "off";
     if (now !== state) tell({ ev: "state", text: (state = now) });
-    const bar = document.querySelector(`[role="region"][aria-label="${barLabel}"]`);
-    const says = bar?.checkVisibility() ? (bar.textContent ?? "") : null;
+    const says = document.querySelector(`[role="group"][aria-label="${markLabel}"]`)?.checkVisibility() ? "marked" : null;
     if (says !== subtitle) tell({ ev: "subtitle", text: (subtitle = says) });
     const end = document.querySelector(headerEnd);
     const beside = end?.checkVisibility() ? besideOf(end) : null;
@@ -304,8 +303,8 @@ export const SELECTORS = {
   start: START, end: END, send: `section[aria-label="${HELD_LABEL}"]:not([inert]) button`,
   /** Beside the start button. */
   replies: 'button[aria-pressed][aria-label^="Balasan suara"]',
-  /** Jeda, then Lanjutkan, in the bar over the message box; the companion has a Jeda too, which pauses the listening. */
-  pause: `[role="region"][aria-label="${BAR_LABEL}"] button[aria-keyshortcuts="Alt+Shift+P"]`,
+  /** Jeda, then Lanjutkan, on the message being read; the companion has a Jeda too, which pauses the listening. */
+  pause: `[role="group"][aria-label="${MARK_LABEL}"] button[aria-keyshortcuts="Alt+Shift+P"]`,
   /** End of a running talk in the bar at the top of every page. */
   headerEnd: 'header.sticky button:is([aria-label="Akhiri percakapan"], [aria-label="End conversation"])',
 } as const;
@@ -362,7 +361,7 @@ export async function openPage(o: PageOptions): Promise<TalkPage> {
   await call("Page.enable");
   await call("Runtime.enable");
   await call("Runtime.addBinding", { name: "talkEvent" });
-  await call("Page.addScriptToEvaluateOnNewDocument", { source: `(${hook.toString()})(${[HELD_LABEL, END, o.companion, BAR_LABEL, SELECTORS.headerEnd, RATE, OPEN_MS].map((s) => JSON.stringify(s)).join(", ")}, ${[speechEvent, turnTeller, reads].join(", ")});` });
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: `(${hook.toString()})(${[HELD_LABEL, END, o.companion, MARK_LABEL, SELECTORS.headerEnd, RATE, OPEN_MS].map((s) => JSON.stringify(s)).join(", ")}, ${[speechEvent, turnTeller, reads].join(", ")});` });
   await size(WIDE.width, WIDE.height);
   await call("Page.navigate", { url });
 

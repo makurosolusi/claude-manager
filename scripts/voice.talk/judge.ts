@@ -27,7 +27,7 @@ export type PageEvent = { t: number } & (
   | { ev: "words"; by: "live" | "final" | "clip"; text: string; error: unknown }
   | { ev: "held"; text: string | null; places: Place[]; send: boolean }
   | { ev: "state"; text: string }
-  | { ev: "subtitle"; /** The bar over the message box; null: it is not there. */ text: string | null }
+  | { ev: "subtitle"; /** The mark on the message being read; null: it is not there. */ text: string | null }
   | { ev: "header"; /** What stands beside the End button in the header; null: no such button is seen. */ text: string | null }
   | { ev: "listening"; on: boolean }
   | { ev: "press"; what: "pause" | "go on" | "end" }
@@ -62,7 +62,7 @@ export interface Expect {
   heldOnce?: string;
   /** The held line is gone once its words were sent. */
   rowGone?: boolean;
-  /** The subtitle goes away soon after the reply fell silent. */
+  /** The mark on the message goes away soon after the reply fell silent. */
   subtitleGone?: boolean;
   /** While the held words show, the header tells the state of the talk beside an End button. */
   header?: boolean;
