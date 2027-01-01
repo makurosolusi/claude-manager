@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { askSpeech, audioReady, browserVoiceOn, claimClips, ClipPlayer, noteInput, onVoiceEvent, PREF_EVENT, resetVoiceBrowser, setBrowserVoice, soundOn, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
+import { askSpeech, audioReady, browserVoiceOn, claimClips, ClipPlayer, fetchClip, noteInput, onVoiceEvent, PREF_EVENT, resetVoiceBrowser, setBrowserVoice, soundOn, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { resetSpeechStop } from "../src/web/lib/voice.stop.ts";
 import type { QueuedClip } from "../src/web/lib/voice.queue.ts";
 
@@ -275,6 +275,20 @@ test.each<{ times: number; heard: string[] }>([{ times: 1, heard: ["c0", "c1", "
       console.warn = warn;
     }
   });
+
+test.each([
+  { status: 200, says: "the clip" },
+  { status: 404, says: "gone" }, // not asked for again
+  { status: 500, says: "the server answered 500 for the clip" }, // thrown, so the player asks once more
+])("the clip's answer $status means: $says", async ({ status, says }) => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => (String(url).includes("/clip/") ? new Response("the clip", { status }) : Response.json({ token: "t" }))) as unknown as typeof fetch;
+  try {
+    expect(await fetchClip("c1").then((b) => b?.text() ?? "gone", (e: Error) => e.message)).toBe(says);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
 
 test("a clip the server does not have is skipped without a second request", async () => {
   const p = fakePlayer(async (id) => (id === "gone" ? null : named(id)));

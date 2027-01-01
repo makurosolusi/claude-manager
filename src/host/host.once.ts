@@ -1,7 +1,7 @@
 import { hostKeyPath, IDENTITY_FAILED, readHostKey } from "./host.key.ts";
 import { hostSockPath } from "./host.paths.ts";
 import { connectPipe, type HostSock, type HostSockHandlers } from "./host.pipe.ts";
-import { lineReader, socketWriter } from "./host.socket.io.ts";
+import { lineReader, OUTBOX_MAX_BYTES, socketWriter } from "./host.socket.io.ts";
 import type { HostCall, HostWireMessage } from "./host.types.ts";
 
 // One question to the host and its answer. Apart from host.client.ts, whose per-verb waits load the chat process and the config
@@ -80,7 +80,7 @@ export function hostCallOnce<T>(req: HostCall, opts: { timeoutMs: number; path?:
       }
       if (msg.type !== "reply" || (msg.id !== id && msg.id !== null)) return;
       done(() => (msg.ok ? resolve(msg.result as T) : reject(new HostCallError(msg.error, msg.status, msg.code))));
-    });
+    }, OUTBOX_MAX_BYTES);
     connectHost(path, {
       open(s) {
         sock = s;

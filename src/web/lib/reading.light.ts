@@ -1,6 +1,6 @@
 // Lights the sentence being read, and the word heard now, inside the message's own text. The browser paints the ranges (CSS Custom
 // Highlight API, reading.css); React's page is never changed. A browser without it gets no tint, only the mark on the message.
-import { pageWords, placeWords, rangeOver, rowText } from "./reading.place.ts";
+import { pageWords, placeWords, rangesOver, rowText } from "./reading.place.ts";
 import type { SubtitleLine } from "./subtitle.store.ts";
 import { wordAt } from "./subtitle.timing.ts";
 
@@ -13,15 +13,15 @@ const RETRY_MS = 500;
 let last: { of: string; id: string; start: number; end: number } | null = null;
 
 const paints = () => typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight === "function";
-const paint = (name: string, range: Range | null, priority: number) => {
+const paint = (name: string, ranges: Range[], priority: number) => {
   if (!paints()) return;
-  if (!range) return void CSS.highlights.delete(name);
-  const h = new Highlight(range);
+  if (!ranges.length) return void CSS.highlights.delete(name);
+  const h = new Highlight(...ranges);
   h.priority = priority;
   CSS.highlights.set(name, h);
 };
 
-interface Found { sentence: Range; /** For each word of the line its place on the page. */ words: (Range | null)[] }
+interface Found { /** From its first word to its last. */ sentence: Range; /** What is tinted of it. */ tint: Range[]; /** For each word of the line its place on the page. */ words: Range[][] }
 
 /** The line in the row's text; null when it is not there for sure. */
 function find(row: HTMLElement, line: SubtitleLine): Found | null {
@@ -33,14 +33,18 @@ function find(row: HTMLElement, line: SubtitleLine): Found | null {
   const placed = placeWords(page, said.map((w) => w.word), start);
   const at = placed?.filter((p) => p !== null) ?? [];
   if (!placed || !at.length) return null;
-  const sentence = rangeOver(text, page[at[0]!]!.from, page[at.at(-1)!]!.to);
-  if (!sentence) return null;
+  const over = (words: number[]) => rangesOver(text, page[words[0]!]!.from, page[words.at(-1)!]!.to);
+  const tint = over(at), first = tint[0], end = tint.at(-1);
+  if (!first || !end) return null;
+  const sentence = document.createRange();
+  sentence.setStart(first.startContainer, first.startOffset);
+  sentence.setEnd(end.endContainer, end.endOffset);
   last = { of, id: line.id, start, end: at.at(-1)! + 1 };
   const words = line.times.map((_, i) => {
     const mine = placed.filter((p, k) => p !== null && said[k]!.i === i) as number[];
-    return mine.length ? rangeOver(text, page[mine[0]!]!.from, page[mine.at(-1)!]!.to) : null;
+    return mine.length ? over(mine) : [];
   });
-  return { sentence, words };
+  return { sentence, tint, words };
 }
 
 const holds = (f: Found) => f.sentence.startContainer.isConnected && f.sentence.endContainer.isConnected && !f.sentence.collapsed;
@@ -52,20 +56,20 @@ export function readAlong(row: HTMLElement, line: SubtitleLine, moved: () => voi
     found = find(row, line);
     lit = -1;
     retry = Date.now() + RETRY_MS;
-    paint(SENTENCE, found?.sentence ?? null, 0);
-    paint(WORD, null, 1);
+    paint(SENTENCE, found?.tint ?? [], 0);
+    paint(WORD, [], 1);
   };
   const step = () => {
     if (!(found && holds(found)) && Date.now() >= retry) { look(); if (found) moved(); }
     const now = line.clock ? wordAt(line.times, line.clock()) : -1;
-    if (now !== lit) { lit = now; paint(WORD, found?.words[now] ?? null, 1); }
+    if (now !== lit) { lit = now; paint(WORD, found?.words[now] ?? [], 1); }
     raf = requestAnimationFrame(step);
   };
   look();
   raf = requestAnimationFrame(step);
   return {
     at: () => (found && holds(found) ? found.sentence.getBoundingClientRect() : null),
-    stop: () => { cancelAnimationFrame(raf); paint(SENTENCE, null, 0); paint(WORD, null, 1); },
+    stop: () => { cancelAnimationFrame(raf); paint(SENTENCE, [], 0); paint(WORD, [], 1); },
   };
 }
 

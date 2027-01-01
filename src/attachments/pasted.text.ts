@@ -11,8 +11,8 @@ export const lineCount = (text: string): number => text.replace(/(\r\n|\r|\n)$/,
 
 export const isLongPaste = (text: string): boolean => text.trim() !== "" && (text.length > PASTE_CHARS_MAX || lineCount(text) > PASTE_LINES_MAX);
 
-/** The first line of `text` that says something. */
-export const firstLine = (text: string): string => /\S[^\r\n]*/.exec(text)?.[0].trimEnd() ?? "";
+/** The first line of `text` that says something, a heading without its `#`. */
+export const firstLine = (text: string): string => /\S[^\r\n]*/.exec(text)?.[0].replace(/^#{1,6}[ \t]+(?=\S)/, "").trimEnd() ?? "";
 
 // Claude Code's own form of pasted text, which the order detection already leaves out. A tag inside a card gets a U+200B
 // after its `<`, so it cannot end the block and let the rest pass for the owner's words; reading takes that one away.

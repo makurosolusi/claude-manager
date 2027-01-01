@@ -46,7 +46,7 @@ function Strip({ id, paused }: { id: string; paused: boolean }) {
       <span aria-hidden className={`pointer-events-none absolute -inset-2 rounded-xl ring-2 ring-tone-info-border max-sm:inset-x-1 ${paused ? "" : "motion-safe:animate-pulse"}`} />
       {/* No height of its own: the text does not move when the reading starts or ends. */}
       <div ref={line} data-reading="" className="sticky top-9 z-10 -mb-2 h-0 max-sm:top-12">
-        <div ref={bar} role="group" aria-label={SAY().strip} className="absolute right-0 bottom-0 flex items-center rounded-full border border-tone-info-border bg-popover pr-1 pl-3 text-popover-foreground shadow-sm">
+        <div ref={bar} role="group" aria-label={SAY().strip} className="absolute right-0 -bottom-1.5 flex items-center rounded-full border border-tone-info-border bg-popover pr-1 pl-3 text-popover-foreground shadow-sm">
           <ActMark act="speak" still={paused} className="mr-1" />
           <SpeechIcons managerId={cur?.managerId} paused={paused} />
         </div>

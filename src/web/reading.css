@@ -1,6 +1,6 @@
 /* The sentence read aloud and the word heard now, in the message's own text (lib/reading.light.ts). */
 ::highlight(cm-voice-sentence) {
-  background-color: var(--tone-info-bg);
+  background-color: color-mix(in oklab, var(--tone-info-border) 50%, transparent);
 }
 ::highlight(cm-voice-word) {
   background-color: var(--tone-info-border);

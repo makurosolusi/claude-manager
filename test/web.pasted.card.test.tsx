@@ -34,6 +34,7 @@ describe("the text form", () => {
   test("a short line takes the words, else the card's first line", () => {
     expect(shortOf(withPasted("see this", [LONG]))).toBe("see this");
     expect(shortOf(withPasted("", [LONG]))).toBe("line 1");
+    expect(["\n## Meeting notes \nmore", "#include <stdio.h>", "#"].map((t) => shortOf(withPasted("", [t])))).toEqual(["Meeting notes", "#include <stdio.h>", "#"]);
     expect(gist(withPasted("", [LONG]))).toBe("line 1");
     setReply("chat-short", { id: "m1", mine: true, at: null, text: withPasted("see this", [LONG]) });
     expect(getReply("chat-short")!.text).toBe("see this");

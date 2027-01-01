@@ -321,12 +321,14 @@ export class ClipPlayer {
   }
 }
 
-/** GET /api/voice/clip/:id with the page token; null when the clip is gone. */
+/** GET /api/voice/clip/:id with the page token; null when the clip is gone. Throws on any other refusal, so the clip is asked for once more. */
 export async function fetchClip(id: string): Promise<Blob | null> {
   const once = async () => fetch(`${VOICE_API}/clip/${encodeURIComponent(id)}`, { cache: "no-store", headers: { "X-CM-Token": (getSession() ?? (await loadSession())).token ?? "" } });
   let res = await once();
   if (res.status === 403) { await loadSession(); res = await once(); }
-  return res.ok ? res.blob() : null;
+  if (res.ok) return res.blob();
+  if (res.status === 404) return null;
+  throw new Error(`the server answered ${res.status} for the clip`);
 }
 
 /** The tab's one clip player, on its one opened element. */

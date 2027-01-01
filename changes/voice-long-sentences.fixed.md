@@ -1,0 +1,1 @@
+**Long sentences are no longer skipped when an answer is read aloud.** With this computer's own voice, any sentence of more than about nine seconds was silently left out; now every sentence and every table row is read.

@@ -5,7 +5,7 @@ import { driveHostWaitMs, type DriveArgs } from "./drive.types.ts";
 import { hostSockPath } from "./host.paths.ts";
 import { connectFailed, connectHost, HostCallError, hostCallOnce, HostDownError, parseWire, wasRefused } from "./host.once.ts";
 import type { HostSock } from "./host.pipe.ts";
-import { lineReader, socketWriter } from "./host.socket.io.ts";
+import { lineReader, OUTBOX_MAX_BYTES, socketWriter } from "./host.socket.io.ts";
 import { restartingNow } from "./host.restart.files.ts";
 import type { HostCall, HostEvent, HostVerb, HostWireMessage, PingResult } from "./host.types.ts";
 
@@ -160,7 +160,7 @@ export function hostStream(req: HostCall, opts: StreamOptions): () => void {
     }
     if (msg.type === "event") onEvent(msg.event);
     else if (!msg.ok) onError(new HostCallError(msg.error, msg.status, msg.code));
-  });
+  }, OUTBOX_MAX_BYTES);
   let writer: ReturnType<typeof socketWriter> | undefined;
   connectHost(path, {
     open(s) {

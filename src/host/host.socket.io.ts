@@ -2,10 +2,14 @@ import type { Socket } from "bun";
 
 // NDJSON framing for the host socket, shared by the server (host.socket.ts) and the client (host.client.ts).
 
-/** A line longer than this is rejected and the connection closed. */
+/** The longest line the host takes from a client; a longer one is rejected and the connection closed. */
 export const MAX_LINE_BYTES = 1024 * 1024;
-/** Unsent bytes allowed per connection; a subscriber that falls this far behind is closed (it re-subscribes). */
-export const OUTBOX_MAX_BYTES = 8 * 1024 * 1024;
+/**
+ * Unsent bytes allowed per connection; a subscriber that falls this far behind is closed (it re-subscribes). It is also the longest line a
+ * client reads: whatever the host may send must arrive. A spoken sentence of nine seconds is over 1 MiB as WAV in base64, and 1,000
+ * characters read out by `speak` are about 9 MiB.
+ */
+export const OUTBOX_MAX_BYTES = 16 * 1024 * 1024;
 
 /**
  * NDJSON reader: feed it chunks, it calls `onLine` per complete non-empty line (UTF-8 safe across chunk splits).
