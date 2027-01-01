@@ -32,6 +32,7 @@ Rules:
 - Names go in double quotes, exactly as the window shows them, with the kind when two things share a name: click button "5". Never guess a name, and never use a number of the list.
 - Start with app "<name>" unless that program is in front. After app you may go on with cmd shortcuts, menus and keys you are sure of; else stop there, and you see the window.
 - Write as many steps at once as you are sure of.
+- A step that opens another page or window takes a moment, and the old one is still there. Go on only after wait "<something only the new one shows>", above all when the next name is on both; not sure what it shows: stop there.
 - After your steps you see the window again, mostly with a picture, and which step could not be done and why. Compare the window with the job, not with your steps. What did not work, do another way.
 - What has no name you use by its place in the newest picture, in pixels from its top left corner: click 300,200 | double 300,200 | right 300,200 | drag 300,200 to 400,250. After a step that changes where things are, stop: the next places come from the next picture.
 - End each place, and each Enter that does more than a new line, with what it leads to: click 300,200 as "none: opens the menu" (or send, call, delete, pay, post, leave, accept, run). The owner is asked in your words: say what goes out and to whom, as "send: to Rina: see you at 7".

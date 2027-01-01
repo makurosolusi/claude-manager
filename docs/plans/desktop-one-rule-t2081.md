@@ -1,5 +1,8 @@
 # One rule for the result of every step (T-2081)
 
+**Replaced on 1 Jan 2027** by step 2 of docs/plans/desktop-one-road-t2740.md: a step is done once it went out, only values are read back, and the
+agent judges by the look at the end of its list. Kept as the record of what was tried.
+
 Why: docs/plans/desktop-root-cause-t2081.md. Measured by the sweep described there. Design of 29 Dec 2026; the idea is agent-desktop's (Apache-2.0), read in its source, written anew
 for our engine. `N/` = `native/desktop/`.
 

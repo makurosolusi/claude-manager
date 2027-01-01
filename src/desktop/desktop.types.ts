@@ -148,7 +148,7 @@ export interface ScreenView {
 }
 /** text, more: of a `read`, given out once and then forgotten. again: the step that reads the rest. */
 export interface DoneStep { line: number; note?: string; proof?: string; numbers?: LookNumbers; text?: string; more?: number; again?: string }
-/** How the helper looked for what a step did, when it did not see it: `Why` in native/desktop/Judge.swift says what each is. For --json only: never in a text, the audit or the log. */
+/** How an older helper looked for what a step did, when it did not see it. For --json only: never in a text, the audit or the log. */
 export interface LookNumbers { looks?: number; blind?: number; longestMs?: number; gapMs?: number; before?: boolean; changed?: number; hidden?: number; standing?: number; ended?: string }
 /** A list of steps, running or ended. more: still running, ask again. left: the steps not done. proof: the name of what the helper saw change ("goal": it shows what was asked), never a text of the screen. */
 export interface RunView { id: string; of: number; done: DoneStep[]; ms: number; more: boolean;

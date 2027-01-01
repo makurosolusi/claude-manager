@@ -183,7 +183,7 @@ describe("what is sent", () => {
   });
 
   test("the help and the guide's page, which ends with the help, say once what the note of a sent step means", () => {
-    const note = `sent; ${unsureText({ unseen: true })}`;
+    const note = `sent; ${unsureText({ unconfirmed: true })}`;
     for (const text of [desktopCommand.usage!, renderPage(pageOf(["desktop"], "claude-manager", [desktopCommand]))]) {
       expect(text.split(note)).toHaveLength(2);
       expect(text).toContain("do not send it again");

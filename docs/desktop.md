@@ -249,9 +249,10 @@ be done ends the list, and the command says which one it was.
 | `claude-manager desktop wait` | Waits while you are asked, have the mouse, or another agent works |
 | `claude-manager desktop release` | Frees the Mac for the next agent |
 
-After each step the helper looks at the window and compares it with the moment before. Without a note, it saw the step
-take effect. `sent; nothing changed that can be seen` means that the step went out and no effect was visible: the button
-may do nothing, or its effect comes later or somewhere else. The agent then looks with `see` or waits for a text, and
-does not press again. A step that never went out ends the list.
+A step counts as done once it went out; the helper does not judge whether the program did what was meant. At the end of
+the list it shows the window as it is now, and the agent reads there what happened. When nothing differs from its last
+look, the answer says so, and the agent waits for a text or looks again before it presses a second time. Two things are
+checked at once: a text that was filled in is read back, and a switch must stand as asked. A step that never went out
+ends the list. After a step that opens another page or window, the agent waits for something only the new one shows.
 
 Exit codes: 0 done or sent, 75 try later, 1 refused.
