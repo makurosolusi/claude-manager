@@ -94,7 +94,7 @@ export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId, liv
       {topics.length > 0 ? (
         // The button that opens the steps is stretched under the whole row; the requests are buttons of their own on top of it.
         <div className="relative flex min-h-8 w-full items-center gap-2 px-3 py-1 text-left text-xs text-muted-foreground hover:bg-surface-hover max-sm:min-h-11">
-          <button type="button" aria-expanded={open} title={s.text} onClick={toggle} className="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap outline-hidden after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-solid focus-visible:after:outline-ring">
+          <button type="button" aria-expanded={open} title={s.text} onClick={toggle} className="flex min-h-6 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap outline-hidden after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-solid focus-visible:after:outline-ring">
             {chevron}{icons("max-sm:hidden")}<span>{workStepsLabel(tools.length)}</span>
           </button>
           <span aria-hidden>·</span>
