@@ -1,8 +1,9 @@
-import { Pause, Play, Volume2 } from "lucide-react";
+import { Volume2 } from "lucide-react";
 import { useState } from "react";
 import { SPEECH_WORDS, togglePause } from "@/components/speech.buttons.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ACTION } from "@/components/workspace.message.tsx";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { askPassage, dropAsk } from "@/lib/reading.follow.ts";
 import { useReading } from "@/lib/reading.use.ts";
 import { askSpeech, dropSpeechAsk } from "@/lib/voice.browser.ts";
@@ -42,7 +43,8 @@ export function ReadAloud({ managerId, parts }: { managerId: string; parts: Read
     <>
       <Tooltip side="bottom" content={label}>
         <button type="button" aria-label={label} aria-busy={busy || undefined} disabled={busy} onClick={() => { if (state) togglePause(); else void start(); }} className={`${ACTION} disabled:opacity-50`}>
-          {state === "paused" ? <Play aria-hidden className="size-4" /> : state ? <Pause aria-hidden className="size-4 fill-current" /> : <Volume2 aria-hidden className="size-4" />}
+          {/* Always the speaker, lit while it reads: Play and Pause are on the mark above, and a second one here asks which of them counts. */}
+          <Volume2 aria-hidden className={`size-4 ${state && state !== "paused" ? TONE_CLASSES.info.text : ""}`} />
         </button>
       </Tooltip>
       {why && <p role="alert" className="order-last basis-full pl-2 text-xs text-tone-danger-fg max-sm:pl-3.5">{why}</p>}

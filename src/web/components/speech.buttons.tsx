@@ -9,8 +9,8 @@ import { getSpeech, pauseSpeech, resumeSpeech, stopAllSpeech, useSpeech } from "
 import { ariaKeys, useKeyLabel } from "@/lib/shortcuts.keys.ts";
 import { words } from "../../lang/lang.ts";
 
-// Pause, Go on, Stop and Turn voice off for a voice that speaks (T-1141). They sit on the message being read while that is on screen
-// (reading.mark.tsx), else in the floating bar (speech.controls.tsx).
+// Pause, Go on and Stop for a voice that speaks (T-1141). They sit on the message being read while that is on screen
+// (reading.mark.tsx), else in the floating bar (speech.controls.tsx), which also has Turn voice off.
 
 export const SPEECH_WORDS = words(
   { pause: "Pause", goOn: "Go on", stop: "Stop", off: "Turn voice off" },
@@ -59,15 +59,15 @@ function VoiceOff({ managerId }: { managerId?: string }) {
   return <IconButton label={SPEECH_WORDS().off} onClick={() => turnOff(managerId)}><VolumeX aria-hidden className="size-4" /></IconButton>;
 }
 
-/** The same as icons, on the message being read. Between two sentences nothing plays for a moment: Stop then still ends the rest. */
-export function SpeechIcons({ managerId, paused }: { managerId?: string; paused: boolean }) {
+/** Pause and Stop as icons, on the message being read. Between two sentences nothing plays for a moment: Stop then still ends the rest.
+ *  No Turn voice off: a crossed speaker beside a voice that speaks looks like "sound off", and the message box has that switch. */
+export function SpeechIcons({ paused }: { paused: boolean }) {
   const t = SPEECH_WORDS();
   const stop = () => void stopAllSpeech({ cut: getSpeech().state === "idle" });
   return (
     <div onMouseDown={keepFocus} className="flex flex-none items-center">
       <IconButton label={paused ? t.goOn : t.pause} keyId="speech" onClick={() => void togglePause()}>{paused ? <Play aria-hidden className="size-4" /> : <Pause aria-hidden className="size-4 fill-current" />}</IconButton>
       <IconButton label={t.stop} onPointerDown={(e) => { if (e.button === 0) stop(); }} onClick={(e) => { if (e.detail === 0) stop(); /* by the keyboard: no press before it */ }}><Square aria-hidden className="size-3.5 fill-current" /></IconButton>
-      <VoiceOff managerId={managerId} />
     </div>
   );
 }

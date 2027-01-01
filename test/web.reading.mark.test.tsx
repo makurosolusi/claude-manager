@@ -49,12 +49,13 @@ describe("the mark on a message", () => {
     read("b");
     expect([mark("a"), mark("b").includes("data-reading")]).toEqual(["", true]);
   });
-  test("paused: Go on, and nothing moves", () => {
+  test("paused: Go on, nothing moves, and the colour of a voice that speaks is gone", () => {
     read("a");
+    expect(mark("a")).toContain("tone-info-border");
     pauseSpeech();
     expect(mark("a")).toContain('aria-label="Go on"');
     expect(mark("a")).toContain("data-still");
-    expect(mark("a")).not.toContain("animate-pulse");
+    for (const t of ["animate-pulse", "tone-info-border"]) expect(mark("a")).not.toContain(t);
   });
   test("in Indonesian", () => {
     setCurrentLang("id");

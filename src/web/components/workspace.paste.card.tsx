@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, Copy, FileText, X } from "lucide-react";
+import { Check, Copy, FileText, Pencil, X } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { focusInitial } from "@/lib/dialog.focus.ts";
 import { fmtInt } from "@/lib/format.ts";
@@ -12,12 +12,12 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     name: "Pasted text", lines: (n: number) => `${fmtInt(n)} lines`, chars: (n: number) => `${fmtInt(n)} ${n === 1 ? "character" : "characters"}`,
-    open: (line: string) => `Open pasted text: ${line}`, remove: "Remove", removeOf: (line: string) => `Remove pasted text: ${line}`,
+    open: (line: string) => `Open pasted text: ${line}`, edit: (line: string) => `Open and edit pasted text: ${line}`, remove: "Remove", removeOf: (line: string) => `Remove pasted text: ${line}`,
     done: "Done", put: "Put in the message box", copy: "Copy", copied: "Copied", noCopy: "Could not copy. Select the text and copy it.", close: "Close",
   },
   {
     name: "Teks tempelan", lines: (n) => `${fmtInt(n)} baris`, chars: (n) => `${fmtInt(n)} karakter`,
-    open: (line) => `Buka teks tempelan: ${line}`, remove: "Hapus", removeOf: (line) => `Hapus teks tempelan: ${line}`,
+    open: (line) => `Buka teks tempelan: ${line}`, edit: (line) => `Buka dan edit teks tempelan: ${line}`, remove: "Hapus", removeOf: (line) => `Hapus teks tempelan: ${line}`,
     done: "Selesai", put: "Taruh di kotak pesan", copy: "Salin", copied: "Tersalin", noCopy: "Tidak bisa menyalin. Pilih teksnya lalu salin.", close: "Tutup",
   },
 );
@@ -30,15 +30,17 @@ export const sizeOf = (text: string): string => { const n = lineCount(text); ret
 
 const ACT = "max-sm:min-h-11";
 
-function Face({ text, onOpen }: { text: string; onOpen: () => void }) {
+/** `edits`: it opens to be changed, which the pencil says before he presses. */
+function Face({ text, edits, onOpen }: { text: string; edits?: boolean; onOpen: () => void }) {
   const name = nameOf(text);
   return (
-    <button type="button" aria-haspopup="dialog" aria-label={SAY().open(name)} onClick={onOpen} className="flex min-h-8 min-w-0 items-center gap-1.5 rounded-md px-1 text-left text-xs outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">
+    <button type="button" aria-haspopup="dialog" aria-label={(edits ? SAY().edit : SAY().open)(name)} onClick={onOpen} className="flex min-h-8 min-w-0 items-center gap-1.5 rounded-md px-1 text-left text-xs outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">
       <FileText aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <span className="flex min-w-0 flex-col leading-4">
         <span className="max-w-40 truncate font-medium">{name}</span>
         <span className="text-muted-foreground">{sizeOf(text)}</span>
       </span>
+      {edits && <Pencil aria-hidden className="ml-1 size-3.5 shrink-0 text-muted-foreground" />}
     </button>
   );
 }
@@ -95,7 +97,7 @@ export function PasteChip({ card, onEditCard, onPutCard, onRemoveCard }: { card:
   const close = () => { setOpen(false); if (!card.text.trim()) onRemoveCard(card.key); };
   return (
     <li className="flex shrink-0 items-center gap-1 rounded-lg bg-foreground/[0.06] p-0.5 text-xs" data-pasted="">
-      <Face text={card.text} onOpen={() => setOpen(true)} />
+      <Face text={card.text} edits onOpen={() => setOpen(true)} />
       <button type="button" aria-label={SAY().removeOf(nameOf(card.text))} onClick={() => onRemoveCard(card.key)} className="inline-flex size-7 items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
         <X aria-hidden className="size-3.5" />
       </button>

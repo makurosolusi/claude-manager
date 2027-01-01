@@ -189,7 +189,7 @@ describe("the card in the message box", () => {
   test("opened and edited, the edited text goes", async () => {
     await open();
     await paste(LONG);
-    await press("Open pasted text: line 1");
+    await press("Open and edit pasted text: line 1");
     const field = find((p, node) => node.nodeName === "TEXTAREA" && p["aria-label"] === "Pasted text");
     flushSync(() => propsOf(field).onChange({ target: { value: "edited" } }));
     await press("Done");
@@ -199,7 +199,7 @@ describe("the card in the message box", () => {
   test("an emptied card goes when closed", async () => {
     await open();
     await paste(LONG);
-    await press("Open pasted text: line 1");
+    await press("Open and edit pasted text: line 1");
     const field = find((p, node) => node.nodeName === "TEXTAREA" && p["aria-label"] === "Pasted text");
     flushSync(() => propsOf(field).onChange({ target: { value: "" } }));
     await press("Done");
@@ -211,7 +211,7 @@ describe("the card in the message box", () => {
     await paste(LONG);
     Object.assign(area(), { selectionStart: 1, selectionEnd: 1 });
     put("requestAnimationFrame", (f: () => void) => setTimeout(f, 0));
-    await press("Open pasted text: line 1");
+    await press("Open and edit pasted text: line 1");
     await press("Put in the message box");
     expect(value()).toBe(`a${LONG}b`);
     expect(cards()).toHaveLength(0);
