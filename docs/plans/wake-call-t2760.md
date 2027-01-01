@@ -1,0 +1,60 @@
+# Calling the manager: "hai manager" (T-2760)
+
+Asked for on 2027-01-01, in his words: a button in the row of voice buttons that works like "Hey Google". While it is on, the app listens all the time; when it hears "hai manager", "ok manager" or the like, the sentence after it is the prompt, sent to the manager at once, and the answer is read aloud. Typing and everything else stays as it is. Only the call: it answers "iya, saya mendengarkan" or the like and waits for the sentence.
+
+Trial and research: `docs/research/wake-call-2027-01.md`. Result: the speech detector and the recogniser the app already has are enough; nothing is downloaded.
+
+## What he sees and hears
+| He does | The app does |
+|---|---|
+| Presses the ear button | It lights up and stays on, on every page and after a reload, until he presses it again. The first time the browser asks for the microphone. |
+| "Hai manager, cek pekerjaan hari ini." | Soft tone as soon as the call is heard; after his pause the sentence, without the call, is sent; the answer is read aloud. |
+| "Hai manager." and nothing more | After about 1.2 s: "Iya, saya mendengarkan." (or a variant); he has 8 s to begin, without calling again. Silence: a soft closing tone, back to waiting. |
+| Calls while an answer is being read | The reading stops, and it is his turn. "Hai manager, berhenti" only stops it; nothing is sent. |
+| "Hai Amel, …" | The manager with that call name gets it, whatever chat is open. |
+| Types a message | As today: read aloud only when the speaker button is on. |
+| Presses the mic, records a note or starts Conversation | The listener steps aside and comes back by itself afterwards. |
+| Opens a second tab | One tab listens; when it closes, the other takes over. |
+
+Each request starts with a call, so talk in the room is not sent. Talking on without calling is what Conversation is for.
+
+## How it works
+Nothing is recorded to a file and no `MediaRecorder` runs. The AudioWorklet framer (`vad.probe.ts`) gives 512-sample frames at 16 kHz. Every frame goes into a ring buffer and, when it is not near silence, to the speech detector. **All times are counted in frames, not with timers**, because a hidden tab's timers are slowed down.
+
+1. **Waiting.** Speech starts (0.5 s before it is kept). A piece of at most 2.4 s is checked: at the first pause, or when 2 s of speech are there; while speech goes on without a pause, another piece every 1.5 s. One check at a time; when one is late the newest piece wins.
+2. **Check.** The piece goes to `POST /api/speech/transcribe` with `x-wake: 1`: the recogniser gets the hint "Hai manager. Oke manager.", nothing goes into the usage ledger. The words are matched by `callIn`. No match: the sound is thrown away. The engine is asked to get ready at the first speech after a quiet time, not kept in memory all day.
+3. **Called.** The tone; any reading stops; recording goes on from the start of the piece that matched. The sentence ends as in Conversation (`conversation.endpoint.ts`: 3 s, or 1.5 s after a finished sentence), at most 60 s.
+4. **Writing and sending.** The whole sentence is transcribed (without `x-wake`), the call and what is before it are taken off. Nothing left, or only the call: step "only the call". Only a stop word (berhenti, stop, diam, cukup, batal, tidak jadi, sudah): nothing is sent. Otherwise it is sent as a spoken message with `aloud: true`.
+5. **A call in the answer itself.** While this tab plays a clip whose text contains a call, matches do not count.
+
+`callIn(text, names, own?)`: a greeting (hai, hay, hei, hey, hi, halo, hallo, hello, ok, oke, okay, okey …) directly followed by "manager" (and its mis-hearings: manajer, menejer, manejer, menajer, maneger …) or by a manager's call name. Never "manager" alone, never a name alone.
+
+## Whom it talks to
+The chat on screen. On another page Central when there is one, else the chat opened last, else the manager he wrote to last. A call name goes to that manager.
+
+## The answer is read aloud
+The host keeps, per manager, "his last message was a call". Until he types to that manager (or 30 min pass) its answers and later reports are read as if its speaker button were on; the button itself does not change. His typed message ends it. Quiet hours count as they do with the speaker button.
+
+## The contract between the parts
+Page to host:
+- `POST /api/managers/:id/messages` gets `aloud?: true` beside `dictated: true`; owner only, like `dictated`.
+- `POST /api/speech/transcribe` with header `x-wake: 1`: hint, no usage row, no health record; same answer as today.
+- `POST /api/voice/greet` `{}` → `{ ok: true, id, ms }` or `{ ok: false, ms, error }`: one of the fixed sentences in the owner's voice and language as a clip id for the asking tab. Owner only.
+
+Page listener to buttons: `src/web/lib/wake.app.ts` (`Wake`, `WakeState`, `useWake`, `toggleWake`, `dismissWakeNote`).
+
+## Who owns what
+- **A, page:** `src/web/lib/**` (except the shortcut files), `src/web/app.tsx`, `workspace.composer.tsx`, the send path in the page.
+- **B, host:** `src/host`, `src/voice`, `src/server`, `src/commands`, `src/speech`.
+- **C, screen:** `voice.button.tsx`, `wake.pill.tsx`, the two headers, the shortcut key, the help and the docs.
+
+## Accepted when
+- Recorded calls played into the page's microphone: at least 95 % found in quiet, no message from 10 minutes of other talk.
+- Waiting in silence costs at most 3 % of one core; memory does not grow over 30 min.
+- From the end of "hai manager" to the tone: at most 1.5 s.
+- A call during a reading stops it; typed messages to the same manager stay silent with the speaker off.
+
+## Left out on purpose
+- A wake-word engine: none has tested Indonesian numbers, and it can only lose calls the recogniser catches.
+- Listening on without a call after the manager asks something back: the room's talk would be sent. Conversation does this.
+- Calling with the dashboard closed: a web page cannot.
