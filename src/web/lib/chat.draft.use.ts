@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { withPasted } from "../../attachments/pasted.text.ts";
 import { draftOf, type useAttachments } from "./workspace.attach.ts";
 import { DraftSaver } from "./chat.draft.saver.ts";
@@ -23,6 +23,8 @@ export function useChatDraft(key: string | undefined, text: string, attach: Pick
   const saver = useRef<DraftSaver | null>(null);
   if (!saver.current && key) saver.current = new DraftSaver(key);
   const s = saver.current;
+  const [unkept, setUnkept] = useState(false);
+  const save = () => { s?.flush(); setUnkept(s?.unkept ?? false); };
 
   // Once: a hidden page that shows again must not bring back pictures he has since removed or sent.
   const restored = useRef(false);
@@ -33,14 +35,14 @@ export function useChatDraft(key: string | undefined, text: string, attach: Pick
   useEffect(() => {
     if (!s) return;
     s.update(box.text, box.images);
-    const t = setTimeout(() => s.flush(), DRAFT_SAVE_DELAY_MS);
+    const t = setTimeout(save, DRAFT_SAVE_DELAY_MS);
     return () => clearTimeout(t);
   }, [JSON.stringify(box)]);
   useEffect(() => {
-    const flush = () => s?.flush();
-    addEventListener("pagehide", flush);
-    return () => { removeEventListener("pagehide", flush); flush(); };
+    addEventListener("pagehide", save);
+    return () => { removeEventListener("pagehide", save); save(); };
   }, []);
 
-  return { hold: () => s?.hold(), sent: () => s?.sent() };
+  // An empty box has nothing to lose, also before the next save.
+  return { hold: () => { s?.hold(); setUnkept(false); }, sent: () => s?.sent(), unkept: unkept && (box.text !== "" || box.images.length > 0) };
 }

@@ -16,11 +16,14 @@ export const LINGER_MS = 6000;
 export const STOPPED_MS = 500;
 /** A clip that ends this close (s) to its length ended by itself. */
 const END_SLACK_S = 0.3;
-/** Clip texts remembered until their clip plays, and turns known to have no more clips. */
-const TEXTS_MAX = 32;
+/** Turns remembered: known to have no more clips, or in which order they came. */
+const TURNS_MAX = 32;
 
+// Every clip text waits for its clip, however many are announced ahead: a long answer keeps its mark to the end.
 const texts = new Map<string, ClipText>();
 const closed = new Set<string>();
+const ages = new Map<string, number>(); // turn -> its place in the order of arrival
+let turnsSeen = 0;
 const subs = new Set<() => void>();
 let state: SubtitleState = { cur: null };
 let linger: ReturnType<typeof setTimeout> | null = null;
@@ -35,7 +38,14 @@ export const onSubtitle = (f: () => void) => { subs.add(f); return () => { subs.
 const stopLinger = () => { if (linger) clearTimeout(linger); linger = null; };
 /** Takes the line away after `ms`; not while the speech is paused. */
 const leaveIn = (ms: number) => { stopLinger(); linger = setTimeout(() => { linger = null; if (waits()) leaveIn(ms); else set({ cur: null }); }, ms); };
-const keepSmall = (m: { size: number; delete(k: string): boolean; keys(): Iterator<string> }) => { if (m.size > TEXTS_MAX) m.delete(m.keys().next().value!); };
+const keepSmall = (m: { size: number; delete(k: string): boolean; keys(): Iterator<string> }) => { if (m.size > TURNS_MAX) m.delete(m.keys().next().value!); };
+const ageOf = (turn: string | undefined): number | undefined => (turn === undefined ? undefined : ages.get(turn));
+/** A turn newer than theirs is being read: the clips of the older ones will not play. */
+const dropOlder = (turn: string | undefined): void => {
+  const age = ageOf(turn);
+  if (age === undefined) return;
+  for (const [id, t] of texts) if ((ageOf(t.turn) ?? age) < age) texts.delete(id);
+};
 /** Nothing of this turn is left to read. */
 const isOver = (turn: string | undefined) => turn !== undefined && closed.has(turn) && ![...texts.values()].some((t) => t.turn === turn);
 
@@ -55,7 +65,7 @@ export function noteClipText(c: ClipText): void {
   }
   if (c.end || !c.text.trim()) return;
   texts.set(c.id, { id: c.id, text: c.text, managerId: c.managerId, msgId: c.msgId, turn: c.turn });
-  keepSmall(texts);
+  if (c.turn !== undefined && !ages.has(c.turn)) { ages.set(c.turn, ++turnsSeen); keepSmall(ages); }
 }
 
 /** A clip began to play; `duration` in seconds (not finite when the audio does not say), `clock` = seconds into it. */
@@ -63,6 +73,7 @@ export function clipStarted(id: string, duration: number, clock: () => number): 
   const c = texts.get(id);
   if (!c) return; // a preview or a test clip: no message
   texts.delete(id);
+  dropOlder(c.turn);
   stopLinger();
   const len = Number.isFinite(duration) && duration > 0 ? duration : estimateDuration(c.text);
   length = len;
@@ -81,6 +92,7 @@ export function clipEnded(id: string): void {
 
 /** All speech was told to stop, and `any` did: the line of a reply cut by it, or paused before, goes soon. The line of a reply that ended by itself keeps its time. */
 export function subtitleStopped(any: boolean): void {
+  if (any) texts.clear(); // what was stopped never plays
   if (!state.cur || stopped === state.cur.id || !(any || cut)) return;
   stopped = state.cur.id;
   if (state.cur.clock) set({ cur: { ...state.cur, clock: null } });
@@ -93,4 +105,4 @@ export function placeLine(id: string, msgId: string): void {
 }
 
 /** Test hook. */
-export function resetSubtitles(): void { stopLinger(); texts.clear(); closed.clear(); length = 0; cut = false; stopped = null; state = { cur: null }; }
+export function resetSubtitles(): void { stopLinger(); texts.clear(); closed.clear(); ages.clear(); turnsSeen = 0; length = 0; cut = false; stopped = null; state = { cur: null }; }

@@ -5,7 +5,7 @@ import { VOICE_API } from "./voice.client.ts";
 import { clipQueued, clipState, endTalkClips, resetGiven } from "./voice.given.ts";
 import { ClipQueue, SEQ_WAIT_MS, type QueuedClip } from "./voice.queue.ts";
 import { isRecording } from "./shortcuts.keys.ts";
-import { addSpeechPlayer, onSpeechKey, speechChanged, stopAllSpeech } from "./voice.stop.ts";
+import { addSpeechPlayer, getSpeech, onSpeechChange, onSpeechKey, speechChanged, stopAllSpeech } from "./voice.stop.ts";
 import { listenVoice, tellPage } from "./voice.told.ts";
 import { clipEnded, clipStarted, noteClipText } from "./subtitle.store.ts";
 import { atNextGesture, markLoaded, onTabAudioOpen, resetTabAudio, tabAudio, tabAudioOpen } from "./voice.unlock.ts";
@@ -44,6 +44,7 @@ export function setBrowserVoice(on: boolean): void {
 }
 /** The switch was turned, here or in another tab of this browser. */
 export function voiceSwitched(on = browserVoiceOn()): void {
+  asked = null; // the switch is his newer word
   tellPage(); // first: another page may read on what this one drops
   if (!on) { dropHeld(); shared?.stop(); } // also beside a conversation, which goes on
   if (typeof window !== "undefined") window.dispatchEvent(new Event(PREF_EVENT));
@@ -56,8 +57,23 @@ export function noteInput(): boolean {
 }
 /** Sound can play here: the tab's audio element has been opened (where there is no `Audio`, a click or key is enough). */
 export const audioUnlocked = (): boolean => (typeof Audio === "function" ? tabAudioOpen() : unlocked);
-/** Sound is wanted here: the switch is on, or a conversation is taking clips. */
-export const soundOn = (): boolean => browserVoiceOn() || claim !== null;
+/** The answer he asked to hear with Read aloud: its message ids, the turn that reads it, and whether that turn has ended. */
+let asked: { ids: Set<string>; turn?: string; ended?: boolean } | null = null;
+/** He pressed Read aloud: it sounds also with voice switched off here; the switch stays as it is. */
+export function askSpeech(ids: string[]): void {
+  asked = { ids: new Set(ids) };
+  tellPage(true);
+}
+/** Nothing of it is coming any more. */
+export function dropSpeechAsk(): void {
+  if (!asked) return;
+  asked = null;
+  tellPage();
+}
+const settleAsk = (): void => { if (asked?.ended && getSpeech().state === "idle") dropSpeechAsk(); };
+onSpeechChange(settleAsk);
+/** Sound is wanted here: the switch is on, a conversation is taking clips, or he asked for an answer. */
+export const soundOn = (): boolean => browserVoiceOn() || claim !== null || asked !== null;
 /** A conversation runs here. */
 export const talking = (): boolean => claim !== null;
 /** Sound is allowed here: it can play and is wanted. */
@@ -79,7 +95,7 @@ export function dropHeld(): void { for (const p of [...holding]) p.stop(); }
 
 /** Test hook. */
 export function resetVoiceBrowser(): void {
-  unlocked = false; blocked = false; claim = null; toasted.length = 0; holding.clear();
+  unlocked = false; blocked = false; claim = null; asked = null; toasted.length = 0; holding.clear();
   shared?.dispose(); shared = null;
   resetTabAudio();
   resetGiven();
@@ -140,6 +156,11 @@ export class ClipPlayer {
     this.end?.();
     this.release();
     for (const id of this.owners.keys()) clipState(id, "end");
+    // A stop after a clip of it came is meant for it; the one the host sends just before a new reading is not.
+    if (asked?.turn !== undefined) {
+      asked = null;
+      queueMicrotask(() => tellPage()); // not inside the stop of the other players
+    }
     return was;
   }
   /** Holds the clip where it is; until `resume` nothing starts, what comes meanwhile waits in the queue. */
@@ -330,7 +351,7 @@ function firstOfTurn(turn: string | undefined): boolean {
 /** What the floating notice of a reply needs (components/reply.notice.tsx). */
 export type VoiceToast = Pick<VoiceEvent, "id" | "text" | "managerId" | "elsewhere">;
 
-/** What to do with one live event: the toast (once per reply turn) when the tab is visible, the sound when the switch is on. An `end` frame has no sound and no toast: it only closes its turn in the player. A `stop` frame (the owner cut
+/** What to do with one live event: the toast (once per reply turn) when the tab is visible, the sound when the switch is on or he asked for this answer. An `end` frame has no sound and no toast: it only closes its turn in the player. A `stop` frame (the owner cut
  *  the reply short, maybe in another tab) stops every player in this tab; the host already knows. A clip another page reads only shows its
  *  toast. */
 export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (c: QueuedClip) => void; toast: (t: VoiceToast) => void }): void {
@@ -338,10 +359,19 @@ export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (c:
   if (ev.stop) return void stopAllSpeech({ host: false });
   if (!ev.elsewhere) {
     noteClipText(ev); // the message it reads is marked once the clip plays, here or in a conversation
-    if (claim?.(ev)) return;
+    if (claim?.(ev)) {
+      if (ev.msgId !== undefined && asked?.ids.has(ev.msgId)) dropSpeechAsk(); // the conversation reads it
+      return;
+    }
   }
-  const sound = !ev.elsewhere && browserVoiceOn(); // a page that cannot play yet keeps the clip for his next click
-  if (ev.end) { if (sound) d.enqueue(ev); return; }
+  const his = !ev.elsewhere && asked !== null && (ev.end ? ev.turn !== undefined && ev.turn === asked.turn : ev.msgId !== undefined && asked.ids.has(ev.msgId));
+  if (his && !ev.end) asked!.turn = ev.turn;
+  const sound = !ev.elsewhere && (browserVoiceOn() || his); // a page that cannot play yet keeps the clip for his next click
+  if (ev.end) {
+    if (sound) d.enqueue(ev);
+    if (his && asked) { asked.ended = true; settleAsk(); }
+    return;
+  }
   if (!ev.again && d.visible && firstOfTurn(ev.turn)) d.toast({ id: ev.id, text: ev.text, managerId: ev.managerId, elsewhere: ev.elsewhere });
   if (sound) d.enqueue(ev);
 }

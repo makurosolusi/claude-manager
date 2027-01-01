@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { chatDraftKey, clearDraft, DRAFT_IMAGE_TTL_MS, DRAFT_MAX_CHARS, DRAFT_TTL_MS, loadDraft, newChatDraftKey, pruneDrafts, saveDraft, type DraftStore } from "../src/web/lib/chat.draft.ts";
+import { splitPasted, withPasted } from "../src/attachments/pasted.text.ts";
+import { chatDraftKey, clearDraft, DRAFT_IMAGE_TTL_MS, DRAFT_TTL_MS, loadDraft, newChatDraftKey, pruneDrafts, saveDraft, type DraftStore } from "../src/web/lib/chat.draft.ts";
 
 /** A Map-backed Storage (test-only). */
 function memory(): DraftStore & { map: Map<string, string> } {
@@ -44,10 +45,44 @@ test("clearing (a successful send) and saving an empty box both remove the draft
   expect(s.map.size).toBe(0);
 });
 
-test("a draft is capped at DRAFT_MAX_CHARS", () => {
+test("a draft of three million characters with two pasted blocks comes back identical", () => {
   const s = memory();
-  saveDraft("chat:a", "x".repeat(DRAFT_MAX_CHARS + 500), [], NOW, s);
-  expect(loadDraft("chat:a", NOW, s)?.text.length).toBe(DRAFT_MAX_CHARS);
+  const text = withPasted("see these", ["a".repeat(1_500_000), "b".repeat(1_500_000)]);
+  expect(saveDraft("chat:a", text, [], NOW, s)).toBe(true);
+  expect(loadDraft("chat:a", NOW, s)?.text).toBe(text);
+  expect(splitPasted(loadDraft("chat:a", NOW, s)!.text).pasted).toHaveLength(2);
+});
+
+/** A storage that refuses a value longer than `max` characters, as a full one does. */
+function full(max: number) {
+  const s = memory();
+  const put = s.setItem;
+  s.setItem = (k, v) => { if (v.length > max) throw new Error("QuotaExceededError"); put(k, v); };
+  return s;
+}
+
+test("a full storage: the previews go first; still refused, the older draft stays and the saver says so until a save works", () => {
+  const s = full(400);
+  const a = new DraftSaver("chat:a", s);
+  const pictured = [{ ...img[0]!, thumb: "t".repeat(500) }];
+  a.update("with a picture", pictured);
+  a.flush();
+  expect([a.unkept, loadDraft("chat:a", Date.now(), s)?.text]).toEqual([false, "with a picture"]);
+  expect(loadDraft("chat:a", Date.now(), s)?.images).toEqual(img);
+  a.update("x".repeat(1000), []);
+  a.flush();
+  expect([a.unkept, loadDraft("chat:a", Date.now(), s)?.text]).toEqual([true, "with a picture"]);
+  a.update("x".repeat(999), []);
+  a.flush(); // tried again, refused again
+  expect(a.unkept).toBe(true);
+  a.update("short", []);
+  a.flush();
+  expect([a.unkept, loadDraft("chat:a", Date.now(), s)?.text]).toEqual([false, "short"]);
+  a.update("x".repeat(1000), []);
+  a.flush();
+  a.update("", []);
+  a.flush();
+  expect([a.unkept, s.map.size]).toEqual([false, 0]);
 });
 
 test("after the host's staging window the text is kept and the images come back marked expired", () => {

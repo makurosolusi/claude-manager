@@ -68,6 +68,8 @@ const SAY = words(
     failedUpload: "A file did not upload. Remove it to send your message without it.", uploading: "A file is still uploading.", filesStay: "Your files stay here: this question goes as words only.", askThis: "Ask about this…",
     signs: { "@": "Managers and files", "#": "Tasks, notes, reports", "/": "Commands and skills" },
     usePicture: "use that picture again", makeFileWhat: "make it an attachment",
+    pastedChanged: "Not sent: a pasted text changed while it was being saved. Send again.",
+    unkept: "Too large to keep as a draft. It stays here until you send it or close this page.",
     tooLong: (n: number) => `This message is ${n.toLocaleString("en")} ${n === 1 ? "character" : "characters"} too long.`,
     drop: "Drop files to add to chat", add: "Add to message", addFiles: "Add files", upload: "Upload files or images", mention: "Mention a project file", onScreen: "On screen", onScreenHint: "mouse and keyboard",
     asideTip: "A quick question. The work goes on, and your manager does not see it.", aside: "Ask on the side",
@@ -78,6 +80,8 @@ const SAY = words(
     failedUpload: "Ada file yang gagal di-upload. Hapus file itu untuk mengirim pesan tanpanya.", uploading: "Ada file yang masih di-upload.", filesStay: "Lampiran tetap di sini: pertanyaan ini hanya membawa kata-kata.", askThis: "Tanya tentang ini…",
     signs: { "@": "Manager dan file", "#": "Tugas, catatan, laporan", "/": "Perintah dan skill" },
     usePicture: "memakai gambar itu lagi", makeFileWhat: "menjadikannya lampiran",
+    pastedChanged: "Belum terkirim: teks tempelan berubah saat sedang disimpan. Kirim lagi.",
+    unkept: "Terlalu besar untuk disimpan sebagai draf. Teksnya tetap di sini sampai Anda mengirimnya atau menutup halaman ini.",
     tooLong: (n) => `Pesan ini kelebihan ${fmtInt(n)} karakter.`,
     drop: "Lepaskan file untuk menambahkannya ke chat", add: "Tambahkan ke pesan", addFiles: "Tambah file", upload: "Upload file atau gambar", mention: "Sebut file proyek", onScreen: "Di layar", onScreenHint: "mouse dan keyboard",
     asideTip: "Pertanyaan singkat. Pekerjaan tetap berjalan, dan manager tidak melihatnya.", aside: "Tanya di samping",
@@ -382,11 +386,11 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
   latest.current = (filed, saved, now) => {
     setFiling("no");
     // A card he changed or removed meanwhile is not what was saved: all stays for him to send again.
-    if (!filed.every((f) => pasted.cards.some((c) => c.key === f.key && c.text === f.text))) return;
+    if (!filed.every((f) => pasted.cards.some((c) => c.key === f.key && c.text === f.text))) { gone.current = false; setFiling({ error: t.pastedChanged }); return; }
     const words = named(text, saved);
     const cards = pasted.cards.filter((c) => !filed.some((f) => f.key === c.key));
     const over = charsOver(outgoing(words, cards), MESSAGE_MAX);
-    if (over) { setFiling({ error: t.tooLong(over) }); return; }
+    if (over) { gone.current = false; setFiling({ error: t.tooLong(over) }); return; }
     void deliver(words, { now, away: !mounted.current, cards });
   };
   /** Too long with its cards: the largest become files of the project first. One that cannot be saved sends nothing. */
@@ -566,7 +570,7 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
         <kbd className="font-sans">Enter</kbd> {t.toSend} · {working && <><kbd className="font-sans">{t.ctrlEnter}</kbd> {t.sendsNow} · </>}<kbd className="font-sans">{t.shiftEnter}</kbd> {t.newLine}
       </p>}
       {/* Always there: a screen reader only reads what is put into a line it knows. */}
-      <p role="status" className="px-2 text-xs text-muted-foreground not-empty:mt-1.5">{commands.note && commands.note.tone !== "no" && commands.note.say}</p>
+      <p role="status" className="px-2 text-xs text-muted-foreground not-empty:mt-1.5">{commands.note && commands.note.tone !== "no" ? commands.note.say : draft.unkept && t.unkept}</p>
       {commands.note?.tone === "no" && <p role="alert" className="mt-1.5 px-2 text-xs text-tone-danger-fg">{commands.note.say}</p>}
       {!notice && !stay && filing === "busy" && <p role="status" className="mt-1.5 px-2 text-xs text-muted-foreground">{t.making}</p>}
       {(notice || stay) && (

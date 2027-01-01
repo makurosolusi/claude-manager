@@ -84,6 +84,42 @@ describe("subtitle state", () => {
     expect(getSubtitle().cur?.msgId).toBe("msg_2");
   });
 
+  test("200 sentences announced before the first plays: the first and the last both mark their message", () => {
+    for (let i = 1; i <= 200; i++) noteClipText({ id: `s${i}`, text: `Sentence ${i}.`, turn: "t1", msgId: `msg_${i}` });
+    clipStarted("s1", 2, () => 0);
+    expect(getSubtitle().cur).toMatchObject({ id: "s1", msgId: "msg_1" });
+    clipStarted("s200", 2, () => 0);
+    expect(getSubtitle().cur).toMatchObject({ id: "s200", msgId: "msg_200" });
+  });
+
+  test("once a newer turn is read the older turn's texts are gone; one without a turn, and a turn that waits behind, stay", () => {
+    clip("a0", "Old one.", "t1");
+    clip("a1", "Old two.", "t1");
+    noteClipText({ id: "loose", text: "No turn." });
+    clip("b0", "New one.", "t2");
+    clip("a2", "Old three.", "t1");
+    clipStarted("a1", 2, () => 0); // the older turn goes on: the newer one waits behind it
+    clipStarted("b0", 2, () => 0);
+    for (const id of ["a0", "a2"]) clipStarted(id, 2, () => 0);
+    expect(getSubtitle().cur?.id).toBe("b0");
+    clipStarted("loose", 2, () => 0);
+    expect(getSubtitle().cur?.id).toBe("loose");
+  });
+
+  test("Stop forgets every text that waits; a stop that stopped nothing keeps them", () => {
+    clip("a0", "One.");
+    clip("a1", "Two.");
+    subtitleStopped(false);
+    clipStarted("a0", 2, () => 0);
+    expect(getSubtitle().cur?.id).toBe("a0");
+    resetSubtitles();
+    clip("b0", "One.");
+    clip("b1", "Two.");
+    subtitleStopped(true); // also with no line shown yet
+    for (const id of ["b0", "b1"]) clipStarted(id, 2, () => 0);
+    expect(getSubtitle().cur).toBeNull();
+  });
+
   test("a newer turn that cuts the older one replaces its line", () => {
     clip("a0", "Old reply.", "t1");
     clip("b0", "New reply.", "t2");

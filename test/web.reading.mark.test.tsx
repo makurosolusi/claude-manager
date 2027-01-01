@@ -10,6 +10,7 @@ import { ReadingMark } from "../src/web/components/reading.mark.tsx";
 import { getPassage, resetPassage, takeAsk } from "../src/web/lib/reading.follow.ts";
 import { useSpokenRow } from "../src/web/lib/reading.use.ts";
 import { clipEnded, clipStarted, getSubtitle, noteClipText, resetSubtitles } from "../src/web/lib/subtitle.store.ts";
+import { browserVoiceOn, resetVoiceBrowser, soundOn } from "../src/web/lib/voice.browser.ts";
 import { addSpeechPlayer, getSpeech, pauseSpeech, resetSpeechStop, resumeSpeech, speechChanged } from "../src/web/lib/voice.stop.ts";
 
 let on = false, held = false;
@@ -136,6 +137,29 @@ describe("on a page", () => {
     press(box, "Read aloud");
     await tick();
     expect(markupOf(box)).toContain("This answer could not be read aloud.");
+  });
+  test("voice switched off here: a press wants sound without turning the switch, a refused one no longer does", async () => {
+    const store = g.localStorage;
+    g.localStorage = { getItem: () => "off", setItem: () => { throw new Error("the switch was changed"); } };
+    try {
+      resetVoiceBrowser();
+      answer = () => Response.json({ spoken: true, why: null });
+      flushSync(() => root.render(<ReadAloud managerId="m1" parts={parts} />));
+      press(box, "Read aloud");
+      await tick();
+      expect([soundOn(), browserVoiceOn()]).toEqual([true, false]);
+      resetVoiceBrowser();
+      for (const refused of [() => Response.json({ spoken: false, why: "No voice." }), () => new Response("no", { status: 500 })]) {
+        answer = refused;
+        press(box, "Read aloud");
+        await tick();
+        expect(markupOf(box)).toContain('role="alert"');
+        expect(soundOn()).toBe(false);
+      }
+    } finally {
+      resetVoiceBrowser();
+      g.localStorage = store;
+    }
   });
   test("a request that fails shows it too, and the button works again", async () => {
     answer = () => new Response("no", { status: 500 });

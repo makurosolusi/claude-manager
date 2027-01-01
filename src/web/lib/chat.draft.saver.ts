@@ -13,6 +13,8 @@ export class DraftSaver {
   private held = false;
   // Until the stored images are back in the box, a flush must not save the box without them.
   private ready: boolean;
+  /** What the box holds could not be stored. */
+  unkept = false;
 
   constructor(private readonly key: string, private readonly store?: DraftStore) {
     this.stored = loadDraft(key, Date.now(), store) ?? { text: "", images: [], at: 0 };
@@ -31,13 +33,15 @@ export class DraftSaver {
   /** Writes the box to storage if it changed (debounce timer, unmount, pagehide). */
   flush(): void {
     const sig = sigOf(this.cur.text, this.cur.images);
-    if (this.held || !this.ready || sig === this.savedSig) return;
-    saveDraft(this.key, this.cur.text, this.cur.images, Date.now(), this.store);
-    this.savedSig = sig;
+    if (this.held || !this.ready) return;
+    if (sig === this.savedSig) { this.unkept = false; return; }
+    const kept = saveDraft(this.key, this.cur.text, this.cur.images, Date.now(), this.store);
+    if (kept) this.savedSig = sig; // else the next change tries again
+    this.unkept = !kept && (this.cur.text !== "" || this.cur.images.length > 0);
   }
 
   /** The box was emptied by a send that is not settled yet. */
-  hold(): void { this.held = true; }
+  hold(): void { this.held = true; this.unkept = false; }
 
   /** The send was accepted: the draft goes, unless the owner already typed a new one. A failed send never calls this. */
   sent(): void {

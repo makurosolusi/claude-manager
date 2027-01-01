@@ -7,7 +7,7 @@ import { isLongPaste, shortOf, splitPasted, withPasted } from "../src/attachment
 import { SentText } from "../src/web/components/pointing.chip.tsx";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { DRAFT_SAVE_DELAY_MS, loadDraft } from "../src/web/lib/chat.draft.ts";
+import { DRAFT_SAVE_DELAY_MS, loadDraft, saveDraft } from "../src/web/lib/chat.draft.ts";
 import { getReply, gist, setReply } from "../src/web/lib/chat.reply.ts";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
 import { installTinyDom, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
@@ -125,6 +125,8 @@ async function paste(text: string): Promise<boolean> {
   await settle();
   return stopped;
 }
+/** The first card's Remove button, whatever its text starts with. */
+const removeLabel = (): string => propsOf(find((p) => String(p["aria-label"]).startsWith("Remove pasted text")))["aria-label"];
 const cards = (): string[] => all().filter((n) => propsOf(n)["data-pasted"] !== undefined).map((n) => n.textContent);
 const shown = (): string => (box as unknown as Node).textContent;
 
@@ -282,6 +284,46 @@ describe("the card in the message box", () => {
     expect(sent).toEqual([]);
     expect(cards()).toHaveLength(1);
     expect(shown()).toContain("Disk full");
+  });
+  test("a card removed while the files are saved: nothing goes, the box says so, the next press sends", async () => {
+    await open();
+    await type("see this");
+    await paste("x".repeat(40_000));
+    flushSync(() => propsOf(button("Send")).onClick({}));
+    flushSync(() => propsOf(button(removeLabel())).onClick({ currentTarget: { closest: () => null } }));
+    await settle();
+    await settle();
+    expect(sent).toEqual([]);
+    expect(shown()).toContain("Not sent: a pasted text changed while it was being saved. Send again.");
+    await press("Send");
+    expect(sent).toEqual(["see this"]);
+  });
+  test("a very large draft comes back as its two cards", async () => {
+    const big = [`first\n${"a".repeat(1_500_000)}`, `second\n${"b".repeat(1_500_000)}`];
+    saveDraft("chat:paste-big", withPasted("see this", big), []);
+    await open({ draftKey: "chat:paste-big" });
+    expect(value()).toBe("see this");
+    expect(cards().map((c) => c.slice(0, 5))).toEqual(["first", "secon"]);
+  });
+  test("a draft the browser cannot keep: a line says so, the older draft stays; shorter text saves and the line goes", async () => {
+    const line = "Too large to keep as a draft.";
+    const roomy = localStorage.setItem;
+    localStorage.setItem = (k, v) => { if (v.length > 5_000) throw new Error("QuotaExceededError"); roomy(k, v); };
+    try {
+      const key = await open();
+      await type("the older one");
+      await Bun.sleep(DRAFT_SAVE_DELAY_MS + 50);
+      expect(shown()).not.toContain(line);
+      await paste("x".repeat(6_000));
+      await Bun.sleep(DRAFT_SAVE_DELAY_MS + 50);
+      expect(shown()).toContain(line);
+      expect(loadDraft(key)?.text).toBe("the older one");
+      await press(removeLabel());
+      await Bun.sleep(DRAFT_SAVE_DELAY_MS + 50);
+      expect(shown()).not.toContain(line);
+    } finally {
+      localStorage.setItem = roomy;
+    }
   });
   test("with no project folder, cards over the limit say it is too long", async () => {
     await open({ attach: { rootId: undefined } });

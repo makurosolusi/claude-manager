@@ -5,6 +5,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ACTION } from "@/components/workspace.message.tsx";
 import { askPassage, dropAsk } from "@/lib/reading.follow.ts";
 import { useReading } from "@/lib/reading.use.ts";
+import { askSpeech, dropSpeechAsk } from "@/lib/voice.browser.ts";
 import { readAloud, type ReadPart } from "@/lib/voice.client.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -25,10 +26,12 @@ export function ReadAloud({ managerId, parts }: { managerId: string; parts: Read
     setWhy(null);
     askPassage(ids); // the view goes to it when it starts
     try {
+      askSpeech(ids); // he hears it also with voice switched off here
       const got = await readAloud(managerId, parts);
-      if (!got.spoken) { dropAsk(); setWhy(got.why || t.failed); }
+      if (!got.spoken) { dropAsk(); dropSpeechAsk(); setWhy(got.why || t.failed); }
     } catch (err) {
       dropAsk();
+      dropSpeechAsk();
       setWhy(err instanceof Error && err.message ? err.message : t.failed);
     } finally {
       setBusy(false);

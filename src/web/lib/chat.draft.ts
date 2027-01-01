@@ -13,8 +13,6 @@ export interface ChatDraft { text: string; images: DraftImage[]; at: number }
 export type DraftStore = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
 const PREFIX = "cm.draft.";
-/** Longest text kept per draft (characters); a longer one is cut, so one box cannot fill the browser's storage. */
-export const DRAFT_MAX_CHARS = 100_000;
 /** A draft untouched this long is dropped. */
 export const DRAFT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** Staged images are swept by the host after 24 h (UPLOAD_TTL_MS in src/host/chat.attachments.ts): an older draft keeps its text but not its images. */
@@ -56,15 +54,22 @@ function withinThumbCaps(images: readonly DraftImage[]): DraftImage[] {
   });
 }
 
-/** Saves the draft for `key` (an empty one removes it). Last write wins across tabs. */
-export function saveDraft(key: string, text: string, images: readonly DraftImage[], now = Date.now(), s?: DraftStore): void {
-  try {
-    const st = store(s);
-    if (!st) return;
-    const kept = withinThumbCaps(images);
-    if (text === "" && kept.length === 0) { st.removeItem(PREFIX + key); return; }
-    st.setItem(PREFIX + key, JSON.stringify({ text: text.slice(0, DRAFT_MAX_CHARS), images: kept, at: now }));
-  } catch { /* private mode or quota: the draft is just not kept */ }
+/** Saves the draft for `key` (an empty one removes it). Last write wins across tabs. The text is never cut: false when it was not kept, and the draft stored before stays. */
+export function saveDraft(key: string, text: string, images: readonly DraftImage[], now = Date.now(), s?: DraftStore): boolean {
+  const st = store(s);
+  if (!st) return false;
+  const kept = withinThumbCaps(images);
+  const put = (list: DraftImage[]): boolean => {
+    try {
+      st.setItem(PREFIX + key, JSON.stringify({ text, images: list, at: now }));
+      return true;
+    } catch { return false; /* private mode or quota */ }
+  };
+  if (text === "" && kept.length === 0) {
+    try { st.removeItem(PREFIX + key); return true; } catch { return false; /* storage unavailable */ }
+  }
+  // Full: the words matter more than the picture previews.
+  return put(kept) || put(kept.map(({ thumb: _, ...rest }) => rest));
 }
 
 /** Forgets the draft for `key` (sent, or its chat is gone). */
