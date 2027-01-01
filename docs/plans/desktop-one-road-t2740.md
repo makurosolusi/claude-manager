@@ -39,7 +39,7 @@ Target: the three jobs in at most half of 58 s, through the real command.
 - A click, key, text, drag, scroll, hover or menu choice that went out is done. No look before and after to judge it. `Judge.swift` and the judging half of `Witness.swift` go, with their trials and exceptions.
 - What stays: every check **before** a step (password field, other window, covered, changed target, the owner's hand, Stop), and the loops that must read a value to reach it: fill is read back, sliders, dates, window places, the file window.
 - Before a step that names nothing (type, key, a number, a pixel) the window must be calm, because nothing else shows that the step before has landed. A step with a name waits for its name.
-- At the end of a list one calm look, and one fact when it holds: nothing in the list differs from the last look. The model judges.
+- At the end of a list one calm look, and one fact when it holds: the window looks the same as at the last look (step 4). The model judges.
 
 Target: at least 1,000 lines less, no stop because of a wrong verdict, one click with its look at most 1 s.
 
@@ -74,6 +74,25 @@ A first version checked that at the entrance of a list and named the exceptions.
 - What is not known is not guessed: when a list stops before anybody saw what its step brought, its rest may only go on with a step that names where.
 
 Target: at most 100 ms from step to step in a simple program (was 180 to 250); a calm look at the end at most 250 ms; no pause of the dashboard above 100 ms while nobody uses a page; the three jobs in at most 25 s (were 31 to 36).
+
+## Step 4: the look tells the truth
+
+The full sweep of 2 January 2027 (254 scenes, real programs on this Mac, behind other windows): 234 right, 20 not. Read one by one, the 20 and the 234 showed two faults of ours, both in the look that ends a list, not in the steps:
+
+1. **"Nothing in the list differs from your last look" is blind.** The list holds names and places, neither what stands in a field nor which row is chosen. So the sentence also stood in about 55 answers whose step had worked: a filled field, a chosen colour, a set date. An agent that reads it may do the step again.
+2. **A menu that was just chosen from stands in the look as if it were open.** Measured on the real screen: it stays at full strength for up to 0.3 s after the press, then fades, and is gone 0.35 to 0.6 s after the press. The look came before that.
+
+The changes, each in one place:
+
+- **"Looks the same" is said by who has both pictures.** The helper still holds the picture of the last look. The dashboard names that look (`since`), the helper compares it with the new one and answers `same`. Nothing else may say it: the made-up line among the elements, the second comparison in the job and the mark of the focus go. The list has to be equal too.
+- The comparison is strict: one square that an eye would see differ is enough. A blinking caret therefore also counts as a difference. That only leaves the sentence out, and its absence claims nothing; the other way round would be a lie.
+- The sentence is about the window, not about the step: "This window looks the same as at your last look." It stands right under the head of the look, for every reader of a look.
+- **A step that closes a menu is over when the menu is off the screen.** A click, or enter, escape or space, sent while a menu of that program is open: until the windows of those menus are gone the program is not calm. An item that only opens a submenu is left out. The limit stays the 1 s of every wait for calm.
+- **The sweep reads the answer as an agent does:** "sent" in a step, or "looks the same" under it, is "not sure". Where the program shows by itself what came of a dead button (a clock beside it, the focus that moved), the engine cannot know and says only that the step went out.
+
+Known and left: SwiftUI does not tell that an opaque view lies over a button, so a button that is wholly covered can be pressed by its name there. AppKit programs and web pages tell, and there it is refused.
+
+Target: every scene right but that one; at most 15 ms more for a look.
 
 ## Later, unusual
 

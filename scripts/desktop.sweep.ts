@@ -153,9 +153,16 @@ async function oneScene({ scene, kit, round }: Job, front: boolean, win: Window,
   const result: Result = { scene: scene.id, kit, round, verdict: "no result", events: [], holds: null };
   const none = (why: string): Result => ({ ...result, why: win.gone() ? "the window ended" : why });
   if (front && !(await live(win.front()))) return none("the window did not come to the front");
-  if (!(await live(win.load(scene.id, kit)))) return none("the window did not answer");
+  const behind = front ? [] : ["--behind", list.app];
+  // The engine acts only in a window its agent was shown, and every scene is a new window: look after each load.
+  const loadAndLook = async () => {
+    if (!(await live(win.load(scene.id, kit)))) return false;
+    await live(outside.engine(["desktop", "see", ...behind], ENGINE_MS));
+    return true;
+  };
+  if (!(await loadAndLook())) return none("the window did not answer");
 
-  const from = outside.now(), args = ["desktop", "do", "--json", ...(front ? [] : ["--behind", list.app])], steps = scene.steps.map((s) => s.replaceAll("{files}", outside.files()));
+  const from = outside.now(), args = ["desktop", "do", "--json", ...behind], steps = scene.steps.map((s) => s.replaceAll("{files}", outside.files()));
   const { code, out, err, late } = await live(outside.engine([...args, ...steps], ENGINE_MS));
   result.ms = outside.now() - from;
   result.answer = read(code, out, err);
@@ -173,7 +180,7 @@ async function oneScene({ scene, kit, round }: Job, front: boolean, win: Window,
   if (!state) return none("the window did not say what it holds");
   result.holds = state.holds ?? null;
   // Once more, one step at a time, to see the window before its step too. Nothing of it counts.
-  if (look && (!front || (await live(win.front()))) && (await live(win.load(scene.id, kit)))) {
+  if (look && (!front || (await live(win.front()))) && (await loadAndLook())) {
     let last: unknown;
     for (const [i, step] of steps.entries()) {
       if (i > 0) await live(look(`${name}-before`, last));
@@ -378,8 +385,8 @@ function thisMac(signal: AbortSignal, dir: () => string): Outside {
       if (code !== 0) throw new Error(err.trim() || `open ended with ${code}`);
     },
     async engine(args, limitMs) {
-      // An interrupted run ends its list; the release after it must still go out.
-      const p = Bun.spawn(["claude-manager", ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe", ...(args[1] === "do" && { signal }) });
+      // An interrupted run ends its look or list; the release after it must still go out.
+      const p = Bun.spawn(["claude-manager", ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe", ...(args[1] !== "release" && { signal }) });
       let late = false;
       const limit = setTimeout(() => { late = true; p.kill("SIGKILL"); }, limitMs);
       const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);

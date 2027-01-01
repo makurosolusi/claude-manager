@@ -202,9 +202,13 @@ describe("the verdict of one scene", () => {
 interface Play { events?: Happened[]; holds?: string | null; engine?: Engine; ms?: number; dies?: boolean; deaf?: boolean;
   /** It ended, and only its closed input shows it so far. */
   breaks?: boolean;
+  /** How long the look before the list takes. */
+  lookMs?: number;
   /** The owner, in ms after the engine's answer. */
   usedAfter?: number[]; lockedAfter?: [from: number, to: number] }
 interface Rig { play?: (id: string, nth: number, kit: string) => Play; usedAgo?: number; locked?: boolean; signal?: AbortSignal; slept?: (ms: number) => void; release?: Engine;
+  /** What the engine answers to a look. */
+  see?: () => Engine;
   /** How the window comes to the front. */
   comes?: "alone" | "raised" | "never";
   /** It is one of GitHub's own Macs, which keep what a panel tells. */
@@ -212,7 +216,7 @@ interface Rig { play?: (id: string, nth: number, kit: string) => Play; usedAgo?:
 const FILES = "/private/tmp/sweep run/files";
 const SOMEBODY = "Somebody uses this Mac; the sweep goes on after 60 s without.";
 
-function rig({ play = () => ({}), usedAgo = 90_000, locked = false, signal = new AbortController().signal, comes = "alone", slept, looks = false, release = { code: 0, out: "", err: "" } }: Rig = {}) {
+function rig({ play = () => ({}), usedAgo = 90_000, locked = false, signal = new AbortController().signal, comes = "alone", slept, looks = false, see = () => ({ code: 0, out: "", err: "" }), release = { code: 0, out: "", err: "" } }: Rig = {}) {
   const waits: string[] = [], uses: number[] = [], locks: [number, number][] = locked ? [[0, Infinity]] : [];
   let engineUse = -usedAgo, asked = false, waited = 0;
   const log: string[] = [], calls: string[][] = [], sleeps: number[] = [], files = new Map<string, string>();
@@ -260,6 +264,11 @@ function rig({ play = () => ({}), usedAgo = 90_000, locked = false, signal = new
       calls.push(args);
       log.push(args[1]!);
       if (args[1] === "release") return release;
+      if (args[1] === "see") {
+        clock += now.lookMs ?? 0;
+        engineUse = clock;
+        return see();
+      }
       for (const e of now.events ?? []) heard(e);
       clock += now.ms ?? 100;
       engineUse = clock; // it moves the mouse, in front and behind
@@ -298,8 +307,8 @@ describe("a run", () => {
   test("behind: once to the front and back, one argument per step, then quit and release", async () => {
     const r = rig({ play: works });
     expect(await r.run("--kit", "appkit", "--only", "button,button-late")).toBe(0);
-    expect(r.log).toEqual(["open", "load button", "front", "back", "button", "do", "state", "button-late", "do", "state", "quit", "release"]);
-    expect(r.calls[0]).toEqual(["desktop", "do", "--json", "--behind", "Sweep Test", 'click "Add one"']);
+    expect(r.log).toEqual(["open", "load button", "front", "back", "button", "see", "do", "state", "button-late", "see", "do", "state", "quit", "release"]);
+    expect(r.calls.slice(0, 2)).toEqual([["desktop", "see", "--behind", "Sweep Test"], ["desktop", "do", "--json", "--behind", "Sweep Test", 'click "Add one"']]);
     expect(r.sleeps).toContain(600);
     expect(r.sleeps).toContain(2000);
     expect(row(r.text(), "right")).toBe(2);
@@ -308,15 +317,31 @@ describe("a run", () => {
   test("in front: asked before every scene, and given back at the end", async () => {
     const r = rig({ play: works });
     await r.run("--front", "--kit", "webkit", "--only", "button,double,button-gone");
-    expect(r.log).toEqual(["open", "load button", "front", "button", "do", "state", "front", "button-gone", "do", "state", "front", "double", "do", "state", "back", "quit", "release"]);
-    expect(r.calls[0]).toEqual(["desktop", "do", "--json", 'click "Add one"']);
+    expect(r.log).toEqual(["open", "load button", "front", "button", "see", "do", "state", "front", "button-gone", "see", "do", "state", "front", "double", "see", "do", "state", "back", "quit", "release"]);
+    expect(r.calls.slice(0, 2)).toEqual([["desktop", "see"], ["desktop", "do", "--json", 'click "Add one"']]);
     expect(r.text()).toContain("Took the front while it ran behind: 0");
   });
 
   test("{files} in a step is the folder of this run", async () => {
     const r = rig({ play: () => ({ events: [{ event: "chosen", value: "right.txt" }] }) });
     expect(await r.run("--front", "--kit", "appkit", "--only", "panel-open")).toBe(0);
-    expect(r.calls[0]).toEqual(["desktop", "do", "--json", 'click "Choose file"', `file "${FILES}/right.txt"`]);
+    expect(r.calls[1]).toEqual(["desktop", "do", "--json", 'click "Choose file"', `file "${FILES}/right.txt"`]);
+  });
+
+  test("the look before a list is not judged, and its time does not count", async () => {
+    const r = rig({ play: () => ({ events: [pressed], lookMs: 5_000, ms: 900 }), see: () => ({ code: 1, out: "", err: "The window cannot be seen." }) });
+    expect(await r.run("--kit", "appkit", "--only", "button", "--out", "/x.json")).toBe(0);
+    const { results } = JSON.parse(r.files.get("/x.json")!) as { results: Result[] };
+    expect(results.map((x) => [x.verdict, x.ms, x.answer?.code])).toEqual([["right", 900, 0]]);
+    expect([count(r.log, "see"), count(r.log, "do"), r.waits]).toEqual([1, 1, []]);
+  });
+
+  test("interrupted during the look: no list, quit and release still go out", async () => {
+    const stopper = new AbortController();
+    const r = rig({ signal: stopper.signal, play: works, see: () => { stopper.abort(); return DONE; } });
+    expect(await r.run("--kit", "appkit", "--only", "button,button-gone")).toBe(75);
+    expect(r.log.slice(-4)).toEqual(["button", "see", "quit", "release"]);
+    expect(r.text()).toContain("It was interrupted.");
   });
 
   test("on GitHub's Macs a panel that got no answer is looked at at once, and before and after its step in a second try that does not count", async () => {
@@ -324,9 +349,9 @@ describe("a run", () => {
     // The second try would even go well; the window that has to stay unanswered is not looked at.
     const r = rig({ looks: true, play: (id, nth) => (id === "panel-open" && nth === 2 ? { events: [chosen] } : { engine: refused }) });
     expect(await r.run("--front", "--kit", "appkit", "--only", "panel-open,panel-open-near", "--out", "/x.json")).toBe(0);
-    expect(r.log).toEqual(["open", "load panel-open", "front", "panel-open", "do", "look panel-open-appkit-1-end", "state",
-      "front", "panel-open", "do", "look panel-open-appkit-1-before", "do", "look panel-open-appkit-1-after", "front", "panel-open-near", "do", "state", "back", "quit", "release"]);
-    expect(r.calls.slice(1, 3)).toEqual([["desktop", "do", "--json", 'click "Choose file"'], ["desktop", "do", "--json", `file "${FILES}/right.txt"`]]);
+    expect(r.log).toEqual(["open", "load panel-open", "front", "panel-open", "see", "do", "look panel-open-appkit-1-end", "state",
+      "front", "panel-open", "see", "do", "look panel-open-appkit-1-before", "do", "look panel-open-appkit-1-after", "front", "panel-open-near", "see", "do", "state", "back", "quit", "release"]);
+    expect(r.calls.filter((c) => c[1] === "do").slice(1, 3)).toEqual([["desktop", "do", "--json", 'click "Choose file"'], ["desktop", "do", "--json", `file "${FILES}/right.txt"`]]);
     const { results } = JSON.parse(r.files.get("/x.json")!) as { results: Result[] };
     expect(results.map((x) => [x.scene, x.verdict, x.events.length])).toEqual([["panel-open", "could not", 0], ["panel-open-near", "right", 0]]);
 
@@ -375,7 +400,7 @@ describe("a run", () => {
   test("the engine asks the owner: the question is withdrawn at once, and the run goes on", async () => {
     const one = rig({ play: (id) => (id === "button" ? { engine: HELD } : works()) });
     expect(await one.run("--kit", "appkit", "--only", "button,button-gone")).toBe(0);
-    expect(one.log).toEqual(["open", "load button", "front", "back", "button", "do", "release", "state", "button-gone", "do", "state", "quit", "release"]);
+    expect(one.log).toEqual(["open", "load button", "front", "back", "button", "see", "do", "release", "state", "button-gone", "see", "do", "state", "quit", "release"]);
     expect([row(one.text(), "right"), row(one.text(), "asked"), row(one.text(), "no result")]).toEqual([1, 1, 0]);
     expect(one.text()).toContain('\nasked:\n  button appkit: asked, told "The owner is asked');
 
@@ -434,12 +459,12 @@ describe("a run", () => {
   test("a window that does not come to the front by itself is brought there once, after it was asked", async () => {
     const behind = rig({ play: works, comes: "raised" });
     expect(await behind.run("--kit", "appkit", "--only", "button,button-gone")).toBe(0);
-    expect(behind.log).toEqual(["open", "load button", "front", "raise", "back","button", "do", "state", "button-gone", "do", "state", "quit", "release"]);
+    expect(behind.log).toEqual(["open", "load button", "front", "raise", "back","button", "see", "do", "state", "button-gone", "see", "do", "state", "quit", "release"]);
     expect(behind.text()).not.toContain("front once");
 
     const front = rig({ play: works, comes: "raised" });
     expect(await front.run("--front", "--kit", "appkit", "--only", "button")).toBe(0);
-    expect(front.log).toEqual(["open", "load button", "front", "raise", "button", "do", "state", "back", "quit", "release"]);
+    expect(front.log).toEqual(["open", "load button", "front", "raise", "button", "see", "do", "state", "back", "quit", "release"]);
     expect(row(front.text(), "right")).toBe(1);
   });
 
@@ -453,7 +478,7 @@ describe("a run", () => {
 
     const behind = rig({ play: works, comes: "never" });
     expect(await behind.run("--kit", "appkit", "--only", "button")).toBe(0);
-    expect(behind.log).toEqual(["open", "load button", "front", "raise", "back","button", "do", "state", "quit", "release"]);
+    expect(behind.log).toEqual(["open", "load button", "front", "raise", "back","button", "see", "do", "state", "quit", "release"]);
     expect(behind.text()).toContain(failed);
     expect(behind.text()).toContain("The test window did not come to the front once: keys behind may not reach it.");
   });
@@ -469,7 +494,7 @@ describe("a run", () => {
   test("a window that ends is started again, at most three times", async () => {
     const once = rig({ play: (id) => ({ events: [pressed], dies: id === "button" }) });
     expect(await once.run("--kit", "appkit", "--only", "button,button-gone")).toBe(0);
-    expect(once.log).toEqual(["open", "load button", "front", "back", "button", "do", "open", "load button-gone", "front", "back", "button-gone", "do", "state", "quit", "release"]);
+    expect(once.log).toEqual(["open", "load button", "front", "back", "button", "see", "do", "open", "load button-gone", "front", "back", "button-gone", "see", "do", "state", "quit", "release"]);
     expect(once.text()).toContain("button appkit: no result (the window ended)");
 
     const always = rig({ play: () => ({ events: [pressed], dies: true }) });
