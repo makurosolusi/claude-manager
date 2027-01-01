@@ -11,6 +11,7 @@ export const USAGE = `COUNT(r.message_id) AS requests, COALESCE(SUM(r.input), 0)
   COALESCE(SUM(r.output), 0) AS output, COALESCE(SUM(r.cost_usd), 0) AS cost_usd,
   COALESCE(SUM(r.message_id IS NOT NULL AND r.cost_usd IS NULL), 0) AS unpriced`;
 
+// The requests_context index holds this expression (db.schema.ts); change both together or SQLite scans again.
 const CONTEXT = "r.input + r.cache_read + r.cache_5m + r.cache_1h";
 const FROM_REQUESTS = "FROM requests r LEFT JOIN agents a ON a.id = r.agent_id LEFT JOIN sessions s ON s.id = r.session_id";
 /** Session rows with whole-session totals; append a WHERE and `GROUP BY s.id`. */
@@ -134,17 +135,12 @@ export function liveSessions(db: Database, cutoff: string, limit: number): LiveD
     .query<LiveDbRow, Params>(
       `WITH recent AS (
           SELECT id, title, project_cwd, main_agent, last_ts FROM sessions WHERE last_ts >= $cutoff ORDER BY last_ts DESC LIMIT $limit
-        ), main AS (
-          SELECT r.session_id, r.model, ${CONTEXT} AS used, MAX(${CONTEXT}) OVER (PARTITION BY r.session_id) AS max_used,
-            ROW_NUMBER() OVER (PARTITION BY r.session_id ORDER BY r.ts DESC, r.message_id DESC) AS rn
-          FROM requests r JOIN recent ON recent.id = r.session_id WHERE r.agent_id IS NULL
-        ), cost AS (
-          SELECT r.session_id, COALESCE(SUM(r.cost_usd), 0) AS cost_usd FROM requests r JOIN recent ON recent.id = r.session_id
-          GROUP BY r.session_id
         )
-      SELECT recent.id, recent.title, recent.project_cwd, recent.main_agent, recent.last_ts, main.model, main.used AS context_used,
-        main.max_used AS max_context, cost.cost_usd
-      FROM recent JOIN main ON main.session_id = recent.id AND main.rn = 1 JOIN cost ON cost.session_id = recent.id
+      SELECT recent.id, recent.title, recent.project_cwd, recent.main_agent, recent.last_ts, r.model, ${CONTEXT} AS context_used,
+        (SELECT MAX(${CONTEXT}) FROM requests r WHERE r.session_id = recent.id AND r.agent_id IS NULL) AS max_context,
+        (SELECT COALESCE(SUM(r.cost_usd), 0) FROM requests r WHERE r.session_id = recent.id) AS cost_usd
+      FROM recent JOIN requests r ON r.message_id = (SELECT m.message_id FROM requests m
+        WHERE m.session_id = recent.id AND m.agent_id IS NULL ORDER BY m.ts DESC, m.message_id DESC LIMIT 1)
       ORDER BY recent.last_ts DESC`,
     )
     .all({ cutoff, limit });

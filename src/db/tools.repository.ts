@@ -16,8 +16,11 @@ export function usageRows(db: Database, since: string): UsageRow[] {
 /** When the first recorded call happened; null when nothing is recorded. */
 export const firstCallAt = (db: Database): string | null => db.query<{ ts: string | null }, []>("SELECT MIN(ts) AS ts FROM tool_calls").get()!.ts;
 
-/** Every tool name ever recorded. */
-export const usedNames = (db: Database): string[] => db.query<{ name: string }, []>("SELECT DISTINCT name FROM tool_calls").all().map((r) => r.name);
+/** Every tool name ever recorded, sorted. Seeks from one name to the next larger, so the cost follows the names, not the calls. */
+export const usedNames = (db: Database): string[] => db.query<{ name: string }, []>(`WITH RECURSIVE used(name) AS (
+    SELECT MIN(name) FROM tool_calls
+    UNION ALL SELECT (SELECT MIN(t.name) FROM tool_calls t WHERE t.name > used.name) FROM used WHERE used.name IS NOT NULL
+  ) SELECT name FROM used WHERE name IS NOT NULL`).all().map((r) => r.name);
 
 export interface RecentRow { at: string; agent: string; cwd: string | null; session: string }
 

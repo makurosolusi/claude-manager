@@ -43,4 +43,9 @@ describe("spendBySessions", () => {
     expect(spendBySessions(db, ["s1"], SINCE)).toEqual({ s1: 0.5 });
     expect(spendBySessions(db, [], SINCE)).toEqual({});
   });
+
+  test("a deleted chat's kept spend counts, up to its until time inclusive", () => {
+    db.run("INSERT INTO forgotten_spend (message_id, session_id, ts, cost_usd) VALUES ('f1', 'gone', ?, 3)", [SINCE]);
+    expect(spendBySessions(db, ["gone"], SINCE, { gone: SINCE })).toEqual({ gone: 3 });
+  });
 });

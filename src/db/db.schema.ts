@@ -128,6 +128,25 @@ const MIGRATIONS: Migration[] = [
 /** Latest `user_version` after all migrations; tests use it instead of hardcoding a number. */
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
+// The live list, the budget totals and the tool names were reading a chat's whole history (65 to 820 ms each). No new schema
+// number: an older program must still open the file, and it works with these indexes too.
+const INDEXES = ["requests_session_cost", "requests_context", "requests_main", "tool_calls_name"];
+const INDEX_SQL = `
+  CREATE INDEX IF NOT EXISTS requests_session_cost ON requests(session_id, ts, cost_usd);
+  DROP INDEX IF EXISTS requests_session;
+  CREATE INDEX IF NOT EXISTS requests_context ON requests(session_id, (input + cache_read + cache_5m + cache_1h)) WHERE agent_id IS NULL;
+  CREATE INDEX IF NOT EXISTS requests_main ON requests(session_id, ts, message_id) WHERE agent_id IS NULL;
+  CREATE INDEX IF NOT EXISTS tool_calls_name ON tool_calls(name);
+`;
+
+/** Only reads when the indexes are as wanted: hooks open this file many times a minute. */
+function ensureIndexes(db: Database): void {
+  const have = new Set(db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'index'").all().map((r) => r.name));
+  if (INDEXES.every((name) => have.has(name)) && !have.has("requests_session")) return;
+  // IMMEDIATE: a second program opening at once waits (busy_timeout) even when its first statement has nothing to create.
+  db.transaction(() => db.run(INDEX_SQL)).immediate();
+}
+
 /** Opens (and migrates) the analytics DB; file is owner-only since it may hold prompt text. */
 export function openDb(path = dbPath()): Database {
   mkdirSync(dirname(path), { recursive: true });
@@ -148,5 +167,6 @@ export function openDb(path = dbPath()): Database {
       db.run(`PRAGMA user_version = ${v + 1}`);
     })();
   }
+  ensureIndexes(db);
   return db;
 }
