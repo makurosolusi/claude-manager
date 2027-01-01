@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Topic } from "../src/board/board.types.ts";
+import { takeMarks } from "../src/managers/topic.mark.ts";
 import { replyBlock, splitReply, type ReplyRef } from "../src/tasks/reply.line.ts";
 import { emptyView, reduceView, type ChatView } from "../src/web/components/manager.session.model.tsx";
 import { SentText } from "../src/web/components/pointing.chip.tsx";
@@ -96,6 +97,14 @@ describe("the buttons", () => {
     expect(live).not.toContain('data-voice="report"');
     const earlier = html([], { earlier: [{ id: "a1", role: "assistant", text: "Hello.\nForm note.\nReport note.", marks: [{ at: 7, id: 1 }, { at: 18, id: 2 }], tools: [], ts: null }] });
     for (const page of [live, earlier]) expect(namesOf(page)).toEqual(["Reply to Login page: Form note.", "Reply to Sleep report: Report note.", expect.stringMatching(/^Reply to: Hello\./)]);
+  });
+
+  test("a note whose every part has one gets none for the whole as well", () => {
+    const text = "[T-1] Form note. [T-2] Report note.";
+    const note = { ...say("m1", text, [{ id: "c1", name: "Bash", input: { command: "ls" } }]) };
+    const before = (id: string, said: string) => ({ id, role: "assistant", ...takeMarks(said), tools: [], ts: null });
+    for (const page of [html([asked, note, say("m2", "[T-1] Next.")]), html([], { earlier: [before("a1", text), before("a2", "[T-1] Next.")] })])
+      expect(namesOf(page)).toEqual(["Reply to Login page: Form note.", "Reply to Sleep report: Report note.", "Reply to Login page: Next."]);
   });
 
   test("44 px on touch, shown with a mouse too, on the head of the request's block", () => {

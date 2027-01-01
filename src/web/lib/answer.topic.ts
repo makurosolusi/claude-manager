@@ -262,6 +262,8 @@ export function topicsOf(items: readonly TopicItem[], topics: readonly Topic[] |
       before = topic;
     }
     for (const { topic } of parts) if (topic) about.ids.add(topic.id);
+    // Not named, but said in answer to his reply about a request: it has to do with that one.
+    if (parts.some((t) => t.kind === "none")) for (const t of turn.his.values()) if (t) about.ids.add(t.id);
     about.texts.push(parts);
     opened = [];
     count++;

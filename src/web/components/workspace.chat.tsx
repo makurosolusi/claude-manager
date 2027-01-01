@@ -332,9 +332,11 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   /** An answer about one task carries it, unless its report's block does; one about more has a button on each part instead (`replyPart`). */
   const oneTask = (m: Source) => { const tasks = tasksSaid(about.get(m.id)); return tasks.length === 1 ? tasks[0] : undefined; };
   const inBlock = (m: Source) => !!oneTask(m) && !!about.get(m.id)?.texts.some((parts, k) => voices.get(m.id)?.[k] === "report" && parts.some((p) => p.topic));
+  /** Every part of it has a button of its own, so one more for the whole would stand there twice. */
+  const inParts = (m: Source) => tasksSaid(about.get(m.id)).length > 1 && about.get(m.id)!.texts.flat().every((p) => p.topic);
   /** `inFoot`: the buttons stand in the footer (`footReply`), so only the line is left to draw. */
   const replyTo = (m: Source, mine: boolean, line?: ReactNode, inFoot?: boolean) =>
-    chatId ? <ReplyButton chat={chatId} message={m} mine={mine} line={line} topic={oneTask(m)} elsewhere={inFoot || (!mine && inBlock(m))} /> : line;
+    chatId ? <ReplyButton chat={chatId} message={m} mine={mine} line={line} topic={oneTask(m)} elsewhere={inFoot || (!mine && (inBlock(m) || inParts(m)))} /> : line;
   const footReply = (m: Source) => (chatId && m.text && !inBlock(m) ? <FootReplyButton chat={chatId} message={m} topic={oneTask(m)} /> : undefined);
   const replyButton = (m: Source, worded: boolean): ReplyPart | undefined => (chatId ? (topic, text) => <ReplyPartButton chat={chatId} message={m} topic={topic} text={text} worded={worded} /> : undefined);
   const replyPart = (m: Source) => (tasksSaid(about.get(m.id)).length > 1 ? replyButton(m, false) : undefined);

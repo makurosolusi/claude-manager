@@ -323,10 +323,15 @@ describe("on the page", () => {
     });
 
     test("the Answering line stands alone below the row", () => {
-      const row = answerRow(show([asked, answer, { type: "turn_end", userMessageUuid: "u1", ok: true, links: { answers: [["m1", "u1"]], users: {} } }]));
+      const end = { type: "turn_end", userMessageUuid: "u1", ok: true, links: { answers: [["m1", "u1"]], users: {} } };
+      const row = answerRow(show([asked, { ...answer, text: "[T-1] The build is green." }, end]));
       once(row);
       inOrder(row);
       expect(row.indexOf("Answering: run the build")).toBeGreaterThan(row.indexOf('data-reply-button="again"'));
+      // The line over an answer about no request names his message already, so it is not said again below.
+      const named = answerRow(show([asked, answer, end]));
+      expect(count(named, ">Answering: run the build<")).toBe(1);
+      expect(named.indexOf("Answering: run the build")).toBeLessThan(named.indexOf("The build is green."));
     });
 
     test("an answer whose report block has the button gets none in the footer", () => {
