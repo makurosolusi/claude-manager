@@ -30,8 +30,13 @@ export function createFramer(rate: number, target: number, size: number, emit: (
 
 const workletSource = (): string => `const createFramer = ${createFramer.toString()};
 class Frames extends AudioWorkletProcessor {
-  constructor() { super(); this.push = createFramer(sampleRate, ${VAD_RATE}, ${VAD_FRAME}, (f) => this.port.postMessage(f, [f.buffer])); }
-  process(inputs) { const c = inputs[0] && inputs[0][0]; if (c) this.push(c); return true; }
+  constructor() {
+    super();
+    this.open = true;
+    this.port.onmessage = () => { this.open = false; };
+    this.push = createFramer(sampleRate, ${VAD_RATE}, ${VAD_FRAME}, (f) => this.port.postMessage(f, [f.buffer]));
+  }
+  process(inputs) { const c = inputs[0] && inputs[0][0]; if (c) this.push(c); return this.open; }
 }
 registerProcessor(${JSON.stringify(WORKLET)}, Frames);`;
 
@@ -73,7 +78,11 @@ export async function framesOf(ctx: BaseAudioContext, source: AudioNode, frame: 
   node.port.onmessage = (e: MessageEvent<Float32Array>) => frame(e.data);
   source.connect(node);
   node.connect(ctx.destination); // silent output: keeps the node pulled by the graph in every browser
-  return () => { node.port.onmessage = null; node.disconnect(); };
+  return () => {
+    node.port.onmessage = null;
+    node.port.postMessage("end"); // else the browser runs it as long as `ctx` lives
+    node.disconnect();
+  };
 }
 
 /** Frames that reached the model's queue and how many of them were dropped (T-877: a dropped frame breaks the model's context). */

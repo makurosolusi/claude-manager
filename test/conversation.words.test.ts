@@ -34,7 +34,7 @@ class Line {
   close() {}
 }
 class Node {
-  port: { onmessage: ((e: { data: Float32Array }) => void) | null } = { onmessage: null };
+  port: { onmessage: ((e: { data: Float32Array }) => void) | null; postMessage: () => void } = { onmessage: null, postMessage() {} };
   timer = setInterval(() => this.port.onmessage?.({ data: new Float32Array(960) }), 40);
   constructor() { nodes.push(this); }
   connect() {}

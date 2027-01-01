@@ -34,6 +34,12 @@ function nameAt(w: readonly Word[], at: number, names: readonly CallName[]): { n
   return best;
 }
 
+/** What follows a call, as a sentence of its own ("" = no word). */
+function sentenceOf(after: string): string {
+  const said = after.replace(/^[^\p{L}\p{N}("“‘@#/]+/u, "").trim();
+  return wordsIn(said).length ? said.charAt(0).toUpperCase() + said.slice(1) : "";
+}
+
 /** The first call in `text` and what he said after it, or null. `names`: the call names, the likeliest manager first. `anywhere`: the
  *  call may come after other words (the piece began in the middle of a talk); else only after a word or two. */
 export function callIn(text: string, names: readonly CallName[], anywhere = false): Call | null {
@@ -43,12 +49,24 @@ export function callIn(text: string, names: readonly CallName[], anywhere = fals
     if (!GREETINGS.has(w[i - 1]!.plain)) continue;
     const name = nameAt(w, i, names);
     if (!name) continue;
-    const rest = text.slice(w[i + name.n - 1]!.end).replace(/^[^\p{L}\p{N}("“‘@#/]+/u, "").trim();
+    const rest = sentenceOf(text.slice(w[i + name.n - 1]!.end));
     const again = callIn(rest, names); // "hai manager, hai manager, cek ..."
-    if (again) return { rest: again.rest, id: again.id ?? name.id };
-    return { rest: wordsIn(rest).length ? rest.charAt(0).toUpperCase() + rest.slice(1) : "", id: name.id };
+    return again ? { rest: again.rest, id: again.id ?? name.id } : { rest, id: name.id };
   }
   return null;
+}
+
+/** `text` of a sentence that began with a call, without what is left of that call when its greeting was written down as something else
+ *  ("Oh manager, buka ...", "Manajer, buka ..."). The name must stand apart: "tanya Amel soal laporan" stays whole. */
+export function withoutCall(text: string, names: readonly CallName[]): string {
+  const w = wordsIn(text);
+  for (let i = 0; i <= Math.min(w.length - 1, LEAD_MAX); i++) {
+    const name = nameAt(w, i, names);
+    if (!name) continue;
+    const rest = text.slice(w[i + name.n - 1]!.end);
+    return /^\s*([,.!?:;]|$)/.test(rest) ? sentenceOf(rest) : text;
+  }
+  return text;
 }
 
 /** His words are only a stop word: what runs ends and nothing is sent. */

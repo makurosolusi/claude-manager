@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { liftedOf } from "../src/web/lib/conversation.mic.ts";
 import { framesOf, keepClock } from "../src/web/lib/vad.probe.ts";
 
@@ -7,7 +7,7 @@ import { framesOf, keepClock } from "../src/web/lib/vad.probe.ts";
 
 const g = globalThis as Record<string, unknown>;
 const saved = g.AudioWorkletNode;
-beforeEach(() => { g.AudioWorkletNode = class { port = { onmessage: null }; connect() {} disconnect() {} }; });
+beforeEach(() => { g.AudioWorkletNode = class { port = { onmessage: null, postMessage() {} }; connect() {} disconnect() {} }; });
 afterEach(() => { if (saved === undefined) delete g.AudioWorkletNode; else g.AudioWorkletNode = saved; });
 
 function fakeCtx() {
@@ -46,6 +46,27 @@ test("a turn that is recorded through the context keeps it awake before the spee
   const ctx = fakeCtx();
   liftedOf(ctx, { getTracks: () => [], getAudioTracks: () => [] } as unknown as MediaStream, null);
   expect(ctx.sounds.map((s) => s.to)).toEqual([ctx.destination]);
+});
+
+test("a microphone that closes ends its reader too: a browser keeps one that says it goes on for as long as the page lives", async () => {
+  const nodes: { port: { onmessage: unknown } }[] = [], sent: unknown[] = [];
+  g.AudioWorkletNode = class { port = { onmessage: null, postMessage: (m: unknown) => void sent.push(m) }; constructor() { nodes.push(this); } connect() {} disconnect() {} };
+  const code: Blob[] = [];
+  const url = spyOn(URL, "createObjectURL").mockImplementation((b) => { code.push(b as Blob); return "blob:code"; });
+  const ctx = fakeCtx();
+  const close = await framesOf(ctx, ctx.createMediaStreamSource({} as MediaStream), () => undefined).finally(() => url.mockRestore());
+  expect(sent).toEqual([]);
+  close();
+  expect([nodes[0]!.port.onmessage, sent]).toEqual([null, ["end"]]);
+
+  type Reader = { port: { onmessage: (() => void) | null }; process: (inputs: Float32Array[][]) => boolean };
+  let Made: (new () => Reader) | null = null;
+  class Base { port = { onmessage: null, postMessage() {} }; }
+  new Function("AudioWorkletProcessor", "registerProcessor", "sampleRate", await code[0]!.text())(Base, (_: string, made: new () => Reader) => { Made = made; }, 48_000);
+  const reader = new Made!();
+  expect(reader.process([[new Float32Array(128)]])).toBe(true);
+  reader.port.onmessage!();
+  expect(reader.process([[new Float32Array(128)]])).toBe(false);
 });
 
 test("a browser without that node works as before", () => {

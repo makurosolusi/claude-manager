@@ -4,7 +4,7 @@ import { composerSeen, usePageLook } from "@/components/talk.pill.tsx";
 import { cn } from "@/lib/cn.ts";
 import { isRunning, useAppConversation } from "@/lib/conversation.app.ts";
 import { ariaKeys, hears, useKeyLabel } from "@/lib/shortcuts.keys.ts";
-import { toggleWake, useWake, type Wake, type WakeState } from "@/lib/wake.app.ts";
+import { toggleWake, turnOffWake, useWake, type Wake, type WakeState } from "@/lib/wake.app.ts";
 import { words } from "../../lang/lang.ts";
 
 // "Hai manager" in the header (T-2760): where no message box shows the lit ear, this is the sign that the page listens, with Turn off.
@@ -70,5 +70,5 @@ export function WakePill() {
   const talking = isRunning(useAppConversation());
   const watching = wake.on && !talking;
   const boxSeen = usePageLook(watching, () => watching && composerSeen(), false);
-  return watching && !boxSeen ? <WakeSign wake={wake} onOff={toggleWake} /> : null;
+  return watching && !boxSeen ? <WakeSign wake={wake} onOff={turnOffWake} /> : null;
 }

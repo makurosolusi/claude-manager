@@ -1,12 +1,14 @@
 import { useSyncExternalStore } from "react";
 import { ApiWriteError, getSession, loadSession, sendJson } from "@/lib/api.write.ts";
-import { centralOf } from "@/lib/central.ts";
+import { centralHref, centralOf, isCentralRow } from "@/lib/central.ts";
+import { chatHeSees, watchSeenChat } from "@/lib/chat.seen.ts";
 import { chatOnScreen, sendTo } from "@/lib/conversation.app.ts";
 import { playCueSound } from "@/lib/conversation.cue.ts";
-import { isConversationOn, isPlainMicBusy, onMicLock } from "@/lib/conversation.lock.ts";
+import { isConversationOn, isPlainMicBusy, micHeldElsewhere, onMicLock } from "@/lib/conversation.lock.ts";
 import { bargeStream, loadClip } from "@/lib/conversation.mic.ts";
 import { wavOf } from "@/lib/conversation.vad.ts";
 import { cueChoiceOf, loadCuePrefs, type CuePrefs } from "@/lib/cue.options.ts";
+import { hashHref } from "@/lib/hash.route.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import { getManagerRows } from "@/lib/managers.list.store.ts";
 import { getReady, MIC_SAY, micError, micNote, micUnavailable, sendAudio, SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
@@ -14,7 +16,7 @@ import { lockHeld } from "@/lib/rec.browser.ts";
 import { getSubtitle } from "@/lib/subtitle.store.ts";
 import { VAD_RATE } from "@/lib/vad.silero.ts";
 import { lastWritten } from "@/lib/voice.called.ts";
-import { getSpeech, stopAllSpeech, whileHeTalks } from "@/lib/voice.stop.ts";
+import { getSpeech, stopEverywhere, whileHeTalks } from "@/lib/voice.stop.ts";
 import { atNextGesture } from "@/lib/voice.unlock.ts";
 import { openEars } from "@/lib/wake.ears.ts";
 import { createListener, type ListenerDeps, type Written } from "@/lib/wake.listener.ts";
@@ -34,8 +36,8 @@ export interface Wake {
   /** He switched it on, in this browser. */
   on: boolean;
   state: WakeState;
-  /** What he must know (a blocked microphone, words that were not sent), already in the page's language. */
-  note: { text: string; href: string | null } | null;
+  /** What he must know (a blocked microphone, words that were not sent) and the words of its link, already in the page's language. */
+  note: { text: string; href: string | null; link?: string } | null;
 }
 
 /** localStorage: "on" while the switch is on in this browser. */
@@ -57,12 +59,14 @@ const SAY = words(
     unwritten: (why: string) => `Your words after the call could not be written down. ${why}`,
     nobody: "There is no manager to send this to. Open a chat first.",
     unsent: (why: string) => `Not sent, your words are kept in the chat box.${why && ` ${why}`}`,
+    voice: "Open Settings › Voice", chat: "Open chat",
   },
   {
     deaf: (why) => `Panggilan “hai manager” sedang tidak bisa didengar. ${why}`,
     unwritten: (why) => `Ucapan Anda setelah panggilan tidak bisa dituliskan. ${why}`,
     nobody: "Belum ada manager tujuan kirim. Buka sebuah chat dulu.",
     unsent: (why) => `Belum terkirim, kata-kata Anda disimpan di kotak chat.${why && ` ${why}`}`,
+    voice: "Buka Settings › Voice", chat: "Buka chat",
   },
 );
 
@@ -74,11 +78,14 @@ export interface WakeEnv {
   locks: () => Pick<LockManager, "request"> | undefined;
   later: (fn: () => void, ms: number) => () => void;
   greeting: (ctx: AudioContext, current: () => AudioContext | null) => Promise<AudioBuffer | null>;
+  /** Another tab records for him. */
+  micElsewhere: () => Promise<boolean>;
 }
 const BROWSER: WakeEnv = {
   mic: () => { if (!navigator.mediaDevices?.getUserMedia) throw new Unsupported(); return bargeStream(); },
   context: () => new AudioContext(),
   ears: openEars,
+  micElsewhere: micHeldElsewhere,
   locks: () => navigator.locks,
   later: (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
   greeting: async (ctx, current) => {
@@ -116,8 +123,10 @@ export const useWake = (): Wake => useSyncExternalStore(subscribe, getWake, () =
 
 let env: WakeEnv = BROWSER;
 let ctx: AudioContext | null = null;
-/** The open microphone, or the one that is opening. */
-let ear: { live: boolean; close: () => void } | null = null;
+/** The open microphone, or the one that is opening. `close(true)`: a sentence that is being written down is still sent. */
+let ear: { live: boolean; close: (finish: boolean) => void } | null = null;
+/** Drops the sentence that is still on its way from a microphone that is closed already. */
+let dropLast: (() => void) | null = null;
 /** This tab's claim to be the one that listens. */
 let tab: { has: boolean; elsewhere: boolean; leave: () => void } | null = null;
 let tries = 0;
@@ -135,12 +144,12 @@ function keep(on: boolean): void {
   try { localStorage.setItem(WAKE_KEY, on ? "on" : "off"); } catch (err) { console.warn("[wake] the switch is not remembered", err); }
 }
 
-function closeMic(): void {
+function closeMic(finish = false): void {
   offRetry?.(); offRetry = null;
   offGesture?.(); offGesture = null;
   const cur = ear;
   ear = null;
-  if (cur) { cur.live = false; cur.close(); }
+  if (cur) { cur.live = false; cur.close(finish); }
 }
 function closeAll(): void {
   closeMic();
@@ -155,7 +164,7 @@ function openCtx(): AudioContext {
   if (!ctx) {
     const c = (ctx = env.context());
     // The system took the sound away (a call, a sleep): the microphone is opened anew, or a click is asked for.
-    c.onstatechange = () => { if (ctx === c && c.state !== "running" && snap.state !== "starting" && ear) { closeMic(); sync(); } };
+    c.onstatechange = () => { if (ctx === c && c.state !== "running" && snap.state !== "starting" && ear) { closeMic(true); sync(); } };
   }
   if (ctx.state !== "running") ctx.resume().catch((err: unknown) => console.warn("[wake] the browser held the audio reader", err));
   return ctx;
@@ -169,6 +178,7 @@ async function runs(c: AudioContext): Promise<boolean> {
 function sync(): void {
   if (!snap.on) {
     closeAll();
+    dropLast?.(); dropLast = null;
     leaveTab();
     if (snap.state !== "failed" && snap.state !== "off") set({ state: "off" });
     return;
@@ -181,7 +191,7 @@ function sync(): void {
   if (isConversationOn() || isPlainMicBusy()) {
     broken = false;
     tries = 0;
-    closeMic();
+    closeMic(true);
     return set({ state: "aside" });
   }
   if (!ear && !broken && !offRetry && !offGesture) void openMic();
@@ -218,7 +228,7 @@ async function openMic(): Promise<void> {
     const c = openCtx();
     const stream = await env.mic();
     mine.close = () => stream.getTracks().forEach((t) => t.stop());
-    if (!mine.live) return mine.close();
+    if (!mine.live) return mine.close(false);
     if (!(await runs(c))) {
       if (!mine.live) return;
       closeMic();
@@ -234,7 +244,12 @@ async function openMic(): Promise<void> {
     if (!mine.live) return close();
     const sounds = new Set<AudioBufferSourceNode>();
     listener = createListener(depsOf(c, mine, sounds));
-    mine.close = () => { listener?.stop(); sounds.forEach((n) => n.stop()); close(); };
+    mine.close = (finish) => {
+      listener?.stop(finish);
+      dropLast = () => listener?.stop();
+      sounds.forEach((n) => n.stop());
+      close();
+    };
     tries = 0;
     if (snap.note?.text === micNote(MIC_SAY.none) || snap.note?.text === micNote(MIC_SAY.failed)) set({ note: null });
     void loadCuePrefs().then((p) => { cues = p; });
@@ -245,7 +260,7 @@ async function openMic(): Promise<void> {
 
 /** The microphone did not open or went away: once more, or it says why and stops. */
 function again(err: unknown): void {
-  closeMic();
+  closeMic(true);
   const name = (err as { name?: string } | null)?.name;
   const refused = name === "NotAllowedError" || name === "SecurityError";
   const text = micNote(err instanceof Unsupported ? micUnavailable() : micError(err));
@@ -264,19 +279,20 @@ function again(err: unknown): void {
   offRetry = env.later(() => { offRetry = null; sync(); }, ms);
 }
 
-/** His managers by call name: the chat on screen first, then the one he wrote to last, then the latest to do something. */
+/** His managers by call name: the chat he looks at first, then the one he wrote to last, then the latest to do something. */
 function callNames(): CallName[] {
-  const rank = (id: string): number => (id === chatOnScreen() ? 0 : id === lastWritten() ? 1 : 2);
+  const open = chatHeSees(), last = lastWritten();
+  const rank = (id: string): number => (id === open ? 0 : id === last ? 1 : 2);
   return [...(getManagerRows() ?? [])]
     .sort((a, b) => rank(a.id) - rank(b.id) || (b.lastEventAt ?? "").localeCompare(a.lastEventAt ?? ""))
     .map((m) => ({ id: m.id, name: callNameOf(m) }));
 }
-/** Who "manager" is: the chat on screen, else Central, else the chat opened last, else the one he wrote to last. */
+/** Who "manager" is: the chat he looks at, else Central, else the chat opened last, else the one he wrote to last. */
 function target(): string | null {
   const rows = getManagerRows();
   const root = readLastRoot();
   const there = (id: string | null | undefined): id is string => !!id && (!rows || rows.some((m) => m.id === id));
-  return [chatOnScreen(), rows && centralOf(rows)?.id, root && readLastChat(root), lastWritten()].find(there) ?? null;
+  return [chatHeSees(), rows && centralOf(rows)?.id, root && readLastChat(root), lastWritten()].find(there) ?? null;
 }
 
 let clipWithCall: { id: string; call: boolean } | null = null;
@@ -288,9 +304,13 @@ function readsCall(): boolean {
   return clipWithCall.call;
 }
 
+/** What he says while another tab records it for him is meant for that one. */
+const recordedElsewhere = (): Promise<boolean> =>
+  env.micElsewhere().catch((err: unknown) => { console.warn("[wake] whether another tab records is not known", err); return false; });
+
 /** Writes `pcm` down on this computer; `check` asks for the quick look only. */
 async function write(pcm: Float32Array, check: boolean): Promise<Written> {
-  if (!pcm.length) return { text: "" };
+  if (!pcm.length || (check && (await recordedElsewhere()))) return { text: "" };
   const signal = AbortSignal.timeout(check ? CHECK_LIMIT_MS : WRITE_LIMIT_MS);
   const once = (init: RequestInit | undefined, url: string | URL | Request, token?: string) =>
     fetch(url, { ...init, signal, headers: { ...(init?.headers as Record<string, string>), ...(check ? { "x-wake": "1" } : {}), ...(token ? { "X-CM-Token": token } : {}) } });
@@ -309,7 +329,11 @@ const noteRuns = (): Promise<boolean> => lockHeld().catch((err: unknown) => { co
 
 function depsOf(c: AudioContext, mine: { live: boolean }, sounds: Set<AudioBufferSourceNode>): ListenerDeps {
   let trouble: string | null = null;
-  const say = (text: string, href: string | null = null) => { if (mine.live) set({ note: { text, href } }); };
+  /** The way to the chat that keeps his words, unless it is the one on screen. */
+  const wayTo = (id: string) => {
+    const row = getManagerRows()?.find((m) => m.id === id);
+    return id === chatOnScreen() ? { href: null } : { href: row && isCentralRow(row) ? centralHref(id) : hashHref("/workspace", { root: row?.cwd, chat: id }), link: SAY().chat };
+  };
   return {
     names: callNames, target, write, readsCall,
     ready: () => { getReady(); void loadCuePrefs().then((p) => { cues = p; }); },
@@ -318,7 +342,7 @@ function depsOf(c: AudioContext, mine: { live: boolean }, sounds: Set<AudioBuffe
       cues ??= await loadCuePrefs();
       if (mine.live) await playCueSound(c, name, cueChoiceOf(cues, name));
     })(),
-    stopSpeech: () => { stopAllSpeech(); hush(true); },
+    stopSpeech: () => { stopEverywhere(); hush(true); },
     greeting: async () => {
       if (await noteRuns()) return null;
       const buffer = await env.greeting(c, () => (mine.live ? c : null));
@@ -334,22 +358,22 @@ function depsOf(c: AudioContext, mine: { live: boolean }, sounds: Set<AudioBuffe
     },
     send: async (id, text) => {
       // Told also when the microphone was closed meanwhile: his words are at stake.
-      const failed = (why: string) => set({ note: { text: SAY().unsent(why), href: null } });
+      const failed = (why: string): false => { set({ note: { text: SAY().unsent(why), ...wayTo(id) } }); return false; };
       try {
         const r = await sendTo(id, text, "called");
-        if (r === false) failed("");
-        else if (typeof r === "object") failed(r.failed);
+        if (r === false) return failed("");
+        return typeof r === "object" ? failed(r.failed) : true;
       } catch (err) {
         console.warn(`[wake] sending to ${id} failed`, err);
-        failed(err instanceof Error ? err.message : String(err));
+        return failed(err instanceof Error ? err.message : String(err));
       }
     },
     onState: (state) => { if (ear === mine) set(state === "called" ? { state, note: null } : { state }); },
     onTrouble: (why) => {
-      if (why !== null) say((trouble = SAY().deaf(why)), SPEECH_SETTINGS_HREF);
+      if (why !== null) { if (mine.live) set({ note: { text: (trouble = SAY().deaf(why)), href: SPEECH_SETTINGS_HREF, link: SAY().voice } }); }
       else if (snap.note?.text === trouble) set({ note: null });
     },
-    onLost: (why) => say(why === null ? SAY().nobody : SAY().unwritten(why)),
+    onLost: (why) => set({ note: { text: why === null ? SAY().nobody : SAY().unwritten(why), href: null } }),
   };
 }
 
@@ -369,6 +393,12 @@ export function toggleWake(): void {
   turn(!snap.on);
   keep(snap.on);
 }
+/** Off, whatever it waits for: where the button says so and does not stand for the ear itself. */
+export function turnOffWake(): void {
+  if (!snap.on) return;
+  turn(false);
+  keep(false);
+}
 function turn(on: boolean): void {
   broken = false;
   tries = 0;
@@ -385,14 +415,17 @@ export function startWake(): () => void {
   const fromOther = (e: StorageEvent) => { if (e.key === WAKE_KEY && stored() !== snap.on) turn(stored()); };
   const plugged = () => { if (snap.on && broken) { broken = false; tries = 0; sync(); } };
   const offLock = onMicLock(sync);
+  const offSeen = watchSeenChat();
   window.addEventListener("storage", fromOther);
   navigator.mediaDevices?.addEventListener?.("devicechange", plugged);
   if (stored()) { set({ on: true, state: "starting" }); sync(); }
   return () => {
     offLock();
+    offSeen();
     window.removeEventListener("storage", fromOther);
     navigator.mediaDevices?.removeEventListener?.("devicechange", plugged);
     closeAll();
+    dropLast?.(); dropLast = null;
     leaveTab();
     set(OFF);
   };
@@ -402,6 +435,7 @@ export function startWake(): () => void {
 export function resetWake(fake: Partial<WakeEnv> = {}): void {
   snap = OFF;
   closeAll();
+  dropLast = null;
   leaveTab();
   broken = false;
   tries = 0;

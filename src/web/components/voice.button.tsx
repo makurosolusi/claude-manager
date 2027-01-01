@@ -45,11 +45,11 @@ const SAY = words(
 const SetUp = ({ href }: { href: string }) => <>{REPLIES_SAY().setupText} <a href={href} className={LINK}>{REPLIES_SAY().setupLink}</a></>;
 
 /** What voice has to say, over the message box, until it is closed. */
-export function VoiceNote({ text, href, onDismiss }: { text: string; href: string | null; onDismiss: () => void }) {
+export function VoiceNote({ text, href, link, onDismiss }: { text: string; href: string | null; /** The words of the link; else the way to Settings. */ link?: string; onDismiss: () => void }) {
   const t = SAY();
   return (
     <span role="status" className={VOICE_NOTE}>
-      <span className="min-w-0 flex-1 break-words">{(NOT_SET_UP.has(text) || text === REPLIES_SAY().setupText) && href ? <SetUp href={href} /> : <>{convNote(micNote(text))}{href && <> <a href={href} className={LINK}>{t.openVoice}</a></>}</>}</span>
+      <span className="min-w-0 flex-1 break-words">{(NOT_SET_UP.has(text) || text === REPLIES_SAY().setupText) && href ? <SetUp href={href} /> : <>{convNote(micNote(text))}{href && <> <a href={href} className={LINK}>{link ?? t.openVoice}</a></>}</>}</span>
       <button type="button" aria-label={t.dismiss} onClick={onDismiss} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-accent max-sm:size-11"><X aria-hidden className="size-3" /></button>
     </span>
   );

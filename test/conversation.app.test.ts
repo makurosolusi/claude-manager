@@ -578,7 +578,7 @@ describe("from the keyboard (T-2504)", () => {
     const ctx = Ctx.prototype as unknown as Record<string, unknown>;
     const decode = ctx.decodeAudioData;
     let heard = HIS;
-    g.AudioWorkletNode = class { port = { onmessage: null }; constructor() { nodes.push(this); } connect() {} disconnect() {} };
+    g.AudioWorkletNode = class { port = { onmessage: null, postMessage() {} }; constructor() { nodes.push(this); } connect() {} disconnect() {} };
     Object.assign(ctx, { audioWorklet: { addModule: async () => {} }, createGain: () => ({ gain: { value: 1 }, connect() {} }),
       decodeAudioData: async () => ({ duration: 120, sampleRate: 100, getChannelData: () => new Float32Array(12_000) }) });
     Object.defineProperty(ctx, "currentTime", { configurable: true, get: () => fx.now / 1000 });

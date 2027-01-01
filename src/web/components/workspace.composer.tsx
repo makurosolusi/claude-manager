@@ -544,7 +544,7 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
           </div>
           {/* Under 22rem a running conversation's label goes above the voice buttons instead of over the camera. */}
           <div className="col-start-3 row-start-2 flex min-w-0 items-center justify-end @max-[26rem]/box:col-end-5 @max-[26rem]/box:self-end @max-[22rem]/box:row-start-3 @max-[22rem]/box:[&>span]:flex-wrap @[64rem]/box:row-start-1">
-            <VoiceButton managerId={managerId} canConverse={!!managerId && !blockedReason} canSwitch={!readOnly} working={working} send={(t, spoken = true) => { if (standing) { const said = withoutMarks(t).trim(); return said ? standing(said) : undefined; } setQuestion(false); return onSend(t, [], allowQuestion && question, spoken); }} onLive={setLive}
+            <VoiceButton managerId={managerId} canConverse={!!managerId && !blockedReason} canSwitch={!readOnly} working={working} send={(t, spoken = true) => { if (spoken === "called") return onSend(t, [], false, spoken); if (standing) { const said = withoutMarks(t).trim(); return said ? standing(said) : undefined; } setQuestion(false); return onSend(t, [], allowQuestion && question, spoken); }} onLive={setLive}
               onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
           </div>
           {allowQuestion && (

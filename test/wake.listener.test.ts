@@ -17,6 +17,7 @@ let answer: (text: string, check: boolean) => Promise<Written>;
 let greeting: () => ReturnType<ListenerDeps["greeting"]>;
 let target: string | null = "m-open";
 let reads = false;
+let arrives = true;
 let l: Listener;
 
 const spoken = (pcm: Float32Array): string => {
@@ -41,6 +42,7 @@ beforeEach(() => {
   greeting = async () => ({ play: async () => { played++; } });
   target = "m-open";
   reads = false;
+  arrives = true;
   l = createListener({
     names: () => [{ id: "m-open", name: "Maya" }, { id: "m-amel", name: "Amel" }],
     target: () => target,
@@ -55,7 +57,7 @@ beforeEach(() => {
     stopSpeech: () => { stops++; },
     readsCall: () => reads,
     greeting: () => { greetAsked++; return greeting(); },
-    send: async (id, text) => void sent.push([id, text]),
+    send: async (id, text) => { sent.push([id, text]); return arrives; },
     onState: (s) => void states.push(s),
     onTrouble: (why) => void troubles.push(why),
     onLost: (why) => void lost.push(why),
@@ -240,6 +242,46 @@ test("case 11: stopped in the middle of a sentence or while it is written down: 
   await say("dan kirim");
   await quiet(4000);
   expect([sent, l.held(), states.at(-1)]).toEqual([[], 0, "writing"]);
+});
+
+test("words that do not arrive get the tone of an end, not the one of a message that went", async () => {
+  arrives = false;
+  await say("Hai manager, cek ini.");
+  await quiet(4000);
+  expect([sent.length, tones, states.at(-1)]).toEqual([1, ["turn", "pause"], "waiting"]);
+});
+
+test("the microphone is taken while the whole sentence is written down: it still goes, and nothing after it is heard", async () => {
+  let done = () => {};
+  answer = (text, check) => (check ? Promise.resolve({ text }) : new Promise((r) => { done = () => r({ text }); }));
+  await say("Hai manager, cek pekerjaan hari ini.");
+  await quiet(4000);
+  expect(states.at(-1)).toBe("writing");
+  l.stop(true);
+  await say("Hai manager, hapus semuanya.");
+  done();
+  await settle();
+  await quiet(4000);
+  expect([sent, l.held()]).toEqual([[["m-open", "Cek pekerjaan hari ini."]], 0]);
+});
+
+test("the microphone is taken in the middle of his sentence: half of it is not sent", async () => {
+  await say("Hai manager, cek pekerjaan");
+  l.stop(true);
+  await quiet(4000);
+  expect([sent, l.held()]).toEqual([[], 0]);
+});
+
+test("what is left of a call that was written down wrong the second time is not part of his words", async () => {
+  answer = async (text, check) => ({ text: check ? text : text.replace("Hai manager", "Oh manager") });
+  await say("Hai manager, buka laporan kemarin sore.");
+  await quiet(4000);
+  expect(sent).toEqual([["m-open", "Buka laporan kemarin sore."]]);
+});
+
+test("a long reading with a call in its own words does not fill the memory", async () => {
+  reads = true;
+  for (let i = 0; i < 60; i++) { await say("kata"); expect(l.held()).toBeLessThanOrEqual(1); }
 });
 
 test("a sentence that never ends is sent after a minute", async () => {

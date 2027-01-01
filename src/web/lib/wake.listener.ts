@@ -2,7 +2,7 @@ import { looksComplete, soundsOpen } from "@/lib/conversation.endpoint.ts";
 import { CONV, createVad, phantomThanks, type Hear, type Vad } from "@/lib/conversation.vad.ts";
 import type { CueName } from "@/lib/cue.sets.ts";
 import { createRing, FRAME_MS } from "@/lib/wake.ears.ts";
-import { callIn, onlyStop, type Call, type CallName } from "@/lib/wake.words.ts";
+import { callIn, onlyStop, withoutCall, type Call, type CallName } from "@/lib/wake.words.ts";
 
 // The call "hai manager" (T-2760): what is heard, step by step. It waits for speech, has short pieces of it written down and looks for
 // the call; after one it records his sentence and sends it. Times are counted in frames of sound: a hidden tab's timers are slowed down,
@@ -63,8 +63,8 @@ export interface ListenerDeps {
   readsCall: () => boolean;
   /** Fetches the spoken greeting; null: there is none. `play` ends with the sound. */
   greeting: () => Promise<{ play: () => Promise<void> } | null>;
-  /** Sends his words; what goes wrong is told there. */
-  send: (managerId: string, text: string) => Promise<void>;
+  /** Sends his words: true when they arrived. What goes wrong is told there. */
+  send: (managerId: string, text: string) => Promise<boolean>;
   onState: (s: "waiting" | "called" | "writing" | "sending") => void;
   /** The checks fail again and again (why), or work again (null). */
   onTrouble: (why: string | null) => void;
@@ -96,14 +96,17 @@ export function createListener(d: ListenerDeps) {
   let spokeAt = -Infinity; // the last speech
   let deafTo = 0; // pieces reach back to here at most: before it the reading itself was heard
   let misses = 0;
+  let leaving = false; // the microphone is gone; the sentence that is being written down is the last thing to do
   let phase: Phase = { at: "off" };
 
   const ms = (k: number): number => k * FRAME_MS;
   /** The frame of a time the detector gave. */
   const at = (t: number): number => Math.round(t / FRAME_MS);
 
+  const end = () => { phase = { at: "off" }; ring.forget(Infinity); };
   const listen = () => { phase = { at: "waiting", vad: createVad(ms(n), floor), from: null, due: Infinity }; };
   const wait = () => {
+    if (leaving) return end();
     want = null;
     checkedTo = n;
     listen();
@@ -208,16 +211,15 @@ export function createListener(d: ListenerDeps) {
     if ("error" in w) { d.onLost(w.error); return wait(); }
     const call = callIn(w.text, d.names(), !turn.greeted);
     const text = w.text.trim();
-    const words = call ? call.rest : turn.bare && !turn.greeted && text.split(/\s+/).length <= CALL_WORDS && !onlyStop(text) ? "" : text;
+    const words = call ? call.rest : turn.greeted ? text : turn.bare && text.split(/\s+/).length <= CALL_WORDS && !onlyStop(text) ? "" : withoutCall(text, d.names());
     if (!words) {
-      if (turn.greeted) return close();
+      if (turn.greeted || leaving) return close();
       d.onState("called");
       return begin(turn, n, n, spoke);
     }
     if (onlyStop(words) || phantomThanks(words, s.vad.clear())) return close();
     d.onState("sending");
-    d.tone("sent");
-    await d.send(call?.id ?? turn.id, words);
+    d.tone((await d.send(call?.id ?? turn.id, words)) ? "sent" : "pause");
     if (phase === busy) wait();
   }
 
@@ -226,6 +228,7 @@ export function createListener(d: ListenerDeps) {
       deafTo = n + frames(WAKE.OWN_MS);
       want = null;
       floor = w.vad.floor();
+      ring.forget(n);
       return listen();
     }
     const r = w.vad.feed(h, ms(n), WAKE.PAUSE_MS);
@@ -257,7 +260,7 @@ export function createListener(d: ListenerDeps) {
   return {
     /** One frame of sound and what was heard in it. */
     frame(samples: Float32Array, h: Hear): void {
-      if (phase.at === "off") return;
+      if (phase.at === "off" || leaving) return;
       n++;
       ring.push(samples, h);
       if (phase.at === "waiting") waiting(phase, h);
@@ -269,8 +272,11 @@ export function createListener(d: ListenerDeps) {
         ring.forget(n);
       }
     },
-    /** Ends it: what was heard is dropped and nothing of it is sent. */
-    stop(): void { phase = { at: "off" }; ring.forget(Infinity); },
+    /** Ends it: what was heard is dropped and nothing of it is sent. `finish`: a whole sentence that is being written down still goes. */
+    stop(finish = false): void {
+      leaving = finish && phase.at === "busy";
+      if (!leaving) end();
+    },
     /** Frames of sound in memory (for the tests). */
     held: (): number => ring.size(),
   };

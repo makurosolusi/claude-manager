@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import { callIn, onlyStop, type CallName } from "../src/web/lib/wake.words.ts";
+import { callIn, onlyStop, withoutCall, type CallName } from "../src/web/lib/wake.words.ts";
 
 const NAMES: CallName[] = [{ id: "m-open", name: "Amel" }, { id: "m-two", name: "Amel" }, { id: "m-sari", name: "Sari Dewi" }, { id: "m-s", name: "Sari" }];
 const call = (text: string, anywhere = false) => callIn(text, NAMES, anywhere);
 
 test("a greeting and manager is a call, however the word is written down; the rest is his sentence", () => {
   expect(call("Hai manager, cek pekerjaan hari ini.")).toEqual({ rest: "Cek pekerjaan hari ini.", id: null });
-  for (const said of ["Oke manager", "Hey Manajer.", "halo, menejer!", "OK maneger", "Hallo mänager"]) expect(call(said)).toEqual({ rest: "", id: null });
+  for (const said of ["Oke manager", "Hey Manajer.", "halo, menejer!", "OK maneger", "Hallo mänager", "Hai managers."]) expect(call(said)).toEqual({ rest: "", id: null });
   expect(call("Eh, hai manager: buka @README.md")).toEqual({ rest: "Buka @README.md", id: null });
   expect(call("Hai manager, hai manager, cek CI")).toEqual({ rest: "Cek CI", id: null });
   expect(call("[musik] hai manager")).toEqual({ rest: "", id: null });
@@ -20,6 +20,20 @@ test("a call name goes to its manager: the longest name, then the first in the l
 
 test("no greeting, an unknown name, or nothing at all is no call", () => {
   for (const said of ["Manajer itu galak.", "Hai Maya.", "Amel sudah makan.", "Hai semua, manager datang.", "", " ... ", "hai", "Hai managerial"]) expect(call(said)).toBeNull();
+});
+
+test("a name that stands apart at the beginning is what is left of a call; a name in the sentence belongs to it", () => {
+  const left: [string, string][] = [
+    ["Oh manager, buka laporan kemarin.", "Buka laporan kemarin."],
+    ["Manajer, buka laporan", "Buka laporan"],
+    ["Pakai Amel, cek CI.", "Cek CI."],
+    ["Manajer.", ""],
+    ["Tanya Amel soal laporan, lalu kirim.", "Tanya Amel soal laporan, lalu kirim."],
+    ["Buka laporan yang dibuat manajer, lalu kirim.", "Buka laporan yang dibuat manajer, lalu kirim."],
+    ["Buka laporan.", "Buka laporan."],
+    ["", ""],
+  ];
+  for (const [said, words] of left) expect([said, withoutCall(said, NAMES)]).toEqual([said, words]);
 });
 
 test("in the middle of a talk a call counts only where it may", () => {

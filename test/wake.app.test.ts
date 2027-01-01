@@ -1,26 +1,29 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { SEEN_KEY } from "../src/web/lib/chat.seen.ts";
 import { attachChat, resetAppConversation } from "../src/web/lib/conversation.app.ts";
 import { holdPlainMic, setConversationOn } from "../src/web/lib/conversation.lock.ts";
 import type { Hear } from "../src/web/lib/conversation.vad.ts";
 import { resetCuePrefs } from "../src/web/lib/cue.options.ts";
 import { MIC_SAY } from "../src/web/lib/mic.record.ts";
 import { resetVoiceBrowser } from "../src/web/lib/voice.browser.ts";
-import { addSpeechPlayer } from "../src/web/lib/voice.stop.ts";
+import { addSpeechPlayer, resetSpeechStop, setSpeechElsewhere } from "../src/web/lib/voice.stop.ts";
 import { openTabAudio } from "../src/web/lib/voice.unlock.ts";
 import { FRAME_MS } from "../src/web/lib/wake.ears.ts";
-import { dismissWakeNote, getWake, resetWake, RETRY_MS, startWake, toggleWake, WAKE_KEY, type WakeEnv } from "../src/web/lib/wake.app.ts";
+import { dismissWakeNote, getWake, resetWake, RETRY_MS, startWake, toggleWake, turnOffWake, WAKE_KEY, type WakeEnv } from "../src/web/lib/wake.app.ts";
 import type { Spoken } from "../src/web/lib/workspace.client.ts";
 
 const g = globalThis as Record<string, unknown>;
-const saved = { localStorage: g.localStorage, window: g.window, fetch: globalThis.fetch };
+const saved = { localStorage: g.localStorage, window: g.window, document: g.document, fetch: globalThis.fetch };
 const tick = async (n = 3) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
 
 let store: Map<string, string>;
 let posts: { url: string; headers: Record<string, string>; body: unknown }[];
 let heard: string;
 let transcribeFails: number | null;
+let transcribed: (() => Promise<void>) | null;
+let otherRecords: boolean;
 let mics: { stopped: boolean }[];
 let micFails: (() => Error | null);
 let ctxState: string;
@@ -54,6 +57,7 @@ const env = (over: Partial<WakeEnv> = {}): Partial<WakeEnv> => ({
   locks: () => undefined,
   later: (fn) => { later.push(fn); return () => { later = later.filter((f) => f !== fn); }; },
   greeting: async () => null,
+  micElsewhere: async () => otherRecords,
   ...over,
 });
 const openMics = () => mics.filter((m) => !m.stopped).length;
@@ -63,14 +67,16 @@ async function quiet(ms: number): Promise<void> { for (let t = 0; t < ms; t += F
 async function call(text: string): Promise<void> { heard = text; await speak(1200); await quiet(500); await quiet(3200); await tick(10); }
 
 beforeEach(() => {
-  store = new Map(); posts = []; heard = ""; transcribeFails = null; mics = []; micFails = () => null; ctxState = "running"; later = []; ear = null;
+  store = new Map(); posts = []; heard = ""; transcribeFails = null; transcribed = null; otherRecords = false; mics = []; micFails = () => null; ctxState = "running"; later = []; ear = null;
   setCurrentLang("en");
   resetSession(); resetCuePrefs(); resetAppConversation(); resetVoiceBrowser();
   g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
   g.window = new EventTarget();
+  g.document = Object.assign(new EventTarget(), { visibilityState: "visible" });
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     if (url === "/api/session") return Response.json({ token: "t" });
     if (init?.method === "POST") posts.push({ url, headers: init.headers as Record<string, string>, body: typeof init.body === "string" ? JSON.parse(init.body) : init.body });
+    if (url === "/api/speech/transcribe" && !(init?.headers as Record<string, string>)["x-wake"]) await transcribed?.();
     if (url === "/api/speech/transcribe") return transcribeFails ? Response.json({ error: "Busy." }, { status: transcribeFails }) : Response.json({ text: heard });
     return Response.json({ accepted: true, settings: [] });
   }) as never;
@@ -81,7 +87,7 @@ beforeEach(() => {
 afterEach(() => {
   end?.();
   resetWake(); resetAppConversation(); resetVoiceBrowser(); setConversationOn(false);
-  g.localStorage = saved.localStorage; g.window = saved.window; globalThis.fetch = saved.fetch;
+  g.localStorage = saved.localStorage; g.window = saved.window; g.document = saved.document; globalThis.fetch = saved.fetch;
   warn.mockRestore();
 });
 
@@ -161,7 +167,7 @@ test("a send that fails is told, and so is nobody to send to", async () => {
   toggleWake();
   await tick();
   await call("Hai manager, cek ini");
-  expect(getWake()).toMatchObject({ state: "waiting", note: { text: "Not sent, your words are kept in the chat box. Network down (no answer)." } });
+  expect(getWake()).toMatchObject({ state: "waiting", note: { text: "Not sent, your words are kept in the chat box. Network down (no answer).", href: null } });
   off();
   setCurrentLang("id");
   await call("Hai manager, cek ini");
@@ -191,6 +197,77 @@ test("case 7: the mic button, a note or a Conversation gets the microphone at on
   setConversationOn(false);
   await tick();
   expect(getWake().state).toBe("waiting");
+});
+
+test("another microphone is taken while the whole sentence is written down: it still goes, and a failure is told", async () => {
+  const lent: string[] = [];
+  attachChat("m-open", { send: async (t) => { lent.push(t); return { failed: "Network down (no answer)." }; }, working: () => false });
+  toggleWake();
+  await tick();
+  let written = () => {};
+  transcribed = () => new Promise((r) => { written = r; });
+  await call("Hai manager, cek pekerjaan hari ini.");
+  expect(getWake().state).toBe("writing");
+  const free = holdPlainMic("note");
+  expect([getWake().state, openMics()]).toEqual(["aside", 0]);
+  written();
+  await tick(10);
+  expect(lent).toEqual(["Cek pekerjaan hari ini."]);
+  expect(getWake()).toMatchObject({ state: "aside", note: { text: "Not sent, your words are kept in the chat box. Network down (no answer)." } });
+  free();
+  await tick();
+  await call("Hai manager, cek yang kedua.");
+  const again = holdPlainMic("note");
+  toggleWake(); // switched off now: nothing of it goes
+  written();
+  await tick(10);
+  expect(lent).toHaveLength(1);
+  again();
+});
+
+test("while another tab records for him nothing he says is a call here", async () => {
+  const lent: string[] = [];
+  attachChat("m-open", { send: async (t) => { lent.push(t); return true; }, working: () => false });
+  toggleWake();
+  await tick();
+  otherRecords = true;
+  await call("Hai manager, cek ini.");
+  expect([posts.filter((p) => p.url !== "/api/speech/warm"), lent, getWake().state]).toEqual([[], [], "waiting"]);
+  otherRecords = false;
+  await call("Hai manager, cek itu.");
+  expect(lent).toEqual(["Cek itu."]);
+});
+
+test("a call also ends what another page of his reads aloud", async () => {
+  let cuts = 0;
+  resetSpeechStop(async () => { cuts++; });
+  attachChat("m-open", { send: async () => true, working: () => false });
+  toggleWake();
+  await tick();
+  await call("Hai manager, cek ini.");
+  expect(cuts).toBe(0);
+  setSpeechElsewhere(true);
+  await call("Hai manager, cek itu.");
+  expect(cuts).toBe(1);
+  setSpeechElsewhere(false);
+  resetSpeechStop();
+});
+
+test("a hidden tab that listens means the chat he looks at in another tab; its own again when he comes back to it", async () => {
+  const lent: string[] = [];
+  attachChat("m-here", { send: async (t) => { lent.push(t); return true; }, working: () => false });
+  const here = store.get(SEEN_KEY)!;
+  expect(here.split(" ")[1]).toBe("m-here");
+  toggleWake();
+  await tick();
+  store.set(SEEN_KEY, "other-tab m-there");
+  await call("Hai manager, cek ini.");
+  expect(lent).toEqual([]);
+  expect(posts.find((p) => p.url.endsWith("/messages"))?.url).toBe("/api/managers/m-there/messages");
+  (g.window as EventTarget).dispatchEvent(new Event("focus"));
+  expect(store.get(SEEN_KEY)).toBe(here);
+  await call("Hai manager, cek itu.");
+  expect(lent).toEqual(["Cek itu."]);
 });
 
 test("case 8: a refused microphone says so and turns the switch off", async () => {
@@ -285,6 +362,22 @@ test("the browser wants a click first: the microphone is closed until then", asy
   openTabAudioNow();
   await tick();
   expect([getWake().state, openMics()]).toEqual(["waiting", 1]);
+});
+
+test("the sign's Turn off is off, also while the browser waits for that click", async () => {
+  store.set(WAKE_KEY, "on");
+  end!();
+  ctxState = "suspended";
+  end = startWake();
+  await tick();
+  later.shift()!();
+  await tick();
+  expect(getWake().state).toBe("click");
+  turnOffWake();
+  await tick();
+  expect([getWake().on, getWake().state, openMics(), store.get(WAKE_KEY)]).toEqual([false, "off", 0, "off"]);
+  turnOffWake();
+  expect(getWake().on).toBe(false);
 });
 
 for (const order of ["the sound runs before the click ends", "the click ends first"] as const)

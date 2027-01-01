@@ -74,7 +74,7 @@ beforeAll(() => {
   restoreDom = installTinyDom();
   Object.assign(g, {
     MediaRecorder: Recorder, AudioContext: Context, WebSocket: Socket,
-    AudioWorkletNode: class { port = { onmessage: null }; constructor(_c: unknown, kind: string) { if (kind === "cm-live-frames") taps.push(this); } connect() {} disconnect() {} },
+    AudioWorkletNode: class { port = { onmessage: null, postMessage() {} }; constructor(_c: unknown, kind: string) { if (kind === "cm-live-frames") taps.push(this); } connect() {} disconnect() {} },
     OfflineAudioContext: class { async decodeAudioData() { log.push("decode"); return { getChannelData: () => new Float32Array(16_000).fill(0.2) }; } },
     fetch: (async (input: string, init?: RequestInit) => {
       const path = String(input).split("?")[0]!;

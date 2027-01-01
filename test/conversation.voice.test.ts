@@ -50,7 +50,7 @@ describe("in a conversation", () => {
   let reply: unknown = { print: null };
   let looked = 0;
   class Worklet {
-    port = { onmessage: null as ((e: { data: Float32Array }) => void) | null };
+    port = { onmessage: null as ((e: { data: Float32Array }) => void) | null, postMessage() {} };
     constructor() { nodes.push(this); }
     connect() {}
     disconnect() {}

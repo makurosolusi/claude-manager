@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { COMPOSER_SELECTOR } from "../src/web/components/talk.pill.tsx";
+import { WakeNotice } from "../src/web/components/wake.notice.tsx";
 import { WakePill, WakeSign } from "../src/web/components/wake.pill.tsx";
 import * as talk from "../src/web/lib/conversation.app.ts";
 import * as app from "../src/web/lib/wake.app.ts";
@@ -14,11 +15,11 @@ import * as app from "../src/web/lib/wake.app.ts";
 const g = globalThis as unknown as Record<string, unknown>;
 let wake: app.Wake;
 let stage: { chat: boolean; covered: boolean; talking: boolean };
-let box: HTMLElement, root: Root, toggled: number;
+let box: HTMLElement, root: Root, toggled: number, turnedOff: number, dismissed: number;
 let heard: Set<(e: unknown) => void>;
 let undo: (() => void)[] = [];
-const watchers = new Set<() => void>();
-const changed = () => flushSync(() => watchers.forEach((f) => f()));
+const watchers = new Set<(list: unknown[]) => void>();
+const changed = () => flushSync(() => watchers.forEach((f) => f([])));
 const draw = (pills = 1) => flushSync(() => root.render(<>{Array.from({ length: pills }, (_, i) => <WakePill key={i} />)}</>));
 const html = () => markupOf(box);
 const pill = () => html().includes("data-wake-pill");
@@ -31,7 +32,7 @@ const key = (over: Partial<KeyboardEvent> = {}) => {
 beforeEach(() => {
   wake = { on: true, state: "waiting", note: null };
   stage = { chat: false, covered: false, talking: false };
-  toggled = 0;
+  toggled = turnedOff = dismissed = 0;
   heard = new Set();
   undo = [installTinyDom()];
   const swap = (on: Record<string, unknown>, next: Record<string, unknown>) => {
@@ -40,7 +41,7 @@ beforeEach(() => {
     undo.push(() => { for (const [k, d] of old) { if (d) Object.defineProperty(on, k, d); else delete on[k]; } });
   };
   swap(g, { MutationObserver: class {
-    constructor(private f: () => void) {}
+    constructor(private f: (list: unknown[]) => void) {}
     observe() { watchers.add(this.f); }
     disconnect() { watchers.delete(this.f); }
   } });
@@ -54,6 +55,8 @@ beforeEach(() => {
   const spies = [
     spyOn(app, "useWake").mockImplementation(() => wake),
     spyOn(app, "toggleWake").mockImplementation(() => { toggled++; }),
+    spyOn(app, "turnOffWake").mockImplementation(() => { turnedOff++; }),
+    spyOn(app, "dismissWakeNote").mockImplementation(() => { dismissed++; }),
     spyOn(talk, "useAppConversation").mockImplementation(() => ({ state: stage.talking ? "listening" : "off" }) as talk.AppConversation),
   ];
   undo.push(() => spies.forEach((s) => s.mockRestore()));
@@ -73,7 +76,7 @@ describe("where the sign shows", () => {
     draw();
     expect(html()).toMatch(/role="status"[^>]*>Listening for “hai manager”</);
     press(box, "Turn off: Call the manager");
-    expect(toggled).toBe(1);
+    expect([turnedOff, toggled]).toEqual([1, 0]); // also while the browser waits for a click, where the ear itself would start it
     stage.chat = true;
     changed();
     expect(pill()).toBe(false);
@@ -90,6 +93,33 @@ describe("where the sign shows", () => {
     stage.talking = true;
     draw();
     expect(pill()).toBe(false);
+  });
+});
+
+describe("what he must know where no message box shows it", () => {
+  const LOST = { text: "Not sent, your words are kept in the chat box.", href: "#/workspace?chat=m-two", link: "Open chat" };
+  const shown = () => markupOf(document.body);
+  const notice = (next: Partial<app.Wake>) => { wake = { ...wake, ...next }; flushSync(() => root.render(<WakeNotice />)); };
+
+  test("a message that did not go out: the words and the way to them, until he closes it; also with the ear switched off", () => {
+    notice({ note: null });
+    expect(shown()).not.toContain(LOST.text);
+    notice({ note: LOST });
+    expect(shown()).toContain(LOST.text);
+    press(document.body, "Open chat");
+    expect([location.hash, dismissed]).toEqual([LOST.href, 1]);
+    notice({ on: false, state: "failed", note: { text: "The microphone is blocked", href: null } });
+    expect(shown()).toContain("The microphone is blocked");
+    expect(shown()).not.toContain("Open chat");
+  });
+
+  test("a message box in sight shows it itself", () => {
+    stage.chat = true;
+    notice({ note: LOST });
+    expect(shown()).not.toContain(LOST.text);
+    stage.covered = true;
+    changed();
+    expect(shown()).toContain(LOST.text);
   });
 });
 

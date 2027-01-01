@@ -619,7 +619,7 @@ describe("once, and only when judged (T-2469)", () => {
     for (const again of [LONG, "kirim"]) {
       const h = await row();
       answers = ["hang"];
-      await h.speak("tolong cek");
+      await h.speak("tolong cek laporan");
       await advance(1_000);
       await writtenAs(h, again);
       expect(h.state()).toBe("sending");

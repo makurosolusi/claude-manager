@@ -103,7 +103,7 @@ describe("in a conversation", () => {
   let decode = Ctx.prototype.decodeAudioData;
   /** The page's framing worklet: a frame the test posts is scored as the probability it carries. */
   class Worklet {
-    port = { onmessage: null as ((e: { data: Float32Array }) => void) | null };
+    port = { onmessage: null as ((e: { data: Float32Array }) => void) | null, postMessage() {} };
     constructor() { nodes.push(this); }
     connect() {}
     disconnect() {}

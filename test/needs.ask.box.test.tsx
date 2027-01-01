@@ -127,7 +127,7 @@ function box(id: string, { aside = true, attach: files, ...over }: Over = {}) {
   return {
     sent, beside, dictated,
     /** One turn of a conversation: what the box lends its voice button as it is drawn now. */
-    speak: (words: string) => flushSync(() => { void voiceOf(el).send(words); }),
+    speak: (words: string, spoken?: Spoken) => flushSync(() => { void voiceOf(el).send(words, spoken); }),
     text: () => el.textContent!, markup: () => markupOf(el), nodes,
     draft: () => textarea().value,
     type: (value: string) => flushSync(() => textarea().onChange({ target: { value } })),
@@ -614,6 +614,18 @@ describe("the Ask / Do it switch", () => {
     point(item("question"));
     a.speak("then build it");
     expect(a.sent[0]!.slice(0, 3)).toEqual(["then build it", 0, false]);
+  });
+
+  test("words after the call are an ordinary message, also with Ask chosen or an item at the box that waits; what he points at goes with them", () => {
+    const a = open();
+    a.choose("ask");
+    a.speak("buka laporan", "called");
+    expect(a.stands()).toBe("ask");
+    point(item("approval"));
+    a.speak("cek CI", "called");
+    expect(a.sent.map((s) => s.slice(0, 3))).toEqual([["buka laporan", 0, false], ["cek CI", 0, false]]);
+    expect([a.dictated, a.beside]).toEqual([["called", "called"], []]);
+    expect(a.sent[1]![3]).toContain("ref need:approval:1");
   });
 
   test("spoken words go on the side while the chat stands still for the item", () => {

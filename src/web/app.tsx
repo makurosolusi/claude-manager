@@ -54,6 +54,7 @@ import { useTabStatus } from "@/lib/tab.status.use.ts";
 import { useVoiceSeen } from "@/lib/use.voice.seen.ts";
 import { useVoiceClips } from "@/lib/voice.browser.ts";
 import { startWake } from "@/lib/wake.app.ts";
+import { WakeNotice } from "@/components/wake.notice.tsx";
 import { ReplyNotice } from "@/components/reply.notice.tsx";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
 import { renderPage } from "./app.routes.tsx";
@@ -189,6 +190,7 @@ export function App() {
       <CompanionLayer route={route} />
       <RecordingPill />
       <SpeechControls />
+      <WakeNotice />
       {wide && <StatusBar path={path} meta={shownMeta} />}
       {voice.toast && <ReplyNotice key={voice.toast.id} toast={voice.toast} route={route} onClose={voice.close} />}
     </div>

@@ -48,8 +48,11 @@ let conv: ReturnType<typeof createConversation> | null = null;
 const links = new Map<string, ChatLink>();
 const subs = new Set<() => void>();
 
-const set = (next: Partial<AppConversation>) => { snap = { ...snap, ...next }; subs.forEach((f) => f()); };
+const told = () => subs.forEach((f) => f());
+const set = (next: Partial<AppConversation>) => { snap = { ...snap, ...next }; told(); };
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+/** Calls `fn` on every change here, also of the chat on screen; returns what ends that. For code outside React. */
+export const onAppConversation: (fn: () => void) => () => void = subscribe;
 export const getAppConversation = (): AppConversation => snap;
 export const useAppConversation = (): AppConversation => useSyncExternalStore(subscribe, getAppConversation, getAppConversation);
 export const isRunning = (s: Pick<AppConversation, "state"> = snap): boolean => s.state !== "off";
@@ -70,8 +73,8 @@ export function bindCentral(managerId: string | null): void {
 /** An open chat lends its send, `working` and live box while mounted, and becomes the bound manager; the returned function takes it back. */
 export function attachChat(managerId: string, link: ChatLink): () => void {
   links.set(managerId, link);
-  bindConversation(managerId);
-  return () => { if (links.get(managerId) === link) links.delete(managerId); };
+  if (snap.boundId === managerId) told(); else bindConversation(managerId);
+  return () => { if (links.get(managerId) === link && links.delete(managerId)) told(); };
 }
 
 /** The manager's turn runs: the open chat knows best (its stream and pending sends), else the managers list. */

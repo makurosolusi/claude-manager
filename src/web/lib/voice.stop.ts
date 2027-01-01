@@ -144,6 +144,9 @@ const COMPANION = "[data-companion]";
 let elsewhere = false; // another page of his speaks (the dashboard server says so)
 export function setSpeechElsewhere(on: boolean): void { elsewhere = on; }
 
+/** Stops every voice of his, also the one in another page. */
+export const stopEverywhere = (): boolean => stopAllSpeech({ cut: elsewhere });
+
 /** Space or Esc while something speaks, here or in another page (outside a text field), stops it; an earlier handler that took the key
  *  (preventDefault) wins. */
 export function onSpeechKey(e: KeyboardEvent): void {
@@ -151,7 +154,7 @@ export function onSpeechKey(e: KeyboardEvent): void {
   if (e.key === "Escape" && (e.target as { closest?: (s: string) => unknown } | null)?.closest?.(COMPANION)) return;
   e.preventDefault();
   e.stopPropagation();
-  stopAllSpeech({ cut: elsewhere });
+  stopEverywhere();
 }
 
 /** Test hook: the host call, and a clean slate. */
