@@ -132,14 +132,16 @@ export const SCHEMA_VERSION = MIGRATIONS.length;
 // number: an older program must still open the file, and it works with these indexes too.
 // A helper's requests are indexed apart from a chat's own turns: with both in one index SQLite took it for the turns and
 // read the turns of every chat. Both carry cost_usd, so the sums never touch the rows.
-const INDEXES = ["requests_session_cost", "requests_context", "requests_main_cost", "requests_agent_cost", "tool_calls_name"];
-const DROPPED = ["requests_session", "requests_agent", "requests_main"];
+// requests_sums holds all that spend.source.ts adds up, in the order it groups by; tool_calls_use does the same for the Tools page.
+const INDEXES = ["requests_session_cost", "requests_context", "requests_main_cost", "requests_agent_cost", "requests_sums", "tool_calls_use"];
+const DROPPED = ["requests_session", "requests_agent", "requests_main", "tool_calls_name"];
 const INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS requests_session_cost ON requests(session_id, ts, cost_usd);
   CREATE INDEX IF NOT EXISTS requests_context ON requests(session_id, (input + cache_read + cache_5m + cache_1h)) WHERE agent_id IS NULL;
   CREATE INDEX IF NOT EXISTS requests_main_cost ON requests(session_id, ts, message_id, cost_usd) WHERE agent_id IS NULL;
   CREATE INDEX IF NOT EXISTS requests_agent_cost ON requests(agent_id, model, cost_usd, ts) WHERE agent_id IS NOT NULL;
-  CREATE INDEX IF NOT EXISTS tool_calls_name ON tool_calls(name);
+  CREATE INDEX IF NOT EXISTS requests_sums ON requests(session_id, agent_id, model, requested_model, ts, cost_usd, input, cache_5m, cache_1h, cache_read, output);
+  CREATE INDEX IF NOT EXISTS tool_calls_use ON tool_calls(name, session_id, agent_id, ts);
   ${DROPPED.map((name) => `DROP INDEX IF EXISTS ${name};`).join("\n  ")}
 `;
 

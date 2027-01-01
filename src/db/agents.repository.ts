@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { AgentUseRow } from "../server/agents.types.ts";
-import { FROM, KEY, REROUTED_COUNT, type Params } from "./stats.repository.ts";
+import { KEY, type Params } from "./spend.keys.ts";
+import { REROUTED_COUNT, spendFrom } from "./spend.source.ts";
 
 /** Usage of one named role (agent) over a window. */
 export interface AgentUsageRow {
@@ -21,8 +22,8 @@ export function agentUse(db: Database, since: string, limit: number, names: read
   return db
     .query<AgentUseRow, Params>(
       `SELECT ${KEY.role} AS agent, r.session_id AS session_id, s.title AS title, s.project_cwd AS project_cwd, s.main_agent AS main_agent,
-        COUNT(DISTINCT COALESCE(r.agent_id, r.session_id)) AS runs, MAX(r.ts) AS last_ts
-      ${FROM} WHERE r.ts >= $since GROUP BY agent, r.session_id
+        COUNT(DISTINCT COALESCE(r.agent_id, r.session_id)) AS runs, MAX(r.last_ts) AS last_ts
+      ${spendFrom(db, { since })} GROUP BY agent, r.session_id
       HAVING agent NOT IN ${UNNAMED_ROLES} AND ($names IS NULL OR agent IN (SELECT value FROM json_each($names)))
       ORDER BY last_ts DESC, agent, r.session_id LIMIT $limit`,
     )
@@ -33,9 +34,9 @@ export function agentUse(db: Database, since: string, limit: number, names: read
 export function agentUsage(db: Database, since: string): AgentUsageRow[] {
   return db
     .query<AgentUsageRow, Params>(
-      `SELECT ${KEY.role} AS role, COUNT(*) AS requests, COALESCE(SUM(r.cost_usd), 0) AS cost_usd,
-        SUM(r.cost_usd IS NULL) AS unpriced, MAX(r.ts) AS last_ts, ${REROUTED_COUNT}
-      ${FROM} WHERE r.ts >= $since GROUP BY role HAVING role NOT IN ${UNNAMED_ROLES} ORDER BY role`,
+      `SELECT ${KEY.role} AS role, SUM(r.requests) AS requests, COALESCE(SUM(r.cost_usd), 0) AS cost_usd,
+        SUM(r.unpriced) AS unpriced, MAX(r.last_ts) AS last_ts, ${REROUTED_COUNT}
+      ${spendFrom(db, { since })} GROUP BY role HAVING role NOT IN ${UNNAMED_ROLES} ORDER BY role`,
     )
     .all({ since });
 }

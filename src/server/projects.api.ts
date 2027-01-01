@@ -4,6 +4,7 @@ import { applyConfig, assertEtag, configEtag } from "../config/config.apply.ts";
 import { configPath, loadConfig, loadConfigSync } from "../config/config.store.ts";
 import { type HiddenMode, projectsPage } from "../db/dashboard.repository.ts";
 import { firstRequestTs, projectAgents, projectCosts, projectSparks, SPARK_MAX_DAYS } from "../db/projects.insight.repository.ts";
+import { spendGroups } from "../db/spend.source.ts";
 import { prevFilter } from "../db/stats.repository.ts";
 import { readText } from "../install/install.target.ts";
 import { hiddenBuild, type HiddenListResponse, invalidHidden, MAX_HIDDEN_PROJECTS } from "../projects/projects.hidden.ts";
@@ -43,18 +44,19 @@ export function projectsResponse(db: Database, url: URL): ProjectsResponse {
   return { ...withProjectPaths(page), hidden_count };
 }
 
-/** GET /api/projects/insights (same query as /api/projects): sparklines, agents and previous-window cost of the listed projects, a few batched queries. */
+/** GET /api/projects/insights (same query as /api/projects): sparklines, agents and previous-window cost of the listed projects; the window is read once. */
 export function projectInsightsResponse(db: Database, url: URL, now = Date.now()): ProjectInsightsResponse {
   const mode = enumParam(url, "hidden", HIDDEN_MODES, "exclude");
   const f = filter(url);
-  const keys = projectsPage(db, f, pageQuery(url), configuredHidden(), mode).items.map((r) => r.project);
+  const groups = spendGroups(db, f);
+  const keys = projectsPage(db, f, pageQuery(url), configuredHidden(), mode, groups).items.map((r) => r.project);
   // All time has no natural start: the sparkline begins at the oldest request, at most SPARK_MAX_DAYS back.
   const floor = new Date(now - SPARK_MAX_DAYS * DAY_MS).toISOString();
   const allTime = Date.parse(f.since) <= 0;
-  const first = allTime ? firstRequestTs(db, { ...f, since: floor }) : f.since;
+  const first = allTime ? firstRequestTs(db, { ...f, since: floor }, groups) : f.since;
   const sparkSince = first ?? new Date(now).toISOString();
-  const sparks = projectSparks(db, { ...f, since: sparkSince }, keys, sparkSince, new Date(now).toISOString());
-  const agents = projectAgents(db, f, keys);
+  const sparks = projectSparks(db, { ...f, since: sparkSince }, keys, sparkSince, new Date(now).toISOString(), groups);
+  const agents = projectAgents(db, f, keys, groups);
   const prev = prevFilter(f, now);
   const prevCost = prev ? projectCosts(db, prev, keys) : null;
   return {

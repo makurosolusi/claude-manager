@@ -5,7 +5,8 @@ import type {
   RequestSort, SpendByType, ToolCount,
 } from "../server/session.detail.types.ts";
 import type { PageQuery } from "./dashboard.repository.ts";
-import { FAMILY_SQL, KEY, REROUTED_SQL } from "./stats.repository.ts";
+import { FAMILY_SQL, KEY, REROUTED_SQL } from "./spend.keys.ts";
+import { groupsOf, USAGE as GROUP_USAGE } from "./spend.source.ts";
 
 type Params = Record<string, string | number | null>;
 
@@ -103,7 +104,7 @@ export function requestGroups(db: Database, id: string, by: RequestGroupBy, f: R
 /** Whole-session usage per model, most expensive first. */
 export function sessionModels(db: Database, id: string): UsageRow[] {
   return db
-    .query<UsageRow, Params>(`SELECT r.model AS key, ${USAGE} ${FROM} WHERE r.session_id = $id GROUP BY r.model ORDER BY cost_usd DESC, requests DESC, key`)
+    .query<UsageRow, Params>(`SELECT r.model AS key, ${GROUP_USAGE} FROM ${groupsOf("r.session_id = $id")} r GROUP BY r.model ORDER BY cost_usd DESC, requests DESC, key`)
     .all({ id });
 }
 
@@ -141,7 +142,7 @@ export function latestContext(db: Database, id: string): ContextSample | undefin
   return (
     db
       .query<ContextSample, Params>(
-        `SELECT r.model, ${CONTEXT} AS used, MAX(${CONTEXT}) OVER () AS max_used FROM requests r
+        `SELECT r.model, ${CONTEXT} AS used, (SELECT MAX(${CONTEXT}) FROM requests r WHERE r.session_id = $id AND r.agent_id IS NULL) AS max_used FROM requests r
         WHERE r.session_id = $id AND r.agent_id IS NULL ORDER BY r.ts DESC, r.message_id DESC LIMIT 1`,
       )
       .get({ id }) ?? undefined

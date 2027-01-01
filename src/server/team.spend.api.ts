@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { DEFAULT_DIVISION_ID, divisionAgentName } from "../config/config.divisions.ts";
 import { type Config, loadConfigSync } from "../config/config.store.ts";
-import { FROM, KEY, type Params } from "../db/stats.repository.ts";
+import { KEY, type Params } from "../db/spend.keys.ts";
+import { spendFrom } from "../db/spend.source.ts";
 import { allRoles, BUILTIN_AGENTS } from "../roles/roles.registry.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { filter } from "./dashboard.params.ts";
@@ -44,9 +45,9 @@ interface GroupRow { team: string; agent: string; requests: number; cost_usd: nu
 /** One grouped query: spend per (session main agent, request role), most expensive first. */
 function groups(db: Database, since: string, projects: string | null, limit: number): GroupRow[] {
   return db.query<GroupRow, Params>(
-    `SELECT COALESCE(s.main_agent, 'main') AS team, ${KEY.role} AS agent, COUNT(*) AS requests,
-      COALESCE(SUM(r.cost_usd), 0) AS cost_usd, SUM(r.cost_usd IS NULL) AS unpriced
-    ${FROM} WHERE r.ts >= $since AND ($projects IS NULL OR s.project_cwd IN (SELECT value FROM json_each($projects)))
+    `SELECT COALESCE(s.main_agent, 'main') AS team, ${KEY.role} AS agent, SUM(r.requests) AS requests,
+      COALESCE(SUM(r.cost_usd), 0) AS cost_usd, SUM(r.unpriced) AS unpriced
+    ${spendFrom(db, { since })} AND ($projects IS NULL OR s.project_cwd IN (SELECT value FROM json_each($projects)))
     GROUP BY team, agent ORDER BY cost_usd DESC, requests DESC, team, agent LIMIT $limit`,
   ).all({ since, projects, limit });
 }

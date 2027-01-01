@@ -5,8 +5,9 @@ import { openDb } from "../src/db/db.schema.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
-const ADDED = ["requests_agent_cost", "requests_context", "requests_main_cost", "requests_session_cost", "tool_calls_name"];
+const ADDED = ["requests_agent_cost", "requests_context", "requests_main_cost", "requests_session_cost", "requests_sums", "tool_calls_use"];
 const OLD = {
+  tool_calls_name: "tool_calls(name)",
   requests_session: "requests(session_id, ts)",
   requests_agent: "requests(agent_id)",
   requests_main: "requests(session_id, ts, message_id) WHERE agent_id IS NULL",

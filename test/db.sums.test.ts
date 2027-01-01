@@ -199,7 +199,7 @@ test("none of the three scans requests or tool_calls", () => {
   for (const plan of plans) expect(plan).not.toMatch(/^SCAN (r|m|q|f|t|requests|tool_calls|forgotten_spend)\b(?!.*COVERING INDEX)/m);
   for (const index of ["requests_session_cost", "requests_context", "requests_main_cost"]) expect(plans[0]).toContain(index);
   expect(plans[1]).toContain("COVERING INDEX requests_session_cost");
-  expect(plans[2]).toContain("COVERING INDEX tool_calls_name");
+  expect(plans[2]).toContain("COVERING INDEX tool_calls_use");
   if (process.env.SHOW_PLANS) console.log(plans.join("\n---\n"));
 });
 

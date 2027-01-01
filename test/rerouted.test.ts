@@ -55,6 +55,7 @@ describe("migration v3", () => {
   });
 
   test("adds the column to a v2 database and resets file offsets", () => {
+    db.run("DROP INDEX requests_sums"); // holds the column; a v2 file has neither
     db.run("ALTER TABLE requests DROP COLUMN requested_model");
     db.run("INSERT INTO files (path, size, mtime_ms, ino, offset) VALUES ('/x', 10, 1, 77, 10)");
     db.run("PRAGMA user_version = 2");

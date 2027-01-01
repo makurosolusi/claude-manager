@@ -2,7 +2,8 @@ import type { Database } from "bun:sqlite";
 import pkg from "../../package.json" with { type: "json" };
 import { DEFAULT_TIER_MODELS } from "../config/config.store.ts";
 import * as repo from "../db/dashboard.repository.ts";
-import { costByDayModel, prevFilter, totals, usageBy, type StatsFilter } from "../db/stats.repository.ts";
+import { spendGroups } from "../db/spend.source.ts";
+import { prevFilter, totals, totalsOf, usageDays, usageOf, type StatsFilter } from "../db/stats.repository.ts";
 import { contextWindow } from "./context.window.ts";
 import { filter, HTTP, HttpError, pageQuery } from "./dashboard.params.ts";
 import { LIVE_LIMIT, LIVE_WINDOW_MIN, type ApiError, type DashboardMeta, type LiveSession, type Overview } from "./dashboard.types.ts";
@@ -43,14 +44,14 @@ const fail = (status: number, error: string) => json({ error } satisfies ApiErro
 /** Overview for the filter window, with the previous window's totals for deltas. */
 export function overview(db: Database, f: StatsFilter, now = Date.now()): Overview {
   const prev = prevFilter(f, now);
+  const groups = spendGroups(db, f);
   return {
     since: f.since,
-    total: totals(db, f),
+    total: totalsOf(groups),
     prev: prev && totals(db, prev),
-    byDay: usageBy(db, "day", f, DAY_LIMIT),
-    byDayModel: costByDayModel(db, f, DAY_LIMIT),
-    byModel: usageBy(db, "model", f, BREAKDOWN_LIMIT),
-    byRole: usageBy(db, "role", f, BREAKDOWN_LIMIT),
+    ...usageDays(db, f, DAY_LIMIT, groups),
+    byModel: usageOf(groups, "model", BREAKDOWN_LIMIT),
+    byRole: usageOf(groups, "role", BREAKDOWN_LIMIT),
   };
 }
 

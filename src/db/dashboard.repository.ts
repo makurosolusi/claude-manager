@@ -1,27 +1,33 @@
 import type { Database } from "bun:sqlite";
 import type { AgentNode, Page, ProjectUsageRow, RoleRow, SessionRow, TimelineItem } from "../server/dashboard.types.ts";
-import { filterParams, KEY, REROUTED_COUNT, WHERE, type Params, type StatsFilter } from "./stats.repository.ts";
+import { isHidden } from "../projects/projects.hidden.ts";
+import { groupsOf, OPEN_END, REROUTED_COUNT, spendFrom, spendGroups, USAGE } from "./spend.source.ts";
+import { addUsage, byCost, byText, entry, filterParams, KEY, noUsage, type Params, type StatsFilter } from "./stats.repository.ts";
 
 /** Page window: 1-based page number and its size. */
 export type PageQuery = { page: number; pageSize: number };
 
-/** Aggregate columns shared by every usage query; tolerate LEFT-joined rows with no requests. */
-export const USAGE = `COUNT(r.message_id) AS requests, COALESCE(SUM(r.input), 0) AS input,
+/** The usage columns over single requests `r`, for a chat's own page; 0 where a LEFT JOIN found none. */
+const REQUEST_USAGE = `COUNT(r.message_id) AS requests, COALESCE(SUM(r.input), 0) AS input,
   COALESCE(SUM(r.cache_5m + r.cache_1h), 0) AS cache_write, COALESCE(SUM(r.cache_read), 0) AS cache_read,
   COALESCE(SUM(r.output), 0) AS output, COALESCE(SUM(r.cost_usd), 0) AS cost_usd,
   COALESCE(SUM(r.message_id IS NOT NULL AND r.cost_usd IS NULL), 0) AS unpriced`;
 
 // The requests_context index holds this expression (db.schema.ts); change both together or SQLite scans again.
 const CONTEXT = "r.input + r.cache_read + r.cache_5m + r.cache_1h";
-const FROM_REQUESTS = "FROM requests r LEFT JOIN agents a ON a.id = r.agent_id LEFT JOIN sessions s ON s.id = r.session_id";
-/** Session rows with whole-session totals; append a WHERE and `GROUP BY s.id`. */
+/** Starts a query over the sessions that `ids` picks: `pick` = their ids, `g` = the groups of all their requests, read once. */
+export const withPicked = (ids: string) => `WITH pick(id) AS MATERIALIZED (${ids}), g AS MATERIALIZED ${groupsOf("r.session_id IN (SELECT id FROM pick)")}`;
+/** The picked session rows with whole-session totals; goes after `withPicked`. */
 export const SESSION_GROUPED = `SELECT s.id, s.title, s.project_cwd, s.git_branch, s.main_agent, s.first_ts, s.last_ts,
   (SELECT COUNT(*) FROM agents ag WHERE ag.session_id = s.id) AS agents, COUNT(DISTINCT r.model) AS models, ${USAGE}, ${REROUTED_COUNT}
-  FROM sessions s LEFT JOIN requests r ON r.session_id = s.id`;
-// Most main-agent requests wins; sessions with no main requests fall back to the most requests overall.
-export const primaryModel = (idCol: string) => `(SELECT m.model FROM requests m WHERE m.session_id = ${idCol} GROUP BY m.model
-  ORDER BY SUM(m.agent_id IS NULL) DESC, COUNT(*) DESC, m.model LIMIT 1)`;
-const MAIN_MODEL = `${primaryModel("pg.id")} AS model`;
+  FROM sessions s LEFT JOIN g r ON r.session_id = s.id WHERE s.id IN (SELECT id FROM pick) GROUP BY s.id`;
+// Most main-agent requests wins; sessions with no main requests fall back to the most requests overall. `counts` = requests per helper and model.
+const mostUsed = (counts: string) => `SELECT m.model FROM ${counts} m GROUP BY m.model
+  ORDER BY SUM(CASE WHEN m.agent_id IS NULL THEN m.requests ELSE 0 END) DESC, SUM(m.requests) DESC, m.model LIMIT 1`;
+/** A session's main model as a subquery with one column `model`; no row when it has no requests. */
+export const primaryModel = (idCol: string) =>
+  `(${mostUsed(`(SELECT x.agent_id, x.model, COUNT(*) AS requests FROM requests x WHERE x.session_id = ${idCol} GROUP BY x.agent_id, x.model)`)})`;
+const MAIN_MODEL = `(${mostUsed("(SELECT * FROM g WHERE g.session_id = pg.id)")}) AS model`;
 /** Adds `model` to an already-limited session row set, so the correlated subquery runs at most once per returned row. */
 export const withModel = (limited: string, order: string) => `SELECT pg.*, ${MAIN_MODEL} FROM (${limited}) pg ORDER BY ${order}`;
 
@@ -39,33 +45,28 @@ export function paged<T>(db: Database, p: PageQuery, itemsSql: string, countSql:
 /** Which projects /api/projects returns: only visible ones, only hidden ones, or both. */
 export type HiddenMode = "exclude" | "only" | "include";
 
-// A project is hidden when it equals a hidden entry or lies under one. substr/length compare literally, so `%` and `_` in a path are never wildcards.
-// Windows folders also nest with `\` (isHidden in projects.hidden.ts); on Unix a `\` is part of a name.
-const UNDER_HIDDEN = (sep: string) => `substr(${KEY.project}, 1, length(h.value) + 1) = h.value || '${sep}'`;
-const IS_HIDDEN = `EXISTS (SELECT 1 FROM json_each($hidden) h WHERE ${KEY.project} = h.value OR ${UNDER_HIDDEN("/")}${process.platform === "win32" ? ` OR ${UNDER_HIDDEN("\\")}` : ""})`;
-// The hidden test sits in HAVING over `GROUP BY project`, so it runs once per project, not once per request row.
-const MODE_CLAUSE: Record<HiddenMode, string> = { exclude: `HAVING NOT ${IS_HIDDEN}`, only: `HAVING ${IS_HIDDEN}`, include: "" };
-/** One row per project in the filter window that passes `having`; the base of the count queries. */
-const PROJECT_KEYS = (having: string) => `SELECT 1 ${FROM_REQUESTS} WHERE ${WHERE} GROUP BY ${KEY.project} ${having}`;
+/** One page of rows that are already in order. */
+const slicePage = <T>(rows: T[], p: PageQuery): Page<T> => ({ items: rows.slice((p.page - 1) * p.pageSize, p.page * p.pageSize), page: p.page, pageSize: p.pageSize, total: rows.length });
 
 /** Usage per project in the filter window, most expensive first; `hidden` lists the hidden cwds, `mode` filters items and total, `hidden_count` ignores the mode. */
-export function projectsPage(db: Database, f: StatsFilter, p: PageQuery, hidden: readonly string[] = [], mode: HiddenMode = "exclude"): Page<ProjectUsageRow> & { hidden_count: number } {
-  const params = { ...filterParams(f), hidden: JSON.stringify(hidden) };
-  const page = paged<Omit<ProjectUsageRow, "hidden"> & { hidden: number }>(
-    db,
-    p,
-    `SELECT ${KEY.project} AS project, ${IS_HIDDEN} AS hidden, COUNT(DISTINCT r.session_id) AS sessions, MAX(r.ts) AS last_ts, ${USAGE}
-      ${FROM_REQUESTS} WHERE ${WHERE} GROUP BY project ${MODE_CLAUSE[mode]} ORDER BY cost_usd DESC, requests DESC, project LIMIT $limit OFFSET $offset`,
-    `SELECT COUNT(*) AS n FROM (${PROJECT_KEYS(MODE_CLAUSE[mode])})`,
-    params,
-  );
-  const hiddenCount = db.query<{ n: number }, Params>(`SELECT COUNT(*) AS n FROM (${PROJECT_KEYS(MODE_CLAUSE.only)})`).get(params)!.n;
-  return { ...page, items: page.items.map((r) => ({ ...r, hidden: r.hidden === 1 })), hidden_count: hiddenCount };
+export function projectsPage(db: Database, f: StatsFilter, p: PageQuery, hidden: readonly string[] = [], mode: HiddenMode = "exclude", groups = spendGroups(db, f)): Page<ProjectUsageRow> & { hidden_count: number } {
+  const rows = new Map<string, ProjectUsageRow>();
+  const chats = new Set<string>();
+  for (const g of groups) {
+    const row = entry(rows, g.project, () => ({ project: g.project, hidden: isHidden(g.project, hidden), sessions: 0, last_ts: g.last_ts, ...noUsage() }));
+    // A chat belongs to one project, so it is new to its row when it is new at all.
+    if (!chats.has(g.session_id)) { chats.add(g.session_id); row.sessions++; }
+    if (row.last_ts === null || g.last_ts > row.last_ts) row.last_ts = g.last_ts;
+    addUsage(row, g);
+  }
+  const all = [...rows.values()].sort((a, b) => byCost(a, b) || byText(a.project, b.project));
+  const listed = mode === "include" ? all : all.filter((r) => r.hidden === (mode === "only"));
+  return { ...slicePage(listed, p), hidden_count: all.filter((r) => r.hidden).length };
 }
 
 /** One session with whole-session totals (main agent + subagents), or undefined. */
 export function sessionById(db: Database, id: string): SessionRow | undefined {
-  return db.query<SessionRow, Params>(withModel(`${SESSION_GROUPED} WHERE s.id = $id GROUP BY s.id`, "pg.id")).get({ id }) ?? undefined;
+  return db.query<SessionRow, Params>(`${withPicked("SELECT $id")} ${withModel(SESSION_GROUPED, "pg.id")}`).get({ id }) ?? undefined;
 }
 
 type AgentDbRow = Omit<AgentNode, "models"> & { models: string | null };
@@ -75,7 +76,7 @@ export function sessionAgents(db: Database, sessionId: string): AgentNode[] {
   return db
     .query<AgentDbRow, Params>(
       `SELECT a.id, tc.agent_id AS parent_agent_id, a.agent_type, a.description, a.spawn_depth, MIN(r.ts) AS first_ts,
-        group_concat(DISTINCT r.model) AS models, ${USAGE}
+        group_concat(DISTINCT r.model) AS models, ${REQUEST_USAGE}
       FROM agents a LEFT JOIN tool_calls tc ON tc.tool_use_id = a.tool_use_id LEFT JOIN requests r ON r.agent_id = a.id
       WHERE a.session_id = $id GROUP BY a.id ORDER BY first_ts IS NULL, first_ts, a.id`,
     )
@@ -94,8 +95,8 @@ export function timelinePage(db: Database, sessionId: string, p: PageQuery): Pag
         SELECT uuid, ts, source, text, agent_id, LEAD(ts) OVER (ORDER BY ts, uuid) AS next_ts
         FROM prompts WHERE session_id = $id AND agent_id IS NULL
       ), pg AS (SELECT * FROM bounds ORDER BY ts, uuid LIMIT $limit OFFSET $offset)
-      SELECT pg.uuid, pg.ts, pg.source, pg.text, pg.agent_id, group_concat(DISTINCT r.model) AS models, ${USAGE}
-      FROM pg LEFT JOIN requests r ON r.session_id = $id AND r.ts >= pg.ts AND (pg.next_ts IS NULL OR r.ts < pg.next_ts)
+      SELECT pg.uuid, pg.ts, pg.source, pg.text, pg.agent_id, group_concat(DISTINCT r.model) AS models, ${REQUEST_USAGE}
+      FROM pg LEFT JOIN requests r ON r.session_id = $id AND r.ts >= pg.ts AND r.ts < COALESCE(pg.next_ts, '${OPEN_END}')
       GROUP BY pg.uuid ORDER BY pg.ts, pg.uuid`,
     "SELECT COUNT(*) AS n FROM prompts WHERE session_id = $id AND agent_id IS NULL",
     { id: sessionId },
@@ -105,14 +106,10 @@ export function timelinePage(db: Database, sessionId: string, p: PageQuery): Pag
 
 /** Usage per (role, model) in the filter window, most expensive first. */
 export function rolesPage(db: Database, f: StatsFilter, p: PageQuery): Page<RoleRow> {
-  const grouped = `SELECT ${KEY.role} AS role, r.model AS model, ${USAGE}, ${REROUTED_COUNT} ${FROM_REQUESTS} WHERE ${WHERE} GROUP BY role, model`;
-  return paged<RoleRow>(
-    db,
-    p,
-    `${grouped} ORDER BY cost_usd DESC, requests DESC, role, model LIMIT $limit OFFSET $offset`,
-    `SELECT COUNT(*) AS n FROM (${grouped})`,
-    filterParams(f),
-  );
+  const rows = db.query<RoleRow, Params>(
+    `SELECT ${KEY.role} AS role, r.model AS model, ${USAGE}, ${REROUTED_COUNT} ${spendFrom(db, f)} GROUP BY role, model ORDER BY cost_usd DESC, requests DESC, role, model`,
+  ).all(filterParams(f));
+  return slicePage(rows, p);
 }
 
 /** Raw live-session row before the context window is applied. */

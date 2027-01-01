@@ -114,9 +114,39 @@ The changes:
 - **A changed LaunchAgent is a new version of the Hands-free helper**, so the swap that exists already brings it in.
 - **The index of helpers' requests holds only helpers' requests.** SQLite chose it for a chat's own turns too and read the turns of every chat. Without them in it, that road is gone for every question of this kind: 20 to 36 ms becomes 2, with the same answer.
 
-Left: opening the page itself still adds up the whole history once (up to 0.35 s).
+Left by this step, closed by the next: opening a page held the dashboard for up to a second, and a host that an old dashboard or a chat started kept the limit (the limit goes from parent to child and only launchd starts a program without it; `taskpolicy -a` was tried and does not lift it).
 
-Left: the limit goes from parent to child and only launchd starts a program without it (`taskpolicy -a` was tried and does not lift it). A host that an old dashboard or a chat started keeps the limit until the dashboard starts it: at the next login, or at the update after this one.
+## Step 6: a page opens without holding the app
+
+Measured on the throttle-free build, 2 January 2027: in four minutes eight pauses above 100 ms, up to 862 ms, all eight while a page opened, none otherwise. Timed one by one, 111,000 recorded requests, 30 days:
+
+| Read | Time the whole app stands still |
+|---|---|
+| Overview | 700 to 1100 ms |
+| Roles | 650 ms |
+| Projects, with trends | 570 ms |
+| Tools | 350 ms |
+| Projects | 340 ms |
+| Team | 300 ms |
+| Chats: totals, one chat, list | 250, 260, 180 ms |
+| Agents in use, teams | 160, 120 ms |
+| Claude settings | 150 ms |
+
+One cause for all but the last: every question looks up the names (agent, project, role) for each of the 111,000 requests and adds up afterwards, and a page asks several such questions. The requests fall into only 2,700 groups of chat, helper, model and asked-for model. Added up per group first, over an index that holds all the columns, the 30 days take 38 ms, names included 41 ms, with the same answers.
+
+- **One source for every sum over the history** (`src/db/spend.source.ts`): the groups, then the names. Every page, `stats` and `usage` ask there. No cache and no second store: nothing to keep in step, and no number can be old.
+- **Questions of one page share one reading** where the answers come from the same groups.
+- **A sum per day, or per slice of a trend line, uses the same groups.** Most groups lie within one day; only those that cross a midnight are read again, piece by piece. Where a day begins is read from the requests themselves, so a clock change or a zone half an hour off moves nothing.
+- **Rejected:** a second thread for reads (the page would stay slow, and it costs a second copy of the program in memory) and a table of ready sums (a second truth).
+- **Settings:** the filter that hides secrets tried every letter of a word as a possible start. It now starts only where a word starts. The matches are the same: compared on all documents and sources here and on 400,000 random texts.
+- **A host that carries the old limit is started anew once, whoever started it.** The dashboard, free itself, looks at each new host once: macOS says for certain whether a process is held back (the base priority of its threads, 20 against 31, also under full load). A held-back host is restarted from the dashboard, which hands its chats over. First built as a mark left when the key was added; the review showed roads past it (an update run from a chat that still has the limit), so the app looks at the fact and not at the history. Chats that are running keep their limit until each is started again.
+
+Target: no read above 100 ms on this history, the Overview at most 150 ms.
+
+Known and left:
+
+- The Requests tab of one chat counts its filter options five times over every request of that chat: 0.3 s on the largest chat here (44,000 requests, 127,000 tool calls), a few ms on an ordinary one. One pass for four of them and an index for the fifth were tried on a copy: 0.16 s. Not worth another index yet.
+- An owner's `host stop` that lands in the few milliseconds between the handover and the start of the new host leaves the chats running without a host; the next `host stop` ends them.
 
 ## Later, unusual
 

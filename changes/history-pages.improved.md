@@ -1,0 +1,1 @@
+**The Overview, Projects, Roles, Sessions and Tools pages open several times faster with a long history.** Adding up the whole history held the rest of the app for up to a second each time; now it takes about a tenth of that, with the same numbers.

@@ -24,7 +24,9 @@ export const usedNames = (db: Database): string[] => db.query<{ name: string }, 
 
 export interface RecentRow { at: string; agent: string; cwd: string | null; session: string }
 
+/** The newest calls of one tool. The index finds the time of the oldest one listed, so only the calls since then are read and named. */
 export function recentRows(db: Database, name: string, limit: number): RecentRow[] {
-  return db.query<RecentRow, [string, number]>(`SELECT c.ts AS at, ${AGENT} AS agent, s.project_cwd AS cwd, c.session_id AS session
-    FROM tool_calls c ${JOINS} WHERE c.name = ? ORDER BY c.ts DESC, c.tool_use_id DESC LIMIT ?`).all(name, limit);
+  return db.query<RecentRow, { name: string; limit: number }>(`SELECT c.ts AS at, ${AGENT} AS agent, s.project_cwd AS cwd, c.session_id AS session
+    FROM tool_calls c ${JOINS} WHERE c.name = $name AND c.ts >= COALESCE((SELECT t.ts FROM tool_calls t WHERE t.name = $name ORDER BY t.ts DESC LIMIT 1 OFFSET $limit - 1), '')
+    ORDER BY c.ts DESC, c.tool_use_id DESC LIMIT $limit`).all({ name, limit });
 }

@@ -1,24 +1,9 @@
 import type { Database } from "bun:sqlite";
+import type { GroupBy, StatsFilter } from "./spend.keys.ts";
+import { KEY } from "./spend.keys.ts";
+import { bySlice, cutsOf, spendGroups, type SpendGroup, type Sums } from "./spend.source.ts";
 
-export const GROUP_BY = ["model", "role", "project", "day", "session"] as const;
-export type GroupBy = (typeof GROUP_BY)[number];
-
-export interface StatsFilter {
-  /** ISO timestamp lower bound (inclusive). */
-  since: string;
-  /** ISO timestamp upper bound (exclusive); open-ended when absent. */
-  until?: string;
-  /** Substring of the session's project cwd. */
-  project?: string;
-  /** Exact project cwd values (dashboard); ANDed with `project`. */
-  projects?: string[];
-  /** Exact session id. */
-  session?: string;
-  /** Exact served model. */
-  model?: string;
-  /** Exact role, as `KEY.role` names it. */
-  role?: string;
-}
+export * from "./spend.keys.ts";
 
 export interface UsageRow {
   key: string;
@@ -43,66 +28,68 @@ export interface DayModelRow {
   requests: number;
 }
 
-/** SQL named-parameter bag. */
-export type Params = Record<string, string | number | null>;
+type Usage = Omit<UsageRow, "key">;
+/** Usage added up in code, starting from nothing. */
+export const noUsage = (): Usage => ({ requests: 0, input: 0, cache_write: 0, cache_read: 0, output: 0, cost_usd: 0, unpriced: 0 });
+export function addUsage(to: Usage, s: Sums): void {
+  to.requests += s.requests; to.input += s.input; to.cache_write += s.cache_write; to.cache_read += s.cache_read;
+  to.output += s.output; to.cost_usd += s.cost_usd ?? 0; to.unpriced += s.unpriced;
+}
 
-// Role of a request: the subagent's type, else the session's main agent (`claude --agent X`), else plain main.
-export const KEY: Record<GroupBy, string> = {
-  model: "r.model",
-  role: "CASE WHEN r.agent_id IS NOT NULL THEN COALESCE(a.agent_type, 'subagent') ELSE COALESCE(s.main_agent, 'main') END",
-  project: "COALESCE(s.project_cwd, '(unknown)')",
-  day: "date(r.ts, 'localtime')", // the computer's local day, as the daily limit counts (`dayStart`)
-  session: "r.session_id",
-};
+/** The entry of `key`, made on first use. */
+export function entry<K, V>(map: Map<K, V>, key: K, make: () => V): V {
+  let v = map.get(key);
+  if (v === undefined) map.set(key, (v = make()));
+  return v;
+}
 
-/** Request filter for StatsFilter; expects `r` = requests, `s` = sessions. Bind with `filterParams`. */
-export const WHERE = `r.ts >= $since AND ($until IS NULL OR r.ts < $until) AND ($project IS NULL OR instr(s.project_cwd, $project) > 0)
-  AND ($projects IS NULL OR s.project_cwd IN (SELECT value FROM json_each($projects)))
-  AND ($session IS NULL OR r.session_id = $session) AND ($model IS NULL OR r.model = $model)
-  AND ($role IS NULL OR ${KEY.role.replace("a.agent_type", "(SELECT x.agent_type FROM agents x WHERE x.id = r.agent_id)")} = $role)`;
+/** Text order as SQLite sorts it: by bytes. */
+export const byText = (a: string, b: string) => (a === b ? 0 : Buffer.compare(Buffer.from(a), Buffer.from(b)));
+/** Most expensive first, then most requests. */
+export const byCost = (a: { cost_usd: number; requests: number }, b: { cost_usd: number; requests: number }) => b.cost_usd - a.cost_usd || b.requests - a.requests;
 
-/** Binds a string list for `json_each($x)`; null = no filter. */
-export const listParam = (v?: readonly string[]): string | null => (v?.length ? JSON.stringify(v) : null);
+const GROUP_KEY: Record<Exclude<GroupBy, "day">, (g: SpendGroup) => string> = { model: (g) => g.model, role: (g) => g.role, project: (g) => g.project, session: (g) => g.session_id };
 
-/** Model family of a SQL model-id expression; mirrors `modelFamily()` in the web bundle. */
-export const FAMILY_SQL = (col: string) =>
-  `CASE WHEN instr(lower(${col}), 'opus') > 0 THEN 'opus' WHEN instr(lower(${col}), 'sonnet') > 0 THEN 'sonnet' WHEN instr(lower(${col}), 'haiku') > 0 THEN 'haiku' WHEN instr(lower(${col}), 'fable') > 0 THEN 'fable' ELSE 'other' END`;
+/** Groups added up by one dimension, most expensive first. */
+export function usageOf(groups: readonly SpendGroup[], by: Exclude<GroupBy, "day">, limit: number): UsageRow[] {
+  const rows = new Map<string, UsageRow>();
+  for (const g of groups) {
+    const key = GROUP_KEY[by](g);
+    addUsage(entry(rows, key, () => ({ key, ...noUsage() })), g);
+  }
+  return [...rows.values()].sort((a, b) => byCost(a, b) || byText(a.key, b.key)).slice(0, limit);
+}
 
-/** Mirrors `normalizeModel()` in the web bundle: trim, lowercase, drop a trailing `[1m]`, then a trailing `-YYYYMMDD`. */
-export const NORMALIZE_SQL = (col: string) => {
-  const lowered = `lower(trim(${col}))`;
-  const noWindow = `CASE WHEN substr(${lowered}, -4) = '[1m]' THEN substr(${lowered}, 1, length(${lowered}) - 4) ELSE ${lowered} END`;
-  return `CASE WHEN (${noWindow}) GLOB '*-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]' THEN substr(${noWindow}, 1, length(${noWindow}) - 9) ELSE ${noWindow} END`;
-};
+/** All groups added up, with the distinct chats. */
+export function totalsOf(groups: readonly SpendGroup[]): Totals {
+  const total = { ...noUsage(), sessions: new Set(groups.map((g) => g.session_id)).size, rerouted: 0 };
+  for (const g of groups) {
+    addUsage(total, g);
+    if (g.rerouted) total.rerouted += g.requests;
+  }
+  return total;
+}
 
-/** True (1) when a request was served by another model than it asked for; unknown requested model (NULL) is never rerouted. */
-export const REROUTED_SQL = `(r.requested_model IS NOT NULL AND ${NORMALIZE_SQL("r.requested_model")} != ${NORMALIZE_SQL("r.model")})`;
-/** Rerouted request count over a group of `r` rows; 0 when the group has none (LEFT JOIN-safe). */
-export const REROUTED_COUNT = `COALESCE(SUM(${REROUTED_SQL}), 0) AS rerouted`;
-
-/** SQL bindings for `WHERE`. */
-export const filterParams = (f: StatsFilter): Params => ({
-  since: f.since,
-  until: f.until ?? null,
-  project: f.project ?? null,
-  projects: listParam(f.projects),
-  session: f.session ?? null, model: f.model ?? null, role: f.role ?? null,
-});
-
-export const FROM = "FROM requests r LEFT JOIN agents a ON a.id = r.agent_id LEFT JOIN sessions s ON s.id = r.session_id";
+/** Usage per local day, and cost per (day, model), for the newest `limit` days that have data; newest first. */
+export function usageDays(db: Database, f: StatsFilter, limit: number, groups = spendGroups(db, f)): { byDay: UsageRow[]; byDayModel: DayModelRow[] } {
+  // Two hours early: no clock change moves a midnight further than that.
+  const nextDay = db.query<{ at: string }, [string]>("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', ?, '+1 day', 'utc', '-2 hours') AS at");
+  const cuts = cutsOf(db, f, KEY.day, {}, "", (day: string) => nextDay.get(day)!.at);
+  const days = new Map<string, UsageRow>();
+  const models = new Map<string, Map<string, DayModelRow>>();
+  bySlice(db, groups, cuts, f.until, (g, day, sums) => {
+    addUsage(entry(days, day, () => ({ key: day, ...noUsage() })), sums);
+    const m = entry(entry(models, day, () => new Map<string, DayModelRow>()), g.model, () => ({ day, model: g.model, cost_usd: 0, requests: 0 }));
+    m.cost_usd += sums.cost_usd ?? 0;
+    m.requests += sums.requests;
+  });
+  const byDay = [...days.values()].sort((a, b) => byText(b.key, a.key)).slice(0, limit);
+  return { byDay, byDayModel: byDay.flatMap((d) => [...models.get(d.key)!.values()].sort((a, b) => b.cost_usd - a.cost_usd || byText(a.model, b.model))) };
+}
 
 /** Token and cost totals grouped by one dimension, most expensive first (days: newest first). */
-export function usageBy(db: Database, by: GroupBy, f: StatsFilter, limit: number): UsageRow[] {
-  const order = by === "day" ? "key DESC" : "cost_usd DESC, requests DESC";
-  return db
-    .query<UsageRow, Params>(
-      `SELECT ${KEY[by]} AS key, COUNT(*) AS requests, SUM(r.input) AS input, SUM(r.cache_5m + r.cache_1h) AS cache_write,
-        SUM(r.cache_read) AS cache_read, SUM(r.output) AS output, COALESCE(SUM(r.cost_usd), 0) AS cost_usd,
-        SUM(r.cost_usd IS NULL) AS unpriced
-      ${FROM} WHERE ${WHERE} GROUP BY key ORDER BY ${order} LIMIT $limit`,
-    )
-    .all({ ...filterParams(f), limit });
-}
+export const usageBy = (db: Database, by: GroupBy, f: StatsFilter, limit: number): UsageRow[] =>
+  by === "day" ? usageDays(db, f, limit).byDay : usageOf(spendGroups(db, f), by, limit);
 
 /** Window `since..until` of equal length right before `f.since`; null for all-time (since = epoch 0). */
 export function prevFilter(f: StatsFilter, now: number): StatsFilter | null {
@@ -112,17 +99,7 @@ export function prevFilter(f: StatsFilter, now: number): StatsFilter | null {
 }
 
 /** Whole-window totals including the distinct session count. */
-export function totals(db: Database, f: StatsFilter): Totals {
-  return db
-    .query<Totals, Params>(
-      `SELECT COUNT(*) AS requests, COALESCE(SUM(r.input), 0) AS input, COALESCE(SUM(r.cache_5m + r.cache_1h), 0) AS cache_write,
-        COALESCE(SUM(r.cache_read), 0) AS cache_read, COALESCE(SUM(r.output), 0) AS output, COALESCE(SUM(r.cost_usd), 0) AS cost_usd,
-        COALESCE(SUM(r.cost_usd IS NULL), 0) AS unpriced, COUNT(DISTINCT r.session_id) AS sessions,
-        ${REROUTED_COUNT}
-      FROM requests r LEFT JOIN sessions s ON s.id = r.session_id WHERE ${WHERE}`,
-    )
-    .get(filterParams(f))!;
-}
+export const totals = (db: Database, f: StatsFilter): Totals => totalsOf(spendGroups(db, f));
 
 /** Whole-window totals in the shape `stats` prints (no session or rerouted count, so its output stays unchanged). */
 export function usageTotal(db: Database, f: StatsFilter): Omit<UsageRow, "key"> {
@@ -131,13 +108,4 @@ export function usageTotal(db: Database, f: StatsFilter): Omit<UsageRow, "key"> 
 }
 
 /** Cost per (day, model) for the newest `limitDays` days that have data; same days as `usageBy(db, "day", f, limitDays)`. */
-export function costByDayModel(db: Database, f: StatsFilter, limitDays: number): DayModelRow[] {
-  return db
-    .query<DayModelRow, Params>(
-      `WITH days AS (SELECT DISTINCT ${KEY.day} AS day ${FROM} WHERE ${WHERE} ORDER BY day DESC LIMIT $limit)
-      SELECT ${KEY.day} AS day, r.model AS model, COALESCE(SUM(r.cost_usd), 0) AS cost_usd, COUNT(*) AS requests
-      ${FROM} WHERE ${WHERE} AND ${KEY.day} >= (SELECT MIN(day) FROM days)
-      GROUP BY day, model ORDER BY day DESC, cost_usd DESC, model`,
-    )
-    .all({ ...filterParams(f), limit: limitDays });
-}
+export const costByDayModel = (db: Database, f: StatsFilter, limitDays: number): DayModelRow[] => usageDays(db, f, limitDays).byDayModel;
