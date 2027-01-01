@@ -46,7 +46,9 @@ Target: at least 1,000 lines less, no stop because of a wrong verdict, one click
 ## Step 3: fewer messages per step
 
 - Find and probe are one message, and the second read after 40 ms goes.
-- The calm look at the end takes at most 250 ms on a page that is already calm (now 0.6 to 1 s in Safari). Find out first what makes a calm page look restless.
+- The calm look at the end takes at most 250 ms on a page that is already calm (now 0.6 to 1 s in Safari).
+- How: ours asks macOS for a new picture every time (`Capture.swift`: for the agent's picture also the list of all windows first), twice for the calm and once more for the look. DeskDive keeps one capture stream open and takes the newest frame (`deskdive-platform/src/macos/capture.rs`). Do the same: one `SCStream` of the display at work, opened with the first step and closed with `release` or after idle seconds. macOS says with each frame whether anything changed and where, so "calm" is read, not guessed: no changed place larger than a text cursor for 100 ms after the last input. The secret places are painted black as now, in the frame that leaves the helper.
+- Measure first, inside the helper, what one look costs in Safari (picture, element list, window list), so that the stream is built for the real cost.
 
 Target: at most 100 ms from step to step in a simple program (now 180 to 250 ms).
 
