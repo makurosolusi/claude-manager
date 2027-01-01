@@ -190,7 +190,7 @@ describe("rail", () => {
     const view = { state: "connection", login: { state: "idle" } } as never;
     const s = authStatus({ view, err: null });
     expect(s.text).toBe(CONNECTION_TEXT);
-    expect(s.text).toBe("Claude connected · via custom endpoint");
+    expect(s.text).toBe("Claude · custom endpoint");
     expect(s.tip).toContain("Settings › Claude Code");
     expect(s.sheet).toBe(false);
     const html = renderToStaticMarkup(createElement(Connection, { auth: { view, err: null } as never }));

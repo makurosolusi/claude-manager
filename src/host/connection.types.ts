@@ -1,4 +1,4 @@
-import type { ConnEntry, ConnErrorClass, ConnSwitchEvent, ConnTestResult, ConnUsedBy, Fingerprint } from "../claude/connections.types.ts";
+import type { ConnEntry, ConnErrorClass, ConnSwitchEvent, ConnTestResult, ConnTold, ConnUsedBy, Fingerprint } from "../claude/connections.types.ts";
 import type { HostEnvFound } from "./connection.hostenv.ts";
 import type { ConnectionsPort } from "./connections.port.ts";
 import type { ResumeTimers } from "./crash.resume.ts";
@@ -37,6 +37,11 @@ export interface ConnectionVerbs {
   "connection.restart": { args: { managerId: string }; result: { outcome: "restarted" | "pending" | "none" } };
   /** Which managers and workers use each listed connection, and the one the next spawn would use (`host`), by entry id. */
   "connections.usedBy": { args: Record<string, never>; result: { usedBy: Record<string, ConnUsedBy> } };
+  /**
+   * Asks the proxy how much is used, now, about the chat's own connection (`inUse`), else the one the next chat starts on.
+   * `id` null: no list entry (an empty list, or a settings file or the host env decides). Unknown ids read as no chat.
+   */
+  "connections.look": { args: { managerId?: string }; result: { id: string | null; inUse: boolean; told: ConnTold } };
   /** The saved list or the current pick changed (owner save, pick, restore): quiet sessions on another connection restart now, busy ones after their turn. */
   "connections.apply": { args: Record<string, never>; result: { restarted: number; pending: number } };
   /** The owner's pick by id or name: sticky current, hot swap, history line and notification. 404 unknown, 409 rejected. */

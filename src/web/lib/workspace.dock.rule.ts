@@ -9,6 +9,8 @@ export interface DockFacts {
   content: boolean;
   /** That content is always there and none of it is news (the team's faces): the column is still quiet. */
   still?: boolean;
+  /** There is nothing this card is about: not even a closed line. */
+  absent?: boolean;
   /** Nothing was read yet. */
   loading?: boolean;
   /** Not read on this visit yet: what it says is from before, or nothing. */
@@ -24,20 +26,20 @@ export type DockPlace = "card" | "line" | "none";
 
 /** `stays`: false for a card whose empty state is told elsewhere (Needs you has a line of its own). The server being gone is one message for the column, no card's own. */
 export function placeOf(f: DockFacts, stays: boolean): DockPlace {
+  if (f.absent) return "none";
   if (f.content || (f.fail && !f.fail.offline)) return "card";
   return stays ? "line" : "none";
 }
 
 /** A card with news is a full-width block, open; every other one is a tile: a title and one live fact. */
 export type Weight = "block" | "tile";
-const BLOCKS: readonly DockCardId[] = ["video", "needs", "since", "now", "work", "requests"];
+const BLOCKS: readonly DockCardId[] = ["video", "needs", "since", "connection", "now", "work", "requests"];
+/** `still` (they never end the quiet) and yet blocks: he asked for the video and watches it, and the connection's numbers are watched too. */
+const WATCHED: readonly DockCardId[] = ["video", "connection"];
 
-/**
- * The video is `still` (it never ends the quiet) and yet a block: he asked for it and watches it. A card that was a block (`was`) stays
- * one until it is read: only a fresh read may fold it.
- */
+/** A card that was a block (`was`) stays one until it is read: only a fresh read may fold it. */
 export const weightOf = (id: DockCardId, f: DockFacts, was = false): Weight =>
-  (BLOCKS.includes(id) && ((f.unread && was) || (f.content && (!f.still || id === "video"))) ? "block" : "tile");
+  (BLOCKS.includes(id) && ((f.unread && was) || (f.content && (!f.still || WATCHED.includes(id)))) ? "block" : "tile");
 
 /** Which cards of a two-column grid take a whole row: the wide ones (blocks, opened tiles) and a tile left alone in its row. */
 export function spans(cards: readonly { id: DockCardId; wide: boolean }[]): Set<DockCardId> {

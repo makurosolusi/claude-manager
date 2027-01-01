@@ -407,3 +407,47 @@ describe("outage alerts in the wiring", () => {
     w.dispose();
   });
 });
+
+describe("connections.look (the card beside a chat)", () => {
+  function world() {
+    const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
+    const recs = [rec("m1", "b", 1), rec("m2", "b", null)];
+    const asked: string[] = [];
+    const fetch = (async (_: string, init: RequestInit) => {
+      asked.push((init.headers as Record<string, string>)["x-api-key"]!.slice(-2));
+      return Response.json({ used: 1, limit: 10, remaining: 9, upstream: null });
+    }) as unknown as typeof globalThis.fetch;
+    const reg = { useConnections: () => undefined, list: () => recs };
+    const w = wireConnections(reg as never, { notify: () => undefined, log: () => undefined, port, reminded: { read: () => ({}), write: () => undefined }, env: {}, quota: { fetch } });
+    const look = (managerId?: string) => w.handlers["connections.look"]({ managerId });
+    return { port, recs, asked, look, w };
+  }
+
+  test("the running chat's own entry, and the new one right after a switch", async () => {
+    const t = world();
+    expect(await t.look("m1")).toEqual({ id: "b", inUse: true, told: "quota" });
+    t.recs[0]!.conn = { ...t.recs[0]!.conn!, id: "a" };
+    expect(await t.look("m1")).toEqual({ id: "a", inUse: true, told: "quota" });
+    expect(t.asked).toEqual(["BB", "AA"]);
+    t.w.dispose();
+  });
+
+  test("no running chat, no id, an unknown or a very long one: the next pick, not in use", async () => {
+    const t = world();
+    for (const id of [undefined, "m2", "nope", "x".repeat(300)]) expect(await t.look(id)).toEqual({ id: "a", inUse: false, told: "quota" });
+    expect(t.asked).toEqual(["AA"]);
+    t.w.dispose();
+  });
+
+  test("a settings-file connection or an empty list has no entry", async () => {
+    const t = world();
+    t.recs[0]!.conn = { ...t.recs[0]!.conn!, source: "settings:user" };
+    expect(await t.look("m1")).toEqual({ id: null, inUse: false, told: "untold" });
+    t.recs[1]!.conn = { ...t.recs[1]!.conn!, source: "settings:user" }; // not running: it starts on the file again
+    expect(await t.look("m2")).toEqual({ id: null, inUse: false, told: "untold" });
+    t.port.entries = [];
+    expect(await t.look()).toEqual({ id: null, inUse: false, told: "untold" });
+    expect(t.asked).toEqual([]);
+    t.w.dispose();
+  });
+});
