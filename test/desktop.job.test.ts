@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { GOAL_MAX, JOB_CLOSED, JOB_ENDED, JOB_NO_SESSION, JOB_NO_STEPS, JOB_RUNS, JOB_TOO_LONG, JOB_TOO_MANY, JOB_UNASKED, NO_JOB, NOT_SEEN, SAID, SAY_STEPS, badGoal, firstPrompt, jobText, unchecked } from "../src/desktop/desktop.job.words.ts";
+import { GOAL_MAX, JOB_CLOSED, JOB_ENDED, JOB_NO_SESSION, JOB_NO_STEPS, JOB_RUNS, JOB_TOO_LONG, JOB_TOO_MANY, JOB_UNASKED, NO_JOB, NOT_SEEN, ONLY_LOOKED, SAID, SAY_STEPS, badGoal, firstPrompt, jobText, onlyLooked, unchecked } from "../src/desktop/desktop.job.words.ts";
 import { HelperError } from "../src/desktop/desktop.client.ts";
 import type { ActResult, Agent, AgentCall, JobView, Named } from "../src/desktop/desktop.types.ts";
 import { askedLine, SAME_TEXT } from "../src/desktop/desktop.words.ts";
@@ -134,7 +134,51 @@ test("2: DONE before anything was seen is not believed either", async () => {
   const job = viewOf(await q.run(q.start()));
   expect(q.prompts[0]!.text).toContain('Begin with app "<name>"');
   expect(q.prompts[1]!.text).toContain(NOT_SEEN);
+  expect(q.prompts[2]!.text).toContain(ONLY_LOOKED);
+  expect(q.prompts).toHaveLength(3);
   expect(job.end).toEqual({ done: true, text: "5", said: true });
+});
+
+test("only opening and looking is nothing done", () => {
+  expect(onlyLooked([])).toBe(true);
+  expect(onlyLooked(['app "TextEdit"', "window left", 'wait "Done"', 'hover "Help"', 'scroll "List" to bottom'])).toBe(true);
+  for (const step of ['click "2"', 'type "a"', "key cmd+n", 'fill "Name" "x"', 'menu "File > New"', "drag 1,1 to 2,2"]) expect(onlyLooked(['app "TextEdit"', step])).toBe(false);
+});
+
+test("a DONE without a step of its own is asked about once, and the second one counts", async () => {
+  const q = jobs(["DONE 5"]);
+  expect(viewOf(await q.run(q.start())).end).toEqual({ done: true, text: "5", said: true });
+  expect(q.prompts).toHaveLength(2);
+  expect(q.prompts[1]!.text).toContain(ONLY_LOOKED);
+});
+
+test("after only opening a program DONE is asked about once; the steps then run", async () => {
+  const q = jobs(['app "TextEdit"', "DONE written", 'key cmd+n\ntype "a"', "DONE written"]);
+  const job = viewOf(await q.run(q.start()));
+  expect(job.end).toEqual({ done: true, text: "written", said: true });
+  expect(q.lists().flat()).toContain('type "a"');
+  expect(q.prompts).toHaveLength(4);
+  expect(q.prompts.filter((p) => p.text.includes(ONLY_LOOKED))).toHaveLength(1);
+});
+
+for (const [name, step, outcome] of [["a click", 'click "2"', undefined], ["typing that nothing proves", 'type "a"', "unseen"]] as const)
+  test(`after ${name} DONE is not asked about`, async () => {
+    const r = makeRig();
+    if (outcome) {
+      r.rig.on.act = () => ({ outcome });
+      r.rig.probe = probeOf("Subject", { target: { ...probeOf("Subject").target, role: "AXTextField" } });
+    }
+    const q = jobs([step, "DONE 5"], r);
+    const job = viewOf(await q.run(q.start()));
+    expect(outcome ? job.unsure : job.did).toEqual([step]);
+    expect(job.end).toEqual({ done: true, text: "5", said: true });
+    expect(q.prompts).toHaveLength(2);
+  });
+
+test("FAIL is never asked about", async () => {
+  const q = jobs(["FAIL no such window"]);
+  expect(viewOf(await q.run(q.start())).end).toEqual({ done: false, text: "no such window", said: true });
+  expect(q.prompts).toHaveLength(1);
 });
 
 test("3: what a goal may be", () => {
@@ -382,7 +426,7 @@ test("a job that nobody asks about for a minute is ended, and sends no further s
 
 test("a job that is asked about runs on", async () => {
   const r = makeRig();
-  const q = jobs([later(150_000, r, "DONE ok")], r);
+  const q = jobs([later(150_000, r, "DONE ok"), "DONE ok"], r);
   await q.run(q.start(), 10_000);
   await asking(q, 3 * MIN);
   expect(viewOf(await q.more()).end).toEqual({ done: true, text: "ok", said: true });
@@ -422,7 +466,7 @@ test("while the window is put away the look is tried again, and the session sees
   expect(q.prompts).toHaveLength(1);
   delete r.rig.on.see;
   expect(viewOf(await q.run(p)).end).toEqual({ done: true, text: "5", said: true });
-  expect(q.prompts).toHaveLength(2);
+  expect(q.prompts).toHaveLength(3); // the second DONE is the answer to the doubt
   expect(q.prompts[1]!.text).toContain("Inbox");
 });
 
@@ -485,7 +529,7 @@ test("--more and --stop during the first look mean the new job, not the one befo
     expect(viewOf(got).id).not.toBe(before.id);
     expect(viewOf(got).end).toEqual({ done: false, text: JOB_ENDED });
   }
-  expect(q.prompts).toHaveLength(1);
+  expect(q.prompts).toHaveLength(2); // both of the first job: the second asked nothing
 });
 
 test("a start that is refused leaves the earlier result, and who waits for it gets its end", async () => {
@@ -513,19 +557,19 @@ test("the owner's hand moves before the first list: the job waits for it and goe
 
 test("no job sees the session of another: a fresh one waits for the next, and none starts at the dashboard's end", async () => {
   const r = makeRig();
-  const q = jobs(["DONE one", "DONE two", later(30_000, r, "DONE")], r);
+  const q = jobs(["DONE one", "DONE one", "DONE two", "DONE two", later(30_000, r, "DONE")], r);
   await q.run(q.start());
-  expect(q.session.log).toEqual(["start", "ask", "stop", "start"]);
+  expect(q.session.log).toEqual(["start", "ask", "ask", "stop", "start"]);
   await q.run(q.start("other", A));
-  expect(q.session.log.slice(4)).toEqual(["start", "ask", "stop", "start"]); // its first start finds the child that waits
+  expect(q.session.log.slice(5)).toEqual(["start", "ask", "ask", "stop", "start"]); // its first start finds the child that waits
   await r.rig.advance(5 * MIN);
-  expect(q.session.log.slice(8)).toEqual(["stop"]);
+  expect(q.session.log.slice(10)).toEqual(["stop"]);
   const p = q.start("third");
   await r.rig.advance(1_000, 250);
   await q.all.end();
   await q.run(p);
   await r.rig.advance(6 * MIN);
-  expect(q.session.log.slice(9, 11)).toEqual(["start", "ask"]);
-  expect(q.session.log.slice(11).every((l) => l === "stop")).toBe(true);
+  expect(q.session.log.slice(11, 13)).toEqual(["start", "ask"]);
+  expect(q.session.log.slice(13).every((l) => l === "stop")).toBe(true);
   expect(await q.start("fourth")).toMatchObject({ ok: false, message: JOB_CLOSED });
 });

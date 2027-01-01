@@ -7,7 +7,7 @@ import { ONESHOT_ENV } from "../claude/claude.oneshot.ts";
 import { spawnEnv } from "../claude/connections.spawn.ts";
 import { BRAIN_RUN_ENV } from "../claude/run.env.ts";
 import { loadConfigSync } from "../config/config.store.ts";
-import { failedTwice, firstPrompt, JOB_BROKE, JOB_CLOSED, JOB_ENDED, JOB_NO_SESSION, JOB_NO_STEPS, JOB_RUNS, JOB_SYSTEM, JOB_TOO_LONG, JOB_TOO_MANY, JOB_UNASKED, NO_JOB, nextPrompt, NOT_SEEN, SAY_STEPS, unchecked } from "../desktop/desktop.job.words.ts";
+import { failedTwice, firstPrompt, JOB_BROKE, JOB_CLOSED, JOB_ENDED, JOB_NO_SESSION, JOB_NO_STEPS, JOB_RUNS, JOB_SYSTEM, JOB_TOO_LONG, JOB_TOO_MANY, JOB_UNASKED, NO_JOB, nextPrompt, NOT_SEEN, ONLY_LOOKED, onlyLooked, SAY_STEPS, unchecked } from "../desktop/desktop.job.words.ts";
 import { lookText } from "../desktop/desktop.look.ts";
 import type { ActResult, Agent, AgentCall, Ask, JobCall, JobView, Reason, Snap } from "../desktop/desktop.types.ts";
 import { machineName } from "../host/manager.label.ts";
@@ -265,6 +265,8 @@ export function createDesktopJobs(d: JobDeps): DesktopJobs {
     let shown = first;
     /** In a row: no answer, one without step and end, a DONE without a window. */
     let silent = 0, empty = 0, unseen = 0;
+    /** A DONE after nothing but looking is asked about once. */
+    let doubted = false;
     for (let n = 0; n < ANSWERS_MAX; n++) {
       const text = await ask(prompt, picture);
       if (job.halted) return job.halted;
@@ -291,9 +293,14 @@ export function createDesktopJobs(d: JobDeps): DesktopJobs {
           because ??= round.why === "bad-line" ? undefined : refusal(round.why as Reason).message;
         }
       } else if (end) {
-        if (!end.done || seen) return { ...end, said: true };
-        if (++unseen > 1) return notDone(unchecked(end.text));
-        note = NOT_SEEN;
+        if (!end.done) return { ...end, said: true };
+        if (!seen) {
+          if (++unseen > 1) return notDone(unchecked(end.text));
+          note = NOT_SEEN;
+        } else if (!doubted && onlyLooked([...job.did, ...job.unsure])) {
+          doubted = true;
+          note = ONLY_LOOKED;
+        } else return { ...end, said: true };
       } else if (++empty > 1) return notDone(JOB_NO_STEPS);
       else note = SAY_STEPS;
       if (round || end) {
