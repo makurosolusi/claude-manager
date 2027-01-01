@@ -7,6 +7,8 @@ import { ScreenshotEditor } from "@/components/screenshot.editor.lazy.tsx";
 import { isGenericName } from "../../attachments/picture.marks.ts";
 import type { Source } from "@/lib/screenshot.render.ts";
 import type { Attachment } from "@/lib/workspace.attach.ts";
+import { PasteChip, type CardActions } from "@/components/workspace.paste.card.tsx";
+import type { PastedCard } from "@/lib/pasted.cards.use.ts";
 import { words } from "../../lang/lang.ts";
 
 /** What names a chip: its file name, or null when an image has a generic paste name (the chip then shows no name). */
@@ -99,15 +101,23 @@ function Chip({ a, n, onRemove, onInsert, onDraw, onUndoDraw }: { a: Attachment;
   );
 }
 
-/** The files on the message being written: one low row that scrolls sideways and shows what was added last. */
-export function AttachmentChips({ items, ...act }: { items: readonly Attachment[] } & ChipActions) {
+const none = () => {};
+
+/** What is on the message being written, long pastes before files: one low row that scrolls sideways and shows what was added last. */
+export function AttachmentChips({ items, cards = [], onEditCard = none, onPutCard = none, onRemoveCard = none, ...act }: { items: readonly Attachment[]; cards?: readonly PastedCard[] } & ChipActions & Partial<CardActions>) {
   const row = useRef<HTMLUListElement>(null);
   const count = useRef(0);
+  const total = items.length + cards.length;
   useEffect(() => {
-    if (items.length > count.current) row.current?.scrollTo({ left: row.current.scrollWidth });
-    count.current = items.length;
-  }, [items.length]);
-  if (items.length === 0) return null;
+    if (total > count.current) row.current?.scrollTo({ left: row.current.scrollWidth });
+    count.current = total;
+  }, [total]);
+  if (total === 0) return null;
   let images = 0;
-  return <ul ref={row} aria-label={SAY().list} className="flex gap-1.5 overflow-x-auto overscroll-x-contain px-3 pt-3 pb-1">{items.map((a) => <Chip key={a.key} a={a} n={a.image ? ++images : 0} {...act} />)}</ul>;
+  return (
+    <ul ref={row} aria-label={SAY().list} className="flex gap-1.5 overflow-x-auto overscroll-x-contain px-3 pt-3 pb-1">
+      {cards.map((c) => <PasteChip key={c.key} card={c} onEditCard={onEditCard} onPutCard={onPutCard} onRemoveCard={onRemoveCard} />)}
+      {items.map((a) => <Chip key={a.key} a={a} n={a.image ? ++images : 0} {...act} />)}
+    </ul>
+  );
 }

@@ -1,6 +1,7 @@
 // The line the composer adds to a message to say what the owner points at (`focusLine`, web/lib/companion.focus.ts), read back
 // and taken out again. Pure: the host and the page both use it.
 import { stripReply } from "./reply.line.ts";
+import { plainPasted } from "../attachments/pasted.text.ts";
 
 /** focusLine() as sendWorkspaceMessage puts it: bracketed, last in the message. */
 const TRAILING_LINE = /(?:^|\n\n)\[(Owner (is|may be) pointing at: ([^"\n]+) "([^"\n]*)" on \/\S* \(ref [^\n]*\))\]$/;
@@ -39,9 +40,14 @@ const cutStart = (text: string): number => {
   return !tail.includes("\n") && OPENING.some((o) => tail.startsWith(o) || (tail.length >= "[Own".length && o.startsWith(tail))) ? at : -1;
 };
 
-/** Stored text with every pointing line and voice note gone (at its end, in the middle, or cut off by a length cap) and every reply block. */
-export function stripPointing(text: string): string {
-  const whole = stripReply(text).replace(WHOLE_LINE, "");
+function withoutAdded(words: string): string {
+  const whole = stripReply(words).replace(WHOLE_LINE, "");
   const cut = cutStart(whole);
   return (cut < 0 ? whole : whole.slice(0, cut)).replace(/\n{3,}/g, "\n\n").trim();
 }
+
+/**
+ * Stored text with every pointing line and voice note gone (at its end, in the middle, or cut off by a length cap) and every
+ * reply block. Long pastes stand as their plain text, which is not cleaned.
+ */
+export const stripPointing = (text: string): string => plainPasted(text, withoutAdded);
