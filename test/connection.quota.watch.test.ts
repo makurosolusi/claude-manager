@@ -14,12 +14,15 @@ function world(entries: ConnEntry[] = [tokenEntry("a", KEY)]) {
     calls: 0, limit: LIMIT as number | "unlimited", upstream: null as null | { five_hour: unknown; seven_day: unknown }, sent: [] as string[], notices: new Map<string, string>(), backs: [] as string[], logs: [] as string[],
     /** Runs while the call is on its way. */
     during: undefined as (() => void) | undefined,
+    /** The proxy answers only once this resolves. */
+    gate: undefined as Promise<void> | undefined,
     /** Every notice call and withdraw, in order. */
     noticeLog: [] as string[],
   };
   const fetch = (async () => {
     w.calls++;
     w.during?.();
+    await w.gate;
     const remaining = w.limit === "unlimited" ? "unlimited" : Math.max(0, w.limit - w.used);
     return new Response(JSON.stringify({ used: w.used, limit: w.limit, remaining, upstream: w.upstream }), { status: w.status });
   }) as unknown as typeof globalThis.fetch;
@@ -34,6 +37,9 @@ function world(entries: ConnEntry[] = [tokenEntry("a", KEY)]) {
   return {
     w,
     restart: () => void (w.notices.clear(), (watch = quotaWatch(deps))),
+    look: (e: ConnEntry = port.entries[0]!) => watch.look(e),
+    tick: () => watch.tick(),
+    kept: () => port.quotaKept(port.entries[0]!),
     /** `min` minutes pass, then the minute tick. */
     async later(min: number, pct?: number) {
       w.clock += min * MIN;
@@ -395,5 +401,146 @@ describe("the used-up mark", () => {
     for (let i = 0; i < 20; i++) await t.later(5, 100);
     expect(t.w.port.health(t.w.port.entries[0]!, new Date(t.w.clock)).status).toBe("exhausted");
     expect([t.w.sent.length, t.w.backs.length, t.w.calls]).toEqual([0, 0, 20]);
+  });
+});
+
+describe("a live look", () => {
+  const SEC = 1_000;
+
+  test("asks with no chat running, and again only 12 s after the last ask", async () => {
+    const t = world();
+    t.w.running = new Set();
+    t.w.used = 1_000;
+    const first = t.w.clock;
+    expect(await t.look()).toBe("quota");
+    t.w.used = 2_000;
+    t.w.clock += 5 * SEC;
+    expect(await t.look()).toBe("quota");
+    expect([t.w.calls, t.kept()!.used, Date.parse(t.kept()!.at)]).toEqual([1, 1_000, first]);
+    t.w.clock += 8 * SEC;
+    await t.look();
+    expect([t.w.calls, t.kept()!.used]).toEqual([2, 2_000]);
+  });
+
+  test("two looks and a timer tick at once are one call", async () => {
+    const t = world();
+    let open!: () => void;
+    t.w.gate = new Promise((done) => (open = done));
+    const all = Promise.all([t.look(), t.look(), t.tick()]);
+    open();
+    expect((await all).slice(0, 2)).toEqual(["quota", "quota"]);
+    expect(t.w.calls).toBe(1);
+    await t.later(1); // the look moved the schedule, so the timer does not ask again
+    expect(t.w.calls).toBe(1);
+  });
+
+  test("a proxy slower than a look keeps the old numbers, not 'no answer'; the call is applied when it arrives", async () => {
+    const t = world();
+    t.w.used = 1_000;
+    await t.look();
+    let open!: () => void;
+    t.w.gate = new Promise((done) => (open = done));
+    t.w.used = 2_000;
+    t.w.clock += 13 * SEC;
+    const start = Date.now();
+    expect(await t.look()).toBe("quota");
+    expect(Date.now() - start).toBeLessThan(3_000);
+    expect(t.kept()!.used).toBe(1_000);
+    open();
+    await Bun.sleep(5);
+    expect(await t.look()).toBe("quota");
+    expect([t.w.calls, t.kept()!.used]).toEqual([2, 2_000]);
+  });
+
+  test("a 500 is late, keeps the old numbers and is left alone for 60 s", async () => {
+    const t = world();
+    t.w.used = 1_000;
+    await t.look();
+    t.w.status = 500;
+    t.w.clock += 13 * SEC;
+    expect(await t.look()).toBe("late");
+    t.w.clock += 59 * SEC;
+    expect(await t.look()).toBe("late");
+    expect([t.w.calls, t.kept()!.used]).toEqual([2, 1_000]);
+    t.w.clock += SEC;
+    await t.look();
+    expect(t.w.calls).toBe(3);
+  });
+
+  test("before any answer a proxy slower than a look is late", async () => {
+    const t = world();
+    t.w.gate = new Promise(() => undefined);
+    expect(await t.look()).toBe("late");
+  });
+
+  test("a 404 or a web page within ten minutes of good numbers is a redeploy: late, asked again after a minute", async () => {
+    const t = world();
+    t.w.used = 1_000;
+    await t.look();
+    t.w.status = 404;
+    for (const min of [1, 8]) {
+      t.w.clock += min * MIN;
+      expect(await t.look()).toBe("late");
+    }
+    t.w.status = 200;
+    t.w.clock += MIN;
+    t.w.used = 2_000;
+    expect([await t.look(), t.kept()!.used, t.w.calls]).toEqual(["quota", 2_000, 4]);
+    t.w.status = 404;
+    t.w.clock += 10 * MIN;
+    expect(await t.look()).toBe("untold");
+    t.w.clock += 60 * MIN;
+    await t.look();
+    expect(t.w.calls).toBe(5);
+  });
+
+  test("404 is untold for 6 h, 403 is paused for 30 min", async () => {
+    for (const [status, told, min] of [[404, "untold", 360], [403, "paused", 30]] as const) {
+      const t = world();
+      t.w.status = status;
+      expect(await t.look()).toBe(told);
+      t.w.clock += (min - 1) * MIN;
+      expect([await t.look(), t.w.calls]).toEqual([told, 1]);
+      t.w.clock += MIN;
+      await t.look();
+      expect(t.w.calls).toBe(2);
+    }
+  });
+
+  test("a warning reached in a look is told once, not again by the timer", async () => {
+    const t = world();
+    t.w.used = (LIMIT * 85) / 100;
+    await t.look();
+    await t.later(5);
+    await t.later(5);
+    expect([t.w.sent.length, t.w.notices.size]).toEqual([1, 1]);
+  });
+
+  test("a used-up token with room again ends its mark and lets waiting chats go", async () => {
+    const t = world();
+    t.w.running = new Set();
+    t.w.port.mark(t.w.port.entries[0]!, { kind: "rate_limit", quota: true, resetsAt: new Date(t.w.clock + 3_600_000).toISOString() }, new Date(t.w.clock));
+    t.w.used = 1_000;
+    expect(await t.look()).toBe("quota");
+    expect(t.w.backs).toEqual(["a"]);
+    expect(t.w.port.health(t.w.port.entries[0]!, new Date(t.w.clock)).status).toBe("ok");
+  });
+
+  test("unlimited and central-only answers are told apart; entries that never count are not asked", async () => {
+    const free = world();
+    free.w.limit = "unlimited";
+    expect(await free.look()).toBe("unlimited");
+    const central = world();
+    central.w.used = -1; // no usable token count, only the central account
+    central.w.upstream = { five_hour: { utilization: 10 }, seven_day: null };
+    expect(await central.look()).toBe("untold");
+    for (const [entry, told] of [
+      [tokenEntry("a", KEY, { api: "openai" }), "untold"],
+      [tokenEntry("a", KEY, { kind: "login", token: undefined, baseUrl: undefined }), "untold"],
+      [tokenEntry("a", KEY, { paused: true }), "paused"],
+    ] as const) {
+      const t = world([entry]);
+      expect([await t.look(), t.w.calls]).toEqual([told, 0]);
+    }
   });
 });

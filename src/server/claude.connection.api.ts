@@ -12,13 +12,16 @@ import { HostCallError, HostDownError } from "../host/host.client.ts";
 import { applyNow, hostEnvNow, importHostEnvNow, recordCheck, usedByNow, useConnection } from "./claude.connections.host.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
+import { hostDownResponse } from "./host.down.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
 import { detectConnection } from "./claude.connections.detect.api.ts";
+import { connMeter } from "./claude.connection.meter.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // The owner's connection list. GET /api/claude/connections[?cwd=] (fingerprints, health, expiry, usedBy, quota "unknown"),
 // PUT it (the whole list, If-Match; a token undefined keeps the saved one), POST /test {id}, GET /backups, POST /restore {id},
-// POST /import-env {scope, cwd?}, POST /detect {baseUrl, token?, id?} (API type and models; no If-Match needed), POST /use {id} (Switch now), GET /history?limit=, GET /host-env, POST /import-host-env. Tokens go in, never out. Every write and the backups and history
+// POST /import-env {scope, cwd?}, POST /detect {baseUrl, token?, id?} (API type and models; no If-Match needed), POST /use {id} (Switch now), GET /history?limit=, GET /host-env, POST /import-host-env,
+// GET /meter?chat=<manager id> (that chat's connection, its quota asked now; open like the list). Tokens go in, never out. Every write and the backups and history
 // reads are the owner's: an agent caller gets 403 (and ops.catalog keeps the writes dashboard-only).
 
 export const CONNECTIONS_PATH = "/api/claude/connections";
@@ -31,7 +34,8 @@ const USE = `${CONNECTIONS_PATH}/use`;
 const HOST_ENV = `${CONNECTIONS_PATH}/host-env`;
 const IMPORT_HOST_ENV = `${CONNECTIONS_PATH}/import-host-env`;
 const DETECT = `${CONNECTIONS_PATH}/detect`;
-const PATHS = [CONNECTIONS_PATH, TEST, BACKUPS, RESTORE, IMPORT_ENV, HISTORY, USE, HOST_ENV, IMPORT_HOST_ENV, DETECT];
+const METER = `${CONNECTIONS_PATH}/meter`;
+const PATHS = [CONNECTIONS_PATH, TEST, BACKUPS, RESTORE, IMPORT_ENV, HISTORY, USE, HOST_ENV, IMPORT_HOST_ENV, DETECT, METER];
 const POSTS = [TEST, RESTORE, IMPORT_ENV, USE, IMPORT_HOST_ENV, DETECT];
 const UNAVAILABLE = 503;
 /** 503 for a route that needs the running host (its own environment lives only there). */
@@ -112,14 +116,15 @@ export function makeClaudeConnectionModule(run?: Run): ApiModule {
     isWrite,
     read: (_db: Database, url: URL, req?: Request) => {
       const path = trim(url.pathname);
-      if (![CONNECTIONS_PATH, BACKUPS, HISTORY, HOST_ENV].includes(path)) return undefined;
+      if (![CONNECTIONS_PATH, BACKUPS, HISTORY, HOST_ENV, METER].includes(path)) return undefined;
       const answer = async () => {
         if (path === CONNECTIONS_PATH) return Response.json(connectionsView(cwdOf(url), await usedByNow()));
+        if (path === METER) return Response.json(await connMeter(url.searchParams.get("chat") ?? undefined));
         if (path === BACKUPS) return refuseAgent(req) ?? Response.json(backupsView());
         if (path === HOST_ENV) return refuseAgent(req) ?? Response.json({ found: await hostEnvNow() });
         return refuseAgent(req) ?? Response.json({ events: readHistory(limitOf(url)) });
       };
-      return answer().catch((err) => (err instanceof HostDownError ? hostDown(err) : errorResponse(err, `GET ${path}`)));
+      return answer().catch((err) => (err instanceof HostDownError ? (path === METER ? hostDownResponse(err.message) : hostDown(err)) : errorResponse(err, `GET ${path}`)));
     },
     async write(req, _db, pathname, session, port) {
       const path = trim(pathname);

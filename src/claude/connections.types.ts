@@ -203,6 +203,25 @@ export interface ConnectionsView {
   settingsEnv: SettingsEnvFinding[];
 }
 
+/** How the proxy answered when it was last asked how much is used: "late" = not just now, the kept numbers stand; "untold" = it never counts for this entry. */
+export type ConnTold = "quota" | "unlimited" | "untold" | "paused" | "late";
+
+/** GET /api/claude/connections/meter?chat=<manager id>: the connection that chat runs on, asked just now. Never a token value. */
+export interface ConnMeter {
+  /** Null: no list entry (an empty list, or a settings file sets the connection). */
+  entry: ConnEntryView | null;
+  /** The chat runs on it now; false: it is the one the next chat starts on. */
+  inUse: boolean;
+  told: ConnTold;
+  /**
+   * In tokens. `perHour`: the speed of the last hour, null while too few readings tell it, 0 when nothing was used.
+   * `emptyAt`: when that speed uses up the rest, however far off; null without a speed above 0 or with nothing left.
+   */
+  quota: { used: number; limit: number; left: number; usedPct: number; at: string; perHour: number | null; emptyAt: string | null } | null;
+  /** The central Claude account behind the proxy; a window not read, or reset since, is absent. */
+  central: Partial<Record<ConnWindowKey, { pct: number; resetsAt: string | null; at: string }>>;
+}
+
 /** One entry in PUT: `id` keeps an existing entry; `token` undefined = keep the saved token, a string = replace it. */
 export interface ConnEntryInput { id?: unknown; name?: unknown; kind?: unknown; baseUrl?: unknown; token?: unknown; expiresOn?: unknown; api?: unknown; models?: unknown; paused?: unknown }
 /** PUT /api/claude/connections body: the whole list in order. */

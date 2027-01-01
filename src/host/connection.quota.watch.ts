@@ -1,6 +1,6 @@
 import { CENTRAL_WINDOWS, fetchUsage, routeOf, runsOutAt, windowLive } from "../claude/connection.quota.ts";
 import { shortTokens } from "../claude/connection.tokens.ts";
-import type { ConnCentralReading, ConnCentralRecord, ConnEntry, ConnQuotaRecord, ConnUsage, ConnWarnLevel, ConnWindowKey } from "../claude/connections.types.ts";
+import type { ConnCentralReading, ConnCentralRecord, ConnEntry, ConnQuotaRecord, ConnTold, ConnUsage, ConnWarnLevel, ConnWindowKey } from "../claude/connections.types.ts";
 import { fileOnNode } from "./connection.announce.ts";
 import type { ConnectionsPort } from "./connections.port.ts";
 import { CONNECTIONS_PAGE_VERB, type PrimaryAction } from "./health.ts";
@@ -8,15 +8,23 @@ import { CONNECTIONS_PAGE_VERB, type PrimaryAction } from "./health.ts";
 // Asks each proxy how much of a token's quota is used while a chat runs on it, tells the owner at 80% and 95% (dashboard
 // notice and Telegram), and lets a "quota used up" mark follow what is really left. The same answer says how full the
 // central Claude account behind the proxy is: that is told once per route and window, and marks nothing. Ticked by the
-// host's minute timer.
+// host's minute timer; an open card asks the same way through `look`.
 
 const MINUTE_MS = 60_000;
 const EVERY_MS = 5 * MINUTE_MS;
 /** From this share used it is asked every minute, so a fast run does not jump past a warning. */
 const CLOSE_SHARE = 0.7;
 const UNSUPPORTED_MS = 360 * MINUTE_MS;
+/** A proxy whose numbers are this fresh still counts: while it is redeployed it answers 404 or a web page for a moment. */
+const COUNTED_MS = 10 * MINUTE_MS;
 /** A token the admin paused (403) may be lifted any time. */
 const PAUSED_MS = 30 * MINUTE_MS;
+/** A look asks the proxy again only when the last ask began this long ago. */
+const LOOK_EVERY_MS = 12_000;
+/** After no answer a look leaves the proxy alone this long. */
+const LOOK_RETRY_MS = MINUTE_MS;
+/** What a look waits for the proxy; then it says how the last ask ended, and this one is applied when it arrives. */
+const LOOK_WAIT_MS = 2_500;
 const RETRY_TELEGRAM_MS = 10 * MINUTE_MS;
 /** A warning is taken back once the share is more than this many points under it, so it does not flap. */
 const CLEAR_POINTS = 5;
@@ -37,9 +45,20 @@ export interface QuotaWatchDeps {
   now?: () => number;
 }
 
-export interface QuotaWatch { tick(): Promise<void>; dispose(): void }
+export interface QuotaWatch {
+  tick(): Promise<void>;
+  /** Asks about `entry` now, chat running or not, and says how the proxy answered. */
+  look(entry: ConnEntry): Promise<ConnTold>;
+  dispose(): void;
+}
 
-interface Schedule { next: number; every: number; marked: boolean; unsupported?: boolean; retryTelegramAt?: Partial<Record<ConnWarnLevel, number>> }
+interface Schedule {
+  next: number; every: number; marked: boolean; unsupported?: boolean; retryTelegramAt?: Partial<Record<ConnWarnLevel, number>>;
+  /** When the last ask began, how it was answered, and until when a look does not ask again. */
+  asked: number; told: ConnTold; held: number;
+  /** The ask on its way: one at a time, shared by the timer and every look. */
+  call?: Promise<ConnTold>;
+}
 
 const code = (id: string) => `quota:${id}`;
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -103,7 +122,7 @@ export function quotaWatch(d: QuotaWatchDeps): QuotaWatch {
     const lang = d.language();
     const pct = Math.min(100, Math.floor((q.used / q.limit) * 100));
     const left = shortTokens(Math.max(0, q.limit - q.used), lang);
-    const out = runsOutAt(q.readings ?? [], q.limit, now());
+    const out = runsOutAt(q.readings ?? [], q.limit, now(), { used: q.used, at: Date.parse(q.at) });
     return lang === "id"
       ? { title: "Kuota Claude hampir habis", body: `Kuota ${e.name} sudah ${pct}% terpakai, sisa ${left} token.${out ? ` Perkiraan habis sekitar jam ${clock(out)}.` : ""} Reset atau tambah kuotanya supaya chat tidak berhenti.` }
       : { title: "Claude quota almost used up", body: `${e.name} has used ${pct}% of its quota, ${left} tokens left.${out ? ` It may run out around ${clock(out)}.` : ""} Reset it or add quota so your chats don't stop.` };
@@ -241,25 +260,33 @@ export function quotaWatch(d: QuotaWatchDeps): QuotaWatch {
     d.log(`connections: ${lead.name} has used ${Math.floor((usage.used / usage.limit) * 100)}% of its quota; the owner is told`);
   };
 
-  const check = async (members: ConnEntry[]) => {
+  const scheduleOf = (key: string): Schedule => {
+    const s = schedule.get(key) ?? { next: 0, every: EVERY_MS, marked: false, asked: -Infinity, told: "late" as const, held: 0 };
+    schedule.set(key, s);
+    return s;
+  };
+
+  /** Asks the proxy about `members` (one token and route) and applies the answer. */
+  const apply = async (members: ConnEntry[], s: Schedule): Promise<ConnTold> => {
     const lead = members[0]!;
     const key = keyOf(lead);
-    const isMarked = members.some(marked);
-    if (!isMarked && !members.some((m) => d.running().has(m.id))) return;
-    const s = schedule.get(key) ?? { next: 0, every: EVERY_MS, marked: false };
-    schedule.set(key, s);
-    if (isMarked && !s.marked && !s.unsupported) s.next = 0;
-    s.marked = isMarked;
-    if (now() < s.next) return;
-    const answer = await fetchUsage(lead, { fetch: d.fetch });
-    if (disposed) return;
+    s.asked = now();
+    s.marked = members.some(marked);
+    const got = await fetchUsage(lead, { fetch: d.fetch });
+    if (disposed) return "late";
+    const answer = got === "unsupported" && now() - Date.parse(d.port.quotaKept(lead)?.at ?? "") < COUNTED_MS ? "retry" : got;
     s.unsupported = answer === "unsupported" || answer === "paused";
-    if (answer === "unsupported") return void (s.next = now() + UNSUPPORTED_MS);
-    if (answer === "paused") return void (s.next = now() + PAUSED_MS);
-    if (answer === "retry") return void (s.next = now() + s.every);
+    s.held = 0;
+    if (answer === "unsupported") return (s.held = s.next = now() + UNSUPPORTED_MS), "untold";
+    if (answer === "paused") return (s.held = s.next = now() + PAUSED_MS), "paused";
+    if (answer === "retry") {
+      s.held = now() + LOOK_RETRY_MS;
+      s.next = now() + s.every;
+      return "late";
+    }
     // The list may have changed during the call: the numbers belong only to who still has this token, route and no pause.
     const still = groups().find((g) => keyOf(g[0]!) === key);
-    if (!still) return;
+    if (!still) return "late";
     const { quota, central } = answer.usage;
     const at = new Date(now());
     const back = quota ? still.filter((m) => d.port.quotaRead(m, quota, at) === "back") : [];
@@ -273,6 +300,25 @@ export function quotaWatch(d: QuotaWatchDeps): QuotaWatch {
     else if (quota === "unlimited") still.forEach((m) => drop(m.id));
     const sharing = routes().get(routeOf(lead));
     if (sharing) warnCentral(routeOf(lead), sharing, central);
+    return quota === "unlimited" ? "unlimited" : counted ? "quota" : "untold";
+  };
+
+  const failed = (name: string, err: unknown) => d.log(`connections: quota check of ${name} failed: ${err instanceof Error ? err.message : String(err)}`);
+
+  const ask = (members: ConnEntry[], s: Schedule): Promise<ConnTold> =>
+    (s.call ??= apply(members, s)
+      .catch((err: unknown): ConnTold => (failed(members[0]!.name, err), "late"))
+      .then((told) => (s.told = told))
+      .finally(() => (s.call = undefined)));
+
+  /** The timer's turn: only while a chat runs on it or it is marked used up, and when due. */
+  const check = async (members: ConnEntry[]) => {
+    const isMarked = members.some(marked);
+    if (!isMarked && !members.some((m) => d.running().has(m.id))) return;
+    const s = scheduleOf(keyOf(members[0]!));
+    if (isMarked && !s.marked && !s.unsupported) s.next = 0;
+    s.marked = isMarked;
+    if (now() >= s.next) await ask(members, s);
   };
 
   return {
@@ -281,10 +327,21 @@ export function quotaWatch(d: QuotaWatchDeps): QuotaWatch {
       busy = true;
       try {
         tidy();
-        await Promise.all(groups().map((g) => check(g).catch((err: unknown) => d.log(`connections: quota check of ${g[0]!.name} failed: ${err instanceof Error ? err.message : String(err)}`))));
+        await Promise.all(groups().map((g) => check(g).catch((err: unknown) => failed(g[0]!.name, err))));
       } finally {
         busy = false;
       }
+    },
+    async look(entry) {
+      if (entry.paused) return "paused";
+      const members = groups().find((g) => keyOf(g[0]!) === keyOf(entry));
+      if (!members) return "untold";
+      if (disposed) return "late";
+      const s = scheduleOf(keyOf(entry));
+      if (!s.call && (now() - s.asked < LOOK_EVERY_MS || now() < s.held)) return s.told;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const waited = new Promise<ConnTold>((done) => void (timer = setTimeout(() => done(s.told), LOOK_WAIT_MS)));
+      return Promise.race([ask(members, s), waited]).finally(() => clearTimeout(timer));
     },
     dispose: () => void (disposed = true),
   };

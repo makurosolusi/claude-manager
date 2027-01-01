@@ -7,12 +7,13 @@ import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { hashHref, parseHash } from "@/lib/hash.route.ts";
 import { NEEDS_HREF } from "@/lib/managers.attention.ts";
 import { chooseFilter } from "@/lib/requests.filter.ts";
+import { settingsHref } from "@/lib/settings.routes.ts";
 import { tasksHref } from "@/lib/tasks.route.ts";
 import type { Verdict } from "@/lib/workspace.dock.verdict.ts";
 
 const ICONS: Record<ToneKey, LucideIcon> = { warning: CircleAlert, info: Activity, success: CircleCheck, neutral: CircleDashed, danger: OctagonAlert };
 
-const CARD_OF = { needs: "needs", reminders: "coming", work: "work", requests: "requests" } as const;
+const CARD_OF = { needs: "needs", reminders: "coming", work: "work", connection: "connection", requests: "requests" } as const;
 const PAGE_OF = { reminders: "/reminders", requests: "/requests" } as const;
 
 const stuckTasksHref = () => {
@@ -28,7 +29,9 @@ export function goToNeeds(onLeave?: () => void, to?: Verdict["to"], project = ""
   const card = document.getElementById(dockCardDomId(CARD_OF[to ?? "needs"])) as HTMLDetailsElement | null;
   if (!card) {
     onLeave?.();
-    window.location.hash = to === "work" ? stuckTasksHref() : to ? hashHref(PAGE_OF[to]) : NEEDS_HREF;
+    window.location.hash = to === "work" ? stuckTasksHref()
+      : to === "connection" ? settingsHref("claude-code", { focus: "claude-connections" })
+      : to ? hashHref(PAGE_OF[to]) : NEEDS_HREF;
     return;
   }
   if (to === "requests") chooseFilter(project, "check");

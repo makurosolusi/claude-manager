@@ -1,5 +1,5 @@
 import type {
-  ConnBackupView, ConnHistoryView, ConnectionsInput, ConnectionsView, ConnEntryInput, ConnEntryView, ConnMode, ConnTestResult,
+  ConnBackupView, ConnHistoryView, ConnectionsInput, ConnectionsView, ConnEntryInput, ConnEntryView, ConnMeter, ConnMode, ConnTestResult,
 } from "../../claude/connections.types.ts";
 import { parseBaseUrl } from "../../claude/connection.parse.ts";
 import { shortTokens } from "../../claude/connection.tokens.ts";
@@ -8,6 +8,7 @@ import { ApiRequestError, withQuery } from "./api.client.ts";
 import { CONN_SAY } from "./claude.connection.words.ts";
 import { fmtClock } from "./format.ts";
 import { getSession, loadSession, sendJson } from "./api.write.ts";
+import { getJsonWithToken } from "./workspace.files.ts";
 
 // Client and pure view logic of the Connections card. No token value ever passes through here except the one the owner
 // types into a write-only field; the server answers fingerprints only.
@@ -34,6 +35,7 @@ async function read<T>(path: string, query: Record<string, string | undefined> =
 }
 
 export const loadConnections = (cwd?: string) => read<ConnectionsView>(CONN_PATH, { cwd });
+export const loadMeter = (chat: string) => getJsonWithToken<ConnMeter>(`${CONN_PATH}/meter`, { chat });
 export const loadBackups = () => read<ConnBackupView[]>(`${CONN_PATH}/backups`);
 export const saveConnections = (body: ConnectionsInput, etag: string) => sendJson<ConnectionsView>("PUT", CONN_PATH, body, etag);
 export const testConnection = (id: string, etag: string) => sendJson<ConnTestResult>("POST", `${CONN_PATH}/test`, { id }, etag);
