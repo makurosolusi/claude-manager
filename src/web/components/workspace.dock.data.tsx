@@ -134,7 +134,7 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
   const asked = new Set(needItems.map((i) => i.taskId));
   const stuck = work?.stuck.filter((s) => !asked.has(taskNumber(s.id) ?? -1)).length ?? 0;
   return {
-    cards, prefs, brief: needs.brief, due: coming.due, reminders: coming.reminders, stuck, tokens: connection.tokens, ready: requests.ready,
+    cards, prefs, brief: needs.brief, due: coming.due, reminders: coming.reminders, stuck, connection: connection.connection, ready: requests.ready,
     working: nowFacts(run, waits).working,
     /** How many wait for him as Working now sees it, here and in other chats. */
     waiting: nowFacts(run, waits).waiting + others.filter((r) => r.waits).length,

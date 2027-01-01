@@ -43,7 +43,7 @@ const realFetch = globalThis.fetch;
 let restore = () => {};
 let box: HTMLElement;
 let root: Root;
-let card: CardView & { tokens?: "out" | "almost" | null };
+let card: CardView & { connection?: "out" | "almost" | "trouble" | null };
 let n = 0;
 let chat = "";
 
@@ -108,14 +108,14 @@ describe("the card with a quota", () => {
   test("case 3: all of it used says so in danger colour, with no run-out time", async () => {
     await shows(meter({ quota: quota({ used: 10_000_000, left: 0, usedPct: 100 }) }));
     expect(text()).toContain("100% used used up 0 left");
-    expect(text()).not.toContain("Runs out");
+    expect(text()).not.toMatch(/Speed|Runs out/);
     expect(html()).toMatch(/<SPAN class="text-2xl[^"]*text-tone-danger-fg">100%/);
     // Its last call went well, yet it cannot take the next one.
     expect(text()).toContain("Work proxy Tokens used up");
     expect(text()).not.toContain("Connected");
     expect(text()).toContain("Use another connection");
     expect(text()).not.toContain("All connections");
-    expect(card.tokens).toBe("out");
+    expect(card.connection).toBe("out");
   });
 
   test("from 95% it says almost used up; a speed and an end not yet known are being worked out", async () => {
@@ -123,25 +123,44 @@ describe("the card with a quota", () => {
     expect(text()).toContain("95% used almost used up");
     expect(text()).toContain("Speed being worked out Runs out being worked out");
     expect(text()).toContain("Work proxy Connected");
-    expect(card.tokens).toBe("almost");
+    expect(card.connection).toBe("almost");
   });
 
   test("the headline is told of a shortage only by numbers that still hold", async () => {
     const short = async (told: ConnMeter["told"], over: Partial<NonNullable<ConnMeter["quota"]>>) => {
       chat = `${chat}-${told}`;
       await shows(meter({ told, quota: quota({ left: 0, usedPct: 100, ...over }) }));
-      return card.tokens;
+      return card.connection;
     };
     expect(await short("quota", { left: 510_000, usedPct: 94.9 })).toBeNull();
     for (const told of ["paused", "untold", "unlimited"] as const) expect([told, await short(told, {})]).toEqual([told, null]);
     expect(await short("late", { at: iso(NOW - 10 * 60_000) })).toBe("out"); // it fell silent a moment ago: no more tokens came back
     expect(await short("late", { left: 384_000, usedPct: 96, at: iso(NOW - 10 * 60_000) })).toBe("almost");
-    expect(await short("late", { at: iso(NOW - 2 * 3_600_000) })).toBeNull();
+    expect(await short("late", { at: iso(NOW - 2 * 3_600_000) })).toBe("trouble"); // too long ago to say how many are left
+  });
+
+  test("a connection that does not work or answer is not calm; one missed look, or a call that went well since, is no trouble", async () => {
+    const says = async (m: Partial<ConnMeter>) => {
+      chat = `${chat}-x`;
+      await shows(meter(m));
+      return card.connection;
+    };
+    const old = quota({ at: iso(NOW - 10 * 60_000) });
+    expect(await says({ told: "late", quota: old })).toBe("trouble");
+    expect(await says({ told: "late", quota: null })).toBe("trouble");
+    expect(await says({ told: "late", quota: quota({ at: iso(NOW - 60_000) }) })).toBeNull();
+    expect(await says({ told: "late", quota: old, entry: entry({ lastOk: iso(NOW - 30_000) }) })).toBeNull();
+    expect(await says({ entry: entry({ health: { status: "dead", reason: "billing" } as ConnEntryView["health"] }) })).toBe("trouble");
+    expect(await says({ told: "unlimited", quota: null })).toBeNull();
+    expect(await says({ told: "paused", quota: old, entry: entry({ paused: true }) })).toBeNull();
   });
 
   test("the last real call with its time; a state worse than connected keeps its own badge", async () => {
     await shows(meter({ entry: entry({ lastOk: iso(new Date(2027, 0, 1, 18, 58).getTime()) }) }));
     expect(plain()).toContain("Last real call: ok at 18:58");
+    chat = `${chat}-a`;
+    await shows(meter());
+    expect(plain()).not.toContain("Last real call"); // none yet: the badge says so
     chat = `${chat}-b`;
     await shows(meter({ told: "late", entry: entry({ health: { status: "dead", reason: "billing" } as ConnEntryView["health"] }) }));
     expect(text()).toContain("Work proxy No balance left");
@@ -187,9 +206,10 @@ describe("the card with a quota", () => {
   });
 
   test("a late proxy keeps the numbers and says from when", async () => {
-    await shows(meter({ told: "late", quota: quota({ at: iso(new Date(2027, 0, 1, 19, 43).getTime()) }) }));
+    await shows(meter({ told: "late", quota: quota({ at: iso(new Date(2027, 0, 1, 19, 43).getTime()) }), central: { fiveHour: { pct: 96, resetsAt: null, at: iso(NOW) } } }));
     expect(plain()).toContain("87%");
-    expect(plain()).toContain("the connection does not answer · numbers from 19:43");
+    expect(plain()).toContain("numbers from 19:43");
+    expect(html()).not.toContain("text-tone-danger-fg");
     expect(plain()).not.toContain("updated");
     // Old numbers raise no alarm, and the badge does not say that all is well.
     expect(text()).toContain("Work proxy Not answering, trying again");
@@ -199,7 +219,7 @@ describe("the card with a quota", () => {
   test("a paused connection keeps its last numbers, without a speed or a run-out time", async () => {
     await shows(meter({ told: "paused", quota: quota({ at: iso(new Date(2027, 0, 1, 19, 43).getTime()) }) }));
     expect(text()).toContain("87% used 1.28M left");
-    expect(plain()).toContain("this connection is paused · numbers from 19:43");
+    expect(plain()).toContain("numbers from 19:43");
     expect(text()).not.toMatch(/Speed|Runs out/);
   });
 

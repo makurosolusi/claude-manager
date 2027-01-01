@@ -76,7 +76,7 @@ const share = (pct: number): number => Math.floor(pct);
 const SHORT_MS = 30 * 60_000;
 
 /** Used up or nearly so. */
-function shortageOf(m: ConnMeter): NonNullable<VerdictInput["tokens"]> | null {
+function shortageOf(m: ConnMeter): "out" | "almost" | null {
   const quota = m.entry && (m.told === "quota" || m.told === "late") ? quotaOf(m) : null;
   if (!quota || (m.told === "late" && Date.now() - Date.parse(quota.at) > SHORT_MS)) return null;
   return quota.left <= 0 ? "out" : share(quota.usedPct) >= DANGER_PCT ? "almost" : null;
@@ -88,6 +88,17 @@ function badgeOf(m: ConnMeter): { tone: ToneKey; text: string } {
   if (chip.tone !== "success" && chip.tone !== "info") return chip;
   if (shortageOf(m) === "out") return { tone: "danger", text: SAY().empty };
   return m.told === "late" ? { tone: "warning", text: SAY().silent } : chip;
+}
+
+/** One question without an answer is no trouble yet: the next look may get one. */
+const SILENT_MS = 2 * 60_000;
+
+/** What the headline says about it. Silence counts once nothing was heard from it for a while, a real call that went well included. */
+function troubleOf(m: ConnMeter): NonNullable<VerdictInput["connection"]> | null {
+  if (!m.entry) return null;
+  const heard = [m.quota?.at, m.entry.lastOk].flatMap((at) => (at ? [Date.parse(at)] : []));
+  const silent = m.told === "late" && heard.every((at) => Date.now() - at > SILENT_MS);
+  return shortageOf(m) ?? (silent || stateChip(m.entry, true).tone === "danger" ? "trouble" : null);
 }
 
 /** The one line of a connection without numbers. */
@@ -114,7 +125,7 @@ function Bar({ label, pct, old, className }: { label: string; pct: number; old?:
   );
 }
 
-function Central({ central, now }: { central: ConnMeter["central"]; now: number }) {
+function Central({ central, now, old }: { central: ConnMeter["central"]; now: number; old?: boolean }) {
   const t = SAY();
   const present = (["fiveHour", "sevenDay"] as const satisfies readonly ConnWindowKey[]).flatMap((key) => (central[key] ? [{ key, ...central[key] }] : []));
   if (!present.length) return null;
@@ -128,9 +139,9 @@ function Central({ central, now }: { central: ConnMeter["central"]; now: number 
           <div key={key} className="flex flex-col gap-1">
             <p className="flex items-baseline justify-between gap-2">
               <span>{t[key]}{!Number.isNaN(at) && <span className="text-muted-foreground"> · {t.resets(sameDay(at, now) ? fmtClock(new Date(at)) : dayOf(at))}</span>}</span>
-              <span className={toneOf(cut)}>{cut}%</span>
+              <span className={old ? OLD : toneOf(cut)}>{cut}%</span>
             </p>
-            <Bar label={`${t.central} ${t[key]}`} pct={cut} className="h-1" />
+            <Bar label={`${t.central} ${t[key]}`} pct={cut} old={old} className="h-1" />
           </div>
         );
       })}
@@ -148,10 +159,10 @@ function Fact({ label, children }: { label: string; children: string }) {
   );
 }
 
-/** From when the numbers are, and why they are not newer. */
+/** From when the numbers are; the badge says why they are not newer. */
 function ageLine(m: ConnMeter, at: string, now: number): string {
   const t = SAY();
-  if (m.told !== "quota") return `${m.told === "paused" ? t.paused : t.noAnswer} · ${t.from(stampOf(at, now)?.when ?? "—")}`;
+  if (m.told !== "quota") return t.from(stampOf(at, now)?.when ?? "—");
   const age = Math.max(0, Math.floor((now - Date.parse(at)) / SECOND_MS));
   return t.updated(age < FRESH_S ? t.fresh : age < MINUTE_S ? t.seconds(age) : fmtRelative(at, now));
 }
@@ -161,7 +172,7 @@ function Numbers({ meter, quota: q, chat, now }: { meter: ConnMeter; quota: NonN
   const pct = share(q.usedPct);
   const word = q.left <= 0 ? t.out : pct >= DANGER_PCT ? t.almost : null;
   const old = meter.told !== "quota";
-  const ends = q.left <= 0 ? null : q.perHour === null ? t.soon : q.emptyAt && Date.parse(q.emptyAt) > now ? runOut(q.emptyAt, now) : null;
+  const ends = q.perHour === null ? t.soon : q.emptyAt && Date.parse(q.emptyAt) > now ? runOut(q.emptyAt, now) : null;
   const { managers, workers } = meter.entry!.usedBy;
   const helpers = workers.filter((w) => w.managerId === chat).length;
   const others = managers.filter((m) => m.id !== chat).length;
@@ -178,14 +189,14 @@ function Numbers({ meter, quota: q, chat, now }: { meter: ConnMeter; quota: NonN
         <Bar label={t.used} pct={pct} old={old} />
         <p className="text-xs text-muted-foreground tabular-nums" title={t.of(fmtInt(q.used), fmtInt(q.limit))}>{t.of(tokens(q.used), tokens(q.limit))}</p>
       </div>
-      {meter.told !== "paused" && <dl className="grid grid-cols-2 gap-x-3">
+      {meter.told !== "paused" && q.left > 0 && <dl className="grid grid-cols-2 gap-x-3">
         <Fact label={t.speedOf}>{q.perHour === null ? t.soon : q.perHour === 0 ? t.idle : t.speed(tokens(q.perHour))}</Fact>
         {ends && <Fact label={t.outOf}>{ends}</Fact>}
       </dl>}
-      <Central central={meter.central} now={now} />
+      <Central central={meter.central} now={now} old={old} />
       <div className="text-xs text-muted-foreground tabular-nums">
         {who && <p>{t.usedBy(who)}</p>}
-        <p>{lastCallText(meter.entry!)}</p>
+        {(meter.entry!.lastOk || meter.entry!.lastError) && <p>{lastCallText(meter.entry!)}</p>}
       </div>
     </>
   );
@@ -230,8 +241,8 @@ function useMeter(on: boolean, chat: string | undefined): DockRead<ConnMeter> {
   return useDockRead(() => loadMeter(chat!), { on: on && !!chat, ms: METER_POLL_MS, name: "card:connection", key: chat ?? "" });
 }
 
-/** `tokens`: what the headline says about them. */
-export function useConnectionCard(on: boolean, chat: string | undefined): CardView & Pick<VerdictInput, "tokens"> {
+/** `connection`: what the headline says about it. */
+export function useConnectionCard(on: boolean, chat: string | undefined): CardView & Pick<VerdictInput, "connection"> {
   const read = useMeter(on, chat);
   const meter = read.data;
   const quota = meter?.entry ? quotaOf(meter) : null;
@@ -240,7 +251,7 @@ export function useConnectionCard(on: boolean, chat: string | undefined): CardVi
     facts: { content: !!quota, still: true, absent: !chat || meter?.entry === null, loading, unread: loading, fail: read.fail, okAt: read.okAt },
     meta: quota ? SAY().folded(share(quota.usedPct), tokens(quota.left)) : meter?.entry ? plainLine(meter) : undefined,
     body: <ConnectionBody read={read} chat={chat ?? ""} />,
-    tokens: meter ? shortageOf(meter) : null,
+    connection: meter ? troubleOf(meter) : null,
   };
 }
 
