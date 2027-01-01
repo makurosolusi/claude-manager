@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ClipboardEvent, type RefObject } from "react";
-import { markInsertion, pictureMark, pictureWord, withoutPicture, type PictureWord } from "../../attachments/picture.marks.ts";
+import { isLongPaste } from "../../attachments/pasted.text.ts";
+import { markInsertion,pictureMark, pictureWord, withoutPicture, type PictureWord } from "../../attachments/picture.marks.ts";
 import { getJson } from "./api.client.ts";
 import { CONFIG_PATH, type ConfigView } from "./settings.client.ts";
 import type { Attachment, useAttachments } from "./workspace.attach.ts";
@@ -36,9 +37,11 @@ interface Box {
   /** Dictated words are shown after the text: the box holds more than `text`. */
   dictating: boolean;
   attach: Pick<ReturnType<typeof useAttachments>, "items" | "add" | "remove">;
+  /** A paste too long for the box: it becomes a card instead. */
+  onLongPaste?: (text: string) => void;
 }
 
-export function usePictureMarks({ box, text, setText, dictating, attach }: Box) {
+export function usePictureMarks({ box, text, setText, dictating, attach, onLongPaste }: Box) {
   useWord();
   const cur = useRef(text);
   cur.current = text;
@@ -82,6 +85,15 @@ export function usePictureMarks({ box, text, setText, dictating, attach }: Box) 
     write(withoutPicture(cur.current, n, count, renumber), withoutPicture(cur.current.slice(0, caret), n, count, renumber).length);
   };
 
+  /** Takes the selected words out, as a paste over them does. */
+  const cut = (): void => {
+    const el = box.current;
+    const [start, end] = [el?.selectionStart ?? 0, Math.min(el?.selectionEnd ?? 0, cur.current.length)];
+    if (!el || end <= start) return;
+    if (!dictating && document.activeElement === el && document.execCommand("delete")) return; // undo brings them back
+    write(`${cur.current.slice(0, start)}${cur.current.slice(end)}`, start);
+  };
+
   // An upload that failed keeps its chip and number until removed, but leaves no mark.
   const before = useRef<ReadonlyMap<string, Attachment["status"]>>(new Map());
   useEffect(() => {
@@ -107,7 +119,14 @@ export function usePictureMarks({ box, text, setText, dictating, attach }: Box) 
     },
     onPaste: (e: ClipboardEvent) => {
       const files = [...e.clipboardData.files];
-      if (files.length === 0) return;
+      if (files.length === 0) {
+        const long = onLongPaste ? e.clipboardData.getData("text/plain") : "";
+        if (!isLongPaste(long)) return;
+        e.preventDefault();
+        cut();
+        onLongPaste!(long);
+        return;
+      }
       e.preventDefault();
       add(files, pastedWords(e.clipboardData.getData("text/plain"), files), true);
     },

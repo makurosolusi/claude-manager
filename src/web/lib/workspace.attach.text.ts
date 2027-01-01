@@ -27,5 +27,21 @@ export async function textToFile(text: string, rootId: string): Promise<string> 
   return mention;
 }
 
+/**
+ * Saves the largest of `cards` as files, one by one, while `over` says the message with those `left` and the mentions so far is
+ * too long. A save that fails rejects: nothing of the message may go then.
+ */
+export async function fileLargest<C extends { text: string }>(cards: readonly C[], over: (mentions: readonly string[], left: readonly C[]) => boolean, save: (text: string) => Promise<string>): Promise<{ mentions: string[]; filed: C[] }> {
+  const mentions: string[] = [], filed: C[] = [];
+  let left = cards;
+  while (left.length && over(mentions, left)) {
+    const big = left.reduce((a, b) => (b.text.length > a.text.length ? b : a));
+    mentions.push(await save(big.text));
+    filed.push(big);
+    left = left.filter((c) => c !== big);
+  }
+  return { mentions, filed };
+}
+
 /** The box after its text `long` became `mention`: what was typed behind it since stays; null when `long` is no longer there. */
 export const withTextFile = (cur: string, long: string, mention: string): string | null => (cur.startsWith(long) ? `${mention}${cur.slice(long.length).trimStart()}` : null);

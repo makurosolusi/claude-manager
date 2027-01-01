@@ -32,7 +32,9 @@ import { acceptAll } from "@/lib/overview.suggest.ts";
 import type { NeedsView } from "../../needs/needs.types.ts";
 import { isYesToAll } from "../../tasks/questions.detect.ts";
 import { onPictureAgain, pictureFile, type OldPicture } from "@/lib/picture.again.ts";
-import { charsOver, textToFile, withTextFile } from "@/lib/workspace.attach.text.ts";
+import { charsOver, fileLargest, textToFile, withTextFile } from "@/lib/workspace.attach.text.ts";
+import { usePastedCards, type PastedCard } from "@/lib/pasted.cards.use.ts";
+import { splitPasted, withPasted } from "../../attachments/pasted.text.ts";
 import { MESSAGE_MAX } from "@/components/manager.chat.composer.tsx";
 import { stagedImage, textWithFiles, type useAttachments } from "@/lib/workspace.attach.ts";
 import { loadDraft, type DraftImage } from "@/lib/chat.draft.ts";
@@ -219,16 +221,20 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
   /** The same for what he types or says: all of it when the chat stands still for that item, else only a question. */
   const standing = own || (allowQuestion && question) ? quickAside : null;
   const blockedReason = standing ? undefined : blocks;
-  const [text, setText] = useState(() => initialDraftText(draftKey));
+  // A long paste is a card beside the words; draft, send and fill carry both as one string (attachments/pasted.text.ts).
+  const [kept] = useState(() => splitPasted(initialDraftText(draftKey)));
+  const [text, setText] = useState(kept.words);
+  const pasted = usePastedCards(kept.pasted);
+  const composed = withPasted(text, pasted.texts);
   /** The mic wrote into the text now in the box; goes when the box is emptied (sent or wiped). */
   const [dictated, setDictated] = useState(false);
   /** Words the browser hears while the owner speaks: shown after the typed text, dimmed; the server's text takes their place. */
   const [live, setLive] = useState("");
   useEffect(() => { if (!text.trim()) setDictated(false); }, [text]);
-  const draft = useChatDraft(draftKey, text, attach);
+  const draft = useChatDraft(draftKey, text, attach, pasted.texts);
   const ref = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
-  const marks = usePictureMarks({ box: ref, text, setText, dictating: live !== "", attach });
+  const marks = usePictureMarks({ box: ref, text, setText, dictating: live !== "", attach, onLongPaste: pasted.add });
   const dragged = useDropFiles(marks.add);
   const mentions = useMentions();
   const drag = useMentionDrop(mentions.add);
@@ -251,13 +257,16 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT_PX)}px`;
   }, [text, live]);
-  useEffect(() => onDraft?.(text), [text]);
+  useEffect(() => onDraft?.(composed), [composed]);
   // Effects run again when a hidden page shows: a fill already applied must not overwrite what he typed since.
   const filled = useRef<number>(undefined);
   useEffect(() => {
     if (!fill || fill.n === filled.current) return;
     filled.current = fill.n;
-    setText((cur) => withFill(cur, fill));
+    const next = splitPasted(fill.text);
+    setText((cur) => (fill.prefix && !next.words ? cur : withFill(cur, { ...fill, text: next.words })));
+    // Put in front, its cards go before those here; a fill without cards leaves these alone, as it leaves the files.
+    if (next.pasted.length) pasted.set(fill.prefix ? [...next.pasted, ...pasted.texts] : next.pasted);
     // After the frame: a popover that filled the box hands focus back to its trigger as it closes.
     requestAnimationFrame(() => { const el = ref.current; if (!el) return; el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
   }, [fill?.n]);
@@ -306,10 +315,12 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
   const sent = withMentions(text, mentions.items);
   /** The words as they go: a side question takes no pictures, so their marks stay behind too. */
   const goes = (standing ? withoutMarks(sent) : sent).trim();
-  const excess = standing ? Math.max(0, goes.length - ASK_MAX) : charsOver(sent, MESSAGE_MAX);
-  const tooLong = excess > 0;
   const [filing, setFiling] = useState<"no" | "busy" | { error: string }>("no");
+  useEffect(() => setFiling((f) => (typeof f === "object" ? "no" : f)), [pasted.cards]);
   const root = readOnly ? undefined : attach.rootId;
+  // With a project folder, cards over the limit go as files when sent: only the words alone can be too long then.
+  const excess = standing ? Math.max(0, withPasted(goes, pasted.texts).length - ASK_MAX) : charsOver(root ? sent : withPasted(sent, pasted.texts), MESSAGE_MAX);
+  const tooLong = excess > 0;
   /** The text becomes a file of the project; until that is saved it stays in the box. */
   const makeFile = () => {
     const long = text.trimEnd();
@@ -321,28 +332,28 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
   };
   const t = SAY();
   /** What in the box itself keeps it from going. */
-  const why = tooLong ? t.tooLong(excess) : attach.failed ? t.failedUpload : attach.uploading ? t.uploading : null;
+  const why = tooLong ? t.tooLong(excess) : attach.failed ? t.failedUpload : attach.uploading ? t.uploading : filing === "busy" ? t.making : null;
   /** He pressed Ctrl/Cmd+S while the box could not be saved: the reason shows for as long as it lasts. */
   const [askedSave, setAskedSave] = useState(false);
   useEffect(() => { if (why === null) setAskedSave(false); }, [why]);
-  const holds = text.trim() !== "" || attach.items.length > 0 || mentions.items.length > 0;
+  const holds = composed.trim() !== "" ||attach.items.length > 0 || mentions.items.length > 0;
   /** He pressed Enter while Send was off. */
   const [tried, setTried] = useState(false);
   const notice = tooLong ? [typeof filing === "object" ? filing.error : "", t.tooLong(excess)].filter(Boolean).join(" ")
-    : attach.notice || mentions.notice || againError || (askedSave ? why : null) || (holds || tried || !isSignInFirst(blockedReason) ? blockedReason : null) || (attach.failed ? t.failedUpload : null) || (standing && attach.items.length ? why : null);
+    : (typeof filing === "object" ? filing.error : "") || attach.notice || mentions.notice|| againError || (askedSave ? why : null) || (holds || tried || !isSignInFirst(blockedReason) ? blockedReason : null) || (attach.failed ? t.failedUpload : null) || (standing && attach.items.length ? why : null);
   const stay = !notice && standing && attach.items.length > 0;
-  const canSend = !starting && !blockedReason && why === null && (goes !== "" || (!standing && attach.items.some((a) => a.status === "done")));
-  const commands = useCommands({ draftKey, sendAway: (words) => deliver(words, { away: true }), empty: () => { setText(""); attach.clear(); mentions.clear(); }, text, setText, meta, can, readOnly, canSend, blocked: blockedReason, why, send: () => submit(), managerId, onAside, onNewChat, openPicker: (picker) => openPicker(wrap.current, picker), showList: () => typeSign("/") });
+  const canSend = !starting && !blockedReason && why === null && (goes !== "" || pasted.cards.length > 0 || (!standing && attach.items.some((a) => a.status === "done")));
+  const commands = useCommands({ draftKey, sendAway: (words) => (overLimit(words) ? Promise.resolve(false) : deliver(words, { away: true })), empty: () => { setText(""); pasted.set([]); attach.clear();mentions.clear(); }, text, setText, meta, can, readOnly, canSend, blocked: blockedReason, why, send: () => submit(), managerId, onAside, onNewChat, openPicker: (picker) => openPicker(wrap.current, picker), showList: () => typeSign("/") });
   /** A side question is words only, and short: it reads the chat, not files. */
-  const canAside = !!onAside && !standing && canSend && !attach.items.length && !text.trim().startsWith("/") && sent.trim() !== "" && sent.trim().length <= ASIDE_MAX;
-  const askAside = (ask: (words: string) => void) => { ask(goes); setText(""); mentions.clear(); focusComposer(); };
+  const canAside = !!onAside && !standing && canSend && !attach.items.length && !text.trim().startsWith("/") && withPasted(sent, pasted.texts).trim() !== "" && withPasted(sent, pasted.texts).trim().length <= ASIDE_MAX;
+  const askAside = (ask: (words: string) => void) => { ask(withPasted(goes, pasted.texts)); setText(""); pasted.set([]); mentions.clear(); focusComposer(); };
   const ideas = useIdeaBox(draftKey, attach.rootId ?? "", {
     read: () => {
       const done = attach.items.filter((a) => a.status === "done");
-      const saved = textWithFiles(sent, done);
-      return { text: saved, images: done.filter((a) => a.image && a.id).map(stagedImage), sig: JSON.stringify([text, saved, attach.items.map((a) => a.key)]), holds, why };
+      const saved = withPasted(textWithFiles(sent, done), pasted.texts);
+      return { text: saved, images: done.filter((a) => a.image && a.id).map(stagedImage), sig: JSON.stringify([composed, saved, attach.items.map((a) => a.key)]), holds, why };
     },
-    replace: (next, images) => { setText(next); attach.clear(); attach.restore(images); mentions.clear(); },
+    replace: (next, images) => { const back = splitPasted(next); setText(back.words); pasted.set(back.pasted); attach.clear(); attach.restore(images); mentions.clear(); },
   });
   /** This drawing of the box was sent: a second press before the next one has nothing left to send. */
   const gone = useRef(false);
@@ -353,23 +364,53 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
     if (ran !== null) return ran;
     if (!canSend) { setTried(true); return false; }
     if (commands.asks()) return false;
-    if (!own && showsAcceptAll(text, attach.items.length + mentions.items.length > 0, getNeeds().view, managerId)) { setAccepting(true); return true; }
+    if (!own && showsAcceptAll(text, attach.items.length + mentions.items.length + pasted.cards.length > 0, getNeeds().view, managerId)) { setAccepting(true); return true; }
     if (standing) { gone.current = true; askAside(standing); return true; }
-    void deliver(text, { now });
+    if (overLimit(text)) sendFiled(now);
+    else void deliver(text, { now });
     return true;
   };
+  /** The message as it goes: his words with the files and mentions named in them, then the cards. */
+  const outgoing = (words: string, cards: readonly PastedCard[]): string =>
+    withPasted(textWithFiles(withMentions(words, mentions.items), attach.items.filter((a) => a.status === "done")), cards.map((c) => c.text));
+  const overLimit = (words: string): boolean => pasted.cards.length > 0 && charsOver(outgoing(words, pasted.cards), MESSAGE_MAX) > 0;
+  const named = (words: string, saved: readonly string[]): string => [words.trimEnd(), ...saved].filter(Boolean).join("\n");
+  /** The box as last drawn: he may go on typing, or leave, while the files are saved. */
+  const latest = useRef<(filed: readonly PastedCard[], saved: readonly string[], now: boolean) => void>(() => {});
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  latest.current = (filed, saved, now) => {
+    setFiling("no");
+    // A card he changed or removed meanwhile is not what was saved: all stays for him to send again.
+    if (!filed.every((f) => pasted.cards.some((c) => c.key === f.key && c.text === f.text))) return;
+    const words = named(text, saved);
+    const cards = pasted.cards.filter((c) => !filed.some((f) => f.key === c.key));
+    const over = charsOver(outgoing(words, cards), MESSAGE_MAX);
+    if (over) { setFiling({ error: t.tooLong(over) }); return; }
+    void deliver(words, { now, away: !mounted.current, cards });
+  };
+  /** Too long with its cards: the largest become files of the project first. One that cannot be saved sends nothing. */
+  const sendFiled = (now: boolean) => {
+    gone.current = true;
+    setFiling("busy");
+    fileLargest(pasted.cards, (saved, left) => charsOver(outgoing(named(text, saved), left), MESSAGE_MAX) > 0, (long) => textToFile(long, root!)).then(
+      ({ filed, mentions: saved }) => latest.current(filed, saved, now),
+      (e: unknown) => { gone.current = false; setFiling({ error: COULDNT()(t.makeFileWhat, (e as Error).message) }); },
+    );
+  };
   /** Sends `words` with all that is attached and empties the box. `away`: he left the box meanwhile. Resolves whether it was taken. */
-  const deliver = (words: string, { now = false, away = false }): Promise<boolean> => {
+  const deliver = (words: string, { now = false, away = false, cards = pasted.cards }): Promise<boolean> => {
     gone.current = true;
     setAccepting(false);
     const done = attach.items.filter((a) => a.status === "done");
     const discussed = ideas.sent();
     // A box drawn anew for the same chat may hold other words by then: their draft is not this one's to drop.
-    const taken = () => { if (!away || !draftKey || loadDraft(draftKey)?.text === text) draft.sent(); };
-    const result = (now && onSendNow ? onSendNow : onSend)(textWithFiles(withMentions(words, mentions.items), done), done.filter((a) => a.image && a.id).map(stagedImage), allowQuestion && question, dictated, () => { taken(); discussed(true); });
+    const taken = () => { if (!away || !draftKey || loadDraft(draftKey)?.text === composed) draft.sent(); };
+    const result = (now && onSendNow ? onSendNow : onSend)(outgoing(words, cards),done.filter((a) => a.image && a.id).map(stagedImage), allowQuestion && question, dictated, () => { taken(); discussed(true); });
     setQuestion(false);
     draft.hold();
     setText("");
+    pasted.set([]);
     attach.clear();
     mentions.clear();
     // The saved draft goes only once the send was accepted; a failed (or rejected) send keeps it for the next visit.
@@ -386,6 +427,17 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
     setText((cur) => withSign(cur, sign) ?? cur);
     lists.typed();
     requestAnimationFrame(() => { const el = ref.current; if (!el) return; el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
+  };
+  /** The card's text goes in at the cursor, and the card goes. */
+  const putCard = (key: number) => {
+    const long = pasted.cards.find((c) => c.key === key)?.text;
+    const el = ref.current;
+    if (long === undefined || !el) return;
+    const at = Math.min(el.selectionStart ?? text.length, text.length);
+    const end = Math.max(at, Math.min(el.selectionEnd ?? at, text.length));
+    setText(`${text.slice(0, at)}${long}${text.slice(end)}`);
+    pasted.remove(key);
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(at + long.length, at + long.length); });
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
@@ -413,7 +465,7 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
       {above}
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
-        <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />
+        <AttachmentChips items={attach.items} cards={pasted.cards} onEditCard={pasted.edit} onPutCard={putCard} onRemoveCard={(key) => { pasted.remove(key); focusComposer(); }} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />
         {/* A quick question leaves the draft and the attachments in the box, and is filed as a question, not as a new request. */}
         {managerId && <HeldRow managerId={managerId} />}
         {managerId && (screen || screenAsked) && <ScreenChip managerId={managerId} onLeft={focusComposer} />}
@@ -516,6 +568,7 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
       {/* Always there: a screen reader only reads what is put into a line it knows. */}
       <p role="status" className="px-2 text-xs text-muted-foreground not-empty:mt-1.5">{commands.note && commands.note.tone !== "no" && commands.note.say}</p>
       {commands.note?.tone === "no" && <p role="alert" className="mt-1.5 px-2 text-xs text-tone-danger-fg">{commands.note.say}</p>}
+      {!notice && !stay && filing === "busy" && <p role="status" className="mt-1.5 px-2 text-xs text-muted-foreground">{t.making}</p>}
       {(notice || stay) && (
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 px-2 text-xs">
           {stay ? <p role="status" className="text-muted-foreground">{t.filesStay}</p> : <p role="alert" className="text-tone-danger-fg">{notice}</p>}
