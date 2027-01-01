@@ -5,6 +5,10 @@ import type { ConnCentralReading, ConnEntry, ConnProxyUsage, ConnQuotaReading, C
 
 export const USAGE_TIMEOUT_MS = 5_000;
 const USAGE_MAX_BYTES = 64_000;
+const HOUR_MS = 3_600_000;
+/** The speed is that of the last hour, and needs readings at least this far apart. */
+const PACE_WINDOW_MS = HOUR_MS;
+const PACE_SPAN_MS = 5 * 60_000;
 /** A forecast needs this many readings over at least this long, and is not given further ahead than `FORECAST_AHEAD_MS`. */
 const FORECAST_READINGS = 3;
 const FORECAST_SPAN_MS = 30 * 60_000;
@@ -103,11 +107,29 @@ async function readCapped(res: Response, max: number): Promise<string | null> {
   return new TextDecoder().decode(Buffer.concat(parts));
 }
 
-/** When the quota runs out at the speed of the readings (ms epoch); null when they are too few or it is far off. */
-export function runsOutAt(readings: readonly ConnQuotaReading[], limit: number, now: number): number | null {
-  const first = readings[0];
-  const last = readings.at(-1);
-  if (!first || !last || readings.length < FORECAST_READINGS || last.at - first.at < FORECAST_SPAN_MS || last.used <= first.used) return null;
-  const at = last.at + ((limit - last.used) * (last.at - first.at)) / (last.used - first.used);
+/** The readings of the last hour up to `latest`; after a drop of `used` (a reset) only what came after it. */
+function lastHour(readings: readonly ConnQuotaReading[], latest: ConnQuotaReading, now: number): ConnQuotaReading[] {
+  const points = [...readings.filter((r) => r.at < latest.at), latest].filter((r) => now - r.at <= PACE_WINDOW_MS);
+  const reset = points.findLastIndex((p, i) => i > 0 && p.used < points[i - 1]!.used);
+  return reset > 0 ? points.slice(reset) : points;
+}
+
+/** Tokens per hour over the last hour; null while the readings span too little time to tell, 0 when nothing was used. */
+export function paceOf(readings: readonly ConnQuotaReading[], latest: ConnQuotaReading, now: number): number | null {
+  const points = lastHour(readings, latest, now);
+  const first = points[0];
+  const last = points.at(-1);
+  if (!first || !last || last.at - first.at < PACE_SPAN_MS) return null;
+  return ((last.used - first.used) * HOUR_MS) / (last.at - first.at);
+}
+
+/** When the quota runs out at that speed (ms epoch), for the warning: null when the readings are too few or it is far off. */
+export function runsOutAt(readings: readonly ConnQuotaReading[], limit: number, now: number, latest = readings.at(-1)): number | null {
+  if (!latest) return null;
+  const points = lastHour(readings, latest, now);
+  if (points.length < FORECAST_READINGS || latest.at - points[0]!.at < FORECAST_SPAN_MS) return null;
+  const pace = paceOf(readings, latest, now);
+  if (!pace) return null;
+  const at = latest.at + ((limit - latest.used) * HOUR_MS) / pace;
   return at > now && at - now <= FORECAST_AHEAD_MS ? at : null;
 }
