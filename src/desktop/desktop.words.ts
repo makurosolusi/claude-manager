@@ -1,6 +1,7 @@
 import { RISKY_RE } from "../browser/browser.gate.ts";
 import { leadTitle } from "./desktop.titles.ts";
 import type { Ask, Count, Reason, Risk } from "./desktop.types.ts";
+import { DESKTOP_NAME } from "./desktop.name.ts";
 
 // The words that make a desktop action risky (English and Indonesian with its prefixes), and the texts an agent reads.
 
@@ -111,7 +112,7 @@ export const isEnding = (s: string): boolean => ENDS.has(bare(s)) || ENDS_RE.tes
 
 /** `<name>`, `<n>` and `<typed>` (a whole sentence about how far the step got, or nothing) are filled by `refusalText`, which also adds the names near the one looked for; `<what>` is what is wrong with the input. */
 export const REFUSAL_TEXT: Record<Reason, string> = {
-  off: "Mouse & keyboard is off. Only the owner can turn it on, on its page in the dashboard.",
+  off: `${DESKTOP_NAME} is off. Only the owner can turn it on, on its page in the dashboard.`,
   unsupported: "Not available on this computer yet.",
   permission: "macOS turned off a permission. Only the owner can fix it. Do not try another way.",
   locked: "The Mac is locked. Wait; do not wake it.",
@@ -124,7 +125,7 @@ export const REFUSAL_TEXT: Record<Reason, string> = {
   secure: "This is a password field. The owner types it.",
   never: "Agents may not touch this window.",
   denied: "The owner said no, or did not answer in 10 minutes. Nothing was done. Do not try another way; report it.",
-  helper: "The Mouse & keyboard helper did not answer. Nothing was done.",
+  helper: `The ${DESKTOP_NAME} helper did not answer. Nothing was done.`,
   "bad-input": "<what>",
   "not-found": "Nothing with that name is in the window. Use a name that `desktop see` shows.",
   ambiguous: "More than one thing has that name. Add its kind, or #2 for the second one.",

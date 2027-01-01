@@ -113,7 +113,7 @@ export function abilitiesOf(view: SpeechView, voice: VoiceView | undefined, c: A
   return [
     { id: "mic", title: "Mic in chat", hint: "Talk instead of typing in any chat.", badge: hear,
       ...(c.canRecord ? {} : { note: "This browser can't record audio here." }) },
-    { id: "conversation", title: "Conversation mode", hint: "Talk back and forth, hands free.", badge: hear.tone !== "success" ? hear : talk },
+    { id: "conversation", title: "Conversation mode", hint: "Talk back and forth without pressing a key.", badge: hear.tone !== "success" ? hear : talk },
     { id: "replies", title: "Spoken replies", hint: "Managers answer out loud in a chat.",
       badge: talk.tone !== "success" ? talk : n > 0 ? { tone: "success", text: `On in ${n} ${n === 1 ? "chat" : "chats"}` } : { tone: "neutral", text: "Off · turn on in any chat" },
       ...(lacks ? { note: `This Mac has no ${lacks} voice, so it reads with its default one.` } : {}) },

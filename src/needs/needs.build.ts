@@ -14,6 +14,7 @@ import { askSay } from "../web/lib/browser.ask.words.ts";
 import { gateQuestion } from "../web/lib/browser.hands.ts";
 import { crashWords } from "../web/lib/host.words.ts";
 import type { NeedAsk, NeedItem, NeedKind,NeedsView, OwnerQuestion, SayFacts } from "./needs.types.ts";
+import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 
 // The "Needs you" list, pure (docs/plans/improve-backbone.md §3): one item per thing that waits on the owner, in one order, equal
 // approvals and paused chats folded into one card each, finished requests into one per manager, and what he put off left out. Every text is one plain line
@@ -174,7 +175,7 @@ function desktopEntry(n: NonNullable<NeedsSources["desktop"]>): Entry {
   const name = line(n.name);
   if (n.kind === "grant") {
     const lost = Object.hasOwn(DESKTOP_GRANT, name) ? { detail: `macOS turned off ${DESKTOP_GRANT[name]}.` } : {};
-    return entry("desktop", { ...base, title: "Mouse & keyboard needs a permission", ...lost, ...say("desktop-grant", { which: name }) });
+    return entry("desktop", { ...base, title: `${DESKTOP_NAME} needs a permission`, ...lost, ...say("desktop-grant", { which: name }) });
   }
   const agent = (n.agent && line(n.agent.name)) || null;
   const app = line(n.app);

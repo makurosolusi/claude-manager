@@ -3,6 +3,7 @@ import { leadTitle } from "../desktop/desktop.titles.ts";
 import type { Act, ActResult, Ask, AskDetail, Count, Reason } from "../desktop/desktop.types.ts";
 import { nearText, refusalText, type RefusalValues, tidy } from "../desktop/desktop.words.ts";
 import { type Lang, words } from "../lang/lang.ts";
+import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 
 // What the Desktop broker says: the card's sentence to the owner, and to the agent why it was refused and what to do next.
 
@@ -80,7 +81,7 @@ export const tooOld = (reason: "helper" | "bad-input", message: string): Refusal
 export const halfDone = (count: Count = {}): Refusal => ({
   ok: false,
   refused: "helper",
-  message: "The Mouse & keyboard helper stopped answering during the action, so part of it may be done. Run `desktop see` and check before you do anything else.",
+  message: `The ${DESKTOP_NAME} helper stopped answering during the action, so part of it may be done. Run \`desktop see\` and check before you do anything else.`,
   ...counted(count),
 });
 

@@ -2,9 +2,10 @@
 // newer pointer and key fields. Pure.
 import { type Act, type Edge, type Needs, SPEAKS, type Step, TEXT_MAX } from "./desktop.types.ts";
 import { tidy } from "./desktop.words.ts";
+import { DESKTOP_NAME } from "./desktop.name.ts";
 
 export const OLD_DASHBOARD = "The dashboard is older than this command. Update claude-manager. Nothing was done.";
-export const OLD_HELPER = "The Mouse & keyboard helper is older than this command. Update it in Settings. Nothing was done.";
+export const OLD_HELPER = `The ${DESKTOP_NAME} helper is older than this command. Update it in Settings. Nothing was done.`;
 
 const CONTROLS = ["set", "select", "pick", "choose"] as const;
 type Control = Extract<Act, { verb: (typeof CONTROLS)[number] }>;

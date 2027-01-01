@@ -9,6 +9,7 @@ import { call, ManagersApiError } from "./managers.client.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { pollService, runService, SERVICE_SAY, serviceError, settled } from "./service.client.ts";
 import { withToken } from "./speech.models.client.ts";
+import { DESKTOP_NAME } from "../../desktop/desktop.name.ts";
 
 // The reads and writes of the Desktop page, and the words for each state.
 
@@ -82,13 +83,13 @@ function within<T>(ms: number, go: (signal: AbortSignal) => Promise<T>): Promise
 
 export const SAY = words(
   {
-    title: "Mouse & keyboard",
+    title: DESKTOP_NAME,
     off: "Agents can use the mouse and keyboard of this Mac. You watch, and they ask before paying, sending or deleting.",
     offQuiet: "Agents can use the mouse and keyboard of this Mac while you watch.",
     offNext: "Then turn on two switches in macOS.",
-    noService: "Mouse & keyboard needs claude-manager to start by itself on this Mac.", setUp: "Set it up",
-    resetFailed: "Mouse & keyboard is off, but macOS kept the permissions. Press Try again to remove them.",
-    unsupported: "Not available on this computer yet.", unsupportedNext: "Mouse & keyboard needs a Mac with macOS 14 or newer.",
+    noService: `${DESKTOP_NAME} needs claude-manager to start by itself on this Mac.`, setUp: "Set it up",
+    resetFailed: `${DESKTOP_NAME} is off, but macOS kept the permissions. Press Try again to remove them.`,
+    unsupported: "Not available on this computer yet.", unsupportedNext: `${DESKTOP_NAME} needs a Mac with macOS 14 or newer.`,
     needsGrant: "Turn on two switches in macOS to finish.",
     oneSwitch: (what: string) => `Turn on one more switch in macOS: ${what}.`,
     lineLost: "No connection to the dashboard. To stop the agent, press Esc on the Mac.",
@@ -121,7 +122,7 @@ export const SAY = words(
     purpose: { ax: "Lets agents click and type.", screen: "Lets agents see the window they work in." } satisfies Record<Which, string>,
     findRow: "In macOS, turn on the row called \"claude-manager\" with this icon.",
     on: "On", offState: "Off", lost: (what: string) => `macOS turned off ${what}. Turn it on again.`,
-    offTitle: "Turn off Mouse & keyboard?", offBody: "Both macOS permissions are removed. To use it again, turn on both switches.",
+    offTitle: `Turn off ${DESKTOP_NAME}?`, offBody: "Both macOS permissions are removed. To use it again, turn on both switches.",
     since: (time: string) => `since ${time}`, next: "Next:", action: "Now:", picture: "Picture of the Mac", nothing: "The Mac's screen shows here while an agent works.",
     first: "The first picture is on its way.", front: "An agent works in the window in front on this Mac.", here: "The window an agent works in shows here.",
     seen: (app: string, ago: string) => `What the agent last saw in ${app}, ${ago}`,
@@ -131,7 +132,7 @@ export const SAY = words(
     notDone: (name: string) => `Not done: ${name}. Ask the agent again if you still want it.`,
     stoppedWho: (name: string, time: string) => `Stopped ${name} at ${time}.`,
     undone: (what: string) => `Not done: ${what}.`, undoneUnnamed: "Its question was not done.",
-    stale: "Not up to date, trying again.", old: "Update claude-manager to use Mouse & keyboard.", loading: "Loading Mouse & keyboard",
+    stale: "Not up to date, trying again.", old: `Update claude-manager to use ${DESKTOP_NAME}.`, loading: `Loading ${DESKTOP_NAME}`,
     note: {
       failed: "That did not work. Try again in a moment.",
       "stop-failed": "Stop did not work. Press Stop again, or press Esc on the Mac.",
@@ -141,13 +142,13 @@ export const SAY = words(
     },
   },
   {
-    title: "Mouse dan keyboard",
+    title: DESKTOP_NAME,
     off: "Agent bisa memakai mouse dan keyboard Mac ini. Anda melihatnya, dan agent bertanya dulu sebelum membayar, mengirim, atau menghapus.",
     offQuiet: "Agent bisa memakai mouse dan keyboard Mac ini, dan Anda melihatnya.",
     offNext: "Setelah itu, nyalakan dua sakelar di macOS.",
-    noService: "Mouse dan keyboard perlu claude-manager berjalan otomatis di Mac ini.", setUp: "Siapkan",
-    resetFailed: "Mouse dan keyboard sudah mati, tetapi macOS masih menyimpan izinnya. Tekan Coba lagi untuk menghapusnya.",
-    unsupported: "Belum tersedia di komputer ini.", unsupportedNext: "Mouse dan keyboard memerlukan Mac dengan macOS 14 atau lebih baru.",
+    noService: `${DESKTOP_NAME} perlu claude-manager berjalan otomatis di Mac ini.`, setUp: "Siapkan",
+    resetFailed: `${DESKTOP_NAME} sudah mati, tetapi macOS masih menyimpan izinnya. Tekan Coba lagi untuk menghapusnya.`,
+    unsupported: "Belum tersedia di komputer ini.", unsupportedNext: `${DESKTOP_NAME} memerlukan Mac dengan macOS 14 atau lebih baru.`,
     needsGrant: "Nyalakan dua sakelar di macOS untuk menyelesaikan.",
     oneSwitch: (what) => `Tinggal satu sakelar lagi di macOS: ${what}.`,
     lineLost: "Sambungan ke dashboard terputus. Untuk menghentikan agent, tekan Esc di Mac.",
@@ -179,7 +180,7 @@ export const SAY = words(
     purpose: { ax: "Agar agent bisa mengklik dan mengetik.", screen: "Agar agent bisa melihat jendela tempatnya bekerja." },
     findRow: "Di macOS, nyalakan baris bernama \"claude-manager\" dengan ikon ini.",
     on: "Aktif", offState: "Mati", lost: (what) => `macOS mematikan ${what}. Nyalakan lagi.`,
-    offTitle: "Matikan Mouse dan keyboard?", offBody: "Kedua izin macOS dihapus. Untuk memakainya lagi, nyalakan kedua sakelar.",
+    offTitle: `Matikan ${DESKTOP_NAME}?`, offBody: "Kedua izin macOS dihapus. Untuk memakainya lagi, nyalakan kedua sakelar.",
     since: (time) => `sejak ${time}`, next: "Berikutnya:", action: "Sekarang:", picture: "Gambar Mac", nothing: "Layar Mac tampil di sini saat agent bekerja.",
     first: "Gambar pertama segera muncul.", front: "Agent bekerja di jendela paling depan di Mac ini.", here: "Jendela yang sedang dikerjakan agent tampil di sini.",
     seen: (app, ago) => `Yang terakhir dilihat agent di ${app}, ${ago}`,
@@ -189,7 +190,7 @@ export const SAY = words(
     notDone: (name) => `Tidak dikerjakan: ${name}. Minta agent lagi kalau masih diperlukan.`,
     stoppedWho: (name, time) => `${name} dihentikan pukul ${time}.`,
     undone: (what) => `Tidak dikerjakan: ${what}.`, undoneUnnamed: "Yang ditanyakannya tidak dikerjakan.",
-    stale: "Data belum yang terbaru, mencoba lagi.", old: "Perbarui claude-manager untuk memakai Mouse dan keyboard.", loading: "Memuat Mouse dan keyboard",
+    stale: "Data belum yang terbaru, mencoba lagi.", old: `Perbarui claude-manager untuk memakai ${DESKTOP_NAME}.`, loading: `Memuat ${DESKTOP_NAME}`,
     note: {
       failed: "Belum berhasil. Coba lagi sebentar lagi.",
       "stop-failed": "Belum berhasil berhenti. Tekan Hentikan lagi, atau tekan Esc di Mac.",

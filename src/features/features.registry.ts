@@ -3,6 +3,8 @@
 // (features.map.ts), `guide "<owner words>"` and test/features.map.test.ts all read this table, so a feature is written once.
 // Command text sits in backticks as `claude-manager …` so guide.examples.test.ts runs it through the real parser.
 
+import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
+
 /** What the probes found on this machine; null where a probe could not tell. */
 export interface FeatureState {
   role: "laptop" | "node";
@@ -36,8 +38,8 @@ const MACHINES_NODE = "This machine is a node: `claude-manager nodes ask --title
 export const FEATURES: Feature[] = [
   { id: "browser", words: ["browser", "buka browser", "chrome", "peramban", "login web", "web page", "halaman web", "website", "browser qc", "cek tampilan", "periksa tampilan", "qc ui", "qc ux"], commands: ["browser"], pages: ["/browser"],
     line: (s) => `Browser: \`claude-manager browser open <url> --profile <profile> --task "<why>"\`, then \`wait --text <text>\`, don't repeat. Looks: \`browser qc <url>\`. Profiles: ${list(s.profiles, "none yet")}.` },
-  { id: "desktop", words: ["desktop", "mouse", "keyboard", "layar mac", "screen of this mac", "kendali mac", "control the mac"], commands: ["desktop"], pages: ["/desktop"],
-    line: () => "Mouse & keyboard: `claude-manager desktop see`, `do`." },
+  { id: "desktop", words: ["desktop", "mouse", "keyboard", "layar mac", "screen of this mac", "kendali mac", "control the mac", "hands-free", "hands free", "free hand", "freehand", "bebas tangan"], commands: ["desktop"], pages: ["/desktop"],
+    line: () => `${DESKTOP_NAME} (mouse & keyboard): \`claude-manager desktop see\`, \`do\`.` },
   { id: "telegram", words: ["telegram", "kirim ke telegram", "kirim telegram", "riwayat telegram", "test telegram", "send telegram", "tg"], commands: ["telegram"], pages: [],
     line: (s) => s.role === "node" ? "Telegram (on a node): `claude-manager nodes report --kind done --title \"<t>\" --telegram \"<text>\"`."
       : s.telegram === "linked" ? "Telegram: linked. `claude-manager telegram send --text \"<text>\"`; `claude-manager telegram photo <path>` for a screenshot, `telegram video <path>` for a `browser record` clip (save it in ~/.claude-manager/screenshots, a browser shot or a project folder)."
@@ -46,7 +48,7 @@ export const FEATURES: Feature[] = [
     line: (s) => s.role === "node" ? MACHINES_NODE
       : `Own machines (nodes): \`claude-manager nodes list\`; \`claude-manager nodes send <name> <managerId> --text "<task>"\`; \`claude-manager remotes forward add <remote> <local>:<remote-port>\` (+ list|edit|pause). ${s.machines === null ? "Registered: unknown." : s.machines.length ? `Registered: ${s.machines.join(", ")}.` : "None registered: the owner adds one with `claude-manager nodes add <name> --ssh <addr>`."} Never ssh or git remote.` },
   { id: "peers", words: ["peer", "peers", "contact", "contacts", "kontak", "chat manager lain", "manager orang lain", "perangkat teman", "call", "hubungi", "invite", "undang", "link device", "inbox", "kotak masuk"], commands: ["peers"], pages: ["/inbox"],
-    line: () => "Peers (linked devices):`claude-manager peers list`; `peers call <manager>`; `peers invite` (owner only); reply: peer_send." },
+    line: () => "Linked devices:`claude-manager peers list`; `peers call <manager>`; `peers invite` (owner only); reply: peer_send." },
   { id: "sleep", words: ["tidur", "sleep", "owner tidur", "mode tidur", "sleep mode", "malam"], commands: ["sleep"], pages: [],
     line: (s) => `Sleep: \`claude-manager sleep on --for 8h --reason "<why>"\` (max 24 h), \`sleep off\`. Now: ${s.sleep ?? "unknown"}.` },
   { id: "workspace", words: ["workspace", "chat", "ruang kerja", "obrolan", "home", "beranda", "central"], commands: [], pages: ["/workspace", "/central", "/requests"],

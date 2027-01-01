@@ -7,6 +7,7 @@ import { hasNativeBridge } from "./native.bridge.ts";
 import { useDashboardPlace } from "./remote.only.ts";
 import { CONFIG_PATH, type ConfigView } from "./settings.client.ts";
 import { chatTitle } from "./workspace.use.ts";
+import { DESKTOP_NAME } from "../../desktop/desktop.name.ts";
 
 // The dashboard as an installed app (docs/app-window.md): what this browser can offer, and the few things its own window does differently.
 // No service worker: the window always loads the current page. The last view's names and numbers are kept (view.store.ts).
@@ -118,7 +119,7 @@ export function windowTitle(route: Route, rows: readonly Pick<ManagerRow, "id" |
 }
 
 /** "mouse", "keyboard" and "claude-manager" in every language: an agent's click on a window titled with all three is refused (desktop.gate.ts). */
-const DESKTOP_TITLE = words({ title: "Mouse & keyboard · claude-manager" }, { title: "Mouse dan keyboard · claude-manager" });
+const DESKTOP_TITLE = words({ title: `${DESKTOP_NAME} (mouse & keyboard) · claude-manager` }, { title: `${DESKTOP_NAME} (mouse dan keyboard) · claude-manager` });
 
 /** The page's own title, in place of the app's name; "" keeps the name. An app window is called by the chat on screen. */
 export function pageTitle(route: Route, rows: Parameters<typeof windowTitle>[1], appWindow: boolean): string {

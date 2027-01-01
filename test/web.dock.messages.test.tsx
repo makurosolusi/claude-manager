@@ -12,6 +12,7 @@ import { resetSession } from "../src/web/lib/api.write.ts";
 import { forgetWindows } from "../src/web/lib/messages.window.ts";
 import { dockTitles } from "../src/web/lib/workspace.layout.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 // test-only fixtures
 const app = (id: string, name: string, badge: string | null): MessagesApp => ({ id, name, badge, count: badge && /^\d+$/.test(badge) ? Number(badge) : null });
@@ -271,7 +272,7 @@ describe("hiding an app", () => {
 describe("the states, with the bot not linked, linked and with an unsent message", () => {
   const at = new Date(new Date().setHours(14, 2, 0, 0)).getTime();
   const states: [string, MessagesAnswer, string, string][] = [
-    ["off", ok([], { state: "off", at: null }), "The numbers show while Mouse & keyboard is on.Open Mouse & keyboard", "Angka pesan terlihat saat Mouse dan keyboard menyala.Buka Mouse dan keyboard"],
+    ["off", ok([], { state: "off", at: null }), `The numbers show while ${DESKTOP_NAME} is on.Open ${DESKTOP_NAME}`, `Angka pesan terlihat saat ${DESKTOP_NAME} menyala.Buka ${DESKTOP_NAME}`],
     ["permission", ok([wa(null)], { state: "permission", at }), "This Mac doesn't allow reading the numbers yet.Open the permission", "Mac ini belum mengizinkan angka pesan dibaca.Buka izinnya"],
     ["failed after a good one", ok([wa(null)], { state: "failed", at }), "Not known since 14:02.", "Tidak diketahui sejak 14"],
     ["failed from the start", ok([], { state: "failed", at: null }), "Not read yet.", "Belum terbaca."],
@@ -311,7 +312,7 @@ describe("the states, with the bot not linked, linked and with an unsent message
   });
 
   test("the closed card never says that his Telegram is not linked while it is about chat apps", async () => {
-    for (const [a, words] of [[ok([], { state: "off", at: null }), "The numbers show while Mouse & keyboard is on."], [ok([]), "No chat app is running on this Mac."]] as const) {
+    for (const [a, words] of [[ok([], { state: "off", at: null }), `The numbers show while ${DESKTOP_NAME} is on.`], [ok([]), "No chat app is running on this Mac."]] as const) {
       await open(a, UNLINKED);
       expect([card.meta, card.warn]).toEqual([words, false]);
       close(); resetStore();
@@ -448,7 +449,7 @@ describe("apps on his other Mac", () => {
   });
 
   test("this Mac's own line stays above the other's rows, with its button", async () => {
-    for (const [state, line, closed] of [["permission", "This Mac doesn't allow reading the numbers yet.Open the permission", "Needs a permission"], ["off", "The numbers show while Mouse & keyboard is on.Open Mouse & keyboard", "No unread badge"], ["failed", "Not read yet.", "Couldn't be read"], ["unsupported", "", "No unread badge"]] as const) {
+    for (const [state, line, closed] of [["permission", "This Mac doesn't allow reading the numbers yet.Open the permission", "Needs a permission"], ["off", `The numbers show while ${DESKTOP_NAME} is on.Open ${DESKTOP_NAME}`, "No unread badge"], ["failed", "Not read yet.", "Couldn't be read"], ["unsupported", "", "No unread badge"]] as const) {
       await open(ok([far(tg("2"))], { state, at: null }));
       expect(said()).toStartWith(`${line}TTelegram2 unreadon air-malik`);
       expect([rows(), count(), card.meta]).toEqual([["Telegram"], "2", "Telegram 2"]);

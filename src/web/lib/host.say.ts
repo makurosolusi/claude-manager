@@ -9,6 +9,7 @@ import { askSay } from "./browser.ask.words.ts";
 import { gateQuestion } from "./browser.hands.ts";
 import { fmtInt, fmtTime } from "./format.ts";
 import { crashWords, RESTART_SAY } from "./host.words.ts";
+import { DESKTOP_NAME } from "../../desktop/desktop.name.ts";
 
 // The host's own texts in the page's language (docs/plans/indonesian-interface.md §4). The host knows no language: it sends its English
 // text with a code and plain facts, and the words for each code stand here. An English page shows the text as it was sent; so does any
@@ -79,7 +80,7 @@ export const NEED_SAY = words(
     "browser-click": (f: { agent: string | null; name: string }) => ({ title: `${f.agent === null ? "Your browser" : `${f.agent}'s browser`} needs you`, detail: gateQuestion(f.name) }),
     "browser-ask": (f: { agent: string | null; origin: string; wants: string }) => ({ title: `${f.agent === null ? "Your browser" : `${f.agent}'s browser`} needs you`, ...asked(f.origin, f.wants) }),
     "desktop-click": (f: { agent: string | null; verb?: string; name: string; app: string; leads?: string }) => ({ title: `${f.agent ?? "An agent"} asks about this Mac`, detail: desktopAsk("en", f) }),
-    "desktop-grant": (f: { which: string }) => ({ title: "Mouse & keyboard needs a permission", ...lostGrant(f.which, (name) => `macOS turned off ${name}.`, DESKTOP("en")) }),
+    "desktop-grant": (f: { which: string }) => ({ title: `${DESKTOP_NAME} needs a permission`, ...lostGrant(f.which, (name) => `macOS turned off ${name}.`, DESKTOP("en")) }),
     "question-no-permission": { detail: "Your answer does not allow a push or release by itself." },
     "task-to-check": { detail: "Finished, waits for your check." },
     "chat-stopped": (f: { exit: string | null }) => ({ title: "Stopped by an error", detail: crashWords(f.exit ?? undefined) }),
@@ -103,7 +104,7 @@ export const NEED_SAY = words(
     "browser-click": (f) => ({ title: f.agent === null ? "Browser Anda menunggu Anda" : `Browser ${f.agent} menunggu Anda`, detail: gateQuestion(f.name) }),
     "browser-ask": (f) => ({ title: f.agent === null ? "Browser Anda menunggu Anda" : `Browser ${f.agent} menunggu Anda`, ...asked(f.origin, f.wants) }),
     "desktop-click": (f) => ({ title: `${f.agent ?? "Agent"} bertanya soal Mac ini`, detail: desktopAsk("id", f) }),
-    "desktop-grant": (f) => ({ title: "Mouse dan keyboard perlu izin", ...lostGrant(f.which, (name) => `macOS mematikan ${name}.`, DESKTOP("id")) }),
+    "desktop-grant": (f) => ({ title: `${DESKTOP_NAME} perlu izin`, ...lostGrant(f.which, (name) => `macOS mematikan ${name}.`, DESKTOP("id")) }),
     "question-no-permission": { detail: "Jawaban Anda tidak otomatis mengizinkan push atau rilis." },
     "task-to-check": { detail: "Selesai, menunggu pemeriksaan Anda." },
     "chat-stopped": (f) => ({ title: "Berhenti karena error", detail: crashWords(f.exit ?? undefined) }),

@@ -20,6 +20,7 @@ import { boxSends } from "../src/web/lib/screen.gate.ts";
 import { runTyped, type TypedDeps } from "../src/web/lib/screen.typed.ts";
 import { useWorkspaceSend } from "../src/web/lib/workspace.send.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 // T-2674: the on screen mode at the message box, and what a typed order did and answered.
 
@@ -143,10 +144,10 @@ describe("turning it on by hand", () => {
     return chip();
   };
 
-  test("refused because Mouse & keyboard is off: one sentence with a link to it, gone after 6 s", async () => {
+  test("refused because Hands-free is off: one sentence with a link to it, gone after 6 s", async () => {
     const timers = held();
     const out = await refusedWith("off");
-    expect(out).toContain("Mouse &amp; keyboard is off.");
+    expect(out).toContain(`${DESKTOP_NAME} is off.`);
     expect(out).toContain('href="#/desktop"');
     expect(out).toContain('role="alert"');
     expect(REFUSED_MS).toBe(6_000);
@@ -159,7 +160,7 @@ describe("turning it on by hand", () => {
     await refusedWith("off");
     const out = await refusedWith("busy", "coder");
     expect(out).toContain("Coder is using the Mac.");
-    expect(out).not.toContain("Mouse &amp; keyboard is off");
+    expect(out).not.toContain(`${DESKTOP_NAME} is off`);
     expect(out).not.toContain("href=");
     expect(chip("m2")).toBe("");
     timers.at(-1)!();
@@ -444,7 +445,7 @@ describe("after Stop", () => {
     }
   });
 
-  test("Allow again makes the call of the Mouse & keyboard page and says to click on the card", async () => {
+  test("Allow again makes the call of the Hands-free page and says to click on the card", async () => {
     setScreenMode("m1", { ...MODE, waits: "stopped" });
     answer = { orders: [] };
     await mounted(<ScreenChip managerId="m1" onLeft={() => {}} />, async (box) => {

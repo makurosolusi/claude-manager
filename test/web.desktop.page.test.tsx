@@ -11,6 +11,7 @@ import { fmtClock } from "../src/web/lib/format.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 import { DesktopScreen } from "../src/web/pages/desktop.page.tsx";
 import { installTinyDom, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 const NOW = 1_000_000;
 const LONG = "A very long agent name that goes on and on for sixty chars!!";
@@ -267,7 +268,7 @@ describe("failures", () => {
     expect(stale).toContain("Ready. No agent is using it.");
     expect(stale).toContain("Not up to date, trying again.");
     const old = draw(view(status(), { old: true }));
-    expect(old).toContain("Update claude-manager to use Mouse &amp; keyboard.");
+    expect(old).toContain(`Update claude-manager to use ${DESKTOP_NAME}.`);
     expect(buttons(old)).toEqual([]);
   });
 });
@@ -468,5 +469,5 @@ describe("store", () => {
 test("#/desktop shows the page", async () => {
   await preloadAt("#/desktop");
   const el = renderPage({ path: "/desktop", params: new URLSearchParams() }, { since: "", range: "30d", dataVersion: 0 });
-  expect(renderToStaticMarkup(<>{el}</>)).toContain("Mouse &amp; keyboard");
+  expect(renderToStaticMarkup(<>{el}</>)).toContain(DESKTOP_NAME);
 });

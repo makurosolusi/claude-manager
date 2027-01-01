@@ -1,6 +1,7 @@
 import { type Helper, HelperError } from "../desktop/desktop.client.ts";
 import type { BrokerDeps } from "./desktop.deps.ts";
 import type { Link } from "./desktop.link.ts";
+import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 
 // The pictures the owner watches an agent's work by: of the window worked in behind his, else of the display. One at a time.
 
@@ -82,7 +83,7 @@ export function createLive(deps: Pick<BrokerDeps, "now">, link: Pick<Link, "live
   /** Takes a picture of what is worked in, as soon as one may begin. */
   async function next(): Promise<{ works: Works | null; frame: Frame }> {
     for (;;) {
-      if (!owner.on()) throw new HelperError("off", "Mouse & keyboard is off");
+      if (!owner.on()) throw new HelperError("off", `${DESKTOP_NAME} is off`);
       const helper = await link.ensure();
       if (taking) {
         await taking;
@@ -91,7 +92,7 @@ export function createLive(deps: Pick<BrokerDeps, "now">, link: Pick<Link, "live
       owner.sync();
       const works = owner.worksIn();
       // An older helper does not know the field: its display would pass for that window.
-      if (works && !link.fits()) throw new HelperError("helper", "the Mouse & keyboard helper has another version and cannot take a picture of one window");
+      if (works && !link.fits()) throw new HelperError("helper", `the ${DESKTOP_NAME} helper has another version and cannot take a picture of one window`);
       const rest = works ? restOf(works) : 0;
       if (rest === 0) return { works, frame: await take(helper, works) };
       waiting++;
@@ -109,7 +110,7 @@ export function createLive(deps: Pick<BrokerDeps, "now">, link: Pick<Link, "live
     async frame() {
       for (let i = 0; i < TRIES; i++) {
         const { works, frame } = await next();
-        if (!owner.on()) throw new HelperError("off", "Mouse & keyboard is off");
+        if (!owner.on()) throw new HelperError("off", `${DESKTOP_NAME} is off`);
         if (isStill(works)) return { ...frame, app: works?.app ?? null };
       }
       throw new HelperError("changed", "the window agents work in changed while its picture was taken");

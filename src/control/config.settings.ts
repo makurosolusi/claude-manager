@@ -13,6 +13,7 @@ import { soundSettingsOf } from "../sounds/sounds.config.ts";
 import { SOUND_EVENTS, SOUND_KEYS, SOUND_VOLUME_RANGE } from "../sounds/sounds.types.ts";
 import { DEFAULT_LOG_DETAIL, LOG_DETAILS } from "../policy/audit.detail.ts";
 import { DEFAULT_DASHBOARD_PORT } from "../server/dashboard.api.ts";
+import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 
 // Every user-facing setting of config.json in one table: type, range, default, meaning, when it applies, and where a write
 // goes. A key the page can change is written by the page's own operation; the rest go through `applyConfig`.
@@ -117,7 +118,7 @@ export const SETTINGS: readonly Setting[] = [
 /** Keys of config.json set by other commands, so `config list` can say where. */
 export const CONFIG_ELSEWHERE: Readonly<Record<string, string>> = {
   hiddenProjects: "projects hide", privateProjects: "projects private", roleModels: "roles set", customRoles: "agents create", roleOverrides: "agents edit",
-  disabledRoles: "agents disable", policy: "policy", desktop: "the dashboard's Mouse & keyboard page", smart: "smart.* keys above", tiers: "tiers.* keys above", statusLine: "statusline use",
+  disabledRoles: "agents disable", policy: "policy", desktop: `the dashboard's ${DESKTOP_NAME} page`, smart: "smart.* keys above", tiers: "tiers.* keys above", statusLine: "statusline use",
   migrations: "none: kept by claude-manager so an old default is unset once",
   tiersAuto: "none: in memory only, never stored",
   tiersPinned: "tiers.* keys above (tiers you picked a model for; latest removes one)",

@@ -12,6 +12,7 @@ import { mergeItems } from "../src/web/lib/palette.sources.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { activeNav, crumbs, NAV_GROUPS, navPlace, showCrumbs, showRange, showsCost, stripFor } from "../src/web/lib/shell.routes.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 // The managers socket (behind the nav badge) reads `location` when first created during render.
 const g = globalThis as { location?: unknown };
@@ -52,7 +53,7 @@ test("every old and new hash renders its own page, never the 404; an unknown one
 
 test("nav has 13 items with Workspace first; sections list their tabs; Team counts what waits, Schedule the due reminders", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => [i.label, ...(i.tabs?.map((t) => t.label) ?? [])])])).toEqual([
-    ["Work", [["Workspace"], ["Central"], ["Tasks"], ["My requests"], ["Browser"], ["Mouse & keyboard"], ["Inbox"]]],
+    ["Work", [["Workspace"], ["Central"], ["Tasks"], ["My requests"], ["Browser"], [DESKTOP_NAME], ["Inbox"]]],
     ["Manage", [["Team", "Managers", "Live sessions", "Work overview", "Agents", "Divisions", "Tools"], ["Schedule", "Reminders", "Scheduled jobs"], ["Knowledge", "Notes", "Memory"]]],
     ["Insight", [["Activity"], ["Usage", "Overview", "Projects", "Sessions"], ["Devices", "Machine", "Remotes"]]],
   ]);

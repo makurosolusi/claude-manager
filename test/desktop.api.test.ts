@@ -10,6 +10,7 @@ import type { BrokerDeps } from "../src/server/desktop.deps.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 // The Desktop routes on a real broker with a fake helper. What the broker decides is tested in desktop.broker.test.ts.
 
@@ -240,7 +241,7 @@ describe('the choice "nothing"', () => {
   test("an agent gets 403, and while it is off everybody on this Mac 409", async () => {
     expect((await post("choose", { ask: "nothing" }, { by: "manager:abcdef123456" })).status).toBe(403);
     enabled = false;
-    expect(await post("choose", { ask: "nothing" })).toEqual({ status: 409, body: { error: "Turn on Mouse & keyboard first.", code: "off" } });
+    expect(await post("choose", { ask: "nothing" })).toEqual({ status: 409, body: { error: `Turn on ${DESKTOP_NAME} first.`, code: "off" } });
     expect([card, stored]).toEqual([null, "risky"]);
   });
 
@@ -332,7 +333,7 @@ test("open and repair check their permission name and need the feature on", asyn
   expect((await post("open", { which: "ax" })).status).toBe(200);
   expect((await post("repair", {})).status).toBe(400);
   enabled = false;
-  expect(await post("open", { which: "ax" })).toMatchObject({ status: 409, body: { error: "Mouse & keyboard is off" } });
+  expect(await post("open", { which: "ax" })).toMatchObject({ status: 409, body: { error: `${DESKTOP_NAME} is off` } });
 });
 
 test("a Stop, then off and on over the page's routes: still stopped while Accessibility is on", async () => {

@@ -22,6 +22,7 @@ import { actLimitMs, type Acted, type ActOptions, type Mark, pinned, type Turn }
 import { createTidy, newReport } from "./desktop.tidy.ts";
 import { createWatch } from "./desktop.watch.ts";
 import { pressOf, settle as settled, type Settled } from "./desktop.witness.ts";
+import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 
 // Decides whether an agent may use this Mac's mouse and keyboard right now (docs/plans/desktop-build-t2081.md, section 10).
 // Everything is in memory except the Stop. A doubt refuses: nothing here ever lets an action go because a check failed.
@@ -237,7 +238,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   function request<T>(m: HelperMethod, fields: Record<string, unknown>, timeoutMs?: number): Promise<T> {
     const helper = link.live(), at = deps.now();
     // All that is asked this way makes the helper watch the owner's hand.
-    return helper ? cuttable(helper.call<T>(m, fields, timeoutMs).then((r) => (watch.heard(helper, at), r))) : Promise.reject(new HelperError("helper", `${m}: the connection to the Mouse & keyboard helper is closed`));
+    return helper ? cuttable(helper.call<T>(m, fields, timeoutMs).then((r) => (watch.heard(helper, at), r))) : Promise.reject(new HelperError("helper", `${m}: the connection to the ${DESKTOP_NAME} helper is closed`));
   }
 
   const mark = (): Mark => ({ epoch, breaks, hands });
@@ -1282,8 +1283,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
 
   async function enable(): Promise<EnableResult> {
     sync();
-    if (!deps.supported()) return { ok: false, why: "unsupported", detail: "Mouse & keyboard needs a Mac with macOS 14 or newer." };
-    if (!deps.supervised()) return { ok: false, why: "no-service", detail: "Mouse & keyboard needs the dashboard to run as a service on this Mac." };
+    if (!deps.supported()) return { ok: false, why: "unsupported", detail: `${DESKTOP_NAME} needs a Mac with macOS 14 or newer.` };
+    if (!deps.supervised()) return { ok: false, why: "no-service", detail: `${DESKTOP_NAME} needs the dashboard to run as a service on this Mac.` };
     if (on() && lock.holder()) return { ok: true }; // a new helper now would cut the agent's work
     const { enabled, broken } = settings();
     link.close();

@@ -3,16 +3,17 @@ import { hashHref, withParams } from "./hash.route.ts";
 import { NAV_ICON } from "./icon.map.ts";
 import { hears } from "./shortcuts.keys.ts";
 import { words } from "../../lang/lang.ts";
+import { DESKTOP_NAME } from "../../desktop/desktop.name.ts";
 
 /** The left bar's own names, in the page's language when drawn. */
 const SAY = words(
   { work: "Work", workspace: "Workspace", central: "Central", tasks: "Tasks", myRequests: "My requests", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings", managers: "Managers", agents: "Agents", divisions: "Divisions", tools: "Tools", hire: "Hire",
     reminders: "Reminders", jobs: "Scheduled jobs", notes: "Notes", memory: "Memory", overview: "Overview", projects: "Projects", sessions: "Sessions", machine: "Machine", remotes: "Remotes",
-    connect: "Connect a device", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Needs you", brain: "Brain", global: "Global", live: "Live sessions", roles: "Roles", market: "Market", notFound: "Not found", chat: "Chat", manager: "Manager", job: "Scheduled job", desktop: "Mouse & keyboard" },
+    connect: "Connect a device", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Needs you", brain: "Brain", global: "Global", live: "Live sessions", roles: "Roles", market: "Market", notFound: "Not found", chat: "Chat", manager: "Manager", job: "Scheduled job", desktop: DESKTOP_NAME },
   {
     // Menu and tab names are English in both languages (docs/plans/indonesian-interface.md, section 10); only what names no place is translated.
-    // Except Mouse & keyboard, which the owner asked for in both (docs/plans/desktop-build-t2081.md, section 12, rule 19).
-    desktop: "Mouse dan keyboard",
+    // Hands-free is a feature's name, the same in both languages (src/desktop/desktop.name.ts).
+    desktop: DESKTOP_NAME,
     reminders: "Reminders", jobs: "Scheduled jobs", notes: "Notes", memory: "Memory", overview: "Overview", projects: "Projects", sessions: "Sessions", machine: "Machine", remotes: "Remotes",
     connect: "Hubungkan perangkat", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Menunggu Anda", brain: "Brain", global: "Global", live: "Live sessions", roles: "Roles", market: "Market", notFound: "Tidak ditemukan", chat: "Chat", manager: "Manager", job: "Scheduled job",
     work: "Work", workspace: "Workspace", central: "Central", tasks: "Tasks", myRequests: "My requests", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings", managers: "Managers", agents: "Agents", divisions: "Divisions", tools: "Tools", hire: "Hire" },
@@ -24,6 +25,8 @@ const OLD_ID_NAMES: Partial<Record<keyof ReturnType<typeof SAY>, string>> = {
   activity: "Aktivitas", usage: "Pemakaian", devices: "Perangkat", settings: "Pengaturan", agents: "Agen", divisions: "Divisi", tools: "Alat", hire: "Rekrut", reminders: "Pengingat", jobs: "Tugas terjadwal",
   notes: "Catatan", memory: "Ingatan", overview: "Ringkasan", projects: "Proyek", sessions: "Sesi", machine: "Komputer", remotes: "Jarak jauh", faces: "Wajah bot", whatsnew: "Yang baru",
   workOverview: "Ringkasan kerja", brain: "Otak", live: "Langsung", roles: "Peran", market: "Pasar",
+  // Every earlier name of Hands-free, both languages.
+  desktop: "Mouse & keyboard Mouse dan keyboard Free hand Bebas tangan",
 };
 
 /** `labels` (as drawn now) in both languages and by their old Indonesian names, so the quick search finds a page by any of them. */

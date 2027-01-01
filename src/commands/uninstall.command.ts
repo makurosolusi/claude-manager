@@ -16,6 +16,7 @@ import { assertOwnerUninstalls } from "../policy/policy.owner.ts";
 import { removeServiceIfInstalled } from "../service/service.manager.ts";
 import type { Command } from "./command.types.ts";
 import { stopRunningHost } from "./host.command.ts";
+import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 
 /** `env` is a test seam. */
 export async function runUninstall(args: string[], deps: { env?: NodeJS.ProcessEnv } = {}): Promise<number> {
@@ -34,7 +35,7 @@ export async function runUninstall(args: string[], deps: { env?: NodeJS.ProcessE
     const caller = callerOf(deps.env);
     if (caller.agent) assertOwnerUninstalls(await loadConfig(), caller);
     const left = await removeDesktop();
-    if (left.length) console.log(`Mouse & keyboard was not removed completely:\n  ${left.join("\n  ")}`);
+    if (left.length) console.log(`${DESKTOP_NAME} was not removed completely:\n  ${left.join("\n  ")}`);
   }
   // One lock for the whole write phase (uninstall.service never takes it, so nothing re-enters).
   const write = async () => {

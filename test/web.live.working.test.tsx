@@ -19,6 +19,7 @@ import { navLive } from "../src/web/lib/nav.live.ts";
 import { isRunning, isWorkingShortcut, workingTree } from "../src/web/lib/presence.menu.ts";
 import { keyLabel } from "../src/web/lib/shortcuts.keys.ts";
 import { isNotesShortcut } from "../src/web/lib/notes.float.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 const NOW = Date.parse("2026-12-18T10:10:00.000Z");
 const rec = (id: string, over: Partial<ManagerRow> = {}): ManagerRow => ({
@@ -129,7 +130,7 @@ describe("an agent using the Mac, in the side menu", () => {
       await settle();
     };
     const pass = async (ms: number) => { for (let t = 0; t < ms; t += 1_000) { jest.advanceTimersByTime(1_000); await settle(); } };
-    // What the Mouse & keyboard link reads as: its label, the words read out, and the shown count.
+    // What the Hands-free link reads as: its label, the words read out, and the shown count.
     const find = (n: Node): Node | undefined => (n.nodeName === "A" && (n as Element).getAttribute("href")!.startsWith("#/desktop") ? n : [...n.childNodes].map(find).find(Boolean));
     const entry = () => find(box)!.textContent!;
     try {
@@ -164,7 +165,7 @@ describe("an agent using the Mac, in the side menu", () => {
     for (const answer of [{ status: 404 }, { status: 403 }, { body: {} }, { body: { working: "yes" } }]) {
       await menu(answer, [], async (m) => {
         expect(m.asked()).toBe(1);
-        expect(m.entry()).toBe("Mouse & keyboard");
+        expect(m.entry()).toBe(DESKTOP_NAME);
       });
     }
   });
@@ -196,7 +197,7 @@ describe("an agent using the Mac, in the side menu", () => {
       m.using.body = { working: false };
       await m.pass(5_000);
       expect(m.asked()).toBe(3);
-      expect(m.entry()).toBe("Mouse & keyboard");
+      expect(m.entry()).toBe(DESKTOP_NAME);
       await m.pass(10_000);
       expect(m.asked()).toBe(3);
     });

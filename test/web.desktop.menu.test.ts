@@ -3,6 +3,7 @@ import { linkMap } from "../src/control/open.links.ts";
 import { judge } from "../src/desktop/desktop.gate.ts";
 import type { Act } from "../src/desktop/desktop.types.ts";
 import { FEATURES, routeOf } from "../src/features/features.registry.ts";
+import { topicOf } from "../src/guide/guide.topics.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { NeedItem, NeedKind } from "../src/needs/needs.types.ts";
 import { needIcon } from "../src/web/components/needs.mark.tsx";
@@ -13,6 +14,7 @@ import { needRow, type RowInputs } from "../src/web/lib/overview.suggest.ts";
 import { mergeItems } from "../src/web/lib/palette.sources.ts";
 import { NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
 import { titleFor } from "../src/web/lib/tab.status.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 // Where the owner finds Desktop outside its own page: menu, search, "Needs you", the tab title and the maps.
 
@@ -29,9 +31,9 @@ describe("the menu and the search", () => {
   test("it stands right after Browser, in the same group, named in the page's language", () => {
     const work = NAV_GROUPS[0]!.items;
     const at = work.findIndex((i) => i.path === "/browser") + 1;
-    expect([work[at]!.path, work[at]!.label]).toEqual(["/desktop", "Mouse & keyboard"]);
+    expect([work[at]!.path, work[at]!.label]).toEqual(["/desktop", DESKTOP_NAME]);
     setCurrentLang("id");
-    expect(work[at]!.label).toBe("Mouse dan keyboard");
+    expect(work[at]!.label).toBe(DESKTOP_NAME);
   });
   test("the search finds it by its English and Indonesian words, also the old name", () => {
     for (const lang of ["en", "id"] as const) {
@@ -42,9 +44,12 @@ describe("the menu and the search", () => {
     }
   });
   test("the link map and the feature map name the page and the command", async () => {
-    expect((await linkMap()).find((r) => r.path === "/desktop")).toMatchObject({ sidebar: "Work > Mouse & keyboard", command: "claude-manager desktop see" });
+    expect((await linkMap()).find((r) => r.path === "/desktop")).toMatchObject({ sidebar: `Work > ${DESKTOP_NAME}`, command: "claude-manager desktop see" });
     expect(FEATURES.find((f) => f.id === "desktop")).toMatchObject({ commands: ["desktop"], pages: ["/desktop"] });
     expect(routeOf("pakai mouse saya")?.id).toBe("desktop");
+    for (const words of ["hands-free", "hands free", "free hand", "freehand", "bebas tangan"]) {
+      expect([words, routeOf(words)?.id, topicOf(words)]).toEqual([words, "desktop", "desktop"]);
+    }
   });
 });
 
@@ -53,14 +58,14 @@ describe("Needs you", () => {
     setCurrentLang("id");
     expect(sayOf(item({ say: click(AGENT) }))).toEqual({ title: `${AGENT} bertanya soal Mac ini`, detail: 'Klik "Send "now"" di Mail "Work"?' });
     expect(sayOf(item({ say: click(null) })).title).toBe("Agent bertanya soal Mac ini");
-    expect(sayOf(item({ say: grant("ax") }))).toEqual({ title: "Mouse dan keyboard perlu izin", detail: "macOS mematikan Aksesibilitas." });
+    expect(sayOf(item({ say: grant("ax") }))).toEqual({ title: `${DESKTOP_NAME} perlu izin`, detail: "macOS mematikan Aksesibilitas." });
     expect(sayOf(item({ say: grant("screen") })).detail).toBe("macOS mematikan Perekaman Layar.");
   });
   test("the English texts", () => {
     const say = NEED_SAY("en");
     expect(say["desktop-click"]!(click("Max").facts)).toEqual({ title: "Max asks about this Mac", detail: 'Click "Send "now"" in Mail "Work"?' });
     expect(say["desktop-click"]!(click(null).facts).title).toBe("An agent asks about this Mac");
-    expect(say["desktop-grant"]!(grant("ax").facts)).toEqual({ title: "Mouse & keyboard needs a permission", detail: "macOS turned off Accessibility." });
+    expect(say["desktop-grant"]!(grant("ax").facts)).toEqual({ title: `${DESKTOP_NAME} needs a permission`, detail: "macOS turned off Accessibility." });
     expect(say["desktop-grant"]!(grant("screen").facts).detail).toBe("macOS turned off Screen Recording.");
   });
   test("each verb has its word; an unknown or missing one still asks", () => {
@@ -89,14 +94,14 @@ describe("Needs you", () => {
   });
   test("a permission this page does not know is not named", () => {
     setCurrentLang("id");
-    expect(sayOf(item({ say: grant("camera") }))).toEqual({ title: "Mouse dan keyboard perlu izin", detail: undefined });
+    expect(sayOf(item({ say: grant("camera") }))).toEqual({ title: `${DESKTOP_NAME} perlu izin`, detail: undefined });
   });
   test("the button answers a question and opens the page for a permission", () => {
     expect(needRow(item({ say: click("Max") }), inputs).link).toEqual({ label: "Answer", href: "#/desktop" });
-    expect(needRow(item({ say: grant("ax") }), inputs).link).toEqual({ label: "Open Mouse & keyboard", href: "#/desktop" });
+    expect(needRow(item({ say: grant("ax") }), inputs).link).toEqual({ label: `Open ${DESKTOP_NAME}`, href: "#/desktop" });
     setCurrentLang("id");
     expect(needRow(item({ say: click("Max") }), inputs).link!.label).toBe("Jawab");
-    expect(needRow(item({ say: grant("ax") }), inputs).link!.label).toBe("Buka Mouse dan keyboard");
+    expect(needRow(item({ say: grant("ax") }), inputs).link!.label).toBe(`Buka ${DESKTOP_NAME}`);
   });
   test("a kind from a newer host shows with its plain title and no button of its own", () => {
     const unknown = item({ kind: "from-later" as NeedKind, say: { code: "from-later", facts: {} } });
@@ -113,9 +118,9 @@ describe("the tab title", () => {
     const click: Act = { verb: "click", snap: "s1", at: { ref: 1 } };
     const target = { role: "AXButton", subrole: "", name: "Yes", help: "", context: [], secure: false, trash: false };
     const on = (title: string) => judge(click, { hash: "h1", spot: "p1", pid: 1, app: "Safari", bundleId: "com.apple.Safari", title, target }, new Set(), { id: "a-1", name: "Ana" });
-    for (const [lang, name] of [["en", "Mouse & keyboard"], ["id", "Mouse dan keyboard"]] as const) {
+    for (const [lang, words] of [["en", "mouse & keyboard"], ["id", "mouse dan keyboard"]] as const) {
       setCurrentLang(lang);
-      for (const appWindow of [false, true]) expect(pageTitle(at("#/desktop"), [], appWindow)).toBe(`${name} · claude-manager`);
+      for (const appWindow of [false, true]) expect(pageTitle(at("#/desktop"), [], appWindow)).toBe(`${DESKTOP_NAME} (${words}) · claude-manager`);
       const counted = titleFor({ mode: "needs", count: 2 }, pageTitle(at("#/desktop"), [], false));
       expect(counted).toStartWith("! 2 ");
       for (const title of [pageTitle(at("#/desktop"), [], false), counted]) expect(on(title)).toEqual({ refuse: "never" });

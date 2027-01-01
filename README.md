@@ -60,7 +60,7 @@ The sidebar has three groups, with **Settings** at the foot:
 
 | Group | Pages |
 |---|---|
-| Work | **Workspace**: chat with Claude or a manager, with Files, Editor, Changes, Terminal and Browser beside it. **Central**: one partner across all projects; opens on what waits for you today. **Tasks** and **My requests**: what is being done and what you asked for. **Browser**: every browser your agents have open. **Mouse & keyboard**: what agents do in the apps of your Mac. **Inbox**: managers, friends, your other devices and Telegram. |
+| Work | **Workspace**: chat with Claude or a manager, with Files, Editor, Changes, Terminal and Browser beside it. **Central**: one partner across all projects; opens on what waits for you today. **Tasks** and **My requests**: what is being done and what you asked for. **Browser**: every browser your agents have open. **Hands-free**: what agents do in the apps of your Mac. **Inbox**: managers, friends, your other devices and Telegram. |
 | Manage | **Team**: managers, live sessions, agents, divisions and tools. **Schedule**: reminders and scheduled jobs. **Knowledge**: notes and what managers remember. |
 | Insight | **Activity**: what happened. **Usage**: estimated cost, projects and sessions. **Devices**: this machine and your remotes. |
 
@@ -108,7 +108,7 @@ A job never pushes or deploys. See [Divisions](docs/divisions.md), [Jobs](docs/j
 - **Shows progress.** See what a manager does now, and the live output of its background commands ([details](docs/dashboard.md#what-a-manager-is-doing-now)).
 - **Watches spending.** You get a notice; pausing at a limit is off until you turn it on ([details](docs/managers.md#smart-routing-and-budgets)).
 - **Uses a real browser.** Agents browse in Chrome with saved logins; you can take over. One command checks how a page looks on a phone, a tablet and a desktop ([Browser](docs/browser.md)).
-- **Uses your Mac.** Agents can click and type in the apps of your Mac, also in a window behind yours; off until you turn it on, with a Stop button and a question before risky steps ([Mouse & keyboard](docs/desktop.md)).
+- **Uses your Mac.** Agents can click and type in the apps of your Mac, also in a window behind yours; off until you turn it on, with a Stop button and a question before risky steps ([Hands-free](docs/desktop.md)).
 - **Reaches you.** Sounds ([sounds](docs/cli.md#sounds)), your own Telegram bot ([Telegram](docs/telegram.md)) and voice, which runs on your own computer, free and without a key ([voice](docs/configuration.md#manager-voice)).
 - **Looks after the machine.** It says whether your computer is fine and what is worth doing, one button each, with a trash to restore from (not on Windows, [details](docs/dashboard.md#the-machine-page)).
 
@@ -154,7 +154,7 @@ Releases have the command-line program and installers, no desktop app. On a Mac 
 - [Dashboard](docs/dashboard.md) and [the dashboard as an app](docs/app-window.md)
 - [Managers](docs/managers.md), [Divisions](docs/divisions.md), [Jobs](docs/jobs.md), [Market](docs/market.md)
 - [Protection](docs/policy.md), [Configuration](docs/configuration.md), [Service mode](docs/service.md)
-- [Browser](docs/browser.md), [Mouse & keyboard](docs/desktop.md), [Notes](docs/notes.md), [Telegram](docs/telegram.md), [Feedback](docs/feedback.md)
+- [Browser](docs/browser.md), [Hands-free](docs/desktop.md), [Notes](docs/notes.md), [Telegram](docs/telegram.md), [Feedback](docs/feedback.md)
 - [Usage analytics and privacy](docs/privacy.md), [Troubleshooting](docs/troubleshooting.md)
 - [Development and releasing](docs/development.md), [Roadmap](docs/ROADMAP.md), [Changelog](CHANGELOG.md)
 

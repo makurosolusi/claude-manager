@@ -9,6 +9,7 @@ import { type DesktopDeps, desktopAppPath, desktopPlistPath, desktopSocketPath, 
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { useTempHome } from "./test.home.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 const ctx = useTempHome();
 const ID = "com.makuro.claude-manager.desktop";
@@ -355,7 +356,7 @@ describe("disable and remove", () => {
       await install(resolveTarget("user"), await loadConfig());
       expect(await runUninstall([], { env: {} })).toBe(0);
       expect(order[0]).toBe("remove");
-      expect(order[1]).toBe("Mouse & keyboard was not removed completely:\n  the app stays");
+      expect(order[1]).toBe(`${DESKTOP_NAME} was not removed completely:\n  the app stays`);
       expect(order.join("\n")).toContain("Uninstalled (user scope)");
       order.length = 0;
       await install(resolveTarget("user"), await loadConfig());

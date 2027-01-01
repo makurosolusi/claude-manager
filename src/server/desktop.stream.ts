@@ -1,5 +1,6 @@
 import type { Upstream, UpstreamEvents } from "./browser.frames.ts";
 import type { desktop } from "./desktop.broker.ts";
+import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 
 // The live picture of the Mac as an upstream of the browser hub (docs/plans/desktop-build-t2081.md section 5): one capture at
 // a time, the next only after the last was taken on, nothing queued and nothing written to disk. It only shows: no input.
@@ -61,7 +62,7 @@ export function openDesktopUpstream(on: UpstreamEvents, o: { source: DesktopSour
   function failed(err: Error & { code?: unknown }) {
     if (err.code === "off") {
       stop();
-      return on.ended("Mouse & keyboard is off");
+      return on.ended(`${DESKTOP_NAME} is off`);
     }
     // A lasting failure is one line, not one every retry.
     if (err.message !== failure) console.warn(`dashboard: live picture of this Mac failed, trying again: ${(failure = err.message)}`);

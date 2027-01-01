@@ -9,6 +9,7 @@ import { realBrokerDeps } from "../src/server/desktop.deps.ts";
 import { A, act, B, click, makeRig, probeOf, type Rig, see, target, wait, why as ended } from "./desktop.rig.ts";
 import { snapshotFor } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 // `desktop yes`: a manager chat answers a question that only closes something. The numbers are the cases of the brief (task #724).
 
@@ -53,7 +54,7 @@ describe("desktop yes", () => {
     expect(r.broker.view().ask).toBeNull();
     expect(r.rig.last("card-close")).toEqual({ ask: held.id });
     expect(r.rig.audits.at(-1)).toMatchObject({ verb: "answer", decision: "allow", agent: A, app: "Terminal", byManager: true });
-    expect(r.rig.manager.decisions).toMatchObject([{ project: "/work/a", managerId: A.id, decision: "granted", reason: WHY, summary: "Mouse & keyboard: Quit Terminal?" }]);
+    expect(r.rig.manager.decisions).toMatchObject([{ project: "/work/a", managerId: A.id, decision: "granted", reason: WHY, summary: `${DESKTOP_NAME}: Quit Terminal?` }]);
     expect(JSON.stringify(r.rig.manager.decisions)).not.toContain("secret title");
     expect(await wait(r)).toEqual({ ok: true });
     expect(ended(await press(r, "cmd+q"))).toBe("ok");

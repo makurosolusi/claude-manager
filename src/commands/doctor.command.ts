@@ -36,6 +36,7 @@ import { checkPs } from "./doctor.proc.ts";
 import { checkSounds } from "./doctor.sounds.ts";
 import { checkSmart } from "./doctor.smart.ts";
 import { type ClaudeVersion, type DoctorCheck, type Fixer, fixRun, tryFix } from "./doctor.types.ts";
+import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 
 /** Same budget as the host's read (claude.update.ts): a cold `--version` can take seconds. */
 const CLAUDE_VERSION_TIMEOUT_MS = 15_000;
@@ -140,17 +141,17 @@ export async function checkDesktop(
 ): Promise<DoctorCheck[]> {
   if (config.desktop?.enabled !== true) return [];
   const version = installed();
-  const again = "Fix: turn Mouse & keyboard off and on again on the dashboard's Mouse & keyboard page";
-  if (!version) return [{ ok: false, label: `Mouse & keyboard: on, but the helper app is missing. ${again}` }];
+  const again = `Fix: turn ${DESKTOP_NAME} off and on again on the dashboard's ${DESKTOP_NAME} page`;
+  if (!version) return [{ ok: false, label: `${DESKTOP_NAME}: on, but the helper app is missing. ${again}` }];
   try {
     const want = await bundled();
-    const old: DoctorCheck[] = want === version ? [] : [{ ok: true, label: "Mouse & keyboard: An older helper is still running; it is replaced by itself as soon as no question is open." }];
+    const old: DoctorCheck[] = want === version ? [] : [{ ok: true, label: `${DESKTOP_NAME}: An older helper is still running; it is replaced by itself as soon as no question is open.` }];
     const { grants } = await read();
     const yes = (b: boolean) => (b ? "yes" : "no");
     const all = grants.ax && grants.screen;
-    return [...old, { ok: all || "warn", label: `Mouse & keyboard: on, helper ${version}, Accessibility ${yes(grants.ax)}, Screen Recording ${yes(grants.screen)}${all ? "" : ". Fix: open the dashboard's Mouse & keyboard page and follow the permission steps"}` }];
+    return [...old, { ok: all || "warn", label: `${DESKTOP_NAME}: on, helper ${version}, Accessibility ${yes(grants.ax)}, Screen Recording ${yes(grants.screen)}${all ? "" : ". Fix: open the dashboard's ${DESKTOP_NAME} page and follow the permission steps"}` }];
   } catch (err) {
-    return [{ ok: "warn", label: `Mouse & keyboard: on, helper ${version}, permissions unknown (${(err as Error).message}). ${fixRun("claude-manager service restart")}` }];
+    return [{ ok: "warn", label: `${DESKTOP_NAME}: on, helper ${version}, permissions unknown (${(err as Error).message}). ${fixRun("claude-manager service restart")}` }];
   }
 }
 
@@ -181,7 +182,7 @@ export const doctorCommand: Command = {
     const noPs = checkPs();
     if (noPs.length) sections.push(["System", noPs]);
     const desktop = await checkDesktop(config);
-    if (desktop.length) sections.push(["Mouse & keyboard", desktop]);
+    if (desktop.length) sections.push([DESKTOP_NAME, desktop]);
     const sounds = await checkSounds();
     if (sounds.length) sections.push(["Sounds", sounds]);
     const qa = await checkQaBrowsers(undefined, undefined, (pids) => stopQaBrowsers(pids));

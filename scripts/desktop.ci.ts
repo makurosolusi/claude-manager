@@ -1,4 +1,4 @@
-// Mouse & keyboard on GitHub's own macOS machines (.github/workflows/desktop.yml), so no Mac of ours must be unlocked for it.
+// Hands-free on GitHub's own macOS machines (.github/workflows/desktop.yml), so no Mac of ours must be unlocked for it.
 //   bun scripts/desktop.ci.ts plan         what the last commit asks for ("Desktop-Jobs: panels web install"): `jobs` for the matrix, `install`, `update`
 //   bun scripts/desktop.ci.ts run <job>    makes the machine ready, runs one job, leaves its evidence in $RUNNER_TEMP/desktop-ci
 // `run` writes permissions straight into macOS's own list. That is right only on a machine that is thrown away afterwards, so it
@@ -9,6 +9,7 @@ import type { Api } from "../src/control/control.types.ts";
 import { jobOf, planned, report, unmeasured, type VoiceRow } from "./desktop.ci.report.ts";
 import { claudeShim, voice } from "./desktop.ci.voice.ts";
 import type { Result } from "./desktop.sweep.judge.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const COULD_NOT_RUN = 75;
@@ -133,7 +134,7 @@ async function ready(mac: Machine, claude: string): Promise<void> {
     }
   });
 
-  await step(mac, "turn on Mouse & keyboard", async () => {
+  await step(mac, `turn on ${DESKTOP_NAME}`, async () => {
     const { status: code, body } = await mac.api("POST", "/api/desktop/enable", {});
     if (code !== 200) throw new Error(`the dashboard answered ${code}: ${JSON.stringify(body)}`);
   });
@@ -161,7 +162,7 @@ async function ready(mac: Machine, claude: string): Promise<void> {
     for (;;) {
       try {
         const now = await status(mac);
-        if (now.grants?.ax && now.grants.screen) return mac.say(`yes; Mouse & keyboard is "${now.state}"`);
+        if (now.grants?.ax && now.grants.screen) return mac.say(`yes; ${DESKTOP_NAME} is "${now.state}"`);
         last = JSON.stringify(now);
       } catch (e) {
         last = errorText(e);
@@ -219,7 +220,7 @@ async function evidence(mac: Machine, folder: string, engine: boolean): Promise<
     await part("System Integrity Protection", () => must(mac, ["csrutil", "status"])),
     await part("Swift", () => must(mac, ["xcrun", "swiftc", "--version"])),
     await part("permissions", () => grantRows(mac)),
-    ...(engine ? [await part("Mouse & keyboard", async () => JSON.stringify(await status(mac)))] : []),
+    ...(engine ? [await part(DESKTOP_NAME, async () => JSON.stringify(await status(mac)))] : []),
   ].join("\n");
   await mac.write(join(folder, "machine.txt"), scrub(facts));
   if (!engine) return;
