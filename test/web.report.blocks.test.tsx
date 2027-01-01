@@ -24,7 +24,7 @@ const card = (id: number, state: string): RequestCard => {
   };
   return { row, runs: [], running: 0 } as unknown as RequestCard;
 };
-const part = (text: string, t?: Topic): TopicPart => ({ ...(t ? { topic: t } : {}), text, named: !!t });
+const part = (text: string, t?: Topic): TopicPart => (t ? { kind: "request", topic: t, text } : { kind: "none", text });
 const render = (parts: TopicPart[], states: RequestStates | null = null) => renderToStaticMarkup(
   <RequestStateContext.Provider value={states}>
     <VoicedText voice="report" text="x" parts={parts} headReply={(t, text) => <button data-reply-button data-quoted={text}>{t.id}</button>} />

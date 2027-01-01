@@ -1,22 +1,32 @@
+import { onlyMarks, withoutMarks } from "../../attachments/picture.marks.ts";
 import type { Topic } from "../../board/board.types.ts";
-import { sectionsOf, type TopicMark } from "../../managers/topic.mark.ts";
+import type { MessageFate } from "../../board/journey.types.ts";
+import { sectionsOf } from "../../managers/topic.mark.ts";
 import { splitReply } from "../../tasks/reply.line.ts";
-import { explicitRef } from "../../tasks/tasks.link.ts";
-import { parentOf } from "../../tasks/tasks.mirror.ts";
-import { topicOfStep } from "@/components/topic.tag.tsx";
-import { isStopMark } from "./answer.facts.ts";
+import { topicOfRun, topicOfStep } from "@/components/topic.tag.tsx";
+import { piecesOf, type Called, type Piece, type TopicItem } from "./answer.topic.pieces.ts";
 import type { Voice } from "./answer.voice.ts";
-import { replySegments } from "./workspace.model.ts";
+import { gist } from "./chat.reply.ts";
 
-// Which of the owner's requests each text of an answer is about (docs/plans/task-markers.md, job D). Pure.
+// What each text of an answer is about: one of the owner's requests, a message of his, or not known. Only facts count, never the
+// nearest guess (docs/plans/topic-every-bubble-t2764.md, decisions 2 to 5). Pure.
 
 export { sectionsOf };
 
-/** A piece of one text about one request (`topic` absent: none known); `named`: the request changes here, so its name shows. */
-export interface TopicPart { topic?: Topic; text: string; named: boolean }
+/** What a text is about. `pending`: the running turn's newest text, whose own calls may still say it. */
+export type TextTopic =
+  | { kind: "request"; topic: Topic }
+  | { kind: "message"; topic?: undefined; uuid: string; start: string }
+  | { kind: "none"; topic?: undefined; pending?: true };
 
-/** What one message is about: the pieces of each of its texts, in their order, and every request it has something to do with. */
-export interface About { texts: TopicPart[][]; ids: Set<number>; key: string }
+/** A piece of one text about one thing. */
+export type TopicPart = TextTopic & { text: string };
+
+/** What one call is about: the requests it names, else (`note`) the one of the text that announced it. */
+interface CallAbout { named: readonly Topic[]; note?: Topic }
+
+/** What one message is about: the pieces of each of its texts and its calls, and every request it has something to do with. */
+export interface About { texts: TopicPart[][]; calls: Map<string, CallAbout>; ids: Set<number>; key: string }
 
 /** The tasks an answer's own words are about; what its calls did is not counted. */
 export const tasksSaid = (about: About | undefined): Topic[] => [...new Map(about?.texts.flat().flatMap((p) => (p.topic ? [[p.topic.id, p.topic] as const] : []))).values()];
@@ -27,64 +37,13 @@ export function repliedTopic(topics: readonly Topic[] | undefined, text: string)
   return task ? topicOfStep(topics, String(task)) : undefined;
 }
 
-interface Called { input?: unknown; task?: number }
-
-/** What is read of a live message (`toolIds`) or a transcript item (`steps`, `agents`); both fit as they are. */
-export interface TopicItem {
-  id: string;
-  role: string;
-  text: string;
-  marks?: readonly TopicMark[];
-  toolIds?: string[];
-  toolAt?: Record<string, number>;
-  steps?: readonly (Called & { id: string })[];
-  agents?: readonly (Called & { id: string })[];
-}
+/** Enough of his message to know it by. */
+const START_CHARS = 60;
+/** How a message of his starts. Picture marks say nothing beside his words; alone they are all there is to know it by. */
+export const startOf = (said: string): string => gist(onlyMarks(said) ? said.replace(/[[\]]/g, "") : withoutMarks(said)).slice(0, START_CHARS);
 
 /** A text that asks him something: a line that ends with a question mark. */
 export const asks = (text: string): boolean => /\?[\s"')\]*_]*$/m.test(text);
-
-/** The task a call names: the transcript read it already, a live call says it in its brief (as transcript.read.ts `taskOf`). */
-function taskNamed(call: Called): number | undefined {
-  if (call.task !== undefined) return call.task;
-  const i = (call.input && typeof call.input === "object" ? call.input : {}) as Record<string, unknown>;
-  const said = [i.description, i.prompt, i.message].filter((v) => typeof v === "string").join("\n");
-  for (const ref of [explicitRef(said), parentOf(said)]) if (ref && "id" in ref) return ref.id;
-  return Number.isInteger(i.into) ? (i.into as number) : undefined;
-}
-
-type Piece =
-  | { kind: "text"; msg: string; text: string; marks: TopicMark[] }
-  | { kind: "call"; msg: string; task?: number }
-  /** A marker with no text after it: what follows is about that task. */
-  | { kind: "mark"; msg: string; task: number }
-  /** A message of his; `about`: the task it replies about, so what answers it is about that task until something says another. */
-  | { kind: "end"; about?: Topic };
-
-function piecesOf(m: TopicItem, tools: Record<string, Called>): Piece[] {
-  const out: Piece[] = [];
-  let marks = [...(m.marks ?? [])];
-  let from = 0;
-  const say = (text: string) => {
-    const start = m.text.indexOf(text, from);
-    from = start + text.length;
-    const own = marks.filter((x) => x.at < from).map((x) => ({ ...x, at: Math.max(x.at - start, 0) }));
-    marks = marks.slice(own.length);
-    out.push({ kind: "text", msg: m.id, text, marks: own });
-  };
-  const call = (c: Called | undefined) => out.push({ kind: "call", msg: m.id, task: c && taskNamed(c) });
-  if (m.toolIds) {
-    for (const s of replySegments({ text: m.text, toolIds: m.toolIds, toolAt: m.toolAt })) {
-      if (s.kind === "text") say(s.text);
-      else for (const id of s.ids) call(tools[id]);
-    }
-  } else {
-    if (m.text.trim()) say(m.text.trim());
-    for (const c of [...(m.steps ?? []), ...(m.agents ?? [])]) call(c);
-  }
-  if (marks.length) out.push({ kind: "mark", msg: m.id, task: marks.at(-1)!.id });
-  return out;
-}
 
 /** A paragraph that opens with "Technical detail:" or "Detail teknis:", bold or not. */
 const TECHNICAL = /^(\*\*|__)?(technical details?|detail teknis)(\*\*|__)?\s*:/i;
@@ -125,55 +84,197 @@ export function withoutName(text: string, name: string): string {
   return shorter.size && shared >= shorter.size * SAME_SHARE ? rest.join("\n").trim() : text;
 }
 
+/** A request stays in play for this many texts after a fact named it. */
+const IN_PLAY_TEXTS = 40;
+const NONE: TextTopic = { kind: "none" };
+
+/** The requests some task numbers belong to; a number the page does not know keeps a place of its own (below zero), without a request. */
+type Named = Map<number, Topic | undefined>;
+const only = (named: Named): TextTopic => { const [topic] = named.values(); return named.size === 1 && topic ? { kind: "request", topic } : NONE; };
+
+const idOf = (t: TextTopic): string => (t.kind === "request" ? `T-${t.topic.id}` : t.kind === "message" ? t.uuid : "");
+/** What all of them are about; none when they differ or one is not known. */
+const agreed = (all: readonly TextTopic[]): TextTopic => (new Set(all.map(idOf)).size === 1 ? all[0]! : NONE);
+
+/** What a turn named so far. `his`: requests known only from his own message, which counts alone when no other is in play. */
+interface Turn { named: Named; his: Named; messages: Map<string, TextTopic>; strange: boolean }
+const newTurn = (): Turn => ({ named: new Map(), his: new Map(), messages: new Map(), strange: false });
+
+export interface TopicFacts {
+  tools?: Record<string, Called>;
+  voices?: ReadonlyMap<string, readonly Voice[]>;
+  /** Which request each message of his was filed under. */
+  fates?: readonly MessageFate[];
+  /** A turn is being written. */
+  running?: boolean;
+}
+
 /**
- * What every assistant message is about, by id. A text's request: its marker, else the one request the calls right after it name, else
- * the previous text's of the same turn, else the one he replied about, else none. A report takes only its markers, else the one he
- * replied about. `items`: the earlier messages, then the live ones.
+ * What every assistant message is about, by id. A text without a marker takes, in this order: the message its `[re:…]` names; the one
+ * request its own next calls name; the helper, command or message of his it is the first text after; the text before it in the same
+ * turn. The last two of his own words' and of a text before count only while no other request is in play. `items`: the earlier
+ * messages, then the live ones.
  */
-export function topicsOf(
-  items: readonly TopicItem[], topics: readonly Topic[] | undefined,
-  { tools = {}, voices }: { tools?: Record<string, Called>; voices?: ReadonlyMap<string, readonly Voice[]> } = {},
-): Map<string, About> {
+export function topicsOf(items: readonly TopicItem[], topics: readonly Topic[] | undefined, { tools = {}, voices, fates = [], running = false }: TopicFacts = {}): Map<string, About> {
   const out = new Map<string, About>();
   if (!topics?.length) return out;
-  const topicOf = (task: number | undefined) => (task === undefined ? undefined : topicOfStep(topics, String(task)));
-  const pieces = items.flatMap((m): Piece[] => (m.role === "user" || isStopMark(m.text) ? [{ kind: "end", about: repliedTopic(topics, m.text) }] : m.role === "assistant" ? piecesOf(m, tools) : []));
-  let current: Topic | undefined;
-  let replied: Topic | undefined;
-  let shown: number | undefined;
+  const pieces = piecesOf(items, tools);
+  const lastText = pieces.findLastIndex((p) => p.kind === "text");
+  const textsIn = new Map<string, number>();
+  for (const p of pieces) if (p.kind === "text") textsIn.set(p.msg, (textsIn.get(p.msg) ?? 0) + 1);
+
+  const requestsOf = (tasks: readonly number[]): Named => new Map(tasks.map((n) => { const t = topicOfStep(topics, String(n)); return [t?.id ?? -n, t] as const; }));
+  const callNames = (p: Extract<Piece, { kind: "call" }>): Named => {
+    const run = p.tasks.length ? undefined : topicOfRun(topics, p.id);
+    return run ? new Map([[run.id, run]]) : requestsOf(p.tasks);
+  };
+
+  const his = new Map(pieces.flatMap((p) => (p.kind === "his" ? [[p.uuid, p.text] as const] : [])));
+  const filedUnder = Map.groupBy(fates, (f) => f.uuid);
+  /** What a message of his is about: a request it replied about or was filed under, else the message itself. */
+  const ofHis = (uuid: string, first: "replied" | "filed"): TextTopic => {
+    const text = his.get(uuid) ?? "";
+    const reply = repliedTopic(topics, text);
+    const filed = requestsOf((filedUnder.get(uuid) ?? []).flatMap((f) => f.task ?? []));
+    const known = [...filed.values()].some(Boolean);
+    if (reply && (first === "replied" || !known)) return { kind: "request", topic: reply };
+    return known ? only(filed) : { kind: "message", uuid, start: startOf(text) };
+  };
+  const ofRef = (ref: string): TextTopic => {
+    const hits = [...new Set([...his.keys(), ...filedUnder.keys()])].filter((uuid) => uuid.toLowerCase().startsWith(ref.toLowerCase()));
+    return hits.length === 1 ? ofHis(hits[0]!, "filed") : NONE;
+  };
+
+  /** How many texts came before the one being read, and after how many each request was named last. */
+  let count = 0;
+  const play = new Map<number, number>();
+  const othersInPlay = (but?: Topic) => [...play].some(([id, at]) => id !== but?.id && count - at <= IN_PLAY_TEXTS);
+  let turn = newTurn();
+  const name = (named: Named, into: Named = turn.named) => { for (const [id, t] of named) { play.set(id, count); into.set(id, t); } };
+  const nameTopic = (t: TextTopic, into?: Named) => { if (t.kind === "request") name(new Map([[t.topic.id, t.topic]]), into); };
+
+  /** What ended or was said since the last text. `mid`: while the turn was at work, so the next text need not be about it. */
+  let opened: { topic: TextTopic; his: boolean; mid: boolean }[] = [];
+  let before = NONE;
+  const started = new Map<string, { named: Named; note?: Topic }>();
+  /** The turn's newest piece is a call, so what comes now came while it worked. */
+  let atWork = false;
+  /** Nothing was said or called yet since the turn began. */
+  let fresh = false;
+
+  const ofEnded = (p: Extract<Piece, { kind: "ended" }>): TextTopic => {
+    const call = started.get(p.call ?? "");
+    if (call?.named.size) return only(call.named);
+    const run = topicOfRun(topics, p.call, p.run);
+    if (run) return { kind: "request", topic: run };
+    if (p.tasks.length) return only(requestsOf(p.tasks));
+    return call?.note ? { kind: "request", topic: call.note } : NONE;
+  };
+  const open = (topic: TextTopic, byHim: boolean) => {
+    if (!atWork && !fresh) { turn = newTurn(); before = NONE; }
+    if (!atWork) fresh = true;
+    opened.push({ topic, his: byHim, mid: atWork });
+    nameTopic(topic, byHim ? turn.his : turn.named);
+    if (topic.kind === "message") turn.messages.set(topic.uuid, topic);
+    if (topic.kind === "none") turn.strange = true;
+  };
+
+  const ofOpened = (): TextTopic => {
+    const topic = agreed(opened.map((o) => o.topic));
+    if (topic.kind === "request") return opened.every((o) => o.his) && othersInPlay(topic.topic) ? NONE : topic;
+    return topic.kind === "message" && opened.some((o) => o.mid) && othersInPlay() ? NONE : topic;
+  };
+  const ofTurn = (after: Named): TextTopic => {
+    const sure = new Map([...turn.named, ...after]);
+    const all = new Map([...sure, ...turn.his]);
+    if (all.size) { const t = only(all); return sure.size || !othersInPlay(t.topic) ? t : NONE; }
+    return turn.messages.size && !turn.strange ? agreed([...turn.messages.values()]) : NONE;
+  };
+  const ofUnmarked = (p: Extract<Piece, { kind: "text" }>, after: Named, report: boolean): TextTopic => {
+    // One mark for a message of several texts does not say which of them it stands on.
+    if (p.refs.length) return textsIn.get(p.msg) === 1 ? agreed(p.refs.map(ofRef)) : NONE;
+    if (report) return ofTurn(after);
+    if (after.size) return only(after);
+    if (opened.length) return ofOpened();
+    return othersInPlay(before.topic) ? NONE : before;
+  };
+
   pieces.forEach((p, i) => {
-    if (p.kind === "end") {
-      current = replied = p.about;
-      shown = undefined;
+    if (p.kind === "his") return open(ofHis(p.uuid, "replied"), true);
+    if (p.kind === "ended") return open(ofEnded(p), false);
+    if (p.kind === "other") return open(NONE, false);
+    if (p.kind === "stop") { turn = newTurn(); before = NONE; opened = []; atWork = false; return; }
+    fresh = false;
+    let about = out.get(p.msg);
+    if (!about) out.set(p.msg, (about = { texts: [], calls: new Map(), ids: new Set(), key: "" }));
+    atWork = p.kind === "call";
+    if (p.kind === "call") {
+      const named = callNames(p);
+      const note = named.size ? undefined : before.topic;
+      name(named);
+      const shown = [...named.values()].filter((t) => t !== undefined);
+      about.calls.set(p.id, { named: shown, ...(note ? { note } : {}) });
+      started.set(p.id, { named, note });
+      for (const t of note ? [note] : shown) about.ids.add(t.id);
       return;
     }
-    let about = out.get(p.msg);
-    if (!about) out.set(p.msg, (about = { texts: [], ids: new Set(), key: "" }));
-    if (p.kind === "mark") current = topicOf(p.task);
-    else if (p.kind === "call") {
-      const t = topicOf(p.task) ?? current;
-      if (t) about.ids.add(t.id);
-    } else {
-      const after = new Set<Topic>();
-      for (let j = i + 1; pieces[j] && pieces[j]!.kind !== "end" && pieces[j]!.kind !== "text"; j++) {
-        const next = pieces[j]!;
-        const t = next.kind === "call" ? topicOf(next.task) : undefined;
-        if (t) after.add(t);
-      }
-      const unmarked = voices?.get(p.msg)?.[about.texts.length] === "report" ? replied : after.size === 1 ? [...after][0] : current;
-      const parts = sectionsOf(p.text, p.marks).map((s): TopicPart => {
-        const topic = p.marks.length ? topicOf(s.id) : unmarked;
-        const named = !!topic && topic.id !== shown;
-        shown = topic?.id;
-        if (topic) about.ids.add(topic.id);
-        return { ...(topic ? { topic } : {}), text: topic && p.marks.length ? withoutName(s.text, topic.name) : s.text, named };
-      });
-      about.texts.push(parts);
-      current = p.marks.length ? topicOf(p.marks.at(-1)!.id) : unmarked;
+    if (p.kind === "mark") {
+      const named = requestsOf([p.task]);
+      name(named);
+      before = only(named);
+      opened = [];
+      return;
     }
+    let parts: TopicPart[];
+    if (p.marks.length) {
+      parts = sectionsOf(p.text, p.marks).map((s): TopicPart => {
+        const named = requestsOf(s.id === undefined ? [] : [s.id]);
+        name(named);
+        const topic = only(named);
+        return { ...topic, text: topic.topic ? withoutName(s.text, topic.topic.name) : s.text };
+      });
+      before = only(requestsOf([p.marks.at(-1)!.id]));
+    } else {
+      const after: Named = new Map();
+      let j = i + 1;
+      for (let next = pieces[j]; next?.kind === "call"; next = pieces[++j]) for (const [id, t] of callNames(next)) after.set(id, t);
+      const topic = ofUnmarked(p, after, voices?.get(p.msg)?.[about.texts.length] === "report");
+      if (p.refs.length) nameTopic(topic);
+      const waits = running && i === lastText && i === pieces.length - 1 && !p.refs.length;
+      parts = sectionsOf(p.text, []).map((s): TopicPart => ({ ...(waits ? { kind: "none", pending: true } : topic), text: s.text }));
+      before = topic;
+    }
+    for (const { topic } of parts) if (topic) about.ids.add(topic.id);
+    about.texts.push(parts);
+    opened = [];
+    count++;
   });
   for (const about of out.values()) {
-    about.key = JSON.stringify([[...about.ids], about.texts.map((parts) => parts.map((s) => [s.topic?.id, s.topic?.name, s.topic?.title, s.topic?.hue, s.named]))]);
+    about.key = JSON.stringify([[...about.ids], about.texts.map((parts) => parts.map((s) => [s.kind, s.kind === "message" ? [s.uuid, s.start] : s.kind === "request" ? shownOf(s.topic) : s.pending]))]);
   }
   return out;
 }
+
+/** All of a request that a row draws. */
+const shownOf = (t: Topic) => [t.id, t.name, t.title, t.hue];
+
+/** The requests some calls are about, in their order: those they name, else the one of the text that announced them. */
+export type CallTopics = (ids: readonly string[]) => readonly Topic[];
+
+export function callTopics(about: ReadonlyMap<string, About>): CallTopics {
+  const calls = new Map([...about.values()].flatMap((a) => [...a.calls]));
+  return (ids) => {
+    const mine = ids.flatMap((id) => calls.get(id) ?? []);
+    const named = mine.flatMap((c) => c.named);
+    return [...new Map((named.length ? named : mine.flatMap((c) => c.note ?? []).slice(0, 1)).map((t) => [t.id, t] as const)).values()];
+  };
+}
+
+/** The one request a card's call is about; none when it names several. */
+export function onlyTopic(of: CallTopics | undefined, id: string): Topic | undefined {
+  const all = of?.([id]) ?? [];
+  return all.length === 1 ? all[0] : undefined;
+}
+
+/** What a row draws of its calls'requests, as one string to compare. */
+export const callsKey = (of: CallTopics, ids: readonly string[]): string => JSON.stringify([of(ids), ...ids.map((id) => of([id]))].map((list) => list.map(shownOf)));

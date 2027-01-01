@@ -1,27 +1,24 @@
 // Which message an answer is for, and whether a message of his was answered (docs/plans/chat-reply.md, stage 2). One click jumps
 // between the two. A message without link data gets nothing: no word is ever claimed that the host did not record.
 import type { ReactNode } from "react";
-import { onlyMarks, withoutMarks } from "../../attachments/picture.marks.ts";
 import type { MessageFate } from "../../board/journey.types.ts";
 import type { RowLink } from "../../host/turn.links.ts";
 import type { TopicMark } from "../../managers/topic.mark.ts";
+import { answeringWords } from "@/components/topic.line.tsx";
+import { startOf } from "@/lib/answer.topic.ts";
 import { askLocate } from "@/lib/chat.locate.ts";
-import { gist } from "@/lib/chat.reply.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
     replied: "Replied", read: "Read while it was working", unanswered: "No reply yet",
-    answering: (start: string) => `Answering: ${start}`, earlier: "Answering an earlier message of yours", about: (start: string) => `About your request: ${start}`,
+    about: (start: string) => `About your request: ${start}`,
   },
   {
     replied: "Sudah dibalas", read: "Dibaca saat sedang bekerja", unanswered: "Belum dibalas",
-    answering: (start) => `Menjawab: ${start}`, earlier: "Menjawab pesan Anda sebelumnya", about: (start) => `Tentang permintaan Anda: ${start}`,
+    about: (start) => `Tentang permintaan Anda: ${start}`,
   },
 );
-
-/** Enough of his message to know it by. */
-const START_CHARS = 60;
 
 const LINE = "min-w-0 truncate text-xs text-muted-foreground";
 
@@ -56,11 +53,9 @@ export function answerLine(to: readonly { uuid: string; about: boolean }[], text
   return (
     <span className="flex min-w-0 flex-col items-start">
       {to.map(({ uuid, about }) => {
-        const said = text(uuid) ?? "";
-        // Picture marks say nothing beside his words; alone they are all there is to know it by.
-        const start = gist(onlyMarks(said) ? said.replace(/[[\]]/g, "") : withoutMarks(said)).slice(0, START_CHARS);
+        const start = startOf(text(uuid) ?? "");
         if (about && !start) return null;
-        return <Jump key={uuid} to={uuid}>{about ? t.about(start) : start ? t.answering(start) : t.earlier}</Jump>;
+        return <Jump key={uuid} to={uuid}>{about ? t.about(start) : answeringWords(start)}</Jump>;
       })}
     </span>
   );

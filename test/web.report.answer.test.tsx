@@ -15,7 +15,7 @@ import { requestsState, resetRequests } from "../src/web/lib/requests.store.ts";
 import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 const topic: Topic = { id: 1, name: "Login page", hue: 0, steps: [], runs: [] };
-const parts: TopicPart[] = [{ topic, text: "Form done.", named: true }];
+const parts: TopicPart[] = [{ kind: "request", topic, text: "Form done." }];
 const row = (status: RequestRow["status"], updatedAt = 1): RequestRow => ({
   key: "T:1", id: 1, managerId: "m1", chatOpen: true, title: "request number one", label: null, state: status === "review" ? "checking" : status === "done" ? "done" : "next",
   status, askedAt: 0, updatedAt, closedAt: null, done: 0, total: 0, waiting: 0, unverified: false, checked: false, last: null,
@@ -226,7 +226,7 @@ describe("Not right yet", () => {
 });
 
 test("the newest report of a request is the last message whose report has it", () => {
-  const about = new Map<string, About>(["a", "b", "c"].map((id) => [id, { texts: [parts], ids: new Set([1]), key: id }]));
+  const about = new Map<string, About>(["a", "b", "c"].map((id) => [id, { texts: [parts], calls: new Map(), ids: new Set([1]), key: id }]));
   const voices = new Map<string, Voice[]>([["a", ["report"]], ["b", ["report"]], ["c", ["note"]]]);
   expect(newestReports(about, voices)).toEqual(new Map([["b", [1]]]));
 });

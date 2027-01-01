@@ -18,7 +18,7 @@ import { SpeakerLine } from "@/components/workspace.speaker.tsx";
 import type { EvidencePart } from "@/lib/answer.evidence.ts";
 import type { RiskLine } from "@/lib/answer.risk.ts";
 import type { AnswerPart } from "@/lib/answer.shape.ts";
-import { asks, type TopicPart } from "@/lib/answer.topic.ts";
+import { asks, type CallTopics, type TopicPart } from "@/lib/answer.topic.ts";
 import type { Voice } from "@/lib/answer.voice.ts";
 import type { Pictures } from "@/lib/picture.trail.ts";
 import type { PlanItem } from "@/lib/workspace.plan.ts";
@@ -37,6 +37,8 @@ export interface Answer {
   voices?: readonly Voice[];
   /** Each text of `parts` cut by task, in their order (answer.topic.ts). */
   topics?: readonly (readonly TopicPart[])[];
+  /** What its calls are about. */
+  about?: CallTopics;
   /** The one task he chose to see: texts about another one are left out, questions stay. */
   only?: number;
   /** Draws the Reply button at the end of each part about a task; absent for an answer about fewer than two. */
@@ -94,7 +96,7 @@ export function AnswerBody({ answer: a, crew, groups }: { answer: Answer; crew: 
       {a.thought && <ThoughtRow {...a.thought} />}
       {a.parts.map((p, i) => (p.kind === "text" ? <PictureContext.Provider key={i} value={a.pictures}>{said(p)}</PictureContext.Provider>
         : p.kind === "count" ? <p key={i} className="text-sm text-muted-foreground">{SAY().used(p.tools)}</p>
-        : <Calls key={i} part={p} failedId={a.failedId} live={a.live} crew={crew} groups={groups} />))}
+        : <Calls key={i} part={p} about={a.about} failedId={a.failedId} live={a.live} crew={crew} groups={groups} />))}
       {a.error && <p role="alert" className="text-sm text-tone-danger-fg">{a.error}</p>}
       {a.answered?.map((x) => <AnsweredLine key={x.id} text={x.text} at={x.at} />)}
       {ends && ends.proof.length > 0 && <EvidenceLine parts={ends.proof} />}
@@ -109,9 +111,9 @@ export function AnswerBody({ answer: a, crew, groups }: { answer: Answer; crew: 
 }
 
 /** The calls made at one point: the steps as one line, then a card for each hand-off. */
-const Calls = ({ part, failedId, live, crew, groups }: { part: Extract<AnswerPart, { kind: "calls" }>; failedId?: string; live?: string; crew: Crew; groups: WorkerGroup[] }) => (
+const Calls = ({ part, about, failedId, live, crew, groups }: { part: Extract<AnswerPart, { kind: "calls" }>; about?: CallTopics; failedId?: string; live?: string; crew: Crew; groups: WorkerGroup[] }) => (
   <>
-    <ToolGroup hidePaths={crew.hidePaths} failedId={failedId} tools={part.steps} live={!!live && part.steps.at(-1)?.id === live} />
-    <DelegatedCards handoffs={part.handoffs} groups={groups} ctx={crew} />
+    <ToolGroup hidePaths={crew.hidePaths} failedId={failedId} tools={part.steps} about={about} live={!!live && part.steps.at(-1)?.id === live} />
+    <DelegatedCards handoffs={part.handoffs} groups={groups} ctx={crew} about={about} />
   </>
 );

@@ -113,6 +113,12 @@ API: `GET /api/reminders?status=open|done|all&limit=&before=` (returns `items`, 
 
 Each recent request has one live card under your message that started it, and the strip above the chat leads to it: the arrow on its row (**Show in the chat**) goes to the card and opens its **Details**. Without a card on the page, the arrow opens the details in the strip. A request's name over a report is a button that opens its details window in one click. See [managers.md](managers.md) for what the card shows.
 
+Every bubble says which request it is about, and a click on the name opens that request's details. This holds for working notes, plain answers, rows of steps, hand-off cards, proof cards and reports. The name comes only from facts: a marker the manager wrote, the request a step or a finished helper belongs to, or the request your own message was filed under.
+
+- **Topic not named** stands over a text when nothing says for certain which request it is about, for example when two are in play. Rows and cards then show no name.
+- **Answering: ...** stands over the answer to a message of yours that belongs to no request. Click it to go to your message.
+- A row of steps for several requests shows two names and a count of the rest.
+
 ## Shortcuts
 
 - **Voice.** Alt+V dictates into the message box: tap to start and tap again to stop, or hold it for 400 ms or longer and talk until you let go. Esc drops the clip. Alt+Shift+V starts a conversation, pauses it and goes on, and Alt+Shift+E ends it. Esc ends it too; while a reply is spoken, the first Esc only stops the reply. During a conversation, Alt+V says the words that follow are for the manager. Alt+Shift+S turns voice replies on and off. Alt+Shift+H switches [calling the manager](configuration.md#manager-voice) ("hai manager") on and off.

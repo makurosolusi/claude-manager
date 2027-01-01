@@ -1,0 +1,1 @@
+**Every bubble in the chat says what it is about.** Notes, answers, steps, hand-off cards and proof cards carry the name of their request, and a click on it opens the request. When it isn't certain, a text says "Topic not named" instead of guessing. [Open Workspace](#/workspace)

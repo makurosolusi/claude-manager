@@ -6,11 +6,13 @@ import { BlobLightbox } from "@/components/chat.lightbox.tsx";
 import { PICTURE_H, pictureRoom, pictureRow, useNearScreen } from "@/components/chat.preview.tsx";
 import { PictureButton } from "@/components/picture.button.tsx";
 import { Stamp } from "@/components/stamp.tsx";
+import { TopicLine } from "@/components/topic.line.tsx";
 import { GoneLine, PlayOver, videoGone, VideoPlayer } from "@/components/video.player.tsx";
 import { authedFetch, serveUrl } from "@/lib/chat.paths.lookup.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtClock } from "@/lib/mic.record.ts";
 import { stampOf } from "@/lib/stamp.ts";
+import type { Topic } from "../../board/board.types.ts";
 import type { Proof, ProofFile } from "../../proofs/proofs.types.ts";
 
 const SAY = words(
@@ -174,14 +176,16 @@ function Sound({ after, tracks, caption }: Pick<Proof, "after" | "tracks" | "cap
 }
 
 /** A shared proof as one card: before and after side by side, one above the other on a phone (a tap opens the viewer), a
- * single picture, a video or sound. Its pictures load when it scrolls near, a video and sound when played. */
-export function ProofCard({ proof }: { proof: Proof }) {
+ * single picture, a video or sound. Its pictures load when it scrolls near, a video and sound when played. `topic`: the request it
+ * is about, where the place it stands in does not say it. */
+export function ProofCard({ proof, topic, hidePaths }: { proof: Proof; topic?: Topic; hidePaths?: boolean }) {
   const [ref, near] = useNearScreen<HTMLElement>();
   const frame = frameOf(proof);
   // Phone screens need no more width than it takes to read them.
   const room = proof.kind === "audio" ? "w-full sm:max-w-md" : frame.tall ? cn("w-full", proof.before ? "max-w-lg" : "max-w-60") : proof.before ? pictureRoom(2) : "w-full sm:max-w-sm";
   return (
     <figure ref={ref} aria-label={SAY().proof} className={cn("flex min-w-0 flex-col gap-2 rounded-xl bg-foreground/[0.04] p-2", room)}>
+      {topic && <TopicLine about={{ kind: "request", topic }} hidePaths={hidePaths} />}
       {proof.kind === "audio" ? <Sound key={proof.after.file} after={proof.after} tracks={proof.tracks} caption={proof.caption} />
         : proof.kind === "video" ? <Video key={proof.after.file} after={proof.after} poster={proof.poster} ms={proof.ms} near={near} frame={frame} />
         : <Pictures before={proof.before} after={proof.after} beforeFrom={proof.beforeFrom} part={proof.part} near={near} frame={frame} />}

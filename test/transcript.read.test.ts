@@ -61,6 +61,19 @@ test("a note's task markers come off, and its calls say which task they are for"
   expect(m.steps!.map((s) => s.task)).toEqual([8, 9, undefined]);
 });
 
+test("a reloaded chat keeps which message a text answers, and every task a call names", () => {
+  const use = (id: string, name: string, input: object) => ({ type: "tool_use", id, name, input });
+  const content = [
+    { type: "text", text: "[re:a1b2c3] yes" },
+    use("s1", "mcp__claude-manager__tasks_close", { ids: [4, 6, 4, "7"] }),
+    use("s2", "mcp__claude-manager__proof_share", { task: 5 }),
+    use("s3", "Bash", { task: 5, ids: [1, 2] }),
+  ];
+  const m = toMessage({ type: "assistant", uuid: "a1", message: { model: "m", content } }, 0, true)!;
+  expect(m.refs).toEqual(["a1b2c3"]);
+  expect(m.steps!.map((s) => [s.task, s.tasks])).toEqual([[4, [4, 6]], [5, undefined], [undefined, undefined]]);
+});
+
 describe("after a compaction", () => {
   const SUMMARY = `This session is being continued from a previous conversation that ran out of context. ${"made up detail ".repeat(60)}`;
   const row = (uuid: string, content: string, more: object = {}) => JSON.stringify({ type: "user", uuid, message: { role: "user", content }, ...more });
