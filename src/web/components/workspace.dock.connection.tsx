@@ -27,7 +27,7 @@ const WEEK_MS = 7 * 24 * 60 * 60_000;
 const SAY = words(
   {
     locale: "en-GB", what: "the connection", next: "used once this chat starts", used: "used", almost: "almost used up", out: "used up",
-    left: (n: string) => `${n} left`, folded: (pct: number, left: string) => `${pct}% used · ${left} left`, of: (used: string, limit: string) => `${used} of ${limit} tokens`,
+    left: (n: string) => `${n} left`, folded: (pct: number, left: string) => `${pct}% · ${left} left`, of: (used: string, limit: string) => `${used} of ${limit} tokens`,
     speedOf: "Speed", speed: (n: string) => `${n} an hour`, idle: "nothing in the last hour", noSpeed: "not known yet",
     outOf: "Runs out", runsOut: (when: string) => `around ${when}`, long: "in more than a week",
     central: "Central account", fiveHour: "5 hours", sevenDay: "7 days", resets: (when: string) => `resets ${when}`,
@@ -38,7 +38,7 @@ const SAY = words(
   },
   {
     locale: "id-ID", what: "koneksi", next: "dipakai begitu chat ini mulai", used: "terpakai", almost: "hampir habis", out: "sudah habis",
-    left: (n) => `sisa ${n}`, folded: (pct, left) => `${pct}% terpakai · sisa ${left}`, of: (used, limit) => `${used} dari ${limit} token`,
+    left: (n) => `sisa ${n}`, folded: (pct, left) => `${pct}% · sisa ${left}`, of: (used, limit) => `${used} dari ${limit} token`,
     speedOf: "Kecepatan", speed: (n) => `${n} per jam`, idle: "tidak dipakai sejam ini", noSpeed: "belum diketahui",
     outOf: "Habis", runsOut: (when) => `sekitar ${when}`, long: "lebih dari seminggu lagi",
     central: "Akun pusat", fiveHour: "5 jam", sevenDay: "7 hari", resets: (when) => `reset ${when}`,

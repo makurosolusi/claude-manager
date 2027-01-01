@@ -90,7 +90,7 @@ describe("the card with a quota", () => {
     expect(html()).toMatch(/<SPAN class="text-2xl[^"]*tabular-nums[^"]*text-tone-warning-fg">87%/);
     expect(html()).toMatch(/<DIV aria-label="used"[^>]*aria-valuenow="87"[^>]*role="meter"/);
     expect(html()).toContain('href="#/settings/claude-code?focus=claude-connections"');
-    expect(card.meta).toBe("87% used · 1.28M left");
+    expect(card.meta).toBe("87% · 1.28M left");
     expect(card.facts).toMatchObject({ content: true, still: true, absent: false });
     expect(weightOf("connection", card.facts)).toBe("block");
     expect(placeOf(card.facts, true)).toBe("card");
@@ -175,7 +175,7 @@ describe("the card with a quota", () => {
     await shows(meter({ quota: quota({ usedPct: 79.6 }), central: { fiveHour: { pct: 94.9, resetsAt: null, at: iso(NOW) } } }));
     expect(html()).toMatch(/<SPAN class="text-2xl[^"]*text-foreground">79%/);
     expect(plain()).toContain("5 hours94%");
-    expect(card.meta).toContain("79% used");
+    expect(card.meta).toContain("79% · ");
   });
 
   test("Indonesian words and number forms", async () => {
@@ -188,7 +188,7 @@ describe("the card with a quota", () => {
     expect(text()).toContain("diperbarui 8 detik lalu");
     expect(text()).toContain("Semua koneksi");
     expect(text()).not.toMatch(/\b(used|left|tokens|updated|hour|All connections|Connected)\b/);
-    expect(card.meta).toBe("87% terpakai · sisa 1,28 jt");
+    expect(card.meta).toBe("87% · sisa 1,28 jt");
     expect(dockTitles().connection).toBe("Koneksi");
   });
 });
