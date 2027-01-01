@@ -1,5 +1,5 @@
 import type {
-  ConnBackupView, ConnHistoryView, ConnectionsInput, ConnectionsView, ConnEntryInput, ConnEntryView, ConnMode, ConnTestResult,
+  ConnBackupView, ConnHistoryView, ConnectionsInput, ConnectionsView, ConnEntryInput, ConnEntryView, ConnMeter, ConnMode, ConnTestResult,
 } from "../../claude/connections.types.ts";
 import { parseBaseUrl } from "../../claude/connection.parse.ts";
 import { shortTokens } from "../../claude/connection.tokens.ts";
@@ -34,6 +34,7 @@ async function read<T>(path: string, query: Record<string, string | undefined> =
 }
 
 export const loadConnections = (cwd?: string) => read<ConnectionsView>(CONN_PATH, { cwd });
+export const loadMeter = (chat: string) => read<ConnMeter>(`${CONN_PATH}/meter`, { chat });
 export const loadBackups = () => read<ConnBackupView[]>(`${CONN_PATH}/backups`);
 export const saveConnections = (body: ConnectionsInput, etag: string) => sendJson<ConnectionsView>("PUT", CONN_PATH, body, etag);
 export const testConnection = (id: string, etag: string) => sendJson<ConnTestResult>("POST", `${CONN_PATH}/test`, { id }, etag);
