@@ -8,7 +8,8 @@ import { createChunker, type Chunker } from "./voice.chunks.ts";
 export interface ReaderOut {
   /** A message begins: whether it is read out. */
   begin(): boolean;
-  say(chunk: string): void;
+  /** `msgId`: of the message the chunk is from; "" when it has none. */
+  say(chunk: string, msgId: string): void;
   /** The message that was read is complete, `chars` long. */
   next(chars: number): void;
   /** A message that `begin` refused is complete. */
@@ -68,16 +69,16 @@ export class TurnReader {
     if (l?.text.startsWith(t)) return void (l.text = l.text.slice(t.length));
     if (l && t.endsWith(l.text)) {
       this.finish();
-      return this.whole(cutAt(text, t.length - l.text.length)[0]);
+      return this.whole(msgId, cutAt(text, t.length - l.text.length)[0]);
     }
     const i = this.past.findIndex((p) => p.msgId === msgId && (t.startsWith(p.text) || t.endsWith(p.text)));
     if (i >= 0) {
       const [p] = this.past.splice(i, 1);
-      return this.whole(t.startsWith(p!.text) ? cutAt(text, p!.text.length)[1] : cutAt(text, t.length - p!.text.length)[0]);
+      return this.whole(msgId, t.startsWith(p!.text) ? cutAt(text, p!.text.length)[1] : cutAt(text, t.length - p!.text.length)[0]);
     }
     if (l?.msgId === msgId) return void this.held.push(text);
     this.leave();
-    this.whole(text);
+    this.whole(msgId, text);
   }
 
   /** The turn is over: what is left of it is read. */
@@ -103,10 +104,10 @@ export class TurnReader {
   }
   private push(l: Live, text: string): void {
     l.chars += text.length;
-    if (l.read) this.say(l.chunker.push(text));
+    if (l.read) this.say(l.msgId, l.chunker.push(text));
   }
-  private say(chunks: string[]): void {
-    for (const c of chunks) this.out.say(c);
+  private say(msgId: string, chunks: string[]): void {
+    for (const c of chunks) this.out.say(c, msgId);
   }
   /** Ends the streamed message before its finished one came: that one is then not read again. */
   private leave(): void {
@@ -117,16 +118,16 @@ export class TurnReader {
     const l = this.live;
     this.live = null;
     if (l?.read) {
-      this.say(l.chunker.flush());
+      this.say(l.msgId, l.chunker.flush());
       this.out.next(l.chars);
     } else if (l && !l.muted) this.out.skip(l.chars);
-    for (const text of this.held.splice(0)) this.whole(text);
+    for (const text of this.held.splice(0)) this.whole(l?.msgId ?? "", text); // held texts are of the message that was live
   }
-  private whole(text: string): void {
+  private whole(msgId: string, text: string): void {
     if (!text.trim()) return;
     if (!this.out.begin()) return this.out.skip(text.length);
     const c = createChunker();
-    this.say([...c.push(text), ...c.flush()]);
+    this.say(msgId, [...c.push(text), ...c.flush()]);
     this.out.next(text.length);
   }
 }

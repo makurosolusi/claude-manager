@@ -159,6 +159,54 @@ describe("POST /api/voice/test and /seen", () => {
   });
 });
 
+describe("POST /api/voice/read", () => {
+  const parts = [{ id: "a", text: "Halo." }, { id: "b", text: "" }];
+  const read = (body: unknown, o: SendOpts = {}) => send("POST", "/api/voice/read", body, o);
+
+  test("passes the parts to the host, answers what it says and fetches the speaking files", async () => {
+    process.env.CM_LOCAL_SPEECH = "on";
+    reply = () => ({ spoken: false, where: null, why: "the voice is not running" });
+    const r = await read({ managerId: "m1", parts });
+    expect(r).toEqual({ status: 200, body: { spoken: false, where: null, why: "the voice is not running" } });
+    expect(calls).toMatchObject([{ verb: "voice.read", args: { managerId: "m1", parts } }]);
+    expect(files.asked.some((a) => a.startsWith("speak "))).toBe(true);
+  });
+
+  test("a long answer in characters of several bytes is not refused for its size", async () => {
+    reply = () => ({ spoken: true, where: "browser" });
+    expect((await read({ managerId: "m1", parts: [{ id: "a", text: "語".repeat(40_000) }] })).status).toBe(200);
+  });
+
+  test("a bad request gets 400 with a reason and the host is not asked", async () => {
+    const bad: unknown[] = [
+      { parts },
+      { managerId: "m1" },
+      { managerId: "m1", parts: [] },
+      { managerId: "m1", parts: [{ id: "a", text: " " }] },
+      { managerId: "m1", parts: [{ text: "Halo." }] },
+      { managerId: "m1", parts: [{ id: "a" }] },
+      { managerId: "m1", parts: Array.from({ length: 21 }, (_, i) => ({ id: `p${i}`, text: "x" })) },
+      { managerId: "m1", parts: [{ id: "a", text: "x".repeat(20_001) }, { id: "b", text: "x".repeat(20_000) }] },
+    ];
+    for (const body of bad) {
+      const r = await read(body);
+      expect([r.status, typeof r.body.error]).toEqual([400, "string"]);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test("a host that is down or too old gives 503; an agent gets 409", async () => {
+    reply = () => { throw new HostDownError("down"); };
+    expect((await read({ managerId: "m1", parts })).status).toBe(503);
+    reply = () => { throw new HostCallError('unknown verb "voice.read"', 400); };
+    const old = await read({ managerId: "m1", parts });
+    expect([old.status, old.body.error]).toEqual([503, "Manager voice starts after the next update"]);
+    calls = [];
+    expect((await read({ managerId: "m1", parts }, { agent: true })).status).toBe(409);
+    expect(calls).toEqual([]);
+  });
+});
+
 describe("GET /api/voice/clip/:id", () => {
   const clip = (id: string, o: SendOpts = {}) => {
     const req = new Request(`http://127.0.0.1:${PORT}/api/voice/clip/${id}`, { headers: { "x-cm-token": SESSION, ...o.headers } });
