@@ -95,7 +95,7 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
         )}
         <HoverCards data={{ session: m.sessionId ?? m.id, root: d.paths.root, hidePaths, cards: requests.cards, unreadSince: requests.unreadSince, workers: s.view.workerViews }}>
         <ScrollPane scroll={standing ? { ...scroll, atBottom: true } : scroll} className="overscroll-contain">
-          <div className={`${CHAT_COLUMN} ${READING_LINES} py-6`}>
+          <div className={`${CHAT_COLUMN} ${READING_LINES} pt-6 pb-[calc(1.5rem+var(--voice-room,0px))]`}>
             {!act.earlier.before && <GoesOnFrom from={m.continuedFrom} hidePaths={hidePaths} />}
             {f.empty && !orders.length ? (!f.startup && <div className="flex flex-col gap-5 pt-[max(12vh,10rem)] max-sm:pt-[26vh]"><Greeting /><Starters central={f.central} onPick={(text) => setFill((p) => ({ text, n: (p?.n ?? 0) + 1 }))} /></div>) : (
               <ChatThread

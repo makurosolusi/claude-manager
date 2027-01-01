@@ -93,7 +93,6 @@ export const ENTRY_WORDS: Record<string, string> = {
   about: "tentang versi pembaruan",
   telegram: "hp ponsel",
   sounds: "suara bunyi",
-  "voice-subtitles": "teks terjemahan",
   "voice-companion": "robot teman",
   "speech-providers": "mikrofon dengar",
   service: "latar belakang",

@@ -192,7 +192,7 @@ export function startConversation(managerId: string | null = targetOf()): void {
 export const stopConversation = (): void => { conv?.stop(CONV_SAY.stopped); stopAllSpeech(); };
 /** Sends the turn now instead of waiting out the pause. */
 export const sendNowConversation = (): void => conv?.sendNow();
-/** Stops all speech in the tab (a tap on the companion or the subtitle bar): a conversation's reply is cut and it listens, a plain
+/** Stops all speech in the tab (a tap on the companion, Stop on the message): a conversation's reply is cut and it listens, a plain
  *  spoken reply just stops (voice.stop.ts). False when nothing was playing. */
 export const interruptConversation = (): boolean => stopAllSpeech();
 /** Stops sending without ending the talk, like saying "manager jeda". */

@@ -53,7 +53,7 @@ describe("Settings › Voice", () => {
     expect(row(html, "speak")).toContain("Ready · 156 MB");
     for (const t of ["Get it now", "Try again", "Old keys"]) expect(html).not.toContain(t);
     const more = html.slice(at[4]);
-    for (const t of ["Test everything", "Try the mic", "Hears with", "What voice can do", "Sound cues", "Interrupt by talking", "Subtitles", "Companion", "Spoken updates"]) expect(more).toContain(t);
+    for (const t of ["Test everything", "Try the mic", "Hears with", "What voice can do", "Sound cues", "Interrupt by talking", "Companion", "Spoken updates"]) expect(more).toContain(t);
   });
 
   test("files on their way or failed: how far, or why, and one button", () => {

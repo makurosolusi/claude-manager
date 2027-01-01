@@ -96,6 +96,10 @@ export const putVoiceSetting = <K extends VoiceKey>(key: K, value: VoiceSettings
 export interface VoiceTestResult { ok: boolean; ms?: number; error?: string; kind?: string; id?: string }
 export const testVoice = (where?: Exclude<VoiceWhere, "auto"> | "here") => sendJson<VoiceTestResult>("POST", `${VOICE_API}/test`, where ? { where } : {}, ANY);
 export const markVoiceSeen = (body: SeenBody) => sendJson<{ ok: boolean }>("POST", `${VOICE_API}/seen`, body, ANY);
+/** One message of an answer to read aloud: its message id and what Copy copies of it. */
+export interface ReadPart { id: string; text: string }
+/** He pressed Read aloud; `why` says why it is not read. */
+export const readAloud = (managerId: string, parts: readonly ReadPart[]) => sendJson<{ spoken: boolean; why: string | null }>("POST", `${VOICE_API}/read`, { managerId, parts }, ANY);
 /** The owner cut a spoken reply short: the host stops making the rest of it and tells his other tabs to stop playing (T-877). */
 export const stopVoiceReply = () => sendJson<{ ok: boolean; stopped?: boolean }>("POST", `${VOICE_API}/stop`, {}, ANY);
 

@@ -315,9 +315,9 @@ describe("on the page", () => {
       const row = answerRow(show([asked, answer]));
       once(row);
       inOrder(row);
-      // Copy, Ask a bot, Reply and Discuss again: each 44 px on a touch screen of any width.
+      // Copy, Read aloud, Ask a bot, Reply and Discuss again: each 44 px on a touch screen of any width.
       const buttons = row.match(/<button[^>]*group-hover\/reply[^>]*>/g)!;
-      expect(buttons).toHaveLength(4);
+      expect(buttons).toHaveLength(5);
       for (const b of buttons) expect(b).toContain("[@media(hover:none)]:size-11");
       for (const hanging of ["-mt-2", "-mb-6", "h-6!"]) expect(row.replace(/has-\[\[data-reply-button\]\]:-mb-6/g, "")).not.toContain(hanging);
     });

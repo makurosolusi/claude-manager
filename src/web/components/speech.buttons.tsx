@@ -9,10 +9,10 @@ import { getSpeech, pauseSpeech, resumeSpeech, stopAllSpeech, useSpeech } from "
 import { ariaKeys, useKeyLabel } from "@/lib/shortcuts.keys.ts";
 import { words } from "../../lang/lang.ts";
 
-// Pause, Go on, Stop and Turn voice off for a voice that speaks (T-1141). They sit in the subtitle bar while that is on screen
-// (subtitle.bar.tsx), else in the floating bar (speech.controls.tsx).
+// Pause, Go on, Stop and Turn voice off for a voice that speaks (T-1141). They sit on the message being read while that is on screen
+// (reading.mark.tsx), else in the floating bar (speech.controls.tsx).
 
-const SAY = words(
+export const SPEECH_WORDS = words(
   { pause: "Pause", goOn: "Go on", stop: "Stop", off: "Turn voice off" },
   { pause: "Jeda", goOn: "Lanjutkan", stop: "Hentikan", off: "Matikan suara" },
 );
@@ -25,13 +25,13 @@ function shared<T>(first: T) {
   const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
   return { get, set: (v: T) => { value = v; subs.forEach((f) => f()); }, use: () => useSyncExternalStore(subscribe, get, get) };
 }
-/** The subtitle bar on screen with the buttons in it; the floating bar then stays away. */
+/** The strip on the message being read, while it is on screen; the floating bar then stays away. */
 export const dockedBar = shared<HTMLElement | null>(null);
 /** The answer to Turn voice off, for the message with its Undo. */
 export const offAnswer = shared<{ managerId: string; ok: boolean } | null>(null);
 
 /** Pauses what speaks, or goes on with what is paused. False when nothing speaks. */
-const togglePause = (): boolean => (getSpeech().state === "paused" ? resumeSpeech() : pauseSpeech());
+export const togglePause = (): boolean => (getSpeech().state === "paused" ? resumeSpeech() : pauseSpeech());
 
 /** Alt+Shift+P, also while he writes; left alone when nothing speaks. */
 export function onSpeechPauseKey(e: KeyboardEvent): void {
@@ -51,17 +51,34 @@ function turnOff(managerId: string): void {
 /** A press keeps the cursor where it is, in the message box too. */
 const keepFocus = (e: MouseEvent) => e.preventDefault();
 
+/** Turn voice off, only where there is something to turn off: spoken replies of this manager, not a talk with it (that has its own End). */
+function VoiceOff({ managerId }: { managerId?: string }) {
+  const conv = useAppConversation();
+  const replies = useVoiceReplies(managerId).view;
+  if (!managerId || replies?.on !== true || (isRunning(conv) && conv.activeId === managerId)) return null;
+  return <IconButton label={SPEECH_WORDS().off} onClick={() => turnOff(managerId)}><VolumeX aria-hidden className="size-4" /></IconButton>;
+}
+
+/** The same as icons, on the message being read. Between two sentences nothing plays for a moment: Stop then still ends the rest. */
+export function SpeechIcons({ managerId, paused }: { managerId?: string; paused: boolean }) {
+  const t = SPEECH_WORDS();
+  const stop = () => void stopAllSpeech({ cut: getSpeech().state === "idle" });
+  return (
+    <div onMouseDown={keepFocus} className="flex flex-none items-center">
+      <IconButton label={paused ? t.goOn : t.pause} keyId="speech" onClick={() => void togglePause()}>{paused ? <Play aria-hidden className="size-4" /> : <Pause aria-hidden className="size-4 fill-current" />}</IconButton>
+      <IconButton label={t.stop} onPointerDown={(e) => { if (e.button === 0) stop(); }} onClick={(e) => { if (e.detail === 0) stop(); /* by the keyboard: no press before it */ }}><Square aria-hidden className="size-3.5 fill-current" /></IconButton>
+      <VoiceOff managerId={managerId} />
+    </div>
+  );
+}
+
 /** `hear`: the browser holds the clip back; this button, with these words, takes Pause's place. */
 export function SpeechButtons({ hear }: { hear?: string }) {
   const { state, managerId } = useSpeech();
-  const conv = useAppConversation();
-  const replies = useVoiceReplies(managerId).view;
   const key = useKeyLabel("speech");
   if (state === "idle") return null;
-  const t = SAY();
+  const t = SPEECH_WORDS();
   const paused = state === "paused";
-  // Only where there is something to turn off: spoken replies of this manager, not a talk with it (that has its own End).
-  const canOff = !!managerId && replies?.on === true && !(isRunning(conv) && conv.activeId === managerId);
   return (
     <div onMouseDown={keepFocus} className="flex flex-none items-center gap-1">
       {hear ? (
@@ -75,7 +92,7 @@ export function SpeechButtons({ hear }: { hear?: string }) {
       )}
       {/* Stops on the press already: that same press releases a held clip, and the bar may move before the click lands. */}
       <Button size="sm" variant="outline" className="sm:h-7" onPointerDown={(e) => { if (e.button === 0) stopAllSpeech(); }} onClick={() => void stopAllSpeech()}><Square aria-hidden className="size-3 fill-current" />{t.stop}</Button>
-      {canOff && <IconButton label={t.off} onClick={() => turnOff(managerId)}><VolumeX aria-hidden className="size-4" /></IconButton>}
+      <VoiceOff managerId={managerId} />
     </div>
   );
 }

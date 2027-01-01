@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { claimClips, ClipPlayer, onVoiceEvent, resetVoiceBrowser, type AudioLike, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
-import { clipEnded, clipStarted, getSubtitle, hideSubtitles, LINGER_MS, noteClipText, resetSubtitles, setSubtitlesOn, STOPPED_MS, SUBTITLES_KEY, subtitlesOn, subtitleStopped } from "../src/web/lib/subtitle.store.ts";
+import { ClipPlayer, onVoiceEvent, resetVoiceBrowser, type AudioLike, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
+import { clipEnded, clipStarted, getSubtitle, LINGER_MS, lineWaits, noteClipText, placeLine, resetSubtitles, STOPPED_MS, subtitleStopped } from "../src/web/lib/subtitle.store.ts";
 import { probes, spokenIndex } from "../src/web/lib/subtitle.scroll.ts";
 import { COMMA_PAUSE, estimateDuration, FALLBACK_CHARS_PER_SEC, splitWords, STOP_PAUSE, WORD_GAP, wordAt, wordTimes } from "../src/web/lib/subtitle.timing.ts";
-import { ENTRIES } from "../src/web/lib/settings.registry.ts";
 
 const memoryStorage = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
 const g = globalThis as Record<string, unknown>;
@@ -56,7 +55,6 @@ describe("subtitle state", () => {
     clipStarted("c0", 4, () => now);
     const s = getSubtitle();
     expect(s.cur?.text).toBe("Build is green now.");
-    expect(s.prev).toBeNull();
     expect(wordAt(s.cur!.times, s.cur!.clock!())).toBe(0);
     now = 3.9;
     expect(wordAt(s.cur!.times, s.cur!.clock!())).toBe(3);
@@ -72,30 +70,33 @@ describe("subtitle state", () => {
     expect(getSubtitle().cur!.times.length).toBe(2);
   });
 
-  test("the sentence before stays faded above while the same turn goes on", () => {
-    clip("c0", "First sentence.");
+  test("the line knows its message: from the frame, else once it was found on the page", () => {
+    noteClipText({ id: "c0", text: "First sentence.", managerId: "m1", turn: "t1", msgId: "msg_1" });
     clip("c1", "Second sentence.");
     clipStarted("c0", 2, () => 0);
-    clipEnded("c0");
+    placeLine("c0", "msg_9"); // the host's word stands
+    expect(getSubtitle().cur?.msgId).toBe("msg_1");
     clipStarted("c1", 2, () => 0);
-    expect(getSubtitle().cur?.text).toBe("Second sentence.");
-    expect(getSubtitle().prev).toBe("First sentence.");
+    expect(getSubtitle().cur?.msgId).toBeUndefined();
+    placeLine("c0", "msg_1"); // late, for another clip
+    expect(getSubtitle().cur?.msgId).toBeUndefined();
+    placeLine("c1", "msg_2");
+    expect(getSubtitle().cur?.msgId).toBe("msg_2");
   });
 
-  test("a newer turn that cuts the older one replaces both lines", () => {
+  test("a newer turn that cuts the older one replaces its line", () => {
     clip("a0", "Old reply.", "t1");
     clip("b0", "New reply.", "t2");
     clipStarted("a0", 2, () => 0);
     clipStarted("b0", 2, () => 0);
     expect(getSubtitle().cur).toMatchObject({ id: "b0", turn: "t2", text: "New reply." });
-    expect(getSubtitle().prev).toBeNull();
     clipEnded("a0"); // the older clip's late end does not touch the new line
     expect(getSubtitle().cur?.clock).not.toBeNull();
   });
 
   describe("how long the line stays", () => {
     beforeEach(() => { jest.useFakeTimers(); });
-    afterEach(() => { jest.useRealTimers(); });
+    afterEach(() => { jest.useRealTimers(); lineWaits(() => false); });
     const line = () => getSubtitle().cur?.text ?? null;
     const play = (id: string, at: number, text = "A reply.") => { clip(id, text, id); clipStarted(id, 4, () => at); };
 
@@ -130,6 +131,32 @@ describe("subtitle state", () => {
       expect(line()).toBeNull();
     });
 
+    test("the last clip of an ended turn goes after half a second; one with more to come waits", () => {
+      clip("a0", "One.");
+      clip("a1", "Two.");
+      noteClipText({ id: "e", text: "", end: true, turn: "t1" });
+      clipStarted("a0", 4, () => 3.95);
+      clipEnded("a0");
+      jest.advanceTimersByTime(STOPPED_MS * 2);
+      expect(line()).toBe("One.");
+      clipStarted("a1", 4, () => 3.95);
+      clipEnded("a1");
+      jest.advanceTimersByTime(STOPPED_MS);
+      expect(line()).toBeNull();
+    });
+
+    test("paused between two sentences: the line waits with it", () => {
+      let paused = true;
+      lineWaits(() => paused);
+      play("a", 3.95);
+      clipEnded("a");
+      jest.advanceTimersByTime(LINGER_MS * 3);
+      expect(line()).toBe("A reply.");
+      paused = false;
+      jest.advanceTimersByTime(LINGER_MS);
+      expect(line()).toBeNull();
+    });
+
     test("cut in the middle: a pause keeps the line, ending the talk then takes it away", () => {
       play("a", 1);
       clipEnded("a");
@@ -146,27 +173,6 @@ describe("subtitle state", () => {
     clipStarted("e", 1, () => 0);
     clipStarted("preview", 1, () => 0);
     expect(getSubtitle().cur).toBeNull();
-  });
-
-  test("✕ hides the bar until the conversation ends or another starts", () => {
-    hideSubtitles();
-    expect(getSubtitle().hidden).toBe(true);
-    claimClips(() => false); // a conversation starts
-    expect(getSubtitle().hidden).toBe(false);
-    hideSubtitles();
-    claimClips(null); // it ends
-    expect(getSubtitle().hidden).toBe(false);
-  });
-
-  test("the Subtitles setting is on by default, kept per browser, and findable in Settings › Voice", () => {
-    expect(subtitlesOn()).toBe(true);
-    setSubtitlesOn(false);
-    expect((g.localStorage as Storage).getItem(SUBTITLES_KEY)).toBe("off");
-    expect(subtitlesOn()).toBe(false);
-    expect(subtitlesOn({ getItem: () => { throw new Error("blocked"); } })).toBe(true);
-    const e = ENTRIES.find((x) => x.id === "voice-subtitles")!;
-    expect(e).toMatchObject({ section: "voice", store: "browser", scope: "browser" });
-    expect(e.keywords).toContain("caption");
   });
 });
 

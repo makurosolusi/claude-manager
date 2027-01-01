@@ -11,7 +11,7 @@ import { useVoiceOrders } from "@/lib/quick.past.ts";
 // The companion's comic balloon (T-890): a hand-drawn speech balloon beside the avatar that says what it is doing, in a couple of emoji and
 // icons and two or three words: listening, hearing you, writing down, sending, waking a suspended manager, processing, the team at work, speaking, paused, a failure, then a short
 // "Done". It sits on the side toward the page centre and, when that would cover the composer stack, above or below the avatar instead.
-// It never shows the subtitle text (the speech bubble and the SubtitleBar own that) and hides while the radial menu is open. Words that were
+// It never shows what is said (the speech bubble and the chat own that) and hides while the radial menu is open. Words that were
 // heard and not sent stand in it with a Send button while no chat on screen shows them. A hidden aria-live line says the same for screen readers. Under prefers-reduced-motion nothing moves.
 
 export type Place = "side" | "above" | "below";

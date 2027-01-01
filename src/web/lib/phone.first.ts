@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseHash } from "./hash.route.ts";
 import { getNeeds, refreshNeeds, useNeeds } from "./needs.store.ts";
+import { onPassageAsked } from "./reading.follow.ts";
 
 // On a phone the app opens on what waits for him (IMPROVE H1). It opens so when he starts it, or comes back after a while; a link to a chat,
 // a short look elsewhere and anything he is doing on the page win.
@@ -66,6 +67,8 @@ export function usePhoneFirst(phone: boolean, chat: string | undefined): { shown
       document.removeEventListener("keydown", onAct, true);
     };
   }, []);
+
+  useEffect(() => onPassageAsked(close), [close]); // he wants to see what is read: the chat comes to the front
 
   // From no chat to one is the page opening his last chat by itself; from one to another is him, or a link.
   const was = useRef(chat);

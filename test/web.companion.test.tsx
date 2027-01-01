@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CompanionFace, FACE_CSS, moodOf, NOD, nodHead } from "../src/web/components/companion.avatar.tsx";
 import { SpeechBubble } from "../src/web/components/companion.subtitle.tsx";
-import { bubbleLine, clampSpot, clearArea, restSpot, nextSpot, dropSpot,staysClear, COMPOSER_STACK_SELECTOR, COMPANION_ROOT, companionHost, liveWords, columnRight, companionOn, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeControls, dodgeField, gutterSpot, PHONE_SIZE_PX, pictureOpen, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
+import { clampSpot, clearArea, restSpot, nextSpot, dropSpot,staysClear, COMPOSER_STACK_SELECTOR, COMPANION_ROOT, companionHost, liveWords, columnRight, companionOn, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeControls, dodgeField, gutterSpot, PHONE_SIZE_PX, pictureOpen, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
 import { radialLayout, TOUCH_BUTTON_PX } from "../src/web/components/companion.menu.tsx";
 import { CompanionSetting }from "../src/web/components/companion.setting.tsx";
 import { FULL_PICTURE, FULL_PICTURE_SELECTOR } from "../src/web/lib/layers.ts";
@@ -13,7 +13,6 @@ import { MIC_FULL, MIC_GATE, micLevel, MOUTH_GATE, MOUTH_RANGE, mouthLevel, mout
 import { levelOf } from "../src/web/lib/conversation.mic.ts";
 import { copyStyles, pipSupported } from "../src/web/lib/companion.pip.ts";
 import { ENTRIES } from "../src/web/lib/settings.registry.ts";
-import type { SubtitleState } from "../src/web/lib/subtitle.store.ts";
 
 const memory = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m }; };
 const g = globalThis as Record<string, unknown>;
@@ -159,39 +158,18 @@ describe("states", () => {
 });
 
 describe("speech bubble", () => {
-  const line = { id: "c1", text: "Hello there owner", times: [{ start: 0, end: 1 }, { start: 1, end: 2 }, { start: 2, end: 3 }], clock: null };
-  const sub = (over: Partial<SubtitleState> = {}): SubtitleState => ({ cur: line as never, prev: null, hidden: false, ...over });
-
-  test("shows the sentence off the chat page; the chat's subtitle bar has it on the chat page", () => {
-    expect(bubbleLine(sub(), true, false)).toBe(line as never);
-    expect(bubbleLine(sub(), true, true)).toBeNull();
-    expect(bubbleLine(sub(), false, false)).toBeNull(); // Subtitles setting off
-    expect(bubbleLine(sub({ hidden: true }), true, false)).toBeNull();
-  });
-
-  test("one span per word; the owner's live words when nothing is read; nothing at all otherwise", () => {
-    const html = renderToStaticMarkup(<SpeechBubble cur={line as never} live="" />);
+  test("on a page other than /workspace: the owner's live words, the newest two lines; nothing without them", () => {
+    const live = liveWords({ hearing: true, live: "buka halaman login" }, false);
+    const html = renderToStaticMarkup(<SpeechBubble live={live} />);
     expect(html).toContain('aria-label="Companion speech"');
-    expect(html.match(/<span class="rounded-sm/g)?.length).toBe(3);
-    expect(renderToStaticMarkup(<SpeechBubble cur={null} live="what I say" />)).toContain("what I say");
-    expect(renderToStaticMarkup(<SpeechBubble cur={null} live="" />)).toBe("");
-  });
-
-  test("on a page other than /workspace (/browser): the manager's lit line and the owner's live words, both at once (T-911)", () => {
-    const conv = { hearing: true, live: "buka halaman login" };
-    const said = bubbleLine(sub(), true, false), live = liveWords(conv, true, false);
-    expect(live).toBe("buka halaman login");
-    const html = renderToStaticMarkup(<SpeechBubble cur={said} live={live} />);
-    expect(html.indexOf('data-line="manager"')).toBeGreaterThan(-1);
-    expect(html.indexOf('data-line="owner"')).toBeGreaterThan(html.indexOf('data-line="manager"'));
-    expect(html.match(/<span class="rounded-sm/g)?.length).toBe(3); // the manager's words, each lit in turn
     expect(html).toContain("buka halaman login");
+    expect(html).toContain("max-h-[2.8em]");
+    expect(renderToStaticMarkup(<SpeechBubble live="" />)).toBe("");
   });
 
-  test("the owner's live words: none on the open chat (the composer shows them), with subtitles off, or when he is not speaking", () => {
-    expect(liveWords({ hearing: true, live: "hi" }, true, true)).toBe("");
-    expect(liveWords({ hearing: true, live: "hi" }, false, false)).toBe("");
-    expect(liveWords({ hearing: false, live: "" }, true, false)).toBe("");
+  test("none on the open chat (the composer shows them), or when he is not speaking", () => {
+    expect(liveWords({ hearing: true, live: "hi" }, true)).toBe("");
+    expect(liveWords({ hearing: false, live: "hi" }, false)).toBe("");
   });
 });
 

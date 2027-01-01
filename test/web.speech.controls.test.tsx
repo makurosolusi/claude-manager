@@ -7,12 +7,14 @@ import { openTabAudio, tabAudio } from "../src/web/lib/voice.unlock.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 import { onSpeechPauseKey } from "../src/web/components/speech.buttons.tsx";
-import { SpeechBar, SpeechControls } from "../src/web/components/speech.controls.tsx";
-import { SubtitleBar } from "../src/web/components/subtitle.bar.tsx";
+import { showSpoken, SpeechBar, SpeechControls } from "../src/web/components/speech.controls.tsx";
+import { parseHash } from "../src/web/lib/hash.route.ts";
+import { onPassageAsked, resetPassage, setPassage, takeAsk } from "../src/web/lib/reading.follow.ts";
+import type { ManagerRow } from "../src/server/managers.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { MORE_SHORTCUTS } from "../src/web/lib/shortcuts.list.ts";
 import { clipStarted, noteClipText, resetSubtitles } from "../src/web/lib/subtitle.store.ts";
-import { addSpeechPlayer, getSpeech, onSpeechKey, pauseSpeech, resetSpeechStop, speechChanged, stopAllSpeech, useSpeech } from "../src/web/lib/voice.stop.ts";
+import { addSpeechPlayer, getSpeech, onSpeechKey, pauseSpeech, resetSpeechStop, speechChanged, useSpeech } from "../src/web/lib/voice.stop.ts";
 
 // The bar with Pause, Go on and Stop (T-1141), and its key.
 
@@ -25,7 +27,7 @@ beforeEach(() => {
 });
 afterEach(() => { setCurrentLang("en"); resetSpeechStop(); resetSubtitles(); });
 const speak = () => { on = true; speechChanged(); };
-const bar = () => renderToStaticMarkup(<SpeechBar speech={getSpeech()} name="Kucing" />);
+const bar = () => renderToStaticMarkup(<SpeechBar speech={getSpeech()} name="Kucing" onShow={() => undefined} />);
 const textOf = (html: string) => html.replace(/<span class="invisible">.*?<\/span>/g, "").replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
 
 describe("the bar", () => {
@@ -33,28 +35,51 @@ describe("the bar", () => {
 
   test("who speaks, Pause and Stop; paused: Go on", () => {
     speak();
-    expect(textOf(bar())).toEqual(["Kucing is speaking", "Pause", "Stop"]);
+    expect(textOf(bar())).toEqual(["Kucing is speaking", "Show what is read", "Pause", "Stop"]);
     pauseSpeech();
-    expect(textOf(bar())).toEqual(["Kucing is paused", "Go on", "Stop"]);
+    expect(textOf(bar())).toEqual(["Kucing is paused", "Show what is read", "Go on", "Stop"]);
   });
 
   test("in Indonesian", () => {
     setCurrentLang("id");
     speak();
-    expect(textOf(bar())).toEqual(["Kucing sedang berbicara", "Jeda", "Hentikan"]);
+    expect(textOf(bar())).toEqual(["Kucing sedang berbicara", "Tampilkan yang dibacakan", "Jeda", "Hentikan"]);
     pauseSpeech();
-    expect(textOf(bar())).toEqual(["Kucing dijeda", "Lanjutkan", "Hentikan"]);
+    expect(textOf(bar())).toEqual(["Kucing dijeda", "Tampilkan yang dibacakan", "Lanjutkan", "Hentikan"]);
   });
 
-  test("the subtitle bar carries the same buttons while something speaks, and none after", () => {
-    noteClipText({ id: "c0", text: "First part.", turn: "t1", managerId: "m1" });
-    clipStarted("c0", 1, () => 0);
-    const subtitle = () => renderToStaticMarkup(<SubtitleBar box={{ current: null }} managerId="m1" />);
-    speak();
-    expect(subtitle()).toContain("Pause</button>");
-    expect(subtitle()).toContain("Stop</button>");
-    stopAllSpeech();
-    expect(subtitle()).not.toContain("Stop</button>");
+  describe("a press on its text", () => {
+    const g = globalThis as Record<string, unknown>;
+    const saved = g.location;
+    const at = { hash: "" };
+    beforeEach(() => { g.location = at; at.hash = "#/settings"; resetPassage(); });
+    afterEach(() => { g.location = saved; resetPassage(); });
+    const read = (msgId?: string) => { noteClipText({ id: "c0", text: "First part.", turn: "t1", managerId: "m1", msgId }); clipStarted("c0", 1, () => 0); };
+
+    test("the message is not on the page: opens the speaker's chat at it", () => {
+      read("msg_1");
+      showSpoken("m1", { id: "m1", cwd: "/p" } as ManagerRow);
+      const { path, params } = parseHash(at.hash);
+      expect([path, params.get("chat"), params.get("root"), params.get("locate")]).toEqual(["/workspace", "m1", "/p", "msg:msg_1/"]);
+      expect(takeAsk("msg_1")).toBe(true); // the chat goes to the passage once it is read there
+    });
+    test("an older host does not say which message: the chat alone", () => {
+      read();
+      showSpoken("m1");
+      expect(at.hash).toBe("#/workspace?chat=m1");
+    });
+    test("it is on the page: the address stays, the chat is asked to go there", () => {
+      read("msg_1");
+      let asked = 0;
+      const off = onPassageAsked(() => { asked++; });
+      setPassage({ id: "c0", msgId: "msg_1", managerId: "m1", row: { isConnected: true } as HTMLElement, at: () => null });
+      showSpoken("m1");
+      expect([at.hash, asked]).toEqual(["#/settings", 1]);
+      at.hash = "#/workspace?chat=m1&view=board"; // another view hides the chat's messages
+      showSpoken("m1");
+      expect(parseHash(at.hash).params.has("view")).toBe(false);
+      off();
+    });
   });
 });
 
@@ -102,7 +127,7 @@ describe("while the browser holds a clip back", () => {
   const clips = () => played.filter((s) => s.startsWith("clip:"));
   function Bar({ name }: { name?: string }) {
     const speech = useSpeech();
-    return speech.state === "idle" ? null : <SpeechBar speech={speech} name={name ?? "Rusa"} />;
+    return speech.state === "idle" ? null : <SpeechBar speech={speech} name={name ?? "Rusa"} onShow={() => undefined} />;
   }
   /** The words on screen; class names hold ">", so the rows are walked instead of the markup cut apart. */
   type Row = { nodeType: number; nodeValue: string | null; childNodes: ArrayLike<Row>; getAttribute?: (k: string) => string | null };
@@ -124,7 +149,7 @@ describe("while the browser holds a clip back", () => {
     await click();
     draw();
     expect(clips()).toEqual(["clip:a"]);
-    expect(shown()).toEqual(["Rusa is speaking", "Pause", "Stop"]);
+    expect(shown()).toEqual(["Rusa is speaking", "Show what is read", "Pause", "Stop"]);
   });
 
   test("in Indonesian, also for a manager whose name is not known", async () => {
@@ -133,7 +158,7 @@ describe("while the browser holds a clip back", () => {
     expect(shown()).toEqual(["Klik untuk mendengar manager Anda", "Hentikan"]);
     await click();
     draw("Rusa");
-    expect(shown()).toEqual(["Rusa sedang berbicara", "Jeda", "Hentikan"]);
+    expect(shown()).toEqual(["Rusa sedang berbicara", "Tampilkan yang dibacakan", "Jeda", "Hentikan"]);
   });
 
   test("an unknown manager in English", async () => {
@@ -172,7 +197,7 @@ describe("while the browser holds a clip back", () => {
     await holdClip();
     pauseSpeech();
     draw();
-    expect(shown()).toEqual(["Rusa is paused", "Go on", "Stop"]);
+    expect(shown()).toEqual(["Rusa is paused", "Show what is read", "Go on", "Stop"]);
   });
 });
 

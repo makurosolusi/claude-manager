@@ -7,7 +7,7 @@ import { ClipQueue, SEQ_WAIT_MS, type QueuedClip } from "./voice.queue.ts";
 import { isRecording } from "./shortcuts.keys.ts";
 import { addSpeechPlayer, onSpeechKey, speechChanged, stopAllSpeech } from "./voice.stop.ts";
 import { listenVoice, tellPage } from "./voice.told.ts";
-import { clipEnded, clipStarted, noteClipText, showSubtitlesAgain } from "./subtitle.store.ts";
+import { clipEnded, clipStarted, noteClipText } from "./subtitle.store.ts";
 import { atNextGesture, markLoaded, onTabAudioOpen, resetTabAudio, tabAudio, tabAudioOpen } from "./voice.unlock.ts";
 
 export { listenVoice, tellPage };
@@ -16,10 +16,10 @@ export { listenVoice, tellPage };
 // event `{ type: "voice", id, text, at }` (the type is defined here; the server frame that carries it is wired later). The clip itself is fetched
 // with the page token (an <audio> src cannot send it) and played one at a time through one shared Audio element.
 
-/** `managerId`: whose reply this clip reads out (a newer host only). A streamed reply tags each clip with its `turn` and `seq` and closes the
+/** `managerId`: whose reply this clip reads out, `msgId`: which of its messages (a newer host only). A streamed reply tags each clip with its `turn` and `seq` and closes the
  *  turn with an `end` frame (empty text, an id that is not a clip). `elsewhere`: another page reads it aloud; `again`: another page was
  *  reading it and this one goes on, so its toast was shown. */
-export interface VoiceEvent { type: "voice"; id: string; text: string; at: number; managerId?: string; turn?: string; seq?: number; end?: boolean; stop?: boolean; elsewhere?: boolean; again?: boolean }
+export interface VoiceEvent { type: "voice"; id: string; text: string; at: number; managerId?: string; msgId?: string; turn?: string; seq?: number; end?: boolean; stop?: boolean; elsewhere?: boolean; again?: boolean }
 export const BROWSER_VOICE_KEY = "cm.voice.browser";
 export const PREF_EVENT = "cm-voice-browser-pref";
 export const BLOCKED_TEXT = "This browser blocked sound. Click anywhere on the page, then try Test voice.";
@@ -89,7 +89,6 @@ export function resetVoiceBrowser(): void {
 export function claimClips(fn: ((ev: VoiceEvent) => boolean) | null): void {
   claim = fn;
   if (!fn) setTimeout(() => { endTalkClips(); tellPage(); }, 0); // not at once: a page that is closing leaves them for the next page to read
-  showSubtitlesAgain(); // a conversation started or ended: a bar hidden with its ✕ comes back
   if (typeof window !== "undefined") window.dispatchEvent(new Event(PREF_EVENT));
 }
 
@@ -338,7 +337,7 @@ export function onVoiceEvent(ev: VoiceEvent, d: { visible: boolean; enqueue: (c:
   if (ev.type !== "voice" || typeof ev.id !== "string" || typeof ev.text !== "string") return;
   if (ev.stop) return void stopAllSpeech({ host: false });
   if (!ev.elsewhere) {
-    noteClipText(ev); // the subtitle bar shows it once the clip plays, here or in a conversation
+    noteClipText(ev); // the message it reads is marked once the clip plays, here or in a conversation
     if (claim?.(ev)) return;
   }
   const sound = !ev.elsewhere && browserVoiceOn(); // a page that cannot play yet keeps the clip for his next click

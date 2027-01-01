@@ -5,7 +5,6 @@ import { BargeInSetting } from "@/components/barge.in.setting.tsx";
 import { LeaveTabSetting } from "@/components/leave.tab.setting.tsx";
 import { AbilityRows } from "@/components/voice.abilities.tsx";
 import { SoundCues } from "@/components/voice.cues.tsx";
-import { SubtitlesSetting } from "@/components/subtitle.setting.tsx";
 import { CompanionSetting } from "@/components/companion.setting.tsx";
 import { VoiceRows } from "@/components/voice.settings.tsx";
 import { ResponseSpeed } from "@/components/voice.speed.tsx";
@@ -70,7 +69,7 @@ function MoreFold({ children }: { children: ReactNode }) {
       <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-lg border bg-card px-4 py-2.5 transition-colors hover:bg-muted/50 focus-ring [&::-webkit-details-marker]:hidden">
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="text-sm font-medium text-foreground">More voice settings</span>
-          <span className="text-sm text-muted-foreground">Checks, sounds, interrupting, subtitles, companion and spoken updates.</span>
+          <span className="text-sm text-muted-foreground">Checks, sounds, interrupting, companion and spoken updates.</span>
         </span>
         <ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground motion-safe:transition-transform group-open/more:rotate-180" />
       </summary>
@@ -121,7 +120,6 @@ export function VoiceBody({ write, config, Anchor, speech, voice, voices, now, c
         <Anchor id="voice-cues"><SoundCues view={config} disabled={!write} /></Anchor>
         <Anchor id="voice-bargein"><BargeInSetting view={config} disabled={!write} /></Anchor>
         <Anchor id="voice-leave"><LeaveTabSetting view={config} disabled={!write} /></Anchor>
-        <Anchor id="voice-subtitles"><SubtitlesSetting /></Anchor>
         <Anchor id="voice-companion"><CompanionSetting /></Anchor>
         <Anchor id="voice">
           <SettingGroup title="Spoken updates" icon={Speech}>

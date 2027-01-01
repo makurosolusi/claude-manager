@@ -38,7 +38,7 @@ import { addSpeechPlayer, speechChanged, stopAllSpeech, whileHeTalks } from "@/l
 // mic is read while it plays: a voice ducks the reply, a voice that keeps its level pauses it, and his words become the next turn. Only
 // words of his own (not empty, not the reply's echo, not held as meant for someone else) cut the reply, tell the host and mark the message;
 // otherwise the reply resumes. "Stop" over a reply stops the reply; with no reply it ends the conversation.
-// `interrupt()` (Space, Esc, a tap on the companion or the subtitle bar) cuts a reply at once and listens.
+// `interrupt()` (Space, Esc, a tap on the companion, Stop on the message) cuts a reply at once and listens.
 // Words that are not meant for the manager are not sent (T-2469, conversation.gate.ts): they wait as the row "Heard, not sent" (held.client.ts).
 
 export { hostWhy, missingKeys } from "@/lib/conversation.keys.ts";
