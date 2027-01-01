@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { buildTopics, TOPICS_LIMIT, TOPICS_MAX } from "../src/board/topics.host.ts";
+import { buildTopics, ENDED_RUNS_MAX, TOPICS_LIMIT, TOPICS_MAX } from "../src/board/topics.host.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
-import { setLabel, upsertTask } from "../src/tasks/tasks.store.ts";
+import { setLabel, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
 import type { TaskStatus } from "../src/tasks/tasks.types.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -102,6 +102,28 @@ describe("buildTopics", () => {
     ]);
     expect("title" in topics[2]!).toBe(false);
     expect("title" in topics[3]!).toBe(false);
+  });
+
+  test("a helper that ended still says what it was for: only when its brief named it, when it served one task, and the newest ones", () => {
+    const s = setup();
+    const [a, b] = [s.ask("first", "todo"), s.ask("second", "todo")];
+    const run = (runKey: string, taskId: number, endedAt: number | null, link: "explicit" | "fuzzy" = "explicit") => {
+      upsertRun(s.db, { managerId: MANAGER, runKey, taskId, agentId: null, name: "coder", role: "coder", model: null, wstatus: "running", link, rid: null, startedAt: 1 });
+      if (endedAt !== null) s.db.run("UPDATE task_runs SET ended_at = ? WHERE run_key = ?", [endedAt, runKey]);
+    };
+    const runs = () => Object.fromEntries(buildTopics(s.db, MANAGER).map((t) => [t.name, t.runs.toSorted()]));
+    run("old", a, 5);
+    run("done", a, 10);
+    run("guessed", a, 11, "fuzzy");
+    // Resumed for the second request: while it runs it is there, and once it ended its key says nothing.
+    run("twice", a, 12);
+    run(`twice@T-${b}`, b, null);
+    expect(runs()).toEqual({ first: ["done", "old"], second: ["twice"] });
+    s.db.run("UPDATE task_runs SET ended_at = 13 WHERE ended_at IS NULL");
+    expect(runs()).toEqual({ first: ["done", "old"], second: [] });
+    for (let i = 0; i < ENDED_RUNS_MAX - 1; i++) run(`n${i}`, b, 20 + i);
+    expect(runs().first).toEqual([]);
+    expect(runs().second).toHaveLength(ENDED_RUNS_MAX - 1);
   });
 
   test("names at most the limit: the newest ones stay and the newest open ones fill the rest", () => {

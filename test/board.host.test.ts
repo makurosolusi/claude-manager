@@ -213,7 +213,7 @@ describe("journeys", () => {
     expect(s.logs.join("\n")).toContain("no journeys");
   });
 
-  test("topics name each request, closed ones too, with its steps and open runs", async () => {
+  test("topics name each request, closed ones too, with its steps, its open runs and those that ended", async () => {
     const s = setup({ working: false });
     expect((await s.board.handlers.board!({ managerId: MID }, undefined as never)).topics).toBeUndefined();
     const named = request(s, "Rapikan halaman Aktivitas", { status: "done", extId: "r1" });
@@ -228,7 +228,7 @@ describe("journeys", () => {
     const { topics } = await s.board.handlers.board!({ managerId: MID }, undefined as never);
     expect(topics!.map((t) => ({ ...t, runs: t.runs.toSorted() }))).toEqual([
       // A cut name never ends on a connecting word ("yang").
-      { id: plain.id, name: "Perbaiki login", title: "Perbaiki login yang gagal terus di ponsel", from: T0, hue: 1, steps: [step.id], runs: ["own", "step"] },
+      { id: plain.id, name: "Perbaiki login", title: "Perbaiki login yang gagal terus di ponsel", from: T0, hue: 1, steps: [step.id], runs: ["ended", "own", "step"] },
       { id: named.id, name: "Halaman rapi", title: "Rapikan halaman Aktivitas", from: T0, to: T0, hue: 0, steps: [], runs: [] },
     ]);
   });

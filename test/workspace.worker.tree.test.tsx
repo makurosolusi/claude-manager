@@ -30,6 +30,12 @@ describe("card state of a background launch", () => {
     expect(cardStateOf(call(), w({ status: "running" }))).toBe("working");
   });
 
+  test("the card shows the task in words, without the number it begins with", () => {
+    const html = renderToStaticMarkup(<DelegatedCard call={call({ input: { subagent_type: "coder", description: "T-12 A: the page's listener" } })} />);
+    expect(html).toContain("A: the page&#x27;s listener");
+    expect(html).not.toContain("T-12");
+  });
+
   test("the card of a launch says Working, never Handed back", () => {
     const html = renderToStaticMarkup(<DelegatedCard call={call({ preview: "async_launched agentId: aM" })} />);
     expect(html).toContain("Working");

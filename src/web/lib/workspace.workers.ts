@@ -5,6 +5,7 @@ import type { SessionData } from "@/components/manager.session.state.tsx";
 import { heldKey, hold, peek } from "./api.store.ts";
 import { getJsonWithToken } from "./workspace.files.ts";
 import type { ToolCall } from "./managers.model.ts";
+import { stripTaskId } from "./task.title.ts";
 import { botStateOf, type BotState } from "./workspace.team.ts";
 import { useKeyEffect } from "./key.effect.use.ts";
 
@@ -51,7 +52,7 @@ export function cardOf(toolUseId: string, workers: readonly WorkerView[] | null)
 }
 
 /** A worker's own name, else its task, for a tree row. */
-export const workerLabel = (w: Pick<WorkerView, "name" | "description" | "type">): string => w.name || w.description || w.type;
+export const workerLabel = (w: Pick<WorkerView, "name" | "description" | "type">): string => w.name || stripTaskId(w.description) || w.type;
 
 /** The worker the panel shows, by any id the page holds (task id, agent id or call id). */
 export const findWorker = (id: string | null, workers: readonly WorkerView[] | null): WorkerView | undefined =>

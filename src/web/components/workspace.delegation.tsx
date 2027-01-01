@@ -20,6 +20,7 @@ import type { Handoff } from "@/lib/answer.shape.ts";
 import { fmtInt, fmtTokens, fmtUsd, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { usePhone } from "@/lib/phone.use.ts";
+import { stripTaskId } from "@/lib/task.title.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
 import { mentionToken } from "@/lib/workspace.mention.ts";
 import { personaFor } from "@/lib/workspace.persona.ts";
@@ -96,7 +97,7 @@ export function DelegatedCard({ call, worker, steps, ctx = {}, topic }: { call: 
   const took = worker?.endedAt ? Date.parse(worker.endedAt) - Date.parse(worker.startedAt) : null;
   const entry = worker && ctx.entries ? changesOfWorker(worker, ctx.entries) : undefined;
   const spend = ctx.spend?.[d.bot]?.usd;
-  const task = taskText(d.task, ctx.hidePaths);
+  const task = taskText(stripTaskId(d.task), ctx.hidePaths);
   // The live step: the worker's own events first (the page sees each one), else the host's list as of its last refetch.
   const now = own === "working" ? stepWords(steps?.lastTool ?? worker?.lastTool) : null;
   // Open and running: its last few steps inline, re-read whenever the worker moves (never polled).

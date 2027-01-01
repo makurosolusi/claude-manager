@@ -33,21 +33,27 @@ interface Row { id: number; title: string; label: string | null; n: number; at: 
 
 const OPEN = OPEN_STATUSES.map((s) => `'${s}'`).join();
 
+/** How many of a manager's ended runs still say what they were for: a hand-off's card stays in the chat after its helper is done. */
+export const ENDED_RUNS_MAX = 60;
+
 /**
  * The topics of one manager's owner requests, newest first, in one read. A colour follows the request's place among all of this
- * manager's requests, so it stays the same while more come in.
+ * manager's requests, so it stays the same while more come in. An ended run counts only when its brief named the task, and not when
+ * its helper was resumed for another one: its key would then stand for two requests.
  */
 export function buildTopics(db: Database, managerId: string): Topic[] {
-  return db.query<Row, [string, string]>(`SELECT q.id, q.title, q.label, q.n, q.at, q.closed,
+  return db.query<Row, [string, string, string]>(`SELECT q.id, q.title, q.label, q.n, q.at, q.closed,
       (SELECT json_group_array(s.id) FROM tasks s WHERE s.parent_id = q.id) AS steps,
       (SELECT json_group_array(r.run_key) FROM task_runs r WHERE r.task_id IN (SELECT q.id UNION ALL SELECT s.id FROM tasks s WHERE s.parent_id = q.id)
-        AND r.manager_id = ? AND r.ended_at IS NULL) AS runs
+        AND r.manager_id = ? AND (r.ended_at IS NULL OR (r.link = 'explicit' AND instr(r.run_key, '@T-') = 0
+          AND r.ended_at >= (SELECT COALESCE(MIN(ended_at), 0) FROM (SELECT ended_at FROM task_runs WHERE manager_id = ? AND ended_at IS NOT NULL ORDER BY ended_at DESC LIMIT ${ENDED_RUNS_MAX}))
+          AND NOT EXISTS (SELECT 1 FROM task_runs o WHERE o.manager_id = r.manager_id AND o.run_key > r.run_key || '@T-' AND o.run_key < r.run_key || '@T-:')))) AS runs
     FROM (SELECT id, title, label, status, created_at AS at, CASE WHEN status NOT IN (${OPEN}) THEN COALESCE(done_at, updated_at) END AS closed,
         ROW_NUMBER() OVER (ORDER BY id) - 1 AS n, ROW_NUMBER() OVER (ORDER BY id DESC) AS age FROM tasks
       WHERE manager_id = ? AND kind = 'request' AND source = 'owner') q
     WHERE q.age <= ${TOPICS_MAX} OR q.status IN (${OPEN})
     ORDER BY q.id DESC LIMIT ${TOPICS_LIMIT}`)
-    .all(managerId, managerId)
+    .all(managerId, managerId, managerId)
     .map((r) => {
       // A picture's mark says nothing here; a title of marks alone still names the request.
       const title = afterMark(r.title, plain(withoutMarks(r.title)));

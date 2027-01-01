@@ -23,6 +23,7 @@ import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { fmtSpan } from "@/lib/workspace.turn.ts";
 import { cardOf } from "@/lib/workspace.workers.ts";
 import { inKeyOrder, useStill } from "@/lib/workspace.still.ts";
+import { stripTaskId } from "@/lib/task.title.ts";
 import { taskText, workingFirst, type Bot, type BotState } from "@/lib/workspace.team.ts";
 
 const SAY = words(
@@ -84,7 +85,7 @@ function BotRow({ bot: b, hidePaths, act }: { bot: Bot; hidePaths?: boolean; act
   const [menu, setMenu] = useState(false);
   const s = STATE_TONE[b.state];
   const label = b.nickname && b.nickname !== b.name ? `${b.nickname} (${b.name})` : b.name;
-  const task = b.worker?.description && taskText(b.worker.description, hidePaths);
+  const task = b.worker?.description && taskText(stripTaskId(b.worker.description), hidePaths);
   const w = b.worker;
   // A nested worker has no card of its own: its top-level ancestor's card stands in.
   const card = w?.toolUseId ? cardOf(w.toolUseId, act.workers ?? null) : undefined;

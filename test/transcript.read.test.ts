@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { appendFileSync, closeSync, mkdirSync, openSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CHUNK_BYTES, findTranscript, lastLineEnd, MAX_PAGE_LIMIT, readPage, toMessage } from "../src/managers/transcript.read.ts";
+import { tasksNamed } from "../src/managers/call.tasks.ts";
 import { toolLine } from "../src/web/lib/chat.tool.line.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -59,6 +60,21 @@ test("a note's task markers come off, and its calls say which task they are for"
   expect(m.marks).toEqual([{ at: 0, id: 5 }, { at: 4, id: 6 }]);
   expect(m.agents!.map((a) => a.task)).toEqual([7]);
   expect(m.steps!.map((s) => s.task)).toEqual([8, 9, undefined]);
+});
+
+test("a call names the task its description begins with, else the one its brief gives", () => {
+  const named = (description: string, prompt?: string) => tasksNamed(prompt === undefined ? "Bash" : "Agent", { description, prompt });
+  expect(named("T-12: run the tests")).toEqual([12]);
+  expect(named("T-12 A: the listener", "Task: #7")).toEqual([12]);
+  expect(named("T-12, T-13: install both")).toEqual([12, 13]);
+  // A step's own list number says nothing here; the number behind it does.
+  expect(named("the listener", "Task: #7 (task: T-12)")).toEqual([12]);
+  expect(named("the listener", "- **Task:** #7 (parent T-12)")).toEqual([12]);
+  expect(named("the listener", "Task: #7 (T-12, a step of T-9)")).toEqual([12]);
+  expect(named("the listener", "Task: #7 (the 3rd try)\nIt follows T-9.")).toEqual([]);
+  // Words in the middle, or a quoted line, are not a label.
+  expect(named("look at T-12")).toEqual([]);
+  expect(named("the listener", "Goal: as in T-12")).toEqual([]);
 });
 
 test("a reloaded chat keeps which message a text answers, and every task a call names", () => {

@@ -95,7 +95,7 @@ export interface Card {
   openBy?: { next: OpenStep[]; check: OpenStep[]; stuck: OpenStep[] };
 }
 
-/** What a chat note can be about: one owner request with its short name, fixed colour, step task ids and open run keys. */
+/** What a chat note can be about: one owner request with its short name, fixed colour, step task ids, and the keys of its open and newest ended runs. */
 export interface Topic {
   id: number; name: string; hue: 0 | 1 | 2 | 3; steps: number[]; runs: string[];
   /** The request's whole title; absent when the name already says it, and from an older host. */

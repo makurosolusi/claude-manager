@@ -9,6 +9,7 @@ import { useTaskHref } from "@/components/work.board.tsx";
 import { fmtInt, fmtTime } from "@/lib/format.ts";
 import { stopShell, useShellTail } from "@/lib/shells.client.ts";
 import { chipTone, expectedText, helperName, jumpToTool } from "@/lib/shells.view.ts";
+import { stripTaskId } from "@/lib/task.title.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
 
@@ -114,7 +115,7 @@ export function ShellDrawer({ taskId, shells, managerId, readOnly, onClose }: Pr
   const expected = info ? expectedText(info) : null;
   const t = SAY();
   // Who, their job and why: a part that repeats another (a helper named by its job) is said once.
-  const startedBy = info && [...new Set([byHelper ? t.helper : t.manager, helperName(info), info.helperJob, info.why].filter(Boolean))].join(" · ");
+  const startedBy = info && [...new Set([byHelper ? t.helper : t.manager, helperName(info), info.helperJob, info.why].flatMap((x) => (x ? [stripTaskId(x)] : [])))].join(" · ");
   return (
     <SidePanel open={taskId !== null} title={t.title} description={info && <ToneBadge tone={running ? (tone ?? "info") : "neutral"} lead={running && <ActMark act="run" className="text-current" />}>{running ? t[STATE_WORD[info.state]] : t.ended}</ToneBadge>} onClose={onClose}>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 text-sm sm:px-6">

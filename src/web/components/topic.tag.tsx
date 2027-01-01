@@ -28,7 +28,7 @@ export function topicOfStep(topics: readonly Topic[] | undefined, stepId: string
   return topics?.find((t) => t.id === id || t.steps.includes(id));
 }
 
-/** The request a running helper works on; a run is keyed by its call id, else its task id. */
+/** The request a helper works or worked on; a run is keyed by its call id, else its task id. */
 export const topicOfRun = (topics: readonly Topic[] | undefined, ...keys: (string | undefined)[]): Topic | undefined =>
   topics?.find((t) => keys.some((k) => !!k && t.runs.includes(k)));
 

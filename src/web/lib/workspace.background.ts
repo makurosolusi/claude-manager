@@ -1,5 +1,6 @@
 import type { ShellInfo } from "../../host/shells.types.ts";
 import type { WireEvent } from "./managers.model.ts";
+import { stripTaskId } from "./task.title.ts";
 import { words } from "../../lang/lang.ts";
 
 // Background commands of a chat (a full `bun test` started with run_in_background): the host's `task` events name them, so the chat can say
@@ -13,7 +14,7 @@ export const SHELL_LABEL_MAX = 60;
 
 /** "running bun test" from the task's description (a command or the call's own description); no text is plain "running a command". */
 export function shellLabel(description: string | undefined): string {
-  const text = (description ?? "").replace(/\s+/g, " ").trim();
+  const text = stripTaskId(description ?? "").replace(/\s+/g, " ").trim();
   const cut = text.length > SHELL_LABEL_MAX ? `${text.slice(0, SHELL_LABEL_MAX - 1)}…` : text;
   return cut ? SAY().running(cut) : SAY().some;
 }
