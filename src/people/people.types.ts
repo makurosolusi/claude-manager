@@ -90,8 +90,6 @@ export interface FileView {
   program: boolean;
   /** Small preview picture, base64. */
   thumb: string | null;
-  /** The picture's own width and height, when known before its bytes are; else the preview's shape counts. */
-  shape?: { width: number; height: number };
   pause: FilePause | null;
 }
 

@@ -39,7 +39,7 @@ test("a change to approvals selects the approvals tests", () => {
 
 // T-2609: a frame, an icon without a movement and a link to no page were merged; the tests that forbid them read every file and import none.
 test("a change selects the rule tests that read every file: a page's, all code's and the release notes'", () => {
-  const page = mapTests(repo, ["src/web/components/chats.view.tsx"]).tests;
+  const page = mapTests(repo, ["src/web/components/people.bubble.tsx"]).tests;
   for (const t of ["test/web.calm.surfaces.test.ts", "test/icons.motion.test.ts", "test/web.lang.test.ts", "test/fs.guard.test.ts"]) expect(page).toContain(t);
   expect(mapTests(repo, ["src/web/icons.motion.css"]).tests).toContain("test/icons.motion.test.ts");
   const code = mapTests(repo, ["src/host/manager.label.ts"]).tests;

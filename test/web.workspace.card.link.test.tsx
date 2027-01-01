@@ -5,7 +5,6 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { resetStore } from "../src/web/lib/api.store.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { chatsStore } from "../src/web/lib/chats.use.ts";
 import { parseHash } from "../src/web/lib/hash.route.ts";
 import { forgetManagers } from "../src/web/lib/managers.list.shared.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
@@ -62,7 +61,6 @@ function answer(url: string): Response | Promise<Response> {
   if (path === "/api/managers") return Response.json({ managers: [chatOf("c1"), chatOf("c2")] });
   if (path === "/api/workspace/roots") return Response.json({ roots: [{ id: "/work/shop", name: "shop" }] });
   if (path === "/api/session") return Response.json({ token: "test-only", write: true });
-  if (path === "/api/chats") return Response.json({ step: "unlinked", app: false, ended: false });
   if (path === "/api/messages") {
     const res = () => Response.json({ state: "ok", at: Date.now(), here: true, mac: "mini", apps: [] });
     return held ? new Promise((done) => held!.push(() => done(res()))) : res();
@@ -103,7 +101,6 @@ beforeAll(() => {
   set(globalThis, "localStorage", { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v), removeItem: (k: string) => void saved.delete(k), key: () => null, length: 0 });
   set(globalThis, "WebSocket", class { readyState = 0; send() {} close() {} addEventListener() {} removeEventListener() {} });
   set(globalThis, "fetch", async (input: unknown) => answer(String(input)));
-  Object.assign(chatsStore, { running: null }); // a read another test file left without an answer: the store would wait for it for good
   const width = layout.clientWidth;
   undo.push(() => { layout.clientWidth = width; });
 });
@@ -118,9 +115,7 @@ afterEach(async () => {
   held = null;
   steps = [];
   await Bun.sleep(20);
-  await chatsStore.changed(); // its reading has ended
   warned.mockRestore();
-  Object.assign(chatsStore, { view: { state: null, trouble: null, okAt: null, thread: null, faces: new Map() } }); // as on a new page
   resetStore();
   forgetManagers();
   saved.clear();

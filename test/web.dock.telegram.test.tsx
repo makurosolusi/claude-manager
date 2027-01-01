@@ -1,18 +1,8 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
-import { flushSync } from "react-dom";
-import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ChatsState } from "../src/chats/chats.types.ts";
-import { setCurrentLang } from "../src/lang/lang.ts";
 import type { TgHistoryItem, TgHistoryPage } from "../src/telegram/telegram.verbs.types.ts";
-import type { CardView } from "../src/web/components/workspace.dock.cards.tsx";
-import { TELEGRAM_WIDGET_SHOWN, TelegramWidgetView, unsent, UnsentView, useTelegramCard } from "../src/web/components/workspace.dock.telegram.tsx";
-import { resetStore } from "../src/web/lib/api.store.ts";
-import { resetSession } from "../src/web/lib/api.write.ts";
-import { chatsStore } from "../src/web/lib/chats.use.ts";
-import { widgetMeta } from "../src/web/lib/telegram.history.client.ts";
-import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
+import { TELEGRAM_WIDGET_SHOWN, TelegramWidgetView, unsent, UnsentView } from "../src/web/components/workspace.dock.telegram.tsx";
 
 // test-only fixtures
 const msg = (id: number, over: Partial<TgHistoryItem> = {}): TgHistoryItem => ({
@@ -54,76 +44,5 @@ describe("the Telegram widget", () => {
     expect(view(null, "offline")).toContain("Try again");
     expect(view(page({ hostDown: true }))).toContain("Retry");
     expect(view(null)).toContain('aria-busy="true"');
-  });
-});
-
-describe("the closed line while his own Telegram is not linked", () => {
-  const UNLINKED: ChatsState = { step: "unlinked", app: false, ended: false };
-  const QUIET = page({ messages: [msg(2, { text: "All managers are quiet." })] });
-  const NO_BOT = page({ linked: false, bot: null });
-  const DROPPED = page({ messages: [msg(2, { status: "dropped", at: new Date().toISOString() })] });
-  const whatsapp = { id: "net.whatsapp.WhatsApp", name: "WhatsApp", badge: "5", count: 5 };
-  const real = Object.getOwnPropertyDescriptor(globalThis, "fetch")!;
-  let restore = () => {};
-  let chats: ChatsState | null;
-  let bot: TgHistoryPage;
-  let apps: object;
-  beforeAll(() => {
-    restore = installTinyDom();
-    const answer = async (input: unknown) => {
-      const url = String(input);
-      if (url.startsWith("/api/session")) return Response.json({ token: "test-only", write: true });
-      if (url === "/api/messages") return Response.json({ state: "ok", at: Date.now(), here: true, mac: "mini", apps: [], ...apps });
-      if (url === "/api/chats") return chats ? Response.json(chats) : Response.json({ error: "broken" }, { status: 500 });
-      return Response.json(bot);
-    };
-    Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: answer });
-  });
-  const forget = () => { Object.assign(chatsStore, { view: { state: null, trouble: null, okAt: null, thread: null, faces: new Map() } }); resetStore(); resetSession(); };
-  afterEach(() => { forget(); setCurrentLang("en"); });
-  afterAll(async () => { await Bun.sleep(20); Object.defineProperty(globalThis, "fetch", real); restore(); });
-
-  async function closed(state: ChatsState | null, from: TgHistoryPage, over: object = {}): Promise<CardView> {
-    forget();
-    [chats, bot, apps] = [state, from, over];
-    let card: CardView;
-    const Card = () => { card = useTelegramCard(true); return null; };
-    const root = createRoot(tinyBox());
-    flushSync(() => root.render(createElement(Card)));
-    for (const end = Date.now() + 2_000; card!.facts.loading && Date.now() < end; ) await Bun.sleep(5);
-    flushSync(() => root.unmount());
-    return card!;
-  }
-
-  test("the offer comes first, then what stands there today; no warning, no number, still a tile", async () => {
-    const card = await closed(UNLINKED, QUIET);
-    expect(card.meta).toBe(`Connect your Telegram · ${widgetMeta(QUIET)}`);
-    expect(card.meta).toContain("All managers are quiet.");
-    expect([card.warn, card.count, card.facts.still]).toEqual([false, undefined, true]);
-    expect((await closed(UNLINKED, NO_BOT)).meta).toMatch(/^Connect your Telegram · \S/);
-  });
-
-  test("unread apps and unsent messages come first, without the offer", async () => {
-    expect((await closed(UNLINKED, QUIET, { apps: [whatsapp] })).meta).toBe("WhatsApp 5");
-    expect((await closed(UNLINKED, DROPPED)).meta).toBe("1 message could not be sent");
-  });
-
-  test("apps that cannot be read are not unread ones: the offer stands before the reason", async () => {
-    const without = (await closed({ step: "start" }, QUIET, { state: "permission" })).meta;
-    expect((await closed(UNLINKED, QUIET, { state: "permission" })).meta).toBe(`Connect your Telegram · ${without}`);
-  });
-
-  test("a link that ended says again, in both languages", async () => {
-    const ended: ChatsState = { ...UNLINKED, ended: true };
-    expect((await closed(ended, QUIET)).meta).toStartWith("Connect Telegram again · ");
-    setCurrentLang("id");
-    expect((await closed(ended, QUIET)).meta).toStartWith("Hubungkan Telegram lagi · ");
-    expect((await closed(UNLINKED, QUIET)).meta).toStartWith("Hubungkan Telegram Anda · ");
-  });
-
-  test("in every other state the line is as it was", async () => {
-    const others: (ChatsState | null)[] = [{ step: "connecting" }, { step: "scan", url: "tg://login", until: 0 }, { step: "trouble", why: "offline", until: null, linked: false }, null];
-    for (const state of others) expect((await closed(state, QUIET)).meta).toBe(widgetMeta(QUIET));
-    expect((await closed({ step: "ready", me: { id: "9", name: "Me" }, chats: [], unread: 0, since: null }, QUIET)).meta).not.toContain("Connect");
   });
 });

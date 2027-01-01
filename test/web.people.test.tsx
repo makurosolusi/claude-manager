@@ -201,7 +201,7 @@ describe("conversation", () => {
     expect(out.indexOf("Arrived late")).toBeGreaterThan(out.indexOf(">first"));
   });
   test("failed: words and reason; deleted and unknown have no text of their own", () => {
-    expect(bubble(msg(1, { mine: true, state: "failed", local: { key: "k", progress: null, error: "The disk is full.", url: null } }))).toMatch(/Not sent \(The disk is full\)\. <span[^>]*>Try again<\/span>/);
+    expect(bubble(msg(1, { mine: true, state: "failed", local: { key: "k", progress: null, error: "The disk is full.", url: null } }))).toContain("Not sent. Try again (The disk is full)");
     expect(bubble(msg(1, { kind: "deleted", text: "" }))).toContain("This message was deleted");
     expect(bubble(msg(1, { kind: "unknown", text: "" }))).toContain("Update claude-manager to open this message.");
   });

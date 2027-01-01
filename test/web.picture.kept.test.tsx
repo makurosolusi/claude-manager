@@ -456,7 +456,7 @@ describe("a kept drawing belongs to one picture", () => {
   /** A picture in the chat between people, opened large. */
   function peoplePicture(id: string) {
     const message = { mine: true, local: { url: "blob:people", progress: 1 }, file: { id, name: "image.png", size: 3 } };
-    mount(createElement(PeoplePicture, { message: message as never, name: "Ana", now: 0, get: (async () => new Blob()) as never }));
+    mount(createElement(PeoplePicture, { message: message as never, name: "Ana", now: 0, get: (async () => new Blob()) as never, bare: false }));
     flushSync(() => props(nodes().find((n) => n.nodeName === "BUTTON")!).onClick({}));
   }
 
@@ -535,7 +535,7 @@ describe("a kept drawing belongs to one picture", () => {
 
   test("a picture from the chat between people is never offered to the message box; a chat picture is", async () => {
     const message = { mine: true, local: { url: "blob:people", progress: 1 }, file: { id: "file-private", name: "image.png", size: 3 } };
-    mount(createElement(Box, null, createElement(PeoplePicture, { message: message as never, name: "Ana", now: 0, get: (async () => new Blob()) as never })));
+    mount(createElement(Box, null, createElement(PeoplePicture, { message: message as never, name: "Ana", now: 0, get: (async () => new Blob()) as never, bare: false })));
     await settle();
     flushSync(() => props(nodes().find((n) => n.nodeName === "BUTTON" && n.childNodes.some((c) => c.nodeName === "IMG"))!).onClick({}));
     await edit();
