@@ -1,3 +1,4 @@
+import { appendAlert } from "../alerts/alerts.queue.ts";
 import type { TurnTail } from "../managers/turn.parts.ts";
 import type { ImageBlock } from "./chat.attachments.ts";
 import { COMPACT_FAILED, type UiEvent } from "./chat.events.ts";
@@ -10,6 +11,7 @@ import type { LastTurn } from "./manager.connection.ts";
 import { hostTurns, ownWords, unreadOf } from "./manager.reattach.ts";
 import { TerminalLedger } from "./manager.terminal.ledger.ts";
 import type { LiveChild, RegistryDeps } from "./manager.types.ts";
+import { hasOpenRequest, topicAsk } from "./topic.ask.ts";
 import { TurnLinkTracker } from "./turn.links.ts";
 import { partsOf } from "./turn.parts.store.ts";
 
@@ -61,6 +63,11 @@ export abstract class RegistryCondense extends TerminalLedger {
   /** The queue is being written: a turn of it does not set it off again. */
   protected flushing = false;
   private readonly links = new TurnLinkTracker();
+  private readonly topics = topicAsk({
+    openRequest: (id) => !!this.desk && hasOpenRequest(this.desk.db, id),
+    alert: (id, text) => void appendAlert(id, { kind: "voice", text }),
+    now: () => this.now().getTime(),
+  });
 
   constructor(d: RegistryDeps) {
     super({ ...d, onEvent: (e) => this.hear(e, d.onEvent) });
@@ -279,6 +286,7 @@ export abstract class RegistryCondense extends TerminalLedger {
     }
     const child = this.live.get(id)?.child;
     this.guard(id, "following what its answers are for", () => this.links.see(id, ev, rec?.sessionId ?? id, child?.mapState.flight?.sent, this.log, child?.ring));
+    this.guard(id, "asking for its note's topic", () => this.topics.see(id, ev));
     this.follow(id, ev);
     if (ev.type === "turn_end") this.keepTokens(id); // before the refusal is looked at
     out(e);
@@ -402,6 +410,7 @@ export abstract class RegistryCondense extends TerminalLedger {
   private childGone(rec: ManagerRecord): void {
     this.ended.delete(rec.id);
     this.links.drop(rec.id);
+    this.topics.drop(rec.id);
     const k = this.store.get(rec.id);
     if (!k?.turns.length || this.closing) return; // a host that stops leaves the queue to the next one
     for (const t of k.turns) if (t.sent) hostTurns.delete(t.sent);
