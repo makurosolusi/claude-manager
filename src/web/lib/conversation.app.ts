@@ -9,7 +9,8 @@ import { loadEndOnLeave } from "@/lib/conversation.leave.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import { getManagerRows } from "@/lib/managers.list.store.ts";
 import { chatDraftKey, loadDraft, saveDraft } from "@/lib/chat.draft.ts";
-import { ManagersApiError, NotConfirmedError, sendUntilLanded } from "@/lib/managers.client.ts";
+import { dropUnsent, sendCalled, type Unsent } from "@/lib/call.unsent.ts";
+import { ManagersApiError, NotConfirmedError, sendUntilLanded, whyOf } from "@/lib/managers.client.ts";
 import { words } from "../../lang/lang.ts";
 import { sendWorkspaceMessage, type Spoken } from "@/lib/workspace.client.ts";
 import { isWorking } from "@/lib/workspace.sidebar.model.ts";
@@ -93,12 +94,18 @@ export const chatOnScreen = (): string | null => (snap.boundId !== null && links
 export function sendTo(id: string, text: string, spoken: Spoken = true): void | Promise<boolean | { failed: string }> {
   const link = links.get(id);
   if (link) return link.send(text, spoken);
-  const uuid = crypto.randomUUID(); // kept over the retries: the host answers an ask again from its ledger, not with a second turn
-  const context = withNote(id, text, takeFocusLine(text, true, undefined, id));
-  return sendUntilLanded(() => sendWorkspaceMessage(id, text, undefined, false, false, uuid, spoken, context), SEND_WAITS_MS).then(() => true, (err: unknown) => {
+  // One uuid over the retries: the host answers an ask again from its ledger, not with a second turn.
+  return straight({ id, text, uuid: crypto.randomUUID(), context: withNote(id, text, takeFocusLine(text, true, undefined, id)), at: Date.now() }, spoken);
+}
+/** Words after a call that an earlier page could not send (call.unsent.ts). */
+export const sendUnsent = (w: Unsent): Promise<boolean | { failed: string }> => straight(w, "called");
+
+function straight(w: Unsent, spoken: Spoken): Promise<boolean | { failed: string }> {
+  const go = () => sendWorkspaceMessage(w.id, w.text, undefined, false, false, w.uuid, spoken, w.context, w.named);
+  return (spoken === "called" ? sendCalled(w, go) : sendUntilLanded(go, SEND_WAITS_MS)).then(() => true, (err: unknown) => {
     const why = sendWhy(err);
-    console.warn(`conversation: sending to ${id} failed (${why})`, err);
-    keepWords(id, text);
+    console.warn(`conversation: sending to ${w.id} failed (${why})`, err);
+    if (spoken !== "called" || dropUnsent(w.uuid)) keepWords(w.id, w.text);
     return { failed: why };
   });
 }
@@ -107,19 +114,20 @@ export function sendTo(id: string, text: string, spoken: Spoken = true): void | 
 export const SEND_WAITS_MS: readonly number[] = [1000, 2000, 4000, 8000, 15000];
 
 const WHY = words(
-  { signedOut: (s: number) => `Not signed in (${s}).`, network: "Network down (no answer).", restarting: (s: number) => `The dashboard is restarting (${s}).` },
-  { signedOut: (s) => `Anda belum masuk (${s}).`, network: "Jaringan putus (tidak ada jawaban).", restarting: (s) => `Dashboard sedang dimulai ulang (${s}).` },
+  { signedOut: "Not signed in.", network: "The dashboard does not answer.", restarting: "The dashboard is restarting." },
+  { signedOut: "Anda belum masuk.", network: "Dashboard tidak menjawab.", restarting: "Dashboard sedang dimulai ulang." },
 );
 
-/** Why a send failed, in plain words with the HTTP status when there is one. */
+/** Why a send failed, in plain words; the status is in the console. */
 export function sendWhy(err: unknown): string {
   const e = err instanceof NotConfirmedError && err.cause ? err.cause : err;
-  if (!(e instanceof ManagersApiError)) return `${e instanceof Error ? e.message : String(e)}.`;
-  const s = e.status;
-  if (s === 401 || s === 403) return WHY().signedOut(s);
-  if (s === 0) return WHY().network;
-  if (s === 502 || s === 503 || s === 504 || e.startHost) return WHY().restarting(s);
-  return `${e.serverMessage} (${s}).`;
+  if (e instanceof ManagersApiError && !e.startHost) {
+    if (e.status === 401 || e.status === 403) return WHY().signedOut;
+    if (e.status === 0) return WHY().network;
+    if ([502, 503, 504].includes(e.status)) return WHY().restarting;
+  }
+  const said = whyOf(e);
+  return /[.!?]$/.test(said) ? said : `${said}.`;
 }
 
 /** The owner's words go to the manager's chat draft, so a failed send does not lose them. */

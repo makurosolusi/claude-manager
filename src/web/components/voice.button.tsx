@@ -17,7 +17,7 @@ import { ariaKeys, useKeyLabel, type ActionId } from "@/lib/shortcuts.keys.ts";
 import { onSpeechChange, speechReady } from "@/lib/speech.client.ts";
 import { REPLIES_SAY, useVoiceReplies, VOICE_KEY_HREF } from "@/lib/voice.replies.ts";
 import { dropHeld } from "@/lib/voice.browser.ts";
-import { dismissWakeNote, toggleWake, useWake, type Wake } from "@/lib/wake.app.ts";
+import { dismissWakeNote, toggleWake, useHearer, useWake, type Wake } from "@/lib/wake.app.ts";
 
 /** Notes that only say voice was never set up: one calm line takes their place. */
 const NOT_SET_UP: ReadonlySet<string> = new Set([CONV_SAY.noKeys, CONV_SAY.noListenKey, CONV_SAY.noSpeakKey, MIC_SAY.noKey]);
@@ -66,7 +66,7 @@ interface MenuProps {
 }
 
 /** The call's switch, as the buttons draw it. */
-export type Ears = Pick<Wake, "on" | "state"> & { toggle: () => void };
+export type Ears = Pick<Wake, "on" | "state"> & { /** Another manager than this chat's hears him: its name. */ who?: string | null; toggle: () => void };
 
 /**
  * What a phone draws beside the mic: a button where it can, the arrow only for two things at once (conversation, and replies
@@ -187,7 +187,8 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
   const conv = useConversation({ managerId: canConverse ? managerId : undefined, send, working, onLive });
   const micBusy = usePlainMicBusy(); // the plain mic records: one recording at a time
   const wake = useWake();
-  const ears = canConverse && managerId ? { on: wake.on, state: wake.state, toggle: toggleWake } : undefined;
+  const hearer = useHearer();
+  const ears = canConverse && managerId ? { on: wake.on, state: wake.state, who: wake.to && wake.to !== managerId ? hearer : null, toggle: toggleWake } : undefined;
   const [noKey, setNoKey] = useState(false);
   // Known before the menu opens, so the menu does not grow under the pointer.
   const check = () => void speechReady().then((r) => setNoKey(!r.listen));
@@ -234,11 +235,11 @@ export function VoiceControls({ talk, conv, replies, wake, managed, canConverse,
   const paused = conv.state === "paused";
   const conversation = canConverse ? { busy: micBusy, start: conv.start } : undefined;
   const ears = canConverse && managed ? wake : undefined;
-  const called = !on && ears?.on ? wakeChip(ears.state) : null;
+  const called = !on && ears?.on ? wakeChip(ears.state, ears.who) : null;
   return (
     // With the call's words beside four buttons a narrow box has no room for one line, so they go above.
     <span className={cn("inline-flex min-w-0 items-center justify-end gap-1 max-sm:flex-wrap", called && "flex-wrap")}>
-      {called && <span role="status" aria-live="polite" className={cn(STATE_CHIP, "whitespace-normal")}>{called}</span>}
+      {called && <span role="status" aria-live="polite" className={cn(STATE_CHIP, "bg-tone-info/10 whitespace-normal text-foreground")}>{called}</span>}
       {/* The state sits in its own slot beside the button, in the row's flow, so it never covers other composer text. A pause counting
           down turns it into a button that sends at once. */}
       {on && (conv.pause !== null

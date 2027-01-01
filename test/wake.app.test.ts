@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { SEEN_KEY } from "../src/web/lib/chat.seen.ts";
+import { CALL_TRIES_MS, resetUnsent, unsentCalls, UNSENT_KEY } from "../src/web/lib/call.unsent.ts";
+import { chatDraftKey, loadDraft } from "../src/web/lib/chat.draft.ts";
 import { attachChat, resetAppConversation } from "../src/web/lib/conversation.app.ts";
 import { holdPlainMic, setConversationOn } from "../src/web/lib/conversation.lock.ts";
 import type { Hear } from "../src/web/lib/conversation.vad.ts";
@@ -11,7 +13,7 @@ import { resetVoiceBrowser } from "../src/web/lib/voice.browser.ts";
 import { addSpeechPlayer, resetSpeechStop, setSpeechElsewhere } from "../src/web/lib/voice.stop.ts";
 import { openTabAudio } from "../src/web/lib/voice.unlock.ts";
 import { FRAME_MS } from "../src/web/lib/wake.ears.ts";
-import { dismissWakeNote, getWake, resetWake, RETRY_MS, startWake, toggleWake, turnOffWake, WAKE_KEY, type WakeEnv } from "../src/web/lib/wake.app.ts";
+import { dismissWakeNote, getWake, HELD_MS, resetWake, RETRY_MS, SENT_MS, startWake, toggleWake, turnOffWake, WAKE_KEY, type WakeEnv } from "../src/web/lib/wake.app.ts";
 import type { Spoken } from "../src/web/lib/workspace.client.ts";
 
 const g = globalThis as Record<string, unknown>;
@@ -28,6 +30,9 @@ let mics: { stopped: boolean }[];
 let micFails: (() => Error | null);
 let ctxState: string;
 let later: (() => void)[];
+let waits: { fn: () => void; ms: number }[];
+/** The dashboard answers a message only after this many asks. */
+let downFor: number;
 let ear: { frame: (s: Float32Array, h: Hear) => void; gone: () => void } | null;
 let end: (() => void) | null;
 let warn: ReturnType<typeof spyOn>;
@@ -55,7 +60,7 @@ const env = (over: Partial<WakeEnv> = {}): Partial<WakeEnv> => ({
   context: () => ({ get state() { return ctxState; }, resume: () => (ctxState === "running" ? Promise.resolve() : new Promise(() => {})), close: async () => undefined, onstatechange: null }) as never,
   ears: async (_ctx, stream, d) => { ear = d; return () => { ear = null; stream.getTracks().forEach((t) => t.stop()); }; },
   locks: () => undefined,
-  later: (fn) => { later.push(fn); return () => { later = later.filter((f) => f !== fn); }; },
+  later: (fn, ms) => { later.push(fn); waits.push({ fn, ms }); return () => { later = later.filter((f) => f !== fn); waits = waits.filter((w) => w.fn !== fn); }; },
   greeting: async () => null,
   micElsewhere: async () => otherRecords,
   ...over,
@@ -63,13 +68,15 @@ const env = (over: Partial<WakeEnv> = {}): Partial<WakeEnv> => ({
 const openMics = () => mics.filter((m) => !m.stopped).length;
 async function speak(ms: number): Promise<void> { for (let t = 0; t < ms; t += FRAME_MS) ear?.frame(new Float32Array(512).fill(0.1), { rms: 0.1, prob: 0.99 }); await tick(); }
 async function quiet(ms: number): Promise<void> { for (let t = 0; t < ms; t += FRAME_MS) ear?.frame(new Float32Array(512), { rms: 0.001, prob: 0 }); await tick(); }
+/** The waits of this length run out. */
+async function runOut(ms: number): Promise<void> { const due = waits.filter((w) => w.ms === ms); waits = waits.filter((w) => w.ms !== ms); due.forEach((w) => w.fn()); await tick(); }
 /** One call with a sentence, all the way to its send. */
 async function call(text: string): Promise<void> { heard = text; await speak(1200); await quiet(500); await quiet(3200); await tick(10); }
 
 beforeEach(() => {
-  store = new Map(); posts = []; heard = ""; transcribeFails = null; transcribed = null; otherRecords = false; mics = []; micFails = () => null; ctxState = "running"; later = []; ear = null;
+  store = new Map(); posts = []; heard = ""; transcribeFails = null; transcribed = null; otherRecords = false; mics = []; micFails = () => null; ctxState = "running"; later = []; waits = []; downFor = 0; ear = null;
   setCurrentLang("en");
-  resetSession(); resetCuePrefs(); resetAppConversation(); resetVoiceBrowser();
+  resetSession(); resetCuePrefs(); resetAppConversation(); resetVoiceBrowser(); resetUnsent();
   g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
   g.window = new EventTarget();
   g.document = Object.assign(new EventTarget(), { visibilityState: "visible" });
@@ -78,6 +85,7 @@ beforeEach(() => {
     if (init?.method === "POST") posts.push({ url, headers: init.headers as Record<string, string>, body: typeof init.body === "string" ? JSON.parse(init.body) : init.body });
     if (url === "/api/speech/transcribe" && !(init?.headers as Record<string, string>)["x-wake"]) await transcribed?.();
     if (url === "/api/speech/transcribe") return transcribeFails ? Response.json({ error: "Busy." }, { status: transcribeFails }) : Response.json({ text: heard });
+    if (url.endsWith("/messages") && downFor-- > 0) throw new TypeError("fetch failed");
     return Response.json({ accepted: true, settings: [] });
   }) as never;
   warn = spyOn(console, "warn").mockImplementation(() => undefined);
@@ -405,3 +413,75 @@ function openTabAudioNow(): void {
   const url = spyOn(URL, "createObjectURL").mockReturnValue("blob:silent");
   try { openTabAudio(); } finally { g.Audio = real; url.mockRestore(); }
 }
+
+/** The chat opened last, on a page without one. */
+const lastChat = () => { store.set("cm-workspace-last-root", "r1"); store.set("cm-workspace-last-chat:r1", "m-last"); };
+const messages = () => posts.filter((p) => p.url.endsWith("/messages")).map((p) => p.body as { uuid: string; text: string });
+
+test("the dashboard does not answer: it says so and listens on, and the words go by themselves, once, when it is back", async () => {
+  lastChat();
+  downFor = 1;
+  toggleWake();
+  await tick();
+  await call("Hai manager, cek ini");
+  expect([getWake().state, getWake().to, getWake().note, unsentCalls().length]).toEqual(["sending", "m-last", null, 1]);
+  await runOut(HELD_MS);
+  expect(getWake()).toMatchObject({ state: "waiting", note: { kind: "held", link: "Open chat" } });
+  expect(getWake().note!.text).toBe("Not sent yet, because the dashboard does not answer. Your words go out by themselves as soon as it is back.");
+  await Bun.sleep(1100);
+  expect(messages().map((m) => m.text)).toEqual(["Cek ini", "Cek ini"]);
+  expect(new Set(messages().map((m) => m.uuid)).size).toBe(1);
+  expect(getWake().note).toMatchObject({ kind: "sent", text: "The dashboard is back and your words were sent." });
+  expect(unsentCalls()).toEqual([]);
+  expect(loadDraft(chatDraftKey("m-last"))).toBeUndefined();
+  await runOut(SENT_MS);
+  expect(getWake().note).toBeNull();
+});
+
+test("switched off, his held words still go", async () => {
+  lastChat();
+  downFor = 1;
+  toggleWake();
+  await tick();
+  await call("Hai manager, cek ini");
+  await runOut(HELD_MS);
+  toggleWake();
+  expect(getWake()).toMatchObject({ on: false, note: { kind: "held" } });
+  await Bun.sleep(1100);
+  expect(getWake()).toMatchObject({ on: false, note: { kind: "sent" } });
+});
+
+test("a reload in between: the next page sends them under the same uuid and says that they went", async () => {
+  lastChat();
+  end!();
+  store.set(UNSENT_KEY, JSON.stringify([{ id: "m-last", text: "Cek ini", uuid: "u-1", at: Date.now() - 60_000 }]));
+  end = startWake();
+  await tick(10);
+  expect(messages()).toMatchObject([{ uuid: "u-1", text: "Cek ini", dictated: true, aloud: true }]);
+  expect(getWake()).toMatchObject({ on: false, note: { kind: "sent" } });
+  expect(unsentCalls()).toEqual([]);
+});
+
+test("words older than ten minutes are not sent without him: they wait in the box of that chat, and he is told", async () => {
+  end!();
+  store.set(UNSENT_KEY, JSON.stringify([{ id: "m-last", text: "Cek ini", uuid: "u-1", at: Date.now() - CALL_TRIES_MS }]));
+  end = startWake();
+  await tick(10);
+  expect(messages()).toEqual([]);
+  expect(loadDraft(chatDraftKey("m-last"))?.text).toBe("Cek ini");
+  expect(getWake().note).toMatchObject({ link: "Open chat", text: "Not sent, your words are kept in the chat box. The dashboard does not answer." });
+  expect(unsentCalls()).toEqual([]);
+});
+
+test("in the open chat the message itself shows that it went: the note just goes", async () => {
+  let arrive = (_: boolean) => {};
+  attachChat("m-open", { send: () => new Promise<boolean>((r) => { arrive = r; }), working: () => false });
+  toggleWake();
+  await tick();
+  await call("Hai manager, cek ini");
+  await runOut(HELD_MS);
+  expect(getWake().note).toMatchObject({ kind: "held", href: null });
+  arrive(true);
+  await tick();
+  expect(getWake().note).toBeNull();
+});

@@ -16,12 +16,12 @@ const noop = () => {};
 const off: RepliesView = { on: false, ready: true, why: null, idle: false };
 const on: RepliesView = { ...off, on: true };
 
-interface Case { wake?: WakeState; view?: RepliesView; mic?: MicState; canConverse?: boolean; conv?: Props["conv"]["state"] }
-const render = ({ wake = "off", view = off, mic = "idle", canConverse = true, conv = "off" }: Case = {}) => renderToStaticMarkup(createElement(VoiceControls, {
+interface Case { wake?: WakeState; who?: string; view?: RepliesView; mic?: MicState; canConverse?: boolean; conv?: Props["conv"]["state"] }
+const render = ({ wake = "off", who, view = off, mic = "idle", canConverse = true, conv = "off" }: Case = {}) => renderToStaticMarkup(createElement(VoiceControls, {
   talk: { mic: { state: mic, elapsed: 0, message: null, code: null, toggle: noop, discard: noop, dismiss: noop }, noting: false, talking: false },
   conv: { state: conv, hearing: false, pause: null, resumable: false, sendNow: noop, resume: noop, start: noop, stop: noop },
   replies: { view, turnOn: noop, turnOff: noop },
-  wake: { on: wake !== "off", state: wake, toggle: noop },
+  wake: { on: wake !== "off", state: wake, who, toggle: noop },
   managed: true, canConverse, micBusy: mic !== "idle", onMenu: noop, note: null,
 }));
 
@@ -54,7 +54,7 @@ describe("the ear in the row", () => {
     expect(lit(ear(html)!)).toBe(true);
     expect(ear(html)).not.toMatch(/animate-pulse|(?<![\w:-])opacity-50/);
     expect(chip(html)).toBeUndefined();
-    expect(html).toContain("Listening for “hai manager”. Click to turn off.");
+    expect(html).toContain("Waiting for “hai manager”. The answer is read aloud. Click to turn off.");
   });
 
   test("the chip stands before the buttons only when it has something to say; only `called` pulses, and not with reduced motion", () => {
@@ -72,6 +72,13 @@ describe("the ear in the row", () => {
 
   test("speaker on and ear on: both lit", () => {
     expect(buttons(render({ wake: "waiting", view: on })).filter(lit).map(label)).toEqual(["Call the manager", "Voice replies: on, answers are read aloud"]);
+  });
+
+  test("a call for another manager than this chat's says for whom; the chip looks like the header's sign", () => {
+    expect(chip(render({ wake: "called", who: "Amel" }))).toBe("Go ahead, Amel is listening");
+    expect(chip(render({ wake: "sending", who: "Amel" }))).toBe("Sending to Amel…");
+    expect(chip(render({ wake: "writing", who: "Amel" }))).toBe("Writing down…");
+    expect(/<span role="status"[^>]*class="([^"]*)"/.exec(render({ wake: "called" }))![1]).toContain("bg-tone-info/10");
   });
 
   test("a narrow box: the chip is never cut and the row may wrap", () => {

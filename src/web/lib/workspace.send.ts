@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { PendingSend } from "@/components/manager.session.actions.tsx";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import { stripRef } from "../../tasks/reply.line.ts";
+import { dropUnsent, sendCalled } from "./call.unsent.ts";
 import { ManagersApiError, NotConfirmedError, sendUntilLanded, takeBack, whyOf } from "./managers.client.ts";
 import type { DraftImage } from "./chat.draft.ts";
 import { splitPointing, takeFocusLine } from "./companion.focus.ts";
@@ -40,7 +41,7 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
   const dismiss = (key: string) => { sends.current.delete(key); setPending((l) => l.filter((x) => x.key !== key)); };
   /**
    * Resolves true once the host accepted the message (or its outcome stayed unknown: it may have arrived), false when the send
-   * failed. `landed` runs when a later `retry` gets it through (the composer's saved draft goes then). `uuid`: the id it was tried under before.
+   * failed. Words after a call are asked for much longer (call.unsent.ts), and there an unknown outcome is false. `landed` runs when a later `retry` gets it through (the composer's saved draft goes then). `uuid`: the id it was tried under before.
    */
   const send = (text: string, attachments?: SentImage[], now = false, question = false, dictated: Spoken = false, landed?: () => void, uuid: string = crypto.randomUUID(), named = false): Promise<boolean> => {
     const key = crypto.randomUUID();
@@ -64,15 +65,18 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
     const context = built.current.has(key) ? undefined : withNote(id, text, takeFocusLine(text, !!dictated, undefined, id));
     if (context) patch(key, { context });
     let retried = false;
-    const go = () => sendUntilLanded(() => sendWorkspaceMessage(id, text, attachments, now, question, entry.uuid, dictated, context, named)).then((r) => {
+    const ask = () => sendWorkspaceMessage(id, text, attachments, now, question, entry.uuid, dictated, context, named);
+    const called = dictated === "called";
+    const go = () => (called ? sendCalled({ id, text, uuid: entry.uuid, context, named, at: Date.now() }, ask) : sendUntilLanded(ask)).then((r) => {
       patch(key, { uuid: r.uuid, ...(r.images ? { images: r.images } : {}) });
       if (retried) landed?.();
       return true;
     }, (e: unknown) => {
       retried = true;
       entry.busy = false;
+      if (called) dropUnsent(entry.uuid); // the row keeps them from here on
       // Unconfirmed: keep the uuid so the message drops out of the list once the host echoes it.
-      if (e instanceof NotConfirmedError) { patch(key, { uuid: entry.uuid, error: whyOf(e), unconfirmed: true }); return true; } // true: the saved draft goes too, or it would come back and be sent a second time
+      if (e instanceof NotConfirmedError) { patch(key, { uuid: entry.uuid, error: whyOf(e), unconfirmed: true }); return !called; } // true: the saved draft goes too, or it would come back and be sent a second time
       const off = e instanceof ManagersApiError && e.startHost;
       patch(key, { error: off ? SAY().hostOff : whyOf(e) });
       if (off) hostOff.current?.(key);

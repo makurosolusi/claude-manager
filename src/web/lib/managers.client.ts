@@ -131,19 +131,21 @@ export class NotConfirmedError extends Error {
 }
 
 /**
- * Runs `go`; on an unknown outcome runs it again after each wait in `waits` (`go` must send under the same uuid, so a
- * message that did land is answered, not sent twice). Resolves with the first answer; a refusal throws as it is; an outcome
+ * Runs `go`; on an unknown outcome runs it again after each wait in `waits`, or as long as `waits` names one (`go` must send under
+ * the same uuid, so a message that did land is answered, not sent twice). Resolves with the first answer; a refusal throws as it is; an outcome
  * still unknown at the end throws NotConfirmedError.
  */
-export async function sendUntilLanded<T>(go: () => Promise<T>, waits: readonly number[] = ASK_AGAIN_MS, sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<T> {
+export async function sendUntilLanded<T>(go: () => Promise<T>, waits: readonly number[] | ((i: number) => number | undefined) = ASK_AGAIN_MS, sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<T> {
   for (let i = 0; ; i++) {
+    let wait: number | undefined;
     try {
       return await go();
     } catch (err) {
       if (!outcomeUnknown(err)) throw err;
-      if (i >= waits.length) throw new NotConfirmedError({ cause: err });
+      wait = typeof waits === "function" ? waits(i) : waits[i];
+      if (wait === undefined) throw new NotConfirmedError({ cause: err });
     }
-    await sleep(waits[i]!);
+    await sleep(wait);
   }
 }
 /** A quick question beside a working chat: the chat never sees it. Aborting ends the run. */

@@ -12,6 +12,7 @@ Trial and research: `docs/research/wake-call-2027-01.md`. Result: the speech det
 | "Hai manager." and nothing more | After about 1.2 s: "Iya, saya mendengarkan." (or a variant); he has 8 s to begin, without calling again. Silence: a soft closing tone, back to waiting. |
 | Calls while an answer is being read | The reading stops, and it is his turn. "Hai manager, berhenti" only stops it; nothing is sent. |
 | "Hai Amel, …" | The manager with that call name gets it, whatever chat is open. |
+| Calls while the dashboard is away | After 10 s the page says so and listens on. His words go out by themselves, once and in their order, as soon as it is back, also after a reload; older than 10 minutes they wait in the message box of that chat. |
 | Types a message | As today: read aloud only when the speaker button is on. |
 | Presses the mic, records a note or starts Conversation | The listener steps aside and comes back by itself afterwards. |
 | Opens a second tab | One tab listens; when it closes, the other takes over. |

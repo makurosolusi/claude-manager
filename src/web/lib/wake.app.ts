@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 import { ApiWriteError, getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 import { centralHref, centralOf, isCentralRow } from "@/lib/central.ts";
 import { chatHeSees, watchSeenChat } from "@/lib/chat.seen.ts";
-import { chatOnScreen, sendTo } from "@/lib/conversation.app.ts";
+import { unsentCalls } from "@/lib/call.unsent.ts";
+import { chatOnScreen, sendTo, sendUnsent } from "@/lib/conversation.app.ts";
 import { playCueSound } from "@/lib/conversation.cue.ts";
 import { isConversationOn, isPlainMicBusy, micHeldElsewhere, onMicLock } from "@/lib/conversation.lock.ts";
 import { bargeStream, loadClip } from "@/lib/conversation.mic.ts";
@@ -36,8 +37,13 @@ export interface Wake {
   /** He switched it on, in this browser. */
   on: boolean;
   state: WakeState;
-  /** What he must know (a blocked microphone, words that were not sent) and the words of its link, already in the page's language. */
-  note: { text: string; href: string | null; link?: string } | null;
+  /** The manager his call is for, from the call until the words are sent. */
+  to?: string;
+  /**
+   * What he must know (a blocked microphone, words that were not sent) and the words of its link, already in the page's language.
+   * `held`: his words wait for the dashboard and go by themselves. `sent`: they went after all; this goes away by itself.
+   */
+  note: { text: string; href: string | null; link?: string; kind?: "held" | "sent" } | null;
 }
 
 /** localStorage: "on" while the switch is on in this browser. */
@@ -52,20 +58,30 @@ const WRITE_LIMIT_MS = 60_000;
 export const RETRY_MS: readonly number[] = [1000, 3000];
 /** A browser that lets sound run does so within this. */
 const RESUME_MS = 1000;
+/** A send without an answer for this long is told about: the restart of a dashboard takes less. */
+export const HELD_MS = 10_000;
+/** How long it says that they were sent after all. */
+export const SENT_MS = 8000;
 
 const SAY = words(
   {
     deaf: (why: string) => `The call “hai manager” can't be heard right now. ${why}`,
     unwritten: (why: string) => `Your words after the call could not be written down. ${why}`,
     nobody: "There is no manager to send this to. Open a chat first.",
-    unsent: (why: string) => `Not sent, your words are kept in the chat box.${why && ` ${why}`}`,
+    unsent: (why: string) => `Not sent, your words are kept in the chat box. ${why}`,
+    inChat: "Not sent. Your words are still in the chat.",
+    held: "Not sent yet, because the dashboard does not answer. Your words go out by themselves as soon as it is back.",
+    sent: "The dashboard is back and your words were sent.",
     voice: "Open Settings › Voice", chat: "Open chat",
   },
   {
     deaf: (why) => `Panggilan “hai manager” sedang tidak bisa didengar. ${why}`,
     unwritten: (why) => `Ucapan Anda setelah panggilan tidak bisa dituliskan. ${why}`,
     nobody: "Belum ada manager tujuan kirim. Buka sebuah chat dulu.",
-    unsent: (why) => `Belum terkirim, kata-kata Anda disimpan di kotak chat.${why && ` ${why}`}`,
+    unsent: (why) => `Belum terkirim, kata-kata Anda disimpan di kotak chat. ${why}`,
+    inChat: "Belum terkirim. Kata-kata Anda masih ada di chat.",
+    held: "Belum terkirim karena dashboard tidak menjawab. Ucapan Anda terkirim sendiri begitu ia kembali.",
+    sent: "Dashboard sudah kembali dan ucapan Anda sudah terkirim.",
     voice: "Buka Settings › Voice", chat: "Buka chat",
   },
 );
@@ -121,6 +137,8 @@ const set = (next: Partial<Wake>) => {
 };
 export const getWake = (): Wake => snap;
 export const useWake = (): Wake => useSyncExternalStore(subscribe, getWake, () => OFF);
+/** Who hears him, by name: the one his call is for, else the one "hai manager" would reach now. */
+export const useHearer = (): string | null => useSyncExternalStore(subscribe, hearer, () => null);
 
 let env: WakeEnv = BROWSER;
 let ctx: AudioContext | null = null;
@@ -297,6 +315,12 @@ function target(): string | null {
   return [chatHeSees(), rows && centralOf(rows)?.id, root && readLastChat(root), lastWritten()].find(there) ?? null;
 }
 
+function hearer(): string | null {
+  const id = snap.to ?? target();
+  const row = getManagerRows()?.find((m) => m.id === id);
+  return row ? callNameOf(row) : null;
+}
+
 let clipWithCall: { id: string; call: boolean } | null = null;
 /** The clip that sounds now has a call in its own words. */
 function readsCall(): boolean {
@@ -329,13 +353,35 @@ async function write(pcm: Float32Array, check: boolean): Promise<Written> {
 /** A note is being recorded in some tab: nothing of ours may sound in it. */
 const noteRuns = (): Promise<boolean> => lockHeld().catch((err: unknown) => { console.warn("[wake] whether a note is recorded is not known", err); return false; });
 
+/** The way to the chat of his words, unless it is the one on screen. */
+function wayTo(id: string): { href: string | null; link?: string } {
+  const row = getManagerRows()?.find((m) => m.id === id);
+  return id === chatOnScreen() ? { href: null } : { href: row && isCentralRow(row) ? centralHref(id) : hashHref("/workspace", { root: row?.cwd, chat: id }), link: SAY().chat };
+}
+
+/**
+ * Sees his words through, also when the microphone is long closed: his words are at stake. True when they arrived. `onLate`: there is no
+ * answer yet and the note says so, but it goes on. `again`: an earlier page began it, so he hears of it either way.
+ */
+async function deliver(id: string, go: () => ReturnType<typeof sendTo>, onLate: () => void = () => undefined, again = false): Promise<boolean> {
+  const tell = (text: string, kind?: "held" | "sent"): Wake["note"] => { const note = { text, ...wayTo(id), ...(kind ? { kind } : {}) }; set({ note }); return note; };
+  let late = again;
+  const off = env.later(() => { late = true; tell(SAY().held, "held"); onLate(); }, HELD_MS);
+  const r = await (async () => go())().catch((err: unknown) => {
+    console.warn(`[wake] sending to ${id} failed`, err);
+    return { failed: err instanceof Error ? err.message : String(err) };
+  });
+  off();
+  if (r === false || typeof r === "object") { tell(r ? SAY().unsent(r.failed) : SAY().inChat); return false; }
+  if (!late) return true;
+  if (id === chatOnScreen()) { if (snap.note?.kind === "held") set({ note: null }); return true; } // the message itself is there
+  const note = tell(SAY().sent, "sent");
+  env.later(() => { if (snap.note === note) set({ note: null }); }, SENT_MS);
+  return true;
+}
+
 function depsOf(c: AudioContext, mine: { live: boolean }, sounds: Set<AudioBufferSourceNode>): ListenerDeps {
   let trouble: string | null = null;
-  /** The way to the chat that keeps his words, unless it is the one on screen. */
-  const wayTo = (id: string) => {
-    const row = getManagerRows()?.find((m) => m.id === id);
-    return id === chatOnScreen() ? { href: null } : { href: row && isCentralRow(row) ? centralHref(id) : hashHref("/workspace", { root: row?.cwd, chat: id }), link: SAY().chat };
-  };
   return {
     names: callNames, target, write, readsCall,
     ready: () => { getReady(); void loadCuePrefs().then((p) => { cues = p; }); },
@@ -358,19 +404,9 @@ function depsOf(c: AudioContext, mine: { live: boolean }, sounds: Set<AudioBuffe
         node.start();
       }) };
     },
-    send: async (id, text) => {
-      // Told also when the microphone was closed meanwhile: his words are at stake.
-      const failed = (why: string): false => { set({ note: { text: SAY().unsent(why), ...wayTo(id) } }); return false; };
-      try {
-        const r = await sendTo(id, text, "called");
-        if (r === false) return failed("");
-        return typeof r === "object" ? failed(r.failed) : true;
-      } catch (err) {
-        console.warn(`[wake] sending to ${id} failed`, err);
-        return failed(err instanceof Error ? err.message : String(err));
-      }
-    },
-    onState: (state) => { if (ear === mine) set(state === "called" ? { state, note: null } : { state }); },
+    // Late, it listens again: the next call must not wait for the dashboard.
+    send: (id, text) => new Promise((done) => { void deliver(id, () => sendTo(id, text, "called"), () => done(false)).then(done); }),
+    onState: (state, to) => { if (ear === mine) set({ state, to, ...(state === "called" ? { note: null } : {}) }); },
     onTrouble: (why) => {
       if (why !== null) { if (mine.live) set({ note: { text: (trouble = SAY().deaf(why)), href: SPEECH_SETTINGS_HREF, link: SAY().voice } }); }
       else if (snap.note?.text === trouble) set({ note: null });
@@ -404,7 +440,7 @@ export function turnOffWake(): void {
 function turn(on: boolean): void {
   broken = false;
   tries = 0;
-  set({ on, state: on ? "starting" : "off", note: null });
+  set({ on, state: on ? "starting" : "off", note: snap.note?.kind === "held" ? snap.note : null }); // those still go out
   if (on && !tab?.elsewhere) openCtx();
   sync();
 }
@@ -421,6 +457,7 @@ export function startWake(): () => void {
   window.addEventListener("storage", fromOther);
   navigator.mediaDevices?.addEventListener?.("devicechange", plugged);
   if (stored()) { set({ on: true, state: "starting" }); sync(); }
+  for (const w of unsentCalls()) void deliver(w.id, () => sendUnsent(w), undefined, true);
   return () => {
     offLock();
     offSeen();

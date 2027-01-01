@@ -66,7 +66,7 @@ describe("the companion's send", () => {
     await advance(0);
     expect(bodies).toHaveLength(1);
     expect(getAppConversation().state).toBe("listening");
-    expect(getAppConversation().note?.text).toContain("Not signed in (401)");
+    expect(getAppConversation().note?.text).toContain("Not signed in.");
     expect(draftOf()).toBe("hello there");
     expect(warn).toHaveBeenCalled();
     stopConversation();
@@ -81,7 +81,7 @@ describe("the companion's send", () => {
     await advance(30_000);
     expect(bodies.length).toBe(6); // the first ask and five more
     expect(getAppConversation().state).toBe("listening");
-    expect(getAppConversation().note?.text).toContain("The dashboard is restarting (503)");
+    expect(getAppConversation().note?.text).toContain("The dashboard is restarting.");
     expect(draftOf()).toBe("hello there");
     await speak();
     await advance(30_000);

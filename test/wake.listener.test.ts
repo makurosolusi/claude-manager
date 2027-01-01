@@ -12,7 +12,7 @@ const SCALE = 1 / 4096;
 const HELLO = "Iya, saya mendengarkan.";
 
 let words: string[] = [];
-let states: string[] = [], tones: string[] = [], sent: [string, string][] = [], troubles: (string | null)[] = [], lost: (string | null)[] = [];
+let whom: (string | undefined)[] = [], states: string[] = [], tones: string[] = [], sent: [string, string][] = [], troubles: (string | null)[] = [], lost: (string | null)[] = [];
 let writes: { check: boolean; ms: number; text: string }[] = [];
 let open = 0, mostOpen = 0, stops = 0, readied = 0, played = 0, greetAsked = 0;
 let answer: (text: string, check: boolean) => Promise<Written>;
@@ -38,7 +38,7 @@ async function say(text: string): Promise<void> {
 const checks = () => writes.filter((w) => w.check);
 
 beforeEach(() => {
-  words = []; states = []; tones = []; sent = []; troubles = []; lost = []; writes = [];
+  words = []; states = []; whom = []; tones = []; sent = []; troubles = []; lost = []; writes = [];
   open = mostOpen = stops = readied = played = greetAsked = 0;
   answer = async (text) => ({ text });
   greeting = async () => ({ text: HELLO, play: async () => { played++; } });
@@ -60,7 +60,7 @@ beforeEach(() => {
     readsCall: () => reads,
     greeting: () => { greetAsked++; return greeting(); },
     send: async (id, text) => { sent.push([id, text]); return arrives; },
-    onState: (s) => void states.push(s),
+    onState: (s, to) => { states.push(s); whom.push(to); },
     onTrouble: (why) => void troubles.push(why),
     onLost: (why) => void lost.push(why),
   });
@@ -73,6 +73,7 @@ test("case 1: the call and a sentence in one breath is one message, and it waits
   await quiet(4000);
   expect(sent).toEqual([["m-open", "Cek pekerjaan hari ini."]]);
   expect(states).toEqual(["waiting", "called", "writing", "sending", "waiting"]);
+  expect(whom).toEqual([undefined, "m-open", "m-open", "m-open", undefined]); // who hears him, while his call is open
   expect(tones).toEqual(["turn", "sent"]);
   expect([readied, greetAsked]).toEqual([1, 0]);
   await say("Jadi begitu.");

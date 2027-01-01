@@ -66,9 +66,10 @@ export interface ListenerDeps {
   readsCall: () => boolean;
   /** Fetches the spoken greeting; null: there is none. */
   greeting: () => Promise<Greeting | null>;
-  /** Sends his words: true when they arrived. What goes wrong is told there. */
+  /** Sends his words: true when they arrived, false when they did not or are late. What goes wrong is told there. */
   send: (managerId: string, text: string) => Promise<boolean>;
-  onState: (s: "waiting" | "called" | "writing" | "sending") => void;
+  /** `to`: the manager his call is for. */
+  onState: (s: "waiting" | "called" | "writing" | "sending", to?: string) => void;
   /** The checks fail again and again (why), or work again (null). */
   onTrouble: (why: string | null) => void;
   /** His sentence was lost: nobody to send it to (null), or it could not be written down (why). */
@@ -146,7 +147,7 @@ export function createListener(d: ListenerDeps) {
     const id = call.id ?? d.target();
     if (id === null) { d.stopSpeech(); d.onLost(null); return wait(); }
     const turn: Turn = { id, bare: !call.rest, greeted: false, own: null };
-    d.onState("called");
+    d.onState("called", id);
     d.stopSpeech();
     d.tone("turn");
     if (turn.bare) begin(turn, p.to, p.from, p.spoke);
@@ -215,7 +216,7 @@ export function createListener(d: ListenerDeps) {
     const busy: Phase = { at: "busy" };
     phase = busy;
     floor = s.vad.floor();
-    d.onState("writing");
+    d.onState("writing", turn.id);
     const pcm = ring.cut(s.from, spoke + frames(CONV.TRIM_PAD_MS));
     const since = n; // he may go on while this is written down
     ring.forget(since);
@@ -229,12 +230,13 @@ export function createListener(d: ListenerDeps) {
     const words = call ? call.rest : turn.greeted ? text : turn.bare && text.split(/\s+/).length <= CALL_WORDS && !onlyStop(text) ? "" : withoutCall(text, d.names());
     if (!words) {
       if (leaving || (turn.greeted && !own)) return close();
-      d.onState("called");
+      d.onState("called", turn.id);
       return own ? yours(turn, since, own.to + frames(WAKE.BEGIN_MS)) : begin(turn, since, since, spoke);
     }
     if (onlyStop(words) || phantomThanks(words, s.vad.clear())) return close();
-    d.onState("sending");
-    d.tone((await d.send(call?.id ?? turn.id, words)) ? "sent" : "pause");
+    const to = call?.id ?? turn.id;
+    d.onState("sending", to);
+    d.tone((await d.send(to, words)) ? "sent" : "pause");
     if (phase === busy) wait();
   }
 

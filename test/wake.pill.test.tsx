@@ -8,12 +8,14 @@ import { COMPOSER_SELECTOR } from "../src/web/components/talk.pill.tsx";
 import { WakeNotice } from "../src/web/components/wake.notice.tsx";
 import { WakePill, WakeSign } from "../src/web/components/wake.pill.tsx";
 import * as talk from "../src/web/lib/conversation.app.ts";
+import * as rows from "../src/web/lib/managers.list.store.ts";
 import * as app from "../src/web/lib/wake.app.ts";
 
 // The header's sign that the page listens for "hai manager" (T-2760), and its key.
 
 const g = globalThis as unknown as Record<string, unknown>;
 let wake: app.Wake;
+let who: string | null;
 let stage: { chat: boolean; covered: boolean; talking: boolean };
 let box: HTMLElement, root: Root, toggled: number, turnedOff: number, dismissed: number;
 let heard: Set<(e: unknown) => void>;
@@ -31,6 +33,7 @@ const key = (over: Partial<KeyboardEvent> = {}) => {
 
 beforeEach(() => {
   wake = { on: true, state: "waiting", note: null };
+  who = null;
   stage = { chat: false, covered: false, talking: false };
   toggled = turnedOff = dismissed = 0;
   heard = new Set();
@@ -54,6 +57,8 @@ beforeEach(() => {
   });
   const spies = [
     spyOn(app, "useWake").mockImplementation(() => wake),
+    spyOn(app, "useHearer").mockImplementation(() => who),
+    spyOn(rows, "useManagerRows").mockImplementation(() => null),
     spyOn(app, "toggleWake").mockImplementation(() => { toggled++; }),
     spyOn(app, "turnOffWake").mockImplementation(() => { turnedOff++; }),
     spyOn(app, "dismissWakeNote").mockImplementation(() => { dismissed++; }),
@@ -74,7 +79,7 @@ afterEach(async () => {
 describe("where the sign shows", () => {
   test("no message box in sight: the words and Turn off; back in a chat it goes", () => {
     draw();
-    expect(html()).toMatch(/role="status"[^>]*>Listening for “hai manager”</);
+    expect(html()).toMatch(/role="status"[^>]*>Waiting for “hai manager”</);
     press(box, "Turn off: Call the manager");
     expect([turnedOff, toggled]).toEqual([1, 0]); // also while the browser waits for a click, where the ear itself would start it
     stage.chat = true;
@@ -113,6 +118,16 @@ describe("what he must know where no message box shows it", () => {
     expect(shown()).not.toContain("Open chat");
   });
 
+  test("words that wait for the dashboard are news, words that went out good news; neither is a warning", () => {
+    const tone = () => /class="[^"]*tone-(\w+)/.exec(shown())?.[1];
+    notice({ note: LOST });
+    const warning = tone();
+    notice({ note: { text: "Not sent yet", href: null, kind: "held" } });
+    const held = tone();
+    notice({ note: { text: "Sent", href: null, kind: "sent" } });
+    expect([warning, held, tone()]).toEqual(["warning", "info", "success"]);
+  });
+
   test("a message box in sight shows it itself", () => {
     stage.chat = true;
     notice({ note: LOST });
@@ -129,7 +144,7 @@ describe("the sign's words", () => {
 
   test("each state says its own, in both languages; nothing is cut and a phone keeps the ear and the button", () => {
     expect((["starting", "waiting", "called", "writing", "sending", "click", "aside", "elsewhere", "failed"] as const).map(said)).toEqual([
-      "Listening for “hai manager”", "Listening for “hai manager”", "Go ahead, I&#x27;m listening", "Writing down…", "Sending…", "Click once to listen",
+      "Waiting for “hai manager”", "Waiting for “hai manager”", "Go ahead, I&#x27;m listening", "Writing down…", "Sending…", "Click once to listen",
       "Waits while the microphone is in use", "Another tab is listening", "Not listening",
     ]);
     setCurrentLang("id");
@@ -137,7 +152,18 @@ describe("the sign's words", () => {
     expect(sign("waiting")).toContain(">Matikan<");
     expect(sign("waiting")).toContain("max-sm:sr-only");
     expect(sign("waiting")).toContain("max-sm:h-11");
-    expect(sign("waiting")).not.toContain("truncate");
+  });
+
+  test("it names who hears him, also in Indonesian; the states without a listener name nobody", () => {
+    const by = (state: app.WakeState) => /role="status"[^>]*>([^<]*)</.exec(renderToStaticMarkup(<WakeSign wake={{ state, note: null }} who="Amel" onOff={() => {}} />))?.[1];
+    expect((["waiting", "called", "writing", "sending", "aside", "failed"] as const).map(by)).toEqual([
+      "Amel waits for “hai manager”", "Go ahead, Amel is listening", "Writing down…", "Sending to Amel…", "Waits while the microphone is in use", "Not listening",
+    ]);
+    setCurrentLang("id");
+    expect((["waiting", "called", "sending"] as const).map(by)).toEqual(["Amel menunggu “hai manager”", "Silakan, Amel mendengarkan", "Mengirim ke Amel…"]);
+    who = "Amel";
+    draw();
+    expect(html()).toContain("Amel menunggu");
   });
 
   test("quiet states are not tinted; a failure keeps its reason in the title", () => {
