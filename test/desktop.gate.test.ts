@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { askKey, badInput, badSteps, CLIPBOARD_BEHIND, detailOf, differing, judge, leansOnAround, missesField, nameOf, neverApp, parseKeys, protectedApp, tooLong } from "../src/desktop/desktop.gate.ts";
 import type { Act, Agent, Probe, Step, Target } from "../src/desktop/desktop.types.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 const A: Agent = { id: "a-1", name: "Ana" };
 const target = (over: Partial<Target> = {}): Target => ({ role: "AXButton", subrole: "", name: "", help: "", context: [], secure: false, trash: false, ...over });
@@ -180,8 +181,8 @@ describe("refusals and protected windows", () => {
     { app: "SecurityAgent", bundleId: "com.apple.SecurityAgent" },
     { app: "UserNotificationCenter", bundleId: "com.apple.UserNotificationCenter" },
     { app: "claude-manager", bundleId: "com.makuro.claude-manager.desktop" },
-    { app: "Google Chrome", bundleId: "com.google.Chrome", title: "Mouse & keyboard - claude-manager" },
-    { app: "Safari", bundleId: "com.apple.Safari", title: "Mouse dan keyboard - claude-manager" },
+    { app: "Google Chrome", bundleId: "com.google.Chrome", title: `${DESKTOP_NAME} (mouse & keyboard) - claude-manager` },
+    { app: "Safari", bundleId: "com.apple.Safari", title: `${DESKTOP_NAME} (mouse dan keyboard) - claude-manager` },
   ])("never: $app", (over) => {
     expect(run(click, probe({ name: "Allow" }, over))).toEqual({ refuse: "never" });
   });
@@ -464,7 +465,7 @@ describe("Calculator", () => {
   test("never, password and claude-manager rules stay first", () => {
     expect(run(click, button("Delete", { secure: true }))).toEqual({ refuse: "secure" });
     expect(run(click, button("Delete", {}, { title: "claude-manager" }))).toMatchObject({ ask: "protected-app" });
-    expect(run(click, button("Delete", {}, { title: "Mouse & keyboard - claude-manager" }))).toEqual({ refuse: "never" });
+    expect(run(click, button("Delete", {}, { title: `${DESKTOP_NAME} (mouse & keyboard) - claude-manager` }))).toEqual({ refuse: "never" });
   });
 });
 

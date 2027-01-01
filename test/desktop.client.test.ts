@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ClientDeps, connectHelper, FRAME_MAX, type Helper, type HelperEvent, realPeerPid } from "../src/desktop/desktop.client.ts";
 import { posixOnly } from "./test.platform.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 const posix = posixOnly("unix socket");
 let server: Server | undefined;
@@ -134,7 +135,7 @@ posix.test("no reply in time fails that call only, and a late reply is ignored",
     if (req.m === "probe") late = () => socket.write(frame({ id: req.id, ok: true }));
     else socket.write(frame({ id: req.id, ok: true }));
   }, { probe: 30 });
-  await expect(helper.call("probe")).rejects.toMatchObject({ code: "helper", message: "the Mouse & keyboard helper did not answer probe within 30 ms" });
+  await expect(helper.call("probe")).rejects.toMatchObject({ code: "helper", message: `the ${DESKTOP_NAME} helper did not answer probe within 30 ms` });
   late!();
   expect(await helper.call("grants")).toEqual({});
 });
@@ -143,7 +144,7 @@ posix.test("a find without an answer fails at its limit and sends cancel once; a
   const seen: string[] = [];
   const { helper } = await start((req) => void seen.push(req.m), { cancel: 20 });
   const found = await helper.call("find", {}, 30).catch((e) => e);
-  expect(found).toMatchObject({ code: "helper", message: "the Mouse & keyboard helper did not answer find within 30 ms" });
+  expect(found).toMatchObject({ code: "helper", message: `the ${DESKTOP_NAME} helper did not answer find within 30 ms` });
   expect([found.began, found.answered]).toEqual([undefined, undefined]);
   await Bun.sleep(60); // cancel reaches its own limit too, and sends none
   expect(seen).toEqual(["find", "cancel"]);

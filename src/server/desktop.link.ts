@@ -2,6 +2,7 @@ import { type Helper, HelperError, type HelperEvent } from "../desktop/desktop.c
 import type { EnableResult } from "../desktop/desktop.install.ts";
 import type { Grants, Reason } from "../desktop/desktop.types.ts";
 import { type BrokerDeps, errorText } from "./desktop.deps.ts";
+import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 
 // The one connection to the Desktop helper: made when somebody needs it, replaced when its version is old, one at a time.
 
@@ -70,7 +71,7 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
     try {
       const { version, grants, speaks, stopped } = await helper.call<Pick<Dialled, "version" | "grants"> & { speaks?: unknown; stopped?: boolean }>("hello");
       if (stopped === true) owner.event({ ev: "stop" }); // Esc that no connection heard: the helper tells it only once
-      if (typeof version !== "string" || !grants) throw new HelperError("helper", "the Mouse & keyboard helper answered hello without a version or permissions");
+      if (typeof version !== "string" || !grants) throw new HelperError("helper", `the ${DESKTOP_NAME} helper answered hello without a version or permissions`);
       if (gen !== current) throw givenUp();
       return { helper, version, grants, speaks: typeof speaks === "number" ? speaks : 1 };
     } catch (err) {
@@ -88,7 +89,7 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
       replaced = true;
       made.helper.close();
       const r = await owner.install();
-      if (!r.ok) throw new HelperError("helper", `the Mouse & keyboard helper could not be replaced (${r.why}): ${r.detail}`);
+      if (!r.ok) throw new HelperError("helper", `the ${DESKTOP_NAME} helper could not be replaced (${r.why}): ${r.detail}`);
       if (gen !== current) throw givenUp();
       made = await dial(gen);
     }
@@ -125,7 +126,7 @@ export function createLink(deps: Pick<BrokerDeps, "connect" | "version">, owner:
 
   const assertFree = () => {
     const why = owner.blocked();
-    if (why) throw new HelperError(why, `Mouse & keyboard does not connect now: ${why}`);
+    if (why) throw new HelperError(why, `${DESKTOP_NAME} does not connect now: ${why}`);
   };
   const close = () => {
     current++;

@@ -18,6 +18,7 @@ import type { SocketLike } from "../src/web/lib/managers.socket.ts";
 import { decoderFor, forgetDecoders } from "../src/web/lib/use.browser.canvas.ts";
 import { useTempHome } from "./test.home.ts";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 // The Desktop page's own requests against the real route, with only the broker faked.
 
@@ -515,10 +516,10 @@ test("the hint beside No takes the free width, and the picture of the place sits
   expect(shown("en", { ...asking(), ask: { ...asking().ask, crop: undefined } })).not.toContain("<img");
 });
 
-test("the page calls itself Mouse & keyboard, never Desktop, in both languages", () => {
-  for (const [lang, name] of [["en", "Mouse & keyboard"], ["id", "Mouse dan keyboard"]] as const) {
+test("the page calls itself Hands-free, never Desktop, in both languages", () => {
+  for (const lang of ["en", "id"] as const) {
     setCurrentLang(lang);
-    expect(SAY().title).toBe(name);
+    expect(SAY().title).toBe(DESKTOP_NAME);
     expect(JSON.stringify(SAY())).not.toContain("Desktop");
   }
 });

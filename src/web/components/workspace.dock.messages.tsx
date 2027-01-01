@@ -19,6 +19,7 @@ import { clockAt, useDockRead, type DockRead } from "@/lib/workspace.dock.read.t
 import { apiJson, FilesError, whyFailed } from "@/lib/workspace.files.ts";
 import { words } from "../../lang/lang.ts";
 import { CHAT_APPS, type MessagesAnswer, type MessagesApp } from "../../messages/messages.apps.ts";
+import { DESKTOP_NAME } from "../../desktop/desktop.name.ts";
 
 const MESSAGES_POLL_MS = 10_000;
 /** The first read only starts the asking of the other Mac: its rows are there for one more read this soon after. */
@@ -38,7 +39,7 @@ const SAY = words(
   {
     unread: (n: string) => `${n} unread`, fresh: "New messages", none: "No unread badge", unreadable: "Couldn't be read",
     one: "unread message", many: "unread messages",
-    off: { line: "The numbers show while Mouse & keyboard is on.", go: "Open Mouse & keyboard" }, permission: { line: "This Mac doesn't allow reading the numbers yet.", away: (mac: string) => `${mac || "The Mac"} doesn't allow reading the numbers yet.`, go: "Open the permission", short: "Needs a permission" },
+    off: { line: `The numbers show while ${DESKTOP_NAME} is on.`, go: `Open ${DESKTOP_NAME}` }, permission: { line: "This Mac doesn't allow reading the numbers yet.", away: (mac: string) => `${mac || "The Mac"} doesn't allow reading the numbers yet.`, go: "Open the permission", short: "Needs a permission" },
     since: (at: string) => `Not known since ${at}.`, never: "Not read yet.", noApps: "No chat app is running on this Mac.", noAppsAway: (mac: string) => `No chat app is running on ${mac || "the Mac"}.`,
     list: "Chat apps", apps: "your chat apps", onMac: (mac: string) => `Open it on ${mac || "the Mac"}`, again: "Open again", open: (name: string) => `Open ${name}`,
     blocked: "Your browser blocked the window.", failed: (name: string) => `Couldn't open ${name}.`, retry: "Try again",
@@ -48,7 +49,7 @@ const SAY = words(
   {
     unread: (n) => `${n} belum dibaca`, fresh: "Ada pesan baru", none: "Tidak ada tanda baru", unreadable: "Belum diketahui",
     one: "pesan belum dibaca", many: "pesan belum dibaca",
-    off: { line: "Angka pesan terlihat saat Mouse dan keyboard menyala.", go: "Buka Mouse dan keyboard" }, permission: { line: "Mac ini belum mengizinkan angka pesan dibaca.", away: (mac) => `${macId(mac)} belum mengizinkan angka pesan dibaca.`, go: "Buka izinnya", short: "Perlu izin" },
+    off: { line: `Angka pesan terlihat saat ${DESKTOP_NAME} menyala.`, go: `Buka ${DESKTOP_NAME}` }, permission: { line: "Mac ini belum mengizinkan angka pesan dibaca.", away: (mac) => `${macId(mac)} belum mengizinkan angka pesan dibaca.`, go: "Buka izinnya", short: "Perlu izin" },
     since: (at) => `Tidak diketahui sejak ${at}.`, never: "Belum terbaca.", noApps: "Tidak ada aplikasi chat yang berjalan di Mac ini.", noAppsAway: (mac) => `Tidak ada aplikasi chat yang berjalan di ${macId(mac)}.`,
     list: "Aplikasi chat", apps: "aplikasi chat Anda", onMac: (mac) => `Buka di ${macId(mac)}`, again: "Buka lagi", open: (name) => `Buka ${name}`,
     blocked: "Browser memblokir jendelanya.", failed: (name) => `${name} tidak bisa dibuka.`, retry: "Coba lagi",

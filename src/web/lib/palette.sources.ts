@@ -3,6 +3,8 @@ import type { Page, SessionRow } from "../../server/dashboard.types.ts";
 import type { DivisionsResponse } from "../../server/divisions.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { LucideIcon } from "lucide-react";
+import { DESKTOP_WORDS } from "../../desktop/desktop.name.ts";
+import { words } from "../../lang/lang.ts";
 import { getJson } from "./api.client.ts";
 import { NAV_ICON } from "./icon.map.ts";
 import { managerPersona, personaFor } from "./bot.persona.ts";
@@ -65,10 +67,12 @@ const HIDDEN_PAGES: { path: string; label: string; icon: LucideIcon; hint?: stri
 ];
 /** Old sidebar names and other words for a page, still found by typing them (by path: Workspace was Home, Activity was Logs, Overview was Analytics). */
 const OLD_NAMES: Record<string, string> = { "/workspace": "home", "/remotes": "nodes", "/inbox": "conversations chats people messages contacts telegram", "/logs": "logs", "/analytics": "analytics", "/jobs": "schedule" };
+/** A page whose name does not say what it is about: the words shown beside its row. */
+const PAGE_HINT = words<Record<string, string>>({ "/desktop": DESKTOP_WORDS.en }, { "/desktop": DESKTOP_WORDS.id });
 /** One row per section (its tab names as keywords) and one per tab (hinting its section); hidden tabs are listed too. Names count in both languages. */
 const pageItems = (): PaletteItem[] => [
   ...NAV_GROUPS.flatMap((g) => g.items.flatMap((i): PaletteItem[] => [
-    { id: `p:nav:${i.path}`, group: "Pages", label: i.label, href: `#${i.path}`, icon: i.icon, keywords: [g.label, bothNames(i.label, ...(i.tabs ?? []).map((t) => t.label)), OLD_NAMES[i.path]].filter(Boolean).join(" "), words: (i.tabs ?? [i]).map((t) => PAGE_WORDS[t.path]).join(" ") },
+    { id: `p:nav:${i.path}`, group: "Pages", label: i.label, hint: PAGE_HINT()[i.path], href: `#${i.path}`, icon: i.icon, keywords: [g.label, bothNames(i.label, ...(i.tabs ?? []).map((t) => t.label)), OLD_NAMES[i.path]].filter(Boolean).join(" "), words: (i.tabs ?? [i]).map((t) => PAGE_WORDS[t.path]).join(" ") },
     ...(i.tabs ?? []).map((t): PaletteItem => ({ id: `p:${t.path}`, group: "Pages", label: t.label, hint: i.label, href: `#${t.path}`, icon: i.icon, keywords: [bothNames(t.label), OLD_NAMES[t.path]].filter(Boolean).join(" "), words: PAGE_WORDS[t.path] })),
   ])),
   // The parts of the Inbox keep the names of the pages they were; Feedback stays out, since most computers have no reader for it.

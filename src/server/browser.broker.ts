@@ -28,6 +28,7 @@ import { createUpstreams } from "./browser.upstream.ts";
 import { createOwnerWatch, dialogFrame } from "./browser.watch.ts";
 import { configTerminalInput, inputRefusal, type TermWs } from "./managers.term.ts";
 import type { ClientFrame, ServerFrame } from "./managers.types.ts";
+import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 
 // Browser frames on /api/managers/ws (decision 8, amendments 1-3; v2 plan wave 1): bsub/bunsub fan one ack-paced
 // upstream per watched session out to its viewers, each paced on its own (`back` acks, browser.pacing.ts); bstate
@@ -133,7 +134,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     if (maxFps !== undefined && !(Number.isInteger(maxFps) && (maxFps as number) >= 1 && (maxFps as number) <= STAGE_FPS)) return refuse(ws, id, STATUS.badRequest, `bsub: maxFps must be an integer 1-${STAGE_FPS}`);
     const mac = id === DESKTOP_ID;
     if (mac && ws.data.elsewhere !== true) return refuse(ws, id, STATUS.forbidden, "The live picture is only for a paired phone or computer elsewhere.");
-    if (mac && !o.desktop.enabled()) return refuse(ws, id, STATUS.notFound, "Mouse & keyboard is off");
+    if (mac && !o.desktop.enabled()) return refuse(ws, id, STATUS.notFound, `${DESKTOP_NAME} is off`);
     // A browser the scan detected may be watched too, read-only (browser.seen.view.ts); gate() refuses it any input.
     const rec = mac ? { url: "" } : (readSession(id) ?? (seenIds().has(id) ? { url: "" } : null));
     if (!rec) return refuse(ws, id, STATUS.notFound, `no browser session ${id}`);

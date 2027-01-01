@@ -19,6 +19,7 @@ import { usesMacItself } from "./quick.facts.ts";
 import { quickMode, type QuickModeStore } from "./quick.mode.ts";
 import { QUICK_AGENT } from "./quick.steps.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
+import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 
 // The Desktop routes (docs/plans/desktop-build-t2081.md, sections 6 and 10); every decision is made in desktop.broker.ts.
 //   GET  /api/desktop         -> DesktopStatus
@@ -44,7 +45,7 @@ const FORBIDDEN = 403;
 const AGENT_TEXT_MAX = 100;
 /** A list of 50 steps, each with a path of 200,000 characters that its line may quote once more. */
 const AGENT_BODY_MAX = 24 * 1024 * 1024;
-const OWNER_ONLY = "Only the owner does this, on the Mouse & keyboard page. Ask the owner.";
+const OWNER_ONLY = `Only the owner does this, on the ${DESKTOP_NAME} page. Ask the owner.`;
 
 /** What he wants to be asked before; a config that cannot be read asks as when nothing is stored. */
 function storedAsk(): AskChoice {
@@ -195,7 +196,7 @@ async function nothingHere(req: Request): Promise<Response> {
     case "card":
       return Response.json({ card: true }, { status: ACCEPTED });
     case "off":
-      return fail(STATUS.conflict, "Turn on Mouse & keyboard first.", "off");
+      return fail(STATUS.conflict, `Turn on ${DESKTOP_NAME} first.`, "off");
     case "asking":
       return fail(STATUS.conflict, "Another question is open on this Mac. Answer it first, then choose again.", "question-open");
     case "closed":
@@ -222,7 +223,7 @@ async function run(action: Exclude<Action, "agent">, body: unknown, req: Request
     case "repair": {
       const which = input.which;
       if (which !== "ax" && which !== "screen") return fail(STATUS.badRequest, "which: expected ax or screen");
-      if (!broker.enabled()) return fail(STATUS.conflict, "Mouse & keyboard is off", "off");
+      if (!broker.enabled()) return fail(STATUS.conflict, `${DESKTOP_NAME} is off`, "off");
       await broker[action](which satisfies Which);
       break;
     }

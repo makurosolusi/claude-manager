@@ -1,6 +1,7 @@
 import { words } from "../../lang/lang.ts";
 import type { QuickHalt, QuickWhy } from "../../voice/quick.types.ts";
 import type { QUICK_STEPS } from "../../voice/quick.words.ts";
+import { DESKTOP_NAME } from "../../desktop/desktop.name.ts";
 
 // A spoken order's steps and reasons as the owner reads them (T-2373). Pure. Text that is typed is never part of the result.
 
@@ -200,7 +201,7 @@ export const stepSay = (line: string, before: string[] = []): string => read(lin
 
 const WHY = words(
   {
-    off: "Mouse & keyboard is off", unsupported: "this Mac cannot do that", permission: "macOS has not allowed it yet",
+    off: `${DESKTOP_NAME} is off`, unsupported: "this Mac cannot do that", permission: "macOS has not allowed it yet",
     locked: "the Mac is locked", busy: (who: string) => `${who || "another agent"} is using the Mac`, paused: "you have the mouse",
     asking: "a question is waiting for your answer", stopped: "Stop was pressed", "see-first": "", changed: "the screen changed",
     secure: "that is a password box", never: "that window may not be touched", denied: "you said no", helper: "", "bad-input": "",
@@ -210,7 +211,7 @@ const WHY = words(
     "too-long": "it took too long", "no-screen": "the screen could not be seen", unsaid: "", closing: "the dashboard was closed", error: "",
   } satisfies Record<Exclude<QuickWhy | QuickHalt, "busy">, string> & { busy: (who: string) => string },
   {
-    off: "Mouse dan keyboard mati", unsupported: "Mac ini belum bisa melakukannya", permission: "macOS belum mengizinkannya",
+    off: `${DESKTOP_NAME} mati`, unsupported: "Mac ini belum bisa melakukannya", permission: "macOS belum mengizinkannya",
     locked: "Mac terkunci", busy: (who) => `${who || "agent lain"} sedang memakai Mac`, paused: "mouse sedang Anda pakai",
     asking: "ada pertanyaan yang menunggu jawaban Anda", stopped: "Hentikan sudah ditekan", "see-first": "", changed: "layarnya berubah",
     secure: "itu kotak password", never: "jendela itu tidak boleh disentuh", denied: "Anda menjawab tidak", helper: "", "bad-input": "",

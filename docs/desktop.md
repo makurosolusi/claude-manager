@@ -1,11 +1,11 @@
-# Mouse & keyboard
+# Hands-free
 
 Agents can use the mouse and keyboard of your Mac, for apps that have no command or web way. You watch, you can stop them,
 and they ask before risky steps. It is off until you turn it on. It needs a Mac with macOS 14 or newer.
 
 ## Turning it on
 
-1. Open **Mouse & keyboard** in the menu and press **Turn on**.
+1. Open **Hands-free** in the menu and press **Turn on**.
 2. Turn on two switches in macOS: **Accessibility** (to click and type) and **Screen Recording** (to see the window).
    The row in macOS is called "claude-manager", with the app's icon. The page shows **On** by itself.
 
@@ -16,7 +16,7 @@ macOS may later turn a permission off, or ask about Screen Recording again. The 
 - Who is using the Mac, what it is doing now (in a list of steps also which one, such as "Step 3 of 8"), and who is next.
   One agent at a time.
 - When an agent works in a window behind yours: which app that is, on the page and as a mark next to
-  **Mouse & keyboard** in the menu.
+  **Hands-free** in the menu.
 - On this Mac: the window an agent works in behind yours, renewed about every second. For the window in front, the last
   picture the agent got.
 - On a paired device elsewhere (your phone, for example): a live picture of the screen, or of the window an agent works in
@@ -109,7 +109,7 @@ their own browser (`claude-manager browser`), so yours stays free.
 ## By voice
 
 Start a conversation in the chat and say what you want: "Open Safari and make a new tab". The first step runs about a second
-and a half after you stop talking, without waiting for the manager's turn. There is nothing to turn on besides Mouse & keyboard.
+and a half after you stop talking, without waiting for the manager's turn. There is nothing to turn on besides Hands-free.
 
 - Below your words you see each step, the name of the Mac it runs on and a **Stop** button. Say "stop", "berhenti" or "batal"
   to end the steps; the conversation goes on.

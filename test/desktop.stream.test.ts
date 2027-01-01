@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { Upstream, UpstreamFrame } from "../src/server/browser.frames.ts";
 import { openDesktopUpstream, type DesktopSource } from "../src/server/desktop.stream.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 // The capture loop of the live picture: one capture at a time, paced by the ack and the rate cap, released once.
 
@@ -91,5 +92,5 @@ test("turned off ends the view and releases once", async () => {
   });
   await Bun.sleep(100);
   await up!.stop();
-  expect([r.calls.length, r.ended, r.released]).toEqual([1, ["Mouse & keyboard is off"], 1]);
+  expect([r.calls.length, r.ended, r.released]).toEqual([1, [`${DESKTOP_NAME} is off`], 1]);
 });

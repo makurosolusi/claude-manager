@@ -6,6 +6,7 @@ import { projectKeyOf } from "../host/pins.ts";
 import { MANAGER_TABS } from "../web/lib/manager.tabs.ts";
 import { localApi } from "./control.call.ts";
 import { sessionId } from "./usage.report.ts";
+import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 
 // Deep links into the dashboard. Pages, labels and tabs come from the web bundle's own route table (NAV_GROUPS, CLAUDE_TABS,
 // SESSION_TABS), loaded on demand: it pulls in the icons, which no other command needs.
@@ -40,7 +41,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/tasks": { what: "Tasks: the tasks of all projects on one page, board or list", command: "tasks" },
   "/requests": { what: "My requests: what the owner asked for, in every project", command: "app read tasks.list" },
   "/browser": { what: "Browser: agents' browsers live, take over and hand back, profiles and logins", command: "browser list" },
-  "/desktop": { what: "Mouse & keyboard: agents use the mouse and keyboard of this Mac; watch, stop, answer and turn it on or off", command: "desktop see" },
+  "/desktop": { what: `${DESKTOP_NAME}: agents use the mouse and keyboard of this Mac; watch, stop, answer and turn it on or off`, command: "desktop see" },
   "/managers": { what: "Team, Managers: start, stop, rename, message", command: "managers list" },
   "/managers/needs-you": { page: "needs-you", what: "Approvals and permission requests", command: "managers approvals" },
   "/managers/work": { page: "work", what: "Work overview: what every manager on every machine is doing now, its step, debt and closing card", command: "managers list" },
@@ -98,7 +99,7 @@ export async function linkMap(): Promise<LinkRow[]> {
 
 /** Sidebar names open the page their item starts on; `activity` is the old name of Logs, `policy` of Protection. */
 const ALIASES: Readonly<Record<string, string>> = {
-  team: "managers", schedule: "reminders", knowledge: "notes", activity: "logs", usage: "overview", devices: "machine", hire: "market", policy: "protection",
+  team: "managers", schedule: "reminders", knowledge: "notes", activity: "logs", usage: "overview", devices: "machine", hire: "market", policy: "protection", "hands-free": "desktop",
 };
 
 export interface LinkQuery { page?: string; id?: string; tab?: string; project?: string; param?: string }

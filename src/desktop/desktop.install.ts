@@ -12,6 +12,7 @@ import { isSupervised } from "../service/service.units.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { HELPER_FILES, type HelperBundle, readBundle, writeApp } from "./desktop.bundle.ts";
 import type { Which } from "./desktop.types.ts";
+import { DESKTOP_NAME } from "./desktop.name.ts";
 
 // Installs and removes the Desktop helper app and its LaunchAgent (docs/plans/desktop-build-t2081.md, sections 2 and 12).
 // The app has strong macOS permissions: a failed first install leaves nothing, a failed update keeps the old helper.
@@ -239,7 +240,7 @@ async function teardown(d: DesktopDeps, here: boolean): Promise<{ resetFailed: b
   try {
     await setEnabled(false);
   } catch (err) {
-    note(`Mouse & keyboard could not be turned off in config.json: ${text(err)}`);
+    note(`${DESKTOP_NAME} could not be turned off in config.json: ${text(err)}`);
   }
   return { resetFailed: kept.length > 0, left };
 }
@@ -335,7 +336,7 @@ async function install(d: DesktopDeps): Promise<EnableResult> {
 
 /** Installs, signs and loads the helper, then turns the feature on. Also replaces a helper of another version. */
 export async function enableDesktop(d: DesktopDeps = defaultDesktopDeps()): Promise<EnableResult> {
-  if (!desktopSupported(d.platform, d.osRelease)) return { ok: false, why: "unsupported", detail: "Mouse & keyboard needs macOS 14 or newer" };
+  if (!desktopSupported(d.platform, d.osRelease)) return { ok: false, why: "unsupported", detail: `${DESKTOP_NAME} needs macOS 14 or newer` };
   if (!d.supervised) return { ok: false, why: "no-service", detail: 'the dashboard is not running as a service; run "claude-manager service install"' };
   try {
     return await locked(async () => {
@@ -358,7 +359,7 @@ export async function disableDesktop(d: DesktopDeps = defaultDesktopDeps()): Pro
   const { resetFailed, left } = await locked(async () => teardown(d, await installedHere(d.home)));
   if (left.length) console.error(`desktop: ${left.join("; ")}`);
   if (resetFailed) return { ok: false, why: "reset-failed" };
-  if (left.length) throw new Error(`Mouse & keyboard was not removed completely: ${left.join("; ")}`);
+  if (left.length) throw new Error(`${DESKTOP_NAME} was not removed completely: ${left.join("; ")}`);
   return { ok: true };
 }
 
@@ -370,7 +371,7 @@ export async function removeDesktop(d: DesktopDeps = defaultDesktopDeps()): Prom
     const left = drop(seenPath());
     return left ? [left] : [];
   } catch (err) {
-    return [`the Mouse & keyboard helper could not be removed: ${text(err)}`];
+    return [`the ${DESKTOP_NAME} helper could not be removed: ${text(err)}`];
   }
 }
 

@@ -5,6 +5,7 @@ import { PRESET_OPS } from "./ops.presets.ts";
 import { SYSTEM_OPS } from "./ops.system.ts";
 import { TASK_OPS } from "./ops.tasks.ts";
 import { NOTE_OPS } from "./ops.notes.ts";
+import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 
 // Every API route has an operation, another command that does it, or an exemption with its reason (control.parity.test.ts).
 
@@ -116,7 +117,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/desktop/answer", reason: "the owner's own consent: his answer to a question before a risky action; the route refuses an agent's Yes" },
   { method: "POST", path: "/api/desktop/choose", reason: "the owner's own consent: what agents ask him before they press something on his Mac; the route refuses agent callers" },
   { method: "POST", path: "/api/desktop/stop", reason: "dashboard button (Stop): the owner ends all agent work on this Mac at once; an agent ends its own with `claude-manager desktop release`" },
-  { method: "POST", path: "/api/desktop/disable", reason: "dashboard only: the owner turns Mouse & keyboard off, which removes the helper and its macOS permissions; an agent has no use for it" },
+  { method: "POST", path: "/api/desktop/disable", reason: `dashboard only: the owner turns ${DESKTOP_NAME} off, which removes the helper and its macOS permissions; an agent has no use for it` },
   { method: "POST", path: "/api/jobs/check", reason: "dashboard only: rechecks a schedule card after a choice changed, saving nothing; `claude-manager jobs ask` checks by itself" },
   { method: "POST", path: "/api/ideas", reason: IDEAS },
   { method: "PATCH", path: "/api/ideas/:id", reason: IDEAS },

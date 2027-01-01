@@ -10,6 +10,7 @@ import { halfDone, inList, lookBehind as toldBehind, refusal } from "../src/serv
 import { STILL_THERE } from "../src/server/desktop.step.ts";
 import { A, B, desk, makeRig, moving, NEVER, probeOf, type Rig, see, settle, target, wait, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 // Lists of steps on the real broker with a fake helper and clock. The numbers are the cases of the brief (task #326).
 
@@ -810,7 +811,7 @@ test("a search by name scrolls only where a single scroll would go", async () =>
   const cases: [Partial<Rig["rig"]["front"]>, boolean][] = [
     [{}, true],
     [{ app: "Safari", bundleId: "com.apple.Safari", title: "claude-manager" }, false],
-    [{ app: "Safari", bundleId: "com.apple.Safari", title: "Mouse & keyboard · claude-manager" }, false],
+    [{ app: "Safari", bundleId: "com.apple.Safari", title: `${DESKTOP_NAME} (mouse & keyboard) · claude-manager` }, false],
     [{ app: "Terminal", bundleId: "com.apple.Terminal" }, false],
   ];
   for (const [front, scroll] of cases) {

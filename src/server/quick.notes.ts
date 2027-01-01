@@ -1,4 +1,5 @@
 import type { QuickHalt, QuickWhy } from "../voice/quick.types.ts";
+import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 
 // What the manager is told about a quick order on the Mac, in plain words. He did not see it happen, so each text stands alone.
 
@@ -36,7 +37,7 @@ const HALT: Record<QuickHalt, (said?: string) => string> = {
 
 // Shorter than the broker's own texts, which tell an agent which command to run next.
 const WHY: Record<QuickWhy, string> = {
-  off: "Mouse & keyboard is off",
+  off: `${DESKTOP_NAME} is off`,
   unsupported: "this computer can't be moved by voice yet",
   permission: "macOS turned off a permission",
   locked: "the Mac is locked",
@@ -49,7 +50,7 @@ const WHY: Record<QuickWhy, string> = {
   secure: "that is a password field",
   never: "that window may not be touched",
   denied: "he did not allow it",
-  helper: "the Mouse & keyboard helper did not answer",
+  helper: `the ${DESKTOP_NAME} helper did not answer`,
   "bad-input": "a step could not be carried out as written",
   "not-found": "nothing with that name is in the window",
   ambiguous: "more than one thing has that name",

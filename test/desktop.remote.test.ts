@@ -6,6 +6,7 @@ import type { DesktopSource } from "../src/server/desktop.stream.ts";
 import { cleanups, client, phone, start, until } from "./managers.term.fixture.ts";
 import { makeRig, type Rig } from "./browser/session.deps";
 import { useTempHome } from "./test.home.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 // Who may see the live picture of the Mac, and the picture on the real hub socket with a fake source.
 
@@ -129,7 +130,7 @@ describe("the live picture on the hub socket", () => {
     watch(c);
     await c.wait("bframe");
     s.on = false;
-    expect((await c.wait("berror", 2))[1]).toMatchObject({ id: DESKTOP_ID, error: "live view ended: Mouse & keyboard is off" });
+    expect((await c.wait("berror", 2))[1]).toMatchObject({ id: DESKTOP_ID, error: `live view ended: ${DESKTOP_NAME} is off` });
     expect([s.watched, s.released]).toEqual([1, 1]);
   });
 

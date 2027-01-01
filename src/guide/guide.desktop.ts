@@ -1,11 +1,12 @@
 import type { Topic } from "./guide.topics.ts";
+import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 
 // The desktop guide topic: how an agent uses the Mac's mouse and keyboard.
 
 export const DESKTOP_TOPIC: Topic = {
   summary: "Use this Mac's mouse and keyboard, with the owner watching",
   text: [
-    "For Mac programs that have no command. A web page, also filling it in and scrolling it, goes through `claude-manager browser`: faster, and the owner's screen stays free; use his own browser window only for what needs that very window. The owner turns Mouse & keyboard on (you can't), watches live, has a Stop button and is asked before anything risky.",
+    `For Mac programs that have no command. A web page, also filling it in and scrolling it, goes through \`claude-manager browser\`: faster, and the owner's screen stays free; use his own browser window only for what needs that very window. The owner turns ${DESKTOP_NAME} on (you can't), watches live, has a Stop button and is asked before anything risky.`,
     "Whenever you can, add `--behind \"<app>\"` to `desktop see` and `desktop do`: they work in the window of a running app without bringing it to the front, so the owner keeps his mouse and his windows; only app, drag, draw, file, hover, double, triple, middle, --hold, --for on click or key, pixels, the places `menubar`, `dock`, `desktop` and `notifications`, `window front` and `window full` need the front. In a web page behind you can press, fill, type and use keys; for scrolling and the rest use `claude-manager browser`.",
     "Look once with `claude-manager desktop see`: it lists the window's elements. Then send your whole list to one `claude-manager desktop do`, by name, one step per line on stdin: `fill \"Name\" \"Rina\"`, `click \"Save\"`, `wait \"Saved\"`, `draw \"<path>\" in \"Canvas\"` or `draw @file.svg in \"Canvas\"`. For text and controls: `select \"Notes\" \"Monday\"`, `caret \"Notes\" before \"Monday\"`, `set \"Volume\" 40%` (also a number, date or time), `pick \"Files\" \"a.txt\" \"c.txt\"`, `menu \"File > Export > PDF…\"`. Also as a hand does: `triple \"Text\"`, `middle \"Link\"`, `click \"Mic\" --for 2s`, `click \"A\" --hold ctrl`, `drag \"a\" to \"b\" --pause 1s`, `key right x5`, `scroll \"List\" to bottom` (or `to \"Name\"`). Pinch, rotate and force click are not possible: use `key cmd+plus` or `cmd+minus`, or `--hold cmd` with scroll. For one action: `click <n>`, `type`, `key`, `scroll` or `drag` with `--snap <id>`.",
     "Say what a step leads to when the screen does not: end every pixel click, every number without a name in the list and every Enter outside a plain text with `as`, like `click 412,96 as \"send: to Rina: 7 am works\"` or `key enter as \"none: opens the first result\"` (one action alone: `--as \"…\"`). The first word is one of none, send, call, delete, pay, post, leave, accept, run; none only when one more press puts it back. The words after it are the question the owner reads, in his language: what goes out and to whom, or what is deleted, paid or started, never how the button looks. Anything but none asks the owner first; a second look checks a none.",
@@ -18,5 +19,5 @@ export const DESKTOP_TOPIC: Topic = {
     'Use the window or tab that is already open. When you are done: "claude-manager desktop release"; it closes what you opened and says what stays. Add --close when what stays was only a test. Others wait until then.',
   ],
   commands: ["desktop"],
-  aliases: ["mouse", "keyboard", "tetikus", "layar"],
+  aliases: ["mouse", "keyboard", "tetikus", "layar", "hands-free", "hands free", "free hand", "freehand", "bebas tangan"],
 };

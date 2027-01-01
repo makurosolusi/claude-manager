@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { DESKTOP_NAME } from "./desktop.name.ts";
 
 // The files of the helper app: what a release carries, and where each goes inside claude-manager.app.
 
@@ -13,7 +14,7 @@ export async function readBundle(dir: string) {
     try {
       files.set(name, await Bun.file(join(dir, name)).bytes());
     } catch (err) {
-      throw new Error(`the Mouse & keyboard helper file ${join(dir, name)} cannot be read: ${(err as Error).message}`, { cause: err });
+      throw new Error(`the ${DESKTOP_NAME} helper file ${join(dir, name)} cannot be read: ${(err as Error).message}`, { cause: err });
     }
   }
   const info = new TextDecoder().decode(files.get("Info.plist"));

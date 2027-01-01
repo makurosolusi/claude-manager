@@ -6,6 +6,7 @@ import { parseSteps } from "../src/desktop/desktop.steps.ts";
 import type { Act, Front, Middle, Named, On, Place, Probe, RunView, Step, Target } from "../src/desktop/desktop.types.ts";
 import { A, makeRig, probeOf, target, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 // A drag from one window into another. The numbers are the cases of the brief (task #402).
 
@@ -241,7 +242,7 @@ describe("what is asked", () => {
     expect(reason(await work(m, `drag "foto.png" in desktop to "Name" in "Logins"`))).toBe("not-found"); // not even that it is there
     expect(m.dropped).toEqual([]);
     expect(verdict(drop(win(6, "SecurityAgent", "com.apple.SecurityAgent", "")))).toEqual({ refuse: "never" });
-    expect(verdict(drop(win(7, "Google Chrome", "com.google.Chrome", "Mouse & keyboard · claude-manager")))).toEqual({ refuse: "never" });
+    expect(verdict(drop(win(7, "Google Chrome", "com.google.Chrome", `${DESKTOP_NAME} (mouse & keyboard) · claude-manager`)))).toEqual({ refuse: "never" });
   });
 
   test("6: a program where all is asked asks at the end too", () => {

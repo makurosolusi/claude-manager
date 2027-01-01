@@ -6,6 +6,7 @@ import type { Result, Verdict } from "../scripts/desktop.sweep.judge.ts";
 import { SCENES } from "../scripts/desktop.sweep.ts";
 import { DESKTOP_BUNDLE_ID } from "../src/desktop/desktop.install.ts";
 import { createSessionToken } from "../src/server/write.guard.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 // A made-up machine: nothing is started, granted or written here.
 
@@ -129,7 +130,7 @@ describe("the machine part", () => {
   test("a step that fails gives its name and what was said", async () => {
     for (const [given, why] of [
       [{ signed: "designated => cdhash H\"ab\"" }, "install: .* is not signed with a certificate of this Mac"],
-      [{ enable: { status: 500, body: { error: "codesign: exit 1" } } }, "turn on Mouse & keyboard: .*500.*codesign: exit 1"],
+      [{ enable: { status: 500, body: { error: "codesign: exit 1" } } }, `turn on ${DESKTOP_NAME}: .*500.*codesign: exit 1`],
       [{ fails: "INSERT" }, "permissions: sudo .*ended with 1: it broke"],
     ] as [Given, string][]) {
       const m = machine(given);

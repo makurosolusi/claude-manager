@@ -8,6 +8,7 @@ import { mayQuote } from "../src/server/desktop.place.ts";
 import type { Front } from "../src/server/desktop.step.ts";
 import { A, act, makeRig, node, probeOf, see, target, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
+import { DESKTOP_NAME } from "../src/desktop/desktop.name.ts";
 
 // Other windows, the menu bar, the Dock, the desktop, notifications, Spotlight and the whole screen. The numbers are the cases of the brief (task #396).
 
@@ -441,7 +442,7 @@ describe("looking elsewhere", () => {
   const row = ({ app, bundleId, title }: Front) => ({ app, bundleId, title, frame, display: 1 });
   test("12: the whole screen, without a window agents may not see, which is counted", async () => {
     const m = mac([MAIL]);
-    const own = win(8, "Safari", "com.apple.Safari", "Mouse & keyboard · claude-manager");
+    const own = win(8, "Safari", "com.apple.Safari", `${DESKTOP_NAME} (mouse & keyboard) · claude-manager`);
     m.r.rig.on.screen = () => ({ displays, windows: [row(MAIL), row(GUARD), row(own)], leftOut: 1 });
     expect(await look(m, "screen")).toEqual({ ok: true, screen: { displays, windows: [row(MAIL)], leftOut: 3 } });
     expect(m.r.rig.audits).toEqual([{ verb: "see", decision: "allow", agent: A, place: "screen" }]);

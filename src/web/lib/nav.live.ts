@@ -22,7 +22,7 @@ export interface NavLiveInput {
   desktop?: boolean;
 }
 
-/** Live count per nav path, left out at zero. Workspace = managers working now; Browser = live sessions; Inbox = conversations that need the owner (never feedback); Mouse & keyboard = one while an agent uses the Mac. Other pages show no running count. */
+/** Live count per nav path, left out at zero. Workspace = managers working now; Browser = live sessions; Inbox = conversations that need the owner (never feedback); Hands-free = one while an agent uses the Mac. Other pages show no running count. */
 export function navLive(i: NavLiveInput): Record<string, NavLive> {
   const working = i.managers.filter((m) => isRunning(m, i.now)).length;
   const t = SAY();

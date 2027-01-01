@@ -249,7 +249,7 @@ function answersCli(words: string[] | null): boolean {
   return !!words && (answersDesktop(words) || (words[0] === "managers" && ["approve", "deny"].includes(words[1] ?? "")) || (words[0] === "app" && words[1] === "change" && ANSWER_OPS.includes(words[2] ?? "")));
 }
 /**
- * A call a worker must not make: it would answer a permission prompt or a Mouse & keyboard question (`desktop yes`) as its manager, who shares its env. The CLI call itself,
+ * A call a worker must not make: it would answer a permission prompt or a Hands-free question (`desktop yes`) as its manager, who shares its env. The CLI call itself,
  * also started through a package manager (npx, bunx, bun, pnpm, npm, yarn, with any options and `-c`/`--call` strings), and the host's socket; with protection
  * off also a call that binds the CLI to a name (with protection on that call already asks). Checked for subagents only.
  * Best-effort, not a sandbox: a script file, a program that builds the CLI's name or the socket path at run time, and unreadable

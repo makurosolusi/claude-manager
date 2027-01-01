@@ -398,7 +398,7 @@ export function askKey(agent: Agent, act: Act, probe: Probe): string {
 const programsOf = (p: Probe): { bundleId: string; app: string }[] => [p, p.owner, p.end].filter((q) => q !== undefined);
 export const isProtected = (p: Probe): boolean => programsOf(p).some((q) => protectedApp(q.bundleId, q.app));
 
-/** The "Mouse & keyboard" page, in any browser (also one we do not know). An editor or terminal with such a title is asked. */
+/** The "Hands-free" page, in any browser (also one we do not know). An editor or terminal with such a title is asked. */
 export function isOwnPage({ bundleId, app, title }: { bundleId: string; app: string; title: string }): boolean {
   const words = tidy(title).toLowerCase();
   return !protectedApp(bundleId, app) && ["mouse", "keyboard", "claude-manager"].every((w) => words.includes(w));

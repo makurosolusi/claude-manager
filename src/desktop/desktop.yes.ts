@@ -2,6 +2,7 @@ import { type DecisionInput, REASON_MAX, reasonProblem } from "../policy/decisio
 import { leadTitle } from "./desktop.titles.ts";
 import type { Agent, Ask } from "./desktop.types.ts";
 import { askedLine } from "./desktop.words.ts";
+import { DESKTOP_NAME } from "./desktop.name.ts";
 
 // A manager chat answers Yes itself to a question that its own step raised, when that step only closes a window or quits a program (owner order
 // 2026-12-31; docs/plans/ask-by-consequence-t2674.md, E6). As in host/approvals.manager.ts the hook refuses the command to every subagent, and what
@@ -46,7 +47,7 @@ export function managerYes(q: Ask | null, { agent, ask, why }: { agent: Agent; a
     if (!d.hasPolicy()) return { no: NO_POLICY };
     // Before the answer: an answer nobody can see in the log never happens.
     d.record({
-      project: cwd, managerId: agent.id, worker: "itself", summary: `Mouse & keyboard: ${title}`, decision: "granted", reason: why,
+      project: cwd, managerId: agent.id, worker: "itself", summary: `${DESKTOP_NAME}: ${title}`, decision: "granted", reason: why,
       riskCheck: { reversible: false, outsideProject: false, touchesSecrets: false, risk: "medium", note: "a manager's Yes, not the owner's" },
     });
   } catch (err) {

@@ -2,6 +2,7 @@ import { connect, type Socket } from "node:net";
 import { type Ran, runTool } from "../secrets/secrets.run.ts";
 import { DESKTOP_BUNDLE_ID, desktopSocketPath } from "./desktop.install.ts";
 import type { LookNumbers, NearBy, Reason } from "./desktop.types.ts";
+import { DESKTOP_NAME } from "./desktop.name.ts";
 
 // The dashboard's side of the helper socket (docs/plans/desktop-build-t2081.md, sections 3 and 11): each frame is a 4-byte
 // big-endian length plus UTF-8 JSON. Connecting starts the helper (launchd socket activation). A call is never retried.
@@ -183,7 +184,7 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
     if (closed || buffer.length < 4) return null;
     const length = buffer.readUInt32BE(0);
     if (length > FRAME_MAX) {
-      end(`the Mouse & keyboard helper sent a frame of ${length} bytes, over the ${FRAME_MAX} limit`, true);
+      end(`the ${DESKTOP_NAME} helper sent a frame of ${length} bytes, over the ${FRAME_MAX} limit`, true);
       return null;
     }
     if (buffer.length < 4 + length) return null;
@@ -200,13 +201,13 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
         onEvent({ ev: "stop" });
         break;
       }
-      return end("another program answers at the Mouse & keyboard helper's socket", true);
+      return end(`another program answers at the ${DESKTOP_NAME} helper's socket`, true);
     }
     let msg: any;
     try {
       msg = JSON.parse(body);
     } catch (err) {
-      return end(`the Mouse & keyboard helper sent broken JSON: ${(err as Error).message}`, true);
+      return end(`the ${DESKTOP_NAME} helper sent broken JSON: ${(err as Error).message}`, true);
     }
     if (typeof msg?.ev === "string") {
       if (proven) onEvent(msg as HelperEvent);
@@ -219,7 +220,7 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
     pending.delete(id);
     const { id: _id, ok, ...reply } = msg;
     if (ok === true) call.resolve(reply);
-    else call.reject(new HelperError(reply.code ?? "helper", reply.message ?? "the Mouse & keyboard helper refused", reply.typed, { ...moreOf(reply), answered: true }));
+    else call.reject(new HelperError(reply.code ?? "helper", reply.message ?? `the ${DESKTOP_NAME} helper refused`, reply.typed, { ...moreOf(reply), answered: true }));
   };
 
   socket.on("data", (chunk: Buffer) => {
@@ -229,13 +230,13 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
 
   const send = <T>(id: string, m: HelperMethod, fields: Record<string, unknown>, timeoutMs?: number): Promise<T> =>
     new Promise<T>((resolve, reject) => {
-      if (closed) return reject(new HelperError("helper", `${m}: the connection to the Mouse & keyboard helper is closed`));
+      if (closed) return reject(new HelperError("helper", `${m}: the connection to the ${DESKTOP_NAME} helper is closed`));
       const body = Buffer.from(JSON.stringify({ ...fields, id, m }));
       if (body.length > FRAME_MAX) return reject(new HelperError("bad-input", `${m}: the request is over ${FRAME_MAX} bytes`));
       const timeout = timeoutMs ?? deps.timeouts?.[m] ?? CALL_TIMEOUT_MS[m];
       const timer = setTimeout(() => {
         pending.delete(id);
-        reject(new HelperError("helper", `the Mouse & keyboard helper did not answer ${m} within ${timeout} ms`, undefined, m === "act" ? { began: true } : {}));
+        reject(new HelperError("helper", `the ${DESKTOP_NAME} helper did not answer ${m} within ${timeout} ms`, undefined, m === "act" ? { began: true } : {}));
         // Ends what the helper still does. Its own failure changes nothing: this call has already failed. An unproven helper gets only `hello`.
         // Not for a picture or the badges: `cancel` would end the agent's action, which goes on beside them.
         if (m !== "cancel" && m !== "frame" && m !== "badges" && proven) send(String(++seq), "cancel", {}).catch(() => {});
@@ -265,7 +266,7 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
         await assertOurHelper(pid, run);
         if (!closed && peerPid(socket) !== pid) throw new Error("it changed during the check");
       } catch (err) {
-        end(`the Mouse & keyboard helper could not be proven to be ours: ${(err as Error).message}`, false);
+        end(`the ${DESKTOP_NAME} helper could not be proven to be ours: ${(err as Error).message}`, false);
       }
       if (closed) throw new HelperError("helper", closedWhy);
       proven = true;
@@ -281,10 +282,10 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
   const helper: Helper = {
     call<T>(m: HelperMethod, fields: Record<string, unknown> = {}, timeoutMs?: number): Promise<T> {
       if (proven || closed) return send<T>(String(++seq), m, fields, timeoutMs);
-      if (m !== "hello" || greeting) return Promise.reject(new HelperError("helper", `${m}: the Mouse & keyboard helper is not proven to be ours yet`));
+      if (m !== "hello" || greeting) return Promise.reject(new HelperError("helper", `${m}: the ${DESKTOP_NAME} helper is not proven to be ours yet`));
       return greet<T>(fields);
     },
-    close: () => end("the connection to the Mouse & keyboard helper was closed", false),
+    close: () => end(`the connection to the ${DESKTOP_NAME} helper was closed`, false),
   };
 
   return new Promise<Helper>((resolve, reject) => {
@@ -294,10 +295,10 @@ export function connectHelper(onEvent: (event: HelperEvent) => void, deps: Clien
       resolve(helper);
     });
     socket.on("error", (err) => {
-      if (open) return end(`the connection to the Mouse & keyboard helper failed: ${err.message}`, true);
+      if (open) return end(`the connection to the ${DESKTOP_NAME} helper failed: ${err.message}`, true);
       closed = true;
-      reject(new HelperError("helper", `cannot connect to the Mouse & keyboard helper at ${path}: ${err.message}`));
+      reject(new HelperError("helper", `cannot connect to the ${DESKTOP_NAME} helper at ${path}: ${err.message}`));
     });
-    socket.on("close", () => end("the Mouse & keyboard helper closed the connection", true));
+    socket.on("close", () => end(`the ${DESKTOP_NAME} helper closed the connection`, true));
   });
 }

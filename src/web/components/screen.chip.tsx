@@ -11,18 +11,19 @@ import { useScreenMode } from "@/lib/screen.mode.ts";
 import { turnScreen } from "@/lib/screen.typed.ts";
 import { words } from "../../lang/lang.ts";
 import type { QuickMode } from "../../voice/quick.types.ts";
+import { DESKTOP_NAME } from "../../desktop/desktop.name.ts";
 
 // The on screen mode at the message box (T-2674): which program his next words go to, the way out, and why it could not be turned on.
 
 const SAY = words(
   {
     name: "On screen", leave: "Leave On screen", busy: (who: string) => `Waiting: ${who} is using the mouse`, other: "another agent",
-    locked: "Waiting: the Mac is locked", settings: "Open Mouse & keyboard", failedOn: "On screen could not be turned on just now.",
+    locked: "Waiting: the Mac is locked", settings: `Open ${DESKTOP_NAME}`, failedOn: "On screen could not be turned on just now.",
     failedOff: "On screen could not be left just now.",
   },
   {
     name: "Di layar", leave: "Keluar dari Di layar", busy: (who) => `Menunggu: ${who} sedang memakai mouse`, other: "agent lain",
-    locked: "Menunggu: Mac terkunci", settings: "Buka Mouse dan keyboard", failedOn: "Di layar belum bisa dinyalakan.",
+    locked: "Menunggu: Mac terkunci", settings: `Buka ${DESKTOP_NAME}`, failedOn: "Di layar belum bisa dinyalakan.",
     failedOff: "Belum bisa keluar dari Di layar.",
   },
 );
@@ -67,7 +68,7 @@ function waiting(mode: QuickMode): string {
   return mode.waits === "locked" ? t.locked : "";
 }
 
-/** The way back after Stop: the button of the Mouse & keyboard page, its call and its words. */
+/** The way back after Stop: the button of the Hands-free page, its call and its words. */
 function AllowAgain({ managerId }: { managerId: string }) {
   const t = DESKTOP_SAY();
   const [store] = useState(() => createDesktopStore());

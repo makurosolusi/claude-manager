@@ -65,7 +65,7 @@ describe("section strip", () => {
     expect(await read("lib/use.nav.live.ts")).not.toMatch(/feedback/i);
   });
 
-  test("Mouse & keyboard counts one while an agent uses the Mac, and changes no other entry", () => {
+  test("Hands-free counts one while an agent uses the Mac, and changes no other entry", () => {
     const base = { managers: [], now: 0, browser: 2 };
     const { "/desktop": desktop, ...others } = navLive({ ...base, desktop: true });
     expect(desktop).toEqual({ count: 1, word: "working", pulse: true });
