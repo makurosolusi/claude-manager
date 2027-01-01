@@ -39,7 +39,7 @@ The host keeps, per manager, "his last message was a call". Until he types to th
 Page to host:
 - `POST /api/managers/:id/messages` gets `aloud?: true` beside `dictated: true`; owner only, like `dictated`.
 - `POST /api/speech/transcribe` with header `x-wake: 1`: hint, no usage row, no health record; same answer as today.
-- `POST /api/voice/greet` `{}` → `{ ok: true, id, ms }` or `{ ok: false, ms, error }`: one of the fixed sentences in the owner's voice and language as a clip id for the asking tab. Owner only.
+- `POST /api/voice/greet` `{}` → `{ ok: true, id, ms, text }` or `{ ok: false, ms, error }`: one of the fixed sentences in the owner's voice and language as a clip id for the asking tab. Owner only.
 
 Page listener to buttons: `src/web/lib/wake.app.ts` (`Wake`, `WakeState`, `useWake`, `toggleWake`, `dismissWakeNote`).
 
