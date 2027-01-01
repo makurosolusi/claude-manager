@@ -6,8 +6,8 @@ export type Rect = { x: number; y: number; w: number; h: number }; // global poi
 export type Display = Rect & { id: number; pxW: number; pxH: number };
 /** on: a checkbox, switch or radio button, null when mixed; enabled only when false. */
 export interface Node { ref: number; role: string; name: string; frame: Rect; secure: boolean; on?: boolean | null; enabled?: boolean }
-/** view: what the picture shows, in global points, and its size in pixels. */
-export interface Snap { id: string; app: string; bundleId: string; windowId: number; title: string; display: Display; nodes: Node[]; view?: { frame: Rect; px: [number, number] }; image?: string }
+/** view: what the picture shows, in global points, and its size in pixels. same: picture and list are as in the look its agent was shown before. */
+export interface Snap { id: string; app: string; bundleId: string; windowId: number; title: string; display: Display; nodes: Node[]; view?: { frame: Rect; px: [number, number] }; image?: string; same?: true }
 /** The window a look was made of. */
 export type Shown = Pick<Snap, "bundleId" | "windowId">;
 /** No window is this one: for who was told that there is none to read, or whose steps left it open. */

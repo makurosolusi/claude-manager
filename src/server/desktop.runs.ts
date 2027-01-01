@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type ActResult, type Agent, type DoneStep, type Reason, type RunView, type Shown, type Snap, type Step, UNSEEN } from "../desktop/desktop.types.ts";
-import { SAME_TEXT, unsureText } from "../desktop/desktop.words.ts";
+import { unsureText } from "../desktop/desktop.words.ts";
 import { restOf } from "./desktop.away.ts";
 import { errorText } from "./desktop.deps.ts";
 import { behindName, inList, refusal, type Refusal } from "./desktop.say.ts";
@@ -26,7 +26,7 @@ export interface RunHost extends StepHost {
   tidy: Pick<Tidy, "ran" | "came" | "reuse" | "begin" | "before" | "after" | "end">;
   mark(): Mark;
   inTurn<T>(turn: Turn, work: () => Promise<T>): Promise<T>;
-  take(turn: Turn): Promise<{ snap: Snap; same: boolean } | { no: Refusal }>;
+  take(turn: Turn): Promise<{ snap: Snap } | { no: Refusal }>;
   /** Ends the action this turn has on its way, if any. */
   cancel(turn: Turn): void;
   blocked(): Reason | null;
@@ -270,10 +270,7 @@ export function createRuns(host: RunHost) {
     if ("no" in got) return;
     const { image: _image, ...snap } = got.snap;
     deps.audit({ verb: "see", decision: "allow", agent: turn.agent, app: snap.app });
-    if (!got.same) return snap;
-    // A line of its own under the elements, in the place of the whole window; the kept look does not have it, so no step can mean it.
-    const zero = { x: 0, y: 0, w: 0, h: 0 };
-    return { ...snap, nodes: [...snap.nodes, { ref: (snap.nodes.at(-1)?.ref ?? -1) + 1, role: "AXStaticText", name: SAME_TEXT, frame: snap.view?.frame ?? zero, secure: false }] };
+    return snap;
   }
 
   // ---- calls ----

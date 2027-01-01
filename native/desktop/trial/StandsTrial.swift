@@ -265,6 +265,10 @@ private func calmCases() {
     ("a line of text", look() != look(box(20, 1))), ("a caret", look() == look(box(1, 5))), ("2 x 8", look() == look(box(2, 8))), ("3 wide", look() != look(box(3, 1))), ("9 high", look() != look(box(1, 9))),
     ("a caret and another letter far off", look() != look(box(1, 5).merging([990: 90]) { $1 })), ("a caret and much flicker", look() != look(box(1, 5).merging(weak(30)) { a, _ in a })),
   ])
+  func same(_ off: [Int: UInt8]) -> Bool { looksCalm(look().picture!, look(off).picture!, caret: false) }
+  check("12 two looks at a window are the same only without a letter or a caret more", [
+    ("nothing", same([:])), ("20 weak, 2 %", same(weak(20))), ("21 weak", !same(weak(21))), ("one off by 16", same([7: 16])), ("one off by 17", !same([7: 17])), ("a caret", !same(box(1, 5))), ("a letter", !same(box(2, 3))),
+  ])
 }
 
 /// Sees what it is told, one round after the other, the last one for good.

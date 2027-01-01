@@ -411,13 +411,13 @@ test("a step quoted after the end is never run", async () => {
   expect(q.lists()).toEqual([]);
 });
 
-test("a list that leaves the window as it was is told to the session; one that changes the title is not", async () => {
-  for (const [title, told] of [["Inbox", true], ["New message", false]] as const) {
+test("a list that leaves the window as it was is told to the session, once; one that changes the title or the picture is not", async () => {
+  for (const [title, same, told] of [["Inbox", true, 1], ["New message", true, 0], ["Inbox", undefined, 0]] as const) {
     const r = makeRig();
-    r.rig.on.see = () => ({ snap: { id: `s${r.rig.count("see")}`, app: "Mail", bundleId: "com.apple.mail", windowId: 1, title: r.rig.count("act") ? title : "Inbox", display: {}, nodes: [] } });
+    r.rig.on.see = ({ since }) => ({ snap: { id: `s${r.rig.count("see")}`, app: "Mail", bundleId: "com.apple.mail", windowId: 1, title: r.rig.count("act") ? title : "Inbox", display: {}, nodes: [], ...(since === `s${r.rig.count("see") - 1}` && { same }) } });
     const q = jobs(['click "One"', "DONE ok"], r);
     await q.run(q.start());
-    expect([title, q.prompts[1]!.text.includes(SAME_TEXT)]).toEqual([title, told]);
+    expect([title, same, q.prompts[1]!.text.split(SAME_TEXT).length - 1]).toEqual([title, same, told]);
   }
 });
 

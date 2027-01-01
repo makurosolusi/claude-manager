@@ -156,6 +156,8 @@ class Eyes {
   private var thing: MenuThing?, forgotten = 0
   /// The same for the menu of an icon in the Dock.
   private var dockMenu: DockMenu?
+  /// The menu windows the last step is to close. The next `settle` waits for them.
+  private var closing: Set<CGWindowID> = []
   private lazy var glance = camera.glance()
   /// The window to look at when it is not the one in front. Belongs to the work queue, where each job sets it.
   var pin: Pin?
@@ -174,7 +176,7 @@ class Eyes {
   }
 
   /// Something stopped us: the agent must look again.
-  func forget() { lock.lock(); kept = nil; found = nil; thing = nil; dockMenu = nil; forgotten += 1; lock.unlock() }
+  func forget() { lock.lock(); kept = nil; found = nil; thing = nil; dockMenu = nil; closing = []; forgotten += 1; lock.unlock() }
   /// The owner moved: what was seen in front may be another window now, and an open menu his. A window behind stays where it is.
   func forgetFront() {
     lock.lock(); defer { lock.unlock() }
@@ -188,7 +190,8 @@ class Eyes {
   // MARK: see
 
   /// `zoom`: only a part of an earlier look, larger. Everything must still be where that look saw it.
-  func see(image: Bool, zoom: Zoom? = nil) throws -> Json {
+  /// `since`: the look its agent was shown last. Only while that is still the last one here can the answer say that the window looks the `same`.
+  func see(image: Bool, zoom: Zoom? = nil, since: String? = nil) throws -> Json {
     let was = try zoom.map { z in
       guard let old = known(z.snap), old.picture != nil else { throw Refused(.seeFirst, "This picture is not the newest one.") }
       return old
@@ -214,7 +217,6 @@ class Eyes {
     var out: Json = ["id": snap.id, "app": front.app, "bundleId": front.bundleId, "windowId": Int(front.id), "title": front.title, "display": display.json,
                      "nodes": picked.enumerated().map { i, n in node(i, role: n.e.role, name: n.name, frame: n.e.frame ?? .zero, secure: n.e.secure, on: n.e.on, enabled: n.e.enabled) }]
     if !nodes.whole { out["partly"] = true }
-    out["focus"] = focusMark(front)
     if image {
       let shots = try camera.window(front.id, on: display.id, part: part, scene: scene, black: { secrets(front, $0) }), picture = shots.part ?? shots.whole
       let after = try Front(pin, on)
@@ -226,9 +228,11 @@ class Eyes {
       out["image"] = try jpeg(picture.image, quality: 0.8).base64EncodedString()
     }
     #if CM_TRIAL
-    if madeUp != nil, !image { snap.picture = picturedAs }
+    if madeUp != nil, !image { snap.picture = picturedAs; snap.whole = picturedAs }
     #endif
-    lock.lock(); kept = snap; lock.unlock()
+    let old = lock.withLock { () -> Kept? in defer { kept = snap }; return kept }
+    if let old, old.id == since, old.windowId == snap.windowId, old.frame == snap.frame, let then = old.whole, let now = snap.whole, then.scene.same(now.scene),
+       let a = try? tiled(then.image), let b = try? tiled(now.image), looksCalm(a, b, caret: false) { out["same"] = true }
     return out
   }
 
@@ -243,12 +247,9 @@ class Eyes {
     var out: Json = ["id": snap.id, "app": front.app, "bundleId": front.bundleId, "windowId": Int(front.id), "title": front.title, "display": display.json,
                      "nodes": picked.enumerated().map { i, n in node(i, role: n.e.role, name: n.name, frame: n.e.frame ?? .zero, secure: n.e.secure, on: n.e.on, enabled: n.e.enabled) }]
     if !nodes.whole { out["partly"] = true }
-    out["focus"] = focusMark(front)
     lock.withLock { kept = snap }
     return out
   }
-  /// Tells only whether the keyboard is where it was: the dashboard compares it and hands it to nobody.
-  private func focusMark(_ front: Front) -> Int { element(keys(front)).map { Int(UInt32(truncatingIfNeeded: CFHash($0))) } ?? -1 }
 
   /// The password fields of the window at work, black in every picture of it. Nil: they cannot be told.
   private func secrets(_ front: Front, _ area: CGRect) -> [CGRect]? {
@@ -674,7 +675,7 @@ class Eyes {
   /// Changes the window that the last look judged.
   func windowStep(check: @escaping () throws -> Void) throws -> WindowStep {
     guard let front = judgedIn else { throw changed }
-    lock.withLock { thing = nil; dockMenu = nil }
+    lock.withLock { thing = nil; dockMenu = nil; closing = [] }
     return WindowStep(front.window, id: front.id, pid: front.host, world.places, check: check)
   }
   /// Answers the Open or Save window that the last look judged.
@@ -704,7 +705,9 @@ class Eyes {
     if !dragging {
       let (was, dock, count) = lock.withLock { (thing, dockMenu, forgotten) }, next = MenuThing.after(was, act, on: judged.e, url: judged.url, in: front)
       let nextDock = DockMenu.after(dock, act, on: judged.e, in: front)
-      lock.withLock { thing = count == forgotten ? next : nil; dockMenu = count == forgotten ? nextDock : nil }
+      // An icon in the menu bar belongs to another program than its place, and so does its menu.
+      let menus = menusClosed(by: act, on: judged.e, of: [front.host] + (target.map { [axPid($0)] } ?? []))
+      lock.withLock { thing = count == forgotten ? next : nil; dockMenu = count == forgotten ? nextDock : nil; closing = count == forgotten ? menus : [] }
     }
     let gets = newestKeys(behind: pin != nil, chromeLike: { world.whole.isChromeLike(front.pid) }, refresh: { refresh(front.pid, window: front.frame) }) { keys(front) }
     let again = dragging && act.verb == .key
@@ -752,10 +755,13 @@ class Eyes {
     guard let was = judged.drop, let e = Element(was.el), case let part = shown(e), near(part(e.frame ?? .zero), part(was.frame ?? .zero)) else { throw changed }
   }
 
-  /// Reads anew each time what `settle` compares, in so many seconds; nil while there is no window in front. The trial gives a made-up one.
+  /// Reads anew each time what `settle` compares, in so many seconds; nil while there is no window in front or a menu of `closing`
+  /// is still there. Each `settle` begins with this and takes them along, so the next one does not wait for them again. The trial gives a made-up one.
   func calm() -> (Double) -> Calm? {
-    { [self] seconds in
-      guard let front = try? Front(pin, on) else { return nil }
+    var menus = lock.withLock { () -> Set<CGWindowID> in defer { closing = [] }; return closing }
+    return { [self] seconds in
+      if !menus.isEmpty { menus.formIntersection(windows().map(\.id)) }
+      guard menus.isEmpty, let front = try? Front(pin, on) else { return nil }
       if front.zone != nil { return Calm(windowId: front.id, title: front.title, focus: element(keys(front)), picture: nil) }
       let picture: Tiles?
       do { picture = try glance(front.id, seconds) }

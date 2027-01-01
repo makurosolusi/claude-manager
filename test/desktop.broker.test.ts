@@ -6,7 +6,7 @@ import { OLD_HELPER, withNeeds } from "../src/desktop/desktop.controls.ts";
 import { parseSteps } from "../src/desktop/desktop.steps.ts";
 import { type DesktopDeps, desktopAppPath, disableDesktop, enableDesktop } from "../src/desktop/desktop.install.ts";
 import { type Act, type AgentCall, type Grants, IDLE_MS, type Probe, type Reason, type Step } from "../src/desktop/desktop.types.ts";
-import { SAME_TEXT, unsureText } from "../src/desktop/desktop.words.ts";
+import { unsureText } from "../src/desktop/desktop.words.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { desktop } from "../src/server/desktop.broker.ts";
 import { hostStatePath } from "../src/host/host.paths.ts";
@@ -2281,10 +2281,20 @@ test("sent, with nothing read back to compare: the program did not confirm it, n
 const compose: Step = { line: 1, text: 'click "Compose"', do: "act", act: { verb: "click", at: { name: "Compose" } } };
 const pressEnter: Step = { line: 2, text: "key enter", do: "act", act: { verb: "key", keys: "enter" }, claim: { leads: "none", what: "nothing" } };
 
+/** A helper that says `same` as the real one does: only of its own last look. `picture`: what the window shows now. */
+function honest(r: Rig, title: () => string, picture: () => unknown = () => "") {
+  let last = { id: "", picture: undefined as unknown };
+  r.rig.on.see = ({ since }) => {
+    const now = { id: `snap-${r.rig.count("see")}`, picture: picture() }, same = since === last.id && Bun.deepEquals(now.picture, last.picture);
+    last = now;
+    return { snap: { id: now.id, app: "Mail", bundleId: "com.apple.mail", windowId: 1, title: title(), display: {}, nodes: [node(1)], ...(same && { same }) } };
+  };
+}
+
 /** A list, after the agent has seen "Inbox". `title`: of the window after so many steps. `stale`: the key is looked at anew before it goes out. */
-async function endOfList(steps: Step[], title: (acts: number) => string, stale = false) {
+async function endOfList(steps: Step[], title: (acts: number) => string, stale = false, picture: (acts: number) => unknown = () => "") {
   const r = makeRig();
-  r.rig.on.see = () => ({ snap: { id: `snap-${r.rig.count("see")}`, app: "Mail", bundleId: "com.apple.mail", windowId: 1, title: title(r.rig.count("act")), display: {}, focus: 1, nodes: [node(1)] } });
+  honest(r, () => title(r.rig.count("act")), () => picture(r.rig.count("act")));
   r.rig.on.find = () => ({ snap: { id: "find-1", nodes: [{ ...node(7), name: "Compose" }] }, bundleId: "com.apple.mail" });
   let moved = stale;
   r.rig.on.probe = ({ act }) => {
@@ -2302,26 +2312,51 @@ async function endOfList(steps: Step[], title: (acts: number) => string, stale =
     await r.rig.advance(5_000, 250);
     const got = await going;
     if (!got.ok || !got.run?.snap) throw new Error(`no list: ${JSON.stringify(got)}`);
-    return { run: got.run, said: got.run.snap.nodes.filter((n) => n.name === SAME_TEXT).length };
+    return { run: got.run, same: got.run.snap.same };
   };
   return { r, list };
 }
 
 test("a look taken in the middle of a list is not the agent's last look", async () => {
-  const { r, list } = await endOfList([compose, pressEnter], (acts) => (acts ? "New message" : "Inbox"), true);
-  const { run, said } = await list();
+  const { r, list } = await endOfList([compose, pressEnter], () => "Inbox", true);
+  const { run, same } = await list();
   expect([run.stop, run.done.length, r.rig.count("see")]).toEqual([undefined, 2, 3]); // the agent's, the one in the middle, the end
-  expect(said).toBe(0);
+  expect([r.rig.last("see")?.since, same]).toEqual(["snap-1", undefined]);
 });
 
 test("a list that ends on what the agent was shown says so once, also a second list", async () => {
   const { list } = await endOfList([compose], () => "Inbox");
-  expect((await list()).said).toBe(1);
-  expect((await list()).said).toBe(1);
+  expect((await list()).same).toBe(true);
+  expect((await list()).same).toBe(true);
   // The window a list ends on was shown too, so the next list is compared with that one.
   const moved = await endOfList([compose], (acts) => (acts ? "New message" : "Inbox"));
-  expect((await moved.list()).said).toBe(0);
-  expect((await moved.list()).said).toBe(1);
+  expect((await moved.list()).same).toBeUndefined();
+  expect((await moved.list()).same).toBe(true);
+});
+
+test("one letter more in the picture, with the same list: nothing is said", async () => {
+  const { list } = await endOfList([compose], () => "Inbox", false, (acts) => "a".repeat(acts));
+  expect((await list()).same).toBeUndefined();
+});
+
+test("a plain look is compared with the one its own agent was shown last, and with no other", async () => {
+  const r = makeRig();
+  let title = "Inbox";
+  honest(r, () => title);
+  const look = async (agent = A) => {
+    const got = await r.broker.agent({ agent, do: "see", image: true });
+    if (!got.ok || !got.snap) throw new Error(`no look: ${JSON.stringify(got)}`);
+    return [r.rig.last("see")?.since, got.snap.same];
+  };
+  expect(await look()).toEqual([undefined, undefined]);
+  expect(await look()).toEqual(["snap-1", true]);
+  await r.broker.agent({ agent: A, do: "release" });
+  expect(await look(B)).toEqual([undefined, undefined]);
+  await r.broker.agent({ agent: B, do: "release" });
+  expect(await look()).toEqual([undefined, undefined]);
+  // The picture alone is not enough either: a list that differs speaks against it.
+  title = "Sent";
+  expect(await look()).toEqual(["snap-4", undefined]);
 });
 
 test("the one real instance wrote nothing when it was loaded", () => {

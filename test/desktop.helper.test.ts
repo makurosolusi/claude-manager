@@ -248,7 +248,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-reach`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
     expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
-    for (const i of [1, 4, 5, 6, 7, 8, 9, 10, 11]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // cases 2 and 3 are C18 and C17 of the engine
+    for (const i of [1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // cases 2 and 3 are C18 and C17 of the engine
     // The server passes on only these very words.
     expect(readFileSync(join(import.meta.dir, "../native/desktop/Sight.swift"), "utf8")).toContain(`Refused(.covered, ${JSON.stringify(UNDER_OTHER_TEXT)})`);
   }, 65_000);

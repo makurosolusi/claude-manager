@@ -9,7 +9,7 @@ func reachTest() -> Never {
   var out: [String: Bool] = [:]
   world.whole = WholeTree(calls: WholeTreeCalls(started: { _ in nil }, chromeLike: { _ in false }, isOn: { _, _ in false }, set: { _, _, _ in .success }))
   world.secureInput = { false }
-  let mac = MadeUpZones(), eyes = Eyes(Camera()), app = mac.app(M.letter)
+  let mac = MadeUpZones(), eyes = Eyes(DeskCamera()), app = mac.app(M.letter)
   var hits: [CGPoint] = [], lists = 0
   let screen = mac.screen
   madeUp = screen; world.places = mac.calls
@@ -69,6 +69,64 @@ func reachTest() -> Never {
   hits = []; lists = 0
   _ = try? find("Copy")
   out["4 without an open menu a round asks no more than before"] = hits.count == quiet.0 && lists == quiet.1 && hits.allSatisfy(copy.frame!.contains)
+
+  // `settle` waits for a menu that was just chosen from, and only once.
+  /// How long the `settle` after this step takes, and what is listed at its end. `gone`: after so many seconds the menu is no longer there.
+  func rest(after step: () throws -> Void, _ menus: [Node], gone: Double? = nil, ms: Int = 600) -> (s: Double, sees: [String])? {
+    guard (try? step()) != nil else { return nil }
+    let from = nowNs(), look = eyes.calm()
+    func s() -> Double { Double(nowNs() - from) / 1e9 }
+    try? settled(ms: ms, look, check: { if let gone, s() >= gone, mac.windows.count > 1 { menus.forEach { m in close(m) } } })
+    let took = s()
+    return (took, nodes(try? eyes.see(image: false)).compactMap { $0["name"] as? String })
+  }
+  func opened() -> Node { menu(24, M.letter, CGRect(x: 300, y: 300, width: 160, height: 90), ["Red", "Green", "More"]) }
+  func press(_ keys: String) throws { let act = try Act(["verb": "key", "keys": keys, "snap": eyes.see(image: false)["id"] as? String ?? ""] as Json); _ = try eyes.look(act); try eyes.still(act, dragging: false) }
+  var colours = opened()
+  let quick = { (s: Double?) in s.map { $0 < 0.25 } == true }, chosen = rest(after: { _ = try aim("click", "Green") }, [colours], gone: 0.3)
+  out["13 a chosen item: calm only once its menu is gone, and the look lists none of it, not \(chosen as Any)"] = chosen.map { $0.s >= 0.3 && $0.s < 0.6 && !$0.sees.contains("Green") && $0.sees.contains("Copy") } == true
+  colours = opened()
+  let stays = rest(after: { _ = try aim("click", "Green") }, []), next = rest(after: {}, [])
+  out["13 a menu that stays is waited for until the end of the wait, and only once, not \(stays as Any) \(next as Any)"] = stays.map { $0.s >= 0.6 } == true && quick(next?.s)
+  colours.kids[2].kids = [mac.add(kAXMenuRole, "", CGRect(x: 460, y: 360, width: 100, height: 40), in: colours.kids[2])]
+  out["13 an item with a submenu keeps its menu open: no wait"] = quick(rest(after: { _ = try aim("click", "More") }, [])?.s)
+  for keys in ["enter", "esc", "space"] { out["13 \(keys) closes a menu too"] = rest(after: { try press(keys) }, []).map { $0.s >= 0.6 } == true }
+  out["13 another key does not"] = quick(rest(after: { try press("down") }, [])?.s)
+  _ = try? aim("click", "Green"); eyes.forget()
+  out["13 after a stop nothing is waited for"] = quick(rest(after: {}, [])?.s)
+  _ = try? aim("click", "Green")
+  out["13 the next step drops what the last one left"] = quick(rest(after: { _ = try aim("click", "More") }, [])?.s)
+  eyes.pin = Pin(pid: M.letter, windowId: 10)
+  let back = rest(after: { _ = try aim("click", "Green") }, [colours], gone: 0.3)
+  out["13 from behind it is the same, not \(back as Any)"] = back.map { $0.s >= 0.3 && $0.s < 0.6 } == true
+  eyes.pin = nil; close(colours)
+  out["13 without an open menu it is as fast as ever"] = quick(rest(after: { _ = try aim("click", "Copy") }, [])?.s)
+
+  // Whether a look shows what the last one showed.
+  /// A picture of the window, `marks` drawn into it in a grey that is off by so much.
+  func drawn(_ marks: [(CGRect, by: CGFloat)] = []) -> Shot {
+    let c = CGContext(data: nil, width: 700, height: 500, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue)!
+    for (frame, by) in [(CGRect(x: 0, y: 0, width: 700, height: 500), 0)] + marks { let g = (128 + by) / 255; c.setFillColor(CGColor(srgbRed: g, green: g, blue: g, alpha: 1)); c.fill([frame]) }
+    return (c.makeImage()!, Scene(10, frame: page.frame!, display: mac.whole, all: mac.windows))
+  }
+  /// Two looks, the second with `then`. `since`: what it is asked to be compared with, else the first.
+  func same(_ then: () -> Shot?, since: String?? = nil, between: () -> Void = {}) -> Bool? {
+    picturedAs = drawn()
+    let first = (try? eyes.see(image: false))?["id"] as? String
+    between(); picturedAs = then()
+    return (try? eyes.see(image: false, since: since ?? first)).map { $0["same"] as? Bool == true }
+  }
+  out["12 nothing changed: the same"] = same { drawn() } == true
+  out["12 a letter more, a caret: not the same"] = same { drawn([(CGRect(x: 40, y: 40, width: 7, height: 10), 90)]) } == false && same { drawn([(CGRect(x: 40, y: 40, width: 1, height: 16), 90)]) } == false
+  out["12 a weak tint over less than 2 % is the same, over more it is not"] = same { drawn([(CGRect(x: 0, y: 0, width: 80, height: 80), 12)]) } == true && same { drawn([(CGRect(x: 0, y: 0, width: 200, height: 100), 12)]) } == false
+  out["12 no look named, an unknown one, or another look in between: not said"] = same({ drawn() }, since: .some(nil)) == false && same({ drawn() }, since: "s-unknown") == false && same({ drawn() }, between: { _ = try? eyes.see(image: false) }) == false
+  out["12 a look without a picture, or after a stop: not said"] = same { nil } == false && same({ drawn() }, between: { eyes.forget() }) == false
+  let stood = page.frame!
+  out["12 the window moved: not the same"] = same({ drawn() }, between: { page.frame = stood.offsetBy(dx: 20, dy: 0); mac.windows = [mac.window(10, M.letter, "Letter", page.frame!)] }) == false
+  page.frame = stood; mac.windows = [mac.window(10, M.letter, "Letter", stood)]
+  out["12 a menu opened over it: not the same"] = same({ drawn() }, between: { colours = opened() }) == false
+  out["12 and closed again: not the same"] = same({ drawn() }, between: { close(colours) }) == false
+  picturedAs = nil
 
   // The menu bar of the program: its entries count when the window has nothing of that name.
   let bar = mac.add(kAXMenuBarRole, "", CGRect(x: 0, y: 0, width: 600, height: 24), in: app)

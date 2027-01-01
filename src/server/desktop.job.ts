@@ -13,8 +13,7 @@ import { type ActResult, type Agent, type AgentCall, type Ask, type JobCall, typ
 import { machineName } from "../host/manager.label.ts";
 import type { QuickWhy } from "../voice/quick.types.ts";
 import { QUICK_VERBS } from "../voice/quick.words.ts";
-import { SAME_TEXT } from "../desktop/desktop.words.ts";
-import { desktop, type DesktopBroker, isSameList } from "./desktop.broker.ts";
+import { desktop, type DesktopBroker } from "./desktop.broker.ts";
 import { errorText } from "./desktop.deps.ts";
 import { ANSWER_MS } from "./desktop.runs.ts";
 import { refusal } from "./desktop.say.ts";
@@ -259,14 +258,14 @@ export function createDesktopJobs(d: JobDeps): DesktopJobs {
   }
 
   /** The window after a list; not `seen`: there is none that can be read. An end: it cannot be looked at any more. */
-  async function look(job: Job, order: QuickOrder): Promise<{ text: string; picture?: string; seen: boolean; snap?: Snap } | { end: End }> {
+  async function look(job: Job, order: QuickOrder): Promise<{ text: string; picture?: string; seen: boolean } | { end: End }> {
     for (let waited = 0; ; waited += LOOK_POLL_MS) {
       job.saw = null;
       const sight = await order.look();
       if (job.halted) return { end: job.halted };
       const saw = job.saw as ActResult | null;
       const why = saw && !saw.ok ? reasonOf(saw) : "helper", seen = !!saw?.ok && !!saw.snap;
-      if (sight && (seen || (sight.blind && !LOOK_AGAIN.has(why)))) return { text: sight.screen.text, ...(sight.picture ? { picture: sight.picture } : {}), seen, ...(saw?.ok && saw.snap ? { snap: saw.snap } : {}) };
+      if (sight && (seen || (sight.blind && !LOOK_AGAIN.has(why)))) return { text: sight.screen.text, ...(sight.picture ? { picture: sight.picture } : {}), seen };
       if (!LOOK_AGAIN.has(why) || waited >= LOOK_WAIT_MS) return { end: refused(job, why) };
       await sleep(LOOK_POLL_MS);
       if (job.halted) return { end: job.halted };
@@ -290,8 +289,6 @@ export function createDesktopJobs(d: JobDeps): DesktopJobs {
     let picture: string | undefined;
     let prompt = firstPrompt(goal, window, behind);
     let seen = window !== null;
-    /** The window the session was shown last. */
-    let shown = first;
     /** In a row: no answer, one without step and end, a DONE without a window. */
     let silent = 0, empty = 0, unseen = 0;
     /** A DONE after nothing but looking is asked about once. */
@@ -334,9 +331,6 @@ export function createDesktopJobs(d: JobDeps): DesktopJobs {
         const sight = await look(job, order);
         if ("end" in sight) return sight.end;
         ({ text: window, picture, seen } = sight);
-        const sent = round && (round.did.length || round.unsure.length || round.begun);
-        if (sent && shown && sight.snap && isSameList(shown, sight.snap)) note = SAME_TEXT;
-        shown = sight.snap ?? null;
       }
       const { did, unsure } = job;
       prompt = nextPrompt(goal, { did, unsure, failed: round?.failed ?? null, why: because, begun: round?.begun, left: round?.left ?? [] }, window, note, behind);

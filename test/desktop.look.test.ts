@@ -19,6 +19,11 @@ describe("lookText", () => {
     ]);
   });
 
+  test("a look that shows what the last one showed says so, once, under the head", () => {
+    const lines = lookText(look([node({})], { same: true }), null).split("\n");
+    expect([lines.length, lines[1]!.startsWith("snap s1"), lines[2]]).toEqual([4, true, "This window looks the same as at your last look."]);
+  });
+
   test.each([
     [{ role: "AXCheckBox", on: true }, '1 checkbox "OK" on 70,120 100x40'],
     [{ role: "AXSwitch", on: false, enabled: false }, '1 checkbox "OK" off disabled 70,120 100x40'],

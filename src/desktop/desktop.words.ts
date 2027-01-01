@@ -142,8 +142,8 @@ export const UNDER_OTHER_TEXT = "Another program's window lies over it. Move thi
 /** A `wait gone` that ran out is `changed` too, but nothing did. The command is a sentence of its own: a list in front leaves it out (`inList`). */
 export const STAYED_TEXT = "It is still there. Wait longer with --for. Run `desktop see` to look at it.";
 
-/** At the end of a list whose last look shows what the look before it showed. Whether that is wrong, only the agent can tell. */
-export const SAME_TEXT = "Nothing in the list differs from your last look.";
+/** Under the head of a look with `same`. Whether that is wrong, only the agent can tell. */
+export const SAME_TEXT = "This window looks the same as at your last look.";
 
 /** What follows "sent;" when a value could not be read back, or an older helper saw no change; undefined when it is simply done. */
 export const unsureText = ({ unconfirmed }: { unconfirmed?: true }): string | undefined => (unconfirmed ? "the program did not confirm it" : undefined);

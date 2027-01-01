@@ -40,6 +40,9 @@ describe("the verdict of one scene", () => {
     expect(judged("button", [pressed], stop("changed", "The window changed.", true))).toBe("false failure");
     expect(judged("button", [pressed], UNSURE)).toBe("not sure");
     expect(judged("button-quiet", [pressed], UNSURE)).toBe("right");
+    // A window that looks as before tells the agent no more than a step that nobody confirmed.
+    expect(told(answer(json({ done: [{ line: 1 }], snap: { same: true } }, 0)))).toBe("unsure");
+    expect(told(answer(json({ done: [{ line: 1 }], snap: {} }, 0)))).toBe("done");
   });
 
   test("nothing came although it should", () => {

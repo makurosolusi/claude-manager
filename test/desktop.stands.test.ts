@@ -20,6 +20,7 @@ const CASES = [
   "8 the first line of details in a page",
   "8 a date and a time in a page, from behind",
   "1 flicker, a fade, a line of text and a caret",
+  "12 two looks at a window are the same only without a letter or a caret more",
   "5 the look at the step is the second reading",
   "4 it scrolls only in the window that was judged",
   "11 the title ends a wait",

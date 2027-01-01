@@ -18,7 +18,7 @@ export interface Scene {
 }
 export interface Happened { event: string; value?: string; ms?: number }
 /** What the command left behind. words: what it said outside its JSON. */
-export interface Answer { code: number | null; run?: Pick<RunView, "done" | "stop">; words: string }
+export interface Answer { code: number | null; run?: Pick<RunView, "done" | "stop" | "snap">; words: string }
 
 /** In the order they are listed. */
 export const VERDICTS = ["right", "false success", "false failure", "not sure", "could not", "asked", "no result"] as const;
@@ -59,7 +59,7 @@ export function told({ code, run, words }: Answer): Told | null {
   const why = run.stop?.why;
   if (why) return "held" in why ? "asked" : NO_RESULT.includes(why.refused) ? "void" : "failed";
   if (code !== 0) return null;
-  return run.done.some((d) => d.note?.startsWith("sent;")) ? "unsure" : "done";
+  return run.snap?.same || run.done.some((d) => d.note?.startsWith("sent;")) ? "unsure" : "done";
 }
 
 /** The engine's own sentence. */

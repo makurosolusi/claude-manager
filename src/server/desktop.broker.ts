@@ -60,9 +60,9 @@ export type DesktopView = Omit<DesktopStatus, "canAnswer" | "canWatch"> & {
 };
 
 /** Nothing an agent reads of the window tells the two looks apart. */
-export const isSameList = (a: Snap, b: Snap) => a.windowId === b.windowId && a.title === b.title && Bun.deepEquals(a.nodes, b.nodes);
+const isSameList = (a: Snap, b: Snap) => a.windowId === b.windowId && a.title === b.title && Bun.deepEquals(a.nodes, b.nodes);
 
-type Look = { agent: string; snap: Snap; focus?: number; behind: boolean; on?: On };
+type Look = { agent: string; snap: Snap; behind: boolean; on?: On };
 
 export function createDesktopBroker(deps: BrokerDeps) {
   const asks = createAsks(deps.now);
@@ -718,22 +718,23 @@ export function createDesktopBroker(deps: BrokerDeps) {
     if (!on && !gone()) shownWindow.set(agent.id, { bundleId, windowId });
   }
 
-  /** A new look, with its picture: the owner's page shows it, and `picture` hands it over later. `same`: as the last look this agent was shown. */
-  async function take(turn: Turn, area?: { snap: string; px: Box }): Promise<{ snap: Snap; same: boolean } | { no: Refusal }> {
-    let got: Snap, focus: number | undefined;
+  /** A new look, with its picture: the owner's page shows it, and `picture` hands it over later. It is the `same` as the last one this agent was shown only when the helper says so of the picture and the list agrees: a list alone misses too much. */
+  async function take(turn: Turn, area?: { snap: string; px: Box }): Promise<{ snap: Snap } | { no: Refusal }> {
+    const was = shownLook?.agent === turn.agent.id ? shownLook.snap : null;
+    let got: Snap, same: true | undefined;
     try {
-      ({ focus, ...got } = (await request<{ snap: Snap & { focus?: number } }>("see", { image: true, ...(area ? { area } : {}), ...pinned(turn) })).snap);
+      ({ same, ...got } = (await request<{ snap: Snap }>("see", { image: true, ...(area ? { area } : {}), ...(was ? { since: was.id } : {}), ...pinned(turn) })).snap);
     } catch (err) {
       return { no: failed("see", err, turn) };
     }
     const no = recheck(turn);
     if (no) return { no };
     if (!turn.on && isNeverWindow({ bundleId: got.bundleId ?? "", app: got.app ?? "", title: got.title ?? "" })) return { no: refusal("never") }; // whatever the helper says
-    const same = focus !== undefined && shownLook?.agent === turn.agent.id && shownLook.focus === focus && isSameList(shownLook.snap, got); // an older helper does not tell the focus
-    look = { agent: turn.agent.id, snap: got, focus, behind: isBehind(turn), on: turn.on };
+    if (same && was && isSameList(was, got)) got.same = true;
+    look = { agent: turn.agent.id, snap: got, behind: isBehind(turn), on: turn.on };
     found = null; // the newest look wins: what names no place is based on this one, not on an older search
     if (got.image) seen = { image: got.image, app: got.app, at: deps.now() };
-    return { snap: got, same };
+    return { snap: got };
   }
 
   function shown(agent: Agent, snap: Snap, withImage: boolean, on: On | undefined): ActResult {

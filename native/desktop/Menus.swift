@@ -3,9 +3,18 @@ import AppKit
 
 private let menuLayer = Int(CGWindowLevelForKey(.popUpMenuWindow))
 
+/// The windows of the menus these programs have open, front to back.
+func menuWindows(of pids: [pid_t], in all: [Win]) -> [Win] { all.filter { pids.contains($0.pid) && $0.layer == menuLayer } }
+
+/// The menu windows this step is to close: a click does, on an item or beside the menu, and so do these keys. An item with a submenu keeps them open.
+func menusClosed(by act: Act, on e: Element?, of pids: [pid_t]) -> Set<CGWindowID> {
+  guard act.verb == .click ? e?.role != kAXMenuItemRole || e?.kids.isEmpty == true : act.verb == .key && ["enter", "esc", "space"].contains(act.chord?.key) else { return [] }
+  return Set(menuWindows(of: pids, in: windows()).map(\.id))
+}
+
 /// The open menus of `host`, front to back. `all`: the windows on the screen. Without a menu window what `focus` says counts: whose focus lies in a menu.
 func openMenus(of host: pid_t, in all: [Win], focus: pid_t?) -> [AXUIElement] {
-  let own = all.filter { $0.pid == host && $0.layer == menuLayer } // of another program nothing is asked
+  let own = menuWindows(of: [host], in: all) // of another program nothing is asked
   if own.isEmpty { return openMenu(focus).map { [$0] } ?? [] }
   var out: [AXUIElement] = []
   for w in own {

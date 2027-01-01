@@ -24,7 +24,7 @@ struct MenuThing {
     if let was, !e.kids.isEmpty, let parent = menuParent(of: e.el, calls), was.url(on: parent, calls) != nil { return was }
     guard front.bundleId == Zone.desktop.bundleId, front.owner == nil, act.opensMenu else { return nil }
     // With a menu open already, or the last one perhaps still on its way, the next one to be seen can be that of the other thing.
-    let all = windows(), isOpen = all.contains { $0.pid == front.host && $0.layer == Int(CGWindowLevelForKey(.popUpMenuWindow)) } || !openMenus(of: front.host, in: all, focus: front.keysOf).isEmpty
+    let all = windows(), isOpen = !menuWindows(of: [front.host], in: all).isEmpty || !openMenus(of: front.host, in: all, focus: front.keysOf).isEmpty
     return MenuThing(el: e.el, url: isOpen || was != nil ? nil : url)
   }
   private init(el: AXUIElement, url: URL?) { self.el = el; self.url = url }

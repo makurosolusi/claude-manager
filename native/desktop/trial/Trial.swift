@@ -264,7 +264,7 @@ private final class FakeEyes: Eyes {
   }
   /// The pictures it gave, by id. `s1` is all of a window of 1600x1000 points on a 2x display.
   private var pictures: [String: (size: CGSize, area: CGRect)] = ["s1": (CGSize(width: 1280, height: 800), CGRect(x: 100, y: 50, width: 1600, height: 1000))]
-  override func see(image: Bool, zoom: Zoom? = nil) throws -> Json {
+  override func see(image: Bool, zoom: Zoom? = nil, since: String? = nil) throws -> Json {
     if image { try camera.pretend(wait: 1.5) }
     guard let zoom else { return ["id": "s1", "nodes": [Json]()] }
     guard let was = pictures[zoom.snap] else { throw Refused(.seeFirst, "This picture is not the newest one.") }

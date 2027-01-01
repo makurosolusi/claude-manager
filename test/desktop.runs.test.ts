@@ -1041,14 +1041,13 @@ test("Stop during the wait for a calm window: the next step does not go out", as
   expect([reason(got), got.done.length, pressed(r)]).toEqual(["stopped", 1, 1]);
 });
 
-test("the look at the end says so when nothing in it differs from the agent's last look, and only then", async () => {
-  const same = "Nothing in the list differs from your last look.";
+test("the look at the end says so when neither picture nor list differs from the agent's last look, and only then", async () => {
   const node = (name: string) => ({ ref: 4, role: "AXButton", name, frame: { x: 0, y: 0, w: 10, h: 10 }, secure: false });
-  const before = { focus: 5, title: "Inbox", windowId: 1, nodes: [node("Reload")] };
+  const before = { same: true, title: "Inbox", windowId: 1, nodes: [node("Reload")] };
   for (const [what, was, now, told] of [
-    ["the same", before, before, true], ["another focus", before, { ...before, focus: 6 }, false], ["another title", before, { ...before, title: "Sent" }, false],
+    ["the same", before, before, true], ["another picture, or an older helper", before, { ...before, same: undefined }, false], ["another title", before, { ...before, title: "Sent" }, false],
     ["another name", before, { ...before, nodes: [node("Stop")] }, false], ["one more", before, { ...before, nodes: [node("Reload"), node("Stop")] }, false],
-    ["another window", before, { ...before, windowId: 2 }, false], ["an older helper", { ...before, focus: undefined }, { ...before, focus: undefined }, false],
+    ["another window", before, { ...before, windowId: 2 }, false],
     ["no look before", null, before, false],
   ] as const) {
     const r = frontRig();
@@ -1058,9 +1057,8 @@ test("the look at the end says so when nothing in it differs from the agent's la
     if (was) await see(r);
     shows = now;
     const got = listOf(await run(r, [press("Reload")]));
-    expect([what, got.done[0]!.note, got.snap!.nodes.slice(now.nodes.length).map((n) => [n.ref, n.name])]).toEqual([what, undefined, told ? [[5, same]] : []]);
-    expect(got.snap).not.toHaveProperty("focus"); // it is only compared
-    expect(got.snap!.nodes.slice(0, now.nodes.length)).toEqual([...now.nodes]);
+    expect([what, got.done[0]!.note, got.snap!.same]).toEqual([what, undefined, told ? true : undefined]);
+    expect(got.snap!.nodes).toEqual([...now.nodes]); // the sentence is no element
   }
 });
 
@@ -1368,7 +1366,7 @@ test("look 1 and 3: a look behind asks only for that window, his mouse does not 
 
   const area = { snap: first.id, px: [0, 0, 9, 9] as [number, number, number, number] };
   expect(why(await seeBehind(r, { area }))).toBe("ok");
-  expect(r.rig.last("see")).toEqual({ image: true, area, behind: PINNED });
+  expect(r.rig.last("see")).toEqual({ image: true, area, since: first.id, behind: PINNED });
   const { id } = await lookBehind(r);
   expect(listOf(await run(r, [clickRef()], { behind: "Mail", snap: id })).stop).toBeUndefined();
   expect(pressed(r)).toBe(1);

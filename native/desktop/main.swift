@@ -129,7 +129,7 @@ final class Helper {
       guard image || zoom == nil else { throw bad("area is a part of a picture, so image must be true.") }
       try self.ready(run)
       defer { self.leaveIfLarge() }
-      return ["snap": try self.eyes.see(image: image, zoom: zoom)]
+      return ["snap": try self.eyes.see(image: image, zoom: zoom, since: v["since"] as? String)]
     }
     case "front": on(work) {
       try self.ready(run)

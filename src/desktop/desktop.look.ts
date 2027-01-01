@@ -1,7 +1,7 @@
 // What an agent reads of a look at the screen and of a list of steps. Pure.
 import { BROWSER_IDS } from "./desktop.gate.ts";
 import type { ActResult, Kind, Node, Reason, Rect, RunView, ScreenView, Snap } from "./desktop.types.ts";
-import { askedLine, refusalText, SCREEN_DATA_NOTE, tidy } from "./desktop.words.ts";
+import { askedLine, refusalText, SAME_TEXT, SCREEN_DATA_NOTE, tidy } from "./desktop.words.ts";
 
 export const NAME_CUT = 100;
 const LINE_CUT = 60, LEFT_SHOWN = 10;
@@ -49,7 +49,7 @@ const BROWSER_NOTE = "This is a web browser. For a web page, claude-manager brow
 export function lookText(snap: Snap, picture: string | null): string {
   const shown = [snap.view?.px.join("x"), picture].filter(Boolean).join(" ");
   const head = `snap ${snap.id}  ${cut(sentence(snap.app), NAME_CUT)} ${quoted(snap.title)}${shown && `  picture ${shown}`}`;
-  const lines = [SCREEN_DATA_NOTE, snap.view ? `${head} · places are the middle of each element, in pixels of the picture` : head, ...snap.nodes.map((n) => nodeLine(n, snap.view))];
+  const lines = [SCREEN_DATA_NOTE, snap.view ? `${head} · places are the middle of each element, in pixels of the picture` : head, ...(snap.same ? [SAME_TEXT] : []), ...snap.nodes.map((n) => nodeLine(n, snap.view))];
   if (BROWSER_IDS.has(snap.bundleId?.toLowerCase())) lines.unshift(BROWSER_NOTE);
   return lines.join("\n");
 }
