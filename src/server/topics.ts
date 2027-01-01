@@ -27,7 +27,7 @@ const PREFIXES: readonly (readonly [string, Topic])[] = [
  * Speech use they record shows on the usage card with the next sync.
  */
 const QUIET_WRITES: ReadonlySet<string> = new Set([
-  "/api/voice/seen", "/api/voice/stop", "/api/voice/test", "/api/voice/preview",
+  "/api/voice/seen", "/api/voice/stop", "/api/voice/read", "/api/voice/test", "/api/voice/preview",
   "/api/speech/transcribe", "/api/speech/check", "/api/speech/preview", "/api/speech/try/listen", "/api/speech/try/speak",
   "/api/speech/try/realtime", "/api/speech/try/realtime/check", "/api/speech/voice", "/api/quick",
   "/api/browser/video/act", "/api/browser/video/stream", "/api/browser/video/stream/answer", "/api/browser/video/stats",

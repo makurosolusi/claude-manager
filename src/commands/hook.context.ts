@@ -25,7 +25,7 @@ type Env = Record<string, string | undefined>;
 interface Input { session_id?: unknown; cwd?: unknown; agent_id?: unknown; agent_type?: unknown; prompt?: unknown }
 
 /** Told on the owner's own turn while his dashboard conversation has voice replies on, so speech starts before tool work. */
-export const VOICE_FIRST_LINE = "Voice replies are on: start with one short sentence to the owner (what you'll do, in his language) BEFORE any tool call, then work, then answer.";
+export const VOICE_FIRST_LINE = "Voice replies are on: start with one short sentence to the owner (what you'll do, in his language) BEFORE any tool call, then work, then answer in full.";
 
 const cwdOf = (input: Input, env: Env): string | null => (typeof input.cwd === "string" && input.cwd ? input.cwd : env.CLAUDE_PROJECT_DIR ?? null);
 

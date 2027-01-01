@@ -3,7 +3,6 @@ import { ApprovalReadOnlyHint } from "@/components/approval.parts.tsx";
 import { PinnedCards } from "@/components/manager.session.cards.tsx";
 import type { SessionData } from "@/components/manager.session.state.tsx";
 import { PastWork } from "@/components/request.similar.tsx";
-import { SubtitleBar } from "@/components/subtitle.bar.tsx";
 import type { ActiveData, ChatFacts } from "@/components/workspace.active.data.tsx";
 import { ActiveStrips } from "@/components/workspace.active.strips.tsx";
 import { ActivityStrip } from "@/components/workspace.activity.tsx";
@@ -28,6 +27,7 @@ import { CENTRAL_NAME, centralAgentHint, replyPlaceholder } from "@/lib/central.
 import { chatDraftKey } from "@/lib/chat.draft.ts";
 import { createMover, flyFrom, setOrigin, shownRect, takeOrigin } from "@/lib/move.ts";
 import { useNeedArrival } from "@/lib/needs.point.ts";
+import { useSpokenRow } from "@/lib/reading.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { CHAT_COLUMN, PHONE_GIVES } from "@/lib/workspace.layout.ts";
 import { useShortWindow } from "@/lib/short.window.ts";
@@ -111,6 +111,7 @@ function useStackGlide() {
 export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f, insert, onBrowse, signInGate, onWrite }: Props) {
   useNeedArrival(id, onWrite);
   const { s, act, out, smart, meta, attach, side, draft, host, hosted, hidePaths, readOnly, scroll, unsent, waiting, modePick, setStopped } = d;
+  useSpokenRow(scroll.ref, id);
   const { startup, budgetStop, strip, crashed, live, pool, central } = f;
   const { chat } = s.view;
   const { box, ...still } = useStandStill(m, d, f);
@@ -151,7 +152,6 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           <PinnedCards {...f.cards} planId={planMessageId(chat.messages)} cwd={m.cwd} />
           {strip && !(f.joined && d.cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, ...(d.runningShown ? { compact: "alert", workers: hosted ? hosted.filter((w) => !w.stalled) : strip.team.workers } : { compact: "slim" }) }} />}
           {readOnly && <ApprovalReadOnlyHint />}
-          <SubtitleBar box={scroll.ref} managerId={id} />
           {!beside && nextStep}
           <PastWork draft={draft} project={root?.id} />
           {side.aside && <SideQuestion aside={side.aside} chat={id} onWrite={onWrite} onClose={() => { side.close(); focusComposer(); }} onRetry={side.again} />}

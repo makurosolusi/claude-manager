@@ -11,6 +11,8 @@ import { previewWords } from "@/lib/chat.reply.ts";
 import { getFocusPick, NEED_ROLE, onFocusPick, pickIn, setFocusPick, splitPointing, type FocusContext } from "@/lib/companion.focus.ts";
 import { isChatPath, parseHash } from "@/lib/hash.route.ts";
 import { splitQuote } from "@/lib/selection.actions.ts";
+import { SentCards } from "@/components/workspace.paste.card.tsx";
+import { splitPasted } from "../../attachments/pasted.text.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
 import { splitReply, type Reply as ReplyQuote } from "../../tasks/reply.line.ts";
@@ -145,16 +147,20 @@ function RepliedTo({ reply, topic }: { reply: ReplyQuote; topic: Topic | undefin
  * `topic`: the task a reply is about (`repliedTopic`); without it the reply shows the task's number.
  */
 export function SentText({ text, topic, unlinked, children }: { text: string; topic?: Topic; unlinked?: boolean; children: (words: string) => ReactNode }) {
-  const { text: said, pointing, voice } = splitPointing(text);
+  // The cards come out first: nothing below may read inside what he pasted.
+  const { words: typed, pasted } = splitPasted(text);
+  const { text: said, pointing, voice } = splitPointing(typed);
   const { reply, text: own } = splitReply(said);
   const quoted = reply || unlinked ? null : splitQuote(said);
   const rest = quoted ? quoted.rest : own;
-  if (!pointing && voice === null && !quoted && !reply) return <>{children(text)}</>;
+  const cards = pasted.length > 0 && <SentCards texts={pasted} />;
+  if (!pointing && voice === null && !quoted && !reply) return <>{(!cards || typed.trim() !== "") && children(typed)}{cards}</>;
   return (
     <>
       {reply && (reply.matter ? <SentMatter reply={reply} topic={topic} /> : <RepliedTo reply={reply} topic={topic} />)}
       {quoted && <QuoteBack quote={quoted.quote} find={quoted.find} />}
       {rest && children(rest)}
+      {cards}
       {(pointing || voice !== null) && (
         <span className="mt-1 flex flex-wrap justify-end gap-1">
           {voice !== null && <ByVoice note={voice} />}

@@ -45,6 +45,7 @@ import { isHostNote, olderThanLive, placeRows, type ChatView } from "@/component
 import { isInjected, noteLine, noteWho, notesByCard } from "@/lib/workspace.notify.ts";
 import type { CardContext } from "@/components/workspace.delegation.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
+import { ReadingMark } from "@/components/reading.mark.tsx";
 import { Prose, UserBubble, useThoughts, withSentNames } from "@/components/workspace.message.tsx";
 import { PictureContext, PictureText } from "@/components/chat.picture.mark.tsx";
 import { SentText } from "@/components/pointing.chip.tsx";
@@ -64,8 +65,8 @@ import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, 
 
 /** The last rows are always laid out: one that takes the place of a sent message or streamed text would start at the hint's height, and
  *  the end of the chat would jump there and back. `contain` keeps them drawn like the others. */
-// A row with a spotlighted card lets its ring show outside the card.
-const ROW_END = "[contain:content] [&:nth-last-child(-n+12)]:[content-visibility:visible] has-[[data-flash]]:[contain:none] has-[[data-flash]]:[content-visibility:visible]";
+// A row with a spotlighted card lets its ring show outside the card; one being read lets its edge and its strip do so.
+const ROW_END = "[contain:content] [&:nth-last-child(-n+12)]:[content-visibility:visible] has-[[data-flash]]:[contain:none] has-[[data-flash]]:[content-visibility:visible] has-[[data-reading]]:relative has-[[data-reading]]:[contain:none] has-[[data-reading]]:[content-visibility:visible]";
 // On a phone or by finger a row also takes in the column's padding: an answer's 44 px buttons reach left of its text.
 const ROW_SIDES = "max-sm:-mx-3.5 max-sm:px-3.5 [@media(hover:none)]:-mx-3.5 [@media(hover:none)]:px-3.5";
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
@@ -206,6 +207,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const retryText = asked && !isInjected(asked) ? asked : undefined; // never send a machine's words again as the owner's
   /** All of a reply's text, for Copy. */
   const replyText = (ids: string[]) => ids.map((id) => byId.get(id)?.text ?? "").filter(Boolean).join("\n\n");
+  const readParts = (ids: string[]) => ids.map((id) => ({ id, text: byId.get(id)?.text ?? "" })).filter((p) => p.text.trim());
   const toolsOf = (ids: string[]) => ids.flatMap((t) => (chat.tools[t] ? [chat.tools[t]!] : []));
   // Tool-only messages fold into the call group before them, so five calls read as one block, not five rows with gaps.
   // The open reply has no last message yet: its newest call folds at once, instead of standing alone until the next one.
@@ -222,6 +224,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const restartRows = (id: string | null) => restartsAt.get(id)?.map((r) => <li key={r.key} className="min-w-0">{r.node ?? <SystemRow text={r.text!} />}</li>);
   /** The earlier steps; the transcript marks only the failed ones, so the rest read as done. */
   const olderSteps = useMemo(() => new Map(older.flatMap((m) => m.steps ?? []).map((t) => [t.id, { call: { ...t, status: t.status ?? ("done" as const) } }] as const)), [older]);
+  /** One message may be several entries of the transcript: the last one with words carries its mark while it is read aloud. */
+  const readAt = useMemo(() => new Map(older.flatMap((m) => (m.role === "assistant" && m.text ? [[m.mid ?? m.id, m.id] as const] : []))), [older]);
   /** The earlier messages a reply starts in. */
   const olderReplies = useMemo(() => repliesOf(older), [older]);
   const olderStarts = useMemo(() => new Set(olderReplies.flatMap((r) => r.ids.slice(0, 1))), [olderReplies]);
@@ -390,8 +394,9 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const stamp = stampAt.get(m.id);
         if (offTask([m.id, ...(extra ?? [])], m.text)) return null;
         const to = answersTo(m, fates);
-        const from = [m, to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, starts, stamp, extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, newest.get(m.id), m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
-        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <><AnswerBody answer={{ newest: newest.get(m.id), parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, replyPart: replyPart(m), replyHead: replyButton(m, true), pictures: pictures.at.get(m.id)!, at: timeOf(m), stamp }} crew={ctx} groups={view.workers} />{m.text && replyTo(m, false, linesTo(to))}</>, false, marks(m, false)));
+        const readId = readAt.get(m.mid ?? m.id) === m.id ? m.mid ?? m.id : undefined;
+        const from = [m, readId, to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, starts, stamp, extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, newest.get(m.id), m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
+        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <>{readId && <ReadingMark id={readId} />}<AnswerBody answer={{ newest: newest.get(m.id), parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, replyPart: replyPart(m), replyHead: replyButton(m, true), pictures: pictures.at.get(m.id)!, at: timeOf(m), stamp }} crew={ctx} groups={view.workers} />{m.text && replyTo(m, false, linesTo(to))}</>, false, marks(m, false)));
       }).map((node, i) => <Fragment key={`t:${older[i]!.id}`}>{restartRows(older[i]!.id)}{node}</Fragment>)}
       {chat.messages.map((m) => {
         if (quiet.at.has(m.id) || quiet.skip.has(m.id)) return quietRow(m.id, m.id);
@@ -451,6 +456,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             ) : m.role === "notice" || (m.role === "user" && isHostNote(m)) ? (
               <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sysCtx} />
             ) : m.role === "user" ? his(m, m.text) : (<>
+              {m.text && <ReadingMark id={m.id} />}
               <AnswerBody crew={ctx} groups={view.workers} answer={{
                 newest: newest.get(m.id),
                 parts: answerParts(m, liveRuns.extra.get(m.id), (id) => { const call = chat.tools[id]; return call && { call, worker: view.workerViews?.find((w) => w.toolUseId === id) }; }),
@@ -458,7 +464,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 opens: first ? { bots, mood: moodOf(reply), plan, working, result } : undefined,
                 ends: end && {
                   proof, look, risk, recap, card, summary: summaryOf(bots.length, ms, foot.costUsd),
-                  foot: { model, ms, costUsd: foot.costUsd, tools: toolTally(calls), copyText: text || undefined, refill, onRetry: again ? () => (refill ? onRefill!(chatId ? takeReply(chatId, again, composerText()) : again) : onRetry!(again)) : undefined, retryOff, changes: footer && end.user ? footer(end.user) : undefined, reply: footReply(m) },
+                  foot: { model, ms, costUsd: foot.costUsd, tools: toolTally(calls), copyText: text || undefined, read: chatId && text.trim() ? { managerId: chatId, parts: readParts(end.ids) } : undefined, refill, onRetry: again ? () => (refill ? onRefill!(chatId ? takeReply(chatId, again, composerText()) : again) : onRetry!(again)) : undefined, retryOff, changes: footer && end.user ? footer(end.user) : undefined, reply: footReply(m) },
                 },
               }} />
               {m.text && replyTo(m, false, linesTo(to), end !== undefined)}
@@ -470,7 +476,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       {headless && !writing && <li>{speakerHead}</li>}
       {streaming.filter(([, s]) => s.text).map(([mid, s], i) => (
         // The speaker stands in the first streamed row, as it does in the finished one.
-        <li key={`s:${mid}`} data-move={mid} className="flex flex-col gap-2">{headless && i === 0 && speakerHead}<PictureContext.Provider value={pictures.last}><Prose text={s.text} caret /></PictureContext.Provider></li>
+        <li key={`s:${mid}`} data-move={mid} className="relative flex flex-col gap-2"><ReadingMark id={mid} />{headless && i === 0 && speakerHead}<PictureContext.Provider value={pictures.last}><Prose text={s.text} caret /></PictureContext.Provider></li>
       ))}
       {(after || answeredLoose.length > 0) && <li className="flex flex-col gap-2">{answeredWords(answeredLoose)?.map((a) => <AnsweredLine key={a.id} text={a.text} at={a.at} />)}{after}</li>}
       <PendingBubbles topics={topics} pending={shownPending} running={running} name={speakerName(crew.speaker)} known={crew.known} onDismissPending={onDismissPending} onRetryPending={onRetryPending} onEditPending={onEditPending} onTakeBack={onTakeBack} />

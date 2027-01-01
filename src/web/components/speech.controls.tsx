@@ -3,17 +3,24 @@ import { createPortal } from "react-dom";
 import { COMPANION_ROOT, companionHost, statusBarPx } from "@/components/companion.layer.tsx";
 import { dockedBar, offAnswer, onSpeechPauseKey, SpeechButtons } from "@/components/speech.buttons.tsx";
 import { raiseRegion, Toast } from "@/components/toaster.tsx";
+import { Tooltip } from "@/components/ui/tooltip.tsx";
+import { isCentralRow } from "@/lib/central.ts";
+import { locateParam } from "@/lib/chat.locate.ts";
+import { hashHref, parseHash } from "@/lib/hash.route.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { useViewport } from "@/lib/notes.float.use.ts";
 import { clipHeld, onClipHeld } from "@/lib/voice.browser.ts";
 import { boxOf, covers, defaultAt, layoutMark, placeFor, readKeep, type Keep, type Point } from "@/lib/rec.place.ts";
+import { askPassage, getPassage } from "@/lib/reading.follow.ts";
+import { getSubtitle } from "@/lib/subtitle.store.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import { listenVoice } from "@/lib/voice.keys.ts";
 import { listenOutside } from "@/lib/voice.outside.ts";
 import { putReplies } from "@/lib/voice.replies.ts";
 import { pauseSpeech, resumeSpeech, useSpeech, type Speech } from "@/lib/voice.stop.ts";
 import { words } from "../../lang/lang.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
 
 // The small bar while a voice speaks or is paused (T-1141), on every page: who speaks, and speech.buttons.tsx. It takes the recorder's
 // place at the top (rec.place.ts), or the free place nearest to it, and stays there until something comes under it. Like the recorder it
@@ -23,12 +30,12 @@ const SAY = words(
   {
     region: "Voice", someone: "Your manager", speaking: (name: string) => `${name} is speaking`, paused: (name: string) => `${name} is paused`,
     isOff: (name: string) => `${name} no longer reads answers aloud.`, notOff: "The voice could not be turned off. It stopped for now.", undo: "Undo",
-    hear: (name: string) => `Click to hear ${name}`, someoneWithin: "your manager",
+    hear: (name: string) => `Click to hear ${name}`, someoneWithin: "your manager", show: "Show what is read",
   },
   {
     region: "Suara", someone: "Manager Anda", speaking: (name) => `${name} sedang berbicara`, paused: (name) => `${name} dijeda`,
     isOff: (name) => `${name} tidak lagi membacakan jawaban.`, notOff: "Suara tidak bisa dimatikan. Untuk sekarang suaranya berhenti.", undo: "Batalkan",
-    hear: (name) => `Klik untuk mendengar ${name}`, someoneWithin: "manager Anda",
+    hear: (name) => `Klik untuk mendengar ${name}`, someoneWithin: "manager Anda", show: "Tampilkan yang dibacakan",
   },
 );
 
@@ -42,6 +49,17 @@ function useName(managerId: string | undefined): string {
   return row ? callNameOf(row) : SAY().someone;
 }
 
+/** Brings him to the passage being read: on the page already, or in the speaker's chat, which loads the message if it stands far back. */
+export function showSpoken(managerId: string | undefined, row?: ManagerRow): void {
+  askPassage();
+  const { cur } = getSubtitle(), shown = getPassage();
+  // Another view over a chat hides its messages.
+  if (cur && shown?.id === cur.id && shown.row.isConnected && !parseHash(location.hash).params.has("view")) return;
+  if (!managerId) return;
+  const locate = cur?.msgId ? { locate: locateParam({ kind: "msg", id: cur.msgId, words: "" }) } : {};
+  location.hash = row && isCentralRow(row) ? hashHref("/central", { chat: managerId, ...locate }) : hashHref("/workspace", { chat: managerId, root: row?.cwd, ...locate });
+}
+
 /** Inside the open dialog or full-screen view, else the page. */
 const useHost = (): HTMLElement => useSyncExternalStore((tell) => {
   const watch = new MutationObserver(tell); // a dialog opens, closes or goes away
@@ -51,7 +69,7 @@ const useHost = (): HTMLElement => useSyncExternalStore((tell) => {
 }, () => companionHost(document));
 
 /** The bar's content. While the browser holds a clip back it offers the click instead of saying that somebody speaks. */
-export function SpeechBar({ speech, name }: { speech: Speech; name: string }) {
+export function SpeechBar({ speech, name, onShow }: { speech: Speech; name: string; onShow: () => void }) {
   const t = SAY();
   const held = useSyncExternalStore(onClipHeld, clipHeld, () => false);
   const hear = held && speech.state !== "paused" ? t.hear(name === t.someone ? t.someoneWithin : name) : undefined;
@@ -59,10 +77,12 @@ export function SpeechBar({ speech, name }: { speech: Speech; name: string }) {
     <div className={`flex max-w-[calc(100vw-12px)] items-center gap-1 rounded-full border border-tone-info-border bg-popover py-0.5 pr-1 text-popover-foreground shadow-lg ${hear ? "pl-1" : "pl-3"}`}>
       {/* Both texts take the room of the longer one, so Pause does not move when it becomes Go on. */}
       {!hear && (
-        <span className="grid max-w-48 min-w-0 items-center pr-1 text-ui font-medium max-sm:max-w-28 max-sm:leading-tight *:col-start-1 *:row-start-1 sm:*:truncate max-sm:*:line-clamp-2">
-          <span className={speech.state === "paused" ? "invisible" : undefined}>{t.speaking(name)}</span>
-          <span className={speech.state === "paused" ? undefined : "invisible"}>{t.paused(name)}</span>
-        </span>
+        <Tooltip side="bottom" content={t.show}>
+          <button type="button" onClick={onShow} className="grid max-w-48 min-w-0 cursor-pointer items-center rounded-full pr-1 text-left text-ui font-medium focus-ring hover:underline max-sm:min-h-11 max-sm:max-w-28 max-sm:leading-tight pointer-coarse:min-h-11 *:col-start-1 *:row-start-1 sm:*:truncate max-sm:*:line-clamp-2">
+            <span className={speech.state === "paused" ? "invisible" : undefined}>{t.speaking(name)}</span>
+            <span className={speech.state === "paused" ? undefined : "invisible"}>{t.paused(name)}</span>
+          </button>
+        </Tooltip>
       )}
       <SpeechButtons hear={hear} />
     </div>
@@ -73,6 +93,7 @@ export function SpeechBar({ speech, name }: { speech: Speech; name: string }) {
 function FloatingBar({ speech, host }: { speech: Speech; host: HTMLElement }) {
   const root = useRef<HTMLElement>(null);
   const name = useName(speech.managerId);
+  const row = useManagerRows()?.find((m) => m.id === speech.managerId);
   const { vw, vh } = useViewport();
   const [at, setAt] = useState<Point | null>(null);
   const seen = useRef("");
@@ -104,7 +125,7 @@ function FloatingBar({ speech, host }: { speech: Speech; host: HTMLElement }) {
 
   return createPortal(
     <section ref={root} popover="manual" aria-label={SAY().region} data-speech="" style={{ left: at?.x ?? 0, top: at?.y ?? 0, visibility: at ? undefined : "hidden" }} className={`${COMPANION_ROOT} w-max`}>
-      <SpeechBar speech={speech} name={name} />
+      <SpeechBar speech={speech} name={name} onShow={() => showSpoken(speech.managerId, row)} />
     </section>, host);
 }
 

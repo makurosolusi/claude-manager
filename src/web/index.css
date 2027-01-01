@@ -13,6 +13,7 @@
 @import "./sleep.theme.css";
 @import "./status.bar.css";
 @import "./chat.found.css";
+@import "./reading.css";
 
 /* `dark:` = OS dark unless the user picked light, or an explicit dark choice. */
 @custom-variant dark {

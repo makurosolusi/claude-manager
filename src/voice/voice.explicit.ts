@@ -18,7 +18,7 @@ export { REPLY_PARALLEL, REPLY_STREAM_MAX_CHARS, type ReplyOptions, type ReplySt
 // (voice.reply.stream.ts). It skips the notice rules (away only, quiet hours, the hourly setting) but keeps its own host-wide cap.
 
 /** Spoken requests and messages read out per hour across the host (a constant, not a setting). Guards against loops; with voice replies on
- *  a manager at work is read message by message, so this is far above what one can say in an hour. */
+ *  a manager at work is read message by message, so this is far above what one can say in an hour. An answer he asked to hear counts as one. */
 export const EXPLICIT_PER_HOUR = 300;
 /** Longest text `speak` reads out. */
 export const SPEAK_MAX_CHARS = 1000;
@@ -60,6 +60,8 @@ export interface DeliverOptions {
   seq?: number;
   /** The turn waits in the tab behind the same manager's earlier ones. */
   follows?: boolean;
+  /** The chat message the clip reads, sent with the browser clip. */
+  msgId?: string;
   /** A clip of the quick sentence, sent with the browser clip. */
   quick?: true;
   /** Sends the turn's closing frame (no audio) to the tabs instead of speaking. */
@@ -151,10 +153,10 @@ export function createExplicit(c: ExplicitCore): Explicit {
     if (c.tabReady()) return { where: "browser" };
     return c.canPlay() && (await c.probe()).locked !== true ? { where: "computer" } : { why: NOWHERE_WHY };
   }
-  /** Engine, place and cap checks shared by speak and samples. */
-  async function ready(scope: VoiceScope): Promise<{ s: VoiceSettings; where: Where } | { why: string }> {
+  /** Engine, place and cap checks shared by speak, samples and replies; `counted`: the cap was already paid for it. */
+  async function ready(scope: VoiceScope, counted = false): Promise<{ s: VoiceSettings; where: Where } | { why: string }> {
     if ((await c.token()) === null) return { why: SAY.cantHere };
-    if (used() >= EXPLICIT_PER_HOUR) return { why: CAP_WHY };
+    if (!counted && used() >= EXPLICIT_PER_HOUR) return { why: CAP_WHY };
     const place = await placeOf(scope);
     return "why" in place ? place : { s: c.settings(), where: place.where };
   }

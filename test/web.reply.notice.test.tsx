@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ReplyNotice, ReplyNoticeView } from "../src/web/components/reply.notice.tsx";
 import { parseHash } from "../src/web/lib/hash.route.ts";
-import { plainReply, showsReplyNotice } from "../src/web/lib/reply.notice.ts";
-import { onVoiceEvent, resetVoiceBrowser, setBrowserVoice, type VoiceToast } from "../src/web/lib/voice.browser.ts";
+import { plainReply } from "../src/web/lib/reply.notice.ts";
+import { onVoiceEvent, resetVoiceBrowser, type VoiceToast } from "../src/web/lib/voice.browser.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 
 const memoryStorage = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
@@ -11,19 +11,6 @@ const g = globalThis as Record<string, unknown>;
 const saved = { localStorage: g.localStorage, window: g.window };
 beforeEach(() => { resetVoiceBrowser(); g.localStorage = memoryStorage(); g.window = { dispatchEvent: () => true }; });
 afterEach(() => { resetVoiceBrowser(); g.localStorage = saved.localStorage; g.window = saved.window; });
-
-const base = { openChat: null, managerId: "m1", playsHere: true, subtitlesOn: true, bubbleUp: true };
-
-test("away when he already sees the reply, up otherwise", () => {
-  expect(showsReplyNotice(base)).toBe(false); // read here, the bubble shows it
-  expect(showsReplyNotice({ ...base, bubbleUp: false })).toBe(true); // companion off or minimized
-  expect(showsReplyNotice({ ...base, playsHere: false })).toBe(true); // another page, switch off, blocked
-  expect(showsReplyNotice({ ...base, subtitlesOn: false })).toBe(true);
-  expect(showsReplyNotice({ ...base, openChat: "m1", playsHere: false })).toBe(false); // its own chat, sound or not
-  expect(showsReplyNotice({ ...base, openChat: "m2", bubbleUp: false })).toBe(false); // another chat's bar shows it
-  expect(showsReplyNotice({ ...base, openChat: "m2", bubbleUp: false, playsHere: false })).toBe(true);
-  expect(showsReplyNotice({ ...base, managerId: undefined, playsHere: false })).toBe(true);
-});
 
 test("the sentence loses its Markdown signs but keeps names", () => {
   expect(plainReply("## **Done**: `bun test` in [the log](http://x/y), see my_file_name")).toBe("Done: bun test in the log, see my_file_name");
@@ -51,12 +38,12 @@ test("no managerId: no name and no button", () => {
 const mounted = (hash: string, toast: Partial<VoiceToast> = {}) =>
   renderToStaticMarkup(<ReplyNotice toast={{ id: "c1", text: "Hi there", managerId: "m1", ...toast }} route={parseHash(hash)} onClose={() => {}} />);
 
-test("mounted: away on its own chat or beside another chat's bar, up when it is not read here", () => {
+test("mounted: away on its own chat, whose message is marked; up everywhere else", () => {
   expect(mounted("#/workspace?chat=m1", { elsewhere: true })).toBe("");
-  expect(mounted("#/workspace?chat=m2")).toBe("");
-  expect(mounted("#/", { elsewhere: true })).toContain("Hi there");
-  setBrowserVoice(false);
+  expect(mounted("#/workspace?chat=m1&view=board")).toContain("Hi there"); // another view hides the chat
   expect(mounted("#/workspace?chat=m2")).toContain("Hi there");
+  expect(mounted("#/")).toContain("Hi there");
+  expect(mounted("#/workspace", { managerId: undefined })).toContain("Hi there");
 });
 
 test("the toast carries whose reply it is and whether another page reads it", () => {

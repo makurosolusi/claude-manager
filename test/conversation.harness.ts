@@ -243,7 +243,7 @@ export function useConversationFakes(): void {
   afterEach(() => {
     resetVoiceBrowser();
     setHeld(null);
-    resetSubtitles(); // a sentence left "playing now" shows the subtitle bar in a later file, whose DOM cannot measure it
+    resetSubtitles(); // a sentence left "playing now" marks a message in a later file, whose DOM cannot measure it
     Date.now = saved.dateNow;
     Object.assign(g, { window: saved.window, MediaRecorder: saved.MediaRecorder, RTCPeerConnection: saved.RTCPeerConnection, Audio: saved.Audio, fetch: saved.fetch, setTimeout: saved.setTimeout, clearTimeout: saved.clearTimeout, setInterval: saved.setInterval, clearInterval: saved.clearInterval });
     if (saved.nav) Object.defineProperty(globalThis, "navigator", saved.nav);

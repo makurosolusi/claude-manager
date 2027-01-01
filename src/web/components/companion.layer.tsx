@@ -8,7 +8,6 @@ import { DRAWER_WIDE } from "@/components/shell.drawer.tsx";
 import { CompanionFace, MOOD_SAY, moodOf } from "@/components/companion.avatar.tsx";
 import { BUTTON_PX, RadialMenu, StatusPill, TOUCH_BUTTON_PX, type MenuAction } from "@/components/companion.menu.tsx";
 import { SpeechBubble } from "@/components/companion.subtitle.tsx";
-import { useSubtitlesPref } from "@/components/subtitle.bar.tsx";
 import { raiseRegion } from "@/components/toaster.tsx";
 import { useCompanionPip } from "@/lib/companion.pip.ts";
 import { GREET_MS, watchVoiceReady } from "@/lib/companion.ready.ts";
@@ -22,13 +21,11 @@ import { FULL_PICTURE_SELECTOR, Z } from "@/lib/layers.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { useViewport } from "@/lib/notes.float.use.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
-import { useSubtitle, type SubtitleLine, type SubtitleState } from "@/lib/subtitle.store.ts";
 import { words } from "../../lang/lang.ts";
 
 // The floating manager companion (T-857): on every page, draggable, its place remembered. Click it for its radial menu of icon buttons
 // (start or end the conversation, resume, open the chat, pop out, minimize: companion.menu.tsx); Esc closes the menu. Its speech bubble
-// (companion.subtitle.tsx) shows the sentence being read with the spoken word lit; on an open chat the SubtitleBar over the composer shows
-// that line, so the bubble stays hidden there and the two never show at once; it also shows the owner's live words as he speaks. Minimize
+// (companion.subtitle.tsx) shows the owner's live words as he speaks; on an open chat the composer shows them instead. Minimize
 // (T-879) tucks it into the header's manager menu (presence.pill.tsx), where Central's row brings it back. It sits in the top layer, inside
 // a full-screen view or open modal dialog when there is one, so it stays on top and clickable on every page (T-911).
 
@@ -360,13 +357,8 @@ export function statusOf(c: Pick<AppConversation, "state" | "hearing" | "pause">
   return SAY().status(c.pause !== null ? SAY().sendingIn(c.pause) : liveLabel(c.state, c.hearing).replace(/…$/, "").toLowerCase());
 }
 
-/** The sentence the bubble shows: none on the open chat (its subtitle bar shows it), when subtitles are off or hidden, or when none plays. */
-export const bubbleLine = (s: SubtitleState, subtitlesOn: boolean, onChat: boolean): SubtitleLine | null =>
-  subtitlesOn && !s.hidden && !onChat ? s.cur : null;
-
-/** The owner's live words while he speaks; none on the open chat (its composer shows them) or when subtitles are off. */
-export const liveWords = (c: Pick<AppConversation, "hearing" | "live">, subtitlesOn: boolean, onChat: boolean): string =>
-  subtitlesOn && c.hearing && !onChat ? c.live : "";
+/** The owner's live words while he speaks; none on the open chat (its composer shows them). */
+export const liveWords = (c: Pick<AppConversation, "hearing" | "live">, onChat: boolean): string => (c.hearing && !onChat ? c.live : "");
 
 /** The companion's root: a manual popover in the browser's top layer (above every z-index and a full-screen view), its popover defaults
  * (centered, bordered, full inset, clipped) reset; the z-index holds where popovers are missing. Clickable even when an ancestor turns
@@ -468,8 +460,6 @@ function Companion({ route, minimized, greet, onGreeted }: { route: Route; minim
   const central = (rows && centralOf(rows)?.id) ?? null;
   useEffect(() => bindCentral(central), [central]); // Central, when there is one, is who the companion talks to
   const conv = useAppConversation();
-  const sub = useSubtitle();
-  const subsOn = useSubtitlesPref();
   const pip = useCompanionPip();
   const { vw } = useViewport();
   const size = vw < PHONE_BELOW_PX ? PHONE_SIZE_PX : SIZE_PX;
@@ -483,9 +473,7 @@ function Companion({ route, minimized, greet, onGreeted }: { route: Route; minim
   if (chat && root) lastRoot.current = { chat, root };
   const target = targetOf(conv);
   const chatHref = !target ? null : target === central ? centralHref(target) : hashHref("/workspace", { chat: target, ...(lastRoot.current?.chat === target ? { root: lastRoot.current.root } : {}) });
-  // An open chat shows the sentence in its SubtitleBar over the composer; everywhere else the bubble does (never both).
-  const said = bubbleLine(sub, subsOn, !!chat);
-  const live = liveWords(conv, subsOn, !!chat);
+  const live = liveWords(conv, !!chat);
   const host = useHost();
   useLayoutEffect(() => { // into the top layer, and back on top of a view that went full screen after it
     const raise = () => { if (button.current?.isConnected) raiseRegion(button.current); };
@@ -520,7 +508,7 @@ function Companion({ route, minimized, greet, onGreeted }: { route: Route; minim
 
   if (pip.win) return createPortal(
     <div {...{ [COMPANION_ATTR]: "" }} className="flex h-dvh flex-col items-center justify-end gap-2 bg-background p-3 text-foreground">
-      <HeldPopOut>{said || live ? <SpeechBubble cur={said} live={live} /> : <p className="text-xs text-muted-foreground">{label}</p>}</HeldPopOut>
+      <HeldPopOut>{live ? <SpeechBubble live={live} /> : <p className="text-xs text-muted-foreground">{label}</p>}</HeldPopOut>
       <CompanionFace mood={moodOf(conv.state)} hearing={conv.hearing} size={SIZE_PX} />
       <div className="flex gap-2">
         <button type="button" onClick={() => (isRunning(conv) ? stopConversation() : startConversation(target))} disabled={!isRunning(conv) && !target}
@@ -540,7 +528,7 @@ function Companion({ route, minimized, greet, onGreeted }: { route: Route; minim
       className={COMPANION_ROOT}>
       <div style={below ? { top: size + offset } : { bottom: size + offset }} className={`absolute right-0 flex w-max ${below ? "flex-col" : "flex-col-reverse"} items-end gap-2`}>
         <StatusPill note={conv.note} />
-        {!open && (said || live) && <SpeechBubble cur={said} live={live} />}
+        {!open && <SpeechBubble live={live} />}
       </div>
       <Avatar conv={conv} size={size} label={label} open={open} onPress={press} onPointerDown={begin} />
       <CompanionBalloon size={size} toward={spot.right + size / 2 < vw / 2 ? "left" : "right"} open={open} greet={greet} />

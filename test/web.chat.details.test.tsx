@@ -86,7 +86,7 @@ beforeAll(async () => {
   proto.focus = () => {};
   proto.hidePopover = () => {};
   proto.closest = () => null;
-  // What the pages' strips and subtitle bar ask of a browser: there is no layout, so nothing is seen and nothing moves.
+  // What the pages' strips ask of a browser: there is no layout, so nothing is seen and nothing moves.
   proto.getClientRects = () => [];
   Object.defineProperty(proto, "children", { configurable: true, get(this: { childNodes: { nodeType: number }[] }) { return this.childNodes.filter((c) => c.nodeType === 1); } });
   globalThis.MutationObserver = window.ResizeObserver as unknown as typeof MutationObserver;

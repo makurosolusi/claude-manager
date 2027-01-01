@@ -10,6 +10,7 @@ import { ownLang } from "../speech/speech.own.lang.ts";
 import type { SpeechRole } from "../speech/speech.types.ts";
 import { voiceSettings, type VoiceSettings } from "../voice/voice.config.ts";
 import { audioType } from "../voice/voice.tts.ts";
+import { READ_MAX_CHARS, READ_MAX_PARTS } from "../voice/voice.verbs.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
@@ -25,6 +26,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   POST /api/voice/preview    { voice } -> { ok, ms, error?, kind?, id? }          (a short sample of one voice as a clip id; not counted toward the hourly cap)
 //   POST /api/voice/seen       { visible, audio, input? } -> { ok }      (this tab is visible, sound can play in it, and `input`: the owner just clicked or typed; a heartbeat sends false); a visible tab also starts fetching the listening files, once
 //   POST /api/voice/stop       {} -> { ok, stopped }                      (the owner cut a spoken reply short: the host stops making it, this computer stops playing, every tab gets a stop frame)
+//   POST /api/voice/read       { managerId, parts: [{ id, text }] } -> { spoken, why? } (the owner asks to hear one answer; also with voice replies off and in quiet hours)
 //   GET  /api/voice/replies    -> { state | null, hostDown? | hostOld? }        (voice replies on or off per conversation; state is the host's `voice.replies` answer)
 //   PUT  /api/voice/replies    { scope: "web" | "telegram", managerId?, on } -> { state }   (managerId is required for web; the host decides if turning on is allowed)
 //   GET  /api/voice/clip/:id  -> audio (mpeg|wav) | 404                      (a spoken update the host announced; no-store)
@@ -36,6 +38,9 @@ const PREVIEW_PATH = "/api/voice/preview";
 const SEEN_PATH = "/api/voice/seen";
 const STOP_PATH = "/api/voice/stop";
 const REPLIES_PATH = "/api/voice/replies";
+const READ_PATH = "/api/voice/read";
+/** The largest read request: every character as a six-byte escape, plus each part's id and wrapping. */
+const READ_MAX_BYTES = READ_MAX_CHARS * 6 + READ_MAX_PARTS * 128;
 /** One synthesized sentence plus playback; longer than the usual host call. */
 export const VOICE_TEST_TIMEOUT_MS = 40_000;
 /** GET /api/voice/clip/:id; the id is a short token of letters, digits, _ and -. */
@@ -53,8 +58,8 @@ export interface VoiceView { settings: VoiceSettings; status: unknown; keySaved:
 export type VoiceHostCaller = (req: HostCall, opts?: CallOptions) => Promise<unknown>;
 export type VoiceSettingWriter = (key: string, value: unknown, db: Database) => Promise<void>;
 
-type Route = "PUT settings" | "POST test" | "POST preview" | "POST seen" | "POST stop" | "PUT replies";
-const ROUTES: Record<string, Route[]> = { [REPLIES_PATH]: ["PUT replies"], [SETTINGS_PATH]: ["PUT settings"], [TEST_PATH]: ["POST test"], [PREVIEW_PATH]: ["POST preview"], [SEEN_PATH]: ["POST seen"], [STOP_PATH]: ["POST stop"] };
+type Route = "PUT settings" | "POST test" | "POST preview" | "POST seen" | "POST stop" | "POST read" | "PUT replies";
+const ROUTES: Record<string, Route[]> = { [REPLIES_PATH]: ["PUT replies"], [SETTINGS_PATH]: ["PUT settings"], [TEST_PATH]: ["POST test"], [PREVIEW_PATH]: ["POST preview"], [SEEN_PATH]: ["POST seen"], [STOP_PATH]: ["POST stop"], [READ_PATH]: ["POST read"] };
 const VOICE_NAME_MAX = 64;
 const routeOf = (method: string, p: string): Route | undefined => ROUTES[trim(p)]?.find((r) => r.startsWith(`${method} `));
 
@@ -122,6 +127,24 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
       return Response.json({ ok: true, stopped: r?.stopped === true });
     } catch (err) {
       if (err instanceof HostDownError || unknownVerb(err)) return Response.json({ ok: false, stopped: false });
+      throw err;
+    }
+  }
+
+  /** The owner asks to hear one answer: the host reads its parts aloud and answers as soon as it has begun. */
+  async function readAloud(body: Record<string, unknown>): Promise<Response> {
+    const { managerId, parts } = body;
+    if (typeof managerId !== "string" || managerId === "") return fail(STATUS.badRequest, "managerId: send the manager whose answer to read");
+    if (!Array.isArray(parts) || parts.length === 0 || parts.length > READ_MAX_PARTS) return fail(STATUS.badRequest, `parts: send 1 to ${READ_MAX_PARTS} parts`);
+    if (!parts.every((p): p is { id: string; text: string } => isObject(p) && typeof p.id === "string" && p.id !== "" && typeof p.text === "string")) return fail(STATUS.badRequest, "parts: each needs an id and a text");
+    if (parts.reduce((n, p) => n + p.text.length, 0) > READ_MAX_CHARS) return fail(STATUS.badRequest, `parts: at most ${READ_MAX_CHARS} characters together`);
+    if (!parts.some((p) => p.text.trim())) return fail(STATUS.badRequest, "parts: there is no text to read");
+    try {
+      const result = await verb("voice.read", { managerId, parts: parts.map(({ id, text }) => ({ id, text })) });
+      await fetchAhead("speak");
+      return Response.json(result);
+    } catch (err) {
+      if (unknownVerb(err)) return fail(UNAVAILABLE, VOICE_WAITING);
       throw err;
     }
   }
@@ -207,7 +230,7 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
     },
     async write(req, db, pathname, session, port) {
       const route = routeOf(req.method, pathname);
-      const checked = await checkWrite(req, { ...session, port, isWriteRoute: route !== undefined });
+      const checked = await checkWrite(req, { ...session, port, isWriteRoute: route !== undefined, ...(route === "POST read" ? { maxBytes: READ_MAX_BYTES } : {}) });
       if (!checked.ok) return checked.res;
       try {
         ownerOnly(callerOfRequest(req), "change the Manager voice settings");
@@ -219,6 +242,7 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
         if (route === "POST test") return await test(body);
         if (route === "POST preview") return await preview(body);
         if (route === "POST stop") return await stop();
+        if (route === "POST read") return await readAloud(body);
         return await seen(body);
       } catch (err) {
         return hostFailure(err, `${req.method} ${trim(pathname)}`);

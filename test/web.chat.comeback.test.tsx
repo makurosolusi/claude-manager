@@ -66,7 +66,7 @@ let box: HTMLElement;
 beforeEach(() => {
   closeManagersSocket();
   resetStore();
-  resetSubtitles(); // a sentence a voice test left as "playing now" would put the subtitle bar, which this DOM cannot measure, in the chat
+  resetSubtitles(); // a sentence a voice test left as "playing now" would put its mark, which this DOM cannot measure, in the chat
   server = { approvals: [card], posts: [], gate: null };
   box = tinyBox();
   root = createRoot(box);

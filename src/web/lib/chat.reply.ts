@@ -7,6 +7,7 @@ import { plainText } from "../../tasks/questions.detect.ts";
 import { titleText } from "../../control/message.mark.ts";
 import { splitPointing } from "./companion.focus.ts";
 import { chatDraftKey, loadDraft } from "./chat.draft.ts";
+import { shortOf } from "../../attachments/pasted.text.ts";
 
 /** More than a quote ever holds, so a long message does not fill the browser's storage. */
 const KEPT_CHARS = 2000;
@@ -51,7 +52,7 @@ export function getReply(chat: string): PendingRef | null {
 }
 
 export function setReply(chat: string, ref: PendingRef | null): void {
-  const next = ref && { ...ref, text: ref.text.slice(0, KEPT_CHARS), ...(ref.part !== undefined && { part: ref.part.slice(0, KEPT_CHARS) }) };
+  const next = ref && { ...ref, text: shortOf(ref.text).slice(0, KEPT_CHARS), ...(ref.part !== undefined && { part: ref.part.slice(0, KEPT_CHARS) }) };
   held.set(chat, next);
   try {
     if (next) localStorage.setItem(keyOf(chat), JSON.stringify(next));

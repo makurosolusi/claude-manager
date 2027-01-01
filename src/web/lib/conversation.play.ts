@@ -4,14 +4,14 @@ import { mouthTap } from "@/lib/companion.mouth.ts";
 
 /** A clip playing: `stop` ends it without calling `done`; `pause` does the same and returns where it was, in seconds into the clip (to
  *  play on from there, T-877); `volume` sets its loudness (1 full, 0.2 ducked while the owner may be talking). `hold` keeps the clip where
- *  it is, still playing for everyone else (its subtitle stays), until `go` (the owner's Pause and Go on, T-1141). */
+ *  it is, still playing for everyone else (its mark stays), until `go` (the owner's Pause and Go on, T-1141). */
 export interface Playing { stop: () => void; pause: () => number; volume: (v: number) => void; hold: () => void; go: () => void }
 
 /**
  * Plays one decoded reply through the conversation's AudioContext, from `from` seconds into it. The context is resumed first (iOS can
  * hold it after the mic opened or a call came in), and a watchdog of the clip's remaining length plus `CONV.PLAY_GRACE_MS` calls `done`
  * if the browser never reports the end, so the conversation never sticks on "Speaking…". `done` runs at most once. `id` (the clip's)
- * drives the subtitle bar (subtitle.store.ts) on the context's clock. The sound goes through a gain (for ducking, T-877) and the
+ * drives the mark on the message (subtitle.store.ts) on the context's clock. The sound goes through a gain (for ducking, T-877) and the
  * companion's mouth analyser to the speakers.
  */
 export function playClip(ctx: AudioContext, audio: AudioBuffer, done: () => void, id = "", from = 0): Playing {
@@ -55,7 +55,7 @@ export function playClip(ctx: AudioContext, audio: AudioBuffer, done: () => void
         src = s;
         s.start(0, base);
         t0 = ctx.currentTime;
-        clipStarted(id, audio.duration, at); // after a hold the subtitle is up already: then this does nothing
+        clipStarted(id, audio.duration, at); // after a hold the line is there already: then this does nothing
       });
   };
   begin();

@@ -142,6 +142,19 @@ describe("serveHost", () => {
 });
 
 describe("hostCall", () => {
+  test("an answer and an event as long as the host may send arrive whole, in a call and in a subscription", async () => {
+    const clip = "A".repeat(9 * MAX_LINE_BYTES); // 1,000 characters read out, as WAV in base64
+    const path = serve({
+      "voice.clip": async () => clip,
+      subscribe: (_a, ctx) => { ctx.push({ type: "voice", id: "c1", text: clip, at: 1 } as HostEvent); return {} as never; },
+    });
+    expect((await hostCall<string>({ verb: "voice.clip", args: { id: "c1" } }, { path })).length).toBe(clip.length);
+    const { promise, resolve, reject } = Promise.withResolvers<number>();
+    const stop = hostSubscribe("m1", (e) => resolve((e as { text: string }).text.length), { path, onError: reject });
+    expect(await promise).toBe(clip.length);
+    stop();
+  });
+
   test("returns the result; a handler's CliError maps to its status", async () => {
     const path = serve({
       ping,

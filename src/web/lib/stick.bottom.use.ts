@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createMover } from "@/lib/move.ts";
+import { onPassage } from "@/lib/reading.follow.ts";
 import { firstShown, isJumpKey, jumpStoppedShort, nextStick, standAt, unseenAfter } from "@/lib/stick.bottom.ts";
+import { createSight } from "@/lib/stick.voice.ts";
+import { onSubtitle } from "@/lib/subtitle.store.ts";
 
 /** How long a landing answer is placed again while the page still settles (rows off screen get their real height only once drawn). */
 const LANDING_MS = 1500;
 /** A scroll position this close to the one just set is that one (sub-pixel rounding), not the reader's. */
 const OURS_PX = 2;
+/** Where the browser does not tell that a scroll is over (Safari before 26.2), it is after this long without one. */
+const SETTLED_MS = 200;
 /** The list whose rows move; a box without one (terminal, outside transcript) only follows. */
 const CHAT_LIST = '[data-select-source="chat"]';
 
@@ -27,7 +32,8 @@ export interface Answer {
 
 /** Keeps a scroll box pinned to its end while the reader is at the end (also as streamed content grows) and leaves it alone once they
  *  scroll up. `count` is the number of messages shown, so the Jump to latest button can say how many arrived while scrolled up.
- *  A fresh `answer` too long for the box stands at its first line instead (`reading`) until they scroll or jump. */
+ *  A fresh `answer` too long for the box stands at its first line instead (`reading`) until they scroll or jump. While a voice reads a
+ *  message in the box, the view goes with the voice (stick.voice.ts) until they scroll or jump. */
 export function useStickToEnd(count = 0, answer: Answer | null = null) {
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -42,11 +48,22 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
   /** What is being placed (a fresh answer, or his old place), where that is now, and where the view was last put for it. */
   const landing = useRef<{ where: (el: HTMLElement) => number | null; reading: boolean; at: number | null; until: number } | null>(null);
   const stood = useRef(false);
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [reading, setReading] = useState(false);
   const [unseen, setUnseen] = useState(0);
   const mover = useRef<ReturnType<typeof createMover> | null>(null);
   const rowMover = (mover.current ??= createMover(() => ref.current));
+  /** The view goes with the voice and returns to the end after it. */
+  const [listening, setListening] = useState(false);
+  const voice = useRef<ReturnType<typeof createSight> | null>(null);
+  const sight = (voice.current ??= createSight({
+    box: () => ref.current,
+    atEnd: () => stick.current || !!landing.current?.reading,
+    take: () => { stick.current = false; landing.current = null; jumping.current = false; rowMover.stop(); setAtBottom(false); setReading(false); },
+    end: () => { stick.current = true; setAtBottom(true); setUnseen(0); },
+    tell: setListening,
+  }));
   /** Scrolled up: the first row he sees, and where it stood in the content. */
   const place = useRef<{ row: HTMLElement; top: number } | null>(null);
   const notePlace = (el: HTMLElement, rows: HTMLElement[]) => {
@@ -58,6 +75,7 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
     const el = ref.current;
     const rows = el && el.clientHeight !== 0 ? chatRows(el) : null;
     if (!el || !rows) return rowMover.stop();
+    if (sight.holds()) { place.current = null; return rowMover.stop(); }
     if (stick.current) {
       place.current = null;
       rowMover.settle(rows, { quiet: jumping.current || !!document.hidden });
@@ -72,7 +90,7 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
   };
   const pin = () => {
     const el = ref.current;
-    if (!el || el.clientHeight === 0) return;
+    if (!el || el.clientHeight === 0 || sight.pin(el)) return;
     const l = landing.current;
     if (l && Date.now() > l.until) landing.current = null;
     else if (l) {
@@ -87,7 +105,7 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
       }
     }
     if (!stick.current) return;
-    el.scrollTop = el.scrollHeight;
+    el.scrollTop = sight.height(el);
     if (l) l.at = el.scrollTop;
   };
   const onScroll = useCallback(() => {
@@ -99,9 +117,14 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
       if (Math.abs(el.scrollTop - l.at) <= OURS_PX) return;
       landing.current = null; // the reader moved: the view is theirs
     }
-    const next = nextStick(el, jumping.current);
+    if (typeof window !== "undefined" && !("onscrollend" in window)) {
+      if (settle.current) clearTimeout(settle.current);
+      settle.current = setTimeout(() => { settle.current = null; if (!jumping.current) sight.settled(el); }, SETTLED_MS);
+    }
+    if (sight.scrolled(el)) return;
+    const next = nextStick({ scrollHeight: sight.height(el), scrollTop: el.scrollTop, clientHeight: el.clientHeight }, jumping.current);
     jumping.current = next.jumping;
-    stick.current = next.atBottom;
+    stick.current = next.atBottom && !sight.inRoom(el);
     setAtBottom(next.atBottom);
     if (next.atBottom) { setUnseen(0); setReading(false); }
     const rows = chatRows(el);
@@ -116,11 +139,14 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
     if (el && jumpStoppedShort(el, jumping.current)) el.scrollTop = el.scrollHeight;
     jumping.current = false;
     onScroll();
+    if (el && el.clientHeight !== 0) sight.settled(el);
   }, [onScroll]);
-  /** The reader took the wheel or a finger: a running jump, or an answer still landing, is theirs to override. */
-  const onUserScroll = useCallback(() => {
+  /** The reader took the wheel or a finger: a running jump, or an answer still landing, is theirs to override. The voice keeps the view
+   *  when a finger only taps, as on its Pause button. */
+  const onUserScroll = useCallback((e?: { type: string }) => {
     jumping.current = false;
     landing.current = null;
+    if (e?.type !== "touchstart") sight.leave();
   }, []);
   // Every render: new events, cards and pending sends all re-render; a no-op while the reader is scrolled up. Content that grows
   // or shrinks without a render of this component (streamed text) is caught by the observer on the box's content.
@@ -147,7 +173,12 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
     watched.current = { el, ro };
   });
   // `watched` is emptied too: a page shown again after being hidden observes anew, else the view stops following.
-  useEffect(() => () => { watched.current?.ro.disconnect(); watched.current = null; above.current?.disconnect(); rowMover.stop(); }, []);
+  useEffect(() => () => { watched.current?.ro.disconnect(); watched.current = null; above.current?.disconnect(); rowMover.stop(); if (settle.current) clearTimeout(settle.current); }, []);
+  useEffect(() => {
+    const offs = [onPassage(sight.look), onSubtitle(sight.look)];
+    sight.look(); // a chat opened while one of its answers is read
+    return () => offs.forEach((off) => off());
+  }, []);
   useEffect(() => {
     const onHide = () => { if (document.hidden) rowMover.stop(); };
     document.addEventListener("visibilitychange", onHide);
@@ -164,7 +195,7 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
       height += by;
       const el = ref.current;
       if (!el || by === 0) return;
-      if (stick.current || landing.current) pin();
+      if (stick.current || landing.current || sight.holds()) pin();
       else el.scrollTop += by;
     });
     above.current.observe(node);
@@ -172,7 +203,7 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
   useEffect(() => {
     // Read the refs now: React may run the updater after the next line has moved them.
     const before = seen.current;
-    const atEnd = stick.current || stood.current; // the answer the view stands on was not missed
+    const atEnd = stick.current || stood.current || sight.watches(); // the answer the view stands on was not missed
     stood.current = false;
     seen.current = count;
     setUnseen((n) => unseenAfter(n, before, count, atEnd));
@@ -180,6 +211,7 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
   const jump = useCallback(() => {
     const el = ref.current;
     if (!el) return;
+    sight.toEnd(el);
     stick.current = true;
     landing.current = null;
     const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -195,6 +227,7 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
   const follow = useCallback(() => {
     const el = ref.current;
     if (!el) return;
+    sight.toEnd(el);
     stick.current = true;
     landing.current = null;
     el.scrollTop = el.scrollHeight;
@@ -204,6 +237,7 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
   }, []);
   /** Puts the view at `where` (his old place in this chat) and keeps it there while the page settles, until he scrolls. */
   const hold = useCallback((where: (el: HTMLElement) => number | null) => {
+    if (!sight.yields()) return; // he came here for what is read
     landing.current = { where, reading: false, at: null, until: Date.now() + LANDING_MS };
     seen.current = latest.current; // what is on the page as he comes back did not arrive while he was away from the end
     pin();
@@ -219,5 +253,5 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [jump]);
-  return { ref, aboveRef, onScroll, onScrollEnd, onUserScroll, atBottom, reading, unseen, jump, follow, hold };
+  return { ref, aboveRef, onScroll, onScrollEnd, onUserScroll, atBottom: atBottom || listening, reading, unseen, jump, follow, hold };
 }

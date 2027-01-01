@@ -14,7 +14,7 @@ import { voiceSwitch } from "./voice.words.ts";
 // manager's dashboard chat, saved to disk, switched off after a quiet stretch. The Telegram chat has no such mode: its voice notes
 // answer his own voice note, a Listen press or `speak` (telegram.voice.send.ts).
 // Every request a manager makes works only while the owner wrote to it in the last FRESH_MS.
-// What is being read stops only for the owner: his new message, Stop, voice replies off, his interrupt, the manager's exit (T-2345).
+// What is being read stops only for the owner: his new message, Stop, Read aloud, voice replies off, his interrupt, the manager's exit (T-2345).
 
 export { anyRepliesOn } from "./voice.replies.file.ts";
 
@@ -63,7 +63,7 @@ export interface RepliesDeps {
   now?: () => number;
 }
 
-type Handlers = { [K in "voice.speak" | "voice.quick" | "voice.replies" | "voice.samples" | "voice.use"]: (a: VoiceVerbs[K]["args"]) => Promise<VoiceVerbs[K]["result"]> };
+type Handlers = { [K in "voice.speak" | "voice.quick" | "voice.read" | "voice.replies" | "voice.samples" | "voice.use"]: (a: VoiceVerbs[K]["args"]) => Promise<VoiceVerbs[K]["result"]> };
 export interface VoiceReplies {
   /**
    * The owner's own message to `managerId` (never agent, peer or forwarded text): opens the window and may flip the mode.
@@ -193,7 +193,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
         speaker?.prepare();
         return true;
       },
-      say: (chunk) => turns.get(managerId)?.reply?.say(chunk),
+      say: (chunk, msgId) => turns.get(managerId)?.reply?.say(chunk, msgId),
       next: (chars) => turns.get(managerId)?.reply?.next(chars),
       skip: (chars) => void (silent !== null && logUnread(managerId, chars, silent)),
     });
@@ -262,6 +262,28 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       for (const chunk of [...chunker.push(text), ...chunker.flush()]) reply.say(chunk);
       reply.end();
       return reply.done;
+    },
+    // His own press in his page: no recent message needed, and voice replies and quiet hours are not asked.
+    "voice.read": async (a): Promise<SpeakResult> => {
+      const no = (why: string): SpeakResult => ({ spoken: false, where: null, why });
+      const id = a?.managerId;
+      const parts = (Array.isArray(a?.parts) ? a.parts : []).filter((p) => typeof p?.id === "string" && typeof p.text === "string" && p.text.trim());
+      if (!id || !parts.length) return no("give the text to read");
+      if (!(await refreshReady()).ready) return no(SAY.cantHere);
+      if (!d.explicit()) return no("the voice is not running, or a conversation is being recorded");
+      // He hears one answer at a time: every manager's reading stops, also one a page holds paused.
+      const why = "he asked to hear another answer";
+      quick.clear();
+      (d.explicit() ?? speaker)?.stopReply(why);
+      for (const other of new Set([...reading.keys(), id])) drop(other, why);
+      const reply = openReply(id, { asked: true });
+      for (const part of parts) {
+        const chunker = createChunker();
+        for (const chunk of [...chunker.push(part.text), ...chunker.flush()]) reply.say(chunk, part.id);
+        reply.next(part.text.length);
+      }
+      reply.end();
+      return { spoken: true, where: "browser" }; // not `reply.done`: a long answer takes minutes
     },
     "voice.replies": async (a) => {
       if (typeof a?.on !== "boolean") return state();

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { MessageSquarePlus } from "lucide-react";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { FoldLine } from "@/components/answer.parts.tsx";
+import { ReadAloud } from "@/components/read.aloud.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
@@ -9,6 +10,7 @@ import { ACTION, CopyText, RetryReply } from "@/components/workspace.message.tsx
 import { Face } from "@/components/workspace.team.tsx";
 import { words } from "../../lang/lang.ts";
 import { fmtInt, fmtUsd, plural } from "@/lib/format.ts";
+import type { ReadPart } from "@/lib/voice.client.ts";
 import { modelShort } from "@/lib/workspace.model.ts";
 import { personaFor } from "@/lib/workspace.persona.ts";
 import { fmtSpan, followUp } from "@/lib/workspace.turn.ts";
@@ -66,6 +68,8 @@ interface Props {
   tokens?: number;
   tools: { name: string; count: number }[];
   copyText?: string;
+  /** What Read aloud reads: the same texts as Copy, by message. */
+  read?: { managerId: string; parts: ReadPart[] };
   onRetry?: () => void;
   /** Retry keeps its place but cannot be pressed for now. */
   retryOff?: boolean;
@@ -100,8 +104,8 @@ export function toolWords(tools: Props["tools"]): string {
   return [...n.values()].map((v) => v.words(v.count)).join(" · ");
 }
 
-/** Under a reply: the changes, Copy, Retry, ask a bot, Reply, Discuss again; then the model, time and cost (both of the whole reply), which open to the tools used in words. */
-export function ReplyFooter({ model, ms, costUsd, tools, copyText, onRetry, retryOff, refill, bots, pool, onAsk, changes, reply }: Props) {
+/** Under a reply: the changes, Copy, Read aloud, Retry, ask a bot, Reply, Discuss again; then the model, time and cost (both of the whole reply), which open to the tools used in words. */
+export function ReplyFooter({ model, ms, costUsd, tools, copyText, read, onRetry, retryOff, refill, bots, pool, onAsk, changes, reply }: Props) {
   const meta = [model ? modelShort(model) : "", ms !== undefined ? fmtSpan(ms) : "", costUsd ? fmtUsd(costUsd) : ""].filter(Boolean).join(" · ");
   return (
     // The first icon starts where the answer's text does: a button reaches left of it by its own padding, 8 px at 32 and 14 px at 44.
@@ -109,6 +113,7 @@ export function ReplyFooter({ model, ms, costUsd, tools, copyText, onRetry, retr
       {/* First: the buttons after it only show on hover under an older answer, and would leave a gap in front. */}
       {changes && <div className="pl-2 empty:hidden max-sm:pl-3.5 [@media(hover:none)]:pl-3.5">{changes}</div>}
       {copyText && <CopyText text={copyText} />}
+      {read && <ReadAloud {...read} />}
       {onRetry && <RetryReply onRetry={onRetry} refill={refill} off={retryOff} />}
       {onAsk && bots.length > 0 && <AskBot bots={bots} pool={pool} onAsk={onAsk} />}
       {reply}

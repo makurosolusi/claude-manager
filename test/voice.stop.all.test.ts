@@ -133,7 +133,7 @@ describe("every interrupt stops every player", () => {
     expect(audio.plays).toBe(1);
   });
 
-  test("the subtitle of a stopped reply goes within a second", async () => {
+  test("the mark of a stopped reply goes within a second", async () => {
     resetSubtitles();
     const { player } = appPlayer();
     noteClipText({ id: "a0", text: "the build passed", managerId: M, turn: "t1" });

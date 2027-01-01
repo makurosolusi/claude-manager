@@ -12,7 +12,7 @@ import { ID, act, all, approval, away, back, box, catching, draw, frame, install
 import { markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 installCatchUp();
-// A sentence a voice test left as "playing now" would put the subtitle bar, which this DOM cannot measure, in the chat.
+// A sentence a voice test left as "playing now" would put its mark, which this DOM cannot measure, in the chat.
 beforeEach(resetSubtitles);
 
 function Shell() {

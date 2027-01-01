@@ -6,7 +6,11 @@ import type { RepliesState, SamplesResult, SpeakResult, VoiceScope } from "./voi
  * Host verbs of the manager voice: status for Settings, a spoken test, a voice preview, "the owner is at a dashboard tab",
  * and speech on request (speak now, voice replies on/off, numbered samples, pick a voice).
  */
-export const VOICE_VERBS = ["voice.status", "voice.test", "voice.preview", "voice.seen", "voice.clip", "voice.stop", "voice.speak", "voice.quick", "voice.replies", "voice.samples", "voice.use"] as const;
+export const VOICE_VERBS = ["voice.status", "voice.test", "voice.preview", "voice.seen", "voice.clip", "voice.stop", "voice.speak", "voice.quick", "voice.read", "voice.replies", "voice.samples", "voice.use"] as const;
+
+/** `voice.read`: most parts, and most characters of all parts together, in one request. */
+export const READ_MAX_PARTS = 1_000;
+export const READ_MAX_CHARS = 300_000;
 
 export interface VoiceVerbs {
   "voice.status": { args: Record<string, never>; result: VoiceStatus };
@@ -26,6 +30,9 @@ export interface VoiceVerbs {
   /** One short sentence at once in a conversation with voice replies on, also in quiet hours. It stops what that manager's voice was
    *  reading; his own message with the same words, a moment later, does not stop it. `ownerAt`: when he sent that message. */
   "voice.quick": { args: { managerId: string; text: string; ownerAt?: number }; result: SpeakResult };
+  /** The owner's press on an answer in his page: its `parts` are read in order as one reply, each clip with its part's `id` as `msgId`.
+   *  It stops what any manager's voice was reading, works with voice replies off and in quiet hours, and answers at once. */
+  "voice.read": { args: { managerId: string; parts: { id: string; text: string }[] }; result: SpeakResult };
   /** Reads (no `on`) or switches voice replies; turning on needs the 15-minute window. */
   "voice.replies": { args: { managerId?: string; scope?: VoiceScope; on?: boolean; by?: "owner" | "manager" }; result: RepliesState };
   /** Plays numbered voice samples (of the gender `match` names) where the owner last wrote to `managerId`. */

@@ -5,10 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
 import { BUTTON_PX, RadialMenu, radialLayout, radialStep, StatusPill, TOUCH_BUTTON_PX } from "../src/web/components/companion.menu.tsx";
 import { setOverrides } from "../src/web/lib/shortcuts.keys.ts";
-import { SpeechBubble } from "../src/web/components/companion.subtitle.tsx";
 import { COMPANION_KEY, COMPANION_MIGRATED_KEY, companionActions, companionMode, companionOn, setCompanionMinimized, setCompanionOn } from "../src/web/components/companion.layer.tsx";
 import type { AppConversation } from "../src/web/lib/conversation.app.ts";
-import { wordTimes } from "../src/web/lib/subtitle.timing.ts";
 
 const memory = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m }; };
 const g = globalThis as Record<string, unknown>;
@@ -193,16 +191,5 @@ describe("minimize", () => {
 
   test("blocked storage keeps the default", () => {
     expect(companionMode({ getItem: () => { throw new Error("denied"); } })).toBe("on");
-  });
-});
-
-describe("bubble subtitles", () => {
-  test("lights the word being spoken, as the Workspace's subtitle bar does", () => {
-    const text = "Hello there dear owner";
-    const line = { id: "c1", text, times: wordTimes(text, 4), clock: () => 2.2 };
-    const html = renderToStaticMarkup(<SpeechBubble cur={line} live="" />);
-    expect(html).toContain('aria-label="Companion speech"');
-    expect(html.match(/data-lit="true"[^>]*>([^<]+)</)?.[1]).toBe("dear");
-    expect(html).toContain("max-h-[2.8em]"); // two lines, the newest words kept in view
   });
 });

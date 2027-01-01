@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { interruptKey } from "@/lib/conversation.bargein.ts";
-import { subtitleStopped } from "@/lib/subtitle.store.ts";
+import { lineWaits, subtitleStopped } from "@/lib/subtitle.store.ts";
 import { stopVoiceReply } from "@/lib/voice.client.ts";
 
 // Pause, go on and stop for everything this tab says. Pausing (T-1141) stays in this tab: `pauseSpeech` holds every player where it is.
 // "Stop all speech now" (T-877): A tab can be speaking through more than one player: the conversation's AudioContext
 // (conversation.play.ts), the app-wide clip player for spoken replies outside a conversation and the player of a clip the owner asked for
-// (voice.browser.ts). Every interrupt (talking over a reply, Space or Esc, a tap on the companion or the subtitle bar) goes through
+// (voice.browser.ts). Every interrupt (talking over a reply, Space or Esc, a tap on the companion, Stop on the message) goes through
 // `stopAllSpeech`: each player stops what it plays and drops what it holds, and the host is told to stop making the rest of the reply
 // and to tell the owner's other tabs to stop too (POST /api/voice/stop, the host's `voice.stop`).
 
@@ -72,6 +72,7 @@ export function speechChanged(): void {
 }
 
 export const getSpeech = (): Speech => snap;
+lineWaits(() => snap.state === "paused");
 /** `f` runs when that state changes; returns the way to stop. */
 export const onSpeechChange = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 /** Whether this tab speaks or is paused, and whose voice it is. */

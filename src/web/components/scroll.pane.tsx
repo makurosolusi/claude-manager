@@ -32,7 +32,7 @@ export function ScrollPane({ scroll, className, children }: { scroll: ReturnType
   return (
     // An open picture choice keeps a strip under the text for the arrow, so it never lies on an option; always there, so nothing shifts.
     <div className="relative flex min-h-0 flex-1 flex-col [&:has([data-pick-open])>:first-child]:mb-14">
-      <div ref={scroll.ref} tabIndex={-1} onScroll={scroll.onScroll} onScrollEnd={scroll.onScrollEnd} onWheel={scroll.onUserScroll} onTouchStart={scroll.onUserScroll}className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-hidden", className)}>{children}</div>
+      <div ref={scroll.ref} tabIndex={-1} onScroll={scroll.onScroll} onScrollEnd={scroll.onScrollEnd} onWheel={scroll.onUserScroll} onTouchStart={scroll.onUserScroll} onTouchMove={scroll.onUserScroll} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-hidden", className)}>{children}</div>
       <span role="status" aria-live="polite" className="sr-only">{!scroll.atBottom && scroll.unseen > 0 ? SAY().arrived(scroll.unseen) : ""}</span>
       {!scroll.atBottom && <JumpToLatest onJump={scroll.jump} unseen={scroll.unseen} />}
     </div>

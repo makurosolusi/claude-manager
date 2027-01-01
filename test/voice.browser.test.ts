@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { audioReady, claimClips, ClipPlayer, noteInput, onVoiceEvent, PREF_EVENT, resetVoiceBrowser, setBrowserVoice, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
+import { askSpeech, audioReady, browserVoiceOn, claimClips, ClipPlayer, fetchClip, noteInput, onVoiceEvent, PREF_EVENT, resetVoiceBrowser, setBrowserVoice, soundOn, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
+import { resetSpeechStop } from "../src/web/lib/voice.stop.ts";
 import type { QueuedClip } from "../src/web/lib/voice.queue.ts";
 
 const memoryStorage = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
@@ -143,6 +144,61 @@ test("a claim makes this tab ready for sound even with the browser switch off, a
   expect(audioReady()).toBe(false);
 });
 
+/** A press on Read aloud with voice switched off, and a player that takes the host's frames. */
+function pressed(ids = ["m1", "m2"]) {
+  resetSpeechStop();
+  setBrowserVoice(false);
+  askSpeech(ids);
+  const p = handPlayer();
+  const frame = (e: Partial<VoiceEvent>) => onVoiceEvent(ev(e), { visible: true, enqueue: (c) => p.player.enqueue(c), toast: () => undefined });
+  return { ...p, frame, stopFrame: () => frame({ id: "s", text: "", end: true, stop: true }) };
+}
+const played = { turn: "r1", managerId: "m" };
+
+test("switch off, Read aloud: heard to the end, other automatic clips are not, and the switch stays off", async () => {
+  const p = pressed();
+  p.stopFrame(); // the host stops what ran before, just before the new reading
+  p.frame({ id: "c0", msgId: "m1", seq: 0, ...played });
+  p.frame({ id: "other", msgId: "z", turn: "o1", seq: 0, managerId: "n" });
+  p.frame({ id: "c1", msgId: "m2", seq: 1, ...played });
+  p.frame({ id: "e", text: "", end: true, seq: 2, ...played });
+  await tick();
+  expect(soundOn()).toBe(true); // still reading
+  await p.finish();
+  await p.finish();
+  expect(p.played).toEqual(["c0", "c1"]);
+  expect([soundOn(), browserVoiceOn()]).toEqual([false, false]);
+  p.frame({ id: "later", msgId: "m1", turn: "r2", seq: 0 });
+  await tick();
+  expect(p.played).toEqual(["c0", "c1"]);
+});
+
+test("switch off, Read aloud stopped, or the switch turned: no more sound is wanted", async () => {
+  const p = pressed();
+  p.frame({ id: "c0", msgId: "m1", seq: 0, ...played });
+  await tick();
+  p.stopFrame();
+  expect(soundOn()).toBe(false);
+  p.frame({ id: "c1", msgId: "m2", seq: 1, ...played });
+  await tick();
+  expect(p.played).toEqual(["c0"]);
+  askSpeech(["m1"]);
+  expect(soundOn()).toBe(true);
+  setBrowserVoice(false);
+  expect(soundOn()).toBe(false);
+});
+
+test("switch on: Read aloud changes nothing of what is heard", async () => {
+  resetSpeechStop();
+  askSpeech(["m1"]);
+  const p = handPlayer();
+  const frame = (e: Partial<VoiceEvent>) => onVoiceEvent(ev(e), { visible: true, enqueue: (c) => p.player.enqueue(c), toast: () => undefined });
+  frame({ id: "c0", msgId: "z", turn: "o1", seq: 0 });
+  await tick();
+  expect(p.played).toEqual(["c0"]);
+  expect(browserVoiceOn()).toBe(true);
+});
+
 test("a claim without a click does not make sound ready", () => {
   claimClips(() => true);
   expect(audioReady()).toBe(false);
@@ -219,6 +275,20 @@ test.each<{ times: number; heard: string[] }>([{ times: 1, heard: ["c0", "c1", "
       console.warn = warn;
     }
   });
+
+test.each([
+  { status: 200, says: "the clip" },
+  { status: 404, says: "gone" }, // not asked for again
+  { status: 500, says: "the server answered 500 for the clip" }, // thrown, so the player asks once more
+])("the clip's answer $status means: $says", async ({ status, says }) => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => (String(url).includes("/clip/") ? new Response("the clip", { status }) : Response.json({ token: "t" }))) as unknown as typeof fetch;
+  try {
+    expect(await fetchClip("c1").then((b) => b?.text() ?? "gone", (e: Error) => e.message)).toBe(says);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
 
 test("a clip the server does not have is skipped without a second request", async () => {
   const p = fakePlayer(async (id) => (id === "gone" ? null : named(id)));
