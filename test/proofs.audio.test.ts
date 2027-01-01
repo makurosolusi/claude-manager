@@ -139,12 +139,13 @@ describe("a sound as proof", () => {
     }
   });
 
-  test("a file ffmpeg cannot read is stored as it is and says so", async () => {
-    const { share, file } = rig();
-    const proof = await share({ after: file("a.mp3") });
-    expect(new Uint8Array(readFileSync(proof.after.file))).toEqual(FAKE_MP3);
-    expect(proof.note).toContain("not removed");
-    expect(proof.tracks![0]!.wave).toBeUndefined();
+  test.skipIf(noFfmpeg)("a file that holds no playable sound is refused, alone or beside a good one", async () => {
+    const { share, file, sine, files, rows } = rig();
+    const junk = file("a.mp3");
+    const refusal = "a.mp3 holds no sound that can be played. Nothing was shared.";
+    await expect(share({ after: junk })).rejects.toThrow(refusal);
+    await expect(share({ tracks: [{ file: sine("good.wav"), title: "Good" }, { file: junk, title: "Junk" }] })).rejects.toThrow(refusal);
+    expect([rows(), files()]).toEqual([0, []]);
   });
 
   test("refuses wrong lists, titles and mixes in one plain sentence, storing nothing", async () => {
@@ -170,9 +171,9 @@ describe("a sound as proof", () => {
     expect([rows(), files()]).toEqual([0, []]);
   });
 
-  test("a damaged tracks column drops the tracks without failing", async () => {
-    const { share, file, db, task } = rig();
-    await share({ after: file("a.mp3") });
+  test.skipIf(noFfmpeg)("a damaged tracks column drops the tracks without failing", async () => {
+    const { share, sine, db, task } = rig();
+    await share({ after: sine("a.mp3") });
     db.run("UPDATE task_proofs SET tracks = '{oops'");
     const proof = newestProof(db, [task])!;
     expect([proof.kind, proof.tracks]).toEqual(["audio", undefined]);

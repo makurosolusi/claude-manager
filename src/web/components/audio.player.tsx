@@ -143,7 +143,8 @@ export function AudioPlayer({ tracks, name, saveAs }: { tracks: readonly Omit<Pr
       <audio ref={player.attach} preload="metadata" />
       {!many && track.title && <p title={track.title} className="truncate text-sm font-medium">{track.title}</p>}
       {many && (
-        <ol className="flex flex-col gap-0.5">
+        // The gap keeps the wave from reading as part of the last row.
+        <ol className="mb-3 flex flex-col gap-0.5">
           {tracks.map((_, n) => {
             const current = n === now;
             const long = lengthOf(n);

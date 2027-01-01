@@ -146,6 +146,13 @@ test("another player started while the link is still on its way: only the last o
   expect(page.made.map((m) => [m.paused, m.hasAttribute("src")])).toEqual([[true, false], [false, true]]);
 });
 
+test("pressed twice before its link came, then another player: the first request is dropped too", async () => {
+  draw("/a.mp4", "/b.mp4");
+  for (const file of ["/a.mp4", "/a.mp4", "/b.mp4"]) flushSync(() => press(box, `Play ${file}`));
+  await settle();
+  expect(page.made.map((m) => [m.paused, m.hasAttribute("src")])).toEqual([[true, false], [false, true]]);
+});
+
 test("a play the browser refuses stays ready without an error, and the next press plays", async () => {
   page.refuse = true;
   flushSync(() => root.render(<AudioPlayer tracks={[{ file: "/b.m4a", ms: 9000 }]} name="Sound" saveAs="b" />));

@@ -135,6 +135,7 @@ export async function addProof(d: { db: Database; host: Pick<TasksHost, "list">;
   if (sounds) {
     tracks = await Promise.all(sources.map(async (f, i) => {
       const s = await prepareSound(f.bytes, extname(f.real).toLowerCase(), d.log);
+      if (!s) throw refused(`${f.name} holds no sound that can be played.`);
       if (s.why) note = `The sound was stored as it is, its metadata not removed (${s.why}).`;
       const at = Math.round(f.mtimeMs);
       const { title } = sounds[i]!;

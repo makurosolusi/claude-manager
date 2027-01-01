@@ -37,8 +37,8 @@ function waveOf(windows: readonly number[]): string {
   return parts.map((v) => LETTERS[top ? Math.round((v / top) * (LETTERS.length - 1)) : 0]).join("");
 }
 
-/** Decodes to mono samples read as they come, keeping one number per window; null when ffmpeg cannot decode the file. */
-async function measure(ffmpeg: string, demuxer: string, from: string): Promise<{ ms: number; wave: string } | null> {
+/** Decodes to mono samples read as they come, keeping one number per window; null when not one sample came out, `{}` when it broke midway. */
+async function measure(ffmpeg: string, demuxer: string, from: string): Promise<{ ms?: number; wave?: string } | null> {
   const run = Bun.spawn([ffmpeg, "-v", "error", ...INPUT, demuxer, "-i", from, "-map", "0:a:0", "-ac", "1", "-ar", String(RATE), "-f", "s16le", "pipe:1"],
     { stdout: "pipe", stderr: "ignore", timeout: TIMEOUT_MS });
   const windows: number[] = [];
@@ -61,7 +61,9 @@ async function measure(ffmpeg: string, demuxer: string, from: string): Promise<{
     for (; i + 1 < chunk.length; i += 2) add(chunk[i]!, chunk[i + 1]!);
     if (i < chunk.length) odd = chunk[i]!;
   }
-  if ((await run.exited) !== 0 || !samples) return null;
+  const code = await run.exited;
+  if (!samples) return null;
+  if (code !== 0) return {};
   if (filled) windows.push(Math.sqrt(sum / filled));
   return { ms: Math.round((samples / RATE) * 1000), wave: waveOf(windows) };
 }
@@ -76,8 +78,11 @@ export interface Sound {
   wave?: string;
 }
 
-/** The sound of `bytes` (`ext` names its format) as it is to be stored. Never fails for a file ffmpeg cannot take: it stays as it came. */
-export async function prepareSound(bytes: Uint8Array, ext: string, log: (line: string) => void): Promise<Sound> {
+/**
+ * The sound of `bytes` (`ext` names its format) as it is to be stored; null when ffmpeg is there and decodes not one sample
+ * of it. A file that only cannot be rewritten, or every file without ffmpeg, stays as it came.
+ */
+export async function prepareSound(bytes: Uint8Array, ext: string, log: (line: string) => void): Promise<Sound | null> {
   const ffmpeg = findFfmpeg();
   const demuxer = DEMUXER[ext];
   const out = OUTPUT[ext];
@@ -92,7 +97,8 @@ export async function prepareSound(bytes: Uint8Array, ext: string, log: (line: s
       { stdout: "ignore", stderr: "ignore", timeout: TIMEOUT_MS });
     const code = await run.exited;
     const measured = await measure(ffmpeg, demuxer, from);
-    if (!measured) log(`proof: ffmpeg could not measure a ${ext} sound`);
+    if (!measured?.wave) log(`proof: ffmpeg could not ${measured ? "measure" : "decode"} a ${ext} sound`);
+    if (!measured) return null;
     if (code === 0) return { bytes: new Uint8Array(readFileSync(to)), ext: out.ext, ...measured };
     log(`proof: ffmpeg could not rewrite a ${ext} sound (exit ${code})`);
     return { bytes, ext, why: "ffmpeg could not rewrite this file", ...measured };

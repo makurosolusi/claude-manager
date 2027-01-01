@@ -188,6 +188,7 @@ export class MediaPlayer {
   }
 
   async #link(): Promise<void> {
+    this.#asking?.abort(); // play pressed again before the first link came: one request at a time
     const asking = (this.#asking = new AbortController());
     try {
       const url = await askMedia(this.#file, asking.signal);
