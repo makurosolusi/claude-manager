@@ -6,7 +6,7 @@ import type { VoiceLang } from "./voice.types.ts";
 // a manager that writes on lets another one in between two of its messages.
 
 /** About how long a tab takes to read one character aloud; used to guess when the clips sent so far end. */
-export const SPOKEN_MS_PER_CHAR = 70;
+export const SPOKEN_MS_PER_CHAR = 76;
 /** With more speech than this still ahead, a short message in the middle of a turn may be left out (voice.reply.stream.ts). */
 export const BACKLOG_MS = 180_000;
 /** How often a waiting reply looks whether it may speak. */

@@ -11,6 +11,9 @@ import { atomicWrite } from "../server/workspace.atomic.ts";
 /** How long a recorded spoken message still marks the prompt that carries it. */
 export const SPOKEN_TTL_MS = 10 * 60_000;
 
+/** How a manager talks when its reply is heard; nothing about sound belongs here. */
+export const TALK_LINE = "He hears what you write, now and in your later reports on this, so write it the way you would say it to him in the room, in his language and your usual form of address. Short sentences that lead into each other, now a very short one, now a longer calm one; mostly calm. Words people say aloud, verbs instead of official nouns, round numbers, and honest doubt where you have it. One or two spoken particles in a whole reply at most, each for a reason and joined to its words, never alone (Indonesian: nah, oh, jadi, soalnya, cuma, kok, sih, ya). \"...\" only before a word that deserves a pause. A dry, light remark only now and then, about something just said, never about errors, bad news, urgency, money or deletion. No label lines, lists, tables, brackets or emoji, except what your report form asks for.";
+
 /** Told on a turn whose owner message was spoken and transcribed. */
 export const SPOKEN_LINE = "This owner message was spoken and transcribed (speech-to-text): expect mis-heard words; answer short and easy to listen to; ask back if a key word is unclear.";
 

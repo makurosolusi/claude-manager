@@ -57,7 +57,7 @@ print likeness 0.80, where F2 against itself gives 0.84 and F1 0.35.
 - **Steps follow the listener.** While he waits for the first sound: 6. While earlier sound still plays long enough to make
   the next piece at full quality: 8. The engine learns its own pace, so a slow computer stays at 6 and never stutters.
 - **Speed** 0.95. **One sentence a piece**; a sentence under 30 characters joins its neighbour.
-- **Rest after a piece**: full stop 0.36 s plus up to 0.16 s with its length; question 0.55 s plus the same; "..." 0.5 s;
+- **Rest after a piece**: full stop 0.36 s plus up to 0.16 s with its length; question 0.55 s plus the same; "..." 0.55 s;
   colon 0.33 s; comma 0.25 s; else 0.12 s.
 - **Voices** F2 to F5 and M2 to M5 carry 30 % of F1 or M1; made when the voice loads, nothing to download, names unchanged.
 - **Second chunk** ends inside a sentence only when that sentence is longer than 110 characters.

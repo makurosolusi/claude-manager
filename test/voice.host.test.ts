@@ -260,7 +260,7 @@ describe("clip store", () => {
     let t = 0;
     const { createClips, CLIP_MAX_BYTES, CLIP_TTL_MS } = await import("../src/voice/voice.clips.ts");
     expect(CLIP_TTL_MS).toBe(60 * 60_000);
-    expect(CLIP_MAX_BYTES).toBeGreaterThan((20_000 * 70 * 88_000) / 1000); // the longest message at 70 ms a character, 88 KB of WAV a second
+    expect(CLIP_MAX_BYTES).toBeGreaterThan((20_000 * 76 * 88_000) / 1000); // the longest message at 76 ms a character, 88 KB of WAV a second
     const s = createClips(() => t, undefined, 100);
     const ids = Array.from({ length: 100 }, (_, i) => s.put(new Uint8Array([i])));
     expect(ids.every((id) => s.get(id) !== null)).toBe(true);
