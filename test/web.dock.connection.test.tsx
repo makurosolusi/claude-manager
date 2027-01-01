@@ -126,14 +126,17 @@ describe("the card with a quota", () => {
     expect(card.tokens).toBe("almost");
   });
 
-  test("the headline is told of a shortage only by numbers from now", async () => {
-    await shows(meter({ quota: quota({ usedPct: 94.9 }) }));
-    expect(card.tokens).toBeNull();
-    for (const told of ["late", "paused", "untold", "unlimited"] as const) {
+  test("the headline is told of a shortage only by numbers that still hold", async () => {
+    const short = async (told: ConnMeter["told"], over: Partial<NonNullable<ConnMeter["quota"]>>) => {
       chat = `${chat}-${told}`;
-      await shows(meter({ told, quota: quota({ left: 0, usedPct: 100 }) }));
-      expect([told, card.tokens]).toEqual([told, null]);
-    }
+      await shows(meter({ told, quota: quota({ left: 0, usedPct: 100, ...over }) }));
+      return card.tokens;
+    };
+    expect(await short("quota", { left: 510_000, usedPct: 94.9 })).toBeNull();
+    for (const told of ["paused", "untold", "unlimited"] as const) expect([told, await short(told, {})]).toEqual([told, null]);
+    expect(await short("late", { at: iso(NOW - 10 * 60_000) })).toBe("out"); // it fell silent a moment ago: no more tokens came back
+    expect(await short("late", { left: 384_000, usedPct: 96, at: iso(NOW - 10 * 60_000) })).toBe("almost");
+    expect(await short("late", { at: iso(NOW - 2 * 3_600_000) })).toBeNull();
   });
 
   test("the last real call with its time; a state worse than connected keeps its own badge", async () => {

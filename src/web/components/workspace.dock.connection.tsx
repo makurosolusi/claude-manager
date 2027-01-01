@@ -72,10 +72,13 @@ const quotaOf = (m: ConnMeter) => (m.entry?.kind !== "login" && m.told !== "unli
 /** Cut, not rounded, like Settings and the warnings: 79.6% is not yet at a warning level. */
 const share = (pct: number): number => Math.floor(pct);
 
-/** Used up or nearly so, by numbers read just now. */
+/** What was used does not come back by itself within this time, so a proxy that fell silent is still as short as it last said. */
+const SHORT_MS = 30 * 60_000;
+
+/** Used up or nearly so. */
 function shortageOf(m: ConnMeter): NonNullable<VerdictInput["tokens"]> | null {
-  const quota = m.entry && m.told === "quota" ? quotaOf(m) : null;
-  if (!quota) return null;
+  const quota = m.entry && (m.told === "quota" || m.told === "late") ? quotaOf(m) : null;
+  if (!quota || (m.told === "late" && Date.now() - Date.parse(quota.at) > SHORT_MS)) return null;
   return quota.left <= 0 ? "out" : share(quota.usedPct) >= DANGER_PCT ? "almost" : null;
 }
 
