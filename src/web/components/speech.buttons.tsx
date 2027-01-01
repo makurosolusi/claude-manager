@@ -1,4 +1,4 @@
-import { Pause, Play, Square, VolumeX } from "lucide-react";
+import { Pause, Play, Square } from "lucide-react";
 import { useSyncExternalStore, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
@@ -51,12 +51,13 @@ function turnOff(managerId: string): void {
 /** A press keeps the cursor where it is, in the message box too. */
 const keepFocus = (e: MouseEvent) => e.preventDefault();
 
-/** Turn voice off, only where there is something to turn off: spoken replies of this manager, not a talk with it (that has its own End). */
+/** Turn voice off, only where there is something to turn off: spoken replies of this manager, not a talk with it (that has its own End).
+ *  In words: a crossed speaker beside a voice that speaks looks like "sound off". A phone has no room for them; the message box there has the switch. */
 function VoiceOff({ managerId }: { managerId?: string }) {
   const conv = useAppConversation();
   const replies = useVoiceReplies(managerId).view;
   if (!managerId || replies?.on !== true || (isRunning(conv) && conv.activeId === managerId)) return null;
-  return <IconButton label={SPEECH_WORDS().off} onClick={() => turnOff(managerId)}><VolumeX aria-hidden className="size-4" /></IconButton>;
+  return <Button size="sm" variant="ghost" className="max-sm:hidden sm:h-7" onClick={() => turnOff(managerId)}>{SPEECH_WORDS().off}</Button>;
 }
 
 /** Pause and Stop as icons, on the message being read. Between two sentences nothing plays for a moment: Stop then still ends the rest.

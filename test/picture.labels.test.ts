@@ -66,7 +66,8 @@ describe("the picture labels are not the owner's words", () => {
   });
 });
 
-test("marks alone name no chat; a sentence keeps its marks", () => {
+test("marks alone name no chat, nor do marks before the words; a sentence keeps its marks", () => {
   expect(promptLine("[Image 1] [gambar 2]")).toBe("");
+  expect(promptLine("[Gambar 1]  tlg cek jdwal")).toBe("tlg cek jdwal");
   expect(promptLine(SAID)).toBe(SAID);
 });

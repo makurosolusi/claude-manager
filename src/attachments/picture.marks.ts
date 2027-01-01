@@ -55,6 +55,8 @@ export const shiftMarks = (text: string, count: number, by: number): string => c
 /** The marks of picture `n` of `count` taken out; `renumber`: the picture is gone too, so later ones move up. */
 export const withoutPicture = (text: string, n: number, count: number, renumber: boolean): string =>
   changeMarks(text, count, (k) => (k === n ? null : k > n && renumber ? k - 1 : k));
+/** The marks before the first word taken out, for a title: inside a sentence a mark is one of its words and stays. */
+export const withoutLeadingMarks = (text: string): string => text.replace(/^(?:\s*\[(?:image|gambar) [1-9]\d{0,2}\])+\s*/i, "");
 /** Every mark taken out, for a text that goes on without its pictures. */
 export const withoutMarks = (text: string): string => changeMarks(text, Infinity, () => null);
 
