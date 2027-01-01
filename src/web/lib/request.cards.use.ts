@@ -13,7 +13,7 @@ import { useHeld } from "./held.use.ts";
 import { lazyPage } from "./lazy.page.tsx";
 import { getNeeds } from "./needs.store.ts";
 import { useNow } from "./now.ts";
-import type { OpenRequest } from "./request.open.ts";
+import type { OpenRequest, RequestRef } from "./request.open.ts";
 import type { RequestStates, Said } from "./request.state.ts";
 import { readDetail } from "./requests.store.ts";
 import { REQUEST_WORDS } from "./requests.words.ts";
@@ -80,8 +80,8 @@ interface SheetProps extends Page {
   cards: readonly RequestCard[];
   stale: boolean;
   from: () => HTMLElement | null;
-  /** The marker's short name of an opened request, by row key. */
-  names: ReadonlyMap<string, string>;
+  /** What was clicked, by row key: the marker's short name and colour. */
+  names: ReadonlyMap<string, RequestRef>;
 }
 
 /** The request's window over the chat, and the line with Undo for a decision made in it. */
@@ -101,7 +101,7 @@ function Sheet({ opened, onOpened, cards, stale, from, names, project, hidePaths
   const t = REQUEST_WORDS();
   const line = "flex flex-wrap items-center gap-2 px-3 py-3 text-xs";
   const missing = !absent || fetched ? undefined : {
-    title: taskText(names.get(key!) ?? `T-${id}`, hidePaths),
+    title: taskText(names.get(key!)?.name ?? `T-${id}`, hidePaths),
     body: read.fail
       ? createElement("div", { role: "alert", className: `${line} text-tone-danger-fg` },
         createElement("span", null, t.detailFailed),
@@ -113,7 +113,7 @@ function Sheet({ opened, onOpened, cards, stale, from, names, project, hidePaths
         : createElement("p", { role: "status", className: `${line} text-muted-foreground` }, t.loading),
   };
   return createElement(Fragment, null,
-    createElement(RequestWindow, { opened, onOpened, rows, ctx, opener: from, missing }),
+    createElement(RequestWindow, { opened, onOpened, rows, ctx, opener: from, missing, names }),
     notice && createElement(Toast, { key: notice.n, tone: notice.tone, onClose: close, autoDismissMs: ACTION_TOAST_MS, action: notice.undo && { label: REQUEST_WORDS().undo, onClick: notice.undo }, children: notice.text }));
 }
 
@@ -138,11 +138,11 @@ export function useRequestCards(chat: string, { board, error }: Pick<BoardState,
     from.current = document.activeElement as HTMLElement | null;
     setOpened({ key: card.row.key, keys: [card.row.key] });
   }, []);
-  const names = useRef<ReadonlyMap<string, string>>(new Map());
+  const names = useRef<ReadonlyMap<string, RequestRef>>(new Map());
   const open = useCallback<OpenRequest>((request, walk, opener) => {
     // In the order they stand, once each.
     const list = walk?.some((r) => r.id === request.id) ? walk : [request];
-    names.current = new Map(list.map((r) => [`T:${r.id}`, r.name]));
+    names.current = new Map(list.map((r) => [`T:${r.id}`, r]));
     from.current = opener ?? (document.activeElement as HTMLElement | null);
     setOpened({ key: `T:${request.id}`, keys: [...names.current.keys()] });
   }, []);

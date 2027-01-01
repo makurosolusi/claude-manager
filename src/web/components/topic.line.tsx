@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { CircleHelp, CornerUpLeft } from "lucide-react";
 import { TAP } from "@/components/card.actions.tsx";
-import { TopicOpen } from "@/components/topic.tag.tsx";
+import { OPENS, TopicOpen } from "@/components/topic.tag.tsx";
 import type { TextTopic } from "@/lib/answer.topic.ts";
 import { askLocate } from "@/lib/chat.locate.ts";
 import { cn } from "@/lib/cn.ts";
@@ -28,7 +28,7 @@ function What({ about, hidePaths }: { about: TextTopic; hidePaths: boolean | und
     return (
       <button type="button" data-jump={about.uuid} title={text} onClick={() => askLocate({ kind: "msg", id: about.uuid, words: "" })} className={cn("group/open flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-sm focus-ring", TAP)}>
         <CornerUpLeft aria-hidden className="size-3 shrink-0" />
-        <span className="min-w-0 truncate group-hover/open:underline">{text}</span>
+        <span className={cn("min-w-0 truncate", OPENS)}>{text}</span>
       </button>
     );
   }

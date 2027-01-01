@@ -126,6 +126,18 @@ describe("the window", () => {
     expect(drawn).toBe(1);
   });
 
+  test("the name he clicked stands over the long title, and not twice when it is the title", async () => {
+    await show();
+    click("Login page");
+    await settle();
+    expect(inWindow()).toMatch(/^About: Login pagefull title 1/);
+    flushSync(() => press(box, "Close"));
+    detail = (id) => Response.json({ messages: [], journey: { steps: [], events: [], waiting: [] }, row: row(id, { title: "Sleep report" }) });
+    click("Sleep report");
+    await settle();
+    expect(inWindow()).toMatch(/^Sleep report(?!.*Sleep report)/);
+  });
+
   test("closing gives the focus back to the button that was pressed", async () => {
     await show();
     click("Login page");

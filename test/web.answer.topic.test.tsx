@@ -250,6 +250,8 @@ describe("the chat", () => {
     expect(html).toContain("text-(--bot-teal)");
     expect(count(html, "<time")).toBeGreaterThanOrEqual(2);
     const line = html.slice(html.indexOf('data-topic-line="request"'), html.indexOf("Form."));
+    // It looks like something to click before the mouse is on it, in a browser: brighter than its line, and underlined.
+    expect(line).toMatch(/class="[^"]*text-foreground underline [^"]*">Login page</);
     expect(line).toContain("truncate");
     expect(line).toContain("Working note");
     expect(line).toContain("<time");
@@ -260,7 +262,7 @@ describe("the chat", () => {
     const html = thread(viewOf(user, calls("m1", "Both.", ["Agent", { prompt: "task: T-1" }], ["Agent", { prompt: "task: T-2" }]), say("m2", "[T-1] Done.")));
     expect(lines(html)).toEqual(["none"]); // the report's block has its own head
     expect(html).toContain('title="The manager did not say which request this is about."');
-    expect(html).toContain("Topic not named");
+    expect(html).toMatch(/class="min-w-0 truncate">Topic not named</);
   });
 
   test("an answer to a message that is no request names it on top, and not again below", () => {

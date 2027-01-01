@@ -2,7 +2,7 @@
 import { createContext, useContext } from "react";
 import type { Topic } from "../../board/board.types.ts";
 
-export type RequestRef = Pick<Topic, "id" | "name">;
+export type RequestRef = Pick<Topic, "id" | "name"> & Partial<Pick<Topic, "hue">>;
 /** `walk`: what Previous and Next go through, `request` among them; `from`: what gets the focus back on closing. */
 export type OpenRequest = (request: RequestRef, walk?: readonly RequestRef[], from?: HTMLElement) => void;
 

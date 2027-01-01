@@ -51,6 +51,9 @@ export function useOpenButton(topic: Topic | undefined, hidePaths: boolean | und
   };
 }
 
+/** Words a click opens: brighter than the small grey text around them and with a line under them at rest, so nobody has to try. */
+export const OPENS = "text-foreground underline decoration-foreground/35 underline-offset-2 group-hover/open:decoration-foreground";
+
 /** A name that is a title takes two lines before it is cut. */
 const WRAPPED = "min-w-0 line-clamp-2 text-left [overflow-wrap:anywhere]";
 
@@ -64,7 +67,7 @@ export function TopicOpen({ topic, hidePaths, className, walk, wrap = false }: {
     <span className={cn("flex min-w-0", className)}>
       <button {...button} title={name} data-card="topic" data-card-value={topic.id} className={cn("group/open flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-sm focus-ring", TAP)}>
         <TopicPicture name={topic.name} hue={topic.hue} />
-        <span className={cn(wrap ? WRAPPED : "min-w-0 truncate", "group-hover/open:underline")}>{name}</span>
+        <span className={cn(wrap ? WRAPPED : "min-w-0 truncate", OPENS)}>{name}</span>
       </button>
     </span>
   );

@@ -23,6 +23,8 @@ export interface DetailWalk {
 export interface DetailWindowProps {
   open: boolean;
   onClose: () => void;
+  /** Over the title: the short name it goes by elsewhere. */
+  about?: ReactNode;
   /** Names the window. */
   title: ReactNode;
   /** Under the title: how it stands and since when. */
@@ -42,7 +44,7 @@ export interface DetailWindowProps {
 const usesArrows = (el: Element | null): boolean => !!el?.closest?.("input, textarea, select, [contenteditable=true], [role=menu], [role=listbox]");
 
 /** Native `<dialog>`: centred from `sm`, a sheet from the bottom on a phone. Esc, Close and a click outside ask `onClose`. */
-export function DetailWindow({ open, onClose, title, state, children, footer, walk, guard, opener }: DetailWindowProps) {
+export function DetailWindow({ open, onClose, about, title, state, children, footer, walk, guard, opener }: DetailWindowProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -92,6 +94,7 @@ export function DetailWindow({ open, onClose, title, state, children, footer, wa
         <>
           <header className="flex shrink-0 items-start gap-2 border-b px-4 py-3">
             <div className="flex min-w-0 flex-1 flex-col gap-1">
+              {about}
               {/* Not an <h2>: the title may be a field or a form while it is renamed. */}
               <div role="heading" aria-level={2} id={id} className="text-base font-semibold break-words">{title}</div>
               {state}

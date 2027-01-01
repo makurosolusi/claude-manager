@@ -8,12 +8,14 @@ import { RequestActions, type Notice } from "@/components/requests.actions.tsx";
 import { RequestDetails } from "@/components/requests.details.tsx";
 import { rowFacts, StartManager, type Opened, type RowContext } from "@/components/requests.row.tsx";
 import { RequestTitle } from "@/components/requests.title.tsx";
+import { TopicTag } from "@/components/topic.tag.tsx";
 import { WhyForm } from "@/components/requests.why.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { discussRow } from "@/lib/chat.matter.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
+import type { RequestRef } from "@/lib/request.open.ts";
 import { seeStepList } from "@/lib/requests.act.ts";
 import { requestsState } from "@/lib/requests.store.ts";
 import { askedText, fullDate, REQUEST_WORDS, sentenceText, spanText } from "@/lib/requests.words.ts";
@@ -31,9 +33,11 @@ interface Props {
   opener: (key: string) => HTMLElement | null | undefined;
   /** What stands in the window while the open request's row is not on hand. */
   missing?: { title: string; body: ReactNode };
+  /** The short names he clicked to get here, by row key: said again over the long title, so he sees it is the same thing. */
+  names?: ReadonlyMap<string, RequestRef>;
 }
 
-export function RequestWindow({ opened, onOpened, rows, ctx, opener, missing }: Props) {
+export function RequestWindow({ opened, onOpened, rows, ctx, opener, missing, names }: Props) {
   const t = REQUEST_WORDS();
   seeStepList(ctx.project);
   const [said, setSaid] = useState<Readonly<Record<string, Said>>>({});
@@ -75,6 +79,7 @@ export function RequestWindow({ opened, onOpened, rows, ctx, opener, missing }: 
   // A finished row's sentence is its result, which stands first in the body: up here only the state is said.
   const stands = row.state === "done" ? sentenceText({ ...row, result: null }, "done") : sentence.text;
   const note = said[row.key];
+  const clicked = names?.get(row.key);
   const draft = requestsState(ctx.project).drafts[row.key];
   const asking = !!ctx.tell && (ask ?? !!draft);
   const onAsk = ctx.askFor ? ctx.askFor(row) : ctx.onAsk;
@@ -96,6 +101,7 @@ export function RequestWindow({ opened, onOpened, rows, ctx, opener, missing }: 
       guard={!!draft?.trim() || renaming}
       opener={() => opener(row.key)}
       walk={at < 0 ? undefined : { at, of: keys.length, nextMain: !!note?.decided && !!note.undo, onStep: (by) => { setRenaming(false); onOpened({ key: keys[at + by]!, keys }); } }}
+      about={clicked && clicked.name !== row.title && <TopicTag topic={clicked} hidePaths={ctx.hidePaths} className="text-xs font-medium" />}
       title={ctx.tell && !ctx.stale ? <RequestTitle key={row.key} project={ctx.project} row={row} hidePaths={ctx.hidePaths} tell={tellFor(row.key, false)} onTyping={setRenaming} /> : facts.name}
       state={(
         <div className="flex min-w-0 flex-col gap-0.5 text-xs">
