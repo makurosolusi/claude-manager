@@ -205,7 +205,7 @@ describe("prompt size", () => {
 
   test("the manager is told to mark its notes by request (T-1202)", () => {
     expect(role("manager").prompt).toContain("claude-manager says the owner is asleep");
-    expect(role("manager").prompt).toContain("Several requests at once: start a note with `[T-n]` (its request) when the topic changes; the app hides it.");
+    expect(role("manager").prompt).toContain("Start every note with `[T-n]` (its request; the app shows it as the topic he clicks), also when the one before had the same; about no request: `[re:ab12cd]` of his message.");
     expect(role("manager").prompt).toContain("Final report: one `## [T-n] <short name>` per request: done, not yet, next.");
   });
 
