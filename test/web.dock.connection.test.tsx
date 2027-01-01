@@ -81,12 +81,12 @@ describe("the card with a quota", () => {
     expect(text()).toContain("87% used 1.28M left");
     expect(text()).toContain("8.72M of 10M tokens");
     expect(html()).toContain('title="8,718,842 of 10,000,000 tokens"');
-    expect(text()).toContain("about 420k an hour");
-    expect(text()).toContain("runs out around 21:40");
+    expect(text()).toContain("Speed 420k an hour");
+    expect(text()).toContain("Runs out around 21:40");
     expect(text()).toContain("updated 8s ago");
     expect(text()).toContain("Work proxy Connected");
     expect(text()).not.toContain("almost used up");
-    expect(text()).not.toContain("the next chat");
+    expect(text()).not.toContain("once this chat starts");
     expect(html()).toMatch(/<SPAN class="text-2xl[^"]*tabular-nums[^"]*text-tone-warning-fg">87%/);
     expect(html()).toMatch(/<DIV aria-label="used"[^>]*aria-valuenow="87"[^>]*role="meter"/);
     expect(html()).toContain('href="#/settings/claude-code?focus=claude-connections"');
@@ -100,30 +100,30 @@ describe("the card with a quota", () => {
     await shows(meter({ quota: quota({ used: 0, left: 10_000_000, usedPct: 0, perHour: 0, emptyAt: null }) }));
     expect(text()).toContain("0% used 10M left");
     expect(text()).toContain("0 of 10M tokens");
-    expect(text()).toContain("nothing used in the last hour");
-    expect(text()).not.toContain("runs out");
+    expect(text()).toContain("Speed nothing in the last hour");
+    expect(text()).not.toContain("Runs out");
     expect(html()).toContain('aria-valuenow="0"');
   });
 
   test("case 3: all of it used says so in danger colour, with no run-out time", async () => {
     await shows(meter({ quota: quota({ used: 10_000_000, left: 0, usedPct: 100 }) }));
     expect(text()).toContain("100% used used up 0 left");
-    expect(text()).not.toContain("runs out");
+    expect(text()).not.toContain("Runs out");
     expect(html()).toMatch(/<SPAN class="text-2xl[^"]*text-tone-danger-fg">100%/);
   });
 
   test("from 95% it says almost used up; a speed not yet known is said; a far end is not dated", async () => {
     await shows(meter({ quota: quota({ usedPct: 95, perHour: null, emptyAt: null }) }));
     expect(text()).toContain("95% used almost used up");
-    expect(text()).toContain("speed not known yet");
+    expect(text()).toContain("Speed not known yet");
   });
 
   test("the run-out day within a week, and beyond it", async () => {
     await shows(meter({ quota: quota({ emptyAt: iso(new Date(2027, 0, 4, 9, 0).getTime()) }) }));
-    expect(text()).toContain("runs out around Mon 4 Jan 09:00");
+    expect(text()).toContain("Runs out around Mon 4 Jan 09:00");
     chat = `${chat}-b`;
     await shows(meter({ quota: quota({ emptyAt: iso(new Date(2027, 1, 4, 9, 0).getTime()) }) }));
-    expect(text()).toContain("lasts more than a week at this speed");
+    expect(text()).toContain("Runs out in more than a week");
   });
 
   test("central windows, who uses it, and the next chat", async () => {
@@ -134,19 +134,19 @@ describe("the card with a quota", () => {
       inUse: false, entry: entry({ usedBy: { host: true, managers, workers: [...workers, { id: "d", name: "d", managerId: "x" }] } }),
       central: { fiveHour: { pct: 42, resetsAt: iso(new Date(2027, 0, 1, 22, 10).getTime()), at }, sevenDay: { pct: 12, resetsAt: iso(new Date(2027, 0, 4, 9, 0).getTime()), at } },
     }));
-    expect(plain()).toContain("Central account · 5 hours 42% · resets 22:10");
-    expect(plain()).toContain("7 days 12% · resets Mon 4 Jan");
-    expect(plain()).toContain("this chat · 3 helpers · 2 other chats");
-    expect(plain()).toContain("the next chat starts on this one");
+    expect(plain()).toContain("Central account5 hours · resets 22:1042%");
+    expect(plain()).toContain("7 days · resets Mon 4 Jan12%");
+    expect(plain()).toContain("Used by this chat · 3 helpers · 2 other chats");
+    expect(plain()).toContain("used once this chat starts");
     expect(html().match(/role="meter"/g)).toHaveLength(3);
   });
 
   test("an absent window and an empty part are left out", async () => {
     await shows(meter({ entry: entry({ usedBy: { host: true, managers: [{ id: "x", name: "x" }], workers: [] } }), central: { sevenDay: { pct: 12, resetsAt: null, at: iso(NOW) } } }));
-    expect(plain()).toContain("Central account · 7 days 12%");
+    expect(plain()).toContain("Central account7 days12%");
     expect(plain()).not.toContain("5 hours");
     expect(plain()).not.toContain("resets");
-    expect(plain()).toContain("1 other chat");
+    expect(plain()).toContain("Used by 1 other chat");
     expect(plain()).not.toContain("this chat");
     expect(plain()).not.toContain("helper");
   });
@@ -158,13 +158,33 @@ describe("the card with a quota", () => {
     expect(plain()).not.toContain("updated");
   });
 
+  test("a paused connection keeps its last numbers, without a speed or a run-out time", async () => {
+    await shows(meter({ told: "paused", quota: quota({ at: iso(new Date(2027, 0, 1, 19, 43).getTime()) }) }));
+    expect(text()).toContain("87% used 1.28M left");
+    expect(plain()).toContain("this connection is paused · numbers from 19:43");
+    expect(text()).not.toMatch(/Speed|Runs out/);
+  });
+
+  test("a run-out time that has passed is not said", async () => {
+    await shows(meter({ told: "late", quota: quota({ emptyAt: iso(NOW - 60_000) }) }));
+    expect(text()).toContain("Speed 420k an hour");
+    expect(text()).not.toContain("Runs out");
+  });
+
+  test("79.6% is 79% in the plain colour: cut like Settings and the warnings", async () => {
+    await shows(meter({ quota: quota({ usedPct: 79.6 }), central: { fiveHour: { pct: 94.9, resetsAt: null, at: iso(NOW) } } }));
+    expect(html()).toMatch(/<SPAN class="text-2xl[^"]*text-foreground">79%/);
+    expect(plain()).toContain("5 hours94%");
+    expect(card.meta).toContain("79% used");
+  });
+
   test("Indonesian words and number forms", async () => {
     setCurrentLang("id");
     await shows(meter());
     expect(text()).toContain("87% terpakai sisa 1,28 jt");
     expect(text()).toContain("8,72 jt dari 10 jt token");
-    expect(text()).toContain("kira-kira 420 rb per jam");
-    expect(text()).toContain("habis sekitar");
+    expect(text()).toContain("Kecepatan 420 rb per jam");
+    expect(text()).toContain("Habis sekitar");
     expect(text()).toContain("diperbarui 8 detik lalu");
     expect(text()).toContain("Semua koneksi");
     expect(text()).not.toMatch(/\b(used|left|tokens|updated|hour|All connections|Connected)\b/);
@@ -178,7 +198,7 @@ describe("case 4: without a quota it is a tile with one line and no bar", () => 
     ["unlimited", { told: "unlimited", quota: null }, "no token limit"],
     ["untold", { told: "untold", quota: null }, "this connection does not report its token use"],
     ["login", { told: "untold", quota: null, entry: entry({ kind: "login", baseUrl: null }) }, "Claude login: its limits are in Usage"],
-    ["paused", { told: "paused", entry: entry({ paused: true }) }, "this connection is paused"],
+    ["paused before any number", { told: "paused", quota: null, entry: entry({ paused: true }) }, "this connection is paused"],
     ["late before any number", { told: "late", quota: null }, "the proxy did not answer just now"],
   ];
   for (const [name, over, line] of cases) {
@@ -196,7 +216,7 @@ describe("case 4: without a quota it is a tile with one line and no bar", () => 
   test("the central account is shown also where no tokens are counted", async () => {
     await shows(meter({ told: "unlimited", quota: null, central: { fiveHour: { pct: 91, resetsAt: null, at: iso(NOW) } } }));
     expect(plain()).toContain("no token limit");
-    expect(plain()).toContain("Central account · 5 hours 91%");
+    expect(plain()).toContain("Central account5 hours91%");
     expect(html().match(/role="meter"/g)).toHaveLength(1);
   });
 

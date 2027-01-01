@@ -443,6 +443,8 @@ describe("connections.look (the card beside a chat)", () => {
     const t = world();
     t.recs[0]!.conn = { ...t.recs[0]!.conn!, source: "settings:user" };
     expect(await t.look("m1")).toEqual({ id: null, inUse: false, told: "untold" });
+    t.recs[1]!.conn = { ...t.recs[1]!.conn!, source: "settings:user" }; // not running: it starts on the file again
+    expect(await t.look("m2")).toEqual({ id: null, inUse: false, told: "untold" });
     t.port.entries = [];
     expect(await t.look()).toEqual({ id: null, inUse: false, told: "untold" });
     expect(t.asked).toEqual([]);

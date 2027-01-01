@@ -264,11 +264,11 @@ export function wireConnections(reg: ManagerRegistry, o: {
       },
       "connections.look": async ({ managerId }) => {
         const m = reg.list().find((x) => x.id === managerId);
-        const conn = m && m.pid !== null ? m.conn : undefined;
         const entries = port.list().entries;
-        // A settings file or the host env decides for this chat: no list entry is its connection.
-        if (conn && conn.source !== "list" && conn.source !== "login") return { id: null, inUse: false, told: "untold" };
-        const own = conn?.id ? entries.find((e) => e.id === conn.id) : undefined;
+        // A settings file or the host env decides for this chat, also before it starts again: no list entry is its connection.
+        if (m?.conn && m.conn.source !== "list" && m.conn.source !== "login") return { id: null, inUse: false, told: "untold" };
+        const on = m && m.pid !== null ? m.conn?.id : undefined;
+        const own = on ? entries.find((e) => e.id === on) : undefined;
         const entry = own ?? port.pick(new Date()).entry;
         if (!entry) return { id: null, inUse: false, told: "untold" };
         return { id: entry.id, inUse: !!own, told: await quota.look(entry) };

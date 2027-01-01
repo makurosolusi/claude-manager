@@ -434,7 +434,7 @@ describe("a live look", () => {
     expect(t.w.calls).toBe(1);
   });
 
-  test("a proxy that hangs answers late with the old numbers; the call is applied when it arrives", async () => {
+  test("a proxy slower than a look keeps the old numbers, not 'no answer'; the call is applied when it arrives", async () => {
     const t = world();
     t.w.used = 1_000;
     await t.look();
@@ -443,7 +443,7 @@ describe("a live look", () => {
     t.w.used = 2_000;
     t.w.clock += 13 * SEC;
     const start = Date.now();
-    expect(await t.look()).toBe("late");
+    expect(await t.look()).toBe("quota");
     expect(Date.now() - start).toBeLessThan(3_000);
     expect(t.kept()!.used).toBe(1_000);
     open();
@@ -465,6 +465,33 @@ describe("a live look", () => {
     t.w.clock += SEC;
     await t.look();
     expect(t.w.calls).toBe(3);
+  });
+
+  test("before any answer a proxy slower than a look is late", async () => {
+    const t = world();
+    t.w.gate = new Promise(() => undefined);
+    expect(await t.look()).toBe("late");
+  });
+
+  test("a 404 or a web page within ten minutes of good numbers is a redeploy: late, asked again after a minute", async () => {
+    const t = world();
+    t.w.used = 1_000;
+    await t.look();
+    t.w.status = 404;
+    for (const min of [1, 8]) {
+      t.w.clock += min * MIN;
+      expect(await t.look()).toBe("late");
+    }
+    t.w.status = 200;
+    t.w.clock += MIN;
+    t.w.used = 2_000;
+    expect([await t.look(), t.kept()!.used, t.w.calls]).toEqual(["quota", 2_000, 4]);
+    t.w.status = 404;
+    t.w.clock += 10 * MIN;
+    expect(await t.look()).toBe("untold");
+    t.w.clock += 60 * MIN;
+    await t.look();
+    expect(t.w.calls).toBe(5);
   });
 
   test("404 is untold for 6 h, 403 is paused for 30 min", async () => {

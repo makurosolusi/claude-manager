@@ -12,6 +12,7 @@ import { HostCallError, HostDownError } from "../host/host.client.ts";
 import { applyNow, hostEnvNow, importHostEnvNow, recordCheck, usedByNow, useConnection } from "./claude.connections.host.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
+import { hostDownResponse } from "./host.down.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
 import { detectConnection } from "./claude.connections.detect.api.ts";
 import { connMeter } from "./claude.connection.meter.ts";
@@ -123,7 +124,7 @@ export function makeClaudeConnectionModule(run?: Run): ApiModule {
         if (path === HOST_ENV) return refuseAgent(req) ?? Response.json({ found: await hostEnvNow() });
         return refuseAgent(req) ?? Response.json({ events: readHistory(limitOf(url)) });
       };
-      return answer().catch((err) => (err instanceof HostDownError ? hostDown(err) : errorResponse(err, `GET ${path}`)));
+      return answer().catch((err) => (err instanceof HostDownError ? (path === METER ? hostDownResponse(err.message) : hostDown(err)) : errorResponse(err, `GET ${path}`)));
     },
     async write(req, _db, pathname, session, port) {
       const path = trim(pathname);

@@ -84,7 +84,7 @@ describe("connection meter", () => {
     clock += MIN;
     answer = { status: 500, body: {} };
     expect((await get()).body).toMatchObject({ told: "late", quota: { used: 8_718_842 } });
-    clock += 2 * MIN;
+    clock += 10 * MIN;
     answer = { status: 404, body: {} };
     expect((await get()).body).toMatchObject({ entry: { id: "a" }, told: "untold", quota: null });
     clock += 361 * MIN;
@@ -97,9 +97,10 @@ describe("connection meter", () => {
     expect((await get("?chat=m1")).body).toEqual({ entry: null, inUse: false, told: "untold", quota: null, central: {} });
   });
 
-  test("host down: 503", async () => {
+  test("host down: 503 that says the host can be started, as every other card's read", async () => {
     host?.stop();
     host = null;
-    expect((await get()).status).toBe(503);
+    const { status, body } = await get();
+    expect([status, (body as unknown as { action: string }).action]).toEqual([503, "start-host"]);
   });
 });

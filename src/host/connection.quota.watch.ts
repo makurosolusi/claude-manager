@@ -15,13 +15,15 @@ const EVERY_MS = 5 * MINUTE_MS;
 /** From this share used it is asked every minute, so a fast run does not jump past a warning. */
 const CLOSE_SHARE = 0.7;
 const UNSUPPORTED_MS = 360 * MINUTE_MS;
+/** A proxy whose numbers are this fresh still counts: while it is redeployed it answers 404 or a web page for a moment. */
+const COUNTED_MS = 10 * MINUTE_MS;
 /** A token the admin paused (403) may be lifted any time. */
 const PAUSED_MS = 30 * MINUTE_MS;
 /** A look asks the proxy again only when the last ask began this long ago. */
 const LOOK_EVERY_MS = 12_000;
 /** After no answer a look leaves the proxy alone this long. */
 const LOOK_RETRY_MS = MINUTE_MS;
-/** What a look waits for the proxy; the call goes on and is applied when it arrives. */
+/** What a look waits for the proxy; then it says how the last ask ended, and this one is applied when it arrives. */
 const LOOK_WAIT_MS = 2_500;
 const RETRY_TELEGRAM_MS = 10 * MINUTE_MS;
 /** A warning is taken back once the share is more than this many points under it, so it does not flap. */
@@ -270,8 +272,9 @@ export function quotaWatch(d: QuotaWatchDeps): QuotaWatch {
     const key = keyOf(lead);
     s.asked = now();
     s.marked = members.some(marked);
-    const answer = await fetchUsage(lead, { fetch: d.fetch });
+    const got = await fetchUsage(lead, { fetch: d.fetch });
     if (disposed) return "late";
+    const answer = got === "unsupported" && now() - Date.parse(d.port.quotaKept(lead)?.at ?? "") < COUNTED_MS ? "retry" : got;
     s.unsupported = answer === "unsupported" || answer === "paused";
     s.held = 0;
     if (answer === "unsupported") return (s.held = s.next = now() + UNSUPPORTED_MS), "untold";
@@ -337,8 +340,8 @@ export function quotaWatch(d: QuotaWatchDeps): QuotaWatch {
       const s = scheduleOf(keyOf(entry));
       if (!s.call && (now() - s.asked < LOOK_EVERY_MS || now() < s.held)) return s.told;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<ConnTold>((done) => void (timer = setTimeout(done, LOOK_WAIT_MS, "late")));
-      return Promise.race([ask(members, s), late]).finally(() => clearTimeout(timer));
+      const waited = new Promise<ConnTold>((done) => void (timer = setTimeout(() => done(s.told), LOOK_WAIT_MS)));
+      return Promise.race([ask(members, s), waited]).finally(() => clearTimeout(timer));
     },
     dispose: () => void (disposed = true),
   };
