@@ -89,6 +89,13 @@ describe("what clears the screen need", () => {
     expect(stored("r-old00000").resolved?.how).toBe("check");
   });
 
+  test("a report further back than the budget is cleared by a picture opened at the end of the file", () => {
+    rec();
+    const path = mgr([{ text: "x".repeat(5000) }, shot]);
+    expect(openRecords(KEY, { transcript: path, reply: "", now: T0 + 60_000, budget: 2000 })).toEqual([]);
+    expect(stored().resolved?.how).toBe("check");
+  });
+
   test("[unverified r-…] still clears it", () => {
     rec();
     expect(open(null, `Done, [unverified ${RID}]`)).toEqual([]);

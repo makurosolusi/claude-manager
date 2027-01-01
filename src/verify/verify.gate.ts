@@ -25,7 +25,11 @@ const GATE_READ_MAX_READS = 8;
 const BRIEF_HEAD_BYTES = 64 * 1024;
 /** A completion claim in the manager's reply, English and Indonesian (critic item 3). */
 export const COMPLETION_RE = /\b(?:done|fixed|merged|pass(?:ed|es)|complete[ds]?|selesai|beres|lulus)\b/i;
-/** Most manager-transcript bytes one gate pass reads across all open records; past it a record stays open and one stderr line says so. */
+/**
+ * Manager-transcript bytes one gate pass spends on whole reads (report to end) across all open records. A report further
+ * back is checked against the file's last this-many bytes, read once more per pass; if that leaves it open, one stderr
+ * line says so.
+ */
 export const GATE_READ_BUDGET_BYTES = 16 * 1024 * 1024;
 const DIFF_CMD = /\bgit\s+(?:-C\s+\S+\s+)?(?:diff|show)\b/;
 const UNCHECKED = "unchecked";
@@ -142,17 +146,26 @@ export function openRecords(key: string, o: { transcript: string | null; reply: 
   if (!waiting.length) return [];
   const size = fileSize(o.transcript);
   const byOffset = new Map<number, TraceEvent[]>();
-  let budget = o.budget ?? GATE_READ_BUDGET_BYTES;
+  const whole = o.budget ?? GATE_READ_BUDGET_BYTES;
+  let budget = whole;
   let skipped = 0;
-  /** Null when the read budget does not reach that far back. */
-  const eventsFrom = (offset: number): TraceEvent[] | null => {
-    if (!o.transcript || size <= offset) return [];
-    if (!byOffset.has(offset)) {
-      if (size - offset > budget) return null;
+  const readAt = (from: number): TraceEvent[] => {
+    if (!byOffset.has(from)) byOffset.set(from, traceEvents(o.transcript!, from));
+    return byOffset.get(from)!;
+  };
+  /** Events after `offset`, never before it; `partial` when what lies between `offset` and them was not read. */
+  const eventsFrom = (offset: number): { events: TraceEvent[]; partial: boolean } => {
+    if (!o.transcript || size <= offset) return { events: [], partial: false };
+    if (byOffset.has(offset)) return { events: readAt(offset), partial: false };
+    if (size - offset <= budget) {
       budget -= size - offset;
-      byOffset.set(offset, traceEvents(o.transcript, offset));
+      return { events: readAt(offset), partial: false };
     }
-    return byOffset.get(offset)!;
+    if (offset < size - whole) return { events: readAt(size - whole), partial: true };
+    // Within reach of the end but the budget is spent: the file's end would start before the report, so take the
+    // furthest-back read that starts after it.
+    const later = Math.min(...[...byOffset.keys()].filter((from) => from > offset));
+    return { events: byOffset.get(later) ?? [], partial: true };
   };
   // Open ones before given-up ones, each newest first (largest offset = shortest read), so the read budget covers as
   // many open records as it can. A picture opened after a report was also opened after every older one.
@@ -160,9 +173,7 @@ export function openRecords(key: string, o: { transcript: string | null; reply: 
   const at = new Date(now).toISOString();
   let look: { ref: string; offset: number } | null = null;
   for (const r of [...waiting].sort((a, b) => Number(!!a.resolved) - Number(!!b.resolved) || b.mgrOffset - a.mgrOffset)) {
-    const read = eventsFrom(r.mgrOffset);
-    if (!read && !r.resolved) skipped++;
-    const events = read ?? [];
+    const { events, partial } = eventsFrom(r.mgrOffset);
     const ref = lookOf(events);
     if (ref && (!look || r.mgrOffset > look.offset)) look = { ref, offset: r.mgrOffset };
     const res = resolutionOf(r, events, o.reply);
@@ -173,6 +184,7 @@ export function openRecords(key: string, o: { transcript: string | null; reply: 
       if (res && otherOpen(r)) next = clearNeed(next, "other", { ...res, at });
       if (look && r.mgrOffset <= look.offset && screenOpen(next)) next = clearNeed(next, "screen", { how: "check", ref: look.ref, at });
     }
+    if (partial && !next.resolved) skipped++;
     if (next === r) continue;
     writeRecord(next);
     updated.set(r.rid, next);

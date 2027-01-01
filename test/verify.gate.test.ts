@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { nodeTools } from "../src/nodes/nodes.mcp.ts";
 import { writeBeat } from "../src/policy/heartbeat.ts";
+import * as trace from "../src/supervise/worker.trace.ts";
 import { COMPLETION_RE, doneRefusal, GATE_REASON_MAX, openRecords, stopGate } from "../src/verify/verify.gate.ts";
 import { listRecords, readRecord, writeManagerMeta, writeRecord } from "../src/verify/verify.store.ts";
 import type { ReportRecord } from "../src/verify/verify.types.ts";
@@ -61,6 +62,72 @@ describe("resolutions", () => {
     }
     expect(lines.join("")).toContain("1 older report(s) not checked");
     expect(open(path)).toEqual([]); // the default budget covers it
+  });
+
+  describe("a report further back than the budget is checked against the end of the file", () => {
+    const BUDGET = 3000;
+    const filler: Step = { text: "x".repeat(5000) };
+    const run = (reply = "") => {
+      const lines: string[] = [];
+      const spy = spyOn(process.stderr, "write").mockImplementation((s: string | Uint8Array) => (lines.push(String(s)), true));
+      try {
+        const left = openRecords(KEY, { transcript: join(ctx.app, "mgr.jsonl"), reply, now: T0 + 60_000, budget: BUDGET }).map((r) => r.rid);
+        return { left, err: lines.join("") };
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    const testRun: Step = { bash: "bun test src/a.test.ts", out: bunOut(3) };
+
+    test("a matching test run there clears it; the half line the end begins in is ignored", () => {
+      rec();
+      mgr([filler, testRun]);
+      expect(run()).toEqual({ left: [], err: "" });
+      expect(readRecord(KEY, "r-aaaa1111")?.resolved?.how).toBe("check");
+    });
+
+    test.each([
+      ["a check only in the unread middle", [testRun, filler]],
+      ["nothing relevant at the end", [filler, { bash: "ls", out: "a" }]],
+    ] as [string, Step[]][])("%s: stays open, one stderr line", (_name, steps) => {
+      rec();
+      mgr(steps);
+      const { left, err } = run();
+      expect(left).toEqual(["r-aaaa1111"]);
+      expect(err.match(/1 older report\(s\) not checked/g)).toHaveLength(1);
+    });
+
+    test("[unverified r-…] at the end or in the reply clears it", () => {
+      rec();
+      rec({ rid: "r-bbbb2222", agentId: "bbbb2222cc" });
+      mgr([filler, { text: "[unverified r-aaaa1111]" }]);
+      expect(run("[unverified r-bbbb2222]")).toEqual({ left: [], err: "" });
+      expect(readRecord(KEY, "r-aaaa1111")?.resolved?.how).toBe("labelled-unverified");
+    });
+
+    test("three reports far back: the end is read once and all are judged", () => {
+      for (const n of [0, 1, 2]) rec({ rid: `r-0000000${n}`, agentId: `0000000${n}x`, mgrOffset: n });
+      const path = mgr([filler, testRun]);
+      const spy = spyOn(trace, "readTrace");
+      try {
+        expect(run().left).toEqual([]);
+        expect(spy.mock.calls.filter((c) => c[1] === Bun.file(path).size - BUDGET)).toHaveLength(1);
+        expect(spy.mock.calls.every((c) => c[1]! >= Bun.file(path).size - BUDGET)).toBe(true);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test("with the budget spent, a check before a report never clears it", () => {
+      mgr([filler, testRun]);
+      const between = Bun.file(join(ctx.app, "mgr.jsonl")).size;
+      mgr([{ text: "y".repeat(1500) }], true);
+      const newer = Bun.file(join(ctx.app, "mgr.jsonl")).size;
+      mgr([{ text: "z".repeat(800) }], true);
+      rec({ rid: "r-0000000a", agentId: "0000000ax", mgrOffset: newer });
+      rec({ mgrOffset: between }); // its own span fits the budget, but not what is left after the newer one
+      expect(run().left.sort()).toEqual(["r-0000000a", "r-aaaa1111"]);
+    });
   });
 
   test("[unverified r-…] in the reply or a manager message clears it as labelled-unverified", () => {
