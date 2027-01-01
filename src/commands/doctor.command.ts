@@ -149,7 +149,7 @@ export async function checkDesktop(
     const { grants } = await read();
     const yes = (b: boolean) => (b ? "yes" : "no");
     const all = grants.ax && grants.screen;
-    return [...old, { ok: all || "warn", label: `${DESKTOP_NAME}: on, helper ${version}, Accessibility ${yes(grants.ax)}, Screen Recording ${yes(grants.screen)}${all ? "" : ". Fix: open the dashboard's ${DESKTOP_NAME} page and follow the permission steps"}` }];
+    return [...old, { ok: all || "warn", label: `${DESKTOP_NAME}: on, helper ${version}, Accessibility ${yes(grants.ax)}, Screen Recording ${yes(grants.screen)}${all ? "" : `. Fix: open the dashboard's ${DESKTOP_NAME} page and follow the permission steps`}` }];
   } catch (err) {
     return [{ ok: "warn", label: `${DESKTOP_NAME}: on, helper ${version}, permissions unknown (${(err as Error).message}). ${fixRun("claude-manager service restart")}` }];
   }

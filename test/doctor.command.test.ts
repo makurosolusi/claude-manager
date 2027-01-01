@@ -41,7 +41,7 @@ test("the Desktop line: nothing when off; else version and permissions, or the p
   const line = async (read: () => Promise<DesktopStatus>, installed: string | null) => (await checkDesktop({ ...off, desktop: { enabled: true } }, read, () => installed, v))[0]!;
   expect(await checkDesktop(off, status(true, true))).toEqual([]);
   expect(await line(status(true, true), "aaaaaaaaaaaa")).toEqual({ ok: true, label: `${DESKTOP_NAME}: on, helper aaaaaaaaaaaa, Accessibility yes, Screen Recording yes` });
-  expect((await line(status(true, false), "aaaaaaaaaaaa")).label).toContain("Screen Recording no. Fix:");
+  expect(await line(status(true, false), "aaaaaaaaaaaa")).toEqual({ ok: "warn", label: "Hands-free: on, helper aaaaaaaaaaaa, Accessibility yes, Screen Recording no. Fix: open the dashboard's Hands-free page and follow the permission steps" });
   expect((await line(status(true, true), null)).label).toContain("helper app is missing. Fix:");
   expect(await line(status(true, true), "old")).toEqual({ ok: true, label: `${DESKTOP_NAME}: An older helper is still running; it is replaced by itself as soon as no question is open.` });
   const older = await checkDesktop({ ...off, desktop: { enabled: true } }, status(true, false), () => "old", v);
