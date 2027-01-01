@@ -40,6 +40,13 @@ export class DraftSaver {
     this.unkept = !kept && (this.cur.text !== "" || this.cur.images.length > 0);
   }
 
+  /** Words put at the end of the stored draft since this box last wrote it (a call or a conversation that could not send them, T-2760); null when there are none or the box holds something newer. */
+  added(): string | null {
+    if (this.held || !this.ready || sigOf(this.cur.text, this.cur.images) !== this.savedSig) return null;
+    const text = loadDraft(this.key, Date.now(), this.store)?.text ?? "";
+    return (text.startsWith(this.cur.text) && text.slice(this.cur.text.length).trim()) || null;
+  }
+
   /** The box was emptied by a send that is not settled yet. */
   hold(): void { this.held = true; this.unkept = false; }
 

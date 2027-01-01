@@ -1,6 +1,6 @@
 // T-1774: a chat shown again runs its effects anew; what he picked, typed or removed there stays.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { Activity } from "react";
+import { Activity, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { useActiveData, type ActiveData } from "../src/web/components/workspace.active.data.tsx";
@@ -136,4 +136,29 @@ test("a draft's pictures are put back once, not again each time the page shows",
     await settle();
   }
   expect(restores).toBe(1);
+});
+
+// T-2760: a call that could not be sent from another page says "your words are kept in the chat box"; the box behind it stays mounted.
+test("words left in the draft while the box was hidden are in the box when it shows again, after his own and once", async () => {
+  const key = chatDraftKey("c8");
+  const attach = { items: [], restore: () => 0 };
+  const got: string[] = [];
+  function Box() {
+    const [text, setText] = useState("mine");
+    got.push(text);
+    useChatDraft(key, text, attach, [], (words) => setText((cur) => `${cur}\n\n${words}`));
+    return null;
+  }
+  const box = <Box />;
+  const show = async (mode: "visible" | "hidden") => { flushSync(() => root.render(<Activity mode={mode}>{box}</Activity>)); await settle(); };
+  await show("visible");
+  await show("hidden");
+  expect(JSON.parse(saved.get("cm.draft." + key)!).text).toBe("mine");
+  saveDraft(key, "mine\n\nCheck the plan.", []);
+  await show("visible");
+  expect(got.at(-1)).toBe("mine\n\nCheck the plan.");
+  await show("hidden");
+  expect(JSON.parse(saved.get("cm.draft." + key)!).text).toBe("mine\n\nCheck the plan.");
+  await show("visible");
+  expect(got.at(-1)).toBe("mine\n\nCheck the plan.");
 });

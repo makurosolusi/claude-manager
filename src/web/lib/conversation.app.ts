@@ -10,6 +10,7 @@ import { callNameOf } from "@/lib/manager.callname.ts";
 import { getManagerRows } from "@/lib/managers.list.store.ts";
 import { chatDraftKey, loadDraft, saveDraft } from "@/lib/chat.draft.ts";
 import { ManagersApiError, NotConfirmedError, sendUntilLanded } from "@/lib/managers.client.ts";
+import { words } from "../../lang/lang.ts";
 import { sendWorkspaceMessage, type Spoken } from "@/lib/workspace.client.ts";
 import { isWorking } from "@/lib/workspace.sidebar.model.ts";
 import { withNote } from "@/lib/quick.client.ts";
@@ -105,14 +106,19 @@ export function sendTo(id: string, text: string, spoken: Spoken = true): void | 
 /** Waits between asks (ms): about 30 s in all, so a host that restarts (back in 10 to 20 s) still gets the words. */
 export const SEND_WAITS_MS: readonly number[] = [1000, 2000, 4000, 8000, 15000];
 
+const WHY = words(
+  { signedOut: (s: number) => `Not signed in (${s}).`, network: "Network down (no answer).", restarting: (s: number) => `The dashboard is restarting (${s}).` },
+  { signedOut: (s) => `Anda belum masuk (${s}).`, network: "Jaringan putus (tidak ada jawaban).", restarting: (s) => `Dashboard sedang dimulai ulang (${s}).` },
+);
+
 /** Why a send failed, in plain words with the HTTP status when there is one. */
 export function sendWhy(err: unknown): string {
   const e = err instanceof NotConfirmedError && err.cause ? err.cause : err;
   if (!(e instanceof ManagersApiError)) return `${e instanceof Error ? e.message : String(e)}.`;
   const s = e.status;
-  if (s === 401 || s === 403) return `Not signed in (${s}).`;
-  if (s === 0) return "Network down (no answer).";
-  if (s === 502 || s === 503 || s === 504 || e.startHost) return `The dashboard is restarting (${s}).`;
+  if (s === 401 || s === 403) return WHY().signedOut(s);
+  if (s === 0) return WHY().network;
+  if (s === 502 || s === 503 || s === 504 || e.startHost) return WHY().restarting(s);
   return `${e.serverMessage} (${s}).`;
 }
 

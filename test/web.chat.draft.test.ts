@@ -172,3 +172,22 @@ test("the box is not saved without the stored images until they are back", () =>
   a.flush();
   expect(loadDraft("chat:a", Date.now(), s)?.text).toBe("t!");
 });
+
+test("words added to the stored draft are told apart from a draft that is another one, and from a box that holds something newer", () => {
+  const s = memory();
+  const box = new DraftSaver("chat:a", s);
+  expect(box.added()).toBeNull(); // nothing stored
+  saveDraft("chat:a", "Check the plan.", [], Date.now(), s);
+  expect(box.added()).toBe("Check the plan.");
+  box.update("mine", []);
+  expect(box.added()).toBeNull(); // typed since: not saved yet
+  box.flush();
+  expect(box.added()).toBeNull();
+  saveDraft("chat:a", "mine\n\nCheck the plan.", [], Date.now(), s);
+  expect(box.added()).toBe("Check the plan.");
+  saveDraft("chat:a", "another tab's", [], Date.now(), s);
+  expect(box.added()).toBeNull();
+  box.update("", []);
+  box.hold(); // a send on its way: its own words are still stored
+  expect(box.added()).toBeNull();
+});

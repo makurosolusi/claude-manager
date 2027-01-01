@@ -15,8 +15,9 @@ export function initialDraftText(key: string | undefined): string {
 /**
  * Keeps the message box's text and staged images saved under `key` (debounced, and on unmount and pagehide), puts the saved images
  * back on mount, and forgets the draft once a send succeeded. Without a `key` it does nothing.
+ * `onAdded`: the box shows again and others put these words into its draft meanwhile; they belong after what it holds.
  */
-export function useChatDraft(key: string | undefined, text: string, attach: Pick<ReturnType<typeof useAttachments>, "items" | "restore">, pasted: readonly string[] = []) {
+export function useChatDraft(key: string | undefined, text: string, attach: Pick<ReturnType<typeof useAttachments>, "items" | "restore">, pasted: readonly string[] = [], onAdded?: (words: string) => void) {
   // The cards go in after the marks are renumbered: what he pasted is never rewritten.
   const typed = draftOf(text, attach.items);
   const box = { ...typed, text: withPasted(typed.text, pasted) };
@@ -39,6 +40,8 @@ export function useChatDraft(key: string | undefined, text: string, attach: Pick
     return () => clearTimeout(t);
   }, [JSON.stringify(box)]);
   useEffect(() => {
+    const added = s?.added();
+    if (added) onAdded?.(added);
     addEventListener("pagehide", save);
     return () => { removeEventListener("pagehide", save); save(); };
   }, []);

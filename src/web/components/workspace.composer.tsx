@@ -236,7 +236,7 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
   /** Words the browser hears while the owner speaks: shown after the typed text, dimmed; the server's text takes their place. */
   const [live, setLive] = useState("");
   useEffect(() => { if (!text.trim()) setDictated(false); }, [text]);
-  const draft = useChatDraft(draftKey, text, attach, pasted.texts);
+  const draft = useChatDraft(draftKey, text, attach, pasted.texts, (words) => setText((cur) => (cur ? `${cur}\n\n${words}` : words)));
   const ref = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const marks = usePictureMarks({ box: ref, text, setText, dictating: live !== "", attach, onLongPaste: pasted.add });
