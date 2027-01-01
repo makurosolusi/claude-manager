@@ -61,7 +61,7 @@ const SAY = words(
   {
     deaf: (why) => `Panggilan “hai manager” sedang tidak bisa didengar. ${why}`,
     unwritten: (why) => `Ucapan Anda setelah panggilan tidak bisa dituliskan. ${why}`,
-    nobody: "Belum ada manager untuk menerima ini. Buka sebuah chat dulu.",
+    nobody: "Belum ada manager tujuan kirim. Buka sebuah chat dulu.",
     unsent: (why) => `Belum terkirim, kata-kata Anda disimpan di kotak chat.${why && ` ${why}`}`,
   },
 );

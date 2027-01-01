@@ -132,7 +132,7 @@ test("a send that fails is told, and so is nobody to send to", async () => {
   off();
   setCurrentLang("id");
   await call("Hai manager, cek ini");
-  expect(getWake().note?.text).toBe("Belum ada manager untuk menerima ini. Buka sebuah chat dulu.");
+  expect(getWake().note?.text).toBe("Belum ada manager tujuan kirim. Buka sebuah chat dulu.");
   dismissWakeNote();
   expect(getWake()).toEqual({ on: true, state: "waiting", note: null });
 });

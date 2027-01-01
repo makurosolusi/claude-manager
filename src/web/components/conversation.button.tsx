@@ -30,7 +30,7 @@ export function useConversation({ managerId, send, working, onLive }: { managerI
   const app = useAppConversation();
   const lent = useRef({ send, working, onLive });
   lent.current = { send, working, onLive };
-  useEffect(() => (managerId ? attachChat(managerId, { send: (t) => lent.current.send(t), working: () => lent.current.working, onLive: (t) => lent.current.onLive?.(t) }) : undefined), [managerId]);
+  useEffect(() => (managerId ? attachChat(managerId, { send: (t, spoken) => lent.current.send(t, spoken), working: () => lent.current.working, onLive: (t) => lent.current.onLive?.(t) }) : undefined), [managerId]);
   useLayoutEffect(() => (managerId ? drawChat(managerId) : undefined), [managerId]);
   // It was on before this page loaded (a reload): one click resumes it (the browser needs the click for the mic and the sound).
   const [resumable, setResumable] = useState(() => !!managerId && resumeLeft(managerId) > 0);

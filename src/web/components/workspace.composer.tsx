@@ -82,7 +82,7 @@ const SAY = words(
     signs: { "@": "Manager dan file", "#": "Tugas, catatan, laporan", "/": "Perintah dan skill" },
     usePicture: "memakai gambar itu lagi", makeFileWhat: "menjadikannya lampiran",
     pastedChanged: "Belum terkirim: teks tempelan berubah saat sedang disimpan. Kirim lagi.",
-    unkept: "Terlalu besar untuk disimpan sebagai draf. Teksnya tetap di sini sampai Anda mengirimnya atau menutup halaman ini.",
+    unkept: "Terlalu besar untuk disimpan sebagai draf. Teksnya tetap di sini sampai Anda kirim atau halaman ini Anda tutup.",
     tooLong: (n) => `Pesan ini kelebihan ${fmtInt(n)} karakter.`,
     drop: "Lepaskan file untuk menambahkannya ke chat", add: "Tambahkan ke pesan", addFiles: "Tambah file", upload: "Upload file atau gambar", mention: "Sebut file proyek", onScreen: "Di layar", onScreenHint: "mouse dan keyboard",
     asideTip: "Pertanyaan singkat. Pekerjaan tetap berjalan, dan manager tidak melihatnya.", aside: "Tanya di samping",
