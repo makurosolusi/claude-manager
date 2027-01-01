@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { agentOf, desktopCommand, readSvg, runDesktop, type DesktopIo } from "../src/commands/desktop.command.ts";
 import { OLD_DASHBOARD } from "../src/desktop/desktop.controls.ts";
+import { JOB_AGAIN, JOB_RUNS } from "../src/desktop/desktop.job.words.ts";
 import { lookText } from "../src/desktop/desktop.look.ts";
 import type { ActResult, AgentCall, JobView, RunView, Snap } from "../src/desktop/desktop.types.ts";
 import { unsureText } from "../src/desktop/desktop.words.ts";
@@ -118,19 +119,26 @@ describe("job", () => {
     expect(f.out.join("\n")).toContain("still working; go on with: claude-manager desktop job --more");
   });
 
-  test("exit codes of an end: 1 for FAIL and the owner's Stop, 75 when it passes by itself, 0 for --stop", async () => {
-    for (const [end, code] of [[{ done: false, text: "no" }, 1], [{ done: false, text: "no", why: "stopped" }, 1], [{ done: false, text: "no", why: "locked" }, 75]] as const) expect(await runDesktop(["job", "x"], fake([over(end)]).io)).toBe(code);
+  test("exit codes of a job that is over: 0 when done, 1 when not, never 75 whatever ended it; 0 for --stop", async () => {
+    expect(await runDesktop(["job", "x"], fake([over({ done: true, text: "yes" })]).io)).toBe(0);
+    for (const why of [undefined, "stopped", "locked", "paused", "busy", "asking", "away", "permission"] as const) expect(await runDesktop(["job", "x"], fake([over({ done: false, text: "no", ...(why && { why }) })]).io)).toBe(1);
     const f = fake([over({ done: false, text: "ended" })]);
     expect(await runDesktop(["job", "--stop"], f.io)).toBe(0);
     expect(f.sent as unknown[]).toEqual([{ agent: who, do: "job-stop" }]);
   });
 
-  test("refusals: busy is 75, no such job 1, an older dashboard is told apart", async () => {
-    for (const [refused, message, code, said] of [["busy", "Beta is using the Mac.", 75, "Beta is using the Mac."], ["see-first", "There is no such job.", 1, "There is no such job."], ["bad-input", "do: expected see, look, picture, act, run, rest, more, yes, wait or release. Correct it.", 1, OLD_DASHBOARD]] as const) {
+  test("refusals: what passes by itself is 75 and says how to begin again, no such job 1, an older dashboard is told apart", async () => {
+    const [may, never] = ["Only the owner can fix it.", "There is no such job."];
+    for (const [refused, message, code, said] of [
+      ["busy", "Beta is using the Mac.", 75, ["Beta is using the Mac.", JOB_AGAIN]], ["paused", "The owner has the mouse.", 75, ["The owner has the mouse.", JOB_AGAIN]],
+      ["busy", JOB_RUNS, 75, [JOB_RUNS]], ["permission", may, 75, [may]], ["see-first", never, 1, [never]],
+      ["bad-input", "do: expected see, look, picture, act, run, rest, more, yes, wait or release. Correct it.", 1, [OLD_DASHBOARD]],
+    ] as const) {
       const f = fake([{ ok: false, refused, message }]);
       expect(await runDesktop(["job", "x"], f.io)).toBe(code);
-      expect(f.err).toEqual([said]);
+      expect(f.err).toEqual([...said]);
     }
+    expect(JOB_AGAIN).toContain("claude-manager desktop wait");
   });
 
   test("--json: the job as data, with the picture's path; a dashboard that is gone in the middle leaves the way back", async () => {

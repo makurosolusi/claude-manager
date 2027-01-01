@@ -9,7 +9,7 @@ import type { Api } from "../control/control.types.ts";
 import { readClaim } from "../desktop/desktop.claim.ts";
 import { OLD_DASHBOARD, withNeeds } from "../desktop/desktop.controls.ts";
 import { badInput, BEHIND_ONLY } from "../desktop/desktop.gate.ts";
-import { badGoal, JOB_MORE, jobText } from "../desktop/desktop.job.words.ts";
+import { badGoal, JOB_AGAIN, JOB_MORE, JOB_RUNS, jobText } from "../desktop/desktop.job.words.ts";
 import { lookText, runText, screenText } from "../desktop/desktop.look.ts";
 import { parseSteps, readPlace } from "../desktop/desktop.steps.ts";
 import { type Act, type ActResult, type Agent, type AgentCall, type Box, type Claim, type JobCall, type JobView, type Place, type Point, type Reason, type RunView, type ScreenView, type Snap, YES_MS } from "../desktop/desktop.types.ts";
@@ -412,7 +412,12 @@ async function job(agent: Agent, parsed: Parsed, io: DesktopIo): Promise<number>
       if (view) io.err(`The job may be still working; go on with: ${JOB_MORE}`);
       throw err;
     }
-    if (!r.ok) return printRefusal(ofAge(call, r), io);
+    if (!r.ok) {
+      const code = printRefusal(ofAge(call, r), io);
+      // Its own running job (JOB_RUNS) says how to go on itself, and for a permission no wait helps.
+      if (call.do === "job" && ("held" in r || (WAITABLE.has(r.refused) && !r.elsewhere && r.message !== JOB_RUNS))) io.err(JOB_AGAIN);
+      return code;
+    }
     if (!r.job) throw noResult(`desktop ${call.do}: the dashboard answered`);
     view = r.job;
     call = { agent, do: "job-more", job: view.id };
@@ -422,7 +427,7 @@ async function job(agent: Agent, parsed: Parsed, io: DesktopIo): Promise<number>
   if (parsed.values.json) printJson({ ...shown, ...(snap && { snap }) }, io);
   else io.out(jobText({ ...shown, ...(snap && { snap }) }, snap?.image ?? null));
   const { end } = shown;
-  if (!end || (end.why && LATER.has(end.why))) return LATER_EXIT;
+  if (!end) return LATER_EXIT; // over, it is not one to go on with, whatever ended it
   return end.done || first.do === "job-stop" ? 0 : 1;
 }
 

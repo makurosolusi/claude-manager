@@ -20,6 +20,9 @@ export const JOB_TOO_MANY = "The job was not done after many tries.";
 export const JOB_NO_SESSION = "The Claude session for this job did not answer twice. Do it yourself with `claude-manager desktop see` and `do`.";
 export const JOB_NO_STEPS = "The Claude session gave no step and no result twice. Do it yourself with `claude-manager desktop see` and `do`.";
 export const JOB_BROKE = "The job broke off by a fault in the dashboard. Look with `claude-manager desktop see` before you do anything else.";
+/** After a refusal that passes by itself. */
+export const JOB_AGAIN = "The job did not begin. Run `claude-manager desktop wait`, then the same job again.";
+export const unchecked = (said: string): string => `The session says it is done, but no window could be seen at the end, so nobody checked it: ${said}`;
 export const failedTwice = (step: string, why: string): string => `The same step failed twice: ${step}. ${why}`;
 
 export const JOB_SYSTEM = `You work on a Mac for an agent. You get a job and what the window shows, and answer with the next steps, one per line, nothing else: no comment, no code block.

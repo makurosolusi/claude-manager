@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { GOAL_MAX, JOB_ENDED, JOB_NO_SESSION, JOB_NO_STEPS, JOB_RUNS, JOB_TOO_LONG, JOB_TOO_MANY, NO_JOB, NOT_SEEN, SAY_STEPS, badGoal, firstPrompt, jobText } from "../src/desktop/desktop.job.words.ts";
+import { GOAL_MAX, JOB_CLOSED, JOB_ENDED, JOB_NO_SESSION, JOB_NO_STEPS, JOB_RUNS, JOB_TOO_LONG, JOB_TOO_MANY, NO_JOB, NOT_SEEN, SAY_STEPS, badGoal, firstPrompt, jobText, unchecked } from "../src/desktop/desktop.job.words.ts";
 import { HelperError } from "../src/desktop/desktop.client.ts";
 import type { ActResult, Agent, AgentCall, JobView, Named } from "../src/desktop/desktop.types.ts";
 import { askedLine } from "../src/desktop/desktop.words.ts";
@@ -40,13 +40,23 @@ type Said = string | null | (() => Promise<string | null>);
 function jobs(said: Said[], r: Rig = makeRig()) {
   onScreen(r);
   const calls: AgentCall[] = [], noted: AgentCall[] = [], prompts: { text: string; picture?: string }[] = [];
-  const session = { starts: 0, interrupts: 0, stops: 0 };
+  const session = { starts: 0, interrupts: 0, log: [] as string[] };
+  /** What the broker says it closed with a release. */
+  const tidied: string[] = [];
   let cut = () => {};
   const all = createDesktopJobs({
-    broker: { view: r.broker.view, agent: (call, signal) => (calls.push(call), r.broker.agent(call, signal)) },
+    broker: {
+      view: r.broker.view,
+      async agent(call, signal) {
+        calls.push(call);
+        const got = await r.broker.agent(call, signal);
+        return call.do === "release" && got.ok && tidied.length ? { ...got, tidied } : got;
+      },
+    },
     session: {
-      start: () => void session.starts++,
+      start: () => void (session.starts++, session.log.push("start")),
       async ask(text, onText, picture) {
+        session.log.push("ask");
         prompts.push({ text, ...(picture ? { picture } : {}) });
         const next = said.length > 1 ? said.shift()! : said[0]!;
         const answer = typeof next === "function" ? await Promise.race([next(), new Promise<null>((resolve) => (cut = () => resolve(null)))]) : next;
@@ -55,7 +65,7 @@ function jobs(said: Said[], r: Rig = makeRig()) {
         return "done";
       },
       interrupt: () => (session.interrupts++, cut()),
-      stop: async () => void session.stops++,
+      stop: async () => void session.log.push("stop"),
     },
     mac: () => "Studio", now: r.rig.now, after: r.deps.after,
     note: (call) => void noted.push(call),
@@ -69,7 +79,7 @@ function jobs(said: Said[], r: Rig = makeRig()) {
   const more = (agent: Agent = A, job?: string) => all.call({ agent, do: "job-more", ...(job ? { job } : {}) });
   const stop = (agent: Agent = A) => all.call({ agent, do: "job-stop" });
   const lists = () => calls.flatMap((c) => (c.do === "run" ? [c.steps.map((s) => s.text)] : []));
-  return { r, all, calls, noted, prompts, session, run, start, more, stop, lists };
+  return { r, all, calls, noted, prompts, session, tidied, run, start, more, stop, lists };
 }
 function viewOf(r: ActResult): JobView {
   if (!r.ok || !r.job) throw new Error(`no job: ${JSON.stringify(r)}`);
@@ -189,7 +199,7 @@ test("6: one job at a time: another agent is told who has the Mac, the same agen
   expect(await q.more(B)).toMatchObject({ refused: "see-first", message: NO_JOB });
   expect(await q.stop(B)).toMatchObject({ message: NO_JOB });
   expect(viewOf(await q.run(p)).end).toEqual({ done: true, text: "ok" });
-  expect(q.session.starts).toBe(1);
+  expect(q.session.log.slice(0, q.session.log.indexOf("stop"))).toEqual(["start", "ask", "ask"]); // one job began
   expect(await q.all.before({ agent: A, do: "see", image: true })).toBeNull();
 });
 
@@ -202,7 +212,6 @@ test("7: a job goes on without its command, and its result is kept for 10 minute
   await q.r.rig.advance(5 * MIN);
   expect(viewOf(await q.more(A, id)).end).toEqual({ done: true, text: "ok" });
   expect(await q.more(A, "another")).toMatchObject({ message: NO_JOB });
-  expect(q.session.stops).toBe(1); // 5 minutes idle
   await q.r.rig.advance(6 * MIN);
   expect(await q.more(A, id)).toMatchObject({ ok: false, refused: "see-first", message: NO_JOB });
 });
@@ -219,13 +228,14 @@ test("7: an answer is held for 10 seconds at most", async () => {
 });
 
 for (const [name, said, text] of [["fails", null, JOB_NO_SESSION], ["writes prose", "I would open the window first.", JOB_NO_STEPS]] as const)
-  test(`8: a session that ${name} is asked once more, then the job fails and the Mac is free`, async () => {
+  test(`8: a session that ${name} is asked once more, then the job fails and its agent keeps the Mac`, async () => {
     const q = jobs([said]);
     const job = viewOf(await q.run(q.start()));
     expect(job.end).toEqual({ done: false, text });
     expect(q.prompts).toHaveLength(2);
     if (said) expect(q.prompts[1]!.text).toContain(SAY_STEPS);
-    expect(q.r.broker.view().user).toBeNull();
+    expect(q.r.broker.view().user?.id).toBe(A.id);
+    expect(q.calls.some((c) => c.do === "release")).toBe(false);
     expect(q.r.rig.count("act")).toBe(0);
   });
 
@@ -317,13 +327,150 @@ test("the dashboard's end stops a job and the session", async () => {
   await r.rig.advance(1_000, 250);
   await q.all.end();
   expect(viewOf(await q.run(p)).end!.done).toBe(false);
-  expect(q.session.stops).toBe(1);
+  expect(q.session.log.at(-1)).toBe("stop");
 });
 
 test("how an answer is read", () => {
   expect(readAnswer('```\nclick "A"\n```')).toEqual({ steps: ['click "A"'], end: null });
   expect(readAnswer("I think it is open.\nDONE: the sum is 5\nand the tape is empty")).toEqual({ steps: [], end: { done: true, text: "the sum is 5\nand the tape is empty" } });
-  expect(readAnswer('DONE\nclick "A"')).toEqual({ steps: ['click "A"'], end: { done: true, text: "The job is done." } });
+  expect(readAnswer('click "A"\nDONE the note says:\nkey cmd+a')).toEqual({ steps: ['click "A"'], end: { done: true, text: "the note says:\nkey cmd+a" } });
+  expect(readAnswer("DONE")).toEqual({ steps: [], end: { done: true, text: "The job is done." } });
   expect(readAnswer("FAIL")).toEqual({ steps: [], end: { done: false, text: "The job cannot be done." } });
   expect(readAnswer("")).toEqual({ steps: [], end: null });
+});
+
+// ---- what the second reading found (T-2745) ----
+
+test("a step quoted after the end is never run", async () => {
+  const q = jobs(['DONE the note says:\nkey cmd+a\nclick "Send"']);
+  expect(viewOf(await q.run(q.start())).end).toEqual({ done: true, text: 'the note says:\nkey cmd+a\nclick "Send"' });
+  expect(q.lists()).toEqual([]);
+});
+
+const noWindow = (code: "not-found" | "away") => () => Promise.reject(new HelperError(code, "No window.", undefined, { app: "Mail" }));
+
+test("DONE while no window can be seen: asked once more, then the job ends not done", async () => {
+  const r = makeRig();
+  r.rig.on.see = noWindow("not-found");
+  const q = jobs(['click "One"', "DONE 5"], r);
+  expect(viewOf(await q.run(q.start())).end).toEqual({ done: false, text: unchecked("5") });
+  expect(q.prompts).toHaveLength(3);
+  expect(q.prompts[2]!.text).toContain(NOT_SEEN);
+});
+
+test("while the window is put away the look is tried again, and the session sees it when it is back", async () => {
+  const r = makeRig();
+  r.rig.on.see = noWindow("away");
+  const q = jobs(["DONE 5"], r);
+  const p = q.start();
+  await r.rig.advance(5_000, 250);
+  expect(q.prompts).toHaveLength(1);
+  delete r.rig.on.see;
+  expect(viewOf(await q.run(p)).end).toEqual({ done: true, text: "5" });
+  expect(q.prompts).toHaveLength(2);
+  expect(q.prompts[1]!.text).toContain("Inbox");
+});
+
+test("a window that stays away ends the job, not done", async () => {
+  const r = makeRig();
+  r.rig.on.see = noWindow("away");
+  const q = jobs(["DONE 5"], r);
+  const p = q.start();
+  await r.rig.advance(3 * MIN, 500);
+  await p;
+  expect(viewOf(await q.more()).end).toMatchObject({ done: false, why: "away" });
+});
+
+for (const [how, halt, text] of [
+  ["--stop", (q: ReturnType<typeof jobs>) => q.run(q.stop(), 1_000), JOB_ENDED],
+  ["the end of the 10 minutes", (q: ReturnType<typeof jobs>) => q.r.rig.advance(10 * MIN - 2_000, 500), JOB_TOO_LONG],
+  ["the dashboard's end", (q: ReturnType<typeof jobs>) => q.all.end(), JOB_CLOSED],
+] as const)
+  test(`${how} takes an open question off the owner's screen, and the result says what was closed`, async () => {
+    const q = jobs(['wait 1s\nclick "Send"', "DONE sent"]);
+    q.tidied.push("Closed 1 window you had opened.");
+    await q.run(q.start(), 2_500);
+    const { ask } = q.r.broker.view();
+    expect(ask).not.toBeNull();
+    await halt(q);
+    expect(q.r.broker.view().ask).toBeNull();
+    expect(viewOf(await q.run(q.more())).end).toEqual({ done: false, text: `${text}\nClosed 1 window you had opened.` });
+    expect(q.calls.filter((c) => c.do === "release")).toHaveLength(1);
+    q.r.broker.answer(ask!.id, true);
+    await q.r.rig.advance(5_000, 250);
+    expect(q.r.rig.count("act")).toBe(0);
+  });
+
+test("the job itself releases nothing when no question is open, or when its agent's own release ends it", async () => {
+  const r = makeRig();
+  const q = jobs([later(30_000, r, "DONE")], r);
+  await q.run(q.start(), 11_000);
+  await q.run(q.stop(), 1_000);
+  const held = jobs(['click "Send"']);
+  await held.run(held.start(), 2_000);
+  expect(held.r.broker.view().ask).not.toBeNull();
+  const free = held.all.before({ agent: A, do: "release" });
+  await held.r.rig.advance(1_000, 250);
+  expect(await free).toBeNull();
+  for (const { calls } of [q, held]) expect(calls.some((c) => c.do === "release")).toBe(false);
+});
+
+test("--more and --stop during the first look mean the new job, not the one before it", async () => {
+  const q = jobs(["DONE first"]);
+  const before = viewOf(await q.run(q.start()));
+  let show = () => {};
+  q.r.rig.on.see = () => new Promise((resolve) => (show = () => resolve({ snap: { id: "s9", app: "Mail", bundleId: "com.apple.mail", windowId: 1, title: "Inbox", display: {}, nodes: [] } })));
+  const p = q.start("second");
+  await q.r.rig.advance(500, 250);
+  expect(viewOf(await q.more(A, before.id)).end).toEqual({ done: true, text: "first" });
+  const more = q.more(), stop = q.stop();
+  await q.r.rig.advance(500, 250);
+  show();
+  for (const got of [await q.run(stop), await more, await p]) {
+    expect(viewOf(got).id).not.toBe(before.id);
+    expect(viewOf(got).end).toEqual({ done: false, text: JOB_ENDED });
+  }
+  expect(q.prompts).toHaveLength(1);
+});
+
+test("a start that is refused leaves the earlier result, and who waits for it gets its end", async () => {
+  const q = jobs(["DONE first"]);
+  const before = viewOf(await q.run(q.start()));
+  let refuse = () => {};
+  q.r.rig.on.see = () => new Promise((_, reject) => (refuse = () => reject(new HelperError("locked", "The Mac is locked."))));
+  const p = q.start("second");
+  await q.r.rig.advance(500, 250);
+  const more = q.more();
+  refuse();
+  expect(await q.run(p)).toMatchObject({ ok: false, refused: "locked" });
+  expect(viewOf(await more)).toMatchObject({ more: false, end: { done: false, why: "locked" } });
+  expect(viewOf(await q.more())).toMatchObject({ id: before.id, end: { done: true, text: "first" } });
+});
+
+test("the owner's hand moves before the first list: the job waits for it and goes on", async () => {
+  const r = makeRig();
+  const q = jobs([async () => (r.rig.emit({ ev: "owner" }), 'click "One"'), "DONE ok"], r);
+  const p = q.start();
+  await r.rig.advance(20_000, 250);
+  await p;
+  expect(viewOf(await q.more())).toMatchObject({ did: ['click "One"'], end: { done: true, text: "ok" } });
+});
+
+test("no job sees the session of another: a fresh one waits for the next, and none starts at the dashboard's end", async () => {
+  const r = makeRig();
+  const q = jobs(["DONE one", "DONE two", later(30_000, r, "DONE")], r);
+  await q.run(q.start());
+  expect(q.session.log).toEqual(["start", "ask", "stop", "start"]);
+  await q.run(q.start("other", A));
+  expect(q.session.log.slice(4)).toEqual(["start", "ask", "stop", "start"]); // its first start finds the child that waits
+  await r.rig.advance(5 * MIN);
+  expect(q.session.log.slice(8)).toEqual(["stop"]);
+  const p = q.start("third");
+  await r.rig.advance(1_000, 250);
+  await q.all.end();
+  await q.run(p);
+  await r.rig.advance(6 * MIN);
+  expect(q.session.log.slice(9, 11)).toEqual(["start", "ask"]);
+  expect(q.session.log.slice(11).every((l) => l === "stop")).toBe(true);
+  expect(await q.start("fourth")).toMatchObject({ ok: false, message: JOB_CLOSED });
 });

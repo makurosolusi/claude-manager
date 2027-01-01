@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { HelperError } from "../src/desktop/desktop.client.ts";
-import type { AgentCall, Named } from "../src/desktop/desktop.types.ts";
-import { createQuickSteps, type QuickRound, type QuickStepsDeps } from "../src/server/quick.steps.ts";
-import { A, makeRig, MIN, NEVER, probeOf, type Rig, see, settle } from "./desktop.rig.ts";
+import type { Agent, AgentCall, Named } from "../src/desktop/desktop.types.ts";
+import { createQuickSteps, QUICK_AGENT, type QuickRound, type QuickStepsDeps } from "../src/server/quick.steps.ts";
+import { A, B, makeRig, MIN, NEVER, probeOf, type Rig, see, settle } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Spoken step lines on the real broker with a fake helper and clock. The numbers are the cases of the brief (task #504).
@@ -391,6 +391,32 @@ test("steps for another agent run and look as that agent, and leave the Mac to i
   await order.end();
   expect(calls.every((c) => c.agent === A && c.do !== "release")).toBe(true);
   expect(r.broker.view().user?.id).toBe(A.id);
+});
+
+/** One list of `agent` (missing: a spoken order) as its first, while something is in its way for 4 s. */
+async function firstList(agent: Agent | undefined, inWay: "busy" | "paused", waitMs?: number) {
+  const r = makeRig();
+  onScreen(r);
+  await see(r, inWay === "busy" ? B : (agent ?? QUICK_AGENT));
+  if (inWay === "paused") r.rig.emit({ ev: "owner" });
+  const order = createQuickSteps({ broker: r.broker, mac: () => "Studio", after: r.deps.after, agent, waitMs }).order();
+  order.add('click "One"');
+  const round = order.rest(true);
+  await r.rig.advance(4_000, 250);
+  const waited = pressed(r) === 0;
+  if (inWay === "busy" && waitMs === undefined) await r.broker.agent({ agent: B, do: "release" });
+  await r.rig.advance(12_000, 250);
+  return { waited, round: await round };
+}
+
+for (const inWay of ["busy", "paused"] as const)
+  test(`the first list of another agent waits while it is ${inWay}; a spoken order ends at once`, async () => {
+    expect(await firstList(A, inWay)).toMatchObject({ waited: true, round: { did: ['click "One"'], left: [], why: null } });
+    expect((await firstList(undefined, inWay)).round).toMatchObject({ did: [], left: ['click "One"'], why: inWay });
+  });
+
+test("the first list of another agent waits no longer than it may", async () => {
+  expect((await firstList(A, "busy", 6_000)).round).toMatchObject({ did: [], left: ['click "One"'], why: "busy", who: B.name });
 });
 
 test("a look does not release the Mac under an order that holds it", async () => {

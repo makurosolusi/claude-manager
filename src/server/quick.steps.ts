@@ -43,7 +43,7 @@ export interface QuickStepsDeps {
   after(ms: number, fn: () => void): () => void;
   /** Whose steps they are; missing: the quick agent. Any other keeps the Mac afterwards, as after its own `desktop do`. */
   agent?: Agent;
-  /** How long a list that began waits for the owner, another agent or its window; missing: `WAIT_MAX_MS`. */
+  /** How long a list waits for the owner, another agent or its window; missing: `WAIT_MAX_MS`. Without `agent` only one that began waits. */
   waitMs?: number;
 }
 
@@ -232,7 +232,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
           return "front";
         }
         const hand = how.typed && reason === "paused" && !moved;
-        if (!waitable(no) || (!started && !hand)) return reason;
+        if (!waitable(no) || (!started && !hand && !d.agent)) return reason;
         const most = hand ? HAND_MAX_MS : (d.waitMs ?? WAIT_MAX_MS);
         for (;;) {
           const ms = "refused" in no && no.refused === "away" ? AWAY_POLL_MS : POLL_MS;
@@ -262,7 +262,9 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
     /** Why nothing may be sent at all. The rest the broker refuses itself. */
     function closedMac(): QuickWhy | null {
       const { state } = d.broker.view();
-      if (state === "off" || state === "unsupported" || state === "locked" || state === "stopped") return state;
+      if (state === "off" || state === "unsupported" || state === "stopped") return state;
+      if (d.agent) return null; // the rest passes by itself, and its list waits for that
+      if (state === "locked") return state;
       return otherUser() === null ? null : "busy";
     }
 
