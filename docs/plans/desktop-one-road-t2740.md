@@ -100,6 +100,24 @@ Known and left:
 
 Target: every scene right but that one; at most 15 ms more for a look.
 
+## Step 5: macOS stops holding us back
+
+Found while measuring why the dashboard still paused: the same two sums took 15 to 53 ms in a program of their own and 100 to 860 ms inside the app. Everything we run on a Mac (dashboard, host, the helper that moves the mouse, every chat and helper below them) stood at priority 20; an ordinary program stands at 31 or more. The two LaunchAgents say nothing about `ProcessType`, and then launchd "will apply light resource limits to the job, throttling its CPU usage and I/O bandwidth" (`man launchd.plist`). On Windows the same trap was avoided long ago (`<Priority>5</Priority>`); on macOS nobody looked.
+
+Trial on 2 January 2027, only the dashboard reloaded with `ProcessType` `Interactive`: priority 31, the sum that took 400 to 830 ms takes 28 ms, and in the three quiet minutes after the page had loaded two pauses were left, of 105 and 109 ms (before: 14 in six minutes, up to 833 ms).
+
+The changes:
+
+- **Every LaunchAgent of ours says `Interactive`.** What the dashboard starts gets it from there: the sessions that do Hands-free jobs, the helper programs, and the host when the dashboard starts it.
+- **launchd reads a LaunchAgent only when it loads it, and the dashboard looks for that itself.** An update from inside the app only ends the dashboard and lets launchd start the new program, still under the old job. So the first thing the service's dashboard does is look at its own plist: without the key it writes it, has the job loaded afresh and ends, before it has served anything. Every road to a new version passes there. A restart from outside does the same in one go. A `ProcessType` the owner wrote himself stays.
+- **Loading afresh waits for the old one to end.** Before, it did not: in the trial the dashboard was told to start while the old one was still ending, launchd refused ("Bootstrap failed: 5") and it stayed off, while the command said "running".
+- **A changed LaunchAgent is a new version of the Hands-free helper**, so the swap that exists already brings it in.
+- **The index of helpers' requests holds only helpers' requests.** SQLite chose it for a chat's own turns too and read the turns of every chat. Without them in it, that road is gone for every question of this kind: 20 to 36 ms becomes 2, with the same answer.
+
+Left: opening the page itself still adds up the whole history once (up to 0.35 s).
+
+Left: the limit goes from parent to child and only launchd starts a program without it (`taskpolicy -a` was tried and does not lift it). A host that an old dashboard or a chat started keeps the limit until the dashboard starts it: at the next login, or at the update after this one.
+
 ## Later, unusual
 
 A job that succeeded is kept as its list of steps and is played again without a model when the same job comes in the same program; the first step that does not fit gives it back to the session.

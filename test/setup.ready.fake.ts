@@ -50,7 +50,7 @@ export function world(ctx: ReturnType<typeof useTempHome>, over: Partial<World> 
   const { deps: service } = fakeDeps();
   service.run = async (argv) => {
     if (argv[1] === "print") return w.running ? { code: 0, stdout: LAUNCHCTL_RUNNING, stderr: "" } : { code: 113, stdout: "", stderr: "not loaded" };
-    calls.push(`launchctl ${argv[1]}`);
+    calls.push(argv[0] === "/bin/sh" ? "launchctl bootstrap" : `launchctl ${argv[1]}`); // the script that loads the job
     if (w.serviceFails) return { code: 5, stdout: "", stderr: "Bootstrap failed: 5" };
     w.running = argv[1] !== "bootout";
     return { code: 0, stdout: "", stderr: "" };

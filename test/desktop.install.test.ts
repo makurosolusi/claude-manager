@@ -80,6 +80,7 @@ describe("enableDesktop", () => {
     expect(plist).toContain("<key>SockPathMode</key><integer>384</integer>");
     expect(plist).toContain("<key>ThrottleInterval</key><integer>1</integer>");
     expect(plist).not.toMatch(/RunAtLoad|KeepAlive/);
+    expect(plist.split("<key>ProcessType</key><string>Interactive</string>")).toHaveLength(2); // once
     expect(installedHelperVersion(deps.home)).toBe("aaaaaaaaaaaa");
   });
 
@@ -104,9 +105,13 @@ describe("enableDesktop", () => {
   });
 
   test("another helper version replaces the app and keeps the permissions", async () => {
-    await enableDesktop(fake().deps);
+    const first = fake();
+    await enableDesktop(first.deps);
+    const path = desktopPlistPath(first.deps.home);
+    writeFileSync(path, readFileSync(path, "utf8").replace(/.*ProcessType.*\n/, "")); // as an older version wrote it
     const next = fake({}, "bbbbbbbbbbbb");
     expect(await enableDesktop(next.deps)).toEqual({ ok: true });
+    expect(readFileSync(desktopPlistPath(next.deps.home), "utf8")).toContain("<key>ProcessType</key>");
     expect(next.calls).not.toContain("tccutil reset");
     expect(next.calls.indexOf(`sign ${ID}`)).toBeLessThan(next.calls.indexOf("launchctl bootout"));
     expect(installedHelperVersion(next.deps.home)).toBe("bbbbbbbbbbbb");

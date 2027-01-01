@@ -45,7 +45,7 @@ import { startUpdateLoop } from "./dashboard.update.tick.ts";
 import { startCrashGuard } from "./dashboard.crash.ts";
 import { recordSync, startSyncLoop } from "./dashboard.sync.tick.ts";
 import { formatSync } from "./sync.command.ts";
-import { rotateServiceLog } from "../service/service.manager.ts";
+import { loadAfreshOnce, rotateServiceLog } from "../service/service.manager.ts";
 import { isSupervised, RESTART_EXIT_CODE } from "../service/service.units.ts";
 import { revertOnStartFailure, watchPending } from "../server/dashboard.bind.revert.ts";
 
@@ -55,6 +55,8 @@ export { finalizeSleepTick, recordSync, syncTick } from "./dashboard.sync.tick.t
 
 const MAX_PORT = 65535;
 const UNDO_IDLE_S = 90; // the host waits up to 60 s for an undo, plus a margin
+/** launchd ends this process within that time; still here means the reload did not happen, so start as we are. */
+const RELOAD_WAIT_MS = 10_000;
 
 function parsePort(raw: string): number {
   const n = Number(raw);
@@ -109,6 +111,7 @@ Options:
     const { values } = parseArgs({ args, options: { port: { type: "string" }, host: { type: "string" }, "read-only": { type: "boolean" }, privacy: { type: "boolean" } } });
     const readOnly = values["read-only"] ?? false;
     const crashGuard = startCrashGuard(readOnly);
+    if (!readOnly && (await loadAfreshOnce())) await Bun.sleep(RELOAD_WAIT_MS); // before any port or database is opened
     const { config, port, settings } = await startSettings(values.port).catch(async (err: Error) => {
       await crashGuard.goBackIfCrashing({ bind: undefined, port: DEFAULT_DASHBOARD_PORT }); // no address can be read
       throw err;

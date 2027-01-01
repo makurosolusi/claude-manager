@@ -60,6 +60,7 @@ export function signAgentPlist(label: string, args: string[], stdinFile: string,
   <key>ProgramArguments</key><array>${strings}</array>
   <key>LimitLoadToSessionType</key><string>Aqua</string>
   <key>RunAtLoad</key><true/>
+  <key>ProcessType</key><string>Interactive</string>
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>${AGENT_PATH}</string></dict>
   <key>StandardInPath</key><string>${xml(stdinFile)}</string>
   <key>StandardOutPath</key><string>${xml(logFile)}</string>

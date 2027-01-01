@@ -95,6 +95,7 @@ export function desktopPlist(program: string, socket: string = desktopSocketPath
   <key>Label</key><string>${DESKTOP_LABEL}</string>
   <key>ProgramArguments</key><array><string>${xml(program)}</string></array>
   <key>ThrottleInterval</key><integer>1</integer>
+  <key>ProcessType</key><string>Interactive</string>
   <key>Sockets</key><dict><key>main</key><dict>
     <key>SockPathName</key><string>${xml(socket)}</string>
     <key>SockPathMode</key><integer>384</integer>

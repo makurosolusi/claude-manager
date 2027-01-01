@@ -8,7 +8,7 @@ import { isHeadless, systemdBooted, inContainer } from "../machine/machine.headl
 import { windowsPowerShellEnv } from "../machine/powershell.env.ts";
 import { lingerText, noSystemdMessage, tryEnableLinger } from "./service.linux.ts";
 import { win32Platform, windowsUserId } from "./service.win32.ts";
-import { isSupervised, refreshedUnit, SERVICE_LOG_MAX_BYTES, serviceLogPath, unitWithClaudeDirs, withStopLimit } from "./service.units.ts";
+import { isSupervised, plistPath, refreshedUnit,SERVICE_LOG_MAX_BYTES, serviceLogPath, unitWithClaudeDirs, withProcessType, withStopLimit } from "./service.units.ts";
 import { markLastOnPurpose } from "../update/update.crash.ts";
 import { appDir } from "../app.paths.ts";
 
@@ -148,7 +148,7 @@ export async function serviceStatus(d = defaultDeps()): Promise<ServiceStatus> {
 async function runStep(d: ServiceDeps, s: Step) {
   const r = await d.run(s.argv);
   if (r.code !== 0 && !s.mayFail) {
-    if (s.failure) throw new CliError(s.failure, 1, "server");
+    if (s.failure) throw new CliError(s.withOutput ? `${s.failure}\n${r.stderr.trim()}` : s.failure, 1, "server");
     throw new CliError(`"${s.argv.join(" ")}" failed (exit ${r.code}): ${(r.stderr || r.stdout).trim() || "no output"}${s.hint ? `\n${s.hint}` : ""}`, 1, "server");
   }
 }
@@ -205,6 +205,49 @@ async function runPlan(d: ServiceDeps, plan: Plan, endsRun = true): Promise<"now
   return "now";
 }
 
+/**
+ * For an installed plist without a process type: launchd reads the file only when it loads the job, so it is written here
+ * and the plan returned loads it afresh. The key in the file thereby always means it is in effect. Null when there is
+ * nothing to add, and when the file can't be read or written: the caller then goes on as without it.
+ */
+function freshPlan(p: ServicePlatform): Plan | null {
+  if (p.name !== "darwin") return null;
+  try {
+    const text = readFileSync(p.unitPath(), "utf8");
+    const content = withProcessType(text);
+    if (content === text) return null;
+    writeUnit({ path: p.unitPath(), content });
+    return { pre: [], post: p.install().post };
+  } catch (err) {
+    console.error(`service: could not add the process type to ${p.unitPath()}, leaving it as it is: ${(err as Error).message}`);
+    return null;
+  }
+}
+
+const restartPlan = (p: ServicePlatform): Plan => freshPlan(p) ?? p.restart();
+
+/**
+ * Every road to a new version ends in a start of the dashboard (an update from inside the app only exits with 75), so
+ * this is where an old plist is found. True when the job is about to be loaded afresh, which ends this process. Only the
+ * job's own process does it: a program started from a chat inherits the supervised marker. Never throws.
+ */
+export async function loadAfreshOnce(d = defaultDeps(true), pid = process.pid): Promise<boolean> {
+  try {
+    const p = d.supervised && d.platform === "darwin" ? platformOf(d) : null;
+    if (!p || !existsSync(p.unitPath())) return false;
+    const text = readFileSync(p.unitPath(), "utf8");
+    // Compared before launchd is asked: a start with the key costs no extra process.
+    if (withProcessType(text) === text || (await serviceStatus(d)).pid !== pid) return false;
+    const plan = freshPlan(p);
+    if (!plan) return false;
+    await runPlan(d, plan);
+    return true;
+  } catch (err) {
+    console.error(`service: could not load ${plistPath()} afresh at the start: ${(err as Error).message}`);
+    return false;
+  }
+}
+
 const RUNNING_AFTER: Record<ServiceOp, boolean> = { install: true, start: true, restart: true, uninstall: false, stop: false };
 
 /** Runs one service operation; `port` is the dashboard port `install` checks for a dashboard started by hand. */
@@ -223,7 +266,7 @@ export async function serviceOp(op: ServiceOp, port: number, d = defaultDeps()):
   }
   if (op === "install" && p.name === "linux") await tryEnableLinger(d);
   markStopped(!RUNNING_AFTER[op]); // before the steps: a stop from the dashboard ends this process
-  const when = await runPlan(d, p[op](), op !== "start");
+  const when = await runPlan(d, op === "restart" ? restartPlan(p) : p[op](), op !== "start");
   if (when === "now") return serviceStatus(d);
   // The detached steps have not run yet: report the state they lead to (the old pid is going away).
   const after = await serviceStatus(d);
@@ -236,7 +279,7 @@ export async function restartServiceIfInstalled(d = defaultDeps()): Promise<bool
   const p = platformOf(d);
   if (!p || !existsSync(p.unitPath()) || (await isStoppedOnPurpose(d))) return false;
   markStopped(false);
-  await runPlan(d, p.restart());
+  await runPlan(d, restartPlan(p));
   return true;
 }
 

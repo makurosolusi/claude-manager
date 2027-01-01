@@ -76,5 +76,6 @@ posix.test("the plist escapes its strings and loads only in the Aqua session", (
   expect(p).toContain("<string>/a&amp;b/&lt;s&gt;</string>");
   expect(p).toContain("<key>LimitLoadToSessionType</key><string>Aqua</string>");
   expect(p).toContain("<key>StandardInPath</key><string>/in</string>");
+  expect(p).toContain("<key>ProcessType</key><string>Interactive</string>"); // an install waits on it
   expect(p).not.toContain("KeepAlive");
 });

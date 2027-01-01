@@ -35,6 +35,8 @@ unix.describe("unit rendering", () => {
     expect(xml).toContain("<key>RunAtLoad</key><true/>");
     expect(xml).toContain("<dict><key>SuccessfulExit</key><false/></dict>");
     expect(xml).toContain("<key>ThrottleInterval</key><integer>10</integer>");
+    expect(xml.split("<key>ProcessType</key>")).toHaveLength(2); // once
+    expect(xml).toContain("<integer>10</integer>\n  <key>ProcessType</key><string>Interactive</string>\n");
     expect(xml).toContain("<key>StandardOutPath</key><string>/h/.cm/logs/daemon.log</string>");
     expect(xml).toContain("<key>StandardErrorPath</key><string>/h/.cm/logs/daemon.log</string>");
     expect(xml).toContain("<key>CLAUDE_MANAGER_SUPERVISED</key><string>1</string>");
@@ -143,12 +145,15 @@ describe("status parsing", () => {
 });
 
 describe("operations (fake runner)", () => {
-  test("darwin install writes the plist and bootstraps it", async () => {
+  /** The one step that loads the plist afresh, as the fake records it. */
+  const loadCall = () => darwinPlatform(501).install().post.map((s) => s.argv.join(" "));
+
+  test("darwin install writes the plist and loads it", async () => {
     seedLiveBinary();
     const { deps, fake } = fakeDeps();
     const s = await serviceOp("install", PORT, deps);
     expect(readFileSync(plistPath(), "utf8")).toContain("dev.claude-manager.dashboard");
-    expect(fake.calls.filter((c) => !c.includes(" print "))).toEqual(["launchctl bootout gui/501/dev.claude-manager.dashboard", `launchctl bootstrap gui/501 ${plistPath()}`]);
+    expect(fake.calls.filter((c) => !c.startsWith("launchctl print "))).toEqual(loadCall());
     expect(s.installed).toBe(true);
   });
 
@@ -195,8 +200,8 @@ describe("operations (fake runner)", () => {
 
   test("a failed supervisor call is an error with its output", async () => {
     seedLiveBinary();
-    const { deps } = fakeDeps({ run: async (argv) => (argv.includes("bootstrap") ? { code: 5, stdout: "", stderr: "Bootstrap failed: 5: Input/output error" } : { code: 1, stdout: "", stderr: "" }) });
-    await expect(serviceOp("install", PORT, deps)).rejects.toThrow("Bootstrap failed: 5");
+    const { deps } = fakeDeps({ run: async (argv) => (argv[0] === "/bin/sh" ? { code: 1, stdout: "", stderr: "Bootstrap failed: 5: Input/output error\n" } : { code: 1, stdout: "", stderr: "" }) });
+    await expect(serviceOp("install", PORT, deps)).rejects.toThrow(`The dashboard did not start; the reason is in ${join(ctx.app, "logs", "daemon.log")}.\nBootstrap failed: 5: Input/output error`);
   });
 
   test("restart of an uninstalled service is not found", async () => {
@@ -209,7 +214,7 @@ describe("operations (fake runner)", () => {
     const { deps, fake } = fakeDeps({ supervised: true, status: ok(LAUNCHCTL_RUNNING) });
     const s = await serviceOp("install", PORT, deps);
     expect(fake.detached).toHaveLength(1);
-    expect(fake.detached[0]!.map((st) => st.argv[1])).toEqual(["bootout", "bootstrap"]);
+    expect(fake.detached[0]).toEqual(darwinPlatform(501).install().post);
     expect(s).toMatchObject({ installed: true, running: true });
     expect(s.pid).toBeUndefined();
     expect(await serviceOp("uninstall", PORT, deps)).toMatchObject({ installed: false, running: false });
@@ -304,6 +309,52 @@ esac
   });
 });
 
+// The script that loads a plist, run by a real sh with a real `sleep` against a stand-in launchctl, first on PATH.
+unix.describe("loading the job afresh waits for the old one", () => {
+  /** A job that is running; bootout ends it only 2 s later. `bootstrap` is the shell its bootstrap runs; `second` is how long the script's `sleep 1` takes. */
+  async function load(bootstrap: string, second?: number) {
+    const dir = join(ctx.home, `load-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "state"), "old");
+    if (second) writeFileSync(join(dir, "sleep"), `#!/bin/sh\nexec /bin/sleep ${second}\n`, { mode: 0o755 });
+    writeFileSync(join(dir, "launchctl"), `#!/bin/sh
+cd '${dir}'
+[ "$1" = print ] || echo "$1 $(cat state)" >> calls
+case "$1" in
+  print) case $(cat state) in gone) exit 113 ;; old) printf '\\tstate = running\\n\\tpid = 7\\n' ;; new) printf '\\tstate = running\\n\\tpid = 8\\n' ;; esac ;;
+  bootout) (/bin/sleep 2; echo gone > state) >/dev/null 2>&1 & ;;
+  bootstrap) ${bootstrap} ;;
+esac
+`, { mode: 0o755 });
+    const run = async (argv: string[]) => {
+      const p = Bun.spawn(argv[0] === "launchctl" ? [join(dir, "launchctl"), ...argv.slice(1)] : argv, { env: { PATH: `${dir}:/usr/bin:/bin` }, stdout: "pipe", stderr: "pipe" });
+      const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+      return { code, stdout, stderr };
+    };
+    seedLiveBinary();
+    const { deps } = fakeDeps({ uid: 999999, run }); // a uid no Mac has
+    const error = await serviceOp("install", PORT, deps).then(() => null, (e: unknown) => (e as Error).message);
+    return { error, calls: readFileSync(join(dir, "calls"), "utf8").trim().split("\n") };
+  }
+
+  test("bootstrap only after the old job is gone, and the new process is the one waited for", async () => {
+    const r = await load(`[ "$(cat state)" = gone ] || { echo 'Bootstrap failed: 5: Input/output error' >&2; exit 5; }; echo new > state`);
+    expect(r).toEqual({ error: null, calls: ["bootout old", "bootstrap gone", "kickstart new"] });
+  }, 15_000);
+
+  test("a bootstrap refused for a moment is tried again", async () => {
+    const r = await load("echo x >> tries; [ $(wc -l < tries) -gt 2 ] || { echo 'Bootstrap failed: 5: Input/output error' >&2; exit 5; }; echo new > state");
+    expect(r).toEqual({ error: null, calls: ["bootout old", "bootstrap gone", "bootstrap gone", "bootstrap gone", "kickstart new"] });
+  }, 15_000);
+
+  test("a bootstrap that is always refused fails, with our sentence and launchctl's once", async () => {
+    const r = await load("echo 'Bootstrap failed: 5: Input/output error' >&2; exit 5", 0.2);
+    expect(r.calls).toEqual(["bootout old", ...Array(15).fill("bootstrap gone")]); // never a kickstart of what is not loaded
+    expect(r.error).toContain(`Bootstrap failed: 5: Input/output error\nThe dashboard did not start; the reason is in ${join(ctx.app, "logs", "daemon.log")}.`);
+    expect(r.error!.split("Bootstrap failed")).toHaveLength(2);
+  }, 30_000);
+});
+
 unix.describe("Claude Code's folders on the service PATH", () => {
   test("the plist names ~/.local/bin and the other install folders even when none exists yet", () => {
     const xml = renderPlist(serviceEnv({ PATH: "/usr/bin:/bin", HOME: "/h" }), ["/b", "dashboard"], "/l"); // test-only: a GUI app's bare PATH
@@ -334,7 +385,7 @@ unix.describe("Claude Code's folders on the service PATH", () => {
     mkdirSync(dirname(plistPath()), { recursive: true });
     writeFileSync(plistPath(), renderPlist({ PATH: "/usr/bin:/bin", HOME: process.env.HOME!, CLAUDE_MANAGER_HOME: "/custom/cm" }, ["/b", "dashboard"], "/l")); // written by 3.12.1
     expect(await refreshStaleService(deps)).toBe("folders");
-    expect(fake.calls.map((c) => c.split(" ")[1])).toEqual(["bootout", "bootstrap"]);
+    expect(fake.calls).toEqual(darwinPlatform(501).install().post.map((s) => s.argv.join(" ")));
     const text = readFileSync(plistPath(), "utf8");
     expect(text).toContain(`<string>/usr/bin:/bin:${join(process.env.HOME!, ".local", "bin")}:`);
     expect(text).toContain("<key>CLAUDE_MANAGER_HOME</key><string>/custom/cm</string>");

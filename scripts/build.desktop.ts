@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { desktopPlist } from "../src/desktop/desktop.install.ts";
 
 // `bun run build:desktop` (macOS only): compiles the Desktop helper (native/desktop/*.swift) into native/desktop/bin, which
 // is committed because Linux cannot compile Swift. Contract: docs/plans/desktop-build-t2081.md, section 1.
@@ -37,11 +38,14 @@ ${Object.entries({
 
 export const swiftFiles = (dir: string = DESKTOP_SRC): string[] => readdirSync(dir).filter((name) => name.endsWith(".swift")).sort().map((name) => join(dir, name));
 
-/** What the committed files were built from: the first 12 hex digits of a SHA-256 over the sources, the flags and Info.plist. */
+/**
+ * What the committed files were built from: the first 12 hex digits of a SHA-256 over the sources, the flags, Info.plist
+ * and the LaunchAgent, so that a changed LaunchAgent is a new helper and the swap installs it.
+ */
 export function helperVersion(): string {
   const hash = createHash("sha256");
   for (const path of swiftFiles()) hash.update(`${path.slice(DESKTOP_SRC.length + 1)}\0`).update(readFileSync(path)).update("\0");
-  return hash.update(JSON.stringify([ARCHES, MIN_MACOS, SWIFT_FLAGS, PLIST])).digest("hex").slice(0, 12);
+  return hash.update(JSON.stringify([ARCHES, MIN_MACOS, SWIFT_FLAGS, PLIST, desktopPlist("", "")])).digest("hex").slice(0, 12);
 }
 
 function run(argv: string[]): void {

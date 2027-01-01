@@ -130,19 +130,23 @@ export const SCHEMA_VERSION = MIGRATIONS.length;
 
 // The live list, the budget totals and the tool names were reading a chat's whole history (65 to 820 ms each). No new schema
 // number: an older program must still open the file, and it works with these indexes too.
-const INDEXES = ["requests_session_cost", "requests_context", "requests_main", "tool_calls_name"];
+// A helper's requests are indexed apart from a chat's own turns: with both in one index SQLite took it for the turns and
+// read the turns of every chat. Both carry cost_usd, so the sums never touch the rows.
+const INDEXES = ["requests_session_cost", "requests_context", "requests_main_cost", "requests_agent_cost", "tool_calls_name"];
+const DROPPED = ["requests_session", "requests_agent", "requests_main"];
 const INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS requests_session_cost ON requests(session_id, ts, cost_usd);
-  DROP INDEX IF EXISTS requests_session;
   CREATE INDEX IF NOT EXISTS requests_context ON requests(session_id, (input + cache_read + cache_5m + cache_1h)) WHERE agent_id IS NULL;
-  CREATE INDEX IF NOT EXISTS requests_main ON requests(session_id, ts, message_id) WHERE agent_id IS NULL;
+  CREATE INDEX IF NOT EXISTS requests_main_cost ON requests(session_id, ts, message_id, cost_usd) WHERE agent_id IS NULL;
+  CREATE INDEX IF NOT EXISTS requests_agent_cost ON requests(agent_id, model, cost_usd, ts) WHERE agent_id IS NOT NULL;
   CREATE INDEX IF NOT EXISTS tool_calls_name ON tool_calls(name);
+  ${DROPPED.map((name) => `DROP INDEX IF EXISTS ${name};`).join("\n  ")}
 `;
 
 /** Only reads when the indexes are as wanted: hooks open this file many times a minute. */
 function ensureIndexes(db: Database): void {
   const have = new Set(db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'index'").all().map((r) => r.name));
-  if (INDEXES.every((name) => have.has(name)) && !have.has("requests_session")) return;
+  if (INDEXES.every((name) => have.has(name)) && !DROPPED.some((name) => have.has(name))) return;
   // IMMEDIATE: a second program opening at once waits (busy_timeout) even when its first statement has nothing to create.
   db.transaction(() => db.run(INDEX_SQL)).immediate();
 }

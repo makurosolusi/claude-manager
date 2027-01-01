@@ -97,9 +97,21 @@ export function withStopLimit(text: string): string {
   return text.includes("<key>ExitTimeOut</key>") ? text : text.replace(/<\/dict>\s*<\/plist>\s*$/, (end) => `${PLIST_STOP}\n${end}`);
 }
 
-/** An installed unit brought up to date without touching the owner's own lines: Claude Code's folders and the stop limit. Null when it is. */
+/** Without it launchd throttles the job's processor and disk time, and everything it starts inherits that (man launchd.plist). */
+const PLIST_SPEED = "  <key>ProcessType</key><string>Interactive</string>";
+
+/**
+ * A plist with the process type where it has none; one the owner wrote stays, and systemd has no such setting. launchd
+ * reads it only when it loads the job, so whoever writes this must load the job afresh (or know it is not loaded).
+ */
+export function withProcessType(text: string): string {
+  if (!text.includes("<plist") || text.includes("<key>ProcessType</key>")) return text;
+  return text.replace(/<\/dict>\s*<\/plist>\s*$/, (end) => `${PLIST_SPEED}\n${end}`);
+}
+
+/** An installed unit brought up to date without touching the owner's own lines: Claude Code's folders, the stop limit and the process type. Null when it is. */
 export function refreshedUnit(text: string, env: NodeJS.ProcessEnv = process.env): string | null {
-  const next = withStopLimit(unitWithClaudeDirs(text, env) ?? text);
+  const next = withProcessType(withStopLimit(unitWithClaudeDirs(text, env) ?? text));
   return next === text ? null : next;
 }
 
@@ -121,6 +133,7 @@ ${vars}
   <key>KeepAlive</key>
   <dict><key>SuccessfulExit</key><false/></dict>
   <key>ThrottleInterval</key><integer>${THROTTLE_S}</integer>
+${PLIST_SPEED}
 ${PLIST_STOP}
   <key>AbandonProcessGroup</key><true/>
   <key>StandardOutPath</key>${str(log)}

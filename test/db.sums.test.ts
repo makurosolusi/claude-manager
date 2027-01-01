@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spendBySessions } from "../src/db/budget.repository.ts";
 import { liveSessions, type LiveDbRow } from "../src/db/dashboard.repository.ts";
 import { openDb } from "../src/db/db.schema.ts";
+import { sessionSpend } from "../src/db/session.detail.repository.ts";
 import { usedNames } from "../src/db/tools.repository.ts";
+import { requestCost } from "../src/server/request.cost.ts";
 import { useTempHome } from "./test.home.ts";
 
 // test-only fixtures: synthetic rows, never real logs.
@@ -195,8 +197,25 @@ test("none of the three scans requests or tool_calls", () => {
   expect(plans).toHaveLength(3);
   // r, m, q, f and t are the aliases of the stored tables; a SCAN of one is allowed only over a covering index.
   for (const plan of plans) expect(plan).not.toMatch(/^SCAN (r|m|q|f|t|requests|tool_calls|forgotten_spend)\b(?!.*COVERING INDEX)/m);
-  for (const index of ["requests_session_cost", "requests_context", "requests_main"]) expect(plans[0]).toContain(index);
+  for (const index of ["requests_session_cost", "requests_context", "requests_main_cost"]) expect(plans[0]).toContain(index);
   expect(plans[1]).toContain("COVERING INDEX requests_session_cost");
   expect(plans[2]).toContain("COVERING INDEX tool_calls_name");
   if (process.env.SHOW_PLANS) console.log(plans.join("\n---\n"));
+});
+
+test("a request's turns and a team's helpers each read their own index", () => {
+  const asked: string[] = [];
+  const query = db.query.bind(db);
+  db.query = ((sql: string) => {
+    asked.push(sql);
+    return query(sql);
+  }) as typeof db.query;
+  requestCost(db, { sessions: ["s"], agentIds: [], messages: [], endedAt: null, helpers: 0, shared: false });
+  sessionSpend(db, "s");
+  db.query = query;
+  const plan = (part: string, ...binds: SQLQueryBindings[]) =>
+    query<{ detail: string }, SQLQueryBindings[]>(`EXPLAIN QUERY PLAN ${asked.find((sql) => sql.includes(part))!}`).all(...binds).map((r) => r.detail).join("\n");
+
+  expect(plan("AND ts >= ? AND ts < ?", "[]", at(0), at(1))).toContain("INDEX requests_main_cost");
+  expect(plan("a.agent_type AS type", { id: "s" })).toContain("COVERING INDEX requests_agent_cost");
 });

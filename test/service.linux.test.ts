@@ -91,11 +91,12 @@ describe("desktop and mac plans are unchanged", () => {
     expect(s.message).toBe("The service runs while you are logged in. To keep it running after logout: loginctl enable-linger tester");
   });
 
-  test("mac install runs only launchctl", async () => {
+  test("mac install never runs systemctl", async () => {
     seedLiveBinary();
     const { deps, fake } = fakeDeps({ platform: "darwin" });
     await serviceOp("install", PORT, deps);
-    expect(fake.calls.every((c) => c.startsWith("launchctl "))).toBe(true);
+    expect(fake.calls.every((c) => c.startsWith("launchctl ") || c.startsWith("/bin/sh -c "))).toBe(true);
+    expect(fake.calls.filter((c) => c.includes("systemctl"))).toEqual([]);
     expect(darwinPlatform(501).install().post.every((s) => s.hint === undefined)).toBe(true);
   });
 
