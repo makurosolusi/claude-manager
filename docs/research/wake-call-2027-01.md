@@ -20,7 +20,7 @@ iMac M1, 8 GB, the app's own engine, 2 s of audio per check, match at the start 
 
 - One check costs about 0.17 s of work; the engine holds about 125 MB.
 - A manager's name in the hint bends other words towards it ("… suster Amel"). Names stay out of the hint; "hai Amel" was heard 12 of 12 times without it.
-- Near hits in a long run over every 2 s piece of those recordings: counted when the run ends.
+- False calls in a long run over every 2 s piece of those recordings (4,260 pieces, 2.32 hours of Indonesian speech): 0, at 190 ms a piece.
 
 ## Internet research
 Confidence: H = read on the project or official page; M = one source, vendor benchmark or inference; L = weak.

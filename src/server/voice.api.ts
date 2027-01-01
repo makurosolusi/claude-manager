@@ -61,7 +61,7 @@ export type VoiceHostCaller = (req: HostCall, opts?: CallOptions) => Promise<unk
 export type VoiceSettingWriter = (key: string, value: unknown, db: Database) => Promise<void>;
 
 type Route = "PUT settings" | "POST test" | "POST preview" | "POST greet" | "POST seen" | "POST stop" | "POST read" | "PUT replies";
-const ROUTES: Record<string, Route[]> = { [REPLIES_PATH]: ["PUT replies"], [SETTINGS_PATH]: ["PUT settings"], [TEST_PATH]: ["POST test"], [PREVIEW_PATH]: ["POST preview"], [GREET_PATH]: ["POST greet"],[SEEN_PATH]: ["POST seen"], [STOP_PATH]: ["POST stop"], [READ_PATH]: ["POST read"] };
+const ROUTES: Record<string, Route[]> = { [REPLIES_PATH]: ["PUT replies"], [SETTINGS_PATH]: ["PUT settings"], [TEST_PATH]: ["POST test"], [PREVIEW_PATH]: ["POST preview"], [GREET_PATH]: ["POST greet"], [SEEN_PATH]: ["POST seen"], [STOP_PATH]: ["POST stop"], [READ_PATH]: ["POST read"] };
 const VOICE_NAME_MAX = 64;
 const routeOf = (method: string, p: string): Route | undefined => ROUTES[trim(p)]?.find((r) => r.startsWith(`${method} `));
 
