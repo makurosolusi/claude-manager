@@ -13,7 +13,7 @@ import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import { WorkerChip } from "@/components/workspace.activity.tsx";
 import { cardCount, NothingNow, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { Elsewhere, type ElsewhereRow } from "@/components/workspace.dock.elsewhere.tsx";
-import { freeMeta, TeamFaces } from "@/components/workspace.dock.team.tsx";
+import { TeamFaces } from "@/components/workspace.dock.team.tsx";
 import { Mark, uncheckedIcon } from "@/components/workspace.dock.marks.tsx";
 import { Timer, TriangleAlert } from "lucide-react";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -30,12 +30,12 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    waits: "waits for you", waitsCount: (n: number) => (n === 1 ? "waits for you" : "wait for you"), working: "working", nobody: "Nobody at work",
+    waits: "waits for you", waitsCount: (n: number) => (n === 1 ? "waits for you" : "wait for you"), working: "working", nobody: "Nobody",
     doing: (name: string, step: string) => `${name} is ${step}`, waitsName: "Waits for you", workingDot: "Working", list: "Working now", nobodyNow: "Nobody is working right now.",
     team: "Whole team", count: "working",
   },
   {
-    waits: "menunggu Anda", waitsCount: () => "menunggu Anda", working: "bekerja", nobody: "Sedang sepi",
+    waits: "menunggu Anda", waitsCount: () => "menunggu Anda", working: "bekerja", nobody: "Tidak ada",
     doing: (name, step) => `${name}: ${step}`, waitsName: "Menunggu Anda", workingDot: "Bekerja", list: "Sedang berjalan", nobodyNow: "Saat ini tidak ada yang bekerja.",
     team: "Seluruh tim", count: "bekerja",
   },
@@ -157,12 +157,12 @@ export function nowCard(run: RunData, team: TeamProps | undefined, others: reado
   // The number counts who works; who waits is said in words.
   const count = cardCount(n.working, SAY().count, SAY().count);
   const busy = facts.content || waitsThere > 0;
-  const free = freeMeta(team);
+  const unchecked = team?.bots.length && team.workers === null ? notChecked(team.readFailed) : "";
   return {
-    facts: { content: busy || !!free, still: !busy, unread: run.unread },
+    facts: { content: busy || !!team?.bots.length, still: !busy, unread: run.unread },
     count,
     warn: n.waiting > 0,
-    meta: [busy || !free ? nowMeta(n, run.unread, run.readFailed) : "", free].filter(Boolean).join(" · "),
+    meta: [busy || !unchecked ? nowMeta(n, run.unread, run.readFailed) : "", unchecked].filter(Boolean).join(" · "),
     head: <Faces names={[...waits, ...run.bots].map((b) => b.name)} />,
     body: <>{(facts.content || !waitsThere) && <NowBody run={run} team={team} />}{picture}{team && <TeamFaces {...team} seeAll={{ href: divisionHref(team.team.id), label: SAY().team }} />}<Elsewhere rows={others} /></>,
   };

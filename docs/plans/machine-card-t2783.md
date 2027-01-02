@@ -55,7 +55,7 @@ type Who = { group: "managers" | "self" | "sessions" } | { mac: MacPart } | { na
   `[A-Za-z0-9_-]{1,100}` or is absent: `here: 0`, all in `elsewhere`, `held: null`. An unreadable file counts as none and never breaks the answer.
 - `top`: one `ps` of all users' processes (`listPsRows({ uid: null })`), cached 15 s, joined with the classes the existing scanner gives by pid. A process
   below a manager belongs to "managers" (its tests and builds). Groups as on the page (`groupProcs`): managers, self (dashboard, host), sessions. Anything else is
-  named by its outermost `….app` folder, else by the program's file name; never by its arguments or path. `pct` = share of the whole processor (`ps` counts one core
+  named by its outermost `….app` folder, else by the program's file name; never by its arguments or path. A process that is ending, shown by `ps` as "(name)", is named without the brackets. `pct` = share of the whole processor (`ps` counts one core
   as 100, so divide by the cores), whole numbers, under 1 left out. `memory` ranks by resident memory and gives names only: the page's sizes are measured
   another way and two different sizes would confuse.
 
@@ -73,18 +73,24 @@ CPU                      RAM
 ▇▇▇▇▁▁▁▁▁                ▇▇▇▇▇▇▁▁▁
 8 inti                   2,5 GB kosong dari 8,0 GB
 
-Helper   1 berjalan, muat 4
+Helper   1 berjalan, paling banyak 4 saat ini
 Mesin tidak menahan helper lain: manager belum memulainya.
 
 Mesin tidak sedang lambat. Kalau jawaban terasa lama, penyebabnya bukan mesin ini.
-Paling banyak memakai: claude-manager 9% · Safari 6% · WindowServer 4%
+CPU semenit terakhir: claude-manager 9% · Safari 6% · WindowServer 4%
 
 diperbarui baru saja                        Halaman Mesin →
 ```
 
 Numbers and levels come from `gauges()` (machine.judge.ts), so card and page never disagree; colours by level (good plain, warn warning, bad danger).
 
-**Helpers**, first line `<here> running, room for <fit>`; with helpers in other chats ` · <n> in other chats`. Second line, the first that is true:
+Folded, a gauge that is warn or bad also says its word ("CPU 97% Sibuk · RAM 86%"; an unread processor use has none) and the card warns (`warn`), unless the
+read failed. The list of who uses the most is an average, unlike the big CPU figure, so its label is "CPU over the last minute" / "CPU semenit terakhir".
+
+The folded Working now card next to it never counts free team members: who works or waits, else "Not checked yet", else "Nobody" / "Tidak ada". The count of
+free members is in the open card only.
+
+**Helpers**, first line `<here> running, at most <fit> right now`; with helpers in other chats ` · <n> in other chats`. Second line, the first that is true:
 
 | When | English | Indonesian |
 |---|---|---|
@@ -93,11 +99,12 @@ Numbers and levels come from `gauges()` (machine.judge.ts), so card and page nev
 | limit processor, idle cores ≥ 1 | The processor is what limits it: <idle> of <cores> cores are free. | Yang membatasi: prosesor, <idle> dari <cores> inti kosong. |
 | limit processor, none idle | The processor is what limits it: almost no core is free. | Yang membatasi: prosesor, hampir tidak ada inti yang kosong. |
 | limit processor, use unknown | The processor is what limits it: much work is waiting for it. | Yang membatasi: prosesor, banyak pekerjaan mengantre. |
-| here ≥ most | That is the most at once. | Itu yang terbanyak sekaligus. |
+| here ≥ most | That is this app's own limit, not the machine's. | Itu batas tetap aplikasi ini, bukan karena mesin. |
 | else | The machine holds none back: the manager has not started more. | Mesin tidak menahan helper lain: manager belum memulainya. |
 
-With `held`, one more line: "A helper was held back at 07:40: memory was short." / "Satu helper ditahan pukul 07:40: RAM kurang." (processor: "the processor was too
-busy" / "prosesor terlalu sibuk").
+With `held`, one more line: "A helper was held back at 07:40" / "Satu helper ditahan pukul 07:40", then the cause only when the line above does not name it
+already (" because memory was short" / " karena RAM kurang", " because the processor was too busy" / " karena prosesor terlalu sibuk"), then, with `here` > 0,
+"; the manager waits for one to finish" / "; manager menunggu satu selesai dulu", then ".".
 
 **Slow**, every true cause on its own line, worst first, in the tone of its level:
 
@@ -108,7 +115,7 @@ busy" / "prosesor terlalu sibuk").
 | disk level warn or bad | The disk is almost full: <left> free. | Disk hampir penuh: kosong <sisa>. |
 | none | The machine is not slow now. If an answer takes long, this machine is not why. | Mesin tidak sedang lambat. Kalau jawaban terasa lama, penyebabnya bukan mesin ini. |
 
-"Mac" only on darwin, else "the computer" / "komputer". No culprit known: leave its half out. A reading that is unknown says "—" and blames nothing.
+"Mac" only on darwin, else "the computer" / "komputer". The memory sentence ends with " <who> uses the most." / " <siapa> paling banyak memakainya." when known (there a part of macOS or a group starts with a capital; a program, iCloud and claude-manager keep their spelling). No culprit known: leave its half out. A reading that is unknown says "—" and blames nothing.
 While a read fails: the shared `StaleNote`, the old numbers stay in the muted colour and the "slow" part is left out (old numbers raise no alarm).
 
 The large layer shows the same body plus the two 24 h lines (processor, memory) the Machine page has (`historyLine`, `MachineSpark`, `/api/machine/history` every 5 min).

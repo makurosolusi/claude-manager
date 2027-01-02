@@ -7,7 +7,7 @@ import type { MachineNow, SystemView } from "../src/server/machine.types.ts";
 import type { CardView } from "../src/web/components/workspace.dock.cards.tsx";
 import { useCards, type DockData } from "../src/web/components/workspace.dock.data.tsx";
 import { useMachineCard } from "../src/web/components/workspace.dock.machine.tsx";
-import { helperReason, slowLines } from "../src/web/lib/machine.card.ts";
+import { foldedFact, heldLine, helperReason, slowLines } from "../src/web/lib/machine.card.ts";
 import { orderCards } from "../src/web/lib/workspace.dock.order.ts";
 import { DOCK_CARD_IDS, DOCK_CARD_TITLES, type DockCardId } from "../src/web/lib/workspace.layout.ts";
 import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
@@ -65,7 +65,7 @@ const text = () => markupOf(box).replace(TAG, " ").replace(/\s+/g, " ").trim();
 describe("the Machine card", () => {
   test("how busy, how many helpers, and why", async () => {
     await draw();
-    expect(text()).toContain("1 running, room for 2");
+    expect(text()).toContain("1 running, at most 2 right now");
     expect(text()).toContain("The processor is what limits it");
     expect(text()).toContain("42%");
     expect(card.meta).toBe("CPU 42% · RAM 50%");
@@ -104,7 +104,7 @@ describe("the Machine card", () => {
     await draw();
     expect(text()).toContain("GB kosong");
     expect(text()).not.toContain("GB Helper");
-    expect(text()).toContain("1 berjalan, muat 2");
+    expect(text()).toContain("1 berjalan, paling banyak 2 saat ini");
     expect(card.meta).toBe("CPU 42% · RAM 50%");
   });
 
@@ -112,7 +112,8 @@ describe("the Machine card", () => {
     const full = system({ cpuPct: 100, mem: { ...system().mem, availableBytes: 0 } });
     const top: MachineNow["top"] = { cpu: [{ who: { mac: "screen-sharing" }, pct: 11 }], memory: [] };
     await draw(view({ system: full, top }));
-    expect(card.meta).toBe("CPU 100% · RAM 100%");
+    expect(card.meta).toBe("CPU 100% Busy · RAM 100% Almost full");
+    expect(card.warn).toBe(true);
     expect(text()).toContain("screen sharing uses the most");
     setCurrentLang("id");
     flushSync(() => root.unmount());
@@ -124,6 +125,7 @@ describe("the Machine card", () => {
   test("processor use not read: a dash, and nothing is blamed on it", async () => {
     await draw(view({ system: system({ cpuPct: null, load: [20, 20, 20] }) }));
     expect(card.meta).toBe("CPU — · RAM 50%");
+    expect(card.warn).toBe(false);
     expect(text()).not.toContain("The processor is full");
     expect(text()).not.toContain("not slow");
   });
@@ -157,8 +159,71 @@ describe("the Machine card", () => {
     root = createRoot(box);
     await draw(answer);
     expect(card.facts.fail).toBeTruthy();
+    expect(card.warn).toBe(false);
     expect(text()).toContain("42%");
     expect(text()).not.toContain("not slow");
+  });
+
+  test("the folded line names only a gauge in trouble, and warns; an old number does not", async () => {
+    const low = { ...system().mem, availableBytes: 0.5 * GB };
+    expect(foldedFact(system({ cpuPct: 22 }))).toEqual({ text: "CPU 22% · RAM 50%", hot: false });
+    expect(foldedFact(system({ cpuPct: 97, load: [3, 3, 3] }))).toEqual({ text: "CPU 97% Busy · RAM 50%", hot: true });
+    expect(foldedFact(system({ cpuPct: null, load: [20, 20, 20], mem: low }))).toEqual({ text: "CPU — · RAM 97% Almost full", hot: true });
+    setSystemTime(new Date(2027, 0, 1, 20, 0, 0));
+    await draw(view({ system: system({ cpuPct: 97, load: [3, 3, 3] }) }));
+    expect(card.warn).toBe(true);
+    answer = new Error("down");
+    setSystemTime(new Date(2027, 0, 1, 20, 5, 0));
+    flushSync(() => root.unmount());
+    root = createRoot(box);
+    await draw(answer);
+    expect([card.warn, card.meta]).toEqual([false, "CPU 97% Busy · RAM 50%"]);
+  });
+
+  test("a held helper: the cause only when the reason above does not name it", () => {
+    const at = new Date(2027, 0, 2, 8, 53).toISOString();
+    const held = (by: "memory" | "processor", limit: MachineNow["helpers"]["limit"], here = 0) =>
+      heldLine(view({ helpers: { ...view().helpers, limit, here, held: { at, by } } }));
+    setCurrentLang("id");
+    expect(held("processor", "processor", 2)).toBe("Satu helper ditahan pukul 08:53; manager menunggu satu selesai dulu.");
+    expect(held("memory", "memory")).toBe("Satu helper ditahan pukul 08:53.");
+    expect(held("memory", "memory-short")).toBe("Satu helper ditahan pukul 08:53.");
+    expect(held("memory", "most")).toBe("Satu helper ditahan pukul 08:53 karena RAM kurang.");
+    expect(held("memory", "processor")).toBe("Satu helper ditahan pukul 08:53 karena RAM kurang.");
+    expect(held("processor", "memory", 1)).toBe("Satu helper ditahan pukul 08:53 karena prosesor terlalu sibuk; manager menunggu satu selesai dulu.");
+    setCurrentLang("en");
+    expect(held("processor", "most", 1)).toBe("A helper was held back at 08:53 because the processor was too busy; the manager waits for one to finish.");
+    expect(heldLine(view())).toBeNull();
+  });
+
+  test("full RAM names who uses the most, when that is known; the app's own limit and the CPU list say what they are", async () => {
+    const low = system({ mem: { ...system().mem, availableBytes: 0.5 * GB } });
+    const ram = (top: MachineNow["top"]) => slowLines(view({ system: low, top }))[0]!.text;
+    const full = "Memory is almost full, so the Mac uses the disk instead: that is slow.";
+    expect(ram(null)).toBe(full);
+    expect(ram({ cpu: [], memory: [] })).toBe(full);
+    expect(ram({ cpu: [], memory: [{ who: { name: "Chrome" } }] })).toBe(`${full} Chrome uses the most.`);
+    setCurrentLang("id");
+    expect(ram({ cpu: [], memory: [{ who: { name: "Chrome" } }] })).toEndWith("itu lambat. Chrome paling banyak memakainya.");
+    const most = view({ helpers: { ...view().helpers, limit: "most", here: 4 }, top: { cpu: [{ who: { name: "Safari" }, pct: 6 }], memory: [] } });
+    expect(helperReason(most)).toBe("Itu batas tetap aplikasi ini, bukan karena mesin.");
+    await draw(most);
+    expect(text()).toContain("CPU semenit terakhir");
+    setCurrentLang("en");
+    expect(helperReason(most)).toBe("That is this app's own limit, not the machine's.");
+  });
+
+  test("a name that starts the RAM sentence has a capital; a program's and iCloud's own spelling stay", () => {
+    const low = system({ mem: { ...system().mem, availableBytes: 0.5 * GB } });
+    const ram = (who: NonNullable<MachineNow["top"]>["memory"][number]["who"]) =>
+      slowLines(view({ system: low, top: { cpu: [], memory: [{ who }] } }))[0]!.text;
+    expect(ram({ mac: "screen-sharing" })).toEndWith("that is slow. Screen sharing uses the most.");
+    expect(ram({ mac: "icloud" })).toEndWith(". iCloud uses the most.");
+    expect(ram({ group: "self" })).toEndWith(". claude-manager uses the most.");
+    expect(ram({ name: "node" })).toEndWith(". node uses the most.");
+    setCurrentLang("id");
+    expect(ram({ mac: "screen-sharing" })).toEndWith("itu lambat. Berbagi layar paling banyak memakainya.");
+    expect(ram({ name: "node" })).toEndWith(". node paling banyak memakainya.");
   });
 
   test("hidden it asks nothing", async () => {

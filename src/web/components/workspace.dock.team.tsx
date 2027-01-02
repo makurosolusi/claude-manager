@@ -13,12 +13,12 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    show: "Show the whole team", free: (n: number) => `${n} free`,
-    line: (free: number, all: number) => (free === 0 ? "Nobody is free" : free === 1 ? "1 is free" : free === all ? `All ${all} are free` : `${free} of ${all} are free`),
+    show: "Show the whole team",
+    line: (free: number, all: number) => (free === 0 ? "No team member is free" : free === 1 ? "1 team member is free" : free === all ? `All ${all} team members are free` : `${free} of ${all} team members are free`),
   },
   {
-    show: "Tampilkan seluruh tim", free: (n) => `${fmtInt(n)} luang`,
-    line: (free, all) => (free === 0 ? "Tidak ada yang luang" : free === 1 ? "1 sedang luang" : free === all ? `Semua ${fmtInt(all)} sedang luang` : `${fmtInt(free)} dari ${fmtInt(all)} sedang luang`),
+    show: "Tampilkan seluruh tim",
+    line: (free, all) => (free === 0 ? "Tidak ada anggota tim yang luang" : free === 1 ? "1 anggota tim sedang luang" : free === all ? `Semua ${fmtInt(all)} anggota tim sedang luang` : `${fmtInt(free)} dari ${fmtInt(all)} anggota tim sedang luang`),
   },
 );
 
@@ -36,9 +36,6 @@ export function facesShown(width: number, all: number): number {
 
 /** Who could take a task now: neither at work nor paused. */
 const freeOf = (bots: TeamProps["bots"]): number => bots.filter((b) => b.state !== "working" && b.state !== "paused").length;
-
-/** "7 free", for the closed card; a team without members says nothing, one whose helpers were not read yet says that. */
-export const freeMeta = (team: TeamProps | undefined): string => (!team?.bots.length ? "" : team.workers === null ? notChecked(team.readFailed) : SAY().free(freeOf(team.bots)));
 
 /**
  * The card's footer: the members' faces in one row, the working ones first and ringed, then how many are free (it opens the whole

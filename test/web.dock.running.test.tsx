@@ -26,7 +26,7 @@ const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "
 
 describe("Working now", () => {
   test("is one closed line when nothing runs and there is no team", () => {
-    expect(text(dock())).toContain("Working now Nobody at work");
+    expect(text(dock())).toContain("Working now Nobody");
     expect(dock()).not.toContain('id="dock-now" open=""');
   });
   test("says who, on what and for how long, with one name for a helper, and its face in the head", () => {
@@ -54,7 +54,7 @@ describe("Working now", () => {
   });
   test("the closed card in one line", () => {
     expect(nowMeta({ working: 2, waiting: 1 })).toBe("2 working · 1 waits for you");
-    expect(nowMeta({ working: 0, waiting: 0 })).toBe("Nobody at work");
+    expect(nowMeta({ working: 0, waiting: 0 })).toBe("Nobody");
   });
   test("5 rows a page; a step stands in for a missing task; a long task wraps and keeps its tooltip", () => {
     const body = (bots: RunData["bots"]) => renderToStaticMarkup(createElement(NowBody, { run: { ...idle, ...team2, bots } }));

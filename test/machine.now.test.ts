@@ -92,6 +92,11 @@ describe("who uses it", () => {
     expect(name("node /home/x/script.js")).toBe("node");
     expect(name("-zsh")).toBe("zsh");
     expect(name("[kworker/0:1]")).toBe("kworker");
+    expect(name("(tsc)")).toBe("tsc");
+    expect(name("(Google Chrome Helper)")).toBe("Google Chrome Helper");
+    expect(name("(Google Chrome Helper (Renderer))")).toBe("Google Chrome Helper (Renderer)");
+    expect(name("(Google Chrome He")).toBe("Google");
+    expect(name("()")).toBe("");
   });
 
   const rows = [row(10, 1, "claude", 80, 500), row(11, 10, "bun test", 160, 900), row(20, 1, "/usr/bin/vim secret.txt", 40, 100), row(21, 1, "idle", 1, 0)];

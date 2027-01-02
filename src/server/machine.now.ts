@@ -44,6 +44,9 @@ const isFileAt = (path: string): boolean => {
 
 /** The program's path out of a `ps` command line: a path with spaces is taken only as far as the first prefix that is a file. */
 function programPath(command: string, isFile: (path: string) => boolean): string {
+  // `ps` shows a process that is ending as "(name)": the name may hold spaces.
+  const ending = /^\((.*)\)$/.exec(command)?.[1];
+  if (ending !== undefined) return ending;
   const words = command.split(" ");
   if (command.startsWith("/")) {
     for (let i = 1; i <= Math.min(words.length, MAX_PATH_WORDS); i++) {
@@ -64,7 +67,8 @@ function nameOfPath(path: string): string {
   if (app) return app;
   const kernel = /^\[([^/\]]+)/.exec(path)?.[1];
   // "-zsh" is a login shell, "sshd:" a process that renamed itself.
-  return kernel ?? basename(path).replace(/^-|:$/g, "");
+  // A "(" stays when `ps` cut the name before its closing bracket.
+  return kernel ?? basename(path).replace(/^[-(]|:$/g, "");
 }
 
 type Group = Extract<Who, { group: string }>["group"];

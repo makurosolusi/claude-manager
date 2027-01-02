@@ -8,7 +8,7 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { getJson } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
-import { ageText, CARD_SAY, cardGauges, heldLine, helperReason, slowLines, whoName } from "@/lib/machine.card.ts";
+import { ageText, CARD_SAY, cardGauges, foldedFact, heldLine, helperReason, slowLines, whoName } from "@/lib/machine.card.ts";
 import { clockText, HEAD_SAY } from "@/lib/machine.head.words.ts";
 import { historyLine, type Gauge, type Level, type Line } from "@/lib/machine.judge.ts";
 import { fmtBytes, SYSTEM_POLL_MS } from "@/lib/machine.ts";
@@ -46,7 +46,7 @@ function Numbers({ view, old, okAt }: { view: MachineNow; old: boolean; okAt: nu
   const t = CARD_SAY();
   const { system, helpers, top } = view;
   const g = cardGauges(system);
-  const held = heldLine(helpers.held);
+  const held = heldLine(view);
   // One name per entry, cut with an ellipsis, so that a long one never widens the column.
   const most = top?.cpu ?? [];
   return (
@@ -105,10 +105,12 @@ function useMachineRead(on: boolean, chat: string | undefined): DockRead<Machine
 export function useMachineCard(on: boolean, chat: string | undefined): CardView {
   const read = useMachineRead(on, chat);
   const loading = on && !read.data && !read.fail;
-  const g = read.data && cardGauges(read.data.system);
+  const folded = read.data && foldedFact(read.data.system);
   return {
     facts: { content: !!read.data, still: true, loading, unread: loading, fail: read.fail, okAt: read.okAt },
-    meta: g ? CARD_SAY().folded(g.cpuText, g.memoryText) : undefined,
+    meta: folded?.text,
+    // An old number raises no alarm.
+    warn: !read.fail && !!folded?.hot,
     body: <MachineBody read={read} />,
   };
 }

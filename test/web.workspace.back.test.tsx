@@ -37,12 +37,12 @@ describe("3: the whole team in sight", () => {
   test("every face and how many are free, also when nobody works", () => {
     const out = dock({ team: team(TEN.map((n) => bot(n))) });
     expect([...out.matchAll(/data-face="([^"]+)"/g)].map((m) => m[1])).toEqual(TEN);
-    expect(text(out)).toContain("All 10 are free");
+    expect(text(out)).toContain("All 10 team members are free");
   });
   test("the ones at work come first and are not counted as free", () => {
     const out = dock({ team: team([bot("coder"), bot("tester", "working"), bot("reviewer", "paused"), bot("writer")]) });
     expect([...out.matchAll(/data-face="([^"]+)"/g)][0]![1]).toBe("tester");
-    expect(text(out)).toContain("2 of 4 are free");
+    expect(text(out)).toContain("2 of 4 team members are free");
   });
 });
 

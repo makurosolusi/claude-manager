@@ -3,11 +3,12 @@ import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { renderToStaticMarkup } from "react-dom/server";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { useActiveData, type ActiveData } from "../src/web/components/workspace.active.data.tsx";
 import { NowBody, nowCard, type RunData } from "../src/web/components/workspace.dock.now.tsx";
 import { peopleMeta } from "../src/web/components/workspace.dock.people.tsx";
-import { freeMeta, TeamFaces } from "../src/web/components/workspace.dock.team.tsx";
+import { TeamFaces } from "../src/web/components/workspace.dock.team.tsx";
 import { TeamHero } from "../src/web/components/workspace.hero.tsx";
 import { TeamView, type TeamProps } from "../src/web/components/workspace.team.tsx";
 import { PLAIN, type Hero } from "../src/web/lib/workspace.hero.ts";
@@ -180,8 +181,6 @@ const run: RunData = { speaker: { role: "manager", nickname: "Max", title: "Mana
 const html = (node: ReactNode) => renderToStaticMarkup(node);
 
 test("the team's faces and its list say Not checked yet until the helpers were read", () => {
-  expect(freeMeta(team(null))).toBe("Not checked yet");
-  expect(freeMeta(team([]))).toBe("2 free");
   for (const out of [html(<TeamFaces {...team(null)} />), html(<TeamView {...team(null)} />)]) {
     expect(out).toContain("Not checked yet");
     expect(out).not.toMatch(CLAIMS);
@@ -189,10 +188,43 @@ test("the team's faces and its list say Not checked yet until the helpers were r
   expect(html(<TeamView {...team([])} />)).toContain("all quiet");
 });
 
+test("the closed Working now card never counts who is free", () => {
+  const bot = { taskId: "t1", name: "coder", nickname: "Cody", step: "Reading", since: "2026-12-26T10:00:00.000Z" };
+  const two = { ...run, bots: [bot, { ...bot, taskId: "t2", name: "tester" }] };
+  for (const [lang, nobody, working] of [["en", "Nobody", "2 working"], ["id", "Tidak ada", "2 bekerja"]] as const) {
+    setCurrentLang(lang);
+    const quiet = nowCard(run, team([]));
+    expect([quiet.meta, quiet.facts.content]).toEqual([nobody, true]);
+    expect(nowCard(two, team([])).meta).toBe(working);
+  }
+  setCurrentLang("en");
+  expect(nowCard(two, team(null)).meta).toBe("2 working · Not checked yet");
+  expect(nowCard(run, team(null)).meta).toBe("Not checked yet");
+});
+
+test("the team's own line says how many members are free, in both languages", () => {
+  const line = (roster: string[], busy: number) => {
+    const bots = botsOf({ roster }, [], roster.slice(0, busy).map((type) => helper({ type, taskId: type })), {});
+    return html(<TeamFaces {...team([])} bots={bots} />).replace(/<[^>]*>/g, " ");
+  };
+  const three = ["coder", "tester", "reviewer"];
+  expect(line(three, 3)).toContain("No team member is free");
+  expect(line(three, 2)).toContain("1 team member is free");
+  expect(line(["coder"], 0)).toContain("1 team member is free");
+  expect(line(three, 1)).toContain("2 of 3 team members are free");
+  expect(line(three, 0)).toContain("All 3 team members are free");
+  setCurrentLang("id");
+  expect(line(three, 3)).toContain("Tidak ada anggota tim yang luang");
+  expect(line(three, 2)).toContain("1 anggota tim sedang luang");
+  expect(line(three, 1)).toContain("2 dari 3 anggota tim sedang luang");
+  expect(line(three, 0)).toContain("Semua 3 anggota tim sedang luang");
+  setCurrentLang("en");
+});
+
 test("Working now says Not checked yet once, with a team or without", () => {
   expect(nowCard({ ...run, unread: true }, team(null)).meta).toBe("Not checked yet");
   expect(nowCard({ ...run, unread: true }, undefined).meta).toBe("Not checked yet");
-  expect(nowCard(run, undefined).meta).toBe("Nobody at work");
+  expect(nowCard(run, undefined).meta).toBe("Nobody");
   const body = html(<NowBody run={{ ...run, unread: true }} />);
   expect(body).toContain("Not checked yet");
   expect(body).not.toMatch(CLAIMS);

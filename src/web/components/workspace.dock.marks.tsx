@@ -1,6 +1,6 @@
 // The pictures before the words of the workspace's cards (docs/plans/marks-everywhere.md). Words are cut, never the picture.
 import type { ReactNode } from "react";
-import { Bot, Brain, CircleCheck, CircleHelp, ClipboardCheck, Clock, Hammer, Hourglass, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Brain, CircleCheck, CircleHelp, ClipboardCheck, Clock, Hammer, Hourglass, TriangleAlert, type LucideIcon } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { notChecked } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -29,7 +29,6 @@ const STATES: [RegExp, () => ReactNode][] = [
   [/finished|done|selesai/, () => <Mark icon={CircleCheck} />],
   [/due|jatuh tempo/, () => <Mark icon={Clock} />],
   [/overdue|terlambat/, () => <Mark icon={TriangleAlert} />],
-  [/free|luang/, () => <Mark icon={Bot} />],
   [/learned|dipelajari/, () => <Mark icon={Brain} />],
 ];
 const PARTS = STATES.map(([words, mark]) => [new RegExp(`^(?:[\\d.,]+ )?(?:${words.source})$`), mark] as const);

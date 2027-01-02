@@ -18,19 +18,20 @@ export const CARD_SAY = words(
   {
     what: "the machine", processor: "CPU", memory: "RAM", cores: (n: number) => `${n} ${n === 1 ? "core" : "cores"}`,
     folded: (cpu: string, ram: string) => `CPU ${cpu} · RAM ${ram}`, helper: "Helpers", free: (size: string) => `${size} free`,
-    running: (here: number, fit: number) => `${here} running, room for ${fit}`, elsewhere: (n: number) => `${n} in other chats`,
+    running: (here: number, fit: number) => `${here} running, at most ${fit} right now`, elsewhere: (n: number) => `${n} in other chats`,
     memoryShort: "Only one at a time: memory is almost used up.", memoryLimit: "Free memory is what limits it.",
     cpuLimit: (idle: number | null, cores: number) =>
       `The processor is what limits it: ${idle === null ? "much work is waiting for it" : idle === 0 ? "almost no core is free" : `${idle} of ${cores} cores ${idle === 1 ? "is" : "are"} free`}.`,
-    atMost: "That is the most at once.",
+    atMost: "That is this app's own limit, not the machine's.",
     noHold: "The machine holds none back: the manager has not started more.",
-    held: (at: string, why: string) => `A helper was held back at ${at}: ${why}.`, heldMemory: "memory was short", heldCpu: "the processor was too busy",
+    held: (at: string) => `A helper was held back at ${at}`, heldMemory: " because memory was short", heldCpu: " because the processor was too busy",
+    heldWaits: "; the manager waits for one to finish",
     cpuFull: (who: string | null) => (who ? `The processor is full; ${who} uses the most.` : "The processor is full."),
     cpuBusy: (who: string | null) => (who ? `The processor is busy; ${who} uses the most.` : "The processor is busy."),
-    memoryFull: (mac: boolean) => `Memory is almost full, so the ${mac ? "Mac" : "computer"} uses the disk instead: that is slow.`,
+    memoryFull: (mac: boolean, who: string | null) => `Memory is almost full, so the ${mac ? "Mac" : "computer"} uses the disk instead: that is slow.${who ? ` ${who} uses the most.` : ""}`,
     diskFull: (left: string) => `The disk is almost full: ${left} free.`,
     notSlow: "The machine is not slow now. If an answer takes long, this machine is not why.",
-    most: "Uses the most", fresh: "just now", seconds: (n: number) => `${n}s ago`, updated: (age: string) => `updated ${age}`,
+    most: "CPU over the last minute", fresh: "just now", seconds: (n: number) => `${n}s ago`, updated: (age: string) => `updated ${age}`,
     page: "Machine page", history: "Last 24 hours",
     part: {
       "screen-sharing": "screen sharing", display: "drawing the screen", spotlight: "Spotlight search", photos: "Photos analysis",
@@ -40,19 +41,20 @@ export const CARD_SAY = words(
   {
     what: "mesin", processor: "CPU", memory: "RAM", cores: (n) => `${n} inti`,
     folded: (cpu, ram) => `CPU ${cpu} · RAM ${ram}`, helper: "Helper", free: (size) => `${size} kosong`,
-    running: (here, fit) => `${here} berjalan, muat ${fit}`, elsewhere: (n) => `${n} di chat lain`,
+    running: (here, fit) => `${here} berjalan, paling banyak ${fit} saat ini`, elsewhere: (n) => `${n} di chat lain`,
     memoryShort: "Hanya satu sekaligus: RAM hampir habis.", memoryLimit: "Yang membatasi: RAM yang kosong.",
     cpuLimit: (idle, cores) =>
       `Yang membatasi: prosesor, ${idle === null ? "banyak pekerjaan mengantre" : idle === 0 ? "hampir tidak ada inti yang kosong" : `${idle} dari ${cores} inti kosong`}.`,
-    atMost: "Itu yang terbanyak sekaligus.",
+    atMost: "Itu batas tetap aplikasi ini, bukan karena mesin.",
     noHold: "Mesin tidak menahan helper lain: manager belum memulainya.",
-    held: (at, why) => `Satu helper ditahan pukul ${at}: ${why}.`, heldMemory: "RAM kurang", heldCpu: "prosesor terlalu sibuk",
+    held: (at) => `Satu helper ditahan pukul ${at}`, heldMemory: " karena RAM kurang", heldCpu: " karena prosesor terlalu sibuk",
+    heldWaits: "; manager menunggu satu selesai dulu",
     cpuFull: (who) => (who ? `Prosesor penuh; ${who} paling banyak memakainya.` : "Prosesor penuh."),
     cpuBusy: (who) => (who ? `Prosesor sibuk; ${who} paling banyak memakainya.` : "Prosesor sibuk."),
-    memoryFull: () => "RAM hampir penuh, jadi sebagian memakai disk: itu lambat.",
+    memoryFull: (_mac, who) => `RAM hampir penuh, jadi sebagian memakai disk: itu lambat.${who ? ` ${who} paling banyak memakainya.` : ""}`,
     diskFull: (left) => `Disk hampir penuh: kosong ${left}.`,
     notSlow: "Mesin tidak sedang lambat. Kalau jawaban terasa lama, penyebabnya bukan mesin ini.",
-    most: "Paling banyak memakai", fresh: "baru saja", seconds: (n) => `${n} detik lalu`, updated: (age) => `diperbarui ${age}`,
+    most: "CPU semenit terakhir", fresh: "baru saja", seconds: (n) => `${n} detik lalu`, updated: (age) => `diperbarui ${age}`,
     page: "Halaman Mesin", history: "24 jam terakhir",
     part: {
       "screen-sharing": "berbagi layar", display: "tampilan layar", spotlight: "pencarian Spotlight", photos: "analisis Foto",
@@ -63,6 +65,13 @@ export const CARD_SAY = words(
 
 export const whoName = (who: Who): string => ("name" in who ? who.name : "mac" in who ? CARD_SAY().part[who.mac] : SMART_SAY().share[who.group]);
 
+/** The same to start a sentence: a program, iCloud and claude-manager keep their own spelling. */
+const whoFirst = (who: Who): string => {
+  const name = whoName(who);
+  const own = "name" in who || ("mac" in who ? who.mac === "icloud" : who.group === "self");
+  return own ? name : name.charAt(0).toUpperCase() + name.slice(1);
+};
+
 export interface CardGauges { memory: Gauge; cpu: Gauge; disk: Gauge; cpuText: string; memoryText: string }
 
 /** The page's gauges; the processor's figure is "—" while its real use is not known, never the load in its place. */
@@ -70,6 +79,16 @@ export function cardGauges(sys: SystemView): CardGauges {
   const [memory, cpu, disk] = gauges({ sys, procs: null, apps: null, usage: null, trash: null, pictures: null }) as [Gauge, Gauge, Gauge];
   const text = (pct: number | null) => (pct === null ? "—" : `${pct}%`);
   return { memory, cpu, disk, cpuText: text(sys.cpuPct == null ? null : cpu.pct), memoryText: text(memory.pct) };
+}
+
+const troubled = (level: Level) => level === "warn" || level === "bad";
+
+/** The closed card's line, with the gauge's word where it is in trouble; `hot` if any is. A processor use not read has no word. */
+export function foldedFact(sys: SystemView): { text: string; hot: boolean } {
+  const g = cardGauges(sys);
+  const cpu = sys.cpuPct != null && troubled(g.cpu.level);
+  const memory = troubled(g.memory.level);
+  return { text: CARD_SAY().folded(cpu ? `${g.cpuText} ${g.cpu.word}` : g.cpuText, memory ? `${g.memoryText} ${g.memory.word}` : g.memoryText), hot: cpu || memory };
 }
 
 /** Why only so many helpers run: the first that is true. */
@@ -82,10 +101,13 @@ export function helperReason({ system: { cpus, cpuPct }, helpers: { limit, here,
   return here >= most ? t.atMost : t.noHold;
 }
 
-export function heldLine(held: MachineNow["helpers"]["held"]): string | null {
+/** The held launch; its cause only when `helperReason` does not name it already. */
+export function heldLine({ helpers: { held, limit, here } }: MachineNow): string | null {
   if (!held) return null;
   const t = CARD_SAY();
-  return t.held(fmtClock(new Date(held.at)), held.by === "memory" ? t.heldMemory : t.heldCpu);
+  const told = held.by === "processor" ? limit === "processor" : limit === "memory" || limit === "memory-short";
+  const why = told ? "" : held.by === "memory" ? t.heldMemory : t.heldCpu;
+  return `${t.held(fmtClock(new Date(held.at)))}${why}${here > 0 ? t.heldWaits : ""}.`;
 }
 
 export interface SlowLine { level: Level; text: string }
@@ -95,13 +117,16 @@ export function slowCauses({ system, top }: MachineNow): SlowLine[] {
   const t = CARD_SAY();
   const { cpu, memory, disk } = cardGauges(system);
   const found: SlowLine[] = [];
-  if (system.cpuPct != null && (cpu.level === "warn" || cpu.level === "bad")) {
+  if (system.cpuPct != null && troubled(cpu.level)) {
     const who = top?.cpu[0];
     const say = system.cpuPct >= CPU_FULL_PCT ? t.cpuFull : t.cpuBusy;
     found.push({ level: cpu.level, text: say(who ? whoName(who.who) : null) });
   }
-  if (memory.level === "warn" || memory.level === "bad") found.push({ level: memory.level, text: t.memoryFull(system.platform === "darwin") });
-  if (disk.level === "warn" || disk.level === "bad") found.push({ level: disk.level, text: t.diskFull(fmtBytes(fullestDisk(system)!.freeBytes)) });
+  if (troubled(memory.level)) {
+    const who = top?.memory[0];
+    found.push({ level: memory.level, text: t.memoryFull(system.platform === "darwin", who ? whoFirst(who.who) : null) });
+  }
+  if (troubled(disk.level)) found.push({ level: disk.level, text: t.diskFull(fmtBytes(fullestDisk(system)!.freeBytes)) });
   return found.sort((a, b) => Number(b.level === "bad") - Number(a.level === "bad"));
 }
 
