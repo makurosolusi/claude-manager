@@ -99,7 +99,10 @@ function ownerEnded(manager: unknown): boolean {
 export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   const now = d.now ?? Date.now;
   const web = new Map<string, ReplyMode>();
-  /** When he last called each manager; gone with his next message. Never saved, never shown on the button. */
+  /**
+   * When he last called each manager; gone with his next message or a hard off. Never saved, never shown on the button. Kept also while the
+   * speaker is on: the ear may move on before the manager starts on his call, and its answer is still wanted (T-2789).
+   */
   const called = new Map<string, number>();
   /** Switched off softly while a turn ran: that turn is still read to its end, then the manager is silent. */
   const lasting = new Set<string>();
@@ -153,7 +156,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       if (!soft) hush(id, "voice replies were turned off");
       else if (turns.has(id)) lasting.add(id);
       web.delete(id);
-      called.delete(id);
+      if (!soft) called.delete(id);
     }
     save();
     d.emit({ type: "voiceMode", id: crypto.randomUUID(), managerId: id, scope: "web", on, ready: ready.ready, at: now(), ...(reason ? { reason } : {}) });
@@ -312,7 +315,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       // The owner's own dashboard click (chip, conversation start) needs no recent message; only a manager is held to the window (T-825).
       if (a.on && a.by !== "owner" && !fresh(id)) throw new Error("voice replies turn on only while the owner is talking to this manager (he wrote in the last 15 minutes)");
       const soft = !a.on && a.soft === true;
-      if (a.on || web.has(id) || (!soft && lasting.has(id))) set(id, a.on, a.by === "owner" ? "owner" : "manager", { soft });
+      if (a.on || web.has(id) || (!soft && (lasting.has(id) || called.has(id)))) set(id, a.on, a.by === "owner" ? "owner" : "manager", { soft });
       return state();
     },
     "voice.samples": async (a): Promise<SamplesResult> => {
@@ -336,7 +339,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
     ownerText(managerId, text, scope, _dictated, aloud) {
       owner.set(managerId, { at: now(), scope });
       lasting.delete(managerId);
-      if (aloud && scope === "web" && !web.has(managerId)) called.set(managerId, now()); // speaker on: that is the reason already
+      if (aloud && scope === "web") called.set(managerId, now());
       else called.delete(managerId);
       const q = freshQuick(managerId);
       if (q && !q.met) {

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { getReplies, inTurn, onSwitched, putReplies, type RepliesState } from "./voice.replies.ts";
+import { off as switchOff, pay, resetOwed, take, type Later } from "./wake.owed.ts";
 
 // While the ear is on, the answers of the chat he looks at are read aloud (T-2782): the ear switches that chat's voice replies on, and off
 // again when he moves on. This keeps what the ear did, for all tabs of this browser. wake.app.ts says when; it also hands over what this file
@@ -27,8 +28,10 @@ export const maySwitch = (text: string): boolean =>
 let memory: string | null = null; // where storage is blocked
 /** What a request found out counts only while nothing newer happened. */
 let ticket = 0;
-/** Chats whose soft switch-off did not arrive; the next move tries again. */
-const failed = new Set<string>();
+/** The same for his words (`heed`): only his own press and the ear's switch are newer, not another chat. */
+let pressed = 0;
+/** Chats this tab switched off softly and not on again: that they are off is not his doing. */
+const dimmed = new Set<string>();
 const subs = new Set<() => void>();
 const subscribe = (fn: () => void) => { subs.add(fn); return () => { subs.delete(fn); }; };
 /** `fn` runs when the ear reads another chat, or no longer reads. */
@@ -59,52 +62,76 @@ export const earMuted = (): boolean => load()?.muted === true;
 /** This chat's speaker is on because of the ear. */
 export const useEarTurned = (id: string | undefined): boolean =>
   useSyncExternalStore(subscribe, () => { const r = load(); return !!r && r.turned && r.chat === id; }, () => false);
+/** He switched the speaker off while the ear is on, for a button. */
+export const useEarMuted = (): boolean => useSyncExternalStore(subscribe, earMuted, () => false);
 
-const off = (id: string, soft: boolean): void => {
-  failed.delete(id);
-  putReplies(id, false, soft).catch((err: unknown) => {
-    if (soft) failed.add(id);
-    console.warn(`[wake] voice replies of ${id} could not be turned off`, err);
-  });
-};
+/** The ear wants this speaker on. */
+const wanted = (id: string): boolean => { const r = load(); return !!r && !r.muted && r.chat === id; };
+const off = (id: string, soft: boolean): void => void switchOff(id, soft, wanted);
+/** Tries again the switch-offs that failed, also with the ear off: a speaker it lit must not stay on. */
+export const payOwed = (): void => void pay(wanted);
 
-/** The ear is on and he looks at `chat`. `switches`: he just wrote to it, in words that may have switched its speaker. */
-export function follow(chat: string | null, switches = false): void {
+/** The ear is on and he looks at `chat`. */
+export function follow(chat: string | null): void {
+  payOwed();
   const r = load();
-  if (!chat || (r?.muted && !switches)) return;
-  if (!r?.muted && r?.chat !== chat) {
+  if (!chat || r?.muted) return;
+  const ours = take(chat); // lit still, because the ear could not switch it off: not his own
+  if (r?.chat !== chat) {
     const old = r?.turned ? r.chat : null;
     const left = [...(r?.left ?? []), ...(old ? [old] : [])];
-    save({ chat, turned: left.includes(chat), muted: false, left: left.filter((id) => id !== chat).slice(-LEFT_MAX) });
-    if (old) off(old, true);
-    for (const id of failed) if (id !== chat && id !== old && left.includes(id)) off(id, true);
-    failed.delete(chat);
-  }
-  void settle(chat, switches, ++ticket);
+    save({ chat, turned: ours || left.includes(chat), muted: false, left: left.filter((id) => id !== chat).slice(-LEFT_MAX) });
+    if (old) { dimmed.add(old); off(old, true); }
+  } else if (ours && !r.turned) save({ ...r, turned: true });
+  void settle(chat, ++ticket);
 }
 
 /** Looks whether `chat` is read aloud, and switches it on when it is not. */
-async function settle(chat: string, switches: boolean, mine: number): Promise<void> {
+async function settle(chat: string, mine: number): Promise<void> {
   let state: RepliesState | null;
   try { state = await inTurn(() => getReplies()); } catch (err) {
     return console.warn(`[wake] whether ${chat} is read aloud is not known`, err);
   }
   const r = load();
   if (mine !== ticket || !state?.ready || !r) return;
-  const on = state.web[chat]?.on === true;
-  if (switches && on === r.muted) return switched(chat, on); // his words did it: as good as a press
-  if (on || r.muted || r.chat !== chat) return;
+  if (r.muted || r.chat !== chat) return;
+  if (state.web[chat]?.on === true) { dimmed.delete(chat); return; }
   // Written down first: whatever switches off meanwhile, here or in another tab, comes after this one in the line.
   save({ ...r, turned: true });
-  try { await putReplies(chat, true); } catch (err) {
+  try {
+    await putReplies(chat, true);
+    if (mine === ticket) dimmed.delete(chat);
+  } catch (err) {
     console.warn(`[wake] voice replies of ${chat} could not be turned on`, err);
     const now = load();
     if (mine === ticket && now?.chat === chat) save({ ...now, turned: false });
   }
 }
 
+/**
+ * A message of his that may have switched the speaker of `id` has arrived there: what the host made of it is as good as his press, also when
+ * he looks at another page, or has opened another chat since.
+ */
+export async function heed(id: string): Promise<void> {
+  const mine = pressed;
+  let read = wanted(id) && !dimmed.has(id), state: RepliesState | null;
+  try {
+    state = await inTurn(() => {
+      if (load()?.left.includes(id) && !dimmed.has(id)) read = false; // another tab moved on first: it may be off because of that
+      return getReplies();
+    });
+  } catch (err) {
+    return console.warn(`[wake] whether his words switched ${id} is not known`, err);
+  }
+  const r = load();
+  if (mine !== pressed || !state?.ready || !r) return;
+  const on = state.web[id]?.on === true;
+  if (r.muted ? on : read && !on) { if (on) switched(id, true); else silence(); }
+}
+
 /** He pressed the ear on: it reads, also after he had switched the speaker off. */
 export function start(chat: string | null): void {
+  pressed++;
   const r = load();
   if (r?.muted) save({ ...r, muted: false });
   follow(chat);
@@ -116,7 +143,9 @@ export function stand(): void { ticket++; }
 /** The ear is off: what it switched on goes off, and what still sounds because of it ends. */
 export function end(dropHeld: () => void): void {
   ticket++;
-  failed.clear();
+  pressed++;
+  dimmed.clear();
+  payOwed();
   const r = load();
   if (!r) return;
   save(null);
@@ -126,8 +155,10 @@ export function end(dropHeld: () => void): void {
   for (const id of ours) off(id, false);
 }
 
-/** His own press on a speaker. */
+/** His own press on a speaker, or his words. */
 function switched(id: string, on: boolean): void {
+  take(id);
+  if (on) dimmed.delete(id);
   const r = load();
   if (!r) return;
   if (r.muted) {
@@ -141,15 +172,17 @@ function switched(id: string, on: boolean): void {
     for (const other of r.left) off(other, false);
   } else if (r.left.includes(id)) save({ ...r, left: r.left.filter((other) => other !== id) }); // his own again
 }
-onSwitched(switched);
+onSwitched((id, on) => { pressed++; switched(id, on); });
 
-/** He switched this browser's voice off: like a press on the speaker, and the speaker the ear lit goes dark. */
-export function muteEar(): void {
+/** Like a press on the speaker, and the speaker the ear lit goes dark. */
+function silence(): void {
   const r = load();
   if (!r?.chat || r.muted) return;
   switched(r.chat, false);
   if (r.turned) off(r.chat, false);
 }
+/** He switched this browser's voice off. */
+export function muteEar(): void { pressed++; silence(); }
 
 /** Test hook. */
-export function resetReads(): void { ticket++; memory = null; failed.clear(); }
+export function resetReads(later?: Later): void { ticket++; pressed++; memory = null; dimmed.clear(); resetOwed(later); }

@@ -3,7 +3,9 @@ import { resetSession } from "../src/web/lib/api.write.ts";
 import { resetVoiceBrowser, setBrowserVoice, soundOn } from "../src/web/lib/voice.browser.ts";
 import { anyCalled, noteWritten, wasCalled } from "../src/web/lib/voice.called.ts";
 import { putReplies, switchReplies } from "../src/web/lib/voice.replies.ts";
-import { earMuted, earReads, end, follow, maySwitch, READS_KEY, resetReads, start } from "../src/web/lib/wake.reads.ts";
+import { setConversationOn } from "../src/web/lib/conversation.lock.ts";
+import { OWED_KEY } from "../src/web/lib/wake.owed.ts";
+import { earMuted, earReads, end, follow, heed, maySwitch, payOwed, READS_KEY, resetReads, start } from "../src/web/lib/wake.reads.ts";
 
 // What the ear does to the speakers of the chats he looks at (T-2782), against a small host.
 
@@ -197,25 +199,217 @@ test("case 12: off after a long silence, his next message brings it back", async
   await settle();
   on.clear();
   asked();
-  follow("A", maySwitch("Lanjutkan pekerjaannya."));
+  follow("A");
   await settle();
   expect([asked(), kept()!.turned]).toEqual([["A on"], true]);
 });
 
 test("his words that switch the speaker are as good as a press", async () => {
   for (const words of ["Mulai sekarang pakai teks saja", "text only please", "stop", "matikan suara", "jangan dibacakan, jangan bacakan", "voice off"]) expect(maySwitch(words)).toBe(true);
-  for (const words of ["baca file ini", "Read the text in this file", "stop the server and start it again", `bacakan ${"x".repeat(400)}`]) expect(maySwitch(words)).toBe(false);
+  for (const words of ["Lanjutkan pekerjaannya.", "baca file ini", "Read the text in this file", "stop the server and start it again", `bacakan ${"x".repeat(400)}`]) expect(maySwitch(words)).toBe(false);
   start("A");
   await settle();
   asked();
   on.clear(); // the host did what he said
-  follow("A", true);
+  void heed("A");
+  follow("A");
   await settle();
-  expect([asked(), earMuted()]).toEqual([[], true]);
+  expect([asked(), earMuted()]).toEqual([["A off"], true]);
   on.add("A");
-  follow("A", true);
+  void heed("A");
+  follow("A");
   await settle();
   expect([asked(), earMuted(), earReads("A")]).toEqual([[], false, true]);
+});
+
+test("T-2789 case 3: he opens another chat before the state was read: both are off, and the ear stays quiet", async () => {
+  start("A");
+  await settle();
+  asked();
+  on.clear();
+  void heed("A");
+  follow("B");
+  await settle();
+  expect([[...on], earMuted(), kept()!.chat]).toEqual([[], true, "B"]);
+  follow("C");
+  await settle();
+  expect([...on]).toEqual([]);
+});
+
+test("T-2789 case 5: words the host did not take change nothing, and a soft switch-off of the ear is not his doing", async () => {
+  start("A");
+  await settle();
+  asked();
+  await heed("A");
+  expect([asked(), earMuted()]).toEqual([[], false]);
+  void heed("A"); follow("B"); // the switch-off of A comes after the look
+  await settle();
+  expect([earMuted(), [...on]]).toEqual([false, ["B"]]);
+  void heed("A"); // A is off because the ear left it
+  await settle();
+  follow("A"); void heed("A"); // and not on again yet
+  await settle();
+  void heed("S"); // no chat of the ear
+  await settle();
+  expect([earMuted(), [...on]]).toEqual([false, ["A"]]);
+});
+
+test("another tab opens another chat before his words are looked up: that the speaker went off softly does not mute the ear", async () => {
+  start("A");
+  await settle();
+  const words = heed("A");
+  store.set(READS_KEY, JSON.stringify({ chat: "B", turned: true, muted: false, left: ["A"] }));
+  on.clear();
+  await words;
+  expect([earMuted(), kept()!.chat]).toEqual([false, "B"]);
+});
+
+test("his press, or the ear switched off and on, after his words is the newer word", async () => {
+  start("A");
+  await settle();
+  on.clear();
+  const words = heed("A");
+  await Promise.all([switchReplies("A", true), words]);
+  expect([earMuted(), [...on]]).toEqual([false, ["A"]]);
+  on.clear();
+  const more = heed("A");
+  end(drop);
+  start("A");
+  await more;
+  await settle();
+  expect([earMuted(), [...on]]).toEqual([false, ["A"]]);
+});
+
+// Switch-offs that fail (T-2789). The waits are run by hand.
+const owes = () => JSON.parse(store.get(OWED_KEY) ?? "[]") as { id: string; soft: boolean }[];
+function waits(): { ms: number[]; next: () => Promise<void> } {
+  let fn: (() => void) | null = null;
+  const ms: number[] = [];
+  resetReads((f, after) => { fn = f; ms.push(after); return () => { if (fn === f) fn = null; }; });
+  return { ms, next: async () => { const go = fn; fn = null; go?.(); await settle(); } };
+}
+/** The ear lit A and is switched off while the host refuses it. */
+async function owing() {
+  const w = waits();
+  start("A");
+  await settle();
+  refuse = (put) => put.includes("off");
+  end(drop);
+  await settle();
+  expect([asked(), owes(), [...on]]).toEqual([["A on", "A off"], [{ id: "A", soft: false }], ["A"]]);
+  return w;
+}
+
+test("T-2789 case 6: the switch-off fails twice, then works: off after the third try, and nothing is owed", async () => {
+  const w = await owing();
+  await w.next();
+  expect([asked(), owes().length]).toEqual([["A off"], 1]);
+  refuse = () => false;
+  await w.next();
+  expect([asked(), owes(), [...on], w.ms]).toEqual([["A off"], [], [], [2000, 4000]]);
+  await w.next();
+  expect(asked()).toEqual([]);
+});
+
+test("it gives up after 32 s; the next move of the ear tries once more", async () => {
+  const w = await owing();
+  for (let i = 0; i < 7; i++) await w.next();
+  expect([w.ms, asked().length, owes().length]).toEqual([[2000, 4000, 8000, 16_000, 32_000], 5, 1]);
+  refuse = () => false;
+  start("B");
+  await settle();
+  expect([[...on], owes()]).toEqual([["B"], []]);
+});
+
+test("T-2789 case 7: the page loads again: it is tried at the start", async () => {
+  await owing();
+  refuse = () => false;
+  resetReads();
+  payOwed();
+  await settle();
+  expect([asked(), owes(), [...on]]).toEqual([["A off"], [], []]);
+});
+
+test("T-2789 case 8: he pressed that speaker himself, here or in another tab: no later switch-off", async () => {
+  const w = await owing();
+  await switchReplies("A", true);
+  expect(owes()).toEqual([]);
+  refuse = () => false;
+  asked();
+  await w.next();
+  expect([asked(), [...on]]).toEqual([[], ["A"]]);
+  on.clear();
+  const again = await owing();
+  store.delete(OWED_KEY); // what the other tab does at his press
+  refuse = () => false;
+  await again.next();
+  expect([asked(), [...on]]).toEqual([[], ["A"]]);
+});
+
+test("his press while the failing switch-off is still on its way: nothing is owed", async () => {
+  start("A");
+  await settle();
+  refuse = (put) => put.includes("off");
+  end(drop);
+  await switchReplies("A", true);
+  await settle();
+  expect([owes(), [...on]]).toEqual([[], ["A"]]);
+});
+
+test("T-2789 case 9: the ear on again in the same chat: no later switch-off, and the speaker is still the ear's", async () => {
+  for (const early of [false, true]) {
+    const w = waits();
+    start("A");
+    await settle();
+    refuse = (put) => put.includes("off");
+    end(drop);
+    if (!early) await settle(); // early: the switch-off has not failed yet
+    start("A");
+    await settle();
+    expect([owes(), kept()!.turned]).toEqual([[], true]);
+    refuse = () => false;
+    asked();
+    await w.next();
+    expect([asked(), [...on]]).toEqual([[], ["A"]]);
+    end(drop);
+    await settle();
+    expect([asked(), [...on]]).toEqual([["A off"], []]);
+  }
+});
+
+test("a hard switch-off takes the place of a soft one; eight are kept; a Conversation is not disturbed", async () => {
+  const w = waits();
+  start("A");
+  await settle();
+  refuse = (put) => put.includes("off");
+  follow("B");
+  await settle();
+  expect(owes()).toEqual([{ id: "A", soft: true }]);
+  end(drop);
+  await settle();
+  expect(owes().sort((a, b) => a.id.localeCompare(b.id))).toEqual([{ id: "A", soft: false }, { id: "B", soft: false }]);
+  asked();
+  setConversationOn(true);
+  await w.next();
+  setConversationOn(false);
+  expect(asked()).toEqual([]);
+  for (let i = 0; i < 10; i++) { start(`m${i}`); await settle(); end(drop); await settle(); }
+  expect(owes()).toHaveLength(8);
+  expect(owes().some((e) => e.id === "m9")).toBe(true);
+});
+
+test("owed with storage blocked: this tab remembers", async () => {
+  const no = () => { throw new Error("blocked"); };
+  g.localStorage = { getItem: no, setItem: no, removeItem: no };
+  const w = waits();
+  start("A");
+  await settle();
+  refuse = (put) => put === "A off";
+  end(drop);
+  await settle();
+  refuse = () => false;
+  await w.next();
+  expect([...on]).toEqual([]);
 });
 
 test("case 13: a host without voice replies, or without a voice, is left alone", async () => {

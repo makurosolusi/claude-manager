@@ -22,7 +22,7 @@ import { getSpeech, stopEverywhere, whileHeTalks } from "@/lib/voice.stop.ts";
 import { atNextGesture } from "@/lib/voice.unlock.ts";
 import { openEars } from "@/lib/wake.ears.ts";
 import { createListener, type ListenerDeps, type Written } from "@/lib/wake.listener.ts";
-import { earReadsChanged, end as endReads, follow, maySwitch, READS_KEY, stand, start as startReads } from "@/lib/wake.reads.ts";
+import { earReadsChanged, end as endReads, follow, heed, maySwitch, payOwed, READS_KEY, stand, start as startReads } from "@/lib/wake.reads.ts";
 import { callIn, type CallName } from "@/lib/wake.words.ts";
 import { readLastChat, readLastRoot } from "@/lib/workspace.restore.ts";
 import { words } from "../../lang/lang.ts";
@@ -203,14 +203,14 @@ let talked = false;
  * The answers in the chat he looks at are read aloud while the ear is on, and no longer when it is off (wake.reads.ts). A Conversation does
  * its own reading, so all of this waits for its end. One tab does it, the one that listens, unless `here` says that it happened in this one.
  */
-function readAlong(here = false, switches = false): void {
+function readAlong(here = false): void {
   if (isConversationOn()) return;
   if (!snap.on) { readsFor = null; return endReads(dropHeld); }
   if (broken || (!here && !tab?.has)) return;
   const chat = chatHeSees();
   if (!chat) return;
   readsFor = chat;
-  follow(chat, switches);
+  follow(chat);
 }
 /** He may look at another chat now. */
 const moved = (): void => { if (snap.on && chatHeSees() !== readsFor) readAlong(); };
@@ -496,8 +496,12 @@ export function startWake(): () => void {
   const offMoved = onAppConversation(moved);
   window.addEventListener("focus", moved);
   document.addEventListener("visibilitychange", moved);
-  // His message may have woken a chat whose voice replies had gone off by themselves.
-  onSent((id, text) => { if (snap.on) readAlong(true, id === chatHeSees() && maySwitch(text)); });
+  payOwed();
+  onSent((id, text) => {
+    if (!snap.on) return;
+    if (maySwitch(text)) void heed(id); // whatever page he is on, and also in a Conversation
+    readAlong(true); // his message may have woken a chat whose voice replies had gone off by themselves
+  });
   window.addEventListener("storage", fromOther);
   navigator.mediaDevices?.addEventListener?.("devicechange", plugged);
   if (stored()) { set({ on: true, state: "starting" }); sync(); }

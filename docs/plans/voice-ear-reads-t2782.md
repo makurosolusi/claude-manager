@@ -48,7 +48,9 @@ No second mode, no new route: the ear uses `PUT /api/voice/replies`, as a Conver
 - Switched on while a message is being written: it is read from its beginning. `TurnReader.take()`: the live message that was not read and
   not muted is asked for again (`begin()`); yes: what came so far goes to the chunker, the rest as it comes. Not for a message he muted.
   `Live` keeps its raw text only while it is not read.
-- `ownerText(..., aloud)`: `called` is set only while the speaker of that manager is off; else the speaker is the reason already.
+- `ownerText(..., aloud)`: `called` is set for every web message with `aloud`, also while the speaker is on. A soft switch-off keeps it, a hard
+  one deletes it (also when only the call was left), so a busy manager he called is still heard after he opened another chat (T-2789).
+  Nothing is read twice: speaker, call and `lasting` are only reasons for the one reader of that manager.
 
 ## Page
 
@@ -63,11 +65,21 @@ No second mode, no new route: the ear uses `PUT /api/voice/replies`, as a Conver
   `workspace.client` (import circle); the chat is passed in.
   - `follow(chat)`: nothing when `chat` is null or `muted`. Another chat than the kept one: the old one, if `turned`, goes `off, soft` and into
     `left`. Then the state is read. No voice replies on this host, or not `ready`: nothing is switched. Speaker on already: a new chat gets
-    `turned: false`, the kept chat keeps its `turned`. Off: `PUT on`, `turned: true`. `chat` leaves `left`. The record is written before the
-    first request, so that what comes meanwhile sees it.
+    `turned: false`, the kept chat keeps its `turned`. Off: `PUT on`, `turned: true` (written before the `PUT`, taken back if it fails).
+    `chat` leaves `left`. A switch-off of `chat` that is on its way or owed is dropped, and the speaker counts as `turned`. The record is
+    written before the first request, so that what comes meanwhile sees it.
+  - `heed(id)` (T-2789): a message of his has arrived at `id` whose words may switch a speaker (`maySwitch(text)`, a copy of the host's
+    phrases; the host decides). The words count for the chat they were sent to, whatever page he is on, also during a Conversation. The state
+    is read at once, in the line, so before any later switch-off. Only his own press, `start()` or `end()` since then drops it, not another
+    `follow()`. Not muted, `id` was the kept chat, and its speaker is off: like `muteEar()`, also for a chat he opened meanwhile. Muted, and
+    the speaker of `id` is on: as a press on it. Anything else: nothing. A speaker the ear itself switched off softly is not his doing.
   - `start(chat)`: the ear was switched on by him: `muted: false`, then `follow(chat)`.
   - `end()`: the record is taken out first (so a second tab finds none), then: `dropHeld` and a hard off for the chat if `turned`, and a hard
     off for each of `left`.
+  - Switch-offs that fail, `src/web/lib/wake.owed.ts` (T-2789): localStorage `cm.wake.owed`, a list of `{ id, soft }`, newest 8; hard takes the
+    place of soft. Tried again after 2, 4, 8, 16 and 32 s, once at every page start (also with the ear off) and at every `follow`, `start` and
+    `end`; not during a Conversation. Read from storage before each try. An entry goes when it succeeded, when the ear wants that chat on, or
+    when he presses that speaker.
   - `onSwitched`: off for the kept chat → `muted: true`, `turned: false`, hard off for each of `left`; off for one of `left` → it leaves the
     list; on for the kept chat → `muted: false`, `turned: true`; any other chat → nothing. Nothing at all without a record.
   - `earReads(managerId)`: the kept chat while not muted, or one of `left`. `earMuted()`.
@@ -83,7 +95,7 @@ No second mode, no new route: the ear uses `PUT /api/voice/replies`, as a Conver
 - Words, English / Indonesian:
   - ear on: "Waiting for “hai manager”. The answers in this chat are read aloud. Click to turn off." / "Menunggu “hai manager”. Jawaban di
     chat ini dibacakan. Klik untuk mematikan."
-  - ear on, muted: "Waiting for “hai manager”. Answers are not read, because the speaker is off. Click to turn off." / "Menunggu “hai
+  - ear on, muted by him (not when the speaker went off by itself: his next message is read): "Waiting for “hai manager”. Answers are not read, because the speaker is off. Click to turn off." / "Menunggu “hai
     manager”. Jawaban tidak dibacakan karena pengeras suaranya mati. Klik untuk mematikan."
   - ear off: "Say “hai manager”, or just “manager” after a pause, then your request. While it is on, the answers in this chat are read
     aloud." / "Ucapkan “hai manager”, atau cukup “manager” setelah jeda, lalu permintaan Anda. Selama menyala, jawaban di chat ini

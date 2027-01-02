@@ -16,12 +16,12 @@ const noop = () => {};
 const off: RepliesView = { on: false, ready: true, why: null, idle: false };
 const on: RepliesView = { ...off, on: true };
 
-interface Case { wake?: WakeState; who?: string; turned?: boolean; view?: RepliesView; mic?: MicState; canConverse?: boolean; conv?: Props["conv"]["state"] }
-const render = ({ wake = "off", who, turned, view = off, mic = "idle", canConverse = true, conv = "off" }: Case = {}) => renderToStaticMarkup(createElement(VoiceControls, {
+interface Case { wake?: WakeState; who?: string; turned?: boolean; muted?: boolean; view?: RepliesView; mic?: MicState; canConverse?: boolean; conv?: Props["conv"]["state"] }
+const render = ({ wake = "off", who, turned, muted, view = off, mic = "idle", canConverse = true, conv = "off" }: Case = {}) => renderToStaticMarkup(createElement(VoiceControls, {
   talk: { mic: { state: mic, elapsed: 0, message: null, code: null, toggle: noop, discard: noop, dismiss: noop }, noting: false, talking: false },
   conv: { state: conv, hearing: false, pause: null, resumable: false, sendNow: noop, resume: noop, start: noop, stop: noop },
   replies: { view, turnOn: noop, turnOff: noop },
-  wake: { on: wake !== "off", state: wake, who, turned, toggle: noop },
+  wake: { on: wake !== "off", state: wake, who, turned, muted, toggle: noop },
   managed: true, canConverse, micBusy: mic !== "idle", onMenu: noop, note: null,
 }));
 
@@ -64,7 +64,11 @@ describe("the ear in the row", () => {
     expect(speaker(byEar)).toBe("Voice replies: on, answers are read aloud");
     expect(render({ wake: "waiting", view: on })).not.toContain("together with the ear"); // his own press
     expect(render({ view: on, turned: true })).not.toContain("together with the ear"); // the ear is off by now
-    const muted = render({ wake: "waiting" });
+    const byItself = render({ wake: "waiting" }); // off after 6 h: his next message is read
+    expect(byItself).toContain("The answers in this chat are read aloud. Click to turn off.");
+    expect(byItself).not.toContain("Answers are not read");
+    expect(render({ wake: "waiting", view: on, muted: true })).not.toContain("Answers are not read"); // another chat's speaker, lit by him
+    const muted = render({ wake: "waiting", muted: true });
     expect(muted).toContain("Waiting for “hai manager”. Answers are not read, because the speaker is off. Click to turn off.");
     expect(muted).toContain("Voice replies: off, the ear still listens");
     expect(speaker(muted)).toBe("Voice replies: off");
@@ -72,7 +76,7 @@ describe("the ear in the row", () => {
     expect(render()).not.toContain("the ear still listens");
     setCurrentLang("id");
     expect(render({ wake: "waiting", view: on, turned: true })).toContain("Balasan suara: aktif bersama telinga, jawaban dibacakan");
-    expect(render({ wake: "waiting" })).toContain("Jawaban tidak dibacakan karena pengeras suaranya mati.");
+    expect(render({ wake: "waiting", muted: true })).toContain("Jawaban tidak dibacakan karena pengeras suaranya mati.");
   });
 
   test("the chip stands before the buttons only when it has something to say; only `called` pulses, and not with reduced motion", () => {

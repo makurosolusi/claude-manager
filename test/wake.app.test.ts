@@ -15,6 +15,7 @@ import { addSpeechPlayer, resetSpeechStop, setSpeechElsewhere } from "../src/web
 import { openTabAudio } from "../src/web/lib/voice.unlock.ts";
 import { FRAME_MS } from "../src/web/lib/wake.ears.ts";
 import { dismissWakeNote, getWake, HELD_MS, resetWake, RETRY_MS, SENT_MS, startWake, toggleWake, turnOffWake, WAKE_KEY, type WakeEnv } from "../src/web/lib/wake.app.ts";
+import { OWED_KEY } from "../src/web/lib/wake.owed.ts";
 import { earMuted, earReads, READS_KEY } from "../src/web/lib/wake.reads.ts";
 import { sendWorkspaceMessage, type Spoken } from "../src/web/lib/workspace.client.ts";
 
@@ -565,7 +566,51 @@ test("his words that switch the speaker off count as his press", async () => {
   speakers!.clear(); // the host did it when the message came
   await sendWorkspaceMessage("A", "Mulai sekarang pakai teks saja");
   await settled();
-  expect([asked(), earMuted(), getWake().on]).toEqual([[], true, true]);
+  expect([asked(), earMuted(), getWake().on]).toEqual([["A off"], true, true]);
+});
+
+/** He is on a page without a chat and calls A with words that switch its voice off. */
+async function stopFromSettings(): Promise<void> {
+  await earOn();
+  shut();
+  speakers!.clear();
+  await sendWorkspaceMessage("A", "stop suara", undefined, false, false, undefined, "called");
+  await settled();
+  asked();
+}
+
+test("T-2789 case 1: 'stop suara' said from another page holds: his next message there switches nothing on", async () => {
+  await stopFromSettings();
+  open("A");
+  await sendWorkspaceMessage("A", "Lanjutkan");
+  await settled();
+  expect([asked(), [...speakers!], getWake().on]).toEqual([[], [], true]);
+});
+
+test("T-2789 case 2: and the next chat he opens stays off too", async () => {
+  await stopFromSettings();
+  open("B");
+  await settled();
+  expect([asked(), [...speakers!], getWake().state]).toEqual([[], [], "waiting"]);
+});
+
+test("T-2789 case 4: 'pakai teks' in a Conversation holds when it ends", async () => {
+  await earOn();
+  setConversationOn(true);
+  speakers!.clear();
+  await sendWorkspaceMessage("A", "pakai teks", undefined, false, false, undefined, true);
+  setConversationOn(false); // at once: the words come before what the end switches on
+  await settled();
+  expect([[...speakers!], earMuted(), getWake().on]).toEqual([[], true, true]);
+});
+
+test("T-2789 case 7: what an earlier page could not switch off is tried when the app starts, also with the ear off", async () => {
+  end!();
+  speakers = new Set(["A"]);
+  store.set(OWED_KEY, JSON.stringify([{ id: "A", soft: false }]));
+  end = startWake();
+  await settled();
+  expect([asked(), [...speakers], store.has(OWED_KEY)]).toEqual([["A off"], [], false]);
 });
 
 test("T-2782 case 9: a page without a chat changes nothing; the next chat is read", async () => {

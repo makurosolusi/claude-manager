@@ -18,7 +18,7 @@ import { onSpeechChange, speechReady } from "@/lib/speech.client.ts";
 import { REPLIES_SAY, useVoiceReplies, VOICE_KEY_HREF } from "@/lib/voice.replies.ts";
 import { dropHeld } from "@/lib/voice.browser.ts";
 import { dismissWakeNote, toggleWake, useHearer, useWake, type Wake } from "@/lib/wake.app.ts";
-import { useEarTurned } from "@/lib/wake.reads.ts";
+import { useEarMuted, useEarTurned } from "@/lib/wake.reads.ts";
 
 /** Notes that only say voice was never set up: one calm line takes their place. */
 const NOT_SET_UP: ReadonlySet<string> = new Set([CONV_SAY.noKeys, CONV_SAY.noListenKey, CONV_SAY.noSpeakKey, MIC_SAY.noKey]);
@@ -69,7 +69,7 @@ interface MenuProps {
 }
 
 /** The call's switch, as the buttons draw it. */
-export type Ears = Pick<Wake, "on" | "state"> & { /** Another manager than this chat's hears him: its name. */ who?: string | null; /** It switched this chat's speaker on. */ turned?: boolean; toggle: () => void };
+export type Ears = Pick<Wake, "on" | "state"> & { /** Another manager than this chat's hears him: its name. */ who?: string | null; /** It switched this chat's speaker on. */ turned?: boolean; /** He switched the speaker off: nothing is read. */ muted?: boolean; toggle: () => void };
 
 /**
  * What a phone draws beside the mic: a button where it can, the arrow only for two things at once (conversation, and replies
@@ -157,7 +157,7 @@ export function VoiceToggles({ conversation: c, replies, wake, dictating = false
         </Tooltip>
       )}
       {/* Off, it waits for the replies' state on a phone: it may belong under the arrow, and must not show first and move. */}
-      {wake && <EarButton wake={wake} silent={!!view && !heard} dictating={dictating} phone={phone.ear && (wake.on || !!view || !replies.loading)} />}
+      {wake && <EarButton wake={wake} silent={!!wake.muted && !heard} dictating={dictating} phone={phone.ear && (wake.on || !!view || !replies.loading)} />}
       {/* The speaker's room while its state is read, so the button before it does not move when it comes. */}
       {!view && replies.loading && <span aria-hidden className={cn(VOICE_BTN, "invisible", !phone.speaker && "max-sm:hidden")} />}
       {view && state && tip && (
@@ -194,7 +194,8 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
   const wake = useWake();
   const hearer = useHearer();
   const turned = useEarTurned(managerId);
-  const ears = canConverse && managerId ? { on: wake.on, state: wake.state, turned, who: wake.to && wake.to !== managerId ? hearer : null, toggle: toggleWake } : undefined;
+  const muted = useEarMuted();
+  const ears = canConverse && managerId ? { on: wake.on, state: wake.state, turned, muted, who: wake.to && wake.to !== managerId ? hearer : null, toggle: toggleWake } : undefined;
   const [noKey, setNoKey] = useState(false);
   // Known before the menu opens, so the menu does not grow under the pointer.
   const check = () => void speechReady().then((r) => setNoKey(!r.listen));

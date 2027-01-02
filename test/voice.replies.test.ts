@@ -578,6 +578,53 @@ describe("the ear moves the speaker: soft off, and on in the middle of a message
     expect(h.said()).toBe(`${ONE} Yang baru.`);
   });
 
+  /** He calls the busy m1, whose speaker the ear lit: it still works on something else. */
+  async function calledBusy() {
+    const h = await ear();
+    await h.put(true);
+    h.asks("yang lama");
+    h.v.ownerText("m1", "cek pekerjaan", "web", true, true);
+    return h;
+  }
+  const answers = (h: Awaited<ReturnType<typeof ear>>) => {
+    h.end();
+    h.v.onEvent(ev("m1", { type: "user", uuid: "c", text: "cek pekerjaan" }));
+    h.delta(`${ONE} `, "b");
+    h.delta(TWO, "b");
+    h.message(`${ONE} ${TWO}`, "b");
+    h.end();
+  };
+
+  test("T-2789 case 10: called while busy, and he opens another chat before it starts: its answer is read, once and whole", async () => {
+    const h = await calledBusy();
+    await h.put(false, true);
+    expect((await h.v.state()).web).toEqual({});
+    answers(h);
+    expect([h.said(), h.streams.length]).toEqual([`${ONE} ${TWO}`, 1]);
+    h.asks("lanjut"); // typed: the call is over
+    h.message("Tertulis saja.", "d");
+    expect(h.said()).not.toContain("Tertulis");
+  });
+
+  test("called with the speaker on all the time: one reading", async () => {
+    const h = await calledBusy();
+    answers(h);
+    expect([h.said(), h.streams.length]).toEqual([`${ONE} ${TWO}`, 1]);
+  });
+
+  test("T-2789 case 11: a hard off after the call is silent, also after a soft one", async () => {
+    for (const soft of [false, true]) {
+      const h = await calledBusy();
+      if (soft) {
+        await h.put(false, true);
+        h.end(); // the old turn is over: only the call keeps it aloud
+      }
+      await h.put(false);
+      answers(h);
+      expect(h.said()).toBe("");
+    }
+  });
+
   test("soft together with on is only on", async () => {
     const h = await ear();
     await h.put(true, true);
