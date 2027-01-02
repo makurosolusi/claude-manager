@@ -126,6 +126,20 @@ describe("the card with a quota", () => {
     expect(card.connection).toBe("almost");
   });
 
+  test("folded, it warns where the open card colours the number, never for an old or missing one", async () => {
+    const warns = async (m: Partial<ConnMeter>) => {
+      chat = `${chat}-w`;
+      await shows(meter(m));
+      return card.warn;
+    };
+    expect(await warns({})).toBe(true);
+    expect(await warns({ quota: quota({ usedPct: 79 }) })).toBe(false);
+    expect(await warns({ quota: quota({ used: 10_000_000, left: 0, usedPct: 100 }) })).toBe(true);
+    expect(await warns({ told: "late" })).toBe(false);
+    expect(await warns({ told: "unlimited", quota: null })).toBe(false);
+    expect(await warns({ told: "untold", quota: null, entry: entry({ kind: "login", baseUrl: null }) })).toBe(false);
+  });
+
   test("the headline is told of a shortage only by numbers that still hold", async () => {
     const short = async (told: ConnMeter["told"], over: Partial<NonNullable<ConnMeter["quota"]>>) => {
       chat = `${chat}-${told}`;
@@ -302,6 +316,7 @@ describe("reading", () => {
     expect(text()).toContain("Couldn't check the connection. This may be old.");
     expect(card.facts.fail?.offline).toBe(false);
     expect(card.facts.content).toBe(true);
+    expect(card.warn).toBe(false); // 87%, but not from now
   });
 
   test("case 5: a failed first read is the card's usual failure, with a way to try again", async () => {

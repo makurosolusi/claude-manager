@@ -250,6 +250,8 @@ export function useConnectionCard(on: boolean, chat: string | undefined): CardVi
   return {
     facts: { content: !!quota, still: true, absent: !chat || meter?.entry === null, loading, unread: loading, fail: read.fail, okAt: read.okAt },
     meta: quota ? SAY().folded(share(quota.usedPct), tokens(quota.left)) : meter?.entry ? plainLine(meter) : undefined,
+    // Warns where the open card colours the number; an old one raises no alarm.
+    warn: !read.fail && !!quota && meter?.told === "quota" && (share(quota.usedPct) >= WARN_PCT || quota.left <= 0),
     body: <ConnectionBody read={read} chat={chat ?? ""} />,
     connection: meter ? troubleOf(meter) : null,
   };
