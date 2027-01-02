@@ -1,9 +1,10 @@
 // A quiet card of the Overview: its icon, its title and one live fact. Opened, it spans the row and shows the whole card.
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
+import { CardHeightGrip, type SetCardHeight } from "@/components/dock.card.height.tsx";
 import { ICONS } from "@/components/workspace.dock.icons.ts";
 import { factMarks } from "@/components/workspace.dock.marks.tsx";
-import { CountMark, dockCardDomId, DROP_RING, HEADER_ROOM, ReorderHandle, TILE_TITLE, TitleRow, WIDGET_BAND, WIDGET_BODY, WIDGET_CARD, WIDGET_HEAD, WIDGET_SLOT, WidgetHead, type CardCount, type CardReorder } from "@/components/workspace.dock.cards.tsx";
+import { CardBody, CountMark, dockCardDomId, DROP_RING, HEADER_ROOM, ReorderHandle, TILE_TITLE, TitleRow, WIDGET_BAND, WIDGET_CARD, WIDGET_HEAD, WIDGET_SLOT, WidgetHead, type CardCount, type CardReorder } from "@/components/workspace.dock.cards.tsx";
 import { CardControls, NARROW_ON_HOVER, QuietControls } from "@/components/workspace.dock.menu.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -32,16 +33,21 @@ export interface TileProps {
   reorder?: CardReorder;
   /** Nothing was read yet: the tile is held as tall as it was, so nothing below it jumps. */
   pending?: boolean;
+  /** The body's height he dragged it to; without `onHeight` there is no grip. */
+  height?: number; onHeight?: SetCardHeight;
   children: ReactNode;
 }
 
-export function DockTile({ id, title, head, fact, privateMeta, count, warn, open, wide, onToggle, tool, menu, reorder, pending, children }: TileProps) {
+export function DockTile({ id, title, head, fact, privateMeta, count, warn, open, wide, onToggle, tool, menu, reorder, pending, height, onHeight, children }: TileProps) {
   const slot = useRef<HTMLDivElement>(null);
-  const height = useHeld<number>(heldName("ui:card.height", id));
-  const keepHeight = height.hold;
+  const body = useRef<HTMLDivElement>(null);
+  const held = useHeld<number>(heldName("ui:card.height", id));
+  const keepHeight = held.hold;
+  /** Open at his own height: nothing to hold back or to remember. */
+  const sized = open && height !== undefined;
   useLayoutEffect(() => {
     const now = slot.current?.offsetHeight;
-    if (!pending && now) keepHeight(now);
+    if (!pending && !sized && now) keepHeight(now);
   });
   /** Where it stood when he pressed it. */
   const from = useRef<DOMRect | null>(null);
@@ -54,7 +60,7 @@ export function DockTile({ id, title, head, fact, privateMeta, count, warn, open
   }, [open, wide]);
   const Icon = ICONS[id];
   return (
-    <div ref={slot} data-widget={id} style={{ minHeight: pending ? height.data : undefined }} className={cn(WIDGET_SLOT, wide && "col-span-full", reorder?.over && DROP_RING)} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
+    <div ref={slot} data-widget={id} style={{ minHeight: pending && !sized ? held.data : undefined }} className={cn(WIDGET_SLOT, wide && "col-span-full", reorder?.over && DROP_RING)} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
       <details id={dockCardDomId(id)} open={open} onToggle={(e) => { if (e.currentTarget.open !== open) onToggle(id, e.currentTarget.open); }} className={cn(WIDGET_CARD, "h-full")}>
         {/* Closed, it is a full-width press target: the avatar may lie on it when there is no other place. */}
         <summary data-companion-row={open ? undefined : ""} onClick={() => { from.current = slot.current?.getBoundingClientRect() ?? null; }}
@@ -73,7 +79,7 @@ export function DockTile({ id, title, head, fact, privateMeta, count, warn, open
             </>
           )}
         </summary>
-        <div className={WIDGET_BODY}>{children}</div>
+        <CardBody ref={body} height={height}>{children}</CardBody>
       </details>
       {open ? (
         <CardControls>
@@ -82,6 +88,7 @@ export function DockTile({ id, title, head, fact, privateMeta, count, warn, open
           {menu}
         </CardControls>
       ) : <QuietControls title={title} reorder={reorder} menu={menu} />}
+      {onHeight && open && <CardHeightGrip title={title} body={body} height={height} onHeight={onHeight} />}
     </div>
   );
 }

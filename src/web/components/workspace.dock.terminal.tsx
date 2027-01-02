@@ -11,7 +11,7 @@ import { cn } from "@/lib/cn.ts";
 import { goToTerminal } from "@/lib/terminal.goto.ts";
 import { readLayout } from "@/lib/terminal.layout.ts";
 import { takeTail, type Tail } from "@/lib/terminal.live.ts";
-import { activeShell, DRAW_MS, KEEP_MS, lastLines, LIST_MS, pickShell, readChoice, TAIL_SCROLLBACK, writeChoice, type Shown } from "@/lib/terminal.tail.ts";
+import { activeShell, DRAW_MS, KEEP_MS, lastLines, LIST_MS, pickShell, readChoice, TAIL_KEPT, TAIL_LINES, TAIL_SCROLLBACK, writeChoice, type Shown } from "@/lib/terminal.tail.ts";
 import { terminalWindows, useAwayTerminals } from "@/lib/terminal.window.panel.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import type { DockRead } from "@/lib/workspace.dock.read.ts";
@@ -138,7 +138,7 @@ function useTail(root: string | undefined, { watching, kept }: { watching: boole
           tail = id ? takeTail(socket, id, () => new Terminal({ scrollback: TAIL_SCROLLBACK })) : null;
         }
         const term = tail?.read();
-        if (id && term) last.current = { id, lines: lastLines(term.buffer.active) };
+        if (id && term) last.current = { id, lines: lastLines(term.buffer.active, TAIL_KEPT) };
         const before = last.current;
         // Going over to another shell by itself, the card keeps the one before until the new one can be drawn.
         const front = before && !choice && all.some((i) => i.id === before.id) ? before.id : id;
@@ -247,7 +247,8 @@ export function TerminalWidget({ root, list, onLeave }: { root?: string; list: D
   const facts = view?.lost ? { fail: { offline: false, message: t.lost }, okAt: list.okAt } : list;
   const none = !root || denied || (items && !items.length);
   return (
-    <div ref={ref} className="flex min-h-6 min-w-0 flex-col gap-1.5 text-xs">
+    // In a card of a set height the lines take what is left of it, never less than about one.
+    <div ref={ref} className="flex min-h-6 min-w-0 flex-col gap-1.5 text-xs group-data-sized/body:min-h-16 group-data-sized/body:flex-1 group-data-sized/body:basis-0">
       <StaleNote what="Terminal" facts={facts} onRetry={retry} />
       {startFailed && <p role="alert" className="text-tone-danger-fg"><Mark icon={TriangleAlert} />{startFailed}</p>}
       {none ? <EmptyState size="compact" icon={SquareTerminal} title={t.none} action={root && !denied ? { label: t.fresh, onClick: () => void start() } : undefined} />
@@ -266,8 +267,8 @@ export function TerminalWidget({ root, list, onLeave }: { root?: string; list: D
             </div>
             {view!.lines.length ? (
               // Pointer only: the button above is the keyboard's way to the same place.
-              <div onClick={() => go(shell.id)} className="min-w-0 cursor-pointer overflow-hidden rounded-md bg-muted/50 px-2 py-1.5 font-mono text-[11px] leading-4 text-foreground">
-                {view!.lines.map((line, i) => <div key={i} title={line} className="overflow-hidden text-ellipsis whitespace-pre">{line}</div>)}
+              <div onClick={() => go(shell.id)} className="min-w-0 cursor-pointer overflow-hidden rounded-md bg-muted/50 px-2 py-1.5 font-mono text-[11px] leading-4 text-foreground group-data-sized/body:flex group-data-sized/body:min-h-0 group-data-sized/body:flex-1 group-data-sized/body:basis-0 group-data-sized/body:flex-col group-data-sized/body:justify-end">
+                {view!.lines.map((line, i) => <div key={i} title={line} className={cn("shrink-0 overflow-hidden text-ellipsis whitespace-pre", i < view!.lines.length - TAIL_LINES && "hidden group-data-sized/body:block")}>{line}</div>)}
               </div>
             ) : (!view!.ready || shell.state === "running") && <p role="status" className="text-muted-foreground">{view!.ready ? t.waiting : t.loading}</p>}
           </>

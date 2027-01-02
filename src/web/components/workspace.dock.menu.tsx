@@ -1,6 +1,6 @@
 // The controls over a card's title row: its search, the grip and one "⋯" menu. What hides until hover or focus, touch always shows.
 import type { ReactNode } from "react";
-import { ArrowDown, ArrowUp, Ellipsis, EyeOff, Maximize2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Ellipsis, EyeOff, Maximize2, UnfoldVertical } from "lucide-react";
 import { expandButtonId } from "@/components/dock.expand.tsx";
 import { MenuRows, type MenuAction } from "@/components/people.menu.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -11,8 +11,8 @@ import type { DockCardId } from "@/lib/workspace.layout.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
-  { actions: (title: string) => `Actions for ${title}`, expand: (title: string) => `Expand ${title}`, up: "Move up", down: "Move down", hide: "Hide" },
-  { actions: (title) => `Aksi untuk ${title}`, expand: (title) => `Perbesar ${title}`, up: "Naikkan", down: "Turunkan", hide: "Sembunyikan" },
+  { actions: (title: string) => `Actions for ${title}`, expand: (title: string) => `Expand ${title}`, up: "Move up", down: "Move down", auto: "Automatic height", hide: "Hide" },
+  { actions: (title) => `Aksi untuk ${title}`, expand: (title) => `Perbesar ${title}`, up: "Naikkan", down: "Turunkan", auto: "Tinggi otomatis", hide: "Sembunyikan" },
 );
 
 export const CONTROL_BTN = cn("inline-flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11", FOCUS);
@@ -21,13 +21,14 @@ export const ON_HOVER = "opacity-0 motion-safe:transition-opacity group-hover/sl
 /** `ON_HOVER` only in a column too narrow for the title beside the buttons. */
 export const NARROW_ON_HOVER = "@max-[15rem]:opacity-0 motion-safe:transition-opacity @max-[15rem]:group-hover/slot:opacity-100 @max-[15rem]:group-focus-within/slot:opacity-100 @max-[15rem]:pointer-coarse:opacity-100 @max-[15rem]:has-[[aria-pressed=true]]:opacity-100";
 
-/** `onHide` absent: the card cannot be hidden from here. */
-export function CardMenu({ id, title, onExpand, reorder, onHide }: { id: DockCardId; title: string; onExpand?: () => void; reorder?: CardReorder; onHide?: () => void }) {
+/** `onHide` absent: the card cannot be hidden from here. `onAuto` absent: its height is automatic already. */
+export function CardMenu({ id, title, onExpand, reorder, onAuto, onHide }: { id: DockCardId; title: string; onExpand?: () => void; reorder?: CardReorder; onAuto?: () => void; onHide?: () => void }) {
   const t = SAY();
   const items: MenuAction[] = [
     ...(onExpand ? [{ label: t.expand(title), icon: Maximize2, onClick: onExpand }] : []),
     ...(reorder && !reorder.first ? [{ label: t.up, icon: ArrowUp, onClick: () => reorder.onMove(-1) }] : []),
     ...(reorder && !reorder.last ? [{ label: t.down, icon: ArrowDown, onClick: () => reorder.onMove(1) }] : []),
+    ...(onAuto ? [{ label: t.auto, icon: UnfoldVertical, onClick: onAuto }] : []),
     ...(onHide ? [{ label: t.hide, icon: EyeOff, onClick: onHide }] : []),
   ];
   if (!items.length) return null;

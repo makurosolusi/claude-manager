@@ -153,6 +153,16 @@ describe("the card alone", () => {
     expect(cardText()).toContain("hello from s7");
   });
 
+  test("holds the last 60 lines; those older than the 8 show only in a card of a set height", async () => {
+    await start(shell("a"));
+    host.text.set("a", Array.from({ length: 70 }, (_, i) => `row ${i}\r\n`).join(""));
+    await show({ card: true });
+    const rows = (n: any): any[] => [...(/^row \d+$/.test(n.getAttribute?.("title") ?? "") ? [n] : []), ...n.childNodes.flatMap(rows)];
+    const all = rows(box);
+    expect([all.length, all[0].textContent, all.at(-1).textContent]).toEqual([60, "row 10", "row 69"]);
+    expect(all.map((n) => n.getAttribute("class").split(" ").includes("hidden"))).toEqual(all.map((_, i) => i < 52));
+  });
+
   test("7: 10 s out of sight costs nothing and the lines are right at once; after 40 s given back, one snapshot on return; closed: at once", async () => {
     await start(...three());
     await show({ card: true });

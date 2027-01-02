@@ -27,6 +27,20 @@
   }
 }
 
+/*
+ * A widget card's body of a set height: a shade at the edge that hides more of it. The covers (the card's own --widget) scroll with
+ * the content and lie over the shades, which stay put, once that end is reached.
+ */
+@utility card-scroll-shade {
+  --shade: color-mix(in oklab, var(--foreground) 14%, transparent);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  background:
+    linear-gradient(var(--widget) 50%, transparent) top / 100% 48px no-repeat local,
+    linear-gradient(transparent, var(--widget) 50%) bottom / 100% 48px no-repeat local,
+    linear-gradient(var(--shade), transparent) top / 100% 24px no-repeat scroll,
+    linear-gradient(transparent, var(--shade)) bottom / 100% 24px no-repeat scroll;
+}
+
 @theme inline {
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;

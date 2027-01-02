@@ -16,6 +16,7 @@ import { FIND_WORDS, useCardSearch } from "@/components/search.results.tsx";
 import { TokenSaverLine } from "@/components/workspace.dock.saver.tsx";
 import { SuggestionLine } from "@/components/workspace.dock.suggestion.tsx";
 import { DockResizeHandle, useDockWidth } from "@/components/dock.resize.tsx";
+import { useCardHeights } from "@/components/dock.card.height.tsx";
 import { ExpandedOverlay } from "@/components/dock.expand.tsx";
 import { ExpandedBody } from "@/components/dock.expanded.body.tsx";
 import { ViewToggle } from "@/components/files.toolbar.tsx";
@@ -143,6 +144,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   }, [focus, onFocused]);
   const { order, placed, hidden, kept, said: moved, reorderFor, step, show, reset, changed } = useDockOrder();
   const video = useVideo();
+  const heights = useCardHeights();
   useEffect(() => void findVideo(), []);
   // Asked for again: a widget he had hidden or closed shows the video he wants to see.
   useEffect(() => {
@@ -215,8 +217,10 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
     <CardMenu id={id} title={titles[id]}
       reorder={reorderFor(id, drawn)}
       onExpand={docked && id !== "needs" && id !== "since" && id !== "video" ? () => setExpanded(id) : undefined}
+      onAuto={heights.heightOf(id) !== undefined && !listed(id) && isOpen(id) ? () => heights.clear(id) : undefined}
       onHide={id === "needs" ? undefined : () => hide(id)} />
   );
+  const sizing = (id: DockCardId) => ({ height: heights.heightOf(id), onHeight: (px: number | null, persist: boolean) => (px === null ? heights.clear(id) : heights.set(id, px, persist)) });
   const hide = (id: DockCardId) => {
     setHid({ text: t.hidden(titles[id]), id, kept: kept.includes(id) });
     show(id, false);
@@ -236,7 +240,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const header = (
     <OverviewHeader widgets={["session" as DockItemId, ...listing]} hidden={hidden} states={states} titled={docked}
       line={docked && line} news={waiting.length} onNews={join}
-      onShow={(id, on) => show(id, on)} onMove={(id, delta) => step(id, delta, listing, drawn)} onReset={reset} changed={changed}>
+      onShow={(id, on) => show(id, on)} onMove={(id, delta) => step(id, delta, listing, drawn)} onReset={() => { reset(); heights.clearAll(); }} changed={changed || heights.any}>
       {docked && headline}
     </OverviewHeader>
   );
@@ -255,11 +259,11 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
             const open = isOpen(id);
             const { head, count, meta, privateMeta, warn, tool, facts, body } = cards[id];
             if (shown.includes(id)) return (
-              <DockCard key={id} id={id} title={titles[id]} count={count} meta={meta} privateMeta={privateMeta} head={head} tool={tool} menu={menu(id)}
+              <DockCard key={id} {...sizing(id)} id={id} title={titles[id]} count={count} meta={meta} privateMeta={privateMeta} head={head} tool={tool} menu={menu(id)}
                 collapsed={!open} onToggle={toggle} reorder={reorderFor(id, drawn)} chat={data.run.managerId} unread={facts.unread}>{body}</DockCard>
             );
             return (
-              <DockTile key={id} id={id} title={titles[id]} head={head} fact={fact(id)} privateMeta={privateMeta} count={count} warn={warn ?? count?.warn} open={open} wide={full.has(id)} onToggle={toggle} pending={facts.loading}
+              <DockTile key={id} {...sizing(id)} id={id} title={titles[id]} head={head} fact={fact(id)} privateMeta={privateMeta} count={count} warn={warn ?? count?.warn} open={open} wide={full.has(id)} onToggle={toggle} pending={facts.loading}
                 tool={open ? tool : undefined} menu={menu(id)} reorder={reorderFor(id, drawn)}>
                 {body}
               </DockTile>

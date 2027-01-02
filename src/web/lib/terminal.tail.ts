@@ -2,6 +2,8 @@
 import { panes, type Layout } from "./terminal.layout.ts";
 
 export const TAIL_LINES = 8;
+/** Lines the card holds: a card made taller shows more than `TAIL_LINES` of them. */
+export const TAIL_KEPT = 60;
 export const TAIL_SCROLLBACK = 200;
 /** A shell the widget chose by itself stays at least this long. */
 export const HOLD_MS = 5_000;

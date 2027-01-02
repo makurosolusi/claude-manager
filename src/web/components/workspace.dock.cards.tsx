@@ -1,5 +1,6 @@
-import { useRef, type DragEvent, type ReactNode } from "react";
+import { useRef, type DragEvent, type ReactNode, type Ref } from "react";
 import { ChevronRight, GripVertical, Inbox, TriangleAlert } from "lucide-react";
+import { CardHeightGrip, type SetCardHeight } from "@/components/dock.card.height.tsx";
 import { factMarks, Mark } from "@/components/workspace.dock.marks.tsx";
 import { CardControls, NARROW_ON_HOVER, ON_HOVER } from "@/components/workspace.dock.menu.tsx";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
@@ -136,6 +137,15 @@ export const WIDGET_BAND = "cursor-pointer list-none rounded-lg bg-widget-head h
 /** What a body draws (hover rows, chips, skeleton bars, meters) takes tones that show on the body. */
 export const WIDGET_INSET = "[--muted:var(--widget-inset)] [--secondary:var(--widget-inset)]";
 export const WIDGET_BODY = cn("flex flex-col gap-2 p-3", WIDGET_INSET);
+
+/**
+ * A card's body; with a height he dragged it to, what no longer fits scrolls instead of being squeezed, shaded at an edge that hides
+ * more. A body may lay itself out for that height through `group-data-sized/body:`.
+ */
+export const CardBody = ({ ref, height, children }: { ref: Ref<HTMLDivElement>; height?: number; children: ReactNode }) => (
+  <div ref={ref} data-sized={height === undefined ? undefined : ""} style={height === undefined ? undefined : { height }}
+    className={height === undefined ? WIDGET_BODY : cn(WIDGET_BODY, "group/body card-scroll-shade overflow-y-auto *:shrink-0")}>{children}</div>
+);
 /** The header's row; the summary around it adds its right padding for the buttons over it. */
 export const WIDGET_HEAD = cn(WIDGET_BAND, "flex min-h-10 items-center gap-2 pl-3 max-sm:min-h-11", FOCUS);
 
@@ -152,15 +162,17 @@ export const WidgetHead = ({ id, title, children }: { id: DockCardId; title: str
 };
 
 /** A block of the Overview: a full-width `<details>` with news in it; its open state is the owner's, remembered. */
-export function DockCard({ id, title, count, meta, privateMeta, head, tool, menu, collapsed, onToggle, reorder, chat, unread, children }: {
+export function DockCard({ id, title, count, meta, privateMeta, head, tool, menu, collapsed, onToggle, reorder, chat, unread, height, onHeight, children }: {
   id: DockCardId; title: string; count?: CardCount; meta?: string; privateMeta?: boolean; /** Beside the title, open or closed. */ head?: ReactNode; tool?: ReactNode; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
   /** Reorder by drag (the handle) or keyboard (arrow keys on the handle); absent: no handle. */ reorder?: CardReorder;
   /** The "⋯" menu. */ menu?: ReactNode;
   /** Whose column it is in, and whether the card was not read yet: until then it is as tall as it was. */ chat?: string; unread?: boolean;
+  /** The body's height he dragged it to; without `onHeight` there is no grip. */ height?: number; onHeight?: SetCardHeight;
   children: ReactNode;
 }) {
   const card = useRef<HTMLDetailsElement>(null);
-  const minHeight = useKeptHeight(card, id, { chat, open: !collapsed, unread });
+  const body = useRef<HTMLDivElement>(null);
+  const minHeight = useKeptHeight(card, id, { chat, open: !collapsed, unread, sized: height !== undefined });
   return (
     // The header controls sit beside the details, not in it: a button inside the summary would also toggle the card, and a closed
     // details hides everything but its summary. The summary keeps room for them.
@@ -170,7 +182,7 @@ export function DockCard({ id, title, count, meta, privateMeta, head, tool, menu
         <WidgetHead id={id} title={title}><CountMark count={count} />{head}</WidgetHead>
         {meta && <span data-drive={privateMeta ? "private" : undefined} title={beside(meta, count)} className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{factMarks(beside(meta, count))}</span>}
       </summary>
-      <div className={WIDGET_BODY}>{children}</div>
+      <CardBody ref={body} height={height}>{children}</CardBody>
     </details>
     {(tool || reorder || menu) && (
       <CardControls>
@@ -187,6 +199,7 @@ export function DockCard({ id, title, count, meta, privateMeta, head, tool, menu
         {menu}
       </CardControls>
     )}
+    {onHeight && !collapsed && <CardHeightGrip title={title} body={body} height={height} onHeight={onHeight} />}
     </div>
   );
 }
