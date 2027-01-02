@@ -66,10 +66,11 @@ The sidebar has three groups, with **Settings** at the foot:
 | Insight | **Activity**: what happened. **Usage**: estimated cost, projects and sessions. **Devices**: this machine and your remotes. |
 
 - **Each recent request has a live card** in the chat: who is on it and since when, what waits for you, then the result ([details](docs/dashboard.md#following-a-request-in-its-chat)).
+- **Answers at once.** Right after you send a message, the chat says what the manager looks at first; the full answer follows.
 - **Every bubble says what it is about.** Notes, answers and reports carry the name of their request; a click opens it.
-- **Talk instead of typing.** Dictate, hold a conversation, or press the ear button and call "hai manager" from any page. An answer that is read aloud is marked in the chat, word by word, with Pause and Stop ([details](docs/configuration.md#manager-voice)).
+- **Talk instead of typing.** Dictate, hold a conversation, or press the ear button and call "hai manager" from any page. An answer that is read aloud is marked in the chat, word by word, with Pause and Stop. It plays where you sit, also while you watch that computer from another one ([details](docs/configuration.md#manager-voice)).
 - **Cards beside the chat** show what waits for you and who works on what. **Machine** says how busy your computer is and what slows it down, **Connection** how much of your tokens is left and when they run out. Drag a card's bottom edge to make it taller ([details](docs/dashboard.md#workspace-panel)).
-- **Message box.** Type `/` to see the slash commands, and set how hard Claude thinks with **Effort** or `/effort high`. A long text you paste becomes a card you can open and edit. Attached files carry on by themselves after a dropped connection ([details](docs/dashboard.md#the-message-box)).
+- **Message box.** Type `/` to see the slash commands, and set how hard Claude thinks with **Effort** or `/effort high`. A long text you paste becomes a card you can open and edit, and a big picture is made smaller for you. Attached files carry on by themselves after a dropped connection ([details](docs/dashboard.md#the-message-box)).
 - **Proof, not promises.** Finished work can come with before and after pictures, a video or sound, which play right in the chat. A manager can also put two to four designs side by side; one click picks one.
 - **Reports in blocks.** One block per request, and you can answer each one: Done, Not right yet or Put off, with Undo.
 - **Needs you** puts questions, approvals and finished work in one list, with their buttons.
@@ -112,7 +113,7 @@ A job never pushes or deploys. See [Divisions](docs/divisions.md), [Jobs](docs/j
 - **Shows progress.** See what a manager does now, and the live output of its background commands ([details](docs/dashboard.md#what-a-manager-is-doing-now)).
 - **Watches spending.** You get a notice; pausing at a limit is off until you turn it on ([details](docs/managers.md#smart-routing-and-budgets)).
 - **Uses a real browser.** Agents browse in Chrome with saved logins; you can take over. One command checks how a page looks on a phone, a tablet and a desktop ([Browser](docs/browser.md)).
-- **Uses your Mac.** Agents can click and type in the apps of your Mac, also in a window behind yours, and finish a whole job in one go; off until you turn it on, with a Stop button and a question before risky steps ([Hands-free](docs/desktop.md)).
+- **Uses your Mac.** Agents can click and type in the apps of your Mac, also in a window behind yours, and finish a whole job in one go; off until you turn it on, with a Stop button. They ask before risky steps, or almost never: one click on the Hands-free page decides, once ([Hands-free](docs/desktop.md)).
 - **Reaches you.** Sounds ([sounds](docs/cli.md#sounds)), your own Telegram bot ([Telegram](docs/telegram.md)) and voice, which runs on your own computer, free and without a key ([voice](docs/configuration.md#manager-voice)).
 - **Looks after the machine.** It says whether your computer is fine and what is worth doing, one button each, with a trash to restore from (not on Windows, [details](docs/dashboard.md#the-machine-page)).
 
