@@ -26,7 +26,7 @@ New file `src/machine/cpu.share.ts`:
 - No difference in ticks (or a negative one, after sleep) → `null`. Whole number 0–100.
 
 Used by: the card; the Machine page's processor figure and bar (`cpuGauge`: `cpuPct`, else the load as today); the 24 h history (`loadPct` stores `cpuPct`, else
-the load as today). The **level** word of the page (Quiet, Busy, Very busy) keeps its rule: a long queue is what makes a machine feel slow.
+the load as today). The **level** (Quiet, Busy, Very busy) follows the real use when read: from 80 % busy, from 95 % with a long queue very busy; unread, the queue decides. Windows has no queue: its real use counts (never "very busy"), and the card's helper limit off macOS uses the governor's own memory readings.
 
 ## The read: `GET /api/machine/now?chat=<manager id>`
 
@@ -42,7 +42,7 @@ interface MachineNow {
   /** Who uses the most, hardest first, at most 3 each; null in privacy mode or when processes can't be read. */
   top: { cpu: { who: Who; pct: number }[]; memory: { who: Who }[] } | null;
 }
-type Who = { group: "managers" | "self" | "sessions" } | { name: string };
+type Who = { group: "managers" | "self" | "sessions" } | { mac: MacPart } | { name: string };
 ```
 
 - `limit` comes from a new `capLimit(m)` beside `memoryBound` in the governor: `memoryShort` → "memory-short"; cap = `WORKERS_MAX` → "most"; `memoryBound` →
@@ -57,14 +57,16 @@ type Who = { group: "managers" | "self" | "sessions" } | { name: string };
   as 100, so divide by the cores), whole numbers, under 1 left out. `memory` ranks by resident memory and gives names only: the page's sizes are measured
   another way and two different sizes would confuse.
 
+- Known parts of macOS (`src/machine/mac.parts.ts`, system folders only) are added up per part and named in plain words ("screen sharing", not `replayd`).
+
 ## The card (`src/web/components/workspace.dock.machine.tsx`)
 
 Id `machine`, title "Machine" / "Mesin", icon `Cpu`, right after `connection` everywhere the connection is registered: a block, watched (`still`), never absent.
 Polls every 5 s while it is shown and the page is visible (`useDockRead`), kept under `card:machine`, rule "never" in `view.tab.allow.ts`.
 
 ```
-Mesin                                      (folded: Prosesor 42% · RAM 68%)
-Prosesor                 RAM
+Mesin                                      (folded: CPU 42% · RAM 68%; "CPU" in both languages, so it is not cut off)
+CPU                      RAM
 42%  Santai              68%  Lega
 ▇▇▇▇▁▁▁▁▁                ▇▇▇▇▇▇▁▁▁
 8 inti                   2,5 GB kosong dari 8,0 GB

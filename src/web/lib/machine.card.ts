@@ -1,5 +1,6 @@
 // The Machine card's sentences: what holds helpers back and what makes the machine slow. Levels and numbers are the Machine page's (machine.judge.ts).
 import type { MachineNow, SystemView, Who } from "../../server/machine.types.ts";
+import type { MacPart } from "../../machine/mac.parts.ts";
 import { words } from "../../lang/lang.ts";
 import { fmtClock, fmtRelative } from "./format.ts";
 import { fullestDisk, gauges, type Gauge, type Level } from "./machine.judge.ts";
@@ -15,8 +16,8 @@ const FRESH_S = 5;
 
 export const CARD_SAY = words(
   {
-    what: "the machine", processor: "Processor", memory: "RAM", cores: (n: number) => `${n} ${n === 1 ? "core" : "cores"}`,
-    folded: (cpu: string, ram: string) => `Processor ${cpu} · RAM ${ram}`, helper: "Helpers", free: (size: string) => `${size} free`,
+    what: "the machine", processor: "CPU", memory: "RAM", cores: (n: number) => `${n} ${n === 1 ? "core" : "cores"}`,
+    folded: (cpu: string, ram: string) => `CPU ${cpu} · RAM ${ram}`, helper: "Helpers", free: (size: string) => `${size} free`,
     running: (here: number, fit: number) => `${here} running, room for ${fit}`, elsewhere: (n: number) => `${n} in other chats`,
     memoryShort: "Only one at a time: memory is almost used up.", memoryLimit: "Free memory is what limits it.",
     cpuLimit: "The processor is what limits it: too much is waiting for its turn.", atMost: "That is the most at once.",
@@ -28,10 +29,14 @@ export const CARD_SAY = words(
     notSlow: "The machine is not slow now. If an answer takes long, this machine is not why.",
     most: "Uses the most", fresh: "just now", seconds: (n: number) => `${n}s ago`, updated: (age: string) => `updated ${age}`,
     page: "Machine page", history: "Last 24 hours",
+    part: {
+      "screen-sharing": "screen sharing", display: "drawing the screen", spotlight: "Spotlight search", photos: "Photos analysis",
+      updates: "software updates", icloud: "iCloud", backup: "Time Machine", security: "macOS security checks",
+    } satisfies Record<MacPart, string>,
   },
   {
-    what: "mesin", processor: "Prosesor", memory: "RAM", cores: (n) => `${n} inti`,
-    folded: (cpu, ram) => `Prosesor ${cpu} · RAM ${ram}`, helper: "Helper", free: (size) => `${size} kosong`,
+    what: "mesin", processor: "CPU", memory: "RAM", cores: (n) => `${n} inti`,
+    folded: (cpu, ram) => `CPU ${cpu} · RAM ${ram}`, helper: "Helper", free: (size) => `${size} kosong`,
     running: (here, fit) => `${here} berjalan, muat ${fit}`, elsewhere: (n) => `${n} di chat lain`,
     memoryShort: "Hanya satu sekaligus: RAM hampir habis.", memoryLimit: "Yang membatasi: RAM yang kosong.",
     cpuLimit: "Yang membatasi: prosesor, terlalu banyak yang mengantre.", atMost: "Itu yang terbanyak sekaligus.",
@@ -43,10 +48,14 @@ export const CARD_SAY = words(
     notSlow: "Mesin tidak sedang lambat. Kalau jawaban terasa lama, penyebabnya bukan mesin ini.",
     most: "Paling banyak memakai", fresh: "baru saja", seconds: (n) => `${n} detik lalu`, updated: (age) => `diperbarui ${age}`,
     page: "Halaman Mesin", history: "24 jam terakhir",
+    part: {
+      "screen-sharing": "berbagi layar", display: "tampilan layar", spotlight: "pencarian Spotlight", photos: "analisis Foto",
+      updates: "pembaruan macOS", icloud: "iCloud", backup: "Time Machine", security: "pemeriksaan keamanan macOS",
+    },
   },
 );
 
-export const whoName = (who: Who): string => ("name" in who ? who.name : SMART_SAY().share[who.group]);
+export const whoName = (who: Who): string => ("name" in who ? who.name : "mac" in who ? CARD_SAY().part[who.mac] : SMART_SAY().share[who.group]);
 
 export interface CardGauges { memory: Gauge; cpu: Gauge; disk: Gauge; cpuText: string; memoryText: string }
 

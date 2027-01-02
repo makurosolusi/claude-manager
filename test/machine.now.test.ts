@@ -43,6 +43,18 @@ describe("helpers", () => {
     expect(await of(3 * GB, 2)).toEqual([4, "most"]);
   });
 
+  test("off macOS the governor's own memory readings decide, not the page's", async () => {
+    const of = async (platform: SystemView["platform"], mem: Partial<SystemView["mem"]>, own: ReturnType<NonNullable<NowDeps["memory"]>>) => {
+      const s = sys(3 * GB, 2);
+      const { fit, limit } = (await read({ system: async () => ({ ...s, platform, mem: { ...s.mem, ...mem } }), memory: () => own })).helpers;
+      return [fit, limit];
+    };
+    expect(await of("other", { availableBytes: null }, { availableBytes: 200 * MB, pressure: "unknown" })).toEqual([1, "memory-short"]);
+    expect(await of("other", { availableBytes: null }, { availableBytes: 500 * MB, pressure: "unknown" })).toEqual([1, "memory"]);
+    expect(await of("linux", { pressure: "critical" }, { availableBytes: 3 * GB, pressure: "unknown" })).toEqual([4, "most"]);
+    expect(await of("darwin", {}, { availableBytes: 200 * MB, pressure: "critical" })).toEqual([4, "most"]);
+  });
+
   test("this chat's and the others' running helpers, and a hold of the last 10 minutes only", async () => {
     running("mine", 1);
     running("other", 2);
@@ -91,6 +103,23 @@ describe("who uses it", () => {
       isFile: () => false,
     });
     expect(out.top!.cpu).toEqual([{ who: { group: "self" }, pct: 15 }]);
+  });
+
+  test("the programs of one part of macOS are one entry, added up before the top three", async () => {
+    const parts = [
+      row(40, 1, "/System/Library/CoreServices/RemoteManagement/ScreensharingAgent.bundle/Contents/MacOS/ScreensharingAgent", 40),
+      row(41, 1, "/usr/libexec/replayd", 32),
+      row(42, 1, "/System/Library/CoreServices/RemoteManagement/screensharingd.bundle/Contents/MacOS/screensharingd -debug", 16),
+      row(43, 1, "/x/a", 48), row(44, 1, "/x/b", 40), row(45, 1, "/x/c", 32),
+    ];
+    const out = await read({ rows: async () => ({ supported: true, rows: parts }), isFile: () => false });
+    expect(out.top!.cpu).toEqual([{ who: { mac: "screen-sharing" }, pct: 11 }, { who: { name: "a" }, pct: 6 }, { who: { name: "b" }, pct: 5 }]);
+  });
+
+  test("an app of the user's keeps its name, an unknown system program too; an empty command names nobody", async () => {
+    const own = [row(50, 1, "/Applications/WindowServer.app/Contents/MacOS/WindowServer", 80), row(51, 1, "/usr/libexec/foo", 40), row(52, 1, "", 160)];
+    const out = await read({ rows: async () => ({ supported: true, rows: own }), isFile: () => false });
+    expect(out.top!.cpu).toEqual([{ who: { name: "WindowServer" }, pct: 10 }, { who: { name: "foo" }, pct: 5 }]);
   });
 
   test("one listing is shared for 15 s", async () => {

@@ -54,6 +54,8 @@ const DAY_MS = 24 * HOUR_MS;
 /** The server's history bucket; neighbours further apart than one and a half of it have a gap between them. */
 const BUCKET_MS = 5 * 60_000;
 const CPU_BUSY_PCT = 80;
+/** This full, and with a long queue too, is very busy. */
+const CPU_BAD_PCT = 95;
 
 const SEVERITY: Record<Level, number> = { bad: 3, warn: 2, unknown: 1, good: 0 };
 const warns = (l: Level) => l === "warn" || l === "bad";
@@ -74,16 +76,22 @@ function memoryGauge(sys: SystemView | null): Gauge {
   return gauge("memory", level, SMART_SAY().freeOf(fmtBytes(availableBytes!), fmtBytes(totalBytes)), pctOf(totalBytes - availableBytes!, totalBytes));
 }
 
-/** Windows ("other") reports a load of zero, which would read as quiet: it is not a reading. */
+/** Windows ("other") reports a load of zero, which would read as quiet: it is not a reading, its real use is. */
 function cpuGauge(sys: SystemView | null): Gauge {
-  if (!sys || sys.platform === "other" || sys.cpus <= 0) return unread("cpu");
-  const perCore = sys.load[1] / sys.cpus;
-  const level: Level = perCore >= LOAD_BAD ? "bad" : perCore >= LOAD_WARN ? "warn" : "good";
-  // The figure is the real use; the level stays with the queue, which is what makes a machine feel slow.
-  const busy = sys.cpuPct ?? Math.round(perCore * PCT);
-  const out = gauge("cpu", level, SMART_SAY().busyPct(busy), Math.min(PCT, busy));
-  // A short queue with a nearly full processor is not "Quiet": only the word changes.
-  return level === "good" && (sys.cpuPct ?? 0) >= CPU_BUSY_PCT ? { ...out, word: SMART_SAY().gauge.cpu.warn } : out;
+  if (!sys) return unread("cpu");
+  const used = sys.cpuPct;
+  const perCore = sys.platform === "other" || sys.cpus <= 0 ? null : sys.load[1] / sys.cpus;
+  // The real use decides, so the colour never denies the figure; the queue judges only an unread use, or whether a full processor is also behind.
+  let level: Level;
+  let busy: number;
+  if (used != null) {
+    level = used >= CPU_BAD_PCT && perCore !== null && perCore >= LOAD_BAD ? "bad" : used >= CPU_BUSY_PCT ? "warn" : "good";
+    busy = used;
+  } else if (perCore !== null) {
+    level = perCore >= LOAD_BAD ? "bad" : perCore >= LOAD_WARN ? "warn" : "good";
+    busy = Math.round(perCore * PCT);
+  } else return unread("cpu");
+  return gauge("cpu", level, SMART_SAY().busyPct(busy), Math.min(PCT, busy));
 }
 
 const usedShare = (d: SystemView["disks"][number]) => ((d.totalBytes - d.freeBytes) / d.totalBytes) * PCT;
@@ -136,7 +144,7 @@ export function verdict(f: MachineFacts, advice: readonly Advice[]): Verdict {
   const t = SMART_SAY();
   if (f.stale) return { level: "unknown", title: f.stale, line: "" };
   // A processor that this system can't report is not a failed reading.
-  const all = gauges(f).filter((g) => !(g.id === "cpu" && f.sys?.platform === "other"));
+  const all = gauges(f).filter((g) => !(g.id === "cpu" && g.level === "unknown" && f.sys?.platform === "other"));
   // Order of the plan's table breaks a tie: memory, processor, disk (the sort is stable).
   const worst = [...all].sort((a, b) => SEVERITY[b.level] - SEVERITY[a.level])[0]!;
   const { level } = worst;

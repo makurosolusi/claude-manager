@@ -67,7 +67,7 @@ describe("the Machine card", () => {
     expect(text()).toContain("1 running, room for 2");
     expect(text()).toContain("The processor is what limits it");
     expect(text()).toContain("42%");
-    expect(card.meta).toBe("Processor 42% · RAM 50%");
+    expect(card.meta).toBe("CPU 42% · RAM 50%");
     expect(markupOf(box)).toContain('href="#/machine"');
     expect(asked).toEqual([chat]);
   });
@@ -88,12 +88,25 @@ describe("the Machine card", () => {
     expect(text()).toContain("GB kosong");
     expect(text()).not.toContain("GB Helper");
     expect(text()).toContain("1 berjalan, muat 2");
-    expect(card.meta).toBe("Prosesor 42% · RAM 50%");
+    expect(card.meta).toBe("CPU 42% · RAM 50%");
+  });
+
+  test("full on both, the folded line stays short; a part of macOS is named in plain words", async () => {
+    const full = system({ cpuPct: 100, mem: { ...system().mem, availableBytes: 0 } });
+    const top: MachineNow["top"] = { cpu: [{ who: { mac: "screen-sharing" }, pct: 11 }], memory: [] };
+    await draw(view({ system: full, top }));
+    expect(card.meta).toBe("CPU 100% · RAM 100%");
+    expect(text()).toContain("screen sharing uses the most");
+    setCurrentLang("id");
+    flushSync(() => root.unmount());
+    root = createRoot(box);
+    await draw(answer);
+    expect(text()).toContain("berbagi layar paling banyak memakainya");
   });
 
   test("processor use not read: a dash, and nothing is blamed on it", async () => {
     await draw(view({ system: system({ cpuPct: null, load: [20, 20, 20] }) }));
-    expect(card.meta).toBe("Processor — · RAM 50%");
+    expect(card.meta).toBe("CPU — · RAM 50%");
     expect(text()).not.toContain("The processor is full");
     expect(text()).not.toContain("not slow");
   });

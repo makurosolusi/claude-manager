@@ -2,9 +2,11 @@
 // Cheap on purpose, the card polls it: no `top`, one `ps` per 15 s, and the helper limit is the governor's own.
 import { readdirSync, statSync } from "node:fs";
 import { basename, dirname } from "node:path";
+import { macPart } from "../machine/mac.parts.ts";
 import { scanProcesses } from "../machine/process.context.ts";
 import { listPsRows, type PsRow, type RowsResult } from "../machine/process.scan.ts";
 import { getSystem } from "../machine/system.stats.ts";
+import { availableMemory, memoryPressure } from "../storage/machine.memory.ts";
 import { capLimit, runningFilePath, runningWorkers, workerCap, WORKERS_MAX, type MachineLoad } from "../policy/worker.governor.ts";
 import { HOLD_EPISODE_GAP_MS, readHeld } from "../policy/worker.held.ts";
 import { KILLABLE, type MachineNow, type ProcRow, type SystemView, type Who } from "./machine.types.ts";
@@ -26,7 +28,12 @@ export interface NowDeps {
   classify?: (rows: PsRow[]) => Promise<ProcRow[]>;
   isFile?: (path: string) => boolean;
   now?: () => number;
+  /** The governor's own memory readings, used off macOS. */
+  memory?: () => GovernorMemory;
 }
+
+type GovernorMemory = Pick<MachineLoad, "availableBytes" | "pressure">;
+const governorMemory = (): GovernorMemory => ({ availableBytes: availableMemory(), pressure: memoryPressure() });
 
 const isFileAt = (path: string): boolean => {
   try {
@@ -36,19 +43,24 @@ const isFileAt = (path: string): boolean => {
   }
 };
 
-/**
- * The program's own name out of a `ps` command line: its outermost `.app`, else its file name. Never an argument: a path with spaces
- * is taken only as far as the first prefix that is a file.
- */
-export function programName(command: string, isFile: (path: string) => boolean = isFileAt): string {
+/** The program's path out of a `ps` command line: a path with spaces is taken only as far as the first prefix that is a file. */
+function programPath(command: string, isFile: (path: string) => boolean): string {
   const words = command.split(" ");
-  let path = words[0]!;
   if (command.startsWith("/")) {
     for (let i = 1; i <= Math.min(words.length, MAX_PATH_WORDS); i++) {
       const prefix = words.slice(0, i).join(" ");
-      if (isFile(prefix)) { path = prefix; break; }
+      if (isFile(prefix)) return prefix;
     }
   }
+  return words[0]!;
+}
+
+/** The program's own name out of a `ps` command line: its outermost `.app`, else its file name. Never an argument. */
+export function programName(command: string, isFile: (path: string) => boolean = isFileAt): string {
+  return nameOfPath(programPath(command, isFile));
+}
+
+function nameOfPath(path: string): string {
   const app = /\/([^/]+)\.app\//.exec(path)?.[1];
   if (app) return app;
   const kernel = /^\[([^/\]]+)/.exec(path)?.[1];
@@ -81,8 +93,16 @@ function sumByWho(rows: readonly PsRow[], classed: readonly ProcRow[], isFile: (
     }
     return false;
   };
-  const names = new Map<string, string>();
-  const nameOf = (command: string) => names.get(command) ?? names.set(command, programName(command, isFile)).get(command)!;
+  const programs = new Map<string, Who>();
+  const programOf = (command: string): Who => {
+    const path = programPath(command, isFile);
+    const mac = macPart(path);
+    if (mac) return { mac };
+    const name = nameOfPath(path);
+    // The group "self" is shown as "claude-manager", so a program of that name is the same entry.
+    return name.toLowerCase() === "claude-manager" ? { group: "self" } : { name };
+  };
+  const whoOf = (command: string) => programs.get(command) ?? programs.set(command, programOf(command)).get(command)!;
   const sums = new Map<string, Usage>();
   for (const row of rows) {
     // The listing itself, which would otherwise lead its own answer.
@@ -90,11 +110,9 @@ function sumByWho(rows: readonly PsRow[], classed: readonly ProcRow[], isFile: (
     const own = known.get(row.pid);
     const group = own ? groupOf(own) : belowManager(row.pid) ? "managers" : undefined;
     if (group === null) continue;
-    const name = group ? "" : nameOf(row.command);
-    // The group "self" is shown as "claude-manager", so a program of that name is the same entry.
-    const who: Who = group ? { group } : name.toLowerCase() === "claude-manager" ? { group: "self" } : { name };
+    const who: Who = group ? { group } : whoOf(row.command);
     if ("name" in who && !who.name) continue;
-    const key = "group" in who ? `group:${who.group}` : `name:${who.name}`;
+    const key = "group" in who ? `group:${who.group}` : "mac" in who ? `mac:${who.mac}` : `name:${who.name}`;
     const sum = sums.get(key) ?? sums.set(key, { who, cpu: 0, rssKb: 0 }).get(key)!;
     sum.cpu += row.cpu;
     sum.rssKb += row.rssKb;
@@ -139,9 +157,11 @@ function heldOf(id: string, now: number): MachineNow["helpers"]["held"] {
   }
 }
 
-function helpersOf(sys: SystemView, chat: string | null, now: number): MachineNow["helpers"] {
-  // Nothing may be blamed on a number that was not read: unread memory counts as plenty.
-  const load: MachineLoad = { availableBytes: sys.mem.availableBytes ?? Number.POSITIVE_INFINITY, pressure: sys.mem.pressure, load1: sys.load[0], cores: sys.cpus || 1 };
+function helpersOf(sys: SystemView, chat: string | null, now: number, memory: () => GovernorMemory): MachineNow["helpers"] {
+  // Off macOS the governor reads memory its own way (free memory, no PSI), and the limit explained must be its limit.
+  // On macOS nothing may be blamed on a number that was not read: unread memory counts as plenty.
+  const mem = sys.platform === "darwin" ? { availableBytes: sys.mem.availableBytes ?? Number.POSITIVE_INFINITY, pressure: sys.mem.pressure } : memory();
+  const load: MachineLoad = { ...mem, load1: sys.load[0], cores: sys.cpus || 1 };
   // Only an id of this shape ever becomes part of a path.
   const id = chat && CHAT_ID.test(chat) ? chat : null;
   const elsewhere = runningIds().filter((other) => other !== id).reduce((sum, other) => sum + countRunning(other, now), 0);
@@ -150,7 +170,7 @@ function helpersOf(sys: SystemView, chat: string | null, now: number): MachineNo
 
 /** The read behind the route; the process list is cached, and one in flight is shared. */
 export function createMachineNow({
-  system = () => getSystem(), rows = () => listPsRows({ uid: null }), classify = (list) => scanProcesses({ rows: async () => list }), isFile = isFileAt, now = Date.now,
+  system = () => getSystem(), rows = () => listPsRows({ uid: null }), classify = (list) => scanProcesses({ rows: async () => list }), isFile = isFileAt, now = Date.now, memory = governorMemory,
 }: NowDeps = {}): (chat: string | null) => Promise<MachineNow> {
   let cached: { at: number; usage: Promise<Usage[] | null> } | undefined;
   const readUsage = async (): Promise<Usage[] | null> => {
@@ -174,7 +194,7 @@ export function createMachineNow({
   };
   return async (chat) => {
     const [sys, used] = await Promise.all([system(), isPrivacy() ? null : usage()]);
-    return { system: sys, helpers: helpersOf(sys, chat, now()), top: used ? topOf(used, sys.cpus || 1) : null };
+    return { system: sys, helpers: helpersOf(sys, chat, now(), memory), top: used ? topOf(used, sys.cpus || 1) : null };
   };
 }
 

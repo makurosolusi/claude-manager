@@ -1,3 +1,5 @@
+import type { MacPart } from "../machine/mac.parts.ts";
+
 /** OS memory pressure; "unknown" when it can't be read. */
 export type Pressure = "normal" | "warning" | "critical" | "unknown";
 /** One mounted volume that holds a root we care about. */
@@ -9,8 +11,8 @@ export interface SystemView { platform: "darwin" | "linux" | "other"; cpus: numb
   disks: DiskFree[]; sampledAt: string; errors: string[] }
 /** What sets how many helpers fit (`capLimit`, worker.governor.ts). */
 export type HelperLimit = "most" | "memory" | "memory-short" | "processor";
-/** A user of processor or memory: one of claude-manager's own groups, or an app by its name; never a path or an argument. */
-export type Who = { group: "managers" | "self" | "sessions" } | { name: string };
+/** A user of processor or memory: one of claude-manager's own groups, a known part of macOS, or an app by its name; never a path or an argument. */
+export type Who = { group: "managers" | "self" | "sessions" } | { mac: MacPart } | { name: string };
 /** GET /api/machine/now?chat=<manager id>. */
 export interface MachineNow {
   system: SystemView;

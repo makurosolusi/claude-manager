@@ -117,7 +117,8 @@ export function useMachineCard(on: boolean, chat: string | undefined): CardView 
 function Day({ id, line }: { id: "memory" | "cpu"; line: Line }) {
   const t = HEAD_SAY();
   const share = (pct: number) => Math.min(100, Math.round(pct));
-  const label = t.label[id];
+  // The processor is called what the meter above calls it.
+  const label = id === "cpu" ? CARD_SAY().processor : t.label[id];
   return (
     <div className="min-w-0">
       <p className="text-xs text-muted-foreground">{label}</p>

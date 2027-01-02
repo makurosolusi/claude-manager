@@ -52,17 +52,27 @@ describe("gauges", () => {
   test("figures and meters", () => {
     expect(gauges(facts()).map((g) => [g.word, g.figure, g.pct])).toEqual([["Plenty", "50.0 GB free of 100.0 GB", 50], ["Quiet", "25% busy", 25], ["Plenty", "50.0 GB free of 100.0 GB", 50]]);
   });
-  test("the processor's figure is its real use when read; the level still comes from the queue", () => {
-    expect(gauges(facts({ sys: { ...sys({ load: 8 }), cpuPct: 60 } }))[1]).toMatchObject({ figure: "60% busy", pct: 60, level: "bad" });
-  });
-  test("from 80 % real use a short queue reads Busy, its level unchanged", () => {
-    const at = (cpuPct: number | null, load = 1) => {
+  test("a read real use decides the processor's level, however long the queue", () => {
+    const at = (cpuPct: number, load: number) => {
       const g = gauges(facts({ sys: { ...sys({ load }), cpuPct } }))[1]!;
-      return [g.word, g.level];
+      return [g.word, g.level, g.pct];
     };
-    expect([at(79), at(80), at(null)]).toEqual([["Quiet", "good"], ["Busy", "good"], ["Quiet", "good"]]);
-    expect([at(90, 4)[1], at(90, 8)[1]]).toEqual(["warn", "bad"]);
-    expect(at(90, 8)).toEqual(at(10, 8));
+    // 4 cores: load 6.5 is the long queue that once turned 53 % orange.
+    expect(at(53, 6.5)).toEqual(["Quiet", "good", 53]);
+    expect([at(79, 12), at(80, 1), at(94, 12)].map((g) => g[1])).toEqual(["good", "warn", "warn"]);
+    expect([at(95, 1), at(95, 7.9), at(95, 8)].map((g) => g[1])).toEqual(["warn", "warn", "bad"]);
+  });
+  test("Windows is judged by its real use, never bad without a queue; unread it stays out of the verdict", () => {
+    const win = (cpuPct: number | null) => facts({ sys: { ...sys({ platform: "other", load: 0 }), cpuPct } });
+    expect(gauges(win(96))[1]).toMatchObject({ figure: "96% busy", pct: 96, level: "warn" });
+    expect(judge(win(96))).toMatchObject({ level: "warn", title: "The processor is very busy" });
+    expect(gauges(win(null))[1]).toMatchObject({ level: "unknown", pct: null });
+    expect(judge(win(null))).toMatchObject({ level: "good", title: "Plenty of room" });
+  });
+  test("an unread real use leaves the level to the queue", () => {
+    for (const cpuPct of [null, undefined]) {
+      expect([4, 8].map((load) => levels(facts({ sys: { ...sys({ load }), cpuPct } }))[1])).toEqual(["warn", "bad"]);
+    }
   });
   test("a missing reading is unknown, never a number", () => {
     expect(gauges(facts({ sys: null })).map((g) => [g.level, g.pct])).toEqual([["unknown", null], ["unknown", null], ["unknown", null]]);
