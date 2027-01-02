@@ -129,8 +129,8 @@ async function onlyRisky(): Promise<boolean> {
 
 async function hisWords({ id, now }: HisSide): Promise<{ text: string; at: number }[]> {
   if (!id || !(await onlyRisky())) return [];
-  const { ownerSaid } = await import("../host/owner.words.ts");
-  return ownerSaid(id, now);
+  const { standingWords } = await import("../host/owner.orders.ts");
+  return standingWords(id, now);
 }
 
 /** When his newest message that counts came; null: there is none. */

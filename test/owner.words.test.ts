@@ -82,7 +82,7 @@ describe("a message noted with its id", () => {
   test("in line at 10:00, delivered at 10:05: one entry, at 10:00; taken back it is gone", () => {
     noteOwnerWords("m1", "hapus draf", T, "u1");
     noteOwnerWords("m1", "hapus draf", T + 5 * MIN, "u1");
-    expect(said()).toEqual([{ text: "hapus draf", at: T }]);
+    expect(said()).toEqual([{ text: "hapus draf", at: T, message: "u1" }]);
     dropOwnerWords("m1", "hapus draf");
     expect(said()).toEqual([]);
   });
@@ -92,7 +92,7 @@ describe("a message noted with its id", () => {
     noteOwnerWords("m1", "kirim ke peacock", T + 60 * MIN, "u1");
     const now = T + 70 * MIN;
     expect([ownerSpoke("m1", now), ownerNamed("m1", peacock(), now)]).toEqual([true, true]);
-    expect(said(now)).toEqual([{ text: "kirim ke peacock", at: T }]);
+    expect(said(now)).toEqual([{ text: "kirim ke peacock", at: T, message: "u1" }]);
     expect(ownerSpoke("m1", T + 90 * MIN)).toBe(false);
   });
 

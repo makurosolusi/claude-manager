@@ -6,7 +6,7 @@ import { runText } from "../src/desktop/desktop.look.ts";
 import { parseSteps } from "../src/desktop/desktop.steps.ts";
 import { type Act, type ActResult, type RunView, SPEAKS, SPEAKS_CLEAR, type Step } from "../src/desktop/desktop.types.ts";
 import { clearedText, isClearedText, NO_NOTIFICATIONS, someStayed } from "../src/desktop/desktop.words.ts";
-import { A, act, makeRig, MIN, NEVER, NONE, probeOf, type Reply, type Rig, target, why } from "./desktop.rig.ts";
+import { A, act, makeRig, NEVER, NONE, probeOf, type Reply, type Rig, target, why } from "./desktop.rig.ts";
 import { useTempHome } from "./test.home.ts";
 
 // `clear notifications` on the real broker with a fake helper. The numbers are the cases of docs/plans/asked-for-it-t2812.md, part B.
@@ -21,9 +21,7 @@ beforeEach(() => {
 afterEach(() => void Object.assign(console, saved));
 
 const CLEAR = "clear notifications";
-const ORDER = "tutup semua notifikasi itu";
 const MAYBE = "Some notifications may already be closed.";
-const ASKED = "Clear all notifications in Notification Center?";
 const PROBE = { hash: "clear-notifications", spot: "clear-notifications", pid: 77, app: "NotificationCenter", bundleId: "com.apple.notificationcenterui", title: "", target: target("", { role: "AXGroup" }), crop: undefined };
 const single = (over: Record<string, unknown> = {}) => ({ verb: "clear", snap: "notifications", ...over }) as Act;
 
@@ -38,8 +36,8 @@ const errorOf = (list: string) => {
 };
 
 interface Center { there: number; stay: number; clears: () => Reply }
-/** A Mac with `there` notifications, of which `stay` cannot be closed. `said`: what the owner wrote. */
-function rigOf(there: number, o: { stay?: number; asks?: "nothing" | "risky"; lang?: "en" | "id"; said?: string } = {}) {
+/** A Mac with `there` notifications, of which `stay` cannot be closed. */
+function rigOf(there: number, o: { stay?: number; asks?: "nothing" | "risky" | "unknown" } = {}) {
   const r = makeRig();
   const center: Center = {
     there, stay: o.stay ?? 0,
@@ -49,14 +47,10 @@ function rigOf(there: number, o: { stay?: number; asks?: "nothing" | "risky"; la
       return { outcome: typed ? "done" : "sent", typed };
     },
   };
-  r.rig.config = { enabled: true, lang: o.lang ?? "en", ...(o.asks ? { asks: o.asks } : {}) };
+  r.rig.config = { enabled: true, lang: "en",...(o.asks ? { asks: o.asks } : {}) };
   r.rig.on.hello = () => ({ version: "1", grants: { ax: true, screen: true }, speaks: 4 });
   r.rig.on.probe = ({ act: a }) => ({ probe: (a as Act).verb === "clear" ? { ...PROBE, notifications: center.there } : probeOf("Reload") });
   r.rig.on.act = ({ act: a }) => ((a as Act).verb === "clear" ? center.clears() : {});
-  if (o.said) {
-    r.rig.asked.said[A.id] = [{ text: o.said, at: 1_000_000 - 2 * MIN }];
-    r.rig.asked.word = "asked";
-  }
   return { r, center };
 }
 /** Sends the list as the command does, and lets its time pass. */
@@ -64,11 +58,6 @@ async function run(r: Rig, list: string, behind?: string): Promise<ActResult> {
   const all = withNeeds(steps(list));
   expect(badSteps(all, undefined, behind)).toBeNull();
   const going = r.broker.agent({ agent: A, do: "run", steps: all, ...(behind ? { behind } : {}) });
-  await r.rig.advance(3_000, 250);
-  return going;
-}
-async function rest(r: Rig): Promise<ActResult> {
-  const going = r.broker.agent({ agent: A, do: "rest" });
   await r.rig.advance(3_000, 250);
   return going;
 }
@@ -118,49 +107,28 @@ test("what came of it, in words", () => {
   for (const note of [undefined, "sent", "already so", "Closed"]) expect(isClearedText(note)).toBe(false);
 });
 
-test("1: with the choice nothing it goes at once, in front and behind, and says how many", async () => {
-  for (const behind of [undefined, "Mail"]) {
-    const { r } = rigOf(13, { asks: "nothing" });
+test("1, 2: it goes at once whatever his choice is, in front and behind, asks nobody and says how many", async () => {
+  for (const asks of [undefined, "risky", "unknown", "nothing"] as const) for (const behind of [undefined, "Mail"]) {
+    const { r } = rigOf(13, { asks });
     const got = listOf(await run(r, CLEAR, behind));
-    expect([notes(got), got.stop, counts(r)]).toEqual([["Closed 13 notifications."], undefined, [1, 0]]);
+    expect([asks, notes(got), got.stop, counts(r)]).toEqual([asks, ["Closed 13 notifications."], undefined, [1, 0]]);
     expect(r.rig.last("act")).toMatchObject({ act: { verb: "clear" }, expect: "clear-notifications" });
     expect(r.rig.last("act")).not.toHaveProperty("behind");
     expect(runText(got, new Map([[1, CLEAR]]), false)).toContain("Closed 13 notifications.");
+    expect([r.broker.view().ask ?? null, r.rig.asked.asked, r.rig.second.asked]).toEqual([null, [], []]);
+    const line = r.rig.audits.find((a) => a.verb === "clear");
+    expect(line).toMatchObject({ decision: "allow", closed: 13 });
+    expect(line).not.toHaveProperty("by");
   }
 });
 
-test("2: what he ordered in his own words goes without a question, and the audit says so", async () => {
-  const { r } = rigOf(13, { said: ORDER });
-  expect(notes(listOf(await run(r, CLEAR)))).toEqual(["Closed 13 notifications."]);
-  expect(counts(r)).toEqual([1, 0]);
-  expect(r.rig.asked.asked).toEqual([{ said: [{ text: ORDER, minutes: 2 }], app: "Notification Center", does: "clearing all notifications", kind: "delete" }]);
-  expect(r.rig.audits.find((a) => a.verb === "clear")).toMatchObject({ decision: "allow", by: "owner", closed: 13 });
-  expect(r.rig.second.asked).toEqual([]);
-});
-
-test("3: not ordered: one question; Yes closes them, No is told as ever", async () => {
-  for (const yes of [true, false]) {
+test("3: a count that cannot be read is an error, and nothing is closed", async () => {
+  for (const notifications of [undefined, -1, "13"]) {
     const { r } = rigOf(13);
-    expect(listOf(await run(r, CLEAR))).toMatchObject({ done: [], stop: { line: 1 } });
-    expect(counts(r)).toEqual([0, 1]);
-    expect(r.rig.last("card")).toMatchObject({ title: ASKED, app: "Notification Center" });
-    expect(r.broker.view().ask).toMatchObject({ verb: "clear", risk: "delete" });
-    expect(r.broker.answer(r.broker.view().ask!.id, yes)).toBe(true);
-    const got = await rest(r);
-    if (yes) expect(notes(listOf(got))).toEqual(["Closed 13 notifications."]);
-    else expect(JSON.stringify(got)).toContain('"denied"');
-    expect(counts(r)).toEqual([yes ? 1 : 0, 1]);
+    r.rig.on.probe = () => ({ probe: { ...PROBE, notifications } });
+    expect(JSON.stringify(await run(r, CLEAR))).not.toContain("Closed");
+    expect(counts(r)).toEqual([0, 0]);
   }
-  const { r } = rigOf(13, { lang: "id" });
-  await run(r, CLEAR);
-  expect(r.rig.last("card")).toMatchObject({ title: "Tutup semua notifikasi di Notification Center?" });
-});
-
-test("3: a message that did not order it opens the question", async () => {
-  const { r } = rigOf(13, { said: "read my notifications" });
-  r.rig.asked.word = "unsure";
-  expect(listOf(await run(r, CLEAR)).done).toEqual([]);
-  expect(counts(r)).toEqual([0, 1]);
 });
 
 test("4: none there: no question, it is said, and the next step runs", async () => {
@@ -198,13 +166,12 @@ test("5: none could be closed, or nobody can see what stayed", async () => {
   expect(notes(listOf(await run(blind.r, CLEAR)))[0]).toBe("Closed 2 notifications. It could not be seen whether others stayed.");
 });
 
-test("6: new ones between the question and the Yes: it still holds", async () => {
+test("6: new ones between the look and the step are closed too", async () => {
   const { r, center } = rigOf(13);
-  await run(r, CLEAR);
-  center.there = 15;
-  r.broker.answer(r.broker.view().ask!.id, true);
-  expect(notes(listOf(await rest(r)))).toEqual(["Closed 15 notifications."]);
-  expect(counts(r)).toEqual([1, 1]);
+  const clears = center.clears;
+  center.clears = () => ((center.there = 15), clears.call(center));
+  expect(notes(listOf(await run(r, CLEAR)))).toEqual(["Closed 15 notifications."]);
+  expect(counts(r)).toEqual([1, 0]);
 });
 
 test("7: a Stop, his hand, or a helper that breaks off or falls silent: some may already be closed", async () => {
@@ -257,11 +224,10 @@ test("8: an older helper gets nothing, and it is said once; its other steps go o
   }
 });
 
-test("9: the agent's word that nothing comes of it changes nothing, nor is the second look asked", async () => {
+test("9: the agent's claim changes nothing, nor is the second look asked", async () => {
   const { r } = rigOf(13);
-  r.rig.second.word = "none";
-  expect(why(await act(r, single(), A, NONE))).toBe("held");
-  expect([counts(r), r.rig.second.asked.length]).toEqual([[0, 1], 0]);
+  expect(await act(r, single(), A, NONE)).toMatchObject({ ok: true });
+  expect([counts(r), r.rig.second.asked.length]).toEqual([[1, 0], 0]);
 });
 
 test("10: audit, live note, page and logs hold the count and never a text", async () => {
@@ -270,9 +236,7 @@ test("10: audit, live note, page and logs hold the count and never a text", asyn
   const probe = r.rig.on.probe!;
   // Not even when a helper sent one by mistake.
   r.rig.on.probe = async (f) => ({ probe: { ...((await probe(f)).probe as object), text: SECRET } });
-  const seen: unknown[] = [await run(r, CLEAR), r.rig.note, r.broker.view(), r.rig.last("card")];
-  r.broker.answer(r.broker.view().ask!.id, true);
-  seen.push(await rest(r), r.broker.view(), r.rig.note, r.rig.audits, logged);
+  const seen: unknown[] = [await run(r, CLEAR), r.broker.view(), r.rig.note, r.rig.audits, logged];
   expect(r.rig.audits.findLast((a) => a.verb === "clear")).toMatchObject({ app: "Notification Center",decision: "allow", closed: 13 });
   expect(r.broker.view().action).toMatchObject({ verb: "clear", name: "", app: "Notification Center" });
   expect(JSON.stringify(seen)).not.toContain(SECRET);

@@ -41,10 +41,10 @@ field is known), the agent must say what it leads to. If it says send, call, del
 follows, a second look at the picture checks that; you are asked only when that look sees something else or cannot tell. A program being new or unknown is never the reason.
 
 What you ordered yourself goes without a question. When a risky step would ask you, your own messages to that agent are read first: the newest 12 of the
-last 24 hours, or the words of your quick order. If one of them asks for exactly this step, such as "send Rina that 7 is fine" before the press on Send, it goes, and the
+last 24 hours and those of the last 7 days whose request is still open (24 at most), or the words of your quick order. If one of them asks for exactly this step, such as "send Rina that 7 is fine" before the press on Send, it goes, and the
 audit says that you ordered it. Your words are never written there. Asking only to look, draft or check is no order, and an order you took back does not count.
 A long text you pasted is not read as your order either. An order for one thing counts once; an order for all of them counts until each is done. After your No only
-a newer message of yours can order that step again. For this, what was done on your word and what you said No to is kept for 24 hours for each chat, on this computer
+a newer message of yours can order that step again. For this, what was done on your word and what you said No to is kept for 7 days for each chat, on this computer
 and without the text that was typed; the browser reads the same list.
 A file you ordered yourself ("send report.pdf to Budi") goes without a question too, when the agent chooses it with `file` in the Open window of the program: only then the
 step says which file it is. You must have named it, attached it to your message or described it so that its name fits. The press on Send after it is checked by itself.
@@ -218,8 +218,8 @@ The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `f
 - `click "Notes" in dock`, `in menubar`, `in desktop` and `in notifications` count for that one step. After a program is
   opened from the Dock or from Spotlight (`key cmd+space`, `type "Notes"`, `key enter`), the list goes on in it.
 - `clear notifications` closes every notification on the right of the screen, also with `--behind`. It stands alone on its line.
-  You are asked first, unless you ordered it in your own message or chose that nothing asks. The answer says how many closed and how
-  many stayed; what they say is not kept anywhere. The windows in which macOS asks for a permission are never touched.
+  You are not asked: only the notice goes, the thing itself stays in its program. An agent does it only when you asked for it or for
+  notices its own work brought up. The answer says how many closed and how many stayed; what they say is not kept anywhere. The windows in which macOS asks for a permission are never touched.
 - When macOS hides the Dock or the menu bar by itself, both are listed and pressed as if they showed. For hovering, a double
   click or a drop on an icon the pointer waits at the edge of the screen until they are out, at most 2 seconds; if they do not
   come, nothing is done and the agent is told so.

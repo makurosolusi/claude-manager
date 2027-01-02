@@ -197,7 +197,7 @@ export function askedLine({ id, verb, name, app, closes }: Pick<Ask, "id" | "ver
   const title = leadTitle(closes, name, app, "en");
   if (title) return `The owner is asked: "${title}". If he asked you for this, a manager chat may answer it itself: \`claude-manager desktop yes ${id} --why "<why>"\`.`;
   const own = name.trim();
-  return `The owner is asked: "${verb === "clear" ? "clear all notifications" : verb}${own && own.toLowerCase() !== app.trim().toLowerCase() ? ` ${name}` : ""} in ${app}?".`;
+  return `The owner is asked: "${verb}${own && own.toLowerCase() !== app.trim().toLowerCase() ? ` ${name}` : ""} in ${app}?".`;
 }
 /** What the agent reads while the owner is asked. */
 export const heldText = (ask: Pick<Ask, "id" | "verb" | "name" | "app" | "closes">): string => `${askedLine(ask)} ${ask.closes ? "Else run" : "Run"} \`desktop wait\`, then the same command.`;

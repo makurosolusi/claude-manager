@@ -134,11 +134,12 @@ export function ownerSpoke(managerId: string, now = Date.now()): boolean {
   return !!path && recent(path, now).length > 0;
 }
 
-/** His messages to `managerId` in the last 24 hours, oldest first. Only for the question whether he ordered a step himself (desktop.asked.ts). Throws on an I/O error. */
-export function ownerSaid(managerId: string, now = Date.now()): { text: string; at: number }[] {
+/** His messages to `managerId` in the last 24 hours, oldest first. Only for the question whether he ordered a step himself (owner.orders.ts). Throws on an I/O error. */
+export function ownerSaid(managerId: string, now = Date.now()): { text: string; at: number; message?: string }[] {
   const path = pathOf(managerId);
   if (!path) return [];
-  return read(path).filter((s) => now - s.at < KEEP_MS).slice(-KEEP).map(({ text, at, end }) => ({ text: typeof end === "string" ? `${text}\n…\n${end}` : text, at }));
+  return read(path).filter((s) => now - s.at < KEEP_MS).slice(-KEEP)
+    .map(({ text, at, end, message }) => ({ text: typeof end === "string" ? `${text}\n…\n${end}` : text, at, ...(message ? { message } : {}) }));
 }
 
 /** English and Indonesian words that say the owner wants his messages read (T-954): a plain "hi" must not unlock them. */

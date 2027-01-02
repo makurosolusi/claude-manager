@@ -8,6 +8,7 @@ import { resetStore } from "../src/web/lib/api.store.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { forgetManagers } from "../src/web/lib/managers.list.shared.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import { PAGE_ID } from "../src/web/lib/voice.client.ts";
 import { WorkspacePage } from "../src/web/pages/workspace.page.tsx";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -15,6 +16,8 @@ import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
 const chat = { id: "c1", cwd: "/work/shop", name: "Ship the shop", agent: "manager", mode: "chat", status: "waiting", pid: 41, createdAt: "2026-12-26T10:00:00.000Z", restarts: [], transcriptPath: null };
 const EFFORT_POST = "/api/managers/c1/effort";
+/** What typing in the chat sends by itself (`warmAtOnce`), whatever the command is: not among `posts`. */
+const WARM_UP = JSON.stringify({ do: "ready", managerId: "c1", page: PAGE_ID, turn: 0 });
 
 type Node = { nodeName: string; childNodes: Node[]; textContent: string; getAttribute?: (k: string) => string | null } & Record<string, unknown>;
 type Proto = Record<string, unknown>;
@@ -44,7 +47,7 @@ const answer = (input: string, init?: RequestInit): Promise<Response> => {
   const path = input.split("?")[0]!;
   if (path === "/api/session") return Promise.resolve(Response.json({ token: "t", write: true }));
   if (init?.method === "POST") {
-    posts.push(path);
+    if (!(path === "/api/quick" && init.body === WARM_UP)) posts.push(path);
     if (path === "/api/managers/c1/rename" && renamed) return Promise.resolve(Response.json({ manager: { ...chat, name: renamed } }));
     return Promise.resolve(path === EFFORT_POST && effortStatus === 200 ? Response.json({ manager: { ...chat, effort: "high" }, applied: "live" }) : Response.json({ error: "busy" }, { status: 409 }));
   }

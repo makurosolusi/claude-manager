@@ -670,7 +670,7 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   if (isNever(probe)) return { refuse: "never" };
   if (act.verb === "clear") {
     if (!count(probe.notifications)) throw new Error("desktop probe: unreadable notifications");
-    return yesKeys.has(askKey(agent, act, probe)) ? { go: true } : { ask: "delete", name: "" }; // never by itself: what is closed is gone
+    return { go: true }; // whatever his choice is: only the notice goes, the thing itself stays in its program
   }
   if (act.verb === "file" && pathRule(act.path) === "never") return { refuse: "never" };
   if (act.verb === "file" && !probe.panel) return { refuse: "bad-input", what: NO_FILE_WINDOW };

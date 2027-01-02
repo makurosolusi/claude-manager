@@ -139,7 +139,6 @@ function doing(act: Act, probe: Probe, detail: AskDetail | undefined, named: boo
     case "pick": return on && detail ? `choosing ${detail.text} in ${on}` : null;
     case "choose": return on ? `choosing ${on} in the menu bar` : null;
     case "window": return act.op === "close" ? "closing this window" : null;
-    case "clear": return "clearing all notifications";
     case "file": return probe.panel?.kind === "open" ? fileWords(act.path) : null;
     default: return null;
   }

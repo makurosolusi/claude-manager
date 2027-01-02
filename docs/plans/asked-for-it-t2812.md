@@ -15,7 +15,7 @@ Asked in one place only: where a question would be opened. Everything that goes 
 - **Input:** his own messages of the chat the agent belongs to (oldest first, each with its age), or the words of a spoken or typed quick order, and the step: program, window, what is pressed, kind of risk, typed text. Trusted facts of the app itself, such as "Opened by: the assistant itself". Never the agent's claim, reason or plan: a witness that hears the agent is no witness.
 - **Answer:** `asked` or `unsure`. Only an answer that begins with `asked` lets the step go. Unsure, an error, no answer in 6 s, no words of his: the question is opened as today.
 - **Model:** sonnet, one child kept warm, as the second look.
-- **His words:** the newest 12 messages, 24 hours at most. Readers that exist today keep seeing 3 messages and 30 minutes.
+- **His words:** the newest 12 messages of the last 24 hours, and those of the last 7 days whose request is not done or cancelled; 24 at most, each once (`src/host/owner.orders.ts`). Of the older ones, a message that the inbox cut is left out: a "don't" may stand at its missing end. tasks.db cannot be read → the first alone. Readers that exist today keep seeing 3 messages and 30 minutes.
 - **Never by this witness:** paying; anything in claude-manager's own window; password fields and never-programs, which are refused before a question exists.
 - **The record:** the audit says who said yes: the owner's words. The page can show it.
 
@@ -42,7 +42,7 @@ Nothing is stored on a Mac that never chose, so the default reaches everybody. T
 
 **How**
 - New optional dependency in `BrowserDeps`: `ordered?(step: OrderedStep): Promise<boolean>`. Absent (tests, the owner's own shell): as today. The real one, in `realDeps()`: an agent with a session id only;
-  his messages from `ownerSaid(id)` through `ownWords`, as the broker does it; none → false without starting anything; then `orderCheck(log).ask(…)`, true only for `asked`; then `rest()`, so that no child stays.
+  his messages from `standingWords(id)` through `ownWords`, as the broker does it; none → false without starting anything; then `orderCheck(log).ask(…)`, true only for `asked`; then `rest()`, so that no child stays.
   Loaded only when needed (`await import`), because every browser command starts this file.
 - Asked when `checkGate` would say `hold` and there is no open question with the same key, or there is one and a message of his is newer than it. A yes or a no of his in the live view counts as today and comes first.
 - While the witness thinks no lock is held. After `asked` the element is probed again. Same key: the action runs, and one audit line is written: `{verb: "gate", decision: "allow", note: "ordered:<verb>"}` with the fields of `src/server/browser.gate.ts:52`. Another key: held, as today.
@@ -74,7 +74,7 @@ Nothing is stored on a Mac that never chose, so the default reaches everybody. T
 
 ## Part B: `clear notifications`
 
-A new step. It closes every notification on the right of the screen, single ones and stacks, without the front, the mouse or the text of a notification. macOS offers this as an action of the notification itself ("Close", "Clear All"); the names come in the language of the Mac, and macOS's own table of texts gives them. The helper goes on until none is left or nothing changes any more, and answers how many it closed and how many stayed. It cannot be undone, so it asks, and with part A his order is the yes.
+A new step. It closes every notification on the right of the screen, single ones and stacks, without the front, the mouse or the text of a notification. macOS offers this as an action of the notification itself ("Close", "Clear All"); the names come in the language of the Mac, and macOS's own table of texts gives them. The helper goes on until none is left or nothing changes any more, and answers how many it closed and how many stayed. It never asks: a notification is only a notice, the thing itself stays in its program.
 
 **Done: the helper** (`native/desktop/Clear.swift`; it says `speaks: 4`). Probe `{verb: "clear", snap}` → the same hash every time, `bundleId` of Notification Center, `title: ""`, `notifications: <count>`. Act → `typed` = how many were closed, `outcome: "sent"` when none was; `notReadable` when the list cannot be read.
 
@@ -82,22 +82,22 @@ A new step. It closes every notification on the right of the screen, single ones
 - Written `clear notifications` and nothing else: no `in`, no `as`. It works from behind, alone or in a list, in `desktop do` and in `desktop job`, and his spoken orders may use it ("tutup semua notifikasi").
 - `clear`, `clear "x"`, `clear notifications in "Settings"`, `clear desktop` → a bad line with the right form.
 - None there → "There are no notifications." and the list goes on. No question, no act.
-- Otherwise always the question path with risk `delete`: in no case by itself, by the agent's claim or by the second look. The question: "clear all notifications" / "menutup semua notifikasi", program "Notification Center". Choice "nothing" → goes; else his order is looked for (part A, step `clearing all notifications`), else he is asked.
+- Otherwise it goes at once, whatever his choice on the Hands-free page is. A count that cannot be read is an error. Agents are told to do it only when he asked for it or for notices their own work brought up.
 - The answer: "Closed 13 notifications." / "Closed 11 notifications, 2 stayed." Never "Done" when some stay. Stopped half way, or no answer of the helper in time: "Some notifications may already be closed."
 - Count only: no text of a notification is logged, stored, audited or shown.
 - A server or helper that does not know it: `SPEAKS` becomes 4 for lists that hold `clear` only; all other lists ask for what they ask for today. An older helper is refused with the words for an old helper that exist already.
 - macOS's own permission windows are another program: never reached and never named by this step.
 
 **Cases**
-1. 13 there, choice "nothing" → goes at once, "Closed 13 notifications."
-2. default choice, his message "tutup semua notifikasi itu" → goes, audit says: ordered in his own words
-3. default choice, no such message → one question with exactly that text; Yes → goes; No → refused as other questions
+1. 13 there, any of the three choices, no message of his → goes at once, "Closed 13 notifications.", audit `allow`
+2. the same from behind
+3. the count cannot be read → error, nothing is closed
 4. none there → no question, "There are no notifications.", the next step runs
 5. 2 stay → said, the step does not count as failed
-6. new ones arrive between question and yes → the yes still holds (same hash)
+6. new ones arrive between the look and the step → closed too (same hash)
 7. Stop, or (in front) his hand on the mouse, while it clears → ends, "Some notifications may already be closed."; `--behind`: only Stop
 8. an older helper → refused once with the known words, nothing sent
-9. the agent's claim "none: nothing happens" → asked all the same
+9. the agent's claim and the second look play no part
 10. the audit line, the live note and the page → the count, never a text
 
 ## Part C: what an agent opened, it closes
@@ -128,7 +128,7 @@ Six ways a step could run although he did not order it. All are closed here; non
 
 1. **The page moved on while the witness thought (browser).** After its yes the page is read again: the new step must be the same in every field, and the full address (with `#…`) the same as the one judged. Otherwise held.
 2. **Pasted text is not his word.** A long paste in his message (the card "Pasted text") is left out of what the witness reads, like a quoted line. What he typed around it stays. A message that is only a paste counts as no message.
-3. **An order is used up.** What happened is kept per chat: `{ how: "done" | "no", does, place, at }`, 24 hours, the newest 30, in the app's own host folder, secrets masked, never the text that was typed into a field. "done": a risky step that ran by his order or after his yes. "no": a question he answered No. Desktop and browser write and read the same file, so a new browser session or the other tool knows it too. Nothing is written when his choice is not "risky". A file that cannot be read: the step is asked about.
+3. **An order is used up.** What happened is kept per chat: `{ how: "done" | "no", does, place, at }`, 7 days, the newest 300 of each kind, in the app's own host folder, secrets masked, never the text that was typed into a field. "done": a risky step that ran by his order or after his yes. "no": a question he answered No. Desktop and browser write and read the same file, so a new browser session or the other tool knows it too. Nothing is written when his choice is not "risky". A file that cannot be read: the step is asked about.
    The witness gets it in a block of its own, after his messages: `<already happened>` / `12 minutes ago, done: pressing "Send" (WhatsApp, Sari)` / `3 minutes ago, he said No to: …` / `</already happened>`. The block is left out when it is empty. Two rules in its text: an order for one thing is used up once "already happened" shows that very thing done, while an order for several or all of them stands until each is done; he said No to this step or one like it and no later message orders it again → unsure. Like "about to happen" it comes from the screen and is never an order.
 4. **His No outranks older messages.** In code, before the witness: after a No to a step with the same `does` and place, only messages newer than that No count. None newer → held, the witness is not asked. The browser's list of refused names in the session stays.
 5. **Money.** "top up", "isi saldo", "isi pulsa", "kirim uang", "kirim dana", "send money", "send cash" (with the Indonesian prefixes) join the paying words. The browser's pattern for an amount of money moves to `src/desktop/desktop.words.ts` and counts on the desktop as well: an amount in the window's title, the names, the row or the context → always asked, except when the step deletes, leaves or runs something.

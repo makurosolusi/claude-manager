@@ -10,6 +10,7 @@ import { ActiveBody } from "../src/web/components/workspace.active.body.tsx";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { setQuickRow, type QuickRowState } from "../src/web/lib/quick.client.ts";
 import { loadPast, OPEN_READ_MS, ROW_STAYS_MS, useChatOrders, voiceOrders } from "../src/web/lib/quick.past.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { CLAUDE_SPEAKER } from "../src/web/lib/workspace.persona.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -303,6 +304,7 @@ describe("in the chat", () => {
     };
     const facts = { startup: null, empty: true, central: false, turnRuns: false, cards: { approvals: [], requests: [] }, crew: { speaker: CLAUDE_SPEAKER } };
     const out = renderToStaticMarkup(<ActiveBody manager={{ id: "only", transcriptPath: null, restarts: [] } as never} data={data as never} facts={facts as never} over={null} />);
+    closeManagersSocket(); // the render opened it, and there is no page address to connect to
     expect(out).toContain("buka Safari");
     expect(out).toContain("Done on bips-iMac");
   });

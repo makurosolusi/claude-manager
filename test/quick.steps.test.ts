@@ -625,14 +625,13 @@ test("a look does not release the Mac under an order that holds it", async () =>
   expect(q.sent("release")).toHaveLength(1);
 });
 
-test("a spoken clear notifications goes by his order, and what was done says how many", async () => {
+test("a spoken clear notifications goes at once, and what was done says how many", async () => {
   const r = makeRig();
   const q = quick(r, { agent: (call, signal, words) => r.broker.agent(call, signal, words) });
   let there = 13;
   r.rig.on.hello = () => ({ version: "1", grants: { ax: true, screen: true }, speaks: 4 });
   r.rig.on.probe = () => ({ probe: { ...probeOf("", { bundleId: "com.apple.notificationcenterui", title: "", hash: "clear-notifications" }), notifications: there } });
   r.rig.on.act = () => ((there = 2), { outcome: "done", typed: 11 });
-  r.rig.asked.word = "asked";
   const order = q.steps.order({ words: () => "tutup semua notifikasi" });
   order.add("clear notifications");
   expect(await q.run(order.end())).toMatchObject({ did: ["clear notifications (Closed 11 notifications, 2 stayed)"], unsure: [], left: [], failed: null });

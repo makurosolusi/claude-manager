@@ -7,8 +7,8 @@ import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { withFileLock } from "../browser/browser.lock.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 
-/** Older steps are forgotten, as his messages are. */
-const KEEP_MS = 24 * 60 * 60_000;
+/** Older steps are forgotten, as his messages are (owner.orders.ts): an order that still stands must not count again once it was carried out. */
+export const PAST_MS = 7 * 24 * 60 * 60_000;
 /** The newest of each kind: many steps done one after the other must not push a No out, nor the order that an earlier one used up. */
 const KEEP = 300;
 const DOES_MAX = 300, PLACE_MAX = 200;
@@ -56,11 +56,11 @@ function read(path: string, id: string): PastStep[] | null {
   return parse(text, id);
 }
 
-/** Oldest first, of the last 24 hours. Throws when the file cannot be read or is broken: then nobody knows what he said No to. */
+/** Oldest first, of the last 7 days. Throws when the file cannot be read or is broken: then nobody knows what he said No to. */
 export function pastSteps(id: string, now = Date.now()): PastStep[] {
   const path = pathOf(id), steps = read(path, id);
   if (!steps) throw new Error(`read ${path}: not the steps of this chat`);
-  return steps.filter((s) => now - s.at < KEEP_MS);
+  return steps.filter((s) => now - s.at < PAST_MS);
 }
 
 /** Keeps a step, secrets masked. A broken file is begun anew. Throws on an I/O error. */
@@ -69,7 +69,7 @@ export function notePastStep(id: string, { how, ...step }: StepPlace & Pick<Past
   assertTestWriteSafe(path);
   mkdirSync(dir(), { recursive: true, mode: 0o700 });
   withFileLock(`${path}.lock`, `the steps of ${id}`, () => {
-    const fresh = (read(path, id) ?? []).filter((s) => now - s.at < KEEP_MS);
+    const fresh = (read(path, id) ?? []).filter((s) => now - s.at < PAST_MS);
     const same = fresh.filter((s) => s.how === how), dropped = new Set(same.slice(0, Math.max(0, same.length + 1 - KEEP)));
     const steps = [...fresh.filter((s) => !dropped.has(s)), { how, ...keptForm(step), at: now }];
     const tmp = `${path}.${process.pid}.tmp`;

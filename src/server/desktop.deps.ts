@@ -17,8 +17,8 @@ import { listWindows, type WindowId } from "../desktop/desktop.windows.ts";
 import type { ManagerYes } from "../desktop/desktop.yes.ts";
 import { personName } from "../host/manager.people.ts";
 import { loadState } from "../host/host.state.ts";
+import { standingWords } from "../host/owner.orders.ts";
 import { notePastStep, type PastStep, pastSteps } from "../host/owner.steps.ts";
-import { ownerSaid } from "../host/owner.words.ts";
 import { type Lang, langOf } from "../lang/lang.ts";
 import { writePrivateFile } from "../mod/mod.state.ts";
 import { appendDecision } from "../policy/decisions.log.ts";
@@ -140,7 +140,7 @@ export const realBrokerDeps = (): BrokerDeps => ({
   },
   note: { write: writeDesktopNote, clear: clearDesktopNote },
   second: secondLook((line) => console.error(line)),
-  asked: { ...orderCheck((line) => console.error(line)), said: (id) => ownerSaid(id), past: (id) => pastSteps(id), keep: (id, step) => notePastStep(id, step) },
+  asked: { ...orderCheck((line) => console.error(line)), said: (id) => standingWords(id), past: (id) => pastSteps(id), keep: (id, step) => notePastStep(id, step) },
   stopped: {
     read: () => existsSync(stoppedPath()),
     write: () => writePrivateFile(stoppedPath(), ""),

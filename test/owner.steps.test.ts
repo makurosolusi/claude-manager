@@ -16,12 +16,15 @@ const SEND = { does: 'pressing "Send"', place: "WhatsApp, Sari" };
 const fileOf = (id: string) => `${home.app}/host/owner-steps/${id}.json`;
 
 describe("what already happened", () => {
-  test("is kept by chat, oldest first, for 24 hours", () => {
+  test("is kept by chat, oldest first, for 7 days", () => {
     expect(pastSteps("m", T)).toEqual([]);
     notePastStep("m", { how: "done", ...SEND }, T);
     notePastStep("m", { how: "no", ...SEND }, T + H);
     expect(pastSteps("m", T + H)).toEqual([{ how: "done", ...SEND, at: T }, { how: "no", ...SEND, at: T + H }]);
-    expect(pastSteps("m", T + 24 * H)).toEqual([{ how: "no", ...SEND, at: T + H }]);
+    expect(pastSteps("m", T + 48 * H)).toHaveLength(2);
+    notePastStep("m", { how: "done", does: "later", place: "Mail" }, T + 48 * H); // a new one pushes none out
+    expect(pastSteps("m", T + 48 * H)).toHaveLength(3);
+    expect(pastSteps("m", T + 7 * 24 * H).slice(0, 1)).toEqual([{ how: "no", ...SEND, at: T + H }]);
     expect(pastSteps("other", T + H)).toEqual([]);
   });
 
