@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Known, noteOwnerWords, OWNER_WORDS_MS, ownerAskedToRead, ownerNamed as namedAmong, ownerWordsOf } from "../src/host/owner.words.ts";
+import { dropOwnerWords, type Known, noteOwnerWords, OWNER_WORDS_MS, ownerAskedToRead, ownerNamed as namedAmong, ownerSaid, ownerSpoke, ownerWordsOf } from "../src/host/owner.words.ts";
 import type { Entry } from "../src/peers/peers.directory.ts";
 import { FORWARDED_LABEL, STATUS_HEAD, TELEGRAM_LABEL } from "../src/telegram/telegram.label.ts";
 import { projectIn, regs, setup } from "./manager.registry.fixture.ts";
@@ -72,6 +72,47 @@ describe("ownerAskedToRead", () => {
   test("a word that only contains one does not", () => {
     const said = ["the release is already done", "are you ready?", "which thread is it", "spread the load", "pemesanan tiket", "hi"];
     said.forEach((s, i) => expect([s, asks(s, `no${i}`)]).toEqual([s, false]));
+  });
+});
+
+describe("a message noted with its id", () => {
+  const MIN = 60_000;
+  const said = (now = T + 5 * MIN) => ownerSaid("m1", now);
+
+  test("in line at 10:00, delivered at 10:05: one entry, at 10:00; taken back it is gone", () => {
+    noteOwnerWords("m1", "hapus draf", T, "u1");
+    noteOwnerWords("m1", "hapus draf", T + 5 * MIN, "u1");
+    expect(said()).toEqual([{ text: "hapus draf", at: T }]);
+    dropOwnerWords("m1", "hapus draf");
+    expect(said()).toEqual([]);
+  });
+
+  test("handed over after an hour in line, it is recent from then on, and keeps the time he sent it", () => {
+    noteOwnerWords("m1", "kirim ke peacock", T, "u1");
+    noteOwnerWords("m1", "kirim ke peacock", T + 60 * MIN, "u1");
+    const now = T + 70 * MIN;
+    expect([ownerSpoke("m1", now), ownerNamed("m1", peacock(), now)]).toEqual([true, true]);
+    expect(said(now)).toEqual([{ text: "kirim ke peacock", at: T }]);
+    expect(ownerSpoke("m1", T + 90 * MIN)).toBe(false);
+  });
+
+  test("never handed over, it is not recent after 40 minutes", () => {
+    noteOwnerWords("m1", "kirim ke peacock", T, "u1");
+    expect(ownerSpoke("m1", T + 40 * MIN)).toBe(false);
+  });
+
+  test("the same words in two messages are two entries", () => {
+    noteOwnerWords("m1", "hapus draf", T, "u1");
+    noteOwnerWords("m1", "hapus draf", T + MIN, "u2");
+    expect(said().map((s) => s.at)).toEqual([T, T + MIN]);
+  });
+
+  test("a file without ids is read as before, and added to", () => {
+    mkdirSync(join(home.app, "host", "owner-words"), { recursive: true });
+    writeFileSync(fileOf("m1"), JSON.stringify([{ text: "chat Peacock", at: T }]));
+    expect([ownerNamed("m1", peacock(), T + MIN), ownerSpoke("m1", T + 40 * MIN)]).toEqual([true, false]);
+    noteOwnerWords("m1", "chat Peacock", T + MIN, "u1");
+    expect(said().map((s) => s.at)).toEqual([T, T + MIN]);
   });
 });
 

@@ -3,7 +3,7 @@ import { badSteps } from "../src/desktop/desktop.gate.ts";
 import { HelperError } from "../src/desktop/desktop.client.ts";
 import type { ActResult, Agent, Step } from "../src/desktop/desktop.types.ts";
 import { A, ask, B, MIN, NEVER, type Rig, see, settle, wait, type Win, why } from "./desktop.rig.ts";
-import { asking, escs, start } from "./desktop.tidy.rig.ts";
+import { asking, escs, start, UNDECIDED } from "./desktop.tidy.rig.ts";
 import { useTempHome } from "./test.home.ts";
 
 // What an agent opened is closed again, on the real broker with a fake Mac. The numbers are the cases of docs/plans/desktop-reuse-tidy-2026-12.md
@@ -45,11 +45,11 @@ test("6: two empty windows are closed after the return to the old one; the owner
   expect(r.broker.view().user).toBeNull();
 });
 
-test("7, 25: typed text stays and is told once", async () => {
+test("7, 25: typed text stays, and every release asks until the agent decides", async () => {
   const { r, mac } = start(NOTES, OWN);
   await list(r, [key("cmd+n"), type("a test"), to("Notes")]);
-  expect(await release(r)).toEqual({ ok: true, tidied: [`Left open: "Untitled" in TextEdit, with text you typed. If it was only a test: ${CLOSE}`] });
-  expect(await release(r)).toEqual({ ok: true });
+  expect(await release(r)).toEqual(UNDECIDED);
+  expect(await release(r)).toEqual(UNDECIDED);
   expect(mac.ids()).toEqual([6, 100, 5]);
   expect(mac.sent).toEqual(["cmd+n 6", "type 100"]);
 });

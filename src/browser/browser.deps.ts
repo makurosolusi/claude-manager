@@ -1,4 +1,7 @@
 import { totalmem } from "node:os";
+import { callerOf } from "../control/control.caller.ts";
+import type { PastStep, StepPlace } from "../host/owner.steps.ts";
+import type { OrderedStep } from "../server/desktop.asked.ts";
 import { processCommandOf } from "../system/proc.info.ts";
 import { findChrome } from "./browser.chrome.ts";
 import { runtimeDir } from "./browser.launch.ts";
@@ -36,6 +39,12 @@ export interface BrowserDeps {
   narrate?: (line: string) => Promise<void>;
   /** Set by the browser_page tool: the owner asked for this step, so it is narrated on any session. */
   ownerAsked?: boolean;
+  /** True when the owner's own messages ordered this step, so it needs no second yes (browser.ordered.ts); absent = every risky click is held. */
+  ordered?: (step: OrderedStep) => Promise<boolean>;
+  /** When his newest message came, null when there is none; absent = not known, and a question already open is not judged again. */
+  lastSaid?: () => Promise<number | null>;
+  /** Keeps a click that runs on his word for the chat's next questions; absent = nothing is kept. Throws when it cannot be written. */
+  keep?: (chat: string, step: StepPlace & Pick<PastStep, "how">) => Promise<void>;
 }
 
 /** The command line of one pid via `ps`; "" when there is no such process. */
@@ -78,5 +87,8 @@ export function realDeps(): BrowserDeps {
     totalMem: totalmem,
     now: Date.now,
     narrate: (line) => narrate(line),
+    ordered: async (step) => (await import("./browser.ordered.ts")).heOrdered(step, { id: callerOf().id, now: Date.now() }),
+    lastSaid: async () => (await import("./browser.ordered.ts")).newestWord({ id: callerOf().id, now: Date.now() }),
+    keep: async (chat, step) => (await import("./browser.ordered.ts")).keepStep(chat, step, Date.now()),
   };
 }

@@ -1,4 +1,4 @@
-import { RISKY_RE } from "../browser/browser.gate.ts";
+import { PAYING, RISKY_RE } from "../browser/browser.gate.ts";
 import { leadTitle } from "./desktop.titles.ts";
 import type { Ask, Count, Reason, Risk } from "./desktop.types.ts";
 import { DESKTOP_NAME } from "./desktop.name.ts";
@@ -18,10 +18,9 @@ const REPLACING = "replace|overwrite|(?:di)?timpa|menimpa";
 /** Each list also holds RISKY_RE's own words, so that a match there gets its risk. */
 const RISK_RE: Record<WordRisk, RegExp> = {
   pay: whole([
-    "pay|payment|checkout|check out|buy|purchase|order now|place order|subscribe|transfer|donate|withdraw|book now|reserve now",
-    "(?:di)?tarik (?:dana|tunai)|(?:menarik|penarikan) (?:dana|tunai)",
-    "(?:mem|di)?bayar(?:kan)?|pembayaran|(?:mem|di)?beli(?:kan)?|pembelian|pesan sekarang|buat pesanan",
-    "(?<!\\bberhenti )(?:ber)?langganan|(?:men|di)?transfer(?:kan)?|donasi",
+    ...PAYING,
+    "subscribe|(?<!\\bberhenti )(?:ber)?langganan|send (?:money|cash)",
+    "(?:(?:di)?kirim(?:kan)?|mengirim(?:kan)?|pengiriman) (?:uang|dana)",
   ]),
   delete: whole([
     "delete|remove|erase|move to trash|empty trash|discard|reset",
@@ -89,6 +88,13 @@ export function riskOf(texts: readonly string[], order: readonly WordRisk[] = RI
   return order.find((r) => all.some((t) => RISK_RE[r].test(t) || WHOLE_NAME[bare(t)] === r)) ?? null;
 }
 
+const MONEY = "rp|rm|idr|usd|eur|gbp|sgd|myr|aud|cad|jpy|cny|inr|rupiah|dollars?|euros?|btc|eth|usdt";
+/** Thousand to trillion in Indonesian: after a number they mostly mean money. */
+const THOUSANDS = "ribu|rb|jt|juta|miliar|triliun";
+const AMOUNT_RE = new RegExp(`(?:\\p{Sc}|(?<!\\p{L})(?:${MONEY}))[\\s:.]*-?\\d|\\d[\\s.,-]*(?:\\p{Sc}|(?:${MONEY}|${THOUSANDS})(?!\\p{L}))|\\d,-(?!\\d)`, "iu");
+/** An amount of money stands in it: "Rp 500.000", "12,50 €", "500 rb", "500.000,-". */
+export const namesAmount = (text: string): boolean => AMOUNT_RE.test(tidy(text));
+
 const LOGIN_RE = new RegExp(RISK_RE.login.source, "gi");
 /** A longer name with a word of signing in and no worse one, such as "Login Items & Extensions" or "Allow guests to log in". "Sign Out…" is no longer than the word. */
 export const holdsLogin = (name: string): boolean => riskOf([name]) === "login" && !isEnding(name) && /\p{L}/u.test(tidy(name).replace(LOGIN_RE, ""));
@@ -148,6 +154,20 @@ export const SAME_TEXT = "This window looks the same as at your last look.";
 /** What follows "sent;" when a value could not be read back, or an older helper saw no change; undefined when it is simply done. */
 export const unsureText = ({ unconfirmed }: { unconfirmed?: true }): string | undefined => (unconfirmed ? "the program did not confirm it" : undefined);
 
+export const NO_NOTIFICATIONS = "There are no notifications.";
+const NONE_CLOSED = "No notification was closed";
+/** What came of `clear notifications`. left: how many are there now; null: that could not be seen. */
+export function clearedText(closed: number, left: number | null): string {
+  if (!closed && left === 0) return NO_NOTIFICATIONS;
+  const gone = closed ? `Closed ${closed} notification${closed === 1 ? "" : "s"}` : NONE_CLOSED;
+  if (left === null) return `${gone}. It could not be seen whether others stayed.`;
+  return left ? `${gone}, ${left} stayed.` : `${gone}.`;
+}
+/** Whether a step's note is that text. */
+export const isClearedText = (note = ""): boolean => note === NO_NOTIFICATIONS || note.startsWith(NONE_CLOSED) || /^Closed \d+ notifications?\b/.test(note);
+/** Such a text that says some stayed, or may have. */
+export const someStayed = (note = ""): boolean => isClearedText(note) && note.endsWith(" stayed.");
+
 export interface RefusalValues extends Count { name?: string; n?: number; what?: string; near?: { kind: string; name: string }[]; partly?: true }
 
 /** One was found, but the window could not be read to its end. */
@@ -177,7 +197,7 @@ export function askedLine({ id, verb, name, app, closes }: Pick<Ask, "id" | "ver
   const title = leadTitle(closes, name, app, "en");
   if (title) return `The owner is asked: "${title}". If he asked you for this, a manager chat may answer it itself: \`claude-manager desktop yes ${id} --why "<why>"\`.`;
   const own = name.trim();
-  return `The owner is asked: "${verb}${own && own.toLowerCase() !== app.trim().toLowerCase() ? ` ${name}` : ""} in ${app}?".`;
+  return `The owner is asked: "${verb === "clear" ? "clear all notifications" : verb}${own && own.toLowerCase() !== app.trim().toLowerCase() ? ` ${name}` : ""} in ${app}?".`;
 }
 /** What the agent reads while the owner is asked. */
 export const heldText = (ask: Pick<Ask, "id" | "verb" | "name" | "app" | "closes">): string => `${askedLine(ask)} ${ask.closes ? "Else run" : "Run"} \`desktop wait\`, then the same command.`;

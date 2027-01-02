@@ -10,9 +10,11 @@ import { tidy } from "./desktop.words.ts";
  * nothing was in it directly before the agent's first step there, and no tab was opened in it), and `sure`: since then the owner's hand
  * was watched without a gap and no other agent worked in it. `young`: an agent's list started its program, which may bring back a draft of
  * the owner late, in the very step that should open a window. Then one window too many turns up, and that takes `made` away.
+ * `decided`: the agent wanted its text there gone (release --close) and it stays all the same. `noted`: its chat was reminded of it.
+ * `past`: "named": the agent's last release named its text. "before": a step came after that, so it belongs to earlier work.
  */
 export interface Opened { agent: string; kind: "window" | "tab"; pid: number; bundleId: string; app: string;
-  windowId: number; title: string; wrote: boolean; his: boolean; start: boolean; told: boolean; made: boolean; sure: boolean; young: boolean; empty: boolean }
+  windowId: number; title: string; wrote: boolean; his: boolean; start: boolean; told: boolean; made: boolean; sure: boolean; young: boolean; empty: boolean; decided?: boolean; noted?: boolean; past?: "named" | "before" }
 export interface Now { frontId: number | null; titles: { id: number; title: string }[]; protectedApp: boolean }
 
 const BLANK = new Set(["untitled", "start page", "new tab", "favorites", "tanpa judul", "halaman awal", "tab baru"]);
@@ -110,7 +112,7 @@ export function createOpened() {
     /** A step typed or drew in this window. */
     wrote(windowId: number): void {
       front = windowId;
-      for (const e of inWindow(windowId)) e.wrote = true;
+      for (const e of inWindow(windowId)) Object.assign(e, { wrote: true, decided: false }); // new text, a new decision
     },
     /** The title a step saw. It names the newest entry of the window; a changed one means saved, or a page loaded. */
     titled(windowId: number, title: string): void {

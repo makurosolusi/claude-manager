@@ -1,21 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { type Helper, HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
-import { isNewAct, needsNew, OLD_HELPER, withoutNeeds } from "../desktop/desktop.controls.ts";
+import { isNewAct, listSpeaks, needsNew, OLD_HELPER, speaksFor, withoutNeeds } from "../desktop/desktop.controls.ts";
 import type { DesktopAudit } from "../desktop/desktop.audit.ts";
 import { isConsequence } from "../desktop/desktop.claim.ts";
 import { askKey, detailOf, differing, judge, type Judged, leansOnAround, missesField, nameOf, tooLong, warnings } from "../desktop/desktop.gate.ts";
 import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
 import { createLock } from "../desktop/desktop.lock.ts";
 import { type Act, type ActResult, type Agent, type AgentCall, ASK_CHOICES, ASK_MS, type Ask, type AskChoice, type Box, type Consequence, type Count, type DesktopStatus, type Front, IDLE_MS, type On, type Probe, QUIET_MS, type Reason, type ScreenView, type Shown, type Snap, SPEAKS, type State, type Target, type Which } from "../desktop/desktop.types.ts";
-import { isVague, UNDER_OTHER_TEXT } from "../desktop/desktop.words.ts";
+import { clearedText, isVague, NO_NOTIFICATIONS, UNDER_OTHER_TEXT } from "../desktop/desktop.words.ts";
 import { managerYes } from "../desktop/desktop.yes.ts";
-import { type OrderedStep, orderedStep, ownWords } from "./desktop.asked.ts";
+import type { PastStep, StepPlace } from "../host/owner.steps.ts";
+import { type OrderedStep, orderedStep, orderQuestion, ownWords, pastStep } from "./desktop.asked.ts";
 import { createAsks } from "./desktop.asks.ts";
 import { createAway, ended } from "./desktop.away.ts";
 import { type BrokerDeps, errorText, realBrokerDeps } from "./desktop.deps.ts";
 import { createLink } from "./desktop.link.ts";
 import { createLive, type Works } from "./desktop.live.ts";
-import { actedIn, askedText, comesAfter, isNeverWindow, located, mayQuote, shownName, visible } from "./desktop.place.ts";
+import { actedIn, askedText, comesAfter, isNeverWindow, located, mayQuote, shownName, visible, ZONE_NAME } from "./desktop.place.ts";
 import { ANSWER_MS, createRuns } from "./desktop.runs.ts";
 import { allowTitle, askTitle, detailLine, nothingTitle, counted, countOf, halfDone, lookBehind, refusal, type Refusal, tooOld } from "./desktop.say.ts";
 import { createSetup } from "./desktop.setup.ts";
@@ -51,6 +52,7 @@ const NO_STATE = "This is no checkbox or switch, so it cannot be checked or unch
 const RADIO_OFF = "A radio button cannot be unchecked. Choose another one of its group.";
 const NO_LOOK = "You have no look to show the picture of. Run `desktop see`.";
 const MAYBE_DONE = "Part of this step may already have happened: check before you do it again.";
+const MAYBE_CLEARED = "Some notifications may already be closed.";
 /** What a Stop ends a wait with. The helper's own answer is always another error, so the two can be told apart. */
 const CUT = new HelperError("stopped", "stopped");
 
@@ -121,8 +123,10 @@ export function createDesktopBroker(deps: BrokerDeps) {
   let acting: Turn | null = null;
   /** The second look or the order check that runs, for whom, and what ends it. */
   let looking: { turn: Turn; end: AbortController } | null = null;
-  /** What the owner said in the quick order that works now, by its agent, which has no chat. */
-  const handed = new Map<string, () => string>();
+  /** What the owner said in the quick order that works now, and since when, by its agent, which has no chat. */
+  const handed = new Map<string, { words: () => string; at: number }>();
+  /** The step the open question is about, as it is kept after a No. */
+  let askedAbout: { id: string; step: StepPlace | null } | null = null;
   /** Counts every Stop: work begun before one never goes on after it. */
   let epoch = 0;
   /** Counts whatever else ends all work: a locked screen, a lost connection, another holder, a step behind refused for the owner's hand. */
@@ -580,6 +584,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const q = asks.settle(answer);
     if (!q) return;
     drawnOn = null;
+    if (answer === false && askedAbout?.id === q.id) keepPast(q.agent, "no", askedAbout.step);
+    askedAbout = null;
     deps.audit({ verb: "answer", decision: answer === true ? "allow" : "deny", agent: q.agent, app: q.app, note: q.risk, ...(byManager ? { byManager } : {}) });
     if (!onCard) closeCard(q.id);
     syncNote();
@@ -633,7 +639,9 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
     if (!look?.behind) look = null;
     if (!found?.behind) found = null;
-    if (!running || !isBehind(running)) nudge();
+    if (running && isBehind(running)) return;
+    if (acting && action?.verb === "clear") cancel(acting); // the helper ends every other action in front for his hand by itself
+    nudge();
   }
 
   function blocked(): Reason | null {
@@ -808,27 +816,34 @@ export function createDesktopBroker(deps: BrokerDeps) {
     return shown(agent, look.snap, true, look.on);
   }
 
+  /** Where the helper looks for an action and does it: a `clear` has no window, wherever its agent works. */
+  const pinnedFor = (turn: Turn, a: Act) => (a.verb === "clear" ? {} : pinned(turn));
+  /** The place an action counts for in the audit. */
+  const placeFor = ({ on }: Turn, a: Act): Pick<DesktopAudit, "place"> => (on && a.verb !== "clear" ? { place: on.at } : {});
+
   /** What lies at the action's place now, for this turn only. crop: with the picture for a question; view: with those for the second look. */
   async function probed(turn: Turn, a: Act, picture?: "crop" | "view"): Promise<{ probe: Probe } | { no: Refusal }> {
     if (isStale(turn, a)) return { no: refusal("see-first") };
     try {
-      return checked(turn, a, (await request<{ probe: Probe }>("probe", { act: a, ...(picture ? { [picture]: true } : {}), ...pinned(turn) }, picture ? CROP_TIMEOUT_MS : undefined)).probe);
+      return checked(turn, a, (await request<{ probe: Probe }>("probe", { act: a, ...(picture ? { [picture]: true } : {}), ...pinnedFor(turn, a) }, picture ? CROP_TIMEOUT_MS : undefined)).probe);
     } catch (err) {
       return { no: failed("probe", err, turn, a) };
     }
   }
 
-  const isStale = (turn: Turn, a: Act) => a.snap !== foundFor(turn) && !lookOf(turn, a.snap);
+  /** A `clear` needs no look: it names nothing on the screen. */
+  const isStale = (turn: Turn, a: Act) => a.verb !== "clear" && a.snap !== foundFor(turn) && !lookOf(turn, a.snap);
   /** What every look at an action's place has to pass, whichever message brought it. */
   function checked(turn: Turn, a: Act, raw: Probe): { probe: Probe } | { no: Refusal } {
     let probe: Probe;
     try {
-      probe = located(turn, raw);
+      probe = a.verb === "clear" ? { ...raw, app: ZONE_NAME.notifications } : located(turn, raw);
     } catch (err) {
       return { no: failed("probe", err, turn, a) };
     }
     const no = recheck(turn) ?? (isStale(turn, a) ? refusal("see-first") : turn.gone() ? nobodyWaits() : null);
     if (no) return { no };
+    if (a.verb === "clear") return { probe }; // the program at work and the end of a drag say nothing about it
     if (turn.pid !== undefined && probe.pid !== turn.pid) return { no: refusal(isNeverWindow(probe) ? "never" : "other-app") };
     const wanted = turn.end, { end } = probe;
     if (!wanted) return { probe };
@@ -857,16 +872,40 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
   }
 
-  /** The owner's own messages to this agent, or the words of his quick order, as the order check reads them. */
-  function hisWords({ id }: Agent): { text: string; minutes: number }[] {
+  /** The owner's own messages to this agent, or the words of his quick order. */
+  function hisWords({ id }: Agent): { text: string; at: number }[] {
     try {
       const order = handed.get(id);
-      const said = order ? [{ text: order(), at: deps.now() }] : deps.asked.said(id);
-      return said.map((s) => ({ text: ownWords(s.text), minutes: Math.max(0, Math.round((deps.now() - s.at) / 60_000)) })).filter((s) => s.text);
+      return (order ? [{ text: order.words(), at: order.at }] : deps.asked.said(id)).filter((s) => ownWords(s.text));
     } catch (err) {
       console.error(`desktop: read the owner's words to ${id}: ${errorText(err)}`);
       return [];
     }
+  }
+
+  /** What already happened in this agent's chat; null: nobody knows, so he is asked. */
+  function pastOf({ id }: Agent): PastStep[] | null {
+    try {
+      return deps.asked.past(id);
+    } catch (err) {
+      console.error(`desktop: read what already happened for ${id}: ${errorText(err)}`);
+      return null;
+    }
+  }
+
+  function keepPast({ id }: Agent, how: PastStep["how"], step: StepPlace | null) {
+    if (!step || settings().asks !== "risky") return;
+    try {
+      deps.asked.keep(id, { how, ...step });
+    } catch (err) {
+      console.error(`desktop: keep what happened for ${id}: ${errorText(err)}`);
+    }
+  }
+
+  /** He wrote again after his last No: only then can an order of his reach a step he refused. */
+  function wroteSinceNo(agent: Agent): boolean {
+    const no = pastOf(agent)?.findLast((p) => p.how === "no");
+    return no !== undefined && hisWords(agent).some((s) => s.at > no.at);
   }
 
   /** One action, alone or as a step of a list. The agent must look again only when its target would not hold still. */
@@ -905,7 +944,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     /** The newest one: only this is judged, shown to the owner and pressed. */
     let probe = aim;
     const good = asks.yes(); // his Yes serves every try of this one action
-    const place = turn.on ? { place: turn.on.at } : {};
+    const place = placeFor(turn, whole), clears = whole.verb === "clear";
     const no = (reason: Reason, what?: string) => {
       deps.audit({ verb: whole.verb, decision: "deny", agent, app: actedIn(probe), ...place, note: reason });
       return refusal(reason, { what });
@@ -938,8 +977,9 @@ export function createDesktopBroker(deps: BrokerDeps) {
     /** Every rule on `probe`, then the witnesses. `lean`: it may go only while what is around the target stays the same too. `lost`: not what was meant. `look`: the second look is to be asked. */
     const weigh = (): { end: { ok: true; note: string } | Refusal } | ({ key: string } & Extract<Settled, { ask: unknown }>) | { look: true } | { lean: boolean; yes: boolean; said: Pick<DesktopAudit, "leads" | "by"> } | { lost: true } => {
       let key: string;
-      let yes = good;
+      let yes = good, refused = false;
       let verdict: Judged;
+      if (clears && probe.notifications === 0) return { end: { ok: true, note: NO_NOTIFICATIONS } };
       try {
         if (!aimed() && !probe.target.secure) return { lost: true }; // a password field ends it at once
         key = askKey(agent, whole, probe);
@@ -947,7 +987,8 @@ export function createDesktopBroker(deps: BrokerDeps) {
           if (probe.title !== yesTitle) return { end: refusal("changed") };
           yes = new Set([key]); // the drawing itself changes the texts around it
         }
-        verdict = asks.refused(key) ? { refuse: "denied" } : judge(whole, probe, yes, agent);
+        refused = asks.refused(key);
+        verdict = refused && (tidying || settings().asks !== "risky" || !wroteSinceNo(agent)) ? { refuse: "denied" } : judge(whole, probe, yes, agent);
       } catch {
         return { end: no("helper") }; // a probe the rules cannot read; its text is not logged, it may quote the screen
       }
@@ -965,6 +1006,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
       const r = settled(verdict, { act: whole, probe, claim, yes: yes.has(key), choice: settings().asks, seen: word && holds(word) ? word.leads : undefined });
       if ("refuse" in r) return { end: no(r.refuse, r.what) };
       if ("look" in r) return r;
+      if ("go" in r && refused) return { end: no("denied") }; // only his new order lets it go
       if ("go" in r) return { lean: r.lean ?? leansOnAround(whole, probe, yes, agent), yes: yes.has(key), said: r.by ? { leads: r.leads, by: r.by } : {} };
       const step = ordered?.asked ? orderOf(r) : null;
       if (step && ordered!.step === stepIs(key, step)) return { lean: true, yes: false, said: { ...(r.leads ? { leads: r.leads } : {}), by: "owner" } };
@@ -987,11 +1029,12 @@ export function createDesktopBroker(deps: BrokerDeps) {
       if (!step) return false;
       const is = stepIs(verdict.key, step);
       if (ordered?.step === is) return false;
-      const said = hisWords(agent);
-      if (!said.length) return false;
+      const said = hisWords(agent), past = said.length ? pastOf(agent) : null;
+      const question = past && orderQuestion(said, past, step, deps.now());
+      if (!question) return false;
       if (checks++ === ASK_ROUNDS) return no("changed");
       const since = deps.now();
-      const word = await heard(turn, "order check", (signal) => deps.asked.ask({ said, ...step }, signal));
+      const word = await heard(turn, "order check", (signal) => deps.asked.ask(question, signal));
       lookedMs += deps.now() - since;
       ordered = { step: is, asked: word === "asked" };
       return recheck(turn) ?? (turn.gone() ? nobodyWaits() : true);
@@ -1013,6 +1056,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
           verdict = weigh();
         } else if (!second && "ask" in verdict && probe.hash === before.hash) {
           const end = await orderChecked(verdict);
+          if (!end && asks.refused(verdict.key)) return { end: no("denied") }; // he wrote since, but not that
           if (!end) return { end: { ok: false, held: openQuestion(turn, whole, verdict, probe) } };
           if (end !== true) return { end };
           round--; // it has its own limit
@@ -1025,13 +1069,23 @@ export function createDesktopBroker(deps: BrokerDeps) {
     let goes = await decide();
     if ("end" in goes) return goes.end;
     asks.voidYes(); // this one is spent, any other was for the screen before it
-    const log = (typed?: number, note?: Reason) => deps.audit({ verb: whole.verb, decision: "allow", agent, app: actedIn(probe), ...place, ...("said" in goes ? goes.said : {}), ...(typed === undefined ? {} : { typed }), ...(note ? { note } : {}) });
+    /** Notifications a `clear` closed, also one that broke off. */
+    let closed: number | undefined;
+    const log = (typed?: number, note?: Reason) => deps.audit({ verb: whole.verb, decision: "allow", agent, app: actedIn(probe), ...place, ...("said" in goes ? goes.said : {}), ...(typed === undefined ? {} : { typed }), ...(closed === undefined ? {} : { closed }), ...(note ? { note } : {}) });
+    /** It went out, maybe only in part: on his word it is used up now. */
+    let kept = false;
+    const ran = () => {
+      if (kept || "lost" in goes || !("said" in goes) || !(goes.yes || goes.said.by === "owner")) return;
+      kept = true;
+      keepPast(agent, "done", pastStep(whole, probe));
+    };
     let count: Count = {};
     /** `unconfirmed`: of any part that went out. The rest is of the last one; `other` ends the action at once. */
     let unconfirmed = false, other = false;
     let proof: string | undefined, from: Front | null | undefined;
     /** What a closing window asks: it goes back to the agent, and nowhere else. */
     let asked: string | undefined;
+    const maybe = clears ? MAYBE_CLEARED : MAYBE_DONE;
     for (let i = 0; i < (send?.parts.length ?? 1); i++) {
       /** Nothing of this part went out, but the parts before it did. */
       const over = (r: Refusal): Refusal => {
@@ -1058,11 +1112,12 @@ export function createDesktopBroker(deps: BrokerDeps) {
         if (!("lost" in goes)) {
           show(turn, whole.verb, shownName(whole, probe), actedIn(probe));
           acting = turn;
-          if (!tidying) tidy.acted(turn, whole);
+          if (!tidying && !clears) tidy.acted(turn, whole);
           try {
-            const fields = { act: part(i), expect: probe.hash, ...(goes.lean ? { around: probe.around ?? "" } : {}), ...(set === undefined ? {} : { set }), ...(send ? { gapMs: send.gapMs } : {}), ...pinned(turn) };
+            const fields = { act: part(i), expect: probe.hash, ...(goes.lean ? { around: probe.around ?? "" } : {}), ...(set === undefined ? {} : { set }), ...(send ? { gapMs: send.gapMs } : {}), ...pinnedFor(turn, whole) };
             const sent = await request<{ typed?: number; outcome?: string; proof?: string; same?: boolean | null; confirmed?: boolean; asks?: unknown; was?: Front | null }>("act", fields, send?.parts[i]!.timeoutMs ?? actLimitMs(part(i)));
             count = countOf(whole.verb, sent.typed);
+            if (clears) closed = sent.typed ?? 0;
             ({ proof, was: from } = sent);
             asked = askedText(sent.asks);
             const { outcome, same } = sent;
@@ -1075,17 +1130,22 @@ export function createDesktopBroker(deps: BrokerDeps) {
             }
             break;
           } catch (err) {
-            const r = failed("act", err, turn, whole);
+            let r = failed("act", err, turn, whole);
+            if (clears) {
+              if (r.refused === "helper") r = recheck(turn) ?? r; // ended for his hand, see `pause`
+              if (err instanceof HelperError) closed = err.typed;
+            }
             // After a Stop `r` no longer says it: only an answer of the helper itself can say that nothing had begun.
             const silent = err === CUT || !(err instanceof HelperError) || (err.code === "helper" && !err.answered);
-            const sent = silent || err.began || !!(r.typed || r.presses);
+            const sent = silent || err.began || !!(r.typed || r.presses || closed);
+            if (sent) ran();
             if (sent || r.refused !== "changed") {
               log(r.typed, r.refused);
               if (r.refused === "helper") {
                 forget();
-                if (silent) return { ...halfDone(counted(r)), began: true };
+                if (silent) return { ...halfDone(counted(r)), began: true, ...(clears ? { message: `The ${DESKTOP_NAME} helper stopped answering. ${MAYBE_CLEARED}` } : {}) };
               }
-              return sent || i > 0 ? begun(r) : r;
+              return sent || i > 0 ? begun(r, maybe) : r;
             }
           } finally {
             acting = null;
@@ -1106,12 +1166,13 @@ export function createDesktopBroker(deps: BrokerDeps) {
         differ(before);
         if (end) return end;
       }
+      ran();
       drawn = true;
       if (i === 0 && "yes" in goes && goes.yes) yesTitle = probe.title;
       sync();
       if (epoch !== was.epoch) {
         log(count.typed);
-        return begun(refusal(blocked() ?? "see-first", count));
+        return begun(refusal(blocked() ?? "see-first", count), maybe);
       }
       lock.touch(agent);
       if (other) {
@@ -1121,6 +1182,10 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
     log(count.typed);
     asks.tellOnce(agent.id); // it went on: an older No is no news any more
+    if (clears) {
+      const now = await probed(turn, whole), left = "no" in now ? undefined : now.probe.notifications; // the helper does not say how many stayed
+      return { ok: true, note: clearedText(closed ?? 0, left ?? null) };
+    }
     const comes = comesAfter(whole, probe);
     return {
       ok: true, ...count, ...(unconfirmed ? { unconfirmed: true } : proof === undefined ? {} : { proof }),
@@ -1136,19 +1201,21 @@ export function createDesktopBroker(deps: BrokerDeps) {
     link.live()?.call("cancel").catch((err) => console.error(`desktop: cancel: ${errorText(err)}`));
   }
 
-  const begun = (r: Refusal): Refusal => ({ ...r, message: `${r.message} ${MAYBE_DONE}`, began: true });
+  const begun = (r: Refusal, maybe = MAYBE_DONE): Refusal => ({ ...r, message: `${r.message} ${maybe}`, began: true });
 
   function show({ step }: Turn, verb: NonNullable<DesktopStatus["action"]>["verb"], name: string, app: string) {
     action = { verb, name, app, ...(step ? { step } : {}) };
   }
 
   /** Asks the owner; what the agent gets back has no picture and no detail. */
-  function openQuestion({ agent, on: place }: Turn, a: Act, { key, ask: risk, name, leads, by, closes }: { key: string } & Extract<Settled, { ask: unknown }>, probe: Probe): Ask {
+  function openQuestion(turn: Turn, a: Act, { key, ask: risk, name, leads, by, closes }: { key: string } & Extract<Settled, { ask: unknown }>, probe: Probe): Ask {
+    const { agent } = turn;
     const told = detailOf(a, probe);
     const app = actedIn(probe);
     const { crop, detail, ...held } = asks.ask({ key, agent, verb: a.verb, risk, ...(closes ? { leads: closes, closes } : leads ? { leads } : {}), name, app, ...(told ? { detail: told } : {}), ...(probe.crop ? { crop: probe.crop } : {}) });
+    askedAbout = { id: held.id, step: pastStep(a, probe) };
     drawnOn = null;
-    deps.audit({ verb: a.verb, decision: "ask", agent, app, ...(place ? { place: place.at } : {}), note: risk, ...(by ? { leads, by } : {}) });
+    deps.audit({ verb: a.verb, decision: "ask", agent, app, ...placeFor(turn, a), note: risk, ...(by ? { leads, by } : {}) });
     syncNote();
     drawCard();
     return held;
@@ -1181,7 +1248,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   /** Closes what this agent opened while it holds the Mac. Never throws, and never takes longer than TIDY_MS. What it reads comes back. */
-  async function tidied(agent: Agent, close: boolean): Promise<string[]> {
+  async function tidied(agent: Agent, close: boolean): Promise<ActResult> {
     const report = newReport();
     let over = false;
     const turn: Turn = { agent, was: mark(), gone: () => over };
@@ -1196,7 +1263,12 @@ export function createDesktopBroker(deps: BrokerDeps) {
     off();
     over = true;
     if (acting?.agent.id === agent.id) cancel(acting);
-    return tidy.words(agent.id, report);
+    return released(agent, close, report);
+  }
+  /** Always ok: the Mac is free, also while the agent has to decide about its text. */
+  function released(agent: Agent, close: boolean, report = newReport()): ActResult {
+    const { lines, undecided } = tidy.words(agent.id, report, close);
+    return { ok: true, ...(lines.length ? { tidied: lines } : {}), ...(undecided ? { undecided } : {}) };
   }
 
   /** For an agent that never released. While the Mac is in use nothing is done. */
@@ -1221,7 +1293,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     syncNote();
   }
 
-  function release(agent: Agent, close: boolean): ActResult | Promise<ActResult> {
+  function release(agent: Agent, close: boolean, keep: boolean): ActResult | Promise<ActResult> {
     sync();
     if (!deps.supported() || !on()) return refusal(deps.supported() ? "off" : "unsupported");
     const q = asks.open();
@@ -1235,18 +1307,21 @@ export function createDesktopBroker(deps: BrokerDeps) {
     workers.delete(agent.id);
     handed.delete(agent.id);
     away.drop(agent.id);
+    if (keep) tidy.keep(agent.id);
+    else if (!close) tidy.named(agent.id);
     const free = (lock.holder()?.id ?? agent.id) === agent.id;
     if (!free || blocked() || !tidy.has(agent.id, close)) {
       letGo(agent);
-      return { ok: true };
+      tidy.renew(agent);
+      return released(agent, close);
     }
     lock.take(agent);
     holderChanged();
     interrupt("see-first"); // a list of its own that still runs ends now
-    return tidied(agent, close).then((lines) => {
+    return tidied(agent, close).then((told) => {
       letGo(agent);
       tidy.renew(agent);
-      return { ok: true, ...(lines.length ? { tidied: lines } : {}) };
+      return told;
     });
   }
 
@@ -1269,7 +1344,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   async function agentCall(call: AgentCall, signal?: AbortSignal, words?: () => string): Promise<ActResult> {
     if (on()) wake();
     const agent = known(call.agent);
-    if (call.do === "release") return release(agent, call.close === true);
+    if (call.do === "release") return release(agent, call.close === true, call.keep === true);
     tidy.renew(agent);
     if (call.do === "act") tidy.loosen();
     if (call.do === "yes") return answerAsManager(call);
@@ -1296,10 +1371,12 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const refused = await admit(agent, behind !== undefined);
     if (refused) return told(refused);
     const isNew = call.do === "look" || (call.do === "run" ? needsNew(call.steps) : call.do === "act" && isNewAct(call.act));
-    if (isNew && link.speaks() < SPEAKS) return tooOld("helper", OLD_HELPER);
+    const needed = call.do === "run" ? listSpeaks(call.steps) : call.do === "act" ? speaksFor(call.act) : SPEAKS;
+    if (isNew && link.speaks() < needed) return tooOld("helper", OLD_HELPER);
     if (call.do === "run" || call.do === "act" || call.do === "rest") {
-      if (words) handed.set(agent.id, words);
-      else handed.delete(agent.id);
+      // An order he was asked about while it works is older than his answer.
+      if (!words) handed.delete(agent.id);
+      else if (handed.get(agent.id)?.words !== words) handed.set(agent.id, { words, at: deps.now() });
     }
     if ((call.do === "run" || call.do === "act") && settings().asks === "risky") { // with another choice nothing asks them
       deps.second.warm();

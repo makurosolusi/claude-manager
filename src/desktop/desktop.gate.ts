@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
 import { idWords, type Lean, looksAround, typedKey } from "./desktop.around.ts";
 import { badClaim } from "./desktop.claim.ts";
-import { badControl, EDGES, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from "./desktop.controls.ts";
+import { badControl, CLEAR_FORM, EDGES, goalOf, isAppleMenu, isControl, OLD_DASHBOARD } from "./desktop.controls.ts";
 import { alwaysAsks, closesOnly, hidesText } from "./desktop.guarded.ts";
 import { fileMayLeave, mayLeave } from "./desktop.leaves.ts";
 import { POINTS_MAX, STROKES_MAX } from "./desktop.path.ts";
 import { neverApp, protectedApp } from "./desktop.programs.ts";
 import { intoRule, panelRule, pathByHand, pathRule } from "./desktop.saves.ts";
 import { startRule } from "./desktop.starts.ts";
-import { READ_FROM_MAX, SPEAKS, TEXT_MAX, type Act, type Agent, type AskDetail, type Closes, type Hold, type Kind, type Opens, type Place, type Point, type Probe, type Risk, type Target, type Verdict, type WindowOp, type Zone } from "./desktop.types.ts";
+import { READ_FROM_MAX, SPEAKS, SPEAKS_CLEAR, TEXT_MAX, type Act, type Agent, type AskDetail, type Closes, type Hold, type Kind, type Opens, type Place, type Point, type Probe, type Risk, type Target, type Verdict, type WindowOp, type Zone } from "./desktop.types.ts";
 import { holdsLogin, isBareStop, isEnding, isOtherRisk, isVague, riskOf, tidy, withoutReplacing } from "./desktop.words.ts";
 import { FINDER_ID, inSpotlight, isEndingItem, isEndingKey, isMenuItem, isSwitchKey, isTab, isUnsaidEnd, keysIn, opensKnown, unsaid, zoneRule } from "./desktop.zones.ts";
 
@@ -42,6 +42,7 @@ export function parseKeys(keys: string): { mods: string[]; key: string } | null 
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const onlyHas = (o: Record<string, unknown>, ...fields: string[]) => Object.keys(o).every((k) => fields.includes(k));
 const count = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 0;
 
 function badPoint(at: unknown, what: string): string | null {
@@ -52,9 +53,9 @@ function badPoint(at: unknown, what: string): string | null {
   return ok ? null : `${what}: a pixel is two numbers of 0 or more, as x,y.`;
 }
 
-const VERBS: Record<Act["verb"], true> = { click: true, drag: true, scroll: true, type: true, key: true, fill: true, hover: true, draw: true, set: true, select: true, pick: true, choose: true, window: true, file: true };
+const VERBS: Record<Act["verb"], true> = { click: true, drag: true, scroll: true, type: true, key: true, fill: true, hover: true, draw: true, set: true, select: true, pick: true, choose: true, window: true, file: true, clear: true };
 const isVerb = (v: unknown) => typeof v === "string" && Object.hasOwn(VERBS, v);
-const UNKNOWN_ACTION = "Unknown action: use click, drag, scroll, type, key, fill, hover, draw, set, select, pick, choose, window or file.";
+const UNKNOWN_ACTION = "Unknown action: use click, drag, scroll, type, key, fill, hover, draw, set, select, pick, choose, window, file or clear.";
 const isFilled = (v: unknown): v is string => typeof v === "string" && !!v.trim();
 const areNumbers = (v: unknown, n: number): v is number[] => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
 
@@ -143,6 +144,7 @@ const badFile = (path: unknown): string | null =>
 export function badInput(act: unknown): string | null {
   if (!isRecord(act) || !isVerb(act.verb)) return UNKNOWN_ACTION;
   if (!isFilled(act.snap)) return "--snap is missing: run `desktop see` and use its id.";
+  if (act.verb === "clear") return onlyHas(act, "verb", "snap") ? null : CLEAR_FORM;
   const hold = badHold(act) ?? badRepeat(act);
   if (hold) return hold;
   if (typing(act)) {
@@ -282,6 +284,7 @@ function badStepRead({ at, from }: Record<string, unknown>, hasSnap: boolean): s
 
 function badStep(step: Record<string, unknown>, hasSnap: boolean): string | null {
   if (typeof step.text !== "string") return "The step has no text.";
+  if (step.do === "act" && isRecord(step.act) && step.act.verb === "clear") return onlyHas(step, "line", "text", "do", "act") && onlyHas(step.act, "verb") ? null : CLEAR_FORM;
   const place = badStepPlace(step) ?? badStepEnd(step);
   if (place) return place;
   const claim = step.claim !== undefined && step.do !== "act" && step.do !== "draw" ? CLAIMLESS : badClaim(step.claim);
@@ -304,8 +307,9 @@ function badStep(step: Record<string, unknown>, hasSnap: boolean): string | null
 /** The first thing wrong in a list of steps, with its line (0: the list itself); never quotes a step. `snap`: the look its numbers and pixels belong to; `behind`: the program whose window need not be in front. */
 export function badSteps(steps: unknown, snap?: unknown, behind?: unknown): { line: number; what: string } | null {
   const needs = Array.isArray(steps) && isRecord(steps[0]) && steps[0].do === "needs" ? steps[0] : null;
-  if (typeof needs?.v === "number" && needs.v > SPEAKS) return { line: 0, what: OLD_DASHBOARD }; // before the steps, which it may not know
-  if (needs && needs.v !== SPEAKS) return { line: 0, what: "Unknown step." };
+  const known = !needs || needs.v === SPEAKS || needs.v === SPEAKS_CLEAR;
+  if (!known && typeof needs.v === "number" && needs.v > SPEAKS) return { line: 0, what: OLD_DASHBOARD }; // before the steps, which it may not know
+  if (!known) return { line: 0, what: "Unknown step." };
   const own: unknown = needs ? (steps as unknown[]).slice(1) : steps;
   if (!Array.isArray(own) || !own.length || own.length > STEPS_MAX) return { line: 0, what: `A list has 1 to ${STEPS_MAX} steps.` };
   if (snap !== undefined && !isFilled(snap)) return { line: 0, what: "--snap is empty: run `desktop see` and use its id." };
@@ -664,6 +668,10 @@ function rules(act: Act, probe: Probe, yesKeys: Set<string>, agent: Agent, lean:
   if (act.verb === "drag" && !probe.to) throw new Error("desktop probe: no drop target");
   assertPrograms(probe);
   if (isNever(probe)) return { refuse: "never" };
+  if (act.verb === "clear") {
+    if (!count(probe.notifications)) throw new Error("desktop probe: unreadable notifications");
+    return yesKeys.has(askKey(agent, act, probe)) ? { go: true } : { ask: "delete", name: "" }; // never by itself: what is closed is gone
+  }
   if (act.verb === "file" && pathRule(act.path) === "never") return { refuse: "never" };
   if (act.verb === "file" && !probe.panel) return { refuse: "bad-input", what: NO_FILE_WINDOW };
   // Moves nothing but the window; what a close asks is the program's own question, read out and not answered. A terminal may ask nothing and end what runs in it.

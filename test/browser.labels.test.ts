@@ -8,6 +8,19 @@ import { driverOf } from "../src/web/lib/browser.who.ts";
 const step = (over: Partial<LedgerRow>): LedgerRow =>
   ({ ts: 1, session: "b-aaaa-1", agent: "manager", profile: "admin", target: "example.com", verb: "click", decision: "allow", result: "ok", ...over });
 
+test("a click he had ordered himself reads so, in both languages; his answers read as before", () => {
+  const gate = (reason: string, over: Partial<LedgerRow> = {}) => stepLabel(step({ verb: "gate", reason, ...over }));
+  const no = { decision: "deny", result: "denied" } as const;
+  try {
+    setCurrentLang("en");
+    expect([gate("ordered:click"), gate("yes:click"), gate("no:click", no)]).toEqual(["You had ordered it", "You answered Yes", "You answered No"]);
+    setCurrentLang("id");
+    expect(gate("ordered:click")).toBe("Sudah Anda perintahkan");
+  } finally {
+    setCurrentLang("en");
+  }
+});
+
 describe("placeLabel", () => {
   test("this machine reads as This computer with its port and path", () => {
     expect(placeLabel("127.0.0.1:5895")).toBe("This computer (port 5895)");

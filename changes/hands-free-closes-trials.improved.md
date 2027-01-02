@@ -1,0 +1,1 @@
+Windows an agent opened on your Mac for a trial no longer stay open unnoticed: the agent now has to say whether it was a trial, which closes them, or whether you asked for them, and its chat is reminded when it forgets: [Open Hands-free](#/desktop)

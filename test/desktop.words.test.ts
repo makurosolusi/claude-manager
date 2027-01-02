@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { askedLine, heldText, isVague, REFUSAL_TEXT, refusalText, riskOf, RISK_ORDER } from "../src/desktop/desktop.words.ts";
+import { askedLine, heldText, isVague, namesAmount, REFUSAL_TEXT, refusalText, riskOf, RISK_ORDER } from "../src/desktop/desktop.words.ts";
 import { askTitle, refusal } from "../src/server/desktop.say.ts";
 
 // Every word of the contract's table (and RISKY_RE's), in both languages.
 const WORDS: Record<(typeof RISK_ORDER)[number], string[]> = {
   pay: ["pay", "payment", "checkout", "check out", "buy", "purchase", "order now", "place order", "subscribe", "transfer", "donate",
-    "bayar", "membayar", "dibayarkan", "pembayaran", "beli", "membeli", "pembelian", "pesan sekarang", "buat pesanan", "langganan", "donasi", "withdraw", "tarik dana", "tarik tunai", "penarikan dana", "book now", "reserve now"],
+    "bayar", "membayar", "dibayarkan", "pembayaran", "beli", "membeli", "pembelian", "pesan sekarang", "buat pesanan", "langganan", "donasi", "withdraw", "tarik dana", "tarik tunai", "penarikan dana", "book now", "reserve now",
+    "top up", "top-up", "isi saldo", "mengisi saldo", "isi ulang pulsa", "isi ulang", "isi ulang sekarang", "deposit", "setor", "isi pulsa", "kirim uang", "mengirim uang", "kirim dana", "kirimkan dana", "send money", "send cash"],
   delete: ["delete", "remove", "erase", "move to trash", "empty trash", "discard", "reset", "hapus", "menghapus", "dihapus", "buang", "membuang",
     "hilangkan", "menghilangkan", "pindahkan ke tong sampah", "memindahkan ke tong sampah", "kosongkan", "mengosongkan", "atur ulang", "mengatur ulang",
     "don't save", "don’t save", "replace", "move to bin", "shut down", "restart", "jangan simpan", "timpa", "menimpa", "matikan komputer", "mulai ulang", "memulai ulang"],
@@ -29,6 +30,16 @@ describe("riskOf", () => {
     expect([riskOf(["Ganti"]), riskOf(["GANTI…"]), riskOf(["Keluar"])]).toEqual(["delete", "delete", "login"]);
     expect(riskOf(["Ganti nama", "Keluar dari layar penuh"])).toBeNull();
     for (const word of ["Proceed", "LANJUT", "Lanjutkan"]) expect(isVague(word)).toBe(true);
+  });
+
+  test("filling in a form is no paying", () => {
+    expect([riskOf(["Isi formulir"]), riskOf(["Isi nama"])]).toEqual([null, null]);
+  });
+
+  test("an amount is a number with its money, and no other number", () => {
+    for (const text of ["Rp 500.000", "Total Rp250.000", "$5", "12,50 €", "IDR 1.000", "50.000 rupiah", "20 USD",
+      "500 ribu", "500rb", "500 rb", "1 jt", "1jt", "2 juta", "1,5 miliar", "3 triliun", "RM 50", "RM50", "500.000,-"]) expect([text, namesAmount(text)]).toEqual([text, true]);
+    for (const text of ["500 files", "3 rows", "Room 50", "12 January", "ribuan orang", "jt", "v1.5", "", "Room 12", "3 files", "grp 5", "5 drupal", "jam 7"]) expect([text, namesAmount(text)]).toEqual([text, false]);
   });
 
   test("daftar is signing up as the whole name, and a list in every other", () => {

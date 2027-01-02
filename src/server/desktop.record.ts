@@ -16,7 +16,7 @@ const KEEP_MS = 60_000;
 const TITLE_MAX = 80;
 /** What the owner says by voice is his own order: nothing of it is recorded. The id of AGENT in quick.steps.ts, which imports the broker. */
 export const VOICE = "quick-voice";
-export const CLOSE_TOO = "claude-manager desktop release --close";
+export { CLOSE_TOO, KEEP_IT } from "./desktop.say.ts";
 
 export interface RecordHost extends Pick<StepHost, "recheck" | "request" | "act" | "found"> {
   deps: Pick<BrokerDeps, "now" | "after" | "windows" | "isRunning">;
@@ -54,7 +54,7 @@ export function createRecord(host: RecordHost) {
   const touched = new Set<number>();
   let unsample: (() => void) | null = null, handAt = -Infinity;
   /** The last look whether he is watched, the last request that kept that on, and the last list. */
-  let checkedAt = -Infinity, keptAt = -Infinity, workedAt = -Infinity;
+  let checkedAt = -Infinity, keptAt = -Infinity, workedAt = -Infinity, dueAt = -Infinity;
 
   const top = (): number | null => deps.windows(true)?.[0]?.id ?? null;
   const handNow = () => deps.now() - handAt < QUIET_MS;
@@ -99,7 +99,9 @@ export function createRecord(host: RecordHost) {
     keptAt = now;
     host.request("settle", { fills: true }).catch(() => {}); // he is not watched then, which `check` finds
   }
-  const keeps = () => opened.size() > 0 && deps.now() - workedAt < FORGOT_MS;
+  const keeps = () => opened.size() > 0 && deps.now() - Math.max(workedAt, dueAt) < FORGOT_MS;
+  /** An agent still has to decide about its text. Unwatched, a window in front would count as the owner's before the agent is asked. */
+  const undecided = () => void (dueAt = deps.now());
   function hand() {
     handAt = deps.now();
     if (opened.size()) opened.sample(top(), true);
@@ -125,6 +127,7 @@ export function createRecord(host: RecordHost) {
   /** Before an act of any agent is sent. A window that another agent opened counts as used from then on. */
   function acted(turn: Turn, act: Act) {
     const makes = opener(act);
+    for (const e of opened.of(turn.agent.id)) if (e.past === "named") e.past = "before";
     if ((!opened.size() && !young.size) || makes === "window") return; // a young program's window may be there and not be listed yet
     const { agent, behind, pid } = turn, at = windowOf(turn);
     if (at !== null) touched.add(at);
@@ -274,5 +277,5 @@ export function createRecord(host: RecordHost) {
     unsample = null;
   }
 
-  return { opened, open, whole, counted, look, find, top, handNow, check, keeps, acted, blank, loosen, begin, note, before, after, end, ran, came, hand, clear };
+  return { opened, open, whole, counted, look, find, top, handNow, check, keeps, undecided, acted, blank, loosen, begin, note, before, after, end, ran, came, hand, clear };
 }

@@ -1,11 +1,13 @@
 // The acts on text and controls (set, select, pick, choose): what they may hold, and which helper and server know them and the
 // newer pointer and key fields. Pure.
-import { type Act, type Edge, type Needs, SPEAKS, type Step, TEXT_MAX } from "./desktop.types.ts";
+import { type Act, type Edge, type Needs, SPEAKS, SPEAKS_CLEAR, type Step, TEXT_MAX } from "./desktop.types.ts";
 import { tidy } from "./desktop.words.ts";
 import { DESKTOP_NAME } from "./desktop.name.ts";
 
 export const OLD_DASHBOARD = "The dashboard is older than this command. Update claude-manager. Nothing was done.";
 export const OLD_HELPER = `The ${DESKTOP_NAME} helper is older than this command. Update it in Settings. Nothing was done.`;
+
+export const CLEAR_FORM = "This step closes all notifications and stands alone on its line, without in or as: clear notifications";
 
 const CONTROLS = ["set", "select", "pick", "choose"] as const;
 type Control = Extract<Act, { verb: (typeof CONTROLS)[number] }>;
@@ -15,7 +17,7 @@ export const EDGES: ReadonlySet<string> = new Set<string>(["top", "bottom", "lef
 
 /** Whether a helper or server that speaks only 1 does not know this act, or one of its fields or values. */
 export function isNewAct(act: { verb?: unknown; [field: string]: unknown }): boolean {
-  if (isControl(act) || act.verb === "window" || act.verb === "file") return true;
+  if (isControl(act) || act.verb === "window" || act.verb === "file" || act.verb === "clear") return true;
   const { verb, button, count, ms, hold, pauseMs, times, edge, until } = act;
   const given = (...fields: unknown[]) => fields.some((f) => f !== undefined);
   const ctrl = Array.isArray(hold) && hold.includes("ctrl");
@@ -27,8 +29,12 @@ export function isNewAct(act: { verb?: unknown; [field: string]: unknown }): boo
 const isNew = (step: Step | Needs): boolean => step.do === "needs" || step.do === "front" || step.do === "read" || step.place !== undefined || (step.do === "act" && isNewAct(step.act));
 /** Whether a helper that speaks only 1 cannot do this list. Read from the steps too: what a caller says about them is not trusted. */
 export const needsNew = (steps: (Step | Needs)[]): boolean => steps.some(isNew);
+/** What a helper and a server must speak for these acts, once one of them is new. */
+export const speaksFor = (...acts: { verb?: unknown }[]): number => (acts.some((a) => a.verb === "clear") ? SPEAKS_CLEAR : SPEAKS);
+/** The same for a list. */
+export const listSpeaks = (steps: (Step | Needs)[]): number => speaksFor(...steps.flatMap((s) => (s.do === "act" ? [s.act] : [])));
 /** The list as it is sent: with `needs` first only when it uses something an older server does not know. */
-export const withNeeds = (steps: Step[]): (Step | Needs)[] => (needsNew(steps) ? [{ line: 1, text: "", do: "needs", v: SPEAKS }, ...steps] : steps);
+export const withNeeds = (steps: Step[]): (Step | Needs)[] => (needsNew(steps) ? [{ line: 1, text: "", do: "needs", v: listSpeaks(steps) }, ...steps] : steps);
 export const withoutNeeds = (steps: (Step | Needs)[]): Step[] => steps.filter((s): s is Step => s.do !== "needs");
 
 const ROWS_MAX = 50, PATH_MIN = 2, PATH_MAX = 6, NAME_MAX = 200, NTH_MAX = 999, NUMBER_MAX = 30;

@@ -113,7 +113,7 @@ export const SAY = words(
     askHidden: "The agent is asking you. Answer on the card on this Mac.",
     onCard: "To agree, click Yes on the card that appeared on this Mac.",
     detailLine: ({ kind, text }: AskDetail) => kind === "text" ? `Text: “${text}”` : kind === "keys" ? `How: ${text}` : kind === "value" ? `Choice: ${text}` : `To: ${text}`,
-    verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", set: "Set", select: "Select text in", pick: "Choose in", choose: "Choose", window: "Close the window", file: "Use a file in" } satisfies Record<Act["verb"], string>,
+    verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", set: "Set", select: "Select text in", pick: "Choose in", choose: "Choose", window: "Close the window", file: "Use a file in", clear: "Clear all notifications" } satisfies Record<Act["verb"], string>,
     /** Only closing a window is ever asked; what goes on without a question is any arranging (`bare`). */
     closes: "Close a window",
     turnOn: "Turn on", turnOff: "Turn off", tryAgain: "Try again", stop: "Stop", allowAgain: "Allow again", yes: "Yes, this once", no: "No",
@@ -172,7 +172,7 @@ export const SAY = words(
     askHidden: "Agent bertanya kepada Anda. Jawab di kartu yang muncul di layar Mac ini.",
     onCard: "Untuk setuju, klik Ya di kartu yang muncul di layar Mac ini.",
     detailLine: ({ kind, text }) => kind === "text" ? `Teks: “${text}”` : kind === "keys" ? `Cara: ${text}` : kind === "value" ? `Pilihan: ${text}` : `Ke: ${text}`,
-    verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", set: "Atur", select: "Pilih teks di", pick: "Pilih di", choose: "Pilih", window: "Tutup jendela", file: "Pakai file di" },
+    verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", set: "Atur", select: "Pilih teks di", pick: "Pilih di", choose: "Pilih", window: "Tutup jendela", file: "Pakai file di", clear: "Tutup semua notifikasi" },
     closes: "Tutup jendela",
     turnOn: "Nyalakan", turnOff: "Matikan", tryAgain: "Coba lagi", stop: "Hentikan", allowAgain: "Izinkan lagi", yes: "Ya, sekali ini", no: "Tidak",
     open: "Buka pengaturan", openFor: (what) => `Buka pengaturan ${what}`, repair: "Bereskan", repairFor: (what) => `Bereskan ${what}`,

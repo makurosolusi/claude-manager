@@ -60,7 +60,7 @@ Steps: app, click, double, triple, right, middle, hover, fill, type, key (x5 or 
 scroll "List" 0,300 (or to bottom, to "Name"), drag "Item" to "Folder" (--pause 1s; or "a" in desktop to "b" in "Letter", to window "Letter"), draw "<svg path>" in "Canvas",
 draw @file.svg in "Canvas", wait "Name" --for 30s, wait gone "Name", wait 500ms, select "Notes" "Monday" (or "Dear" to "Regards"),
 caret "Notes" before "Monday" (or after), pick "Files" "a.txt" "c.txt", set "Volume" 40% (or 7, 2026-12-31, 14:30), menu "File > Export > PDF…",
-window "Title" front (or move 0,40, size 900x700, fill, left, right, min, full, close; without a title the window at work), file "~/Pictures/a.png" (answers the Open or Save window in front), read "Notes" (whole text; --from 20000 goes on).
+window "Title" front (or move 0,40, size 900x700, fill, left, right, min, full, close; without a title the window at work), file "~/Pictures/a.png" (answers the Open or Save window in front), read "Notes" (whole text; --from 20000 goes on), clear notifications (closes all of them, also with --behind; the owner is asked unless he ordered it; the answer says how many).
 A step may end with its place: click "Save" in "Settings" (later steps stay there), or for this step only in menubar, dock, desktop or notifications.
 A target is the whole name see shows, also with its kind (button "Save"), as the second one ("Save" #2) or by its
 beginning ("Invoice…"; wait also without the …). An element number (12) or a pixel (300,200) needs --snap. End a pixel, a number without a name and Enter outside a plain text with what it leads to, in the words the owner is asked (what goes out and to whom, not the button): click 412,96 as "send: to Rina: 7 am works" (none, send, call, delete, pay, post, leave, accept or run).
@@ -77,7 +77,7 @@ One action per call, in the window in front:
   desktop key cmd+s --snap <id>   Press keys, such as enter, tab or cmd+s
   desktop wait [--timeout 90s]    Wait (10m unless you say) until the owner, another agent or a put-away window lets you go on
   desktop yes <id> --why "<why>"  Manager chats: answer the question with this id (printed with it) yourself when your step only closes a window or quits a program, as the owner asked
-  desktop release [--close]       Give the Mac to the next agent; closes what you opened (--close: also in front or with text you typed)
+  desktop release [--close|--keep]  Give the Mac to the next agent; closes what you opened (--close: also in front or with text you typed, for a trial; --keep: nothing, the owner asked for it). Exit 1 while text you typed still waits for one of the two
 <n> is an element of see, or --px x,y a pixel of the picture (also as --to x,y). --as "none: opens the panel" says what it leads to. --snap is the id that see printed.
 Exit codes: 0 done or sent, 75 try later, 1 refused.`;
 
@@ -143,7 +143,7 @@ const OPTIONS = {
   "no-image": { type: "boolean" }, snap: { type: "string" }, px: { type: "string" }, to: { type: "string" }, by: { type: "string" },
   right: { type: "boolean" }, double: { type: "boolean" }, timeout: { type: "string" },
   json: { type: "boolean" }, zoom: { type: "string" }, rest: { type: "boolean" },
-  behind: { type: "string" }, in: { type: "string" }, screen: { type: "boolean" }, close: { type: "boolean" }, as: { type: "string" }, why: { type: "string" },
+  behind: { type: "string" }, in: { type: "string" }, screen: { type: "boolean" }, close: { type: "boolean" }, keep: { type: "boolean" }, as: { type: "string" }, why: { type: "string" },
   more: { type: "boolean" }, stop: { type: "boolean" },
 } as const;
 const ACT_VERBS = ["click", "drag", "scroll", "type", "key", "file"] as const;
@@ -455,6 +455,8 @@ export async function runDesktop(args: string[], io: DesktopIo): Promise<number>
   if ((parsed.values.more || parsed.values.stop) && verb !== "job") throw usageError("desktop", "--more and --stop work with job only", USAGE);
   if ((parsed.values.in !== undefined || parsed.values.screen) && verb !== "see") throw usageError("desktop", "--in and --screen work with see only; a step names its place itself, as in 'click \"Save\" in \"Settings\"'", USAGE);
   if (parsed.values.close && verb !== "release") throw usageError("desktop", "--close works with release only", USAGE);
+  if (parsed.values.keep && verb !== "release") throw usageError("desktop", "--keep works with release only", USAGE);
+  if (parsed.values.keep && parsed.values.close) throw usageError("desktop", "--keep and --close do not go together: --close for a trial, --keep for what the owner asked for", USAGE);
   if (parsed.values.as !== undefined && !isActVerb(verb)) throw usageError("desktop", "--as works with a single action only; a step says it itself, as in 'key enter as \"none: opens the first result\"'", USAGE);
   if (parsed.values.why !== undefined && verb !== "yes") throw usageError("desktop", "--why works with yes only", USAGE);
   if (verb === "wait") return wait(agent, parsed.values.timeout ?? WAIT_DEFAULT, io);
@@ -463,7 +465,7 @@ export async function runDesktop(args: string[], io: DesktopIo): Promise<number>
   if (verb === "picture") return picture(agent, io);
   let call: AgentCall;
   if (verb === "see") call = lookCall(agent, parsed);
-  else if (verb === "release") call = { agent, do: "release", ...(parsed.values.close ? { close: true } : {}) };
+  else if (verb === "release") call = { agent, do: "release", ...(parsed.values.close ? { close: true } : {}), ...(parsed.values.keep ? { keep: true } : {}) };
   else if (verb === "yes") call = { agent, do: "yes", ...yesOf(parsed) };
   else if (isActVerb(verb)) call = { agent, do: "act", act: actOf(verb, parsed), ...claimOf(parsed.values) };
   else throw usageError("desktop", verb ? `unknown verb ${JSON.stringify(verb.slice(0, 40))}` : "which verb?", USAGE);
@@ -482,8 +484,11 @@ export async function runDesktop(args: string[], io: DesktopIo): Promise<number>
   const { snap, typed, presses, unconfirmed } = r;
   const unsure = unsureText(r);
   const typing = typed !== undefined ? `: ${typed} characters typed` : presses !== undefined ? `: pressed ${timesText(presses)}` : "";
-  if (verb === "release") io.out(["Released.", ...(r.tidied ?? [])].join("\n"));
-  else if (snap && parsed.values.json) printJson({ ...saved(snap, agent), ...(unconfirmed && { unconfirmed }) }, io);
+  if (verb === "release") {
+    io.out([...(r.undecided ? [] : ["Released."]), ...(r.tidied ?? [])].join("\n")); // undecided: its first line says so itself
+    return r.undecided ? 1 : 0;
+  }
+  if (snap && parsed.values.json) printJson({ ...saved(snap, agent), ...(unconfirmed && { unconfirmed }) }, io);
   else {
     if (r.asks) io.out(`Sent; ${r.asks}.`);
     else if (unsure) io.out(`Sent${typing}; ${unsure}.`);

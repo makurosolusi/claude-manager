@@ -147,7 +147,8 @@ function agentCallOf(body: unknown): AgentCall | JobCall | string {
       if (!isShort(body.run)) return "run: expected the id of a list.";
       return Number.isInteger(body.after) && (body.after as number) >= 0 ? { agent, do: "more", run: body.run, after: body.after as number } : "after: expected a whole number of 0 or more.";
     case "release":
-      return { agent, do: "release", ...(body.close === true ? { close: true } : {}) };
+      if (body.close === true && body.keep === true) return "close, keep: expected one of them.";
+      return { agent, do: "release", ...(body.close === true ? { close: true } : {}), ...(body.keep === true ? { keep: true } : {}) };
     case "yes": // of a manager chat, about its own step; the broker decides
       if (!isShort(body.ask)) return "ask: expected the id of the question.";
       return whyProblem(body.why) ?? { agent, do: "yes", ask: body.ask, why: (body.why as string).trim() };

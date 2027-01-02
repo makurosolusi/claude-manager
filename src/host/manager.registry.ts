@@ -120,7 +120,7 @@ export class ManagerRegistry extends RegistryLend {
     const blocks = quoted ? [...quoted, ...(sent?.blocks ?? [])] : sent?.blocks;
     const join = () => {
       this.cancelResume(id);
-      this.keepOwnerWords(id, text, from, true);
+      this.keepOwnerWords(id, text, from, true, uuid);
       this.line.join(rec, { uuid, text, ...(blocks ? { images: true as const } : {}) });
     };
     try {

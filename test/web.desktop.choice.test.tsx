@@ -7,13 +7,15 @@ import { useSyncExternalStore } from "react";
 import type { DesktopStatus, State } from "../src/desktop/desktop.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { Lightbox } from "../src/web/components/chat.lightbox.tsx";
+import { Panel } from "../src/web/components/panel.tsx";
 import { askLine, createDesktopStore, type DesktopView, type PageStatus, pollMs } from "../src/web/lib/desktop.ts";
 import { NEED_SAY } from "../src/web/lib/host.say.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 import { DesktopScreen } from "../src/web/pages/desktop.page.tsx";
 import { installTinyDom, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
 
-// The cards of "Ask me before" and the page's words for a question by what it leads to.
+// The cards of "When does the agent ask first?" and the page's words for a question by what it leads to.
+const HEADING = "When does the agent ask first?";
 
 const status = (over: Partial<DesktopStatus> = {}): DesktopStatus => ({
   state: "ready", grants: { ax: true, screen: true }, lost: null, hint: null, user: null, since: null, queue: [], action: null, ask: null, notDone: null, canAnswer: false, canWatch: false, seen: null, halted: null, behind: null, away: null, ...over,
@@ -34,22 +36,43 @@ describe("the cards", () => {
   });
 
   test.each(["off", "unsupported"] as State[])("none while %s, unknown or old", (state) => {
-    expect(draw(view(status({ state })))).not.toContain("Ask me before");
-    expect(draw(view(null))).not.toContain("Ask me before");
-    expect(draw(view(status(), { old: true }))).not.toContain("Ask me before");
+    expect(draw(view(status({ state })))).not.toContain(HEADING);
+    expect(draw(view(null))).not.toContain(HEADING);
+    expect(draw(view(status(), { old: true }))).not.toContain(HEADING);
   });
 
   test.each(["needs-grant", "ready", "working", "paused", "asking", "stopped", "locked"] as State[])("three while %s, the default chosen", (state) => {
     const html = draw(view(status({ state })));
-    expect(html).toContain("Ask me before");
-    expect(html).toContain("default");
+    expect(html).toContain(`aria-label="${HEADING}"`);
+    expect(html).toContain(`>${HEADING}</span>`);
+    const cards = html.match(/<label.*?<\/label>/gs)!;
+    ["Only risky steps you did not ask for", "Every risky step", "Almost never"].forEach((title, i) => expect(cards[i]).toContain(title));
+    expect(cards.map((card) => card.includes("default"))).toEqual([true, false, false]);
+    for (const card of cards) expect(card).toMatch(/^<label class="[^"]*\bitems-start\b/); // the radio stays beside the title, not stretched to the card's middle
+    for (const old of ["Ask me before", "Risky things I did not ask for", "Everything risky or unknown", ">Nothing<"]) expect(html).not.toContain(old);
     expect(radios(html)).toEqual([[true, false], [false, false], [false, false]]);
+  });
+
+  test("the default card says what is still asked, and a file he ordered is not on that list", () => {
+    for (const [lang, end] of [["en", "Still asked: payments, and risky steps you did not ask for or that are not clear."], ["id", "Yang tetap ditanyakan: pembayaran, dan langkah berisiko yang tidak Anda minta atau belum jelas."]] as const) {
+      setCurrentLang(lang);
+      const html = draw(view(status()));
+      expect(html).toContain(end);
+      for (const old of ["adding a file", "memasukkan file"]) expect(html).not.toContain(old);
+    }
+  });
+
+  test("only a leading title reads as strongly as the cards' own", () => {
+    const head = (lead?: boolean) => renderToStaticMarkup(<Panel title="T" lead={lead}>x</Panel>).match(/<h2 class="([^"]*)"/)![1];
+    expect(head()).toBe("text-[13px] font-medium text-muted-foreground");
+    expect(head(true)).toBe("text-sm font-medium text-foreground");
   });
 
   test("in Indonesian, with the stored choice", () => {
     setCurrentLang("id");
     const html = draw(view(status({ asks: "nothing" })));
-    for (const text of ["Tanya saya sebelum", "Hal berisiko yang tidak saya minta", "bawaan", "Semua yang berisiko atau tidak dikenal", "Tidak ada"]) expect(html).toContain(text);
+    for (const text of ["Kapan agent bertanya dulu?", "Hanya langkah berisiko yang tidak Anda minta", "bawaan", "Setiap langkah berisiko", "Hampir tidak pernah"]) expect(html).toContain(text);
+    for (const old of ["Tanya saya sebelum", "Hal berisiko yang tidak saya minta", "Semua yang berisiko atau tidak dikenal"]) expect(html).not.toContain(old);
     expect(radios(html).map(([on]) => on)).toEqual([false, false, true]);
   });
 

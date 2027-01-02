@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { HelperError } from "../src/desktop/desktop.client.ts";
 import type { Snap } from "../src/desktop/desktop.types.ts";
 import { A, B, MIN, type Rig, see } from "./desktop.rig.ts";
-import { app, AREA, asking, close, CLOSED, key, list, MAIL, NOTES, start, type } from "./desktop.tidy.rig.ts";
+import { app, AREA, asking, close, CLOSED, key, list, MAIL, NOTES, start, type, UNDECIDED } from "./desktop.tidy.rig.ts";
 import { useTempHome } from "./test.home.ts";
 
 // A program that the agent itself started may bring back a draft of the owner late. `release --close` drops the agent's text there only
@@ -98,7 +98,6 @@ for (const [when, later] of LATE) {
   });
 }
 
-const HINT = 'Left open: "Untitled" in TextEdit, with text you typed. If it was only a test: claude-manager desktop release --close';
 const HIS = 'Left open: "Untitled" in TextEdit. It may also hold text of the owner, so nothing in it is dropped.';
 const clicks = (sent: string[]) => sent.filter((s) => s.startsWith("click"));
 /** It stays with its text, Delete was never pressed, and no question is left on the screen. */
@@ -114,7 +113,7 @@ test("text in the empty window a program started with is dropped, at once or aft
   for (const first of [false, true]) {
     const { r, mac } = fresh();
     await list(r, [app("TextEdit"), type("a test")]);
-    if (first) expect(await r.broker.agent({ agent: A, do: "release" })).toEqual({ ok: true, tidied: [HINT] });
+    if (first) expect(await r.broker.agent({ agent: A, do: "release" })).toEqual(UNDECIDED);
     expect(await close(r)).toEqual(CLOSED);
     expect(mac.ids()).toEqual([7]);
     expect(mac.sent).toEqual(["type 100", "close 100", "click 100"]);
@@ -137,13 +136,13 @@ test("it is looked at once, before the first step that may change it, and no oth
   expect(reads(both.r)).toBe(0);
 });
 
-test("a window that already held something stays, and its first release gives no hint", async () => {
+test("a window that already held something stays, also when the agent decides to close it", async () => {
   for (const read of [undefined, () => ({ text: "" })]) { // the "Edited" in its title is enough
     const d = fresh();
     d.mac.starts = [{ title: "Untitled", text: "his draft" }];
     if (read) d.r.rig.on.read = read;
     await list(d.r, [app("TextEdit"), type("x")]);
-    expect(await d.r.broker.agent({ agent: A, do: "release" })).toEqual({ ok: true, tidied: ['Left open: "Untitled" in TextEdit, with text you typed. It may also hold text of the owner, so nothing in it is dropped.'] });
+    expect(await d.r.broker.agent({ agent: A, do: "release" })).toEqual(UNDECIDED);
     await stays(d);
   }
   // Its title does not always tell.
@@ -293,7 +292,7 @@ test("an empty window that came when a running program was brought to the front 
   for (const before of [[menuNew], []]) {
     const { r, mac } = bare();
     await list(r, [app("TextEdit"), ...before, type("uji")]);
-    expect(await r.broker.agent({ agent: A, do: "release" })).toEqual({ ok: true, tidied: [HINT] });
+    expect(await r.broker.agent({ agent: A, do: "release" })).toEqual(UNDECIDED);
     expect(await close(r)).toEqual(CLOSED);
     expect(mac.ids()).toEqual([7]);
     expect(mac.sent).toEqual(["type 100", "close 100", "click 100"]);

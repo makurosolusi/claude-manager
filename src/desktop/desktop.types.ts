@@ -60,7 +60,9 @@ export type Act =
   // Answers the Open or Save window in front. path: whole, from / or ~/ as written; for the helper, the question and the agent only: never log, store or show it elsewhere.
   | { verb: "file"; snap: string; path: string }
   // With at: points (as Rect) from the top left corner of that element; without: pixels of the snap's picture. Fractions allowed.
-  | { verb: "draw"; snap: string; at?: Point; strokes: [number, number][][] };
+  | { verb: "draw"; snap: string; at?: Point; strokes: [number, number][][] }
+  // Closes every notification, wherever the agent works: it has no place and nothing else to say.
+  | { verb: "clear"; snap: string };
 /** An act whose places may be given by name; the broker looks each up just before the step. */
 export type Spot = Point | Named;
 /** Where a drag into another window ends when nothing there is named. */
@@ -104,6 +106,8 @@ export const READ_FROM_MAX = 10_000_000;
 export interface ReadAnswer { text: string; more?: number }
 /** What the helper and the server must understand for set, select, pick, choose and the newer pointer and key fields. The helper's hello says `speaks`; missing means 1. */
 export const SPEAKS = 2;
+/** The same for `clear`, which came later. Asked for only by a list that holds it, so that an older helper still does all others. */
+export const SPEAKS_CLEAR = 4;
 /** First in a list that uses one of these acts, so that an older server refuses all of it. It is no step: the server takes it away before it counts. */
 export type Needs = { line: number; text: string; do: "needs"; v: number };
 /** row: the texts of its own row or list entry, also the first of `context`; an older helper does not send it. id: in macOS's own places, where names are in the language of the Mac, and where the name is empty or says only Stop; an older helper does not send it there. */
@@ -129,6 +133,8 @@ export interface Probe { hash: string; around?: string; spot: string; pid: numbe
   // Part of the hash: the folder a paste, move or drop in Finder goes into, and in an Open or Save window what is chosen or pressed there. Missing: not
   // known. For the rules and the yes key only: never log, store or show it.
   paths?: string[];
+  // Only for `clear`: how many notifications are there. Not part of the hash, so a yes holds when new ones came. Their text is never sent.
+  notifications?: number;
   /**
    * Only when the probe asked for it (`view: true`), taken anew, secrets black, and never part of the hash. image: the window (JPEG, base64), `size` in
    * its pixels. px: the middle of the target there, for keys that of what has the keyboard; crop: 300x200 points around it. Both are missing without
@@ -169,7 +175,7 @@ export interface JobView { id: string; more: boolean; ms: number; did: string[];
 /** How far a step got: characters typed, or, for the verb `key`, presses of the key. Never both. */
 export interface Count { typed?: number; presses?: number }
 /** began: a button or key went out. A list that started always answers ok, also when it stopped. unconfirmed: sent, but nothing proves that it worked (`unsureText`). asks: what the window asks after a `file`, left unanswered. elsewhere: what is `away` is a window the step named, not the one at work: waiting does not bring it. */
-export type ActResult = ({ ok: true; snap?: Snap; screen?: ScreenView; unconfirmed?: true; proof?: string; asks?: string; run?: RunView; job?: JobView; tidied?: string[]; /** The question a manager chat just answered. */ answered?: string } & Count) | { ok: false; held: Ask } | ({ ok: false; refused: Reason; message: string; began?: true; elsewhere?: true } & Count);
+export type ActResult = ({ ok: true; snap?: Snap; screen?: ScreenView; unconfirmed?: true; proof?: string; asks?: string; run?: RunView; job?: JobView; tidied?: string[]; /** Released, but the agent has to say what becomes of text it typed: the first line of `tidied`. */ undecided?: true; /** The question a manager chat just answered. */ answered?: string } & Count) | { ok: false; held: Ask } | ({ ok: false; refused: Reason; message: string; began?: true; elsewhere?: true } & Count);
 export type Verdict = { go: true } | { ask: Risk; name: string } | { refuse: Reason; what?: string };
 export type State = "unsupported" | "off" | "needs-grant" | "ready" | "working" | "paused" | "asking" | "stopped" | "locked";
 export interface DesktopStatus {
@@ -190,8 +196,8 @@ export type AgentCall = { agent: Agent; do: "see"; image: boolean; area?: { snap
   | { agent: Agent; do: "yes"; /** The id of the question that was read. */ ask: string; why: string }
   // Its own call, so that an older server refuses it whole. A place that is a window comes to the front unless `behind` is given.
   | { agent: Agent; do: "look"; what: "screen"; image?: boolean } | { agent: Agent; do: "look"; what: Place; image: boolean; behind?: string }
-  // close: also what it opened that is in front or holds text it typed.
-  | { agent: Agent; do: "act"; act: Act; claim?: Claim } | { agent: Agent; do: "wait" } | { agent: Agent; do: "release"; close?: true }
+  // close: also what it opened that is in front or holds text it typed. keep: the owner asked for what it opened, so all of it stays.
+  | { agent: Agent; do: "act"; act: Act; claim?: Claim } | { agent: Agent; do: "wait" } | { agent: Agent; do: "release"; close?: true; keep?: true }
   // after: how many done entries the command already has.
   // behind: the running program that is looked at, or that the whole list works in, whatever is in front.
   // look: false when the caller looks itself after its last list, so that no list pays for a look that nobody reads.

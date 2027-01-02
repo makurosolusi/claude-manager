@@ -4,6 +4,7 @@ import { lookText } from "../desktop/desktop.look.ts";
 import { opener } from "../desktop/desktop.opened.ts";
 import { parseSteps } from "../desktop/desktop.steps.ts";
 import { type ActResult, type Agent, type AgentCall, type Reason, type Shown, type Snap, type Step, UNSEEN } from "../desktop/desktop.types.ts";
+import { isClearedText } from "../desktop/desktop.words.ts";
 import type { QuickWhy } from "../voice/quick.types.ts";
 import type { QuickScreen } from "../voice/quick.words.ts";
 import { plainName } from "./desktop.apps.ts";
@@ -211,7 +212,8 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
             const text = todo.get(line);
             if (text === undefined) continue;
             todo.delete(line);
-            (note?.startsWith("sent") ? unsure : did).push(text);
+            if (isClearedText(note)) did.push(`${text} (${note!.slice(0, -1)})`); // how many is the answer
+            else (note?.startsWith("sent") ? unsure : did).push(text);
           }
           if (run.more) {
             if (abort.signal.aborted) return underWay();

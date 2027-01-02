@@ -39,6 +39,8 @@ const LINES: [line: string, en: string, id: string][] = [
   ["window min", "Minimise the window", "Ciutkan jendela"],
   ["window full", "Make the window full screen", "Jadikan jendela layar penuh"],
   ["window close", "Close the window", "Tutup jendela"],
+  ["clear notifications", "Clear all notifications", "Tutup semua notifikasi"],
+  ["clear notifications (Closed 11 notifications, 2 stayed)", "Clear all notifications", "Tutup semua notifikasi"],
 ];
 
 test.each(LINES)("%s", (line, en, id) => {
@@ -51,7 +53,7 @@ test("every verb of the quick answer has words", () => {
   for (const verb of QUICK_STEPS) expect(LINES.some(([line, , id]) => line.startsWith(`${verb} `) && id !== "Satu langkah")).toBe(true);
 });
 
-test.each(["", "  ", "LOOK", "drag a to b", 'click "Save', "click 12", "click", 'fill "rahasia"', 'set "Volume"', "window sideways", "rm -rf /"])("%p is one step, never raw", (line) => {
+test.each(["", "  ", "LOOK", "drag a to b", 'click "Save', "click 12", "click", 'fill "rahasia"', 'set "Volume"', "window sideways", "clear", "clear everything", "rm -rf /"])("%p is one step, never raw", (line) => {
   expect(stepSay(line)).toBe("Satu langkah");
 });
 

@@ -1,7 +1,7 @@
 // The line the composer adds to a message to say what the owner points at (`focusLine`, web/lib/companion.focus.ts), read back
 // and taken out again. Pure: the host and the page both use it.
 import { stripReply } from "./reply.line.ts";
-import { plainPasted } from "../attachments/pasted.text.ts";
+import { plainPasted, splitPasted } from "../attachments/pasted.text.ts";
 
 /** focusLine() as sendWorkspaceMessage puts it: bracketed, last in the message. */
 const TRAILING_LINE = /(?:^|\n\n)\[(Owner (is|may be) pointing at: ([^"\n]+) "([^"\n]*)" on \/\S* \(ref [^\n]*\))\]$/;
@@ -51,3 +51,20 @@ function withoutAdded(words: string): string {
  * reply block. Long pastes stand as their plain text, which is not cleaned.
  */
 export const stripPointing = (text: string): string => plainPasted(text, withoutAdded);
+
+/** Where a stored message lost its middle (`ownerSaid`, host/owner.words.ts). */
+const GAP = "\n…\n";
+const PASTE_END = /(?:^|\n)<\/pasted_content>/, PASTE_START = /^<pasted_content(?:[ \t][^<>\n]*)?>\n/m;
+
+/**
+ * Only what he typed: as `stripPointing`, and every long paste gone too. Behind a cut the text is his again, a "don't" may stand
+ * there; only when a paste ends there without having begun there is it still that paste.
+ */
+export function typedWords(text: string): string {
+  const typed = (part: string): string => withoutAdded(splitPasted(part).words);
+  const gap = text.lastIndexOf(GAP);
+  if (gap < 0) return typed(text);
+  const tail = text.slice(gap + GAP.length), end = PASTE_END.exec(tail), start = PASTE_START.exec(tail);
+  const inPaste = end !== null && (start === null || end.index < start.index);
+  return [typed(text.slice(0, gap)), typed(inPaste ? tail.slice(end.index + end[0].length) : tail)].filter(Boolean).join(GAP);
+}

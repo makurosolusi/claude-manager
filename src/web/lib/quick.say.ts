@@ -31,6 +31,7 @@ const STEP = words(
         min: "Minimise the window", full: "Make the window full screen", close: "Close the window", front: "Bring the window to the front",
         move: "Move the window", size: "Resize the window",
       } satisfies Record<WindowOp, string>,
+      clear: () => "Clear all notifications",
     } satisfies Record<Verb, unknown>,
     shortcut: {
       "cmd+c": "Copy", "cmd+x": "Cut", "cmd+v": "Paste", "cmd+z": "Undo", "cmd+shift+z": "Redo", "cmd+a": "Select all",
@@ -54,6 +55,7 @@ const STEP = words(
         min: "Ciutkan jendela", full: "Jadikan jendela layar penuh", close: "Tutup jendela", front: "Bawa jendela ke depan",
         move: "Pindahkan jendela", size: "Ubah ukuran jendela",
       },
+      clear: () => "Tutup semua notifikasi",
     },
     shortcut: {
       "cmd+c": "Salin", "cmd+x": "Potong", "cmd+v": "Tempel", "cmd+z": "Batalkan", "cmd+shift+z": "Ulangi", "cmd+a": "Pilih semua",
@@ -151,7 +153,7 @@ function thing(line: string): string | null {
       const at = target(rest);
       return at?.after.length ? at.name : null;
     }
-    case "type": case "key": case "window": return null;
+    case "type": case "key": case "window": case "clear": return null;
     default:
       verb satisfies never;
       return null;
@@ -165,6 +167,7 @@ function read(line: string, before: string[]): string | null {
   const t = STEP();
   switch (verb) {
     case "type": return rest.length ? t.verb.type() : null;
+    case "clear": return rest[0]?.v === "notifications" ? t.verb.clear() : null;
     case "key": return rest[0]?.v ? (shortcutSay(rest[0].v, before) ?? t.verb.key(keysSay(rest[0].v))) : null;
     case "app": case "menu": return rest[0]?.v ? t.verb[verb](rest[0].v) : null;
     case "window": {

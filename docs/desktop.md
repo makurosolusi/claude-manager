@@ -43,16 +43,23 @@ follows, a second look at the picture checks that; you are asked only when that 
 What you ordered yourself goes without a question. When a risky step would ask you, your own messages to that agent are read first: the newest 12 of the
 last 24 hours, or the words of your quick order. If one of them asks for exactly this step, such as "send Rina that 7 is fine" before the press on Send, it goes, and the
 audit says that you ordered it. Your words are never written there. Asking only to look, draft or check is no order, and an order you took back does not count.
-When it is not sure, or there is no answer within 6 seconds, you are asked. Each step is checked anew. Paying, files an agent pastes, opens or saves, drawings,
-steps in claude-manager's own window and `desktop` commands from your own shell always ask as described here.
+A long text you pasted is not read as your order either. An order for one thing counts once; an order for all of them counts until each is done. After your No only
+a newer message of yours can order that step again. For this, what was done on your word and what you said No to is kept for 24 hours for each chat, on this computer
+and without the text that was typed; the browser reads the same list.
+A file you ordered yourself ("send report.pdf to Budi") goes without a question too, when the agent chooses it with `file` in the Open window of the program: only then the
+step says which file it is. You must have named it, attached it to your message or described it so that its name fits. The press on Send after it is checked by itself.
+When it is not sure, or there is no answer within 6 seconds, you are asked. Each step is checked anew. Paying, an amount of money beside the button (unless the step
+deletes, leaves or runs something), files an agent pastes, drags into another program or saves in one of the places below, a file chosen from such a place or with a path
+longer than 300 characters, other steps in an Open or Save window, drawings, steps in claude-manager's own window and `desktop` commands from your own shell always ask as
+described here.
 
 You choose what is asked:
 
-| Ask me before | What it does |
+| When does the agent ask first? | What it does |
 |---|---|
-| Risky things I did not ask for (default) | As described here |
-| Everything risky or unknown | Every step nobody can name is asked too, without a second look, and so is what you ordered yourself |
-| Nothing | Nothing is asked. Password fields and windows no agent may touch stay refused, and claude-manager's own window still asks, because a press there could change this very setting |
+| Only risky steps you did not ask for (default) | As described here |
+| Every risky step | Every step nobody can name is asked too, without a second look, and so is what you ordered yourself |
+| Almost never | Nothing is asked. Password fields and windows no agent may touch stay refused, and claude-manager's own window still asks, because a press there could change this very setting |
 
 An agent also asks before it
 
@@ -183,7 +190,7 @@ wait "Rina"
 ```
 
 The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `fill`, `type`, `key`, `check`, `uncheck`,
-`select`, `caret`, `set`, `pick`, `menu`, `scroll`, `drag`, `draw`, `wait`, `window`, `file` and `read`. A step names its button or field as `see` shows it.
+`select`, `caret`, `set`, `pick`, `menu`, `scroll`, `drag`, `draw`, `wait`, `window`, `file`, `read` and `clear`. A step names its button or field as `see` shows it.
 
 - `type "Report"` types where the keyboard is. When no text field has it yet, as just after `menu "File > New Folder"`, it waits up to
   2 seconds for one. If a list, a button or another control that takes no text still has it then, the step is refused and you are not
@@ -210,6 +217,9 @@ The steps are `app`, `click`, `double`, `triple`, `right`, `middle`, `hover`, `f
   window called Letter. With `--behind` it stays behind; once it closes, the steps go back to the window before.
 - `click "Notes" in dock`, `in menubar`, `in desktop` and `in notifications` count for that one step. After a program is
   opened from the Dock or from Spotlight (`key cmd+space`, `type "Notes"`, `key enter`), the list goes on in it.
+- `clear notifications` closes every notification on the right of the screen, also with `--behind`. It stands alone on its line.
+  You are asked first, unless you ordered it in your own message or chose that nothing asks. The answer says how many closed and how
+  many stayed; what they say is not kept anywhere. The windows in which macOS asks for a permission are never touched.
 - When macOS hides the Dock or the menu bar by itself, both are listed and pressed as if they showed. For hovering, a double
   click or a drop on an icon the pointer waits at the edge of the screen until they are out, at most 2 seconds; if they do not
   come, nothing is done and the agent is told so.
@@ -253,7 +263,18 @@ be done ends the list, and the command says which one it was.
 | `claude-manager desktop key cmd+s --snap <id>` | Presses keys |
 | `claude-manager desktop file "~/Pictures/a.png" --snap <id>` | Answers the Open or Save window in front |
 | `claude-manager desktop wait` | Waits while you are asked, have the mouse, or another agent works |
-| `claude-manager desktop release` | Frees the Mac for the next agent |
+| `claude-manager desktop release` | Frees the Mac for the next agent and closes what the agent opened |
+| `claude-manager desktop release --close` | The same for a trial: also closes what is in front or holds text the agent typed |
+| `claude-manager desktop release --keep` | The same for what you asked for: what the agent opened stays |
+
+Windows that still hold text the agent typed are not closed on a guess. `release` frees the Mac, names them and ends
+with exit code 1, and the agent has to decide: was it a trial (`--close`), or did you ask for it (`--keep`)? When an
+agent does not release, its empty windows are closed 10 minutes after its last command. For those with text that nobody
+decided about, its chat gets one note, which it reads with its next message or command. They stay known as long as they
+are open and the dashboard runs, so `--close` still works later. Once the agent does another step after a release that named them, they
+belong to earlier work: a later `--close` leaves them open and names them once. Typed text is dropped only when it is certain that you did
+not touch the window; otherwise the window stays and the answer says so. A window you used is yours: nobody has to
+decide about it. After a Stop, or when Hands-free is turned off, all of this is forgotten and the windows stay.
 
 A step counts as done once it went out; the helper does not judge whether the program did what was meant. At the end of
 the list it shows the window as it is now, and the agent reads there what happened. When nothing differs from its last
@@ -266,4 +287,4 @@ so look before you send the step again.
 A `desktop job` ends by itself when nobody asks about it for a minute (an open question to you does not count), so
 a stopped chat leaves nothing clicking. What the job's session reports is marked as data: it may quote the screen.
 
-Exit codes: 0 done or sent, 75 try later, 1 refused.
+Exit codes: 0 done or sent, 75 try later, 1 refused, or released while typed text still waits for a decision.

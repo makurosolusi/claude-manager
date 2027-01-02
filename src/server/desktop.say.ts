@@ -10,7 +10,7 @@ import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 /** The page's own sentence (SAY in src/web/lib/desktop.ts, which needs React); test/desktop.broker.test.ts keeps them equal. */
 const CARD = words(
   {
-    verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", set: "Set", select: "Select text in", pick: "Choose in", choose: "Choose", window: "Close the window", file: "Use a file in" } satisfies Record<Act["verb"], string>, // only closing a window is ever asked
+    verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", set: "Set", select: "Select text in", pick: "Choose in", choose: "Choose", window: "Close the window", file: "Use a file in", clear: "Clear all notifications" } satisfies Record<Act["verb"], string>, // only closing a window is ever asked
     /** Where the verb above needs a name after it. */
     bare: { type: "Type", fill: "Type", hover: "Point", draw: "Draw", set: "Set a control", select: "Select text", pick: "Choose", window: "Close a window", file: "Use a file" } as Partial<Record<Act["verb"], string>>,
     question: (verb: string, name: string, app: string) => `${verb} "${name}" in ${app}?`,
@@ -20,7 +20,7 @@ const CARD = words(
     nothing: "Let agents do everything without asking?",
   },
   {
-    verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", set: "Atur", select: "Pilih teks di", pick: "Pilih di", choose: "Pilih", window: "Tutup jendela", file: "Pakai file di" },
+    verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", set: "Atur", select: "Pilih teks di", pick: "Pilih di", choose: "Pilih", window: "Tutup jendela", file: "Pakai file di", clear: "Tutup semua notifikasi" },
     bare: { type: "Ketik", fill: "Ketik", hover: "Arahkan", draw: "Gambar", set: "Atur kontrol", select: "Pilih teks", pick: "Pilih", window: "Tutup jendela", file: "Pakai file" },
     question: (verb, name, app) => `${verb} "${name}" di ${app}?`,
     nameless: (verb, app) => `${verb} di ${app}?`,
@@ -61,8 +61,8 @@ const NEXT: Partial<Record<Reason, string>> = {
 
 export type Refusal = Extract<ActResult, { refused: Reason }>;
 
-/** The helper says `typed` for the presses of a key too. */
-export const countOf = (verb: Act["verb"] | undefined, n: number | undefined): Count => (n === undefined ? {} : verb === "key" ? { presses: n } : { typed: n });
+/** The helper says `typed` for the presses of a key and the notifications closed too; those last are told in words of their own. */
+export const countOf = (verb: Act["verb"] | undefined, n: number | undefined): Count => (n === undefined || verb === "clear" ? {} : verb === "key" ? { presses: n } : { typed: n });
 /** Only the counts that are there, out of whatever holds them. */
 export const counted = ({ typed, presses }: Count): Count => ({ ...(typed === undefined ? {} : { typed }), ...(presses === undefined ? {} : { presses }) });
 
@@ -84,6 +84,33 @@ export const halfDone = (count: Count = {}): Refusal => ({
   message: `The ${DESKTOP_NAME} helper stopped answering during the action, so part of it may be done. Run \`desktop see\` and check before you do anything else.`,
   ...counted(count),
 });
+
+export const CLOSE_TOO = "claude-manager desktop release --close";
+export const KEEP_IT = "claude-manager desktop release --keep";
+/** Names in the note to a chat: it is one line of the alert queue, cut at ALERT_TEXT_MAX, and how to decide must stay whole. */
+const NOTE_NAMES_MAX = 95;
+/** What an agent opened and typed in, and has not decided about. `name`: its title in quotes, or what it is. */
+export interface Undecided { name: string; kind: "window" | "tab"; app: string }
+
+const howMany = (all: readonly Undecided[]): string => `${all.length} ${all.every((u) => u.kind === "tab") ? "tab" : "window"}${all.length > 1 ? "s" : ""}`;
+const named = ({ name, app }: Undecided): string => `${name} in ${app}`;
+
+/** The answer to a release that leaves it to the agent what becomes of its text. */
+export const undecidedText = (all: readonly Undecided[]): string =>
+  `Released, but ${howMany(all)} still hold${all.length > 1 ? "" : "s"} text you typed: ${all.map(named).join(", ")}. Was it a trial? ${CLOSE_TOO}. Did the owner ask for it? ${KEEP_IT}.`;
+
+/** The one note to its chat when nobody decided. */
+export function leftNote(all: readonly Undecided[]): string {
+  const [first, ...others] = all.map(named);
+  let names = cut(first ?? "", NOTE_NAMES_MAX - 15), shown = 1; // room for "and 99 more"
+  for (const next of others) {
+    if (`${names}, ${next}`.length > NOTE_NAMES_MAX - 15) break;
+    names += `, ${next}`;
+    shown++;
+  }
+  const more = all.length - shown, them = all.length > 1 ? "them" : "it";
+  return `You left ${howMany(all)} open on the Mac with text you typed: ${names}${more > 0 ? ` and ${more} more` : ""}. Close ${them} (release --close) or say that the owner asked for ${them} (release --keep).`;
+}
 
 /** Sentences that send the agent to a command. */
 const COMMANDS = / ?(?:Run `(?:claude-manager )?desktop [^.]*|Correct it and run the command again)\./g;

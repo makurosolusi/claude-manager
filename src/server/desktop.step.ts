@@ -157,11 +157,14 @@ const LINE_MAX_MS = 57_000;
 const ACT_MS = 9_000, HELPER_EXTRA_MS = 1_000;
 /** What one more press of a repeated key may take. */
 const KEY_AGAIN_MS = 80;
+/** The time the helper takes for `clear` on top (native/desktop/Clear.swift): it closes them stack by stack. */
+export const CLEAR_MS = 10_000;
 /** The limit of an action: a step that is meant to last gets that time on top. A drawing has its own (`ActOptions.send`). */
 export function actLimitMs(act: Act): number {
   if (act.verb === "click") return ACT_MS + (act.ms ?? 0) * (act.count ?? 1);
   if (act.verb === "drag") return ACT_MS + (act.pauseMs ?? 0);
   if (act.verb === "key") return ACT_MS + (act.ms ?? 0) + (act.times ?? 0) * KEY_AGAIN_MS;
+  if (act.verb === "clear") return ACT_MS + CLEAR_MS;
   return ACT_MS;
 }
 const NO_END = "One of the two ends of the drag is not there. Look at both places with `desktop see --in`.";
@@ -778,6 +781,14 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
     }
   }
 
+  /** Every notification, wherever the list works: no window is looked for, raised or bound, and the steps after it go on where they were. */
+  async function clearing(job: Job): Promise<Stepped> {
+    const no = ended(job);
+    if (no) return { why: no };
+    const r = await host.act(job.turn, { verb: "clear", snap: "notifications" });
+    return r.ok ? { note: r.note } : { why: r };
+  }
+
   /** One step. Its place, the rules and the Mac's state are looked at anew, whatever the step before it found. `ahead`: the steps after it. */
   async function step(job: Job, s: Step, ahead: Step[]): Promise<Stepped> {
     if (job.due || !writesOn(s)) delete job.wrote;
@@ -785,6 +796,7 @@ export function createStepper(host: StepHost, sleep: (ms: number) => Promise<voi
       delete job.due;
       return app(job, s.name);
     }
+    if (s.do === "act" && s.act.verb === "clear") return clearing(job);
     if (s.do === "act" && s.end) return across(job, s, s.end);
     const zone = zoneOf(s, host.lookedOn(job.turn, job.snap));
     const r = zone && s.do !== "front" ? await inZone(job, s, zone) : await inWindow(job, s, ahead);

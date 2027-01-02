@@ -46,8 +46,8 @@ function asked(origin: string, wants = ""): { detail?: string } {
 
 /** The words of the Desktop items: what a question is about to do ("other" for a verb this page does not know), and the macOS permissions. */
 const DESKTOP = words<Record<string, string>>(
-  { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", set: "Set", select: "Select text in", pick: "Choose in", choose: "Choose", window: "Close the window", file: "Use a file in", other: "Use", ax: "Accessibility", screen: "Screen Recording" },
-  { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", set: "Atur", select: "Pilih teks di", pick: "Pilih di", choose: "Pilih", window: "Tutup jendela", file: "Pakai file di", other: "Pakai", ax: "Aksesibilitas", screen: "Perekaman Layar" },
+  { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", set: "Set", select: "Select text in", pick: "Choose in", choose: "Choose", window: "Close the window", file: "Use a file in", clear: "Clear all notifications", other: "Use", ax: "Accessibility", screen: "Screen Recording" },
+  { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", set: "Atur", select: "Pilih teks di", pick: "Pilih di", choose: "Pilih", window: "Tutup jendela", file: "Pakai file di", clear: "Tutup semua notifikasi", other: "Pakai", ax: "Aksesibilitas", screen: "Perekaman Layar" },
 );
 /** The verbs that need another word when nothing is named. */
 const DESKTOP_BARE = words<Record<string, string>>(

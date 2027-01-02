@@ -7,22 +7,22 @@ import { Panel } from "@/components/panel.tsx";
 
 const SAY = words(
   {
-    title: "Ask me before", byDefault: "default",
+    title: "When does the agent ask first?", byDefault: "default",
     /** Names the card's own button (native/desktop/Card.swift). */
     onCard: "Click Yes on the card that appeared on this Mac.",
     choice: {
-      risky: ["Risky things I did not ask for", "Sending, calling, posting, deleting, signing out, giving access or running a command goes without a question when your own message asked for it. Paying always asks."],
-      unknown: ["Everything risky or unknown", "Also what you asked for yourself, and buttons that do not say what they do. That means more questions."],
-      nothing: ["Nothing", "Agents send, pay and delete without asking. Password fields and password managers stay closed, and in claude-manager's own window agents still ask."],
+      risky: ["Only risky steps you did not ask for", "Your order is enough: the agent just does it, such as sending, deleting, answering a dialog or clearing all notifications. Still asked: payments, and risky steps you did not ask for or that are not clear."],
+      unknown: ["Every risky step", "The agent always asks first, even when you gave the order. Also for buttons that do not say what they do."],
+      nothing: ["Almost never", "The agent sends, pays and deletes right away. It still asks only in claude-manager's own window. Password fields and password apps stay closed."],
     } satisfies Record<AskChoice, [string, string]>,
   },
   {
-    title: "Tanya saya sebelum", byDefault: "bawaan",
+    title: "Kapan agent bertanya dulu?", byDefault: "bawaan",
     onCard: "Klik Ya di kartu yang muncul di layar Mac ini.",
     choice: {
-      risky: ["Hal berisiko yang tidak saya minta", "Mengirim, menelepon, menerbitkan, menghapus, keluar dari akun, memberi akses, atau menjalankan perintah berjalan tanpa bertanya kalau pesan Anda sendiri memintanya. Membayar selalu ditanyakan."],
-      unknown: ["Semua yang berisiko atau tidak dikenal", "Juga yang Anda minta sendiri, dan tombol yang tidak menyebut kegunaannya. Pertanyaannya jadi lebih sering."],
-      nothing: ["Tidak ada", "Agent mengirim, membayar, dan menghapus tanpa bertanya. Kolom password dan pengelola password tetap tertutup, dan di jendela claude-manager sendiri agent tetap bertanya."],
+      risky: ["Hanya langkah berisiko yang tidak Anda minta", "Perintah Anda sudah cukup: agent langsung mengerjakannya, misalnya mengirim, menghapus, menjawab dialog, atau menutup semua notifikasi. Yang tetap ditanyakan: pembayaran, dan langkah berisiko yang tidak Anda minta atau belum jelas."],
+      unknown: ["Setiap langkah berisiko", "Agent selalu bertanya dulu, walaupun Anda yang menyuruh. Juga untuk tombol yang tidak jelas gunanya."],
+      nothing: ["Hampir tidak pernah", "Agent langsung mengirim, membayar, dan menghapus. Hanya di jendela claude-manager agent tetap bertanya. Kolom dan aplikasi password tidak dibuka."],
     },
   },
 );
@@ -36,7 +36,7 @@ export function DesktopChoice({ asks, busy, here, choosing, onChoose }: { asks: 
   const [pressed, setPressed] = useState<AskChoice | null>(null);
   const shown = (busy && pressed) || asks;
   return (
-    <Panel icon={ShieldQuestion} title={t.title}>
+    <Panel icon={ShieldQuestion} title={t.title} lead>
       <div className="grid gap-2 md:grid-cols-3" role="radiogroup" aria-label={t.title}>
         {ASK_CHOICES.map((c) => (
           <Choice key={c} name="desktop-ask" checked={shown === c} disabled={busy} title={t.choice[c][0]} badge={c === "risky" ? t.byDefault : undefined}

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { CliError } from "../src/cli.error.ts";
 import { ChatProcess } from "../src/host/chat.process.ts";
 import type { HostState } from "../src/host/host.types.ts";
+import { ownerSaid } from "../src/host/owner.words.ts";
 import { managerStatus } from "../src/web/lib/managers.status.ts";
 import { one, projectIn, regs, setup, T0 } from "./manager.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -57,6 +58,17 @@ describe("the line for a free place", () => {
     await Bun.sleep(50);
     expect(next.cmds).toHaveLength(2);
   }, 15_000);
+
+  test("his words keep the time he sent them, not the time the message leaves the line", async () => {
+    const s = await onePlace();
+    await send(s, s.b, "u-b");
+    const sent = ownerSaid(s.b);
+    expect(sent.map((w) => w.text)).toEqual(["say u-b"]);
+    await Bun.sleep(20);
+    await s.reg.stop(s.a);
+    await s.until(() => (one(s.reg, s.b).status === "working" ? true : undefined), "b at work");
+    expect(ownerSaid(s.b)).toEqual(sent);
+  });
 
   test("taken back or stopped, it leaves the line and never starts", async () => {
     const s = await onePlace();

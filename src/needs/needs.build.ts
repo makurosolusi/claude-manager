@@ -155,7 +155,7 @@ function browserEntry(b: NeedsSources["browsers"][number]): Entry {
 }
 
 /** The words of host.say.ts for what a Desktop question is about to do, and for the macOS permissions. */
-const DESKTOP_VERB: Record<Act["verb"], string> = { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", set: "Set", select: "Select text in", pick: "Choose in", choose: "Choose", window: "Close the window", file: "Use a file in" };
+const DESKTOP_VERB: Record<Act["verb"], string> = { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", set: "Set", select: "Select text in", pick: "Choose in", choose: "Choose", window: "Close the window", file: "Use a file in", clear: "Clear all notifications" };
 /** The verbs that need another word when nothing is named. */
 const DESKTOP_BARE: Partial<Record<Act["verb"], string>> = { type: "Type", fill: "Type", hover: "Point", draw: "Draw", set: "Set a control", select: "Select text", pick: "Choose", window: "Close a window", file: "Use a file" };
 const DESKTOP_GRANT: Record<string, string> = { ax: "Accessibility", screen: "Screen Recording" };

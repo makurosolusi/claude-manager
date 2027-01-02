@@ -82,7 +82,7 @@ test("2: lines that come while the first runs go together as one next list", asy
   await q.run(order.end());
 });
 
-for (const bad of ['read "x"', "click 5,5"]) {
+for (const bad of ['read "x"', "click 5,5", "clear", "clear everything"]) {
   test(`3: ${bad} is a bad line: its list is not sent, later lines are left too`, async () => {
     const q = quick();
     const order = q.steps.order();
@@ -623,6 +623,20 @@ test("a look does not release the Mac under an order that holds it", async () =>
   expect(q.sent("release")).toHaveLength(0);
   expect((await q.run(order.end())).did).toEqual(['click "One"']);
   expect(q.sent("release")).toHaveLength(1);
+});
+
+test("a spoken clear notifications goes by his order, and what was done says how many", async () => {
+  const r = makeRig();
+  const q = quick(r, { agent: (call, signal, words) => r.broker.agent(call, signal, words) });
+  let there = 13;
+  r.rig.on.hello = () => ({ version: "1", grants: { ax: true, screen: true }, speaks: 4 });
+  r.rig.on.probe = () => ({ probe: { ...probeOf("", { bundleId: "com.apple.notificationcenterui", title: "", hash: "clear-notifications" }), notifications: there } });
+  r.rig.on.act = () => ((there = 2), { outcome: "done", typed: 11 });
+  r.rig.asked.word = "asked";
+  const order = q.steps.order({ words: () => "tutup semua notifikasi" });
+  order.add("clear notifications");
+  expect(await q.run(order.end())).toMatchObject({ did: ["clear notifications (Closed 11 notifications, 2 stayed)"], unsure: [], left: [], failed: null });
+  expect([pressed(r), r.rig.count("card")]).toEqual([1, 0]);
 });
 
 test("a risky step goes by the words of the order it belongs to, and the next order has its own (T-2812)", async () => {

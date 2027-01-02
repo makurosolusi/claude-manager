@@ -1,5 +1,6 @@
 import { auditBrowser } from "../browser/browser.audit.ts";
 import { answerGate } from "../browser/browser.gate.ts";
+import { keepStep } from "../browser/browser.ordered.ts";
 import { isSessionId, readSession, updateSession, type StoredSession } from "../browser/browser.registry.ts";
 import type { BrowserAsk, BrowserCursor,BrowserGate, OwnerPoint } from "../browser/browser.types.ts";
 import type { Caller } from "../control/control.caller.ts";
@@ -18,12 +19,21 @@ export const GATE_RE = /^\/api\/browser\/sessions\/([^/]+)\/gate$/;
 export function handsView(s: StoredSession): { cursor: BrowserCursor | null; gate: BrowserGate | null; pointed: OwnerPoint | null; ask: BrowserAsk | null; deviceNote: string | null } {
   const hide = isPrivacy();
   const cursor = s.cursor ? { ...s.cursor, label: hide ? "" : s.cursor.label } : null;
-  const gate = s.gate && s.gate.answer === null ? { ...s.gate, key: "", name: hide ? "" : s.gate.name } : null;
+  const gate = s.gate && s.gate.answer === null ? { ...s.gate, key: "", name: hide ? "" : s.gate.name, about: undefined } : null;
   const pointed = s.pointed ? { ...s.pointed, text: hide ? "" : s.pointed.text } : null;
   return { cursor, gate, pointed, ask: s.ask ?? null, deviceNote: s.deviceNote ?? null };
 }
 
 const CHANGED = "The question changed before your answer arrived. Read the new one and answer again.";
+
+/** His No counts for the chat's later sessions and for the desktop too. His answer stands also when this cannot be written. */
+async function keepNo({ chat, does, place }: NonNullable<BrowserGate["about"]>, now: number): Promise<void> {
+  try {
+    await keepStep(chat, { how: "no", does, place }, now);
+  } catch (err) {
+    console.error(`browser: keep the owner's No for ${chat}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
 
 /**
  * Records the answer; 400 on a bad body, 404 for no such session, 409 when nothing waits for an answer, a yes could be the
@@ -48,7 +58,8 @@ export async function gateRoute(id: string, body: unknown, host: string, caller:
   if (!rec) return fail(STATUS.notFound, `browser session ${id} was closed`);
   if (changed) return fail(STATUS.conflict, CHANGED, "question-changed");
   if (!answered) return fail(STATUS.conflict, `nothing in ${id} waits for your answer`, "not-waiting");
-  const verb = rec.gate?.verb ?? "";
+  const verb = rec.gate?.verb ?? "", about = rec.gate?.about;
+  if (!allow && about) await keepNo(about, now);
   auditBrowser({ verb: "gate", decision: allow ? "allow" : "deny", session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: caller.id, by: caller.id, note: `${allow ? "yes" : "no"}:${verb}` });
   return Response.json({ gate: { verb, answer: rec.gate?.answer ?? null } });
 }

@@ -1,6 +1,6 @@
 import { isBlank, opener, siteAhead } from "../desktop/desktop.opened.ts";
 import type { Step } from "../desktop/desktop.types.ts";
-import { CLOSE_TOO, type createRecord, isBrowser, quoted, type RecordHost, VOICE } from "./desktop.record.ts";
+import { CLOSE_TOO, type createRecord, isBrowser, KEEP_IT, quoted, type RecordHost, VOICE } from "./desktop.record.ts";
 import { refusal } from "./desktop.say.ts";
 import type { Job, Stepped } from "./desktop.step.ts";
 
@@ -42,6 +42,6 @@ export function createReuse(host: RecordHost, { opened, whole, note, look, find 
     const all = host.deps.windows(false);
     const typed = mine.filter((e) => e.wrote && all?.some((w) => w.id === e.windowId)).length;
     if (typed < TYPED_MAX) return null;
-    return instead({ done: { why: { ...refusal("bad-input"), message: `You left ${typed} windows with your text open in ${now.app}. Work in one of them, or close them with "${CLOSE_TOO}". Nothing was sent.` } } });
+    return instead({ done: { why: { ...refusal("bad-input"), message: `You left ${typed} windows with your text open in ${now.app}. Work in one of them, close them with "${CLOSE_TOO}", or, when the owner asked for them, say "${KEEP_IT}". Nothing was sent.` } } });
   };
 }

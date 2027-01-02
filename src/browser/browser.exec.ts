@@ -103,7 +103,7 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
     // Cursor, yes-gate and narration for a verb on one element (browser.act.ts); held or refused actions stop here. Its probe
     // also says whether plain typing goes into a password field. Typing a secret makes no extra call: its path stays exactly
     // the audited one (browser.secret.ts).
-    const act: BeforeAction = readOnly || secret !== undefined ? {} : await beforeAction(id, verb, typing ? [typing.selector] : parsed.rest.slice(parsed.verbAt + 1), typeCheck, deps);
+    const act: BeforeAction = readOnly || secret !== undefined ? {} : await beforeAction(id, verb, typing ? [typing.selector] : parsed.rest.slice(parsed.verbAt + 1), typeCheck, deps, caller);
     const password = typeCheck ? (act.password ?? (await typeCheck())) : false;
     // A click he was asked about reads in history by the name the question used; no other page text goes there.
     if (verb === "click" && act.asked) arg = act.asked;

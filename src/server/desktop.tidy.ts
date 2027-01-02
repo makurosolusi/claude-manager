@@ -2,9 +2,10 @@ import { HelperError } from "../desktop/desktop.client.ts";
 import { protectedApp } from "../desktop/desktop.gate.ts";
 import { mayDrop, type Opened, plan } from "../desktop/desktop.opened.ts";
 import type { Agent, Snap } from "../desktop/desktop.types.ts";
-import { errorText } from "./desktop.deps.ts";
-import { CLOSE_TOO, createRecord, FORGOT_MS, quoted, type RecordHost } from "./desktop.record.ts";
+import { type BrokerDeps, errorText } from "./desktop.deps.ts";
+import { createRecord, FORGOT_MS, quoted, type RecordHost } from "./desktop.record.ts";
 import { createReuse } from "./desktop.reuse.ts";
+import { CLOSE_TOO, leftNote, type Undecided, undecidedText } from "./desktop.say.ts";
 import { pinned, type Turn } from "./desktop.step.ts";
 
 // Closes what an agent opened (docs/plans/desktop-reuse-tidy-2026-12.md, brief 2). A missing fact closes nothing: a window left open
@@ -19,6 +20,7 @@ const SAVE: readonly string[] = ["Save", "Save…", "Simpan", "Simpan…"];
 const CANCEL: readonly string[] = ["Cancel", "Batal"];
 
 export interface TidyHost extends RecordHost {
+  deps: RecordHost["deps"] & Pick<BrokerDeps, "tell">;
   /** Tidies up for an agent that did not release. Without effect while that is not possible. */
   late(agent: Agent): Promise<void>;
 }
@@ -56,7 +58,7 @@ export function createTidy(host: TidyHost) {
     if (stopped()) return;
     const front = await look(bare);
     if (!front) return;
-    const todo = opened.of(agent.id).filter((e) => close || !e.told).sort((a, b) => Number(a.kind === "tab") - Number(b.kind === "tab"));
+    const todo = opened.of(agent.id).filter((e) => (close ? !earlier(e) : !e.told)).sort((a, b) => Number(a.kind === "tab") - Number(b.kind === "tab"));
     for (const e of todo) {
       if (stopped()) break;
       const pin: Turn = { ...bare, pid: e.pid, app: e.app, behind: { pid: e.pid, windowId: e.windowId } };
@@ -66,7 +68,8 @@ export function createTidy(host: TidyHost) {
         if (end === "closed") report.closed[e.kind]++;
       } else if (!stopped()) {
         e.told = true;
-        report.left.push(left(e, end === "front", close));
+        if (close) e.decided = true;
+        if (close || !undecided(e)) report.left.push(left(e, end === "front", close));
       }
     }
     const now = top();
@@ -153,33 +156,70 @@ export function createTidy(host: TidyHost) {
     return end;
   }
 
+  const nameOf = ({ title, kind }: Opened): string => (title ? quoted(title) : `a ${kind}`);
   function left(e: Opened, inFront: boolean, close: boolean): string {
-    const { kind, title, app, his, wrote } = whole(e);
-    /** --close would not drop its text either. */
-    const stays = wrote && kind === "window" && planFor(e, e, null, true) !== "discard";
+    const { kind, app, his, wrote } = whole(e);
     const more = his ? ", the owner or another agent may have used it."
-      : stays ? `${close ? "" : ", with text you typed"}. It may also hold text of the owner, so nothing in it is dropped.`
-      : close ? "." : wrote ? `, with text you typed. If it was only a test: ${CLOSE_TOO}` : inFront ? `, in front. If the owner did not ask for it: ${CLOSE_TOO}` : ".";
-    return `Left open: ${title ? quoted(title) : `a ${kind}`} in ${app}${more}${standing.has(e) ? " Its question before closing may still be on the screen: look, and cancel it." : ""}`;
+      : close && earlier(e) ? ", with text you typed before your last release. If the owner does not want it, close it by itself."
+      : close && wrote && kind === "window" && planFor(e, e, null, true) !== "discard" ? ". It may also hold text of the owner, so nothing in it is dropped."
+      : !close && inFront ? `, in front. If the owner did not ask for it: ${CLOSE_TOO}` : ".";
+    return `Left open: ${nameOf(e)} in ${app}${more}${standing.has(e) ? " Its question before closing may still be on the screen: look, and cancel it." : ""}`;
   }
+
+  /** Text of the agent stands there, nobody else used it, and the agent has not said what becomes of it. */
+  function undecided(e: Opened): boolean {
+    const { wrote, his } = whole(e);
+    return wrote && !his && !e.decided;
+  }
+  /** Its text is of the work before the last release: `release --close` leaves it. */
+  const earlier = (e: Opened): boolean => e.past === "before" && whole(e).wrote;
+  /** Those of this agent that are still on the Mac. */
+  function still(agent: string): Opened[] {
+    const all = host.deps.windows(false);
+    return opened.of(agent).filter((e) => !all || all.some((w) => w.id === e.windowId));
+  }
+  /** A tab in a window that is named itself is not named again. */
+  const toName = (all: Opened[]): Undecided[] =>
+    all.filter((e) => e.kind === "window" || !all.some((o) => o.kind === "window" && o.windowId === e.windowId)).map((e) => ({ name: nameOf(e), kind: e.kind, app: e.app }));
+
   /** What the agent reads after its release, also of what there was no time for. */
-  function words(agent: string, report: Report): string[] {
+  function words(agent: string, report: Report, close: boolean): { lines: string[]; undecided: boolean } {
     const { window, tab } = report.closed;
     const counts = ([["window", window], ["tab", tab]] as const).filter(([, n]) => n > 0).map(([what, n]) => `${n} ${what}${n > 1 ? "s" : ""}`);
-    return [...(counts.length ? [`Closed ${counts.join(" and ")} you had opened.`] : []), ...report.left, ...open(agent).map((e) => left(e, false, true))];
+    const now = still(agent), ask = close ? [] : now.filter(undecided);
+    const rest = now.filter((e) => !ask.includes(e) && (!e.told || undecided(e)));
+    const lines = [...(ask.length ? [undecidedText(toName(ask))] : []), ...(counts.length ? [`Closed ${counts.join(" and ")} you had opened.`] : []), ...report.left, ...rest.map((e) => left(e, false, true))];
+    if (close) for (const e of rest.filter(earlier)) e.told = e.decided = true; // named once
+    return { undecided: ask.length > 0, lines };
+  }
+
+  const unnoted = (agent: string) => still(agent).filter((e) => undecided(e) && !e.noted);
+  /** Reminds its chat of the text nobody decided about, once for each window. It needs no free Mac. */
+  function note(agent: string) {
+    const all = unnoted(agent);
+    if (!all.length) return;
+    try {
+      host.deps.tell(agent, leftNote(toName(all)));
+      all.forEach((e) => (e.noted = true));
+    } catch (err) {
+      console.error(`desktop: tell ${agent} what it left open: ${errorText(err)}`); // tried again with the next round
+    }
   }
 
   /** The agent is still at work: what it opened stays for as long again. */
   function renew(agent: Agent, ms = FORGOT_MS, tries = 0) {
     timers.get(agent.id)?.();
     timers.delete(agent.id);
-    if (!open(agent.id).length) return;
+    const ask = unnoted(agent.id).length > 0;
+    if (!ask && !open(agent.id).length) return;
+    if (ask && !tries) record.undecided();
     timers.set(agent.id, host.deps.after(ms, async () => {
       timers.delete(agent.id);
-      await host.late(agent).catch((err) => console.error(`desktop: tidy up after ${agent.id}: ${errorText(err)}`));
+      if (open(agent.id).length) await host.late(agent).catch((err) => console.error(`desktop: tidy up after ${agent.id}: ${errorText(err)}`));
       if (timers.has(agent.id)) return; // it called again
+      note(agent.id);
       if (tries < AGAIN_MAX) return renew(agent, AGAIN_MS, tries + 1);
-      opened.of(agent.id).forEach((e) => opened.drop(e));
+      opened.of(agent.id).filter((e) => !undecided(e)).forEach((e) => opened.drop(e));
     }));
   }
 
@@ -191,6 +231,10 @@ export function createTidy(host: TidyHost) {
     /** The list of this job is over. */
     end: async (job: Parameters<typeof record.end>[0]) => (await record.end(job), renew(job.turn.agent)),
     has: (agent: string, close: boolean) => opened.of(agent).some((e) => close || !e.told),
+    /** A release of its own that decides nothing names these. */
+    named: (agent: string) => opened.of(agent).filter(undecided).forEach((e) => (e.past = "named")),
+    /** The owner asked for what it opened: it is no longer the agent's, and nothing more is said about it. */
+    keep: (agent: string) => opened.of(agent).forEach((e) => opened.drop(e)),
     /** The only question a tidy may answer itself: it drops text, and everything speaks for that. */
     mayDiscard({ agent, pid, behind }: Turn, button: string): boolean {
       if (typeof behind !== "object" || behind.pid !== pid || !DISCARD.includes(button)) return false;

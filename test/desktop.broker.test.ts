@@ -1658,7 +1658,7 @@ test("the live picture: off is told by its code, and no picture leaves after tur
 test("the card says what the page says, in both languages", () => {
   for (const lang of ["en", "id"] as const) {
     setCurrentLang(lang);
-    for (const verb of ["click", "drag", "scroll", "type", "key", "fill", "hover", "draw", "set", "select", "pick", "choose", "window", "file"] as const) {
+    for (const verb of ["click", "drag", "scroll", "type", "key", "fill", "hover", "draw", "set", "select", "pick", "choose", "window", "file", "clear"] as const) {
       for (const name of ["Send", "", "  ", "Mail", " mail "]) {
         expect(askTitle({ verb, name, app: "Mail" }, lang)).toBe(askLine(verb, name, "Mail"));
       }
@@ -1679,6 +1679,7 @@ test("the card says what the page says, in both languages", () => {
     ["window", "en", 'Close the window "X" in Safari?', "Close a window in Safari?"], ["window", "id", 'Tutup jendela "X" di Safari?', "Tutup jendela di Safari?"],
     ["file", "en", 'Use a file in "X" in Safari?', "Use a file in Safari?"], ["file", "id", 'Pakai file di "X" di Safari?', "Pakai file di Safari?"],
   ] as const;
+  expect((["en", "id"] as const).map((lang) => askTitle({ verb: "clear", name: "", app: "Notification Center" }, lang))).toEqual(["Clear all notifications in Notification Center?", "Tutup semua notifikasi di Notification Center?"]);
   for (const [verb, lang, named, nameless] of rows) expect(["X", ""].map((name) => askTitle({ verb, name, app: "Safari" }, lang))).toEqual([named, nameless]);
   expect([detailLine({ kind: "text", text: "halo" }, "en"), detailLine({ kind: "text", text: "halo" }, "id")]).toEqual(["Text: “halo”", "Teks: “halo”"]);
   expect([detailLine({ kind: "keys", text: "cmd+s" }, "id"), detailLine({ kind: "to", text: "Trash" }, "id")]).toEqual(["Cara: cmd+s", "Ke: Trash"]);

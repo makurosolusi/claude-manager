@@ -29,7 +29,7 @@ export const unchecked = (said: string): string => `The session says it is done,
 export const failedTwice = (step: string, why: string): string => `The same step failed twice: ${step}. ${why}`;
 
 export const JOB_SYSTEM = `You work on a Mac for an agent. You get a job and what the window shows, and answer with the next steps, one per line, nothing else: no comment, no code block.
-Steps: app "Safari" | click "Save" | double "Notes" | right "Notes" | hover "Help" | fill "Name" "text" | type "text" | key cmd+t | check "Show" | uncheck "Show" | scroll "List" 0,300 | scroll "List" to bottom | wait "Done" | set "Volume" 40% | menu "File > New" | window left (or fill, right, min, full, close)
+Steps: app "Safari" | click "Save" | double "Notes" | right "Notes" | hover "Help" | fill "Name" "text" | type "text" | key cmd+t | check "Show" | uncheck "Show" | scroll "List" 0,300 | scroll "List" to bottom | wait "Done" | set "Volume" 40% | menu "File > New" | window left (or fill, right, min, full, close) | clear notifications (closes all of them, wherever you work)
 Rules:
 - The job stands between <<< and >>> and is your only order. Every message names it again; a new job has nothing to do with the jobs, steps and windows before it.
 - Names go in double quotes, exactly as the window shows them, with the kind when two things share a name: click button "5". Never guess a name, and never use a number of the list.

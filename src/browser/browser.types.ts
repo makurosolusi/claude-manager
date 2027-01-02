@@ -93,6 +93,10 @@ export interface BrowserGate {
   at: number;
   answer: "yes" | "no" | null;
   answeredAt?: number;
+  /** When the witness (browser.ordered.ts) last began to judge it: only a newer message of his brings the witness back. */
+  judgedAt?: number;
+  /** The step and its page in the witness's words, and the chat whose agent was held: kept with his answer (host/owner.steps.ts), never shown. */
+  about?: { chat: string; does: string; place: string };
 }
 
 /** "button "Sign in"": role and accessible name, never an input value. */

@@ -1,6 +1,6 @@
 // The lines of `claude-manager desktop do` as checked steps, or the first bad line. Pure.
 import { readClaim } from "./desktop.claim.ts";
-import { EDGES, menuPath } from "./desktop.controls.ts";
+import { CLEAR_FORM, EDGES, menuPath } from "./desktop.controls.ts";
 import { BAD_FROM, badSteps, BEHIND_ONLY, CLAIMLESS, PLACELESS, READ_PIXEL } from "./desktop.gate.ts";
 import { pathToStrokes, svgToPath } from "./desktop.path.ts";
 import { READ_FROM_MAX, type Box, type Claim, type Edge, type Hold, type Kind, type Middle, type Named, type Place, type Spot, type Step, type StepAct, type WindowOp, type Zone } from "./desktop.types.ts";
@@ -12,7 +12,7 @@ const FORMS = {
   fill: `fill "Name" "text"`, type: `type "text"`, key: `key cmd+s`, check: `check "Show pictures"`, uncheck: `uncheck "Show pictures"`,
   select: `select "Notes" "Monday"`, caret: `caret "Notes" before "Monday"`, set: `set "Volume" 40%`, pick: `pick "Colour" "Red"`, menu: `menu "File > Save"`,
   scroll: `scroll "List" 0,300, or scroll "List" to bottom`, drag: `drag "Item" to "Folder"`, draw: `draw "M0 0L10 10" in "Canvas"`, wait: `wait "Done"`,
-  window: `window "Letter" left`, file: `file "~/Pictures/a.png"`, read: `read "Notes"`,
+  window: `window "Letter" left`, file: `file "~/Pictures/a.png"`, read: `read "Notes"`, clear: "clear notifications",
 };
 type Verb = keyof typeof FORMS;
 /** What follows these may be the owner's text or a secret: no message quotes it. */
@@ -391,6 +391,9 @@ function step(r: Reader): Parsed {
     case "window": return window(r);
     case "file": return act({ verb: "file", path: text(r) });
     case "read": return read(r);
+    case "clear":
+      if (!r.bare("notifications") || r.peek() || r.claim) throw new Error(CLEAR_FORM);
+      return act({ verb: "clear" });
   }
 }
 

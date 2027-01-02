@@ -26,6 +26,8 @@ export interface DesktopAudit {
   byManager?: true;
   /** Characters typed; the text itself is never passed in. */
   typed?: number;
+  /** Notifications closed; no text of them is ever passed in. */
+  closed?: number;
   /** Where, when it was not the window in front; of a window named by its title only this word. */
   place?: Place["at"] | "screen";
 }
@@ -40,7 +42,8 @@ export function auditDesktop(a: DesktopAudit, now = new Date()): string | null {
   } catch (err) {
     return `desktop ${a.verb}: audit append failed (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})`;
   }
-  const command = [a.verb, a.place && `in ${a.place}`, a.note, a.by === "owner" ? "ordered in the owner's own words" : a.leads && `leads ${a.leads} by ${a.by}`, a.byManager && "by a manager, not the owner", a.typed === undefined ? "" : `typed ${a.typed} characters`].filter(Boolean).join(" ");
+  const command = [a.verb, a.place && `in ${a.place}`, a.note, a.by === "owner" ? "ordered in the owner's own words" : a.leads && `leads ${a.leads} by ${a.by}`, a.byManager && "by a manager, not the owner", a.typed === undefined ? "" : `typed ${a.typed} characters`,
+    a.closed === undefined ? "" : `closed ${a.closed} notifications`].filter(Boolean).join(" ");
   return appendAudit({
     ts: now.toISOString(), session_id: safe(a.agent?.id), agent_id: null, role: "desktop", tool: "claude-manager", cap: "desktop",
     decision: a.decision, rule: `desktop:${a.verb}`, mode: null,

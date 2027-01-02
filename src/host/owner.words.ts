@@ -21,8 +21,8 @@ const DEVICE_PART_MIN = 4;
 const DEVICE_STOP = new Set(["macbook", "laptop", "desktop", "computer", "komputer", "device", "imac", "mini", "studio", "server", "home", "office", "phone", "local", "windows", "linux"]);
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** end: how a message longer than `text` ends; for `ownerSaid` alone. */
-interface Said { text: string; at: number; end?: string }
+/** end: how a message longer than `text` ends; for `ownerSaid` alone. message: the id of the message; files from before have none. read: when a message that waited was handed to the chat. */
+interface Said { text: string; at: number; end?: string; message?: string; read?: number }
 
 const dir = () => join(appDir(), "host", "owner-words");
 const pathOf = (id: string): string | null => (ID_RE.test(id) ? join(dir(), `${id}.json`) : null);
@@ -60,8 +60,8 @@ function store(path: string, said: readonly Said[]): void {
   renameSync(tmp, path);
 }
 
-/** What the three rules below go by. */
-const recent = (path: string, now: number): Said[] => read(path).filter((s) => now - s.at < OWNER_WORDS_MS).slice(-RECENT);
+/** What the three rules below go by: the 30 minutes begin when the chat got the message, however long it waited. */
+const recent = (path: string, now: number): Said[] => read(path).filter((s) => now - (s.read ?? s.at) < OWNER_WORDS_MS).slice(-RECENT);
 
 /** The end of a long message, as a "don't" may stand there. Cut inside a quoted line it stays a quote. */
 function endOf(text: string): string | undefined {
@@ -70,13 +70,15 @@ function endOf(text: string): string | undefined {
   return (text[text.lastIndexOf("\n", at - 1) + 1] === ">" ? "> " : "") + text.slice(at);
 }
 
-/** Keeps `text`, secrets masked, as the owner's latest words to manager `id`. Throws on an I/O error. */
-export function noteOwnerWords(id: string, text: string, now = Date.now()): void {
+/** Keeps `text`, secrets masked, as the owner's latest words to manager `id`. `message`: its id; one that is noted already keeps the time he sent it. Throws on an I/O error. */
+export function noteOwnerWords(id: string, text: string, now = Date.now(), message?: string): void {
   const path = pathOf(id);
   if (!path) throw new Error("keep the owner's words: bad manager id");
   assertTestWriteSafe(path);
+  const before = read(path);
+  if (message && before.some((s) => s.message === message)) return store(path, before.map((s) => (s.message === message ? { ...s, read: now } : s)));
   const masked = redactSecrets(text), end = endOf(masked);
-  const said = [...read(path).filter((s) => now - s.at < KEEP_MS), { text: masked.slice(0, TEXT_MAX), at: now, ...(end ? { end } : {}) }];
+  const said = [...before.filter((s) => now - s.at < KEEP_MS), { text: masked.slice(0, TEXT_MAX), at: now, ...(end ? { end } : {}), ...(message ? { message } : {}) }];
   const tmp = `${path}.${process.pid}.tmp`;
   mkdirSync(dir(), { recursive: true, mode: 0o700 });
   writeFileSync(tmp, JSON.stringify(said.slice(-KEEP)), { mode: 0o600 });

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { appendAlert } from "../alerts/alerts.queue.ts";
 import { appDir } from "../app.paths.ts";
 import { loadSnapshot } from "../commands/hook.snapshot.blocks.ts";
 import { managersSettings } from "../config/config.managers.check.ts";
@@ -16,6 +17,7 @@ import { listWindows, type WindowId } from "../desktop/desktop.windows.ts";
 import type { ManagerYes } from "../desktop/desktop.yes.ts";
 import { personName } from "../host/manager.people.ts";
 import { loadState } from "../host/host.state.ts";
+import { notePastStep, type PastStep, pastSteps } from "../host/owner.steps.ts";
 import { ownerSaid } from "../host/owner.words.ts";
 import { type Lang, langOf } from "../lang/lang.ts";
 import { writePrivateFile } from "../mod/mod.state.ts";
@@ -62,8 +64,10 @@ export interface BrokerDeps {
   stopped: { read(): boolean; write(): void; clear(): void };
   /** Says from the picture what a press leads to that nobody can name. */
   second: SecondLook;
-  /** Whether the owner ordered a step himself, and his messages to this agent of the last 24 hours, oldest first. */
-  asked: OrderCheck & { said(agentId: string): { text: string; at: number }[] };
+  /** Whether the owner ordered a step himself. said, past: his messages to this agent and what already happened in its chat, both of the last 24 hours, oldest first. All but the check throw when the file cannot be read or written. */
+  asked: OrderCheck & { said(agentId: string): { text: string; at: number }[]; past(agentId: string): PastStep[]; keep(agentId: string, step: Omit<PastStep, "at">): void };
+  /** A line for this agent's chat, which reads it with its next message or tool call; it wakes nobody. Throws when it cannot be written. */
+  tell(agentId: string, text: string): void;
   /** Deletes the window pictures `desktop see` saved for the agents. */
   dropPictures(): void;
   /** Who may answer for the owner, and where that is written down. */
@@ -136,12 +140,13 @@ export const realBrokerDeps = (): BrokerDeps => ({
   },
   note: { write: writeDesktopNote, clear: clearDesktopNote },
   second: secondLook((line) => console.error(line)),
-  asked: { ...orderCheck((line) => console.error(line)), said: (id) => ownerSaid(id) },
+  asked: { ...orderCheck((line) => console.error(line)), said: (id) => ownerSaid(id), past: (id) => pastSteps(id), keep: (id, step) => notePastStep(id, step) },
   stopped: {
     read: () => existsSync(stoppedPath()),
     write: () => writePrivateFile(stoppedPath(), ""),
     clear: () => rmSync(stoppedPath(), { force: true }),
   },
+  tell: (agentId, text) => void appendAlert(agentId, { kind: "watch", text }),
   dropPictures: () => rmSync(join(appDir(), "desktop", "seen"), { recursive: true, force: true }),
   manager: {
     allowed: () => managersSettings(loadConfigSync()).settings.managerApprovals,

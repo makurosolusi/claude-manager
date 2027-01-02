@@ -16,10 +16,17 @@ import type { BrowserCursor, BrowserGate } from "./browser.types.ts";
 export const ACTION_VERBS: readonly string[] = ["click", "dblclick", "fill", "type", "hover", "check", "uncheck", "select"];
 /** Verbs that are held when the element's name is risky. */
 const GATED_VERBS: readonly string[] = ["click", "dblclick", "check", "uncheck", "select"];
+/** Words of paying and moving money; the desktop's list (desktop.words.ts) holds them too. */
+export const PAYING: readonly string[] = [
+  "pay|payment|checkout|check out|buy|purchase|order now|place order|transfer|donate|withdraw|book now|reserve now|top[ -]?up",
+  "(?:di)?tarik (?:dana|tunai)|(?:menarik|penarikan) (?:dana|tunai)",
+  "(?:mem|di)?bayar(?:kan)?|pembayaran|(?:mem|di)?beli(?:kan)?|pembelian|pesan sekarang|buat pesanan",
+  "(?:men|di)?transfer(?:kan)?|donasi|(?:(?:meng|di)?isi(?:kan)?|pengisian) (?:ulang|saldo|pulsa)|deposit|(?:di)?setor(?:kan)?",
+];
 /** Names that need the owner's yes, in English and Indonesian (with its prefixes: "Hapus", "Menghapus", "Konfirmasikan"). */
 export const RISKY_RE = new RegExp(`\\b(?:${[
-  "log ?in|sign ?in|pay|payment|checkout|check out|buy|send|submit|publish|delete|confirm",
-  "masuk|(?:mem|di)?bayar(?:kan)?|pembayaran|(?:mem|di)?beli(?:kan)?|pembelian|pesan sekarang|buat pesanan", // log in, pay, buy
+  ...PAYING,
+  "log ?in|sign ?in|send|submit|publish|delete|confirm|masuk",
   "(?:di)?kirim(?:kan)?|mengirim(?:kan)?|(?:meng|di)?ajukan|serahkan|(?:me|di)?terbitkan|menerbitkan|(?:mem|di)?publikasikan", // send, submit, publish
   "(?:meng|di)?hapus(?:kan)?|(?:mem|di)?buang|(?:di)?konfirmasi(?:kan)?|mengonfirmasi(?:kan)?", // delete, confirm
 ].join("|")})\\b`, "i");
@@ -31,6 +38,8 @@ export const HELD_EXIT = 75;
 export const NAME_MAX = 60;
 /** Longest name in the gate question, so the owner sees what tells two targets apart. */
 export const ASK_MAX = 160;
+/** How many refused names a session remembers. */
+const REFUSED_MAX = 50;
 /** Longest name read from the page: what the risky-word check sees. */
 const READ_MAX = 400;
 const PASSWORD_NAME = "password field";
@@ -140,7 +149,9 @@ export function checkGate(s: StoredSession, key: string, verb: string, name: str
 /** The owner's answer to the pending gate; false when there is none. A yes also clears the loop count, so the re-run is not refused. */
 export function answerGate(s: StoredSession, allow: boolean, now: number): boolean {
   if (!s.gate || s.gate.answer !== null) return false;
+  const { name } = s.gate;
   s.gate = { ...s.gate, answer: allow ? "yes" : "no", answeredAt: now };
+  if (!allow) s.refused = [...(s.refused ?? []).filter((n) => n !== name), name].slice(-REFUSED_MAX);
   resetLoop(s);
   return true;
 }

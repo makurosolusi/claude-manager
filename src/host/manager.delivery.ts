@@ -22,6 +22,7 @@ import { labelFor } from "./manager.label.ts";
 import { pinnedFor, reconcilePins, setPin } from "./pins.ts";
 import { forgetVault } from "./vault.ts";
 import { saveCarried } from "./workers.carry.ts";
+import { forgetPastSteps } from "./owner.steps.ts";
 import { forgetOwnerWords, noteOwnerWords, ownerWordsOf } from "./owner.words.ts";
 import { listWaiting } from "./manager.takeback.ts";
 
@@ -131,7 +132,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
   /** `take`: called right before the write, for a message that leaves the line; false = it is no longer there, nothing is written. */
   protected async deliverLocked(id: string, uuid: string, text: string | null, from: TurnFrom, images: ImageBlock[] | undefined, ownerTry: boolean, same: boolean, take?: () => boolean): Promise<void> {
     const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
-    if (text) this.keepOwnerWords(rec.id, text, from, ownerTry);
+    if (text) this.keepOwnerWords(rec.id, text, from, ownerTry, uuid);
     const his = !!text && ownerWordsOf(text, from, ownerTry) !== null; // never by `from` alone: an agent's send is "owner" too
     if (rec.mode === "terminal") return this.deliverTerminal(rec, text, from, ownerTry, take);
     this.noteCut(rec);
@@ -167,9 +168,9 @@ export abstract class RegistryDelivery extends TerminalChildren {
   }
 
   /** Records the owner's own words (owner.words.ts); a failure is logged and the turn is delivered all the same. */
-  protected keepOwnerWords(id: string, text: string, from: TurnFrom, ownerTry: boolean): void {
+  protected keepOwnerWords(id: string, text: string, from: TurnFrom, ownerTry: boolean, uuid: string): void {
     const said = ownerWordsOf(text, from, ownerTry);
-    if (said) this.guard(id, "keeping the owner's words", () => noteOwnerWords(id, said));
+    if (said) this.guard(id, "keeping the owner's words", () => noteOwnerWords(id, said, undefined, uuid));
   }
 
   /**
@@ -363,16 +364,17 @@ export abstract class RegistryDelivery extends TerminalChildren {
       this.syncOwned();
       if (!release) {
         rec.status = "suspended";
-        this.keepOwnerWords(rec.id, prompt!, "owner", ownerTry);
-        this.line.join(rec, { uuid: crypto.randomUUID(), text: prompt! });
+        const uuid = crypto.randomUUID();
+        this.keepOwnerWords(rec.id, prompt!, "owner", ownerTry, uuid);
+        this.line.join(rec, { uuid, text: prompt! });
         return rec;
       }
       await this.locks.withWriter(rec.id, async () => {
         const mod = await this.modFor(rec.id);
         const live = await this.asOwner(ownerTry, rec.id, async () => this.spawn(rec, mode, mod));
         if (prompt) {
-          this.keepOwnerWords(rec.id, prompt, "owner", ownerTry);
           const uuid = crypto.randomUUID();
+          this.keepOwnerWords(rec.id, prompt, "owner", ownerTry, uuid);
           await this.d.beforeTurn?.(rec, uuid);
           this.sendLive(rec, live, prompt, uuid, false, undefined, tailOf(prompt, "owner", ownerTry));
           this.titleFromPrompt(rec, prompt);
@@ -410,6 +412,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
       this.guard(id, "removing the owner order", () => dropOrder(id)); // a host order has no expiry; it ends with its manager
       this.guard(id, "removing the delivered-turn record", () => forgetDelivered(id));
       this.guard(id, "removing the owner's words", () => forgetOwnerWords(id));
+      this.guard(id, "removing the past steps", () => forgetPastSteps(id));
       // Continue brings the same conversation back under its session id: the sign stays with that.
       if (gone?.sessionId && gone.sessionId !== id) this.guard(id, "keeping the message sign", () => moveNoOrder(id, gone.sessionId!));
       this.persist();

@@ -32,6 +32,8 @@ export type StoredSession = SessionRec & {
   secrets?: SecretVault | null;
   /** When the last step was told aloud (browser.narrate.ts), so narration stays at one line per NARRATE_GAP_MS. */
   narratedAt?: number | null;
+  /** Names he said no to here, the newest last: only his own yes runs them, never the witness (browser.ordered.ts). */
+  refused?: string[];
   /** When a close began; until the record is gone, only `close` may be sent for it (browser.runner.ts). */
   closing?: number | null;
 };

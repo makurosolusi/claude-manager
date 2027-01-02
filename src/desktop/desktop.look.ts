@@ -1,7 +1,7 @@
 // What an agent reads of a look at the screen and of a list of steps. Pure.
 import { BROWSER_IDS } from "./desktop.gate.ts";
 import type { ActResult, Kind, Node, Reason, Rect, RunView, ScreenView, Snap } from "./desktop.types.ts";
-import { askedLine, refusalText, SAME_TEXT, SCREEN_DATA_NOTE, tidy } from "./desktop.words.ts";
+import { askedLine, refusalText, SAME_TEXT, SCREEN_DATA_NOTE, someStayed, tidy } from "./desktop.words.ts";
 
 export const NAME_CUT = 100;
 const LINE_CUT = 60, LEFT_SHOWN = 10;
@@ -107,7 +107,8 @@ export function runText(run: RunView, lines: ReadonlyMap<number, string>, later:
   const firstDone = Math.max(0, before - (stop && at < 0 ? 1 : 0) - done.length);
   const notes = done.flatMap((d, i) => (d.note ? [`Step ${firstDone + i + 1}: ${sentence(d.note)}`] : []));
   // After `do --rest` the count is of the whole list, `done` only what the rest did.
-  if (!stop) return [`Done: ${done.length < of ? "the last " : ""}${done.length} of ${of} in ${seconds}.`, ...notes, ...readTexts(run)].join("\n");
+  const head = done.some((d) => someStayed(d.note)) ? "Ran" : "Done"; // every step went out, but not all of what one was to close is closed
+  if (!stop) return [`${head}: ${done.length < of ? "the last " : ""}${done.length} of ${of} in ${seconds}.`, ...notes, ...readTexts(run)].join("\n");
 
   const { why, near = [] } = stop;
   const text = [`Stopped at step ${at < 0 ? before : before + at + 1} of ${of} after ${seconds}: ${lines.get(stop.line) ?? `line ${stop.line} of the list`}`, whyText(why)];

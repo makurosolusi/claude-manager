@@ -21,7 +21,7 @@ const SAY = words(
     thisComputer: "This computer", on: (place: string) => ` on ${place}`,
     held: "Held: you had control", looped: "Stopped: the same step repeated", refused: (why: string) => (why ? `Refused (${why})` : "Refused"),
     askedFirst: "Asked you first", saidNo: "You said No",
-    answeredYes: "You answered Yes", answeredNo: "You answered No",
+    answeredYes: "You answered Yes", answeredNo: "You answered No", ordered: "You had ordered it",
     noun: { camera: "camera", microphone: "microphone", geolocation: "location", notifications: "notifications", "clipboard-read": "clipboard" },
     and: " and ", siteChanged: "Site permission changed",
     appBlocked: (what: string, site: string) => `Blocked ${what || "a request"}${site ? ` from ${site}` : ""}`,
@@ -51,7 +51,7 @@ const SAY = words(
     thisComputer: "Komputer ini", on: (place) => ` di ${place}`,
     held: "Ditahan: Anda sedang memegang kendali", looped: "Dihentikan: langkah yang sama terus berulang", refused: (why) => (why ? `Ditolak (${why})` : "Ditolak"),
     askedFirst: "Ditanyakan dulu ke Anda", saidNo: "Dijawab Tidak oleh Anda",
-    answeredYes: "Anda menjawab Ya", answeredNo: "Anda menjawab Tidak",
+    answeredYes: "Anda menjawab Ya", answeredNo: "Anda menjawab Tidak", ordered: "Sudah Anda perintahkan",
     noun: { camera: "kamera", microphone: "mikrofon", geolocation: "lokasi", notifications: "notifikasi", "clipboard-read": "clipboard" },
     and: " dan ", siteChanged: "Izin situs diubah",
     appBlocked: (what, site) => `Memblokir ${what || "permintaan"}${site ? ` dari ${site}` : ""}`,
@@ -164,6 +164,7 @@ function actionText(r: Pick<LedgerRow, "verb" | "arg" | "target" | "to" | "reaso
   const t = SAY();
   const arg = withoutSignIn(r.arg?.trim() ?? "");
   const note = r.reason ?? "";
+  if (r.verb === "gate" && note.startsWith("ordered:")) return t.ordered;
   if (r.verb === "gate") return note.startsWith("no:") || (!note.startsWith("yes:") && r.result === "denied") ? t.answeredNo : t.answeredYes;
   if (r.verb === "permission") return permissionText(note, r.result === "denied", placeLabel(r.to || r.target));
   if (NAV_VERBS.has(r.verb)) return t.opened(placeLabel(r.to || r.target));

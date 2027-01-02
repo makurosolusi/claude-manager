@@ -2071,7 +2071,7 @@ test("tidy 21: a fourth window beside three with the agent's text is refused, an
   const r = makeRig(), mac = desk(r, [{ id: 6, pid: 10, title: "Notes" }]);
   const got = listOf(await run(r, [1, 2, 3].flatMap((n) => [key("cmd+n"), write(`text ${n}`)]).concat(key("cmd+n"))));
   expect(got.done).toHaveLength(6);
-  expect(got.stop!.why).toMatchObject({ refused: "bad-input", message: 'You left 3 windows with your text open in TextEdit. Work in one of them, or close them with "claude-manager desktop release --close". Nothing was sent.' });
+  expect(got.stop!.why).toMatchObject({ refused: "bad-input", message: 'You left 3 windows with your text open in TextEdit. Work in one of them, close them with "claude-manager desktop release --close", or, when the owner asked for them, say "claude-manager desktop release --keep". Nothing was sent.' });
   expect(mac.sent).toHaveLength(6);
   expect(await letGo(r)).toEqual({ ok: true, tidied: ["Closed 3 windows you had opened."] });
   expect(mac.ids()).toEqual([6]);
@@ -2097,7 +2097,11 @@ test("tidy 26: an HTTP call that says `tidy` never drops text: the owner is aske
     const listed = await post({ do: "run", steps: [{ line: 1, text: "", tidy: "discard", do: "act", act: press }] });
     expect(listed.run.stop.why.refused).toBe("denied"); // his No holds for a list too
     expect(mac.ids()).toEqual([100, 6]);
-    await post({ do: "release", close: "yes" });
+    expect(await post({ do: "release", close: "yes" })).toMatchObject({ ok: true, undecided: true });
+    expect(JSON.stringify(await post({ do: "release", close: true, keep: true }))).toContain("close, keep: expected one of them.");
+    expect(await post({ do: "release", keep: "yes" })).toMatchObject({ undecided: true });
+    expect(await post({ do: "release", keep: true })).toEqual({ ok: true });
+    expect(await post({ do: "release", close: true })).toEqual({ ok: true }); // no longer the agent's
     expect(mac.ids()).toEqual([100, 6]);
     expect(mac.sent.filter((s) => s.startsWith("click"))).toEqual([]);
   } finally {

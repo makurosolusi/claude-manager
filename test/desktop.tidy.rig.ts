@@ -53,3 +53,8 @@ export async function list(r: Rig, steps: object[], agent: Agent = A) {
 }
 export const close = (r: Rig, agent: Agent = A): Promise<ActResult> => r.broker.agent({ agent, do: "release", close: true });
 export const CLOSED: ActResult = { ok: true, tidied: ["Closed 1 window you had opened."] };
+/** What a plain release says of one window with the agent's text. */
+export const UNDECIDED: ActResult = {
+  ok: true, undecided: true,
+  tidied: ['Released, but 1 window still holds text you typed: "Untitled" in TextEdit. Was it a trial? claude-manager desktop release --close. Did the owner ask for it? claude-manager desktop release --keep.'],
+};
