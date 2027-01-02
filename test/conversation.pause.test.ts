@@ -26,6 +26,11 @@ describe("pause phrases", () => {
   });
 });
 
+test("the name is known by its sound, also in two words", () => {
+  expect([pauseWords("menejah jeda"), pauseWords("mana jer jeda"), resumeWords("maneijer lanjut")]).toEqual([true, true, true]);
+  expect([pauseWords("mana jeda"), resumeWords("mana jeda"), resumeWords("mana lanjut")]).toEqual([false, false, false]);
+});
+
 describe("resume phrases", () => {
   test.each([
     "manager lanjut", "Manager, lanjut.", "manager dengarkan", "manager kembali", "manager resume", "Manager listen", "menejer lanjut", "manajer kembali",

@@ -218,6 +218,22 @@ test("case 3: silence asks nothing; a slow check lets only the newest piece wait
   expect(sent).toEqual([["m-open", "Catat ini dulu."]]);
 });
 
+test("manager alone calls; the sentence that runs on from it is sent without the word", async () => {
+  await say("Manager cek laporan kemarin");
+  await quiet(4000);
+  expect(sent).toEqual([["m-open", "Cek laporan kemarin"]]);
+});
+
+test("after the call and the greeting, a sentence about a manager is sent whole", async () => {
+  await say("Hai manager");
+  await quiet(1600);
+  expect(played).toBe(1);
+  await quiet(3000);
+  await say("Manajer proyek saya siapa?");
+  await quiet(4000);
+  expect(sent).toEqual([["m-open", "Manajer proyek saya siapa?"]]);
+});
+
 test("case 4: no greeting or an unknown name is no call", async () => {
   for (const said of ["Manajer itu galak.", "Hai Budi.", "Amel sudah makan."]) { await say(said); await quiet(2000); }
   expect([sent, tones, states]).toEqual([[], [], ["waiting"]]);

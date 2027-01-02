@@ -1,7 +1,8 @@
 // Pausing the conversation by voice (T-833, T-882): "manager jeda" stops listening without ending the talk, "manager lanjut" starts it again.
 // A phrase counts only in a short turn (at most PAUSE.MAX_WORDS words) that, once fillers, thanks and noise tags are dropped, holds "manager" and
 // the phrase (either order) with next to nothing else, so a real message that mentions pausing is still sent. The word "manager" is often
-// written down wrong, so its common mis-hearings count too.
+// written down wrong, so it is known by its sound (wake.sound.ts).
+import { nameLen } from "@/lib/wake.sound.ts";
 
 export const PAUSE = {
   /** A turn longer than this is never a pause or resume phrase. */
@@ -16,8 +17,6 @@ export const PAUSE_SAY = {
   resumeTip: "Listen again (or say “manager lanjut”)",
 } as const;
 
-/** "manager" and how speech-to-text tends to write it (after accents are dropped: "mänager" is "manager"). */
-export const MANAGER: ReadonlySet<string> = new Set(["manager", "managers", "menejer", "manajer", "manejer", "menajer", "maneger", "menager"]);
 const PAUSE_PHRASES = [
   "jangan dengarkan", "jangan dengar", "jangan mendengarkan", "jangan mendengar", "berhenti mendengarkan", "berhenti mendengar", "berhenti dengarkan",
   "berhenti dengar", "stop dengar", "stop mendengarkan", "stop mendengar", "stop listening", "jeda", "tunggu", "diam", "pause", "hold on",
@@ -42,9 +41,11 @@ function says(text: string, phrases: readonly string[]): boolean {
   const raw = wordsOf(text);
   if (raw.length < 2 || raw.length > PAUSE.MAX_WORDS) return false;
   const w = raw.filter((x) => !FILLERS.has(x));
-  const m = w.findIndex((x) => MANAGER.has(x));
+  // The phrase beside it says this is a command, so any spelling of its sound will do.
+  const heard = w.map((plain) => ({ plain }));
+  const m = heard.findIndex((_, i) => nameLen(heard, i, true) > 0);
   if (m < 0) return false;
-  const rest = [...w.slice(0, m), ...w.slice(m + 1)];
+  const rest = [...w.slice(0, m), ...w.slice(m + nameLen(heard, m, true))];
   return phrases.some((p) => {
     const parts = p.split(" ");
     for (let i = 0; i + parts.length <= rest.length; i++) {

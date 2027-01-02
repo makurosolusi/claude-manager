@@ -1,9 +1,8 @@
-import { MANAGER } from "@/lib/conversation.pause.ts";
+import { aloneEnd, ASK, fold, GREET, LEAD, nameLen, wordsIn, type Word } from "@/lib/wake.sound.ts";
 
 // The words of the call "hai manager" (T-2760): pure, no microphone. A greeting directly followed by "manager" or by a manager's call
-// name is a call; "manager" alone, a name alone or an unknown name is not.
+// name is a call, and so is "manager" alone as the first word after a pause (T-2781); a name alone or an unknown name is not.
 
-const GREETINGS: ReadonlySet<string> = new Set(["hai", "hay", "hei", "hey", "hi", "halo", "hallo", "hello", "ok", "oke", "okay", "okey"]);
 /** Alone after a call, these only end what runs: nothing is sent. */
 const STOPS: ReadonlySet<string> = new Set(["berhenti", "stop", "diam", "cukup", "batal", "tidak jadi", "sudah"]);
 /** Polite words around a stop word. */
@@ -15,21 +14,16 @@ export interface CallName { id: string; name: string }
 /** `rest`: his words after the call ("" = only the call). `id`: the manager whose call name he used; null for "manager". */
 export interface Call { rest: string; id: string | null }
 
-interface Word { plain: string; end: number }
-/** The words of `text` without accents and case, and where each ends; noise tags like "[music]" are blanked first. */
-function wordsIn(text: string): Word[] {
-  const shown = text.replace(/\*[^*]*\*|\[[^\]]*\]|\([^)]*\)/g, (tag) => " ".repeat(tag.length));
-  return [...shown.matchAll(/[\p{L}\p{N}\p{M}'’]+/gu)].map((m) => ({
-    plain: m[0].normalize("NFD").replace(/[\p{M}'’]/gu, "").toLowerCase(), end: m.index + m[0].length }));
-}
-
 /** How many words from `at` name a manager, and which one: the longest name wins, of equal ones the first in `names`. */
-function nameAt(w: readonly Word[], at: number, names: readonly CallName[]): { n: number; id: string | null } | null {
-  let best: { n: number; id: string | null } | null = MANAGER.has(w[at]?.plain ?? "") ? { n: 1, id: null } : null;
+function nameAt(w: readonly Word[], at: number, names: readonly CallName[], loose: boolean): { n: number; id: string | null } | null {
+  const manager = nameLen(w, at, loose);
+  let best: { n: number; id: string | null } | null = manager ? { n: manager, id: null } : null;
   for (const { id, name } of names) {
     const parts = wordsIn(name);
-    if (!parts.length || parts.length <= (best?.n ?? 0)) continue;
-    if (parts.every((p, i) => w[at + i]?.plain === p.plain)) best = { n: parts.length, id };
+    if (!parts.length || !parts.every((p, i) => fold(w[at + i]?.plain ?? "") === fold(p.plain))) continue;
+    // Against the mere sound of "manager", a name of the same length wins only when written exactly so.
+    const beats = parts.length > (best?.n ?? 0) || (best?.id === null && parts.length === best.n && parts.every((p, i) => w[at + i]!.plain === p.plain));
+    if (beats) best = { n: parts.length, id };
   }
   return best;
 }
@@ -40,31 +34,49 @@ function sentenceOf(after: string): string {
   return wordsIn(said).length ? said.charAt(0).toUpperCase() + said.slice(1) : "";
 }
 
-/** The first call in `text` and what he said after it, or null. `names`: the call names, the likeliest manager first. `anywhere`: the
- *  call may come after other words (the piece began in the middle of a talk); else only after a word or two. */
-export function callIn(text: string, names: readonly CallName[], anywhere = false): Call | null {
+/** A call with a greeting before it. */
+function greeted(text: string, names: readonly CallName[], anywhere: boolean): Call | null {
   const w = wordsIn(text);
   const last = anywhere ? w.length - 1 : Math.min(w.length - 1, LEAD_MAX + 1);
   for (let i = 1; i <= last; i++) {
-    if (!GREETINGS.has(w[i - 1]!.plain)) continue;
-    const name = nameAt(w, i, names);
+    if (!GREET.test(w[i - 1]!.plain)) continue;
+    const name = nameAt(w, i, names, true);
     if (!name) continue;
     const rest = sentenceOf(text.slice(w[i + name.n - 1]!.end));
-    const again = callIn(rest, names); // "hai manager, hai manager, cek ..."
+    const again = greeted(rest, names, false); // "hai manager, hai manager, cek ..."
     return again ? { rest: again.rest, id: again.id ?? name.id } : { rest, id: name.id };
   }
   return null;
 }
 
+/** "manager" alone: at the start, or, when what came before the start is unknown, only after a sentence end inside `text`. */
+function alone(text: string, anywhere: boolean): Call | null {
+  const w = wordsIn(text);
+  for (let i = 0; i < w.length; i++) {
+    if (anywhere ? !w[i]!.opens : i > 0) continue;
+    const end = aloneEnd(text, w, i);
+    if (end !== null) return { rest: sentenceOf(text.slice(end)), id: null };
+  }
+  return null;
+}
+
+/** The first call in `text` and what he said after it, or null. `names`: the call names, the likeliest manager first. `anywhere`: the
+ *  call may come after other words (the piece began in the middle of a talk); else only after a word or two. */
+export function callIn(text: string, names: readonly CallName[], anywhere = false): Call | null {
+  return greeted(text, names, anywhere) ?? alone(text, anywhere);
+}
+
 /** `text` of a sentence that began with a call, without what is left of that call when its greeting was written down as something else
- *  ("Oh manager, buka ...", "Manajer, buka ..."). The name must stand apart: "tanya Amel soal laporan" stays whole. */
+ *  ("Oh manager, buka ...", "Manajer buka ..."). The name must stand apart: "tanya Amel soal laporan" stays whole. */
 export function withoutCall(text: string, names: readonly CallName[]): string {
   const w = wordsIn(text);
   for (let i = 0; i <= Math.min(w.length - 1, LEAD_MAX); i++) {
-    const name = nameAt(w, i, names);
+    // The call is known to have happened: at the start, any spelling of its sound will do, and a request sets it apart.
+    const first = w.slice(0, i).every((x) => LEAD.has(x.plain));
+    const name = nameAt(w, i, names, first);
     if (!name) continue;
     const rest = text.slice(w[i + name.n - 1]!.end);
-    return /^\s*([,.!?:;]|$)/.test(rest) ? sentenceOf(rest) : text;
+    return /^\s*([,.!?:;]|$)/.test(rest) || (first && ASK.has(w[i + name.n]?.plain ?? "")) ? sentenceOf(rest) : text;
   }
   return text;
 }

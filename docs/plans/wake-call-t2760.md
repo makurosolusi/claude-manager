@@ -59,3 +59,18 @@ Page listener to buttons: `src/web/lib/wake.app.ts` (`Wake`, `WakeState`, `useWa
 - A wake-word engine: none has tested Indonesian numbers, and it can only lose calls the recogniser catches.
 - Listening on without a call after the manager asks something back: the room's talk would be sent. Conversation does this.
 - Calling with the dashboard closed: a web page cannot.
+
+## Heard by its sound, and "manager" alone (T-2781)
+
+His words: it often does not recognise the call because hai, hay, hei, hey, heei and haei are so alike; would "manager" alone do, with "meneger", "menejer", "maneijer", "manaiger" taken too?
+
+**Root.** The recogniser does hear the call, but it writes down what it hears in any spelling ("Hai Menejah", "Hei maniger", "Kai mana jer"). The page compared that with lists of exact spellings. 180 recordings of the call (three voices, seven greetings, six spellings): the lists knew 39 of 126 calls with a greeting. No other recogniser setting mended the spelling.
+
+**Rule.** The call is known by its sound, in `src/web/lib/wake.sound.ts`:
+
+- *Greeting*: h, vowels (hai, hay, hei, hey, heei, haei, hi), halo and its like, ok, oke and its like.
+- *Name after a greeting*: m, vowels, n, vowels, j or g (or y, ch, c, d, h before a final r), vowels, and at most one closing sound; also in two words ("mana jer"). Real words that sound like it ("minggir", "mangga", "menjaga") are left out.
+- *"Manager" alone* counts when it is the first word after a pause, in a spelling nobody uses for another word, and when nothing, a pause (comma, colon, full stop) or a request ("buka", "cek", "tolong", "lihat" ...) follows. "Manajer itu galak" and "manajer saya sedang cuti" are about somebody and stay unheard: what is heard as a call goes to an agent that may act.
+- *Call names* (Amel, Sari) still need a greeting, and are compared by sound too.
+
+**Measured** on the same recordings: 97 to 103 of 126 with a greeting, 10 or 11 of 18 for "manager" alone, none of 36 sentences that only sound like a call. What stays lost is mostly what the recogniser heard as nothing or as another sentence.
