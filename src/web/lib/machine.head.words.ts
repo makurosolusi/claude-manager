@@ -4,7 +4,7 @@ import { fmtTime, plural } from "./format.ts";
 
 export const HEAD_SAY = words(
   {
-    label: { memory: "Memory", cpu: "Processor", disk: "Disk" },
+    label: { memory: "Memory", cpu: "CPU", disk: "Disk" },
     loading: "Reading this computer…", retry: "Try again", failed: (what: string, why: string) => `Could not read ${what}: ${why}.`,
     seeAdvice: "See what to do", seeDisk: "See what uses the disk",
     checking: "Checking what is worth doing…", noCpu: "This computer does not report how busy the processor is.",
@@ -26,7 +26,7 @@ export const HEAD_SAY = words(
     emptyTrashAsk: "Empty Trash",
   },
   {
-    label: { memory: "RAM", cpu: "Prosesor", disk: "Disk" },
+    label: { memory: "RAM", cpu: "CPU", disk: "Disk" },
     loading: "Sedang membaca komputer ini…", retry: "Coba lagi", failed: (what, why) => `${what} tidak bisa dibaca: ${why}.`,
     seeAdvice: "Lihat saran", seeDisk: "Lihat pemakai disk",
     checking: "Sedang memeriksa apa yang layak dikerjakan…", noCpu: "Komputer ini tidak melaporkan seberapa sibuk prosesornya.",

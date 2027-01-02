@@ -7,6 +7,7 @@ import type { MachineNow, SystemView } from "../src/server/machine.types.ts";
 import type { CardView } from "../src/web/components/workspace.dock.cards.tsx";
 import { useCards, type DockData } from "../src/web/components/workspace.dock.data.tsx";
 import { useMachineCard } from "../src/web/components/workspace.dock.machine.tsx";
+import { slowLines } from "../src/web/lib/machine.card.ts";
 import { orderCards } from "../src/web/lib/workspace.dock.order.ts";
 import { DOCK_CARD_IDS, DOCK_CARD_TITLES, type DockCardId } from "../src/web/lib/workspace.layout.ts";
 import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
@@ -109,6 +110,15 @@ describe("the Machine card", () => {
     expect(card.meta).toBe("CPU — · RAM 50%");
     expect(text()).not.toContain("The processor is full");
     expect(text()).not.toContain("not slow");
+  });
+
+  test("the sentence never denies an orange figure: busy from 80 %, full from 90 %", () => {
+    const says = (cpuPct: number, top: MachineNow["top"] = { cpu: [{ who: { group: "self" }, pct: 40 }], memory: [] }) =>
+      slowLines(view({ system: system({ cpuPct, load: [3, 3, 3] }), top }));
+    expect(says(79)).toEqual([{ level: "good", text: expect.stringContaining("not slow") }]);
+    expect(says(85)).toEqual([{ level: "warn", text: "The processor is busy; claude-manager uses the most." }]);
+    expect(says(85, null)).toEqual([{ level: "warn", text: "The processor is busy." }]);
+    expect(says(92)).toEqual([{ level: "warn", text: "The processor is full; claude-manager uses the most." }]);
   });
 
   test("slow causes name who, per platform; long names are cut", async () => {

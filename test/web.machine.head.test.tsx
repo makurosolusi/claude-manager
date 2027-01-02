@@ -117,8 +117,21 @@ describe("head", () => {
     expect(head()).not.toContain(">See what");
   });
 
-  test("other platforms have no processor gauge", () => {
-    expect(head({ facts: { ...facts, sys: { ...sys, platform: "other" } } })).not.toContain('data-gauge="cpu"');
+  test("Windows shows its processor only when that was read, and never as a button that opens nothing", () => {
+    const windows = (cpuPct: number | null) => head({ facts: { ...facts, sys: { ...sys, platform: "other", load: [0, 0, 0], cpuPct } } });
+    expect(windows(null)).not.toContain('data-gauge="cpu"');
+    expect(windows(null)).toContain("does not report how busy the processor is");
+    expect(windows(40)).toContain("40% busy");
+    expect(windows(40)).not.toContain("does not report how busy");
+    expect(windows(40)).not.toContain("aria-expanded");
+    expect(head()).toContain('aria-expanded="false"');
+  });
+
+  test("the processor is called what the card calls it, in both languages", () => {
+    const named = () => expect(head()).toContain("CPU</span>");
+    named();
+    setCurrentLang("id");
+    try { named(); } finally { setCurrentLang("en"); }
   });
 
   test("the tidied line speaks Indonesian with a decimal comma", () => {

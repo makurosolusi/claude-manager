@@ -7,7 +7,7 @@ import { fullestDisk, gauges, type Gauge, type Level } from "./machine.judge.ts"
 import { SMART_SAY } from "./machine.smart.words.ts";
 import { fmtBytes } from "./machine.ts";
 
-/** From this share on the processor is full, however short the queue is. */
+/** From this share on the processor is called full, below it busy. */
 const CPU_FULL_PCT = 90;
 const SECOND_MS = 1_000;
 const MINUTE_S = 60;
@@ -20,10 +20,11 @@ export const CARD_SAY = words(
     folded: (cpu: string, ram: string) => `CPU ${cpu} · RAM ${ram}`, helper: "Helpers", free: (size: string) => `${size} free`,
     running: (here: number, fit: number) => `${here} running, room for ${fit}`, elsewhere: (n: number) => `${n} in other chats`,
     memoryShort: "Only one at a time: memory is almost used up.", memoryLimit: "Free memory is what limits it.",
-    cpuLimit: "The processor is what limits it: too much is waiting for its turn.", atMost: "That is the most at once.",
+    cpuLimit: "The processor is what limits it: almost no core is free.", atMost: "That is the most at once.",
     noHold: "The machine holds none back: the manager has not started more.",
     held: (at: string, why: string) => `A helper was held back at ${at}: ${why}.`, heldMemory: "memory was short", heldCpu: "the processor was too busy",
     cpuFull: (who: string | null) => (who ? `The processor is full; ${who} uses the most.` : "The processor is full."),
+    cpuBusy: (who: string | null) => (who ? `The processor is busy; ${who} uses the most.` : "The processor is busy."),
     memoryFull: (mac: boolean) => `Memory is almost full, so the ${mac ? "Mac" : "computer"} uses the disk instead: that is slow.`,
     diskFull: (left: string) => `The disk is almost full: ${left} free.`,
     notSlow: "The machine is not slow now. If an answer takes long, this machine is not why.",
@@ -39,10 +40,11 @@ export const CARD_SAY = words(
     folded: (cpu, ram) => `CPU ${cpu} · RAM ${ram}`, helper: "Helper", free: (size) => `${size} kosong`,
     running: (here, fit) => `${here} berjalan, muat ${fit}`, elsewhere: (n) => `${n} di chat lain`,
     memoryShort: "Hanya satu sekaligus: RAM hampir habis.", memoryLimit: "Yang membatasi: RAM yang kosong.",
-    cpuLimit: "Yang membatasi: prosesor, terlalu banyak yang mengantre.", atMost: "Itu yang terbanyak sekaligus.",
+    cpuLimit: "Yang membatasi: prosesor, hampir tidak ada inti yang kosong.", atMost: "Itu yang terbanyak sekaligus.",
     noHold: "Mesin tidak menahan helper lain: manager belum memulainya.",
     held: (at, why) => `Satu helper ditahan pukul ${at}: ${why}.`, heldMemory: "RAM kurang", heldCpu: "prosesor terlalu sibuk",
     cpuFull: (who) => (who ? `Prosesor penuh; ${who} paling banyak memakainya.` : "Prosesor penuh."),
+    cpuBusy: (who) => (who ? `Prosesor sibuk; ${who} paling banyak memakainya.` : "Prosesor sibuk."),
     memoryFull: () => "RAM hampir penuh, jadi sebagian memakai disk: itu lambat.",
     diskFull: (left) => `Disk hampir penuh: kosong ${left}.`,
     notSlow: "Mesin tidak sedang lambat. Kalau jawaban terasa lama, penyebabnya bukan mesin ini.",
@@ -88,9 +90,10 @@ export function slowCauses({ system, top }: MachineNow): SlowLine[] {
   const t = CARD_SAY();
   const { cpu, memory, disk } = cardGauges(system);
   const found: SlowLine[] = [];
-  if (system.cpuPct != null && (system.cpuPct >= CPU_FULL_PCT || cpu.level === "bad")) {
+  if (system.cpuPct != null && (cpu.level === "warn" || cpu.level === "bad")) {
     const who = top?.cpu[0];
-    found.push({ level: cpu.level === "bad" ? "bad" : "warn", text: t.cpuFull(who ? whoName(who.who) : null) });
+    const say = system.cpuPct >= CPU_FULL_PCT ? t.cpuFull : t.cpuBusy;
+    found.push({ level: cpu.level, text: say(who ? whoName(who.who) : null) });
   }
   if (memory.level === "warn" || memory.level === "bad") found.push({ level: memory.level, text: t.memoryFull(system.platform === "darwin") });
   if (disk.level === "warn" || disk.level === "bad") found.push({ level: disk.level, text: t.diskFull(fmtBytes(fullestDisk(system)!.freeBytes)) });

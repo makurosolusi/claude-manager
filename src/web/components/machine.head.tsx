@@ -33,8 +33,11 @@ export interface HeadProps {
 }
 
 interface TileProps {
-  gauge: Gauge; line: Line | null; diskTotal: number; change: number | null; expanded?: boolean; onPress: () => void;
+  gauge: Gauge; line: Line | null; diskTotal: number; change: number | null; expanded?: boolean;
+  /** Absent: there is nothing more to open. */
+  onPress?: () => void;
 }
+const TILE_ROW = "flex min-h-11 min-w-0 flex-wrap content-center items-center gap-x-2 gap-y-1 rounded-md text-left @md:flex-col @md:content-start @md:items-start";
 
 function lineProps(id: Gauge["id"], line: Line, diskTotal: number) {
   const t = HEAD_SAY();
@@ -62,22 +65,27 @@ function Tile({ gauge, line, diskTotal, change, expanded, onPress }: TileProps) 
   const label = t.label[gauge.id];
   const GaugeIcon = GAUGE_ICON[gauge.id];
   const spark = line && lineProps(gauge.id, line, diskTotal);
+  const reading = (
+    <>
+      <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><GaugeIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{label}</span>
+      <span className={cn("flex items-center gap-1 text-sm font-semibold", TONE_CLASSES[tone].text)}>
+        <Icon aria-hidden className="size-4 shrink-0" />
+        {gauge.word}
+      </span>
+      <span className="ml-auto text-xs tabular-nums @md:ml-0">{gauge.figure}</span>
+      {gauge.pct !== null && (
+        <span role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={gauge.pct} className="block h-1.5 w-full overflow-hidden rounded-full bg-muted">
+          <span className={cn("block h-full", TONE_CLASSES[tone].dot)} style={{ width: `${gauge.pct}%` }} />
+        </span>
+      )}
+    </>
+  );
   // The hover colour is the tile's, so it reaches its edges. Stacked rows on a phone, three columns from @md.
   return (
     <li data-gauge={gauge.id} className="flex min-w-0 flex-col gap-1 rounded-md bg-foreground/[0.04] p-2 has-[>button:active]:bg-foreground/10 has-[>button:hover]:bg-foreground/[0.07] @xl:p-3">
-      <button type="button" onClick={onPress} aria-expanded={expanded} className="flex min-h-11 min-w-0 cursor-pointer flex-wrap content-center items-center gap-x-2 gap-y-1 rounded-md text-left focus-ring @md:flex-col @md:content-start @md:items-start">
-        <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><GaugeIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{label}</span>
-        <span className={cn("flex items-center gap-1 text-sm font-semibold", TONE_CLASSES[tone].text)}>
-          <Icon aria-hidden className="size-4 shrink-0" />
-          {gauge.word}
-        </span>
-        <span className="ml-auto text-xs tabular-nums @md:ml-0">{gauge.figure}</span>
-        {gauge.pct !== null && (
-          <span role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={gauge.pct} className="block h-1.5 w-full overflow-hidden rounded-full bg-muted">
-            <span className={cn("block h-full", TONE_CLASSES[tone].dot)} style={{ width: `${gauge.pct}%` }} />
-          </span>
-        )}
-      </button>
+      {onPress
+        ? <button type="button" onClick={onPress} aria-expanded={expanded} className={cn(TILE_ROW, "cursor-pointer focus-ring")}>{reading}</button>
+        : <div className={TILE_ROW}>{reading}</div>}
       {line && spark && (
         <>
           <div className="hidden @xl:block"><MachineSpark line={line} label={t.lineLabel(label)} {...spark} /></div>
@@ -125,7 +133,11 @@ export function MachineHead({ facts, advice, history, now, settled, failed, onJu
   const v = verdict(facts, advice);
   const line = v.level === "good" && !settled ? t.checking : v.line;
   const lines = historyLine(history?.points ?? [], now);
+  // Windows lists no processes, and may not report its processor: then it has no tile.
   const windows = facts.sys?.platform === "other";
+  const tiles = gauges(facts).filter((g) => !(windows && g.id === "cpu" && g.level === "unknown"));
+  const noCpu = !tiles.some((g) => g.id === "cpu");
+  const press = (id: Gauge["id"]) => (id !== "cpu" ? () => onJump(id) : windows ? undefined : () => setCpuOpen(!cpuOpen));
   const diskTotal = (facts.sys?.disks.find((d) => d.roots.includes("home")) ?? facts.sys?.disks[0])?.totalBytes ?? 0;
   const change = lines.diskChangeBytes !== null && Math.abs(lines.diskChangeBytes) >= DISK_CHANGE_BYTES ? lines.diskChangeBytes : null;
   const tidied = history?.tidied;
@@ -140,14 +152,14 @@ export function MachineHead({ facts, advice, history, now, settled, failed, onJu
         </p>
       )}
       {facts.sys && (
-        <ul className={cn("grid grid-cols-1 gap-2", windows ? "@md:grid-cols-2" : "@md:grid-cols-3")}>
-          {gauges(facts).filter((g) => !(windows && g.id === "cpu")).map((g) => (
+        <ul className={cn("grid grid-cols-1 gap-2", noCpu ? "@md:grid-cols-2" : "@md:grid-cols-3")}>
+          {tiles.map((g) => (
             <Tile key={g.id} gauge={g} line={lines[g.id]} diskTotal={diskTotal} change={g.id === "disk" ? change : null}
-              expanded={g.id === "cpu" ? cpuOpen : undefined} onPress={() => (g.id === "cpu" ? setCpuOpen(!cpuOpen) : onJump(g.id))} />
+              expanded={g.id === "cpu" && !windows ? cpuOpen : undefined} onPress={press(g.id)} />
           ))}
         </ul>
       )}
-      {windows && <p className="text-xs text-muted-foreground">{t.noCpu}</p>}
+      {facts.sys && noCpu && <p className="text-xs text-muted-foreground">{t.noCpu}</p>}
       {cpuOpen && !windows && <Hardest facts={facts} />}
       {tidied && <p className="text-xs text-muted-foreground">{t.tidied(whenText(Date.parse(tidied.at), now), tidied.size.replace(/[\d.]+/, (n) => fmtFixed(Number(n), n.includes(".") ? 1 : 0)))}</p>}
     </>,
