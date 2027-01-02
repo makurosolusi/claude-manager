@@ -58,10 +58,54 @@ test("stories in English or about a manager are no call, at the start or after a
   }
 });
 
+test("ok in the middle of a sentence is no greeting; an opening one with a pause wants the name to stand apart", () => {
+  const names = [...NAMES, { id: "m-budi", name: "Budi" }];
+  for (const said of ["Sudah oke. Manajer belum tanda tangan.", "Menurut saya oke, manajer juga setuju", "Semua oke, manager approved it",
+    "Kalau sudah ok manajer baru approve", "Sudah oke. Budi belum datang.", "Oke, Budi belum datang", "Oke. Manajer belum datang.",
+    "Oke, manajer juga setuju", "Oke, mana iga bakarnya?", "Oke mana gir motornya", "Oke, mana agar-agarnya?", "Hei, mana jar kacanya?",
+    "Manajer-nya belum datang"]) {
+    expect([said, callIn(said, names), callIn(said, names, true), callIn(said, names, true, true)]).toEqual([said, null, null, null]);
+  }
+});
+
+test("a call that opens his speech, however its pause or hyphen is written", () => {
+  const calls: [string, string][] = [
+    ["Oke manager buka laporan", "Buka laporan"], ["Oke, manager, buka laporan", "Buka laporan"], ["Oke, manager tolong cek tugas", "Tolong cek tugas"],
+    ["Oke. Manager.", ""], ["Eh, oke manager, cek tugas", "Cek tugas"], ["He-i manager, cek tugas", "Cek tugas"], ["Hai mana-jer, cek tugas", "Cek tugas"],
+    ["Manajer… cek tugas", "Cek tugas"], ["Manajer — cek tugas", "Cek tugas"], ["Hai, manager buka laporan", "Buka laporan"],
+    ["Manager, cek tugas", "Cek tugas"], ["Oke manager, cek tugas", "Cek tugas"],
+  ];
+  for (const [said, rest] of calls) {
+    const want = { rest, id: null };
+    expect([said, call(said), callIn(said, NAMES, true, true)]).toEqual([said, want, want]);
+  }
+});
+
+test("where the start of his speech is unknown, ok greets only after a sentence end", () => {
+  expect(call("oke manajer baru approve", true)).toBeNull();
+  expect(call("begitu ya. Oke manager, cek tugas", true)).toEqual({ rest: "Cek tugas", id: null });
+  expect(call("jadi begitu hai manager cek tugas", true)).toEqual({ rest: "Cek tugas", id: null });
+});
+
+test("after a call, an ok that goes on is part of the sentence; a sum keeps its sign", () => {
+  for (const anywhere of [false, true]) {
+    expect(callIn("Hai manager, oke manajer proyek minta laporan", NAMES, anywhere, true)?.rest).toBe("Oke manajer proyek minta laporan");
+    expect(callIn("Hai manager, hai manager, cek tugas", NAMES, anywhere, true)?.rest).toBe("Cek tugas");
+    expect(callIn("Hai manager, $5 cukup?", NAMES, anywhere, true)?.rest).toBe("$5 cukup?");
+    expect(callIn("Hai manager, -5 derajat", NAMES, anywhere, true)?.rest).toBe("-5 derajat");
+  }
+});
+
+test("a hyphen in a call name is said as two words or written joined", () => {
+  const names = [{ id: "m", name: "Sari-Dewi" }];
+  expect([callIn("Hai Sari Dewi", names)?.id, callIn("Hai Sari-Dewi", names)?.id]).toEqual(["m", "m"]);
+});
+
 test("a very long word is answered at once", () => {
   const started = performance.now();
   expect(call(`m${"a".repeat(20_000)}`)).toBeNull();
   expect(call(`Hai mana m${"a".repeat(20_000)}`)).toBeNull();
+  for (const said of ["", "a".repeat(10_000)]) expect([call(said), call(said, true)]).toEqual([null, null]);
   expect(performance.now() - started).toBeLessThan(50);
 });
 

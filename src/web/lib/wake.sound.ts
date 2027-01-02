@@ -5,23 +5,30 @@ export interface Word {
   /** Without accents and case. */
   plain: string;
   end: number;
-  /** A sentence ended (. ? !) between the word before and this one. */
+  /** A sentence ended (. ? ! …) between the word before and this one. */
   opens: boolean;
+  /** A pause of any kind stood between the word before and this one. */
+  paused: boolean;
 }
 
-/** The words of `text`; noise tags like "[music]" are blanked first. */
+/** A pause stands here: punctuation, a dash, or a hyphen with a space after it. */
+const PAUSE = /[,:!.?;…–—]|-(?=\s)/;
+
+/** The words of `text`; noise tags like "[music]" are blanked first. Letters joined by a hyphen are one word ("Mana-jer"). */
 export function wordsIn(text: string): Word[] {
   const shown = text.replace(/\*[^*]*\*|\[[^\]]*\]|\([^)]*\)/g, (tag) => " ".repeat(tag.length));
   let last: number | null = null;
-  return [...shown.matchAll(/[\p{L}\p{N}\p{M}'’]+/gu)].map((m) => {
-    const opens = last !== null && /[.?!]/.test(shown.slice(last, m.index));
+  return [...shown.matchAll(/[\p{L}\p{N}\p{M}'’]+(?:(?<=[\p{L}\p{M}'’])-(?=\p{L})[\p{L}\p{N}\p{M}'’]+)*/gu)].map((m) => {
+    const gap = last === null ? "" : shown.slice(last, m.index);
     last = m.index + m[0].length;
-    return { plain: m[0].normalize("NFD").replace(/[\p{M}'’]/gu, "").toLowerCase(), end: last, opens };
+    return { plain: m[0].normalize("NFD").replace(/[\p{M}'’-]/gu, "").toLowerCase(), end: last, opens: /[.?!…]/.test(gap), paused: PAUSE.test(gap) };
   });
 }
 
-/** hai hay hei hey hi heei haei hkei, halo hello hallo, ok oke okay okey ukei. Not "he" or "ha": "he managed it" is a story. */
-export const GREET = /^(?!h[ea]$)(h+k?[aeiy]+|h[ae]l+o+|[ou]k+[aeiy]*)$/;
+/** hai hay hei hey hi heei haei hkei, halo hello hallo. Not "he" or "ha": "he managed it" is a story. */
+export const HAIL = /^(?!h[ea]$)(h+k?[aeiy]+|h[ae]l+o+)$/;
+/** ok oke okay okey ukei ukai. Also an everyday word ("sudah oke"), so it greets only where his speech or a sentence opens. */
+export const OKAY = /^[ou]k+[aeiy]*$/;
 /** What a greeting becomes when its h is lost, and the sounds people begin with. */
 export const LEAD: ReadonlySet<string> = new Set(["a", "ah", "ai", "ay", "e", "eh", "ei", "ey", "i", "oh", "o", "uh", "ya", "yah", "ye", "yeay", "kiai", "kyai", "h", "nah", "iya"]);
 /** "manager" alone, without a greeting: only what nobody writes for another word. */
@@ -31,8 +38,8 @@ const LOOSE_J = /^(h?i)?m[aeiy]+h?[aeiy]*n+[aeiouy]*(j|g|gg|dj)[aeiouy]*[aeiy](r
 const LOOSE_Y = /^(h?i)?m[aeiy]+h?[aeiy]*n+[aeiouy]*(y|ch|c|dr?|h)[aeiouy]*[aeiy]rs?$/;
 const N_FIRST = /^i?n[aeiy]+n[aeiouy]+(j|g|c|ch|y)[aeiy]+r?$/;
 const TWO_A = /^(h?i)?m[aeiy]+n+y?[aeiou]*$/;
-/** "jar" and "gear" are words of their own ("mana jar kacanya", "main gear"). */
-const TWO_B = /^(?!(jar|gear)$)((i|a)?(j|g|y|n[iy]g)[aeiy]+r|(i[jg]|j)[aei])$/;
+/** "jar", "gear", "gir", "iga" and "agar" are words of their own ("mana jar kacanya", "mana iga bakarnya"). */
+const TWO_B = /^(?!(jar|gear|gir|iga|agar)$)((i|a)?(j|g|y|n[iy]g)[aeiy]+r|(i[jg]|j)[aei])$/;
 /** No word this long is the name; the patterns are never run on it (they take seconds on a run of thousands of letters). */
 const NAME_MAX = 16;
 /** Real words that sound like it. */
@@ -51,17 +58,19 @@ export function nameLen(w: readonly Pick<Word, "plain">[], i: number, loose: boo
   return b && TWO_A.test(a) && TWO_B.test(b) ? 2 : 0;
 }
 
-/** Where in `text` a "manager" without a greeting ends, if one begins at word `at`: after at most two LEAD sounds, and followed by
- *  nothing, a pause or a request. Else null. */
-export function aloneEnd(text: string, w: readonly Word[], at: number): number | null {
+/** What ends before word `j` stands apart: nothing, a pause or a request follows. */
+export const standsApart = (w: readonly Word[], j: number): boolean => !w[j] || w[j].paused || ASK.has(w[j].plain);
+
+/** Where a "manager" without a greeting ends in the text of `w`, if one begins at word `at`: after at most two LEAD sounds, and
+ *  standing apart. Else null. */
+export function aloneEnd(w: readonly Word[], at: number): number | null {
   let i = at;
   while (i < at + 2 && LEAD.has(w[i]?.plain ?? "")) i++;
   const n = nameLen(w, i, i > at);
   if (!n) return null;
   // "A manager, for example, ..." is English.
   if (i > at && w[i - 1]!.plain === "a" && /^managers?$/.test(w[i]!.plain)) return null;
-  const { end } = w[i + n - 1]!, next = w[i + n]?.plain;
-  return !next || /^\s*[,:!.?;]/.test(text.slice(end)) || ASK.has(next) ? end : null;
+  return standsApart(w, i + n) ? w[i + n - 1]!.end : null;
 }
 
 /** A call name as it sounds: spellings that are said alike become one. */

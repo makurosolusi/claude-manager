@@ -234,6 +234,31 @@ test("after the call and the greeting, a sentence about a manager is sent whole"
   expect(sent).toEqual([["m-open", "Manajer proyek saya siapa?"]]);
 });
 
+test("a first piece that still waits when the next is cut keeps that it opens his speech", async () => {
+  const waiting: (() => void)[] = [];
+  answer = (text) => new Promise((r) => waiting.push(() => r({ text })));
+  await say("kata");
+  await quiet(1200);
+  await say("Oke manager");
+  await quiet(500);
+  await say("cek");
+  await quiet(500);
+  expect(checks()).toHaveLength(1);
+  answer = async (text) => ({ text });
+  waiting[0]!();
+  await quiet(5000);
+  expect(checks()[1]!.text).toBe("Oke manager cek"); // the two pieces became one
+  expect(sent).toEqual([["m-open", "Cek"]]);
+});
+
+test("a piece that begins in the middle of a speech does not open it", async () => {
+  answer = async (text, check) => ({ text: check && checks().length > 1 ? "Oke manager cek" : text });
+  for (let i = 0; i < 15; i++) await say("kata");
+  await quiet(3000);
+  expect(checks().length).toBeGreaterThan(1);
+  expect([states, sent]).toEqual([["waiting"], []]);
+});
+
 test("case 4: no greeting or an unknown name is no call", async () => {
   for (const said of ["Manajer itu galak.", "Hai Budi.", "Amel sudah makan."]) { await say(said); await quiet(2000); }
   expect([sent, tones, states]).toEqual([[], [], ["waiting"]]);

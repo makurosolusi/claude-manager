@@ -25,6 +25,8 @@ test("spellings said alike fold into one", () => {
 });
 
 test("a sentence end is known, and noise tags are no words", () => {
+  expect(wordsIn("He-i - ya… Manajer-nya").map((w) => [w.plain, w.opens, w.paused]))
+    .toEqual([["hei", false, false], ["ya", false, true], ["manajernya", true, true]]);
   expect(wordsIn("Jadi [musik.] begitu, ya. Manager").map((w) => [w.plain, w.opens]))
     .toEqual([["jadi", false], ["begitu", false], ["ya", false], ["manager", true]]);
 });

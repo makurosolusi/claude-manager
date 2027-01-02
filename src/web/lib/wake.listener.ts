@@ -76,8 +76,9 @@ export interface ListenerDeps {
   onLost: (why: string | null) => void;
 }
 
-/** Sound to look through, in frame numbers; `anywhere`: it may begin in the middle of a talk. `spoke`: its last speech. */
-interface Piece { from: number; to: number; anywhere: boolean; spoke: number }
+/** Sound to look through, in frame numbers; `anywhere`: it may begin in the middle of a talk. `fresh`: it begins where a speech
+ *  began. `spoke`: its last speech. */
+interface Piece { from: number; to: number; anywhere: boolean; fresh: boolean; spoke: number }
 /** One call and what follows it. `own`: the greeting, which the microphone may have heard in what came before frame `to`. */
 interface Turn { id: string; /** The call was all that was heard. */ bare: boolean; greeted: boolean; own: { text: string; to: number } | null }
 type Phase =
@@ -121,7 +122,8 @@ export function createListener(d: ListenerDeps) {
   /** The next piece is what was heard last, with one that still waits if there is room. `whole`: `from` is where this speech began. */
   const piece = (from: number, spoke: number, whole: boolean): void => {
     const first = Math.max(0, deafTo, n - frames(WAKE.PIECE_MS), Math.min(from, want?.from ?? from));
-    want = { from: first, to: n, anywhere: !whole || want !== null || first > from, spoke };
+    const fresh = want && first === want.from ? want.fresh : whole && first === from;
+    want = { from: first, to: n, anywhere: !whole || want !== null || first > from, fresh, spoke };
   };
 
   async function check(p: Piece): Promise<void> {
@@ -137,7 +139,7 @@ export function createListener(d: ListenerDeps) {
     }
     if (misses >= WAKE.MISSES) d.onTrouble(null);
     misses = 0;
-    const call = callIn(r.text, d.names(), p.anywhere);
+    const call = callIn(r.text, d.names(), p.anywhere, p.fresh);
     if (call) called(p, call);
   }
 
@@ -226,7 +228,7 @@ export function createListener(d: ListenerDeps) {
     const own = turn.own && s.from < turn.own.to ? turn.own : null;
     turn.own = null;
     const text = own ? afterGreeting(w.text, own.text).trim() : w.text.trim();
-    const call = callIn(text, d.names(), !turn.greeted);
+    const call = callIn(text, d.names(), !turn.greeted, true); // that a call stands there is known
     const words = call ? call.rest : turn.greeted ? text : turn.bare && text.split(/\s+/).length <= CALL_WORDS && !onlyStop(text) ? "" : withoutCall(text, d.names());
     if (!words) {
       if (leaving || (turn.greeted && !own)) return close();
