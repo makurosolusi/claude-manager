@@ -11,7 +11,7 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { ageText, CARD_SAY, cardGauges, heldLine, helperReason, slowLines, whoName } from "@/lib/machine.card.ts";
 import { clockText, HEAD_SAY } from "@/lib/machine.head.words.ts";
 import { historyLine, type Gauge, type Level, type Line } from "@/lib/machine.judge.ts";
-import { SYSTEM_POLL_MS } from "@/lib/machine.ts";
+import { fmtBytes, SYSTEM_POLL_MS } from "@/lib/machine.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { useDockRead, type DockRead } from "@/lib/workspace.dock.read.ts";
 
@@ -22,7 +22,7 @@ const LEVEL_TONE: Record<Level, string> = { good: "text-foreground", warn: TONE_
 /** A number that is not from now raises no alarm. */
 const OLD = "text-muted-foreground";
 
-function Meter({ label, figure, pct, gauge, detail, old }: { label: string; figure: string; pct: number | null; gauge: Gauge; detail: string; old: boolean }) {
+function Meter({ label, figure, pct, gauge, detail, full, old }: { label: string; figure: string; pct: number | null; gauge: Gauge; detail: string; full?: string; old: boolean }) {
   const tone = old ? OLD : LEVEL_TONE[gauge.level];
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -36,7 +36,7 @@ function Meter({ label, figure, pct, gauge, detail, old }: { label: string; figu
           <div style={{ width: `${pct}%` }} className={cn("h-full rounded-full bg-current motion-safe:transition-[width] motion-safe:duration-500", tone)} />
         </div>
       )}
-      <p className="text-xs text-muted-foreground tabular-nums">{detail}</p>
+      <p className="text-xs text-muted-foreground tabular-nums" title={full}>{detail}</p>
     </div>
   );
 }
@@ -53,7 +53,7 @@ function Numbers({ view, old, okAt }: { view: MachineNow; old: boolean; okAt: nu
     <>
       <div className="grid grid-cols-2 gap-x-3">
         <Meter label={t.processor} figure={g.cpuText} pct={system.cpuPct == null ? null : g.cpu.pct} gauge={g.cpu} detail={t.cores(system.cpus)} old={old} />
-        <Meter label={t.memory} figure={g.memoryText} pct={g.memory.pct} gauge={g.memory} detail={g.memory.figure} old={old} />
+        <Meter label={t.memory} figure={g.memoryText} pct={g.memory.pct} gauge={g.memory} detail={g.memory.pct === null ? g.memory.figure : t.free(fmtBytes(system.mem.availableBytes!))} full={g.memory.figure} old={old} />
       </div>
       <div className="flex flex-col gap-0.5">
         <p className="flex flex-wrap items-baseline gap-x-2 text-sm">

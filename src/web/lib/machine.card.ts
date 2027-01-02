@@ -16,7 +16,7 @@ const FRESH_S = 5;
 export const CARD_SAY = words(
   {
     what: "the machine", processor: "Processor", memory: "RAM", cores: (n: number) => `${n} ${n === 1 ? "core" : "cores"}`,
-    folded: (cpu: string, ram: string) => `Processor ${cpu} · RAM ${ram}`, helper: "Helpers",
+    folded: (cpu: string, ram: string) => `Processor ${cpu} · RAM ${ram}`, helper: "Helpers", free: (size: string) => `${size} free`,
     running: (here: number, fit: number) => `${here} running, room for ${fit}`, elsewhere: (n: number) => `${n} in other chats`,
     memoryShort: "Only one at a time: memory is almost used up.", memoryLimit: "Free memory is what limits it.",
     cpuLimit: "The processor is what limits it: too much is waiting for its turn.", atMost: "That is the most at once.",
@@ -31,7 +31,7 @@ export const CARD_SAY = words(
   },
   {
     what: "mesin", processor: "Prosesor", memory: "RAM", cores: (n) => `${n} inti`,
-    folded: (cpu, ram) => `Prosesor ${cpu} · RAM ${ram}`, helper: "Helper",
+    folded: (cpu, ram) => `Prosesor ${cpu} · RAM ${ram}`, helper: "Helper", free: (size) => `${size} kosong`,
     running: (here, fit) => `${here} berjalan, muat ${fit}`, elsewhere: (n) => `${n} di chat lain`,
     memoryShort: "Hanya satu sekaligus: RAM hampir habis.", memoryLimit: "Yang membatasi: RAM yang kosong.",
     cpuLimit: "Yang membatasi: prosesor, terlalu banyak yang mengantre.", atMost: "Itu yang terbanyak sekaligus.",

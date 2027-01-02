@@ -32,6 +32,10 @@ export const ANSWERS: Record<string, unknown> = {
   "/api/telegram/messages": { linked: true, messages: [], queued: [] },
   "/api/habits": { suggestion: null },
   "/api/habits/saver": { saver: null },
+  "/api/claude/connections/meter": {
+    entry: { id: "c1", name: "Work proxy", kind: "token", baseUrl: "https://proxy.example.com", health: { status: "ok" }, connected: true, lastOk: null, lastError: null, usedBy: { host: true, managers: [], workers: [] } },
+    inUse: true, told: "quota", quota: { used: 2, limit: 10, left: 8, usedPct: 20, at: AT, perHour: null, emptyAt: null }, central: {},
+  },
   "/api/machine/now": {
     system: { platform: "darwin", cpus: 8, load: [1, 1, 1], cpuPct: 12, mem: { totalBytes: 100, availableBytes: 60, pressure: "normal", swapUsedBytes: 0, swapTotalBytes: 0 }, disks: [], sampledAt: AT, errors: [] },
     helpers: { fit: 4, most: 4, limit: "most", here: 0, elsewhere: 0, held: null }, top: null,
@@ -39,12 +43,12 @@ export const ANSWERS: Record<string, unknown> = {
 };
 
 /** What a filled card says, so one that turns empty without a waiting sign fails too. */
-export const SAYS: Partial<Record<DockCardId, string>> = { needs: "Which bank?", since: "1 finished", work: "Pay", coming: "Call the bank", notes: "Buy milk" };
+export const SAYS: Partial<Record<DockCardId, string>> = { needs: "Which bank?", connection: "Work proxy", since: "1 finished", work: "Pay", coming: "Call the bank", notes: "Buy milk" };
 
 export const dockData = (): DockData => {
   const speaker: Speaker = { role: "manager", nickname: "Max", title: "Manager", manager: true };
   return {
-    run: { speaker, live: false, mood: "done", label: "Done", bots: [], shells: [], shellInfos: [] },
+    run: { managerId: "m1", speaker, live: false, mood: "done", label: "Done", bots: [], shells: [], shellInfos: [] },
     session: { model: "test-model", usedPct: 38, costUsd: 0.42 },
     board: { managerId: "m1", at: AT, now: [], steps: [{ id: "T-1", text: "Pay", state: "review" }], debt: [], card: null },
     root: "/p",
@@ -71,6 +75,6 @@ export const GIVEN: readonly DockCardId[] = ["video", "files"];
 export type Again = "return" | "reload" | "down";
 
 /** Cards that still empty or wait when shown again. These lists may only shrink.
- *  `needs` is never held as current; after a reload `people` and `telegram` are never kept (view.tab.allow.ts). */
+ *  `needs` is never held as current; after a reload `connection`, `machine`, `people` and `telegram` are never kept (view.tab.allow.ts). */
 const NEVER_HELD: DockCardId[] = ["needs"];
-export const STILL_EMPTY: Record<Again, DockCardId[]> = { return: NEVER_HELD, reload: ["needs", "people", "telegram"], down: NEVER_HELD };
+export const STILL_EMPTY: Record<Again, DockCardId[]> = { return: NEVER_HELD, reload: ["needs", "connection", "machine", "people", "telegram"], down: NEVER_HELD };

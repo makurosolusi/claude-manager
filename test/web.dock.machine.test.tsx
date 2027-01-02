@@ -72,9 +72,21 @@ describe("the Machine card", () => {
     expect(asked).toEqual([chat]);
   });
 
+  test("RAM shows only what is free, the whole sentence as its title; unread stays as it was", async () => {
+    await draw();
+    expect(markupOf(box)).toContain('title="8.0 GB free of 16.0 GB">8.0 GB free</>');
+    await draw(view({ system: system({ mem: { ...system().mem, availableBytes: null } }) }));
+    flushSync(() => root.unmount());
+    root = createRoot(box);
+    await draw(answer);
+    expect(text()).toContain("Could not read it");
+  });
+
   test("in Indonesian", async () => {
     setCurrentLang("id");
     await draw();
+    expect(text()).toContain("GB kosong");
+    expect(text()).not.toContain("GB Helper");
     expect(text()).toContain("1 berjalan, muat 2");
     expect(card.meta).toBe("Prosesor 42% · RAM 50%");
   });

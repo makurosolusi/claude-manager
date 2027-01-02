@@ -53,6 +53,7 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 /** The server's history bucket; neighbours further apart than one and a half of it have a gap between them. */
 const BUCKET_MS = 5 * 60_000;
+const CPU_BUSY_PCT = 80;
 
 const SEVERITY: Record<Level, number> = { bad: 3, warn: 2, unknown: 1, good: 0 };
 const warns = (l: Level) => l === "warn" || l === "bad";
@@ -80,7 +81,9 @@ function cpuGauge(sys: SystemView | null): Gauge {
   const level: Level = perCore >= LOAD_BAD ? "bad" : perCore >= LOAD_WARN ? "warn" : "good";
   // The figure is the real use; the level stays with the queue, which is what makes a machine feel slow.
   const busy = sys.cpuPct ?? Math.round(perCore * PCT);
-  return gauge("cpu", level, SMART_SAY().busyPct(busy), Math.min(PCT, busy));
+  const out = gauge("cpu", level, SMART_SAY().busyPct(busy), Math.min(PCT, busy));
+  // A short queue with a nearly full processor is not "Quiet": only the word changes.
+  return level === "good" && (sys.cpuPct ?? 0) >= CPU_BUSY_PCT ? { ...out, word: SMART_SAY().gauge.cpu.warn } : out;
 }
 
 const usedShare = (d: SystemView["disks"][number]) => ((d.totalBytes - d.freeBytes) / d.totalBytes) * PCT;

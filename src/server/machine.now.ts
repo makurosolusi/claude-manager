@@ -90,7 +90,9 @@ function sumByWho(rows: readonly PsRow[], classed: readonly ProcRow[], isFile: (
     const own = known.get(row.pid);
     const group = own ? groupOf(own) : belowManager(row.pid) ? "managers" : undefined;
     if (group === null) continue;
-    const who: Who = group ? { group } : { name: nameOf(row.command) };
+    const name = group ? "" : nameOf(row.command);
+    // The group "self" is shown as "claude-manager", so a program of that name is the same entry.
+    const who: Who = group ? { group } : name.toLowerCase() === "claude-manager" ? { group: "self" } : { name };
     if ("name" in who && !who.name) continue;
     const key = "group" in who ? `group:${who.group}` : `name:${who.name}`;
     const sum = sums.get(key) ?? sums.set(key, { who, cpu: 0, rssKb: 0 }).get(key)!;

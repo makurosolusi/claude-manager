@@ -84,6 +84,15 @@ describe("who uses it", () => {
     expect(JSON.stringify(out)).not.toContain("secret");
   });
 
+  test("a program named claude-manager is the same entry as the group self", async () => {
+    const out = await read({
+      rows: async () => ({ supported: true, rows: [row(30, 1, "own", 80), row(31, 1, "/x/bin/Claude-Manager serve", 40)] }),
+      classify: async () => [{ pid: 30, cls: "mcp-orphan", killable: false } as ProcRow],
+      isFile: () => false,
+    });
+    expect(out.top!.cpu).toEqual([{ who: { group: "self" }, pct: 15 }]);
+  });
+
   test("one listing is shared for 15 s", async () => {
     let listed = 0;
     let at = NOW;

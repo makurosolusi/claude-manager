@@ -55,6 +55,15 @@ describe("gauges", () => {
   test("the processor's figure is its real use when read; the level still comes from the queue", () => {
     expect(gauges(facts({ sys: { ...sys({ load: 8 }), cpuPct: 60 } }))[1]).toMatchObject({ figure: "60% busy", pct: 60, level: "bad" });
   });
+  test("from 80 % real use a short queue reads Busy, its level unchanged", () => {
+    const at = (cpuPct: number | null, load = 1) => {
+      const g = gauges(facts({ sys: { ...sys({ load }), cpuPct } }))[1]!;
+      return [g.word, g.level];
+    };
+    expect([at(79), at(80), at(null)]).toEqual([["Quiet", "good"], ["Busy", "good"], ["Quiet", "good"]]);
+    expect([at(90, 4)[1], at(90, 8)[1]]).toEqual(["warn", "bad"]);
+    expect(at(90, 8)).toEqual(at(10, 8));
+  });
   test("a missing reading is unknown, never a number", () => {
     expect(gauges(facts({ sys: null })).map((g) => [g.level, g.pct])).toEqual([["unknown", null], ["unknown", null], ["unknown", null]]);
     expect(gauges(facts({ sys: sys({ avail: null }) }))[0]).toMatchObject({ level: "unknown", pct: null, figure: "Could not read it" });
