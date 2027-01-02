@@ -65,6 +65,8 @@ function rig() {
     onWait: (async () => ({ ok: true })) as () => Promise<ActResult>,
     asks: [] as { prompt: string; onText: (chunk: string) => void; resolve: (o: QuickOutcome) => void }[],
     lists: [] as string[][],
+    /** The words of the order, as the broker could read them at each list. */
+    words: [] as (string | undefined)[],
     said: [] as string[],
     alerts: [] as string[],
     logs: [] as string[],
@@ -92,12 +94,13 @@ function rig() {
 
   const broker = {
     view: () => ({ state: r.state, grants: { ax: true, screen: true }, user: r.user }) as never,
-    async agent(call: AgentCall, signal?: AbortSignal): Promise<ActResult> {
+    async agent(call: AgentCall, signal?: AbortSignal, words?: () => string): Promise<ActResult> {
       if (call.do === "see") return (r.looks++, r.onSee());
       if (call.do === "wait") return r.onWait();
       if (call.do !== "run") return { ok: true };
       const steps = [...new Map(call.steps.map((s) => [s.line, s.text])).entries()];
       r.lists.push(steps.map(([, text]) => text));
+      r.words.push(words?.());
       const cancelled = new Promise<Ran>((resolve) => signal?.addEventListener("abort", () => resolve({ stopAt: 0, why: "stopped" })));
       const got = await Promise.race([r.onRun(steps.map(([, text]) => text)), cancelled]);
       const at = got.stopAt ?? steps.length;
@@ -235,6 +238,7 @@ test("1: go answers at the first step, more tells the rest, one alert and no not
   if (out.more) out = await r.call("more", 1);
   expect(out).toEqual({ kind: "steps", mac: "Studio", did: [SAFARI, TAB], more: false });
   expect(r.lists).toEqual([[SAFARI], [TAB]]);
+  expect(r.words.map((w) => w?.toLowerCase().replace(".", ""))).toEqual(["buka tab baru di safari", "buka tab baru di safari"]);
   await r.advance(60_000);
   expect(r.alerts).toEqual([`Voice order on his Mac (Studio), "buka tab baru di Safari": carried out, nothing more to do. Done: ${SAFARI}; ${TAB}.`]);
   expect(r.asks.length).toBe(2); // the order, and whether it worked

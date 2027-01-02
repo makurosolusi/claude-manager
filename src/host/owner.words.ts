@@ -11,15 +11,18 @@ import type { TurnFrom } from "./manager.delivery.ts";
 import { ORDINARY_WORDS, wordsOf } from "./manager.name.rules.ts";
 
 export const OWNER_WORDS_MS = 30 * 60_000;
-/** The latest messages kept: the one that named a manager survives short follow-ups ("kirim apa kabar"). */
-const KEEP = 3;
-const TEXT_MAX = 2000;
+/** The latest messages that count as recent: the one that named a manager survives short follow-ups ("kirim apa kabar"). */
+const RECENT = 3;
+/** Kept for `ownerSaid` alone. */
+const KEEP_MS = 24 * 60 * 60_000, KEEP = 12;
+const TEXT_MAX = 2000, END_MAX = 1000;
 const DEVICE_PART_MIN = 4;
 /** Words device names share, so saying one does not name a particular device. */
 const DEVICE_STOP = new Set(["macbook", "laptop", "desktop", "computer", "komputer", "device", "imac", "mini", "studio", "server", "home", "office", "phone", "local", "windows", "linux"]);
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-interface Said { text: string; at: number }
+/** end: how a message longer than `text` ends; for `ownerSaid` alone. */
+interface Said { text: string; at: number; end?: string }
 
 const dir = () => join(appDir(), "host", "owner-words");
 const pathOf = (id: string): string | null => (ID_RE.test(id) ? join(dir(), `${id}.json`) : null);
@@ -57,12 +60,23 @@ function store(path: string, said: readonly Said[]): void {
   renameSync(tmp, path);
 }
 
+/** What the three rules below go by. */
+const recent = (path: string, now: number): Said[] => read(path).filter((s) => now - s.at < OWNER_WORDS_MS).slice(-RECENT);
+
+/** The end of a long message, as a "don't" may stand there. Cut inside a quoted line it stays a quote. */
+function endOf(text: string): string | undefined {
+  if (text.length <= TEXT_MAX) return undefined;
+  const at = Math.max(TEXT_MAX, text.length - END_MAX);
+  return (text[text.lastIndexOf("\n", at - 1) + 1] === ">" ? "> " : "") + text.slice(at);
+}
+
 /** Keeps `text`, secrets masked, as the owner's latest words to manager `id`. Throws on an I/O error. */
 export function noteOwnerWords(id: string, text: string, now = Date.now()): void {
   const path = pathOf(id);
   if (!path) throw new Error("keep the owner's words: bad manager id");
   assertTestWriteSafe(path);
-  const said = [...read(path).filter((s) => now - s.at < OWNER_WORDS_MS), { text: redactSecrets(text).slice(0, TEXT_MAX), at: now }];
+  const masked = redactSecrets(text), end = endOf(masked);
+  const said = [...read(path).filter((s) => now - s.at < KEEP_MS), { text: masked.slice(0, TEXT_MAX), at: now, ...(end ? { end } : {}) }];
   const tmp = `${path}.${process.pid}.tmp`;
   mkdirSync(dir(), { recursive: true, mode: 0o700 });
   writeFileSync(tmp, JSON.stringify(said.slice(-KEEP)), { mode: 0o600 });
@@ -115,7 +129,14 @@ const needsAt = (name: string, people: ReadonlySet<string> | null): boolean =>
 /** True when the owner wrote anything to manager `managerId` in the last 30 minutes. */
 export function ownerSpoke(managerId: string, now = Date.now()): boolean {
   const path = pathOf(managerId);
-  return !!path && read(path).some((s) => now - s.at < OWNER_WORDS_MS);
+  return !!path && recent(path, now).length > 0;
+}
+
+/** His messages to `managerId` in the last 24 hours, oldest first. Only for the question whether he ordered a step himself (desktop.asked.ts). Throws on an I/O error. */
+export function ownerSaid(managerId: string, now = Date.now()): { text: string; at: number }[] {
+  const path = pathOf(managerId);
+  if (!path) return [];
+  return read(path).filter((s) => now - s.at < KEEP_MS).slice(-KEEP).map(({ text, at, end }) => ({ text: typeof end === "string" ? `${text}\n…\n${end}` : text, at }));
 }
 
 /** English and Indonesian words that say the owner wants his messages read (T-954): a plain "hi" must not unlock them. */
@@ -128,7 +149,7 @@ const READ_WORDS = /(?<![\p{L}\p{N}])(?:pesan(?:nya|ku|mu)?|(?:mem|di)?baca(?:ka
 export function ownerAskedToRead(managerId: string, names: readonly string[], now = Date.now(), owner: ReadonlySet<string> | null = new Set()): boolean {
   const path = pathOf(managerId);
   if (!path) return false;
-  const said = read(path).filter((s) => now - s.at < OWNER_WORDS_MS).map((s) => s.text);
+  const said = recent(path, now).map((s) => s.text);
   if (!said.length) return false;
   const named = usable(names).map((n) => (needsAt(n, owner) ? `@${n}` : n));
   return said.some((t) => READ_WORDS.test(t) || named.some((n) => wholeWords(n).test(t.normalize("NFC"))));
@@ -150,7 +171,7 @@ export interface Known { all: readonly Entry[]; people: ReadonlySet<string> | nu
 export function ownerNamed(managerId: string, target: Entry, known: Known, now = Date.now()): boolean {
   const path = pathOf(managerId);
   if (!path) return false;
-  const said = read(path).filter((s) => now - s.at < OWNER_WORDS_MS).map((s) => s.text);
+  const said = recent(path, now).map((s) => s.text);
   const own = target.callAddress?.toLowerCase();
   if (said.some((t) => (t.match(ADDRESS_RE) ?? []).some((a) => a.slice(1).replace(/\.+$/, "").toLowerCase() === own))) return true;
   const rest = said.map((t) => t.replace(ADDRESS_RE, " ").normalize("NFC"));

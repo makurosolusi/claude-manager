@@ -5,6 +5,7 @@ import type { WindowId } from "../src/desktop/desktop.windows.ts";
 import { type Act, type ActResult, type Agent, type Claim, type Consequence, type DesktopNote, type Grants, type Node, type Probe, type Reason, SPEAKS, type Target } from "../src/desktop/desktop.types.ts";
 import type { DecisionInput } from "../src/policy/decisions.log.ts";
 import type { FoundApp } from "../src/server/desktop.apps.ts";
+import type { OrderQuestion, OrderWord } from "../src/server/desktop.asked.ts";
 import { createDesktopBroker } from "../src/server/desktop.broker.ts";
 import type { BrokerDeps } from "../src/server/desktop.deps.ts";
 import type { PressQuestion } from "../src/server/desktop.second.ts";
@@ -94,6 +95,8 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
     config: { enabled: true, lang: "en" } as ReturnType<BrokerDeps["config"]>,
     /** The second look: its next answer, and what it was asked. `answer` replaces it. */
     second: { word: null as Consequence | null, asked: [] as PressQuestion[], signals: [] as AbortSignal[], warms: 0, rests: 0, answer: null as (() => Promise<Consequence | null>) | null },
+    /** The order check, the same way. `said`: his messages by agent id. */
+    asked: { word: null as OrderWord | null, said: {} as Record<string, { text: string; at: number }[]>, asked: [] as OrderQuestion[], signals: [] as AbortSignal[], warms: 0, rests: 0, answer: null as (() => Promise<OrderWord | null>) | null },
     configBroken: false,
     probe: probeOf("Reload"),
     disableResult: { ok: true } as DisableResult,
@@ -225,6 +228,16 @@ export function makeRig(over: Partial<BrokerDeps> = {}) {
       },
       warm: () => void rig.second.warms++,
       rest: async () => void rig.second.rests++,
+    },
+    asked: {
+      said: (id) => rig.asked.said[id] ?? [],
+      ask(q, signal) {
+        rig.asked.asked.push(q);
+        if (signal) rig.asked.signals.push(signal);
+        return rig.asked.answer ? rig.asked.answer() : Promise.resolve(rig.asked.word);
+      },
+      warm: () => void rig.asked.warms++,
+      rest: async () => void rig.asked.rests++,
     },
     note: { write: (n) => void (rig.note = n), clear: () => ((rig.note = null), void rig.noteClears++) },
     stopped: { read: () => rig.stoppedFile, write: () => void (rig.stoppedFile = true), clear: () => void (rig.stoppedFile = false) },

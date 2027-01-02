@@ -24,8 +24,9 @@ export interface QuickRound { did: string[]; unsure: string[]; left: string[]; f
 /** What the session is shown after a list. picture: base64, for the session alone. blind: there is no window to read, and `screen` only says so.
  *  gone: as in QuickRound. */
 export interface QuickSight { screen: SeenScreen; picture?: string; blind?: true; gone?: string }
-/** `behind`: the program a typed order works in while the page he types in stays in front. `window`: as `shown` in AgentCall, of the screen in the session's prompt. */
-export interface QuickOrderHow { typed?: true; behind?: string; window?: Shown | null }
+/** `behind`: the program a typed order works in while the page he types in stays in front. `window`: as `shown` in AgentCall, of the screen in the session's prompt.
+ *  words: what he said, as it is known now; for the broker only, which asks him less for what he ordered himself. */
+export interface QuickOrderHow { typed?: true; behind?: string; window?: Shown | null; words?: () => string }
 export interface QuickOrder {
   /** Lines added after one failed are left, until the round is over. */
   add(line: string): void;
@@ -149,7 +150,7 @@ export function createQuickSteps(d: QuickStepsDeps): { look(behind?: string): Pr
 
     /** Null: cancelled, and the broker did not answer in time. */
     async function call(c: AgentCall): Promise<ActResult | null> {
-      const answer = d.broker.agent(c, abort.signal);
+      const answer = d.broker.agent(c, abort.signal, how.words);
       inflight = answer;
       const clear = () => void (inflight = null);
       answer.then(clear, clear);

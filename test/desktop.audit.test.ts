@@ -25,6 +25,8 @@ test("one line per action in the policy audit; typed text only as its length", (
   expect(auditDesktop({ verb: "app", decision: "allow", agent: null, app: "Notes" })).toBeNull();
   expect(auditDesktop({ verb: "click", decision: "allow", agent: null, app: "Dock", place: "dock" })).toBeNull();
   expect(auditDesktop({ verb: "click", decision: "ask", agent: null, app: "Mail", note: "publish", leads: "post", by: "look" })).toBeNull();
+  expect(auditDesktop({ verb: "click", decision: "allow", agent: null, app: "Mail", leads: "send", by: "owner" })).toBeNull();
+  expect(rows()[5].detail.command).toBe("click ordered in the owner's own words");
   expect(rows()[4].detail.command).toBe("click publish leads post by look");
   expect(rows()[3].detail.command).toBe("click in dock");
   expect(rows()[2]).toMatchObject({ decision: "allow", rule: "desktop:app", detail: { target: "Notes", command: "app" } });

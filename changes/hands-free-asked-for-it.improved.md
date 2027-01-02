@@ -1,0 +1,1 @@
+Hands-free on your Mac no longer asks again about what you ordered yourself: with the default choice, sending, deleting and other risky steps now go without a question when your own message asked for exactly that; paying always asks, and "Everything risky or unknown" brings every question back: [Open Hands-free](#/desktop)

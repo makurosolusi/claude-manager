@@ -49,7 +49,7 @@ describe("the cards", () => {
   test("in Indonesian, with the stored choice", () => {
     setCurrentLang("id");
     const html = draw(view(status({ asks: "nothing" })));
-    for (const text of ["Tanya saya sebelum", "Hal berisiko saja", "bawaan", "Hal berisiko dan yang belum dikenal", "Tidak ada"]) expect(html).toContain(text);
+    for (const text of ["Tanya saya sebelum", "Hal berisiko yang tidak saya minta", "bawaan", "Semua yang berisiko atau tidak dikenal", "Tidak ada"]) expect(html).toContain(text);
     expect(radios(html).map(([on]) => on)).toEqual([false, false, true]);
   });
 

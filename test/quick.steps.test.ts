@@ -624,3 +624,19 @@ test("a look does not release the Mac under an order that holds it", async () =>
   expect((await q.run(order.end())).did).toEqual(['click "One"']);
   expect(q.sent("release")).toHaveLength(1);
 });
+
+test("a risky step goes by the words of the order it belongs to, and the next order has its own (T-2812)", async () => {
+  const r = makeRig();
+  const q = quick(r, { agent: (call, signal, words) => r.broker.agent(call, signal, words) });
+  r.rig.asked.answer = async () => (r.rig.asked.asked.at(-1)!.said[0]!.text === "kirim pesannya" ? "asked" : "unsure");
+  const first = q.steps.order({ words: () => "kirim pesannya" });
+  first.add('click "Send"');
+  expect(await q.run(first.end())).toMatchObject({ did: ['click "Send"'], failed: null });
+  expect([pressed(r), r.rig.count("card")]).toEqual([1, 0]);
+  const next = q.steps.order({ words: () => "baca pesannya" });
+  next.add('click "Send"');
+  await r.rig.advance(6_000, 250);
+  expect([pressed(r), r.rig.count("card")]).toEqual([1, 1]); // he is asked, and the order waits for him
+  await q.run(next.cancel());
+  expect(r.rig.asked.asked.map((a) => a.said)).toEqual([[{ text: "kirim pesannya", minutes: 0 }], [{ text: "baca pesannya", minutes: 0 }]]);
+});

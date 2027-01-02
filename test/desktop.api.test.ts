@@ -59,7 +59,7 @@ beforeEach(() => {
     },
     enable: async () => enableResult,
     disable: async () => ((enabled = false), { ok: true }),
-    dropPictures: () => void (pictures = false), resetGrant: async (which) => (resets.push(which), true), resetLeft: () => false, oldRowOn: () => false, openPane: async () => {}, audit() {}, note: { write() {}, clear() {} }, second: { warm() {}, ask: async () => null, rest: async () => {} },
+    dropPictures: () => void (pictures = false), resetGrant: async (which) => (resets.push(which), true), resetLeft: () => false, oldRowOn: () => false, openPane: async () => {}, audit() {}, note: { write() {}, clear() {} }, second: { warm() {}, ask: async () => null, rest: async () => {} }, asked: { said: () => [], warm() {}, ask: async () => null, rest: async () => {} },
     stopped: { read: () => stopped, write: () => void (stopped = true), clear: () => void (stopped = false) },
     manager: { allowed: () => true, cwdOf: () => "/work/a", hasPolicy: () => true, record() {} },
   };

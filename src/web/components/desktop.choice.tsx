@@ -11,8 +11,8 @@ const SAY = words(
     /** Names the card's own button (native/desktop/Card.swift). */
     onCard: "Click Yes on the card that appeared on this Mac.",
     choice: {
-      risky: ["Risky things only", "Sending, calling, paying, posting, deleting, leaving a call, signing out, giving access or running a command. Anything else goes without a question."],
-      unknown: ["Risky and unknown things", "Also when a button does not say what it does. That means more questions."],
+      risky: ["Risky things I did not ask for", "Sending, calling, posting, deleting, signing out, giving access or running a command goes without a question when your own message asked for it. Paying always asks."],
+      unknown: ["Everything risky or unknown", "Also what you asked for yourself, and buttons that do not say what they do. That means more questions."],
       nothing: ["Nothing", "Agents send, pay and delete without asking. Password fields and password managers stay closed, and in claude-manager's own window agents still ask."],
     } satisfies Record<AskChoice, [string, string]>,
   },
@@ -20,8 +20,8 @@ const SAY = words(
     title: "Tanya saya sebelum", byDefault: "bawaan",
     onCard: "Klik Ya di kartu yang muncul di layar Mac ini.",
     choice: {
-      risky: ["Hal berisiko saja", "Mengirim, menelepon, membayar, menerbitkan, menghapus, keluar dari panggilan atau akun, memberi akses, atau menjalankan perintah. Selain itu berjalan tanpa bertanya."],
-      unknown: ["Hal berisiko dan yang belum dikenal", "Juga saat sebuah tombol tidak menyebut kegunaannya. Pertanyaannya jadi lebih sering."],
+      risky: ["Hal berisiko yang tidak saya minta", "Mengirim, menelepon, menerbitkan, menghapus, keluar dari akun, memberi akses, atau menjalankan perintah berjalan tanpa bertanya kalau pesan Anda sendiri memintanya. Membayar selalu ditanyakan."],
+      unknown: ["Semua yang berisiko atau tidak dikenal", "Juga yang Anda minta sendiri, dan tombol yang tidak menyebut kegunaannya. Pertanyaannya jadi lebih sering."],
       nothing: ["Tidak ada", "Agent mengirim, membayar, dan menghapus tanpa bertanya. Kolom password dan pengelola password tetap tertutup, dan di jendela claude-manager sendiri agent tetap bertanya."],
     },
   },

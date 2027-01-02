@@ -6,6 +6,7 @@ import { managersSettings } from "../config/config.managers.check.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { auditDesktop, type DesktopAudit } from "../desktop/desktop.audit.ts";
 import { findApp, type FoundApp } from "./desktop.apps.ts";
+import { type OrderCheck, orderCheck } from "./desktop.asked.ts";
 import { type SecondLook, secondLook } from "./desktop.second.ts";
 import { connectHelper, type Helper, type HelperEvent } from "../desktop/desktop.client.ts";
 import { defaultDesktopDeps, desktopSupported, disableDesktop, type DisableResult, enableDesktop, type EnableResult, oldRowOn, resetGrant, resetLeft } from "../desktop/desktop.install.ts";
@@ -15,6 +16,7 @@ import { listWindows, type WindowId } from "../desktop/desktop.windows.ts";
 import type { ManagerYes } from "../desktop/desktop.yes.ts";
 import { personName } from "../host/manager.people.ts";
 import { loadState } from "../host/host.state.ts";
+import { ownerSaid } from "../host/owner.words.ts";
 import { type Lang, langOf } from "../lang/lang.ts";
 import { writePrivateFile } from "../mod/mod.state.ts";
 import { appendDecision } from "../policy/decisions.log.ts";
@@ -60,6 +62,8 @@ export interface BrokerDeps {
   stopped: { read(): boolean; write(): void; clear(): void };
   /** Says from the picture what a press leads to that nobody can name. */
   second: SecondLook;
+  /** Whether the owner ordered a step himself, and his messages to this agent of the last 24 hours, oldest first. */
+  asked: OrderCheck & { said(agentId: string): { text: string; at: number }[] };
   /** Deletes the window pictures `desktop see` saved for the agents. */
   dropPictures(): void;
   /** Who may answer for the owner, and where that is written down. */
@@ -132,6 +136,7 @@ export const realBrokerDeps = (): BrokerDeps => ({
   },
   note: { write: writeDesktopNote, clear: clearDesktopNote },
   second: secondLook((line) => console.error(line)),
+  asked: { ...orderCheck((line) => console.error(line)), said: (id) => ownerSaid(id) },
   stopped: {
     read: () => existsSync(stoppedPath()),
     write: () => writePrivateFile(stoppedPath(), ""),

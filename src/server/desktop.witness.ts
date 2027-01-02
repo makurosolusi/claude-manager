@@ -27,10 +27,10 @@ export interface Heard {
 }
 type Leads = { leads?: Consequence; by?: Witness };
 /** look: the second look is to be asked first. lean: it stands on the picture, so what is around the target must stay the same. */
-export type Settled = { go: true; lean?: true } & Leads | { ask: Risk; name: string; closes?: Closes } & Leads | { refuse: "bad-input"; what: string } | { look: true };
+export type Settled = { go: true; lean?: true } & Leads | { ask: Risk; name: string; closes?: Closes; /** In claude-manager's own window. */ ours?: true } & Leads | { refuse: "bad-input"; what: string } | { look: true };
 
 export function settle(judged: Exclude<Judged, { refuse: unknown }>, { act, probe, claim, yes, choice, seen }: Heard): Settled {
-  if ("ask" in judged) return choice === "nothing" && !judged.ours ? { go: true } : { ask: judged.ask, name: judged.name, ...(judged.closes ? { closes: judged.closes } : {}) };
+  if ("ask" in judged) return choice === "nothing" && !judged.ours ? { go: true } : { ask: judged.ask, name: judged.name, ...(judged.closes ? { closes: judged.closes } : {}), ...(judged.ours ? { ours: true } : {}) };
   if (yes || choice === "nothing") return { go: true };
   const own = "unknown" in judged ? judged.name : ownName(act, probe);
   const asked = (word: Exclude<Consequence, "none">, by: Witness): Settled => ({ ask: RISK_OF[word], name: own || cutName(tidy(claim?.what ?? "")), leads: word, by });

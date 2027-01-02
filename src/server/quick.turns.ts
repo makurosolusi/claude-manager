@@ -218,7 +218,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     /** Held from the end on: a later order may move the mode before this one is kept. */
     let endedIn: { app?: string } | null = null;
     const o = createOrderRun({
-      q: d.steps.order({ typed: t.typed, behind: app, window: t.window }), words: t.text, typed: t.typed, mac: d.mac, after: d.after,
+      q: d.steps.order({ typed: t.typed, behind: app, window: t.window, words: () => said.words }), words: t.text, typed: t.typed, mac: d.mac, after: d.after,
       onRound(r) {
         // An order from before he ended the mode does not bring it back.
         if (ends !== d.mode.ends()) return;

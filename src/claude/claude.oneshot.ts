@@ -41,7 +41,7 @@ export type OneshotRun = (argv: string[], opts: RunOptions) => Promise<RunResult
 /** What a background AI call is for; the Activity page words each one (work.row.tsx). */
 export type AiPurpose =
   | "memory_update" | "memory_tidy" | "recording_summary" | "contact_reply" | "side_question" | "away_summary" | "voice_summary" | "connection_check" | "vision_check"
-  | "scheduled_ask" | "schedule_read" | "voice_command" | "press_check" | "desktop_job";
+  | "scheduled_ask" | "schedule_read" | "voice_command" | "press_check" | "order_check" | "desktop_job";
 /** Why a call failed, as a category only: the error text can quote the prompt or the answer. */
 export type AiWhy = "timeout" | "limit" | "signin" | "bad_answer" | "other";
 

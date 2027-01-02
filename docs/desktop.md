@@ -40,12 +40,18 @@ When the screen does not say what a step does (a button without a name, Enter or
 field is known), the agent must say what it leads to. If it says send, call, delete, pay, post, leave, accept or run, you are asked. If it says that nothing
 follows, a second look at the picture checks that; you are asked only when that look sees something else or cannot tell. A program being new or unknown is never the reason.
 
+What you ordered yourself goes without a question. When a risky step would ask you, your own messages to that agent are read first: the newest 12 of the
+last 24 hours, or the words of your quick order. If one of them asks for exactly this step, such as "send Rina that 7 is fine" before the press on Send, it goes, and the
+audit says that you ordered it. Your words are never written there. Asking only to look, draft or check is no order, and an order you took back does not count.
+When it is not sure, or there is no answer within 6 seconds, you are asked. Each step is checked anew. Paying, files an agent pastes, opens or saves, drawings,
+steps in claude-manager's own window and `desktop` commands from your own shell always ask as described here.
+
 You choose what is asked:
 
 | Ask me before | What it does |
 |---|---|
-| Risky things only (default) | As described here |
-| Risky and unknown things | Every step nobody can name is asked too, without a second look |
+| Risky things I did not ask for (default) | As described here |
+| Everything risky or unknown | Every step nobody can name is asked too, without a second look, and so is what you ordered yourself |
 | Nothing | Nothing is asked. Password fields and windows no agent may touch stay refused, and claude-manager's own window still asks, because a press there could change this very setting |
 
 An agent also asks before it
