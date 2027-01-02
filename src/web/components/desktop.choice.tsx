@@ -8,8 +8,6 @@ import { Panel } from "@/components/panel.tsx";
 const SAY = words(
   {
     title: "When does the agent ask first?", byDefault: "default",
-    /** Names the card's own button (native/desktop/Card.swift). */
-    onCard: "Click Yes on the card that appeared on this Mac.",
     choice: {
       risky: ["Only risky steps you did not ask for", "Your order is enough: the agent just does it, such as sending, deleting, answering a dialog or clearing all notifications. Still asked: payments, and risky steps you did not ask for or that are not clear."],
       unknown: ["Every risky step", "The agent always asks first, even when you gave the order. Also for buttons that do not say what they do."],
@@ -18,7 +16,6 @@ const SAY = words(
   },
   {
     title: "Kapan agent bertanya dulu?", byDefault: "bawaan",
-    onCard: "Klik Ya di kartu yang muncul di layar Mac ini.",
     choice: {
       risky: ["Hanya langkah berisiko yang tidak Anda minta", "Perintah Anda sudah cukup: agent langsung mengerjakannya, misalnya mengirim, menghapus, menjawab dialog, atau menutup semua notifikasi. Yang tetap ditanyakan: pembayaran, dan langkah berisiko yang tidak Anda minta atau belum jelas."],
       unknown: ["Setiap langkah berisiko", "Agent selalu bertanya dulu, walaupun Anda yang menyuruh. Juga untuk tombol yang tidak jelas gunanya."],
@@ -27,11 +24,8 @@ const SAY = words(
   },
 );
 
-/**
- * What he wants to be asked before: three choices, applied at once. While it is saved the pressed one already looks chosen.
- * `here`: on the Mac itself, where "nothing" counts only after a click on its card. `choosing`: that card is open.
- */
-export function DesktopChoice({ asks, busy, here, choosing, onChoose }: { asks: AskChoice; busy: boolean; here: boolean; choosing: boolean; onChoose: (ask: AskChoice) => void }) {
+/** What he wants to be asked before: three choices, applied at once. While it is saved the pressed one already looks chosen. */
+export function DesktopChoice({ asks, busy, onChoose }: { asks: AskChoice; busy: boolean; onChoose: (ask: AskChoice) => void }) {
   const t = SAY();
   const [pressed, setPressed] = useState<AskChoice | null>(null);
   const shown = (busy && pressed) || asks;
@@ -40,8 +34,7 @@ export function DesktopChoice({ asks, busy, here, choosing, onChoose }: { asks: 
       <div className="grid gap-2 md:grid-cols-3" role="radiogroup" aria-label={t.title}>
         {ASK_CHOICES.map((c) => (
           <Choice key={c} name="desktop-ask" checked={shown === c} disabled={busy} title={t.choice[c][0]} badge={c === "risky" ? t.byDefault : undefined}
-            text={t.choice[c][1]} onChange={() => { setPressed(here && c === "nothing" ? null : c); onChoose(c); }}
-            waiting={c === "nothing" ? choosing && t.onCard : undefined} />
+            text={t.choice[c][1]} onChange={() => { setPressed(c); onChoose(c); }} />
         ))}
       </div>
     </Panel>

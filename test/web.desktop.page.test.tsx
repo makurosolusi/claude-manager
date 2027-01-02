@@ -17,7 +17,7 @@ const NOW = 1_000_000;
 const LONG = "A very long agent name that goes on and on for sixty chars!!";
 const ask = { id: "q1", key: "k", agent: { id: "a", name: "Theo" }, verb: "click" as const, risk: "send" as const, name: "Send", app: "Mail", crop: "AAAA", at: NOW, until: NOW + 1 };
 const status = (over: Partial<DesktopStatus> = {}): DesktopStatus => ({
-  state: "ready", grants: { ax: true, screen: true }, lost: null, hint: null, user: null, since: null, queue: [], action: null, ask: null, notDone: null, canAnswer: false, canWatch: false, seen: null, halted: null, behind: null, away: null, ...over,
+  state: "ready", grants: { ax: true, screen: true }, lost: null, hint: null, user: null, since: null, queue: [], action: null, ask: null, notDone: null,canWatch: false, seen: null, halted: null, behind: null, away: null, ...over,
 });
 const held = { user: { id: "a", name: LONG }, action: { verb: "click" as const, name: "Send", app: "Mail" } };
 const view = (s: DesktopStatus | null, over: Partial<DesktopView> = {}): DesktopView => ({ status: s, stale: false, old: false, pending: new Set(), opened: null, note: null, setupError: null, ...over });
@@ -41,7 +41,7 @@ const STATES: [State, Partial<DesktopStatus>, Record<Lang, [string, string[]]>][
     en: ["The TextEdit window is minimised, hidden or on another desktop. The agent is waiting for it.", ["Stop"]],
     id: ["Jendela TextEdit sedang diciutkan, disembunyikan, atau ada di layar lain. Agent menunggunya.", ["Hentikan"]],
   }],
-  ["asking", { ...held, ask }, { en: ["An agent is waiting for your answer.", ["Stop", "No"]], id: ["Agent menunggu jawaban Anda.", ["Hentikan", "Tidak"]] }],
+  ["asking", { ...held, ask }, { en: ["An agent is waiting for your answer.", ["Stop", "Yes, this once", "No"]], id: ["Agent menunggu jawaban Anda.", ["Hentikan", "Ya, sekali ini", "Tidak"]] }],
   ["stopped", {}, { en: ["Stopped. No agent can use the Mac.", ["Turn off", "Allow again"]], id: ["Dihentikan.", ["Matikan", "Izinkan lagi"]] }],
   ["locked", {}, { en: ["waits until you unlock it", ["Stop"]], id: ["sampai Anda membukanya", ["Hentikan"]] }],
 ];
@@ -114,14 +114,14 @@ describe("hints", () => {
 });
 
 describe("questions", () => {
-  test("no Yes on this Mac; both answers elsewhere; gone once answered", () => {
+  test("both answers on this Mac and elsewhere; gone once answered", () => {
     setCurrentLang("en");
-    const here = draw(view(status({ state: "asking", ask })));
-    expect(buttons(here)).toEqual(["Stop", "No"]);
-    expect(here).toContain("To agree, click Yes on the card that appeared on this Mac.");
-    expect(here).toContain("data:image/jpeg;base64,AAAA");
-    expect(buttons(draw(view(status({ state: "asking", ask, canAnswer: true }))))).toEqual(["Stop", "Yes, this once", "No"]);
-    expect(draw(view(status({ state: "working", ...held })))).not.toContain("card that appeared on this Mac");
+    for (const canWatch of [false, true]) {
+      const html = draw(view(status({ state: "asking", ask, canWatch })));
+      expect(buttons(html)).toEqual(["Stop", "Yes, this once", "No"]);
+      expect(html).toContain("data:image/jpeg;base64,AAAA");
+    }
+    expect(buttons(draw(view(status({ state: "working", ...held }))))).toEqual(["Stop"]);
   });
 });
 
@@ -393,7 +393,7 @@ describe("store", () => {
   });
   test("while Stop is on its way the question cannot be answered, and a lost line still says Esc", async () => {
     setCurrentLang("en");
-    const { store } = await loaded(status({ state: "asking", ask, canAnswer: true, ...held }));
+    const { store } = await loaded(status({ state: "asking", ask, ...held }));
     void store.run("stop");
     const html = renderToStaticMarkup(<DesktopScreen view={store.get()} run={() => {}} now={NOW} lineLost />);
     for (const label of ["Yes, this once", "No"]) expect(html).toMatch(new RegExp(`<button[^>]* disabled=""[^>]*>${label}</button>`));
@@ -432,18 +432,13 @@ describe("store", () => {
     expect(store.get().note).toBe("gone");
     expect(draw(store.get())).not.toContain('role="group"');
   });
-  test("Allow again on this Mac points to the card until the state changes", async () => {
+  test("Allow again shows the answered status at once, without a note or another read", async () => {
     const { calls, store } = await loaded(status({ state: "stopped" }));
     void store.run("allow");
-    calls[1]!.ok({ card: true });
+    calls[1]!.ok(status());
     await settle();
-    calls[2]!.ok(status({ state: "stopped" }));
-    await settle();
-    expect(store.get().note).toBe("card");
-    void store.refresh();
-    calls[3]!.ok(status());
-    await settle();
-    expect(store.get().note).toBeNull();
+    expect(store.get()).toMatchObject({ status: { state: "ready" }, note: null });
+    expect(calls).toHaveLength(2);
   });
   test("Set it up installs once, then reads the status; a failure says why", async () => {
     setCurrentLang("en");
@@ -461,13 +456,6 @@ describe("store", () => {
     fail = true;
     await store.run("setup");
     expect(draw(store.get())).toContain("set up background running. launchctl said no.");
-  });
-  test("the card note names the button on the card", () => {
-    setCurrentLang("en");
-    expect(draw(view(status({ state: "stopped" }), { note: "card" }))).toContain("Now click Yes on the card");
-    setCurrentLang("id");
-    expect(draw(view(status({ state: "stopped" }), { note: "card" }))).toContain("Sekarang klik Ya di kartu");
-    setCurrentLang("en");
   });
   test("reads every second only while something is going on", () => {
     for (const state of ["needs-grant", "working", "asking", "paused"] as const) expect(pollMs(status({ state }))).toBe(1000);

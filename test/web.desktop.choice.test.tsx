@@ -1,5 +1,4 @@
-import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -8,7 +7,7 @@ import type { DesktopStatus, State } from "../src/desktop/desktop.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { Lightbox } from "../src/web/components/chat.lightbox.tsx";
 import { Panel } from "../src/web/components/panel.tsx";
-import { askLine, createDesktopStore, type DesktopView, type PageStatus, pollMs } from "../src/web/lib/desktop.ts";
+import { askLine, createDesktopStore, type DesktopView } from "../src/web/lib/desktop.ts";
 import { NEED_SAY } from "../src/web/lib/host.say.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 import { DesktopScreen } from "../src/web/pages/desktop.page.tsx";
@@ -18,9 +17,9 @@ import { installTinyDom, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
 const HEADING = "When does the agent ask first?";
 
 const status = (over: Partial<DesktopStatus> = {}): DesktopStatus => ({
-  state: "ready", grants: { ax: true, screen: true }, lost: null, hint: null, user: null, since: null, queue: [], action: null, ask: null, notDone: null, canAnswer: false, canWatch: false, seen: null, halted: null, behind: null, away: null, ...over,
+  state: "ready", grants: { ax: true, screen: true }, lost: null, hint: null, user: null, since: null, queue: [], action: null, ask: null, notDone: null,canWatch: false, seen: null, halted: null, behind: null, away: null, ...over,
 });
-const view = (s: PageStatus | null, over: Partial<DesktopView> = {}): DesktopView => ({ status: s, stale: false, old: false, pending: new Set(), opened: null, note: null, setupError: null, ...over });
+const view = (s: DesktopStatus | null, over: Partial<DesktopView> = {}): DesktopView => ({ status: s, stale: false, old: false, pending: new Set(), opened: null, note: null, setupError: null, ...over });
 const draw = (v: DesktopView) => renderToStaticMarkup(<DesktopScreen view={v} run={() => {}} now={0} />);
 /** [chosen, disabled] of each card's radio. */
 const radios = (html: string) => [...html.matchAll(/<input[^>]*type="radio"[^>]*>/g)].map(([input]) => [input.includes("checked="), input.includes("disabled=")]);
@@ -76,52 +75,12 @@ describe("the cards", () => {
     expect(radios(html).map(([on]) => on)).toEqual([false, false, true]);
   });
 
-  test("while the card is open the old choice stays chosen, with one line that names the card's own button", () => {
-    const swift = readFileSync(new URL("../native/desktop/Card.swift", import.meta.url), "utf8");
-    for (const [lang, yes, line] of [["en", "Yes", "Click Yes on the card that appeared on this Mac."], ["id", "Ya", "Klik Ya di kartu yang muncul di layar Mac ini."]] as const) {
-      setCurrentLang(lang);
-      expect(swift).toContain(`"${yes}"`);
-      const html = draw(view({ ...status({ asks: "unknown" }), choosing: true }));
-      expect(html.match(/<label.*?<\/label>/gs)!.map((card) => card.includes(line))).toEqual([false, false, true]); // in the card he pressed
-      expect(radios(html)).toEqual([[false, false], [true, false], [false, false]]);
-      expect(draw(view(status({ asks: "unknown" })))).not.toContain(line);
-    }
-    expect(pollMs({ ...status(), choosing: true })).toBe(1000);
+  test("the status of an older server, with fields that are gone, draws the same", () => {
+    const older = { ...status({ asks: "unknown" }), canAnswer: false, choosing: true };
+    expect(draw(view(older))).toBe(draw(view(status({ asks: "unknown" }))));
   });
 
-  test("on this Mac: nothing is never shown as chosen before the click; the line comes and goes with the status", async () => {
-    const calls: { ok: (v: unknown) => void; fail: (code: string) => void }[] = [];
-    const store = createDesktopStore(((_m: string, path: string) =>
-      new Promise((ok, reject) => calls.push({ ok: ok as (v: unknown) => void, fail: (code) => reject(new ManagersApiError("POST", path, 409, "x", false, false, code)) }))) as Parameters<typeof createDesktopStore>[0]);
-    const tick = () => new Promise((r) => setTimeout(r, 0));
-    const line = "on the card that appeared on this Mac.";
-    void store.refresh();
-    calls[0]!.ok(status());
-    await tick();
-    void store.run("choose", { ask: "nothing" });
-    calls[1]!.ok({ card: true });
-    await tick();
-    calls[2]!.ok({ ...status(), choosing: true });
-    await tick();
-    expect(store.get().note).toBeNull();
-    expect(draw(store.get())).toContain(line);
-    void store.refresh();
-    calls[3]!.ok(status({ asks: "nothing" }));
-    await tick();
-    expect(draw(store.get())).not.toContain(line);
-    expect(radios(draw(store.get())).map(([on]) => on)).toEqual([false, false, true]);
-
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    void store.run("choose", { ask: "nothing" });
-    calls[4]!.fail("question-open");
-    await tick();
-    calls[5]!.ok(status());
-    await tick();
-    warn.mockRestore();
-    expect(draw(store.get())).toContain("Another question is open on this Mac. Answer it first, then choose again.");
-  });
-
-  test.each([[true, [false, false, true]], [false, [true, false, false]]])("one press saves at once (paired device: %p); a failure brings the old one back with the notice", async (canAnswer, whileSaved) => {
+  test("one press looks chosen and saves at once; a failure brings the old one back with the notice", async () => {
     const restore = [installTinyDom(), stubDialog()];
     await Lightbox.preload();
     const calls: { method: string; path: string; body: unknown; ok: (v: unknown) => void; fail: () => void }[] = [];
@@ -145,7 +104,7 @@ describe("the cards", () => {
     const chosen = () => inputs(box).map((i) => i.checked);
     try {
       void store.refresh();
-      calls[0]!.ok(status({ asks: "risky", canAnswer }));
+      calls[0]!.ok(status({ asks: "risky" }));
       await settle();
       flushSync(() => root.render(<Page />));
       expect(chosen()).toEqual([true, false, false]);
@@ -153,7 +112,7 @@ describe("the cards", () => {
       flushSync(() => inputs(box)[2]!.onChange());
       await settle();
       expect(calls.slice(1).map((c) => [c.method, c.path, c.body])).toEqual([["POST", "/api/desktop/choose", { ask: "nothing" }]]);
-      expect(chosen()).toEqual(whileSaved);
+      expect(chosen()).toEqual([false, false, true]);
       expect(inputs(box).map((i) => i.disabled)).toEqual([true, true, true]);
 
       calls[1]!.fail();

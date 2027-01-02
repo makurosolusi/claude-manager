@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { HelperError, type HelperEvent, type HelperMethod } from "../src/desktop/desktop.client.ts";
+import type { HelperEvent, HelperMethod } from "../src/desktop/desktop.client.ts";
 import type { EnableResult } from "../src/desktop/desktop.install.ts";
 import type { ActResult, AskChoice, Probe } from "../src/desktop/desktop.types.ts";
 import { markActor } from "../src/server/access.guard.ts";
@@ -115,11 +115,12 @@ test("the module is registered, and only its known POSTs are writes", () => {
   expect(desktopModule.matches("/api/desktops")).toBe(false);
 });
 
-test("a Yes from this Mac is refused with use-card; the card's click lets the action go once", async () => {
+test("a Yes on the page of this Mac closes the card there and lets the action go once; a second one is 409", async () => {
   const id = await openQuestion();
-  expect(await post("answer", { id, yes: true })).toMatchObject({ status: 403, body: { code: "use-card" } });
   expect((await agent({ do: "wait" })).body.refused).toBe("asking");
-  emit({ ev: "card", ask: id, yes: true });
+  expect(await post("answer", { id, yes: true })).toMatchObject({ status: 200, body: { state: "working", ask: null } });
+  expect(calls.filter((m) => m === "card-close")).toHaveLength(1);
+  expect(await post("answer", { id, yes: true })).toMatchObject({ status: 409, body: { code: "question-changed" } });
   expect((await agent({ do: "act", act: send })).body).toEqual({ ok: true });
   expect((await agent({ do: "act", act: send })).body.held).toBeDefined();
   expect(calls.filter((m) => m === "act")).toHaveLength(1);
@@ -129,7 +130,7 @@ test("a paired device elsewhere says Yes; the same id twice, or another one, is 
   const id = await openQuestion();
   elsewhere = true;
   expect(await post("answer", { id: "other", yes: true })).toMatchObject({ status: 409, body: { code: "question-changed" } });
-  expect(await post("answer", { id, yes: true })).toMatchObject({ status: 200, body: { state: "working", ask: null, canAnswer: true } });
+  expect(await post("answer", { id, yes: true })).toMatchObject({ status: 200, body: { state: "working", ask: null } });
   expect((await post("answer", { id, yes: true })).status).toBe(409);
 });
 
@@ -143,10 +144,9 @@ test("No works from this Mac and for an agent; the action is then denied", async
 
 test("agents and callers in this process may only ask, stop, turn off and say No", async () => {
   const id = await openQuestion();
-  elsewhere = true; // even then
   for (const by of ["manager:abcdef123456", "dashboard"]) {
-    for (const [action, body] of [["enable", {}], ["allow", {}], ["open", { which: "ax" }], ["repair", { which: "ax" }], ["answer", { id, yes: true }]] as const) {
-      expect((await post(action, body, { by })).status).toBe(403);
+    for (const [action, body] of [["enable", {}], ["allow", {}], ["choose", { ask: "nothing" }],["open", { which: "ax" }], ["repair", { which: "ax" }], ["answer", { id, yes: true }]] as const) {
+      for (elsewhere of [false, true]) expect([action, (await post(action, body, { by })).status]).toEqual([action, 403]);
     }
   }
   expect(await post("stop", {}, { by: "manager:abcdef123456" })).toMatchObject({ status: 200, body: { state: "stopped" } });
@@ -170,99 +170,46 @@ test("a write without the page's token or from another site does not count", asy
   expect(stopped).toBe(false);
 });
 
-test("Allow again: a card on this Mac, at once from elsewhere", async () => {
+test("Allow again on this Mac resumes at once, without a card; twice is no error", async () => {
   await agent({ do: "see", image: true });
   await post("stop");
-  expect(await post("allow")).toEqual({ status: 202, body: { card: true } });
-  expect(stopped).toBe(true);
-  elsewhere = true;
   expect(await post("allow")).toMatchObject({ status: 200, body: { state: "ready" } });
-  expect(stopped).toBe(false);
+  expect((await post("allow")).status).toBe(200);
+  expect([stopped, calls.filter((m) => m === "resume").length, calls.includes("card")]).toEqual([false, 1, false]);
 });
 
-describe('the choice "nothing"', () => {
+describe('the choice "nothing" on this Mac', () => {
   let stored: AskChoice;
-  let card: Record<string, unknown> | null;
-  const answer = async (yes: boolean, ask = card!.ask as string) => {
-    emit({ ev: "card", ask, yes });
-    await Promise.resolve();
-  };
-  const read = async () => (await (await get("/api/desktop")).json()) as Record<string, unknown>;
   beforeEach(() => {
     stored = "risky";
-    card = null;
     desktopApiDeps.asks = () => stored;
     desktopApiDeps.choose = async (ask) => void (stored = ask);
-    replies.card = (fields: Record<string, unknown>) => ((card = fields), {});
   });
 
-  test("on this Mac: a card, and only a Yes on it stores the choice", async () => {
-    expect(await post("choose", { ask: "nothing" })).toEqual({ status: 202, body: { card: true } });
-    expect(card).toMatchObject({ kind: "allow", title: "Let agents do everything without asking?", lang: "en" });
-    expect(await read()).toMatchObject({ state: "ready", asks: "risky", choosing: true });
-    await answer(true);
+  test("is stored at once, without a card; the same again is no error", async () => {
+    await get("/api/desktop"); // connected
+    for (let i = 0; i < 2; i++) expect(await post("choose", { ask: "nothing" })).toMatchObject({ status: 200, body: { state: "ready", asks: "nothing" } });
     expect(stored).toBe("nothing");
-    const after = await read();
-    expect([after.asks, after.choosing]).toEqual(["nothing", undefined]);
+    expect(calls).not.toContain("card");
   });
 
-  test("No on the card changes nothing, and a later try works", async () => {
-    await post("choose", { ask: "nothing" });
-    await answer(false);
-    const after = await read();
-    expect([after.asks, after.choosing]).toEqual(["risky", undefined]);
-    expect((await post("choose", { ask: "nothing" })).status).toBe(202);
-    await answer(true);
-    expect(stored).toBe("nothing");
+  test("while an agent's question is open: stored, and the question still waits for his answer", async () => {
+    const id = await openQuestion();
+    expect(await post("choose", { ask: "nothing" })).toMatchObject({ status: 200, body: { state: "asking", asks: "nothing", ask: { id } } });
+    expect([calls.filter((m) => m === "card").length, calls.includes("card-close"), calls.includes("act")]).toEqual([1, false, false]);
+    expect(await post("answer", { id, yes: false })).toMatchObject({ status: 200, body: { ask: null, notDone: { name: "Send" } } });
   });
 
-  test("a paired device stores it at once, without a card", async () => {
-    elsewhere = true;
-    expect(await post("choose", { ask: "nothing" })).toMatchObject({ status: 200, body: { asks: "nothing" } });
-    expect(card).toBeNull();
-  });
-
-  test.each(["risky", "unknown"])("%s while the card is open is stored, closes it, and a late Yes does nothing", async (ask) => {
-    await post("choose", { ask: "nothing" });
-    const late = card!.ask as string;
-    expect(await post("choose", { ask })).toMatchObject({ status: 200, body: { asks: ask } });
-    expect(calls.filter((m) => m === "card-close")).toHaveLength(1);
-    expect((await read()).choosing).toBeUndefined();
-    await answer(true, late);
-    expect(stored).toBe(ask as AskChoice);
-  });
-
-  test("when it is already so: 200 and no card", async () => {
-    stored = "nothing";
-    expect(await post("choose", { ask: "nothing" })).toMatchObject({ status: 200, body: { asks: "nothing" } });
-    expect(card).toBeNull();
-  });
-
-  test("an agent gets 403, and while it is off everybody on this Mac 409", async () => {
+  test("an agent gets 403 and nothing is stored", async () => {
     expect((await post("choose", { ask: "nothing" }, { by: "manager:abcdef123456" })).status).toBe(403);
+    expect(stored).toBe("risky");
+  });
+
+  test("while it is off: stored without an error, and so once it is turned on", async () => {
     enabled = false;
-    expect(await post("choose", { ask: "nothing" })).toEqual({ status: 409, body: { error: `Turn on ${DESKTOP_NAME} first.`, code: "off" } });
-    expect([card, stored]).toEqual([null, "risky"]);
-  });
-
-  test("a card that cannot be drawn is an error, nothing changes, and the next try works", async () => {
-    replies.card = () => { throw new HelperError("permission", "Accessibility is off"); };
-    expect(await post("choose", { ask: "nothing" })).toMatchObject({ status: 500, body: { error: expect.stringContaining("Accessibility is off") } });
-    const after = await read();
-    expect([after.asks, after.choosing]).toEqual(["risky", undefined]);
-    replies.card = () => ({});
-    expect((await post("choose", { ask: "nothing" })).status).toBe(202);
-  });
-
-  test("a question to the owner, or the card of Allow again, goes first", async () => {
-    const refused = { status: 409, body: { error: "Another question is open on this Mac. Answer it first, then choose again.", code: "question-open" } };
-    await openQuestion();
-    expect(await post("choose", { ask: "nothing" })).toEqual(refused);
-    await post("stop");
-    await post("allow");
-    expect(await post("choose", { ask: "nothing" })).toEqual(refused);
-    await answer(true);
-    expect([stopped, stored]).toEqual([false, "risky"]);
+    expect(await post("choose", { ask: "nothing" })).toMatchObject({ status: 200, body: { state: "off" } });
+    enabled = true;
+    expect(await (await get("/api/desktop")).json()).toMatchObject({ state: "ready", asks: "nothing" });
   });
 });
 
@@ -345,8 +292,8 @@ test("a Stop, then off and on over the page's routes: still stopped while Access
   enabled = true; // what the installer writes
   await post("enable");
   expect((await (await get("/api/desktop")).json()) as unknown).toMatchObject({ state: "stopped" });
-  expect(await post("allow")).toEqual({ status: 202, body: { card: true } });
-  expect(stopped).toBe(true);
+  expect((await post("allow")).status).toBe(200);
+  expect(stopped).toBe(false);
 });
 
 test("the last picture: for the page's img, never cached, gone after Stop", async () => {
@@ -389,7 +336,8 @@ test("the status needs the token; the question's picture is only for the owner's
   expect((await get("/api/desktop", { headers: { "x-cm-token": "wrong" } })).status).toBe(403);
   await openQuestion();
   const page = (await (await get("/api/desktop")).json()) as Record<string, any>;
-  expect(page).toMatchObject({ state: "asking", canAnswer: false, canWatch: false, ask: { name: "Send", crop: "Y3JvcA==" }, user: AGENT });
+  expect(page).toMatchObject({ state: "asking", canWatch: false, ask: { name: "Send", crop: "Y3JvcA==" }, user: AGENT });
+  for (const gone of ["canAnswer", "choosing"]) expect(page).not.toHaveProperty(gone);
   expect(((await (await get("/api/desktop", { by: "manager:abcdef123456" })).json()) as Record<string, any>).ask.crop).toBeUndefined();
   setPrivacy(true);
   const hidden = await (await get("/api/desktop")).text();

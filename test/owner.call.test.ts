@@ -22,8 +22,8 @@ test("a write to every API route asks; off says nothing; reads stay free", () =>
       // The Telegram owner channel, the chat between people, the feedback tokens and Claude Code's update on the remotes are denied to agents
       // outright, at every level (policy.telegram.ts, H3), and so are the toolbox's archive and restore (T-1434) and the notes
       // for every project (policy.brain.ts, T-1152), and the owner's answers to a browser's questions: a held action's yes or no, a site's
-      // permission question and a profile's remembered answers (policy.telegram.ts, T-2043)
-      const want = /^\/api\/(?:telegram|people-chat|feedback|claude\/remotes|brain\/_global|tools\/toolbox\/act|browser\/(?:sessions\/:id\/(?:gate|permission)|profiles\/:name\/permissions)$)/.test(path) ? ["deny", "deny"] : ["ask", "default"];
+      // permission question and a profile's remembered answers (policy.telegram.ts, T-2043), and the owner's permission for Hands-free (T-2812)
+      const want = /^\/api\/(?:telegram|people-chat|feedback|claude\/remotes|brain\/_global|tools\/toolbox\/act|desktop\/(?:choose|allow|answer)$|browser\/(?:sessions\/:id\/(?:gate|permission)|profiles\/:name\/permissions)$)/.test(path) ? ["deny", "deny"] : ["ask", "default"];
       expect([cmd, decision(cmd, "ask").decision, decision(cmd, "off").decision]).toEqual([cmd, ...want]);
     }
     expect([path, asks(`curl -s ${API}${path}`)]).toEqual([path, false]);

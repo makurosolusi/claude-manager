@@ -90,7 +90,7 @@ test("Stop during part 2: no part 3, the drawing had begun, no rest", async () =
   expect(got.stop!.why).toMatchObject({ refused: "stopped", began: true });
   expect(sent(r)).toHaveLength(2);
   expect(drawn(r)).toEqual([["allow", "stopped"]]);
-  await r.broker.allow(true);
+  r.broker.allow();
   await see(r);
   expect(why(await goOn(r))).toBe("see-first");
   expect(sent(r)).toHaveLength(2);

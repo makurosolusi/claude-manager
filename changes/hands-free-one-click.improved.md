@@ -1,0 +1,1 @@
+**One click on the Hands-free page is enough.** "Almost never", "Allow again" and Yes to an agent's question now count at once on your Mac, without a second card to confirm. [Open Hands-free](#/desktop)

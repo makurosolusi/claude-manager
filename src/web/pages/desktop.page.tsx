@@ -61,7 +61,7 @@ export function DesktopScreen({ view, run, now, lineLost = false, privacy }: { v
       {view.old && <NoticeBar tone="warning">{t.old}</NoticeBar>}
       {escOnly && <NoticeBar tone="warning">{t.lineLost}</NoticeBar>}
       {!view.old && view.stale && !escOnly && <NoticeBar tone="warning">{t.stale}</NoticeBar>}
-      {!view.old && view.note && <NoticeBar tone={view.note === "card" || view.note === "gone" || view.note === "other-card" ? "info" : "danger"}>{t.note[view.note]}</NoticeBar>}
+      {!view.old && view.note && <NoticeBar tone={view.note === "gone" ? "info" : "danger"}>{t.note[view.note]}</NoticeBar>}
       {s?.hint === "no-service" && view.setupError && <NoticeBar tone="danger">{view.setupError}</NoticeBar>}
       {!s && !view.old && !view.stale && <Skeleton label={t.loading} rows={3} className="rounded-lg bg-card" />}
       {s && !(s.state === "off" && s.hint) && (
@@ -73,13 +73,13 @@ export function DesktopScreen({ view, run, now, lineLost = false, privacy }: { v
             {s.state === "off" && <ButtonRow label={t.turnOn} text={t.offNext} busy={view.pending.has("enable")} onClick={() => run("enable")} />}
             {s.state === "unsupported" && <p className="text-sm">{t.unsupportedNext}</p>}
             <DesktopWho status={s} view={view} run={run} />
-            {s.state === "asking" && s.ask && <DesktopAsk ask={s.ask} canAnswer={s.canAnswer} view={askView} run={run} />}
+            {s.state === "asking" && s.ask && <DesktopAsk ask={s.ask} view={askView} run={run} />}
             {setupRows(s).length > 0 && <DesktopSetup status={s} view={view} run={run} />}
             {!idle && !blind && s.state !== "needs-grant" && <DesktopPicture status={s} now={now} privacy={privacy} />}
           </CardContent>
         </Card>
       )}
-      {!idle && <DesktopChoice asks={s.asks ?? "risky"} busy={view.pending.has("choose")} here={!s.canAnswer} choosing={s.choosing === true} onChoose={(ask) => run("choose", { ask })} />}
+      {!idle && <DesktopChoice asks={s.asks ?? "risky"} busy={view.pending.has("choose")} onChoose={(ask) => run("choose", { ask })} />}
       <ConfirmDialog open={askOff} title={t.offTitle} body={t.offBody} confirmLabel={t.turnOff} destructive
         onConfirm={() => { setAskOff(false); run("disable"); }} onCancel={() => setAskOff(false)} />
     </div>

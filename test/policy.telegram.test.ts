@@ -179,7 +179,36 @@ const BROWSER_FREE = [
   "git commit -m 'fix: guard /api/browser/sessions/x/gate'",
 ];
 
+/** The owner's permission for Hands-free: what agents ask first, Allow again and his answer to a question. */
+const D = "http://127.0.0.1:5757/api/desktop";
+const HANDS_FREE = [
+  `curl -X POST ${D}/choose -d '{"ask":"nothing"}'`,
+  `curl -X POST ${D}/allow`,
+  `curl -X POST ${D}/answer -d '{"id":"q","yes":true}'`,
+  `bun -e "fetch('${D}/allow',{method:'POST'})"`,
+  `curl -X POST '${D}/{choose,stop}'`,
+];
+const HANDS_FREE_FREE = [
+  `curl ${D}/stop`,
+  `curl ${D}/status`,
+  `curl ${D}`,
+  'claude-manager desktop yes q-1 --why "x"',
+  "claude-manager desktop see",
+  'grep -n "api/desktop/choose" src/server/desktop.api.ts',
+  "grep -rn /api/desktop/choose src",
+];
+
 describe("the owner channel is denied to agents", () => {
+  for (const protect of ["off", "ask", "manager"] as const) {
+    test(`protection ${protect}: the owner's permission for Hands-free is denied, its other routes and the command are not`, () => {
+      for (const input of [MAIN, WORKER]) {
+        const judged = (command: string) => hook({ tool_name: "Bash", tool_input: { command }, ...input }, snapshotFor(protect));
+        for (const command of HANDS_FREE) expect([command, judged(command).decision, judged(command).rule]).toEqual([command, "deny", RULE]);
+        for (const command of HANDS_FREE_FREE) expect([command, judged(command).rule]).not.toEqual([command, RULE]);
+      }
+    });
+  }
+
   for (const protect of ["off", "ask", "manager"] as const) {
     test(`protection ${protect}: the browser questions for the owner are denied, other browser routes are not`, () => {
       for (const input of [MAIN, WORKER]) {

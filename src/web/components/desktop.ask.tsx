@@ -8,8 +8,8 @@ import { askLine, SAY, SEEN_URL, seenPicture, type DesktopView, type Run } from 
 /** The crop arrives as base64 JPEG, or as a whole data URL. */
 const cropSrc = (crop: string): string => (crop.startsWith("data:") ? crop : `data:image/jpeg;base64,${crop}`);
 
-/** The open question: what it is about and the answers. A Yes exists only where this viewer may give one. */
-export function DesktopAsk({ ask, canAnswer, view, run }: { ask: Ask; canAnswer: boolean; view: DesktopView; run: Run }) {
+/** The open question: what it is about and the answers. */
+export function DesktopAsk({ ask, view, run }: { ask: Ask; view: DesktopView; run: Run }) {
   const t = SAY();
   const [broken, setBroken] = useState<string | null>(null);
   // Kept as it was pressed: the next status read may name a newer picture.
@@ -37,9 +37,8 @@ export function DesktopAsk({ ask, canAnswer, view, run }: { ask: Ask; canAnswer:
       </div>
       {viewed && <Lightbox images={[viewed]} start={0} onClose={() => setViewed(null)} />}
       <div className="flex flex-wrap items-center gap-2">
-        {canAnswer && <Button disabled={busy} onClick={() => run("answer", { id: ask.id, yes: true })}>{t.yes}</Button>}
+        <Button disabled={busy} onClick={() => run("answer", { id: ask.id, yes: true })}>{t.yes}</Button>
         <Button variant="outline" disabled={busy} onClick={() => run("answer", { id: ask.id, yes: false })}>{t.no}</Button>
-        {!canAnswer && <p className="min-w-0 grow basis-48 text-sm">{t.onCard}</p>}
       </div>
     </div>
   );

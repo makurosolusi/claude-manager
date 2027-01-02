@@ -40,7 +40,7 @@ beforeAll(() => {
     if (String(input).includes("/api/session")) return Response.json({ write: true, token: "t" });
     if (String(input).includes("/api/desktop")) {
       desk.push(`${init?.method ?? "GET"} ${String(input)}`);
-      return Response.json(init?.method === "POST" ? { card: true } : { state: "stopped" });
+      return Response.json({ state: init?.method === "POST" ? "ready" : "stopped" });
     }
     if (!String(input).includes("/api/quick")) return Response.json({ error: "not served" }, { status: 404 });
     if (init?.method === "POST") posted.push(JSON.parse(String(init.body)) as Record<string, unknown>);
@@ -445,14 +445,14 @@ describe("after Stop", () => {
     }
   });
 
-  test("Allow again makes the call of the Hands-free page and says to click on the card", async () => {
+  test("Allow again makes the call of the Hands-free page, and nothing more is asked of him", async () => {
     setScreenMode("m1", { ...MODE, waits: "stopped" });
     answer = { orders: [] };
     await mounted(<ScreenChip managerId="m1" onLeft={() => {}} />, async (box) => {
       press(box, "Allow again");
       await Bun.sleep(30);
       expect(desk).toContain("POST /api/desktop/allow");
-      expect(markupOf(box)).toContain("Now click Yes on the card that appeared on this Mac.");
+      for (const text of ["click Yes", "That did not work"]) expect(markupOf(box)).not.toContain(text);
     });
   });
 });

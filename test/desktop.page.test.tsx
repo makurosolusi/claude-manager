@@ -36,7 +36,7 @@ afterEach(() => {
 
 const screen = (status: Partial<DesktopStatus>) => {
   setCurrentLang("id");
-  const view = { status: { ...off, canAnswer: false, canWatch: false, ...status }, stale: false, old: false, pending: new Set(), opened: null, note: null, setupError: null } as never;
+  const view = { status: { ...off, canWatch: false, ...status }, stale: false, old: false, pending: new Set(), opened: null, note: null, setupError: null } as never;
   return renderToStaticMarkup(<DesktopScreen view={view} run={() => {}} now={0} />);
 };
 
@@ -203,7 +203,7 @@ test("a question without a detail has no line for it", () => {
 const shown = (lang: "en" | "id", status: Partial<DesktopStatus>) => {
   screen({});
   setCurrentLang(lang);
-  const view = { status: { ...off, canAnswer: false, canWatch: false, ...status }, stale: false, old: false, pending: new Set(), opened: null, note: null, setupError: null } as never;
+  const view = { status: { ...off, canWatch: false, ...status }, stale: false, old: false, pending: new Set(), opened: null, note: null, setupError: null } as never;
   return renderToStaticMarkup(<DesktopScreen view={view} run={() => {}} now={0} />).split("<dialog")[0]!;
 };
 const LANGS = [
@@ -255,7 +255,7 @@ test("the asking agent's name is said once: not in the card when it already stan
 
 const lineBar = { en: "To stop the agent, press Esc on the Mac.", id: "Untuk menghentikan agent, tekan Esc di Mac." };
 const drawn = (status: Partial<DesktopStatus>, over: { lineLost?: boolean; stale?: boolean; now?: number; privacy?: boolean } = {}) => {
-  const view = { status: { ...off, grants: { ax: true, screen: true }, canAnswer: false, canWatch: false, ...status }, stale: !!over.stale, old: false, pending: new Set(), opened: null, note: null, setupError: null } as never;
+  const view = { status: { ...off, grants: { ax: true, screen: true }, canWatch: false, ...status }, stale: !!over.stale, old: false, pending: new Set(), opened: null, note: null, setupError: null } as never;
   return renderToStaticMarkup(<DesktopScreen view={view} run={() => {}} now={over.now ?? 0} lineLost={over.lineLost} privacy={over.privacy} />).split("<dialog")[0]!;
 };
 
@@ -292,7 +292,7 @@ async function livePage() {
     text: () => box.textContent,
     decodes: () => decodes,
     async status(status: Partial<DesktopStatus>) {
-      const all = { ...off, canAnswer: false, canWatch: true, ...status } as DesktopStatus;
+      const all = { ...off, canWatch: true, ...status } as DesktopStatus;
       flushSync(() => root.render(<DesktopPicture status={all} now={0} />));
       await Bun.sleep(20);
       if (!ready) await push({ type: "ready" });
@@ -509,9 +509,8 @@ test("the page's icon is the mouse pointer, not the theme button's monitor", () 
   expect(html).not.toContain("lucide-monitor");
 });
 
-test("the hint beside No takes the free width, and the picture of the place sits beside the words when wide", () => {
+test("the picture of the place sits beside the words when wide", () => {
   const html = shown("en", asking());
-  expect(html).toContain('<p class="min-w-0 grow basis-48 text-sm">To agree, click Yes on the card that appeared on this Mac.</p>');
   expect(html).toContain('class="flex flex-col gap-2 sm:flex-row sm:items-start"');
   expect(shown("en", { ...asking(), ask: { ...asking().ask, crop: undefined } })).not.toContain("<img");
 });

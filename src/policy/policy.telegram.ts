@@ -34,12 +34,13 @@ const SHELLS = ["Bash", "Monitor", "PowerShell"];
  */
 const SEGMENT = String.raw`(?:[^/\s'"\x60?#{]|\{[^/{}]{0,200}\}|\{(?![^/{}]{0,200}\}))+`;
 /**
- * The owner-only dashboard APIs: the Telegram channel, the chat between people, the feedback tokens, Claude Code's update on the remotes, the owner's word on a shared tool
+ * The owner-only dashboard APIs: the Telegram channel, the chat between people, the feedback tokens, Claude Code's update on the remotes, the owner's word on a shared tool,
+ * the owner's permission for Hands-free (what agents ask first, Allow again, his answer to a question; `callerOfRequest` can't tell an agent's own HTTP call from his page)
  * and the browser questions put to them (a site's permission question, a profile's remembered answers, a held action's yes or no; one path segment for the session or profile).
  * Not seen: a route put together at run time, or one named in a script file.
  */
 const API_RE = new RegExp(
-  `/api/(?:telegram|people-chat|feedback|claude/remotes|tools/toolbox/act|browser/(?:sessions/${SEGMENT}/(?:permission|gate)|profiles/${SEGMENT}/permissions))(?![\\w-])`,
+  `/api/(?:telegram|people-chat|feedback|claude/remotes|tools/toolbox/act|desktop/(?:choose|allow|answer)|browser/(?:sessions/${SEGMENT}/(?:permission|gate)|profiles/${SEGMENT}/permissions))(?![\\w-])`,
   "i",
 );
 /** A network client or code that can make a request, anywhere in the command (an alias or function body included). */
@@ -284,5 +285,5 @@ export function usesOwnerChannel(input: HookInput, o: { photo?: boolean; callsOn
 /** The deny for `usesOwnerChannel`, on every protection level; nothing lifts it. */
 export const ownerChannelDeny = (row: string): PolicyResult => ({
   decision: "deny", row, cap: null, rule: "agent:owner-channel",
-  reason: "claude-manager: this is the owner's alone (the Telegram channel, the private chat between people, this device's identity keys, the feedback tokens and their settings, updating Claude Code on the remotes, archiving or restoring a shared tool, and answering a browser's questions to the owner: site permissions and the yes or no on a held action); only the owner does these, in the dashboard. Stop this step and report it to your manager or the owner.",
+  reason: "claude-manager: this is the owner's alone (the Telegram channel, the private chat between people, this device's identity keys, the feedback tokens and their settings, updating Claude Code on the remotes, archiving or restoring a shared tool, the owner's permission for Hands-free, and answering a browser's questions to the owner: site permissions and the yes or no on a held action); only the owner does these, in the dashboard. Stop this step and report it to your manager or the owner.",
 });

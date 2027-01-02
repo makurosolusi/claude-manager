@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { type Helper, HelperError, type HelperMethod } from "../desktop/desktop.client.ts";
 import { isNewAct, listSpeaks, needsNew, OLD_HELPER, speaksFor, withoutNeeds } from "../desktop/desktop.controls.ts";
 import type { DesktopAudit } from "../desktop/desktop.audit.ts";
@@ -6,7 +5,7 @@ import { isConsequence } from "../desktop/desktop.claim.ts";
 import { askKey, detailOf, differing, judge, type Judged, leansOnAround, missesField, nameOf, tooLong, warnings } from "../desktop/desktop.gate.ts";
 import type { DisableResult, EnableResult } from "../desktop/desktop.install.ts";
 import { createLock } from "../desktop/desktop.lock.ts";
-import { type Act, type ActResult, type Agent, type AgentCall, ASK_CHOICES, ASK_MS, type Ask, type AskChoice, type Box, type Consequence, type Count, type DesktopStatus, type Front, IDLE_MS, type On, type Probe, QUIET_MS, type Reason, type ScreenView, type Shown, type Snap, SPEAKS, type State, type Target, type Which } from "../desktop/desktop.types.ts";
+import { type Act, type ActResult, type Agent, type AgentCall, ASK_CHOICES, type Ask, type AskChoice, type Box, type Consequence, type Count, type DesktopStatus, type Front, IDLE_MS, type On, type Probe, QUIET_MS, type Reason, type ScreenView, type Shown, type Snap, SPEAKS, type State, type Target, type Which } from "../desktop/desktop.types.ts";
 import { clearedText, isVague, NO_NOTIFICATIONS, UNDER_OTHER_TEXT } from "../desktop/desktop.words.ts";
 import { managerYes } from "../desktop/desktop.yes.ts";
 import type { PastStep, StepPlace } from "../host/owner.steps.ts";
@@ -18,7 +17,7 @@ import { createLink } from "./desktop.link.ts";
 import { createLive, type Works } from "./desktop.live.ts";
 import { actedIn, askedText, comesAfter, isNeverWindow, located, mayQuote, shownName, visible, ZONE_NAME } from "./desktop.place.ts";
 import { ANSWER_MS, createRuns } from "./desktop.runs.ts";
-import { allowTitle, askTitle, detailLine, nothingTitle, counted, countOf, halfDone, lookBehind, refusal, type Refusal, tooOld } from "./desktop.say.ts";
+import { askTitle, detailLine, counted, countOf, halfDone, lookBehind, refusal, type Refusal, tooOld } from "./desktop.say.ts";
 import { createSetup } from "./desktop.setup.ts";
 import { actLimitMs, type Acted, type ActOptions, type Mark, pinned, staysInField, type Turn } from "./desktop.step.ts";
 import { createTidy, newReport } from "./desktop.tidy.ts";
@@ -36,8 +35,6 @@ const RECONNECT_MS = 10_000;
 const DETAIL_MAX = 600;
 /** Cutting a picture out for the question takes longer than a plain look. */
 const CROP_TIMEOUT_MS = 5_000;
-/** How long the card of the choice "nothing" waits. Short: he has just pressed it, and while a card is open the helper refuses every action. */
-const CHOICE_MS = 60_000;
 /** How long an action is tried again while its target changes, and the wait before every try after the second. */
 const AGAIN_MS = 2_000;
 const AGAIN_GAP_MS = 60;
@@ -56,11 +53,8 @@ const MAYBE_CLEARED = "Some notifications may already be closed.";
 /** What a Stop ends a wait with. The helper's own answer is always another error, so the two can be told apart. */
 const CUT = new HelperError("stopped", "stopped");
 
-/** What the page shows; who may answer and watch depends on the request (desktop.api.ts). */
-export type DesktopView = Omit<DesktopStatus, "canAnswer" | "canWatch"> & {
-  /** The card that asks whether agents may do everything without asking is open on this Mac. */
-  choosing?: true;
-};
+/** What the page shows; who may watch depends on the request (desktop.api.ts). */
+export type DesktopView = Omit<DesktopStatus, "canWatch">;
 
 /** Nothing an agent reads of the window tells the two looks apart. */
 const isSameList = (a: Snap, b: Snap) => a.windowId === b.windowId && a.title === b.title && Bun.deepEquals(a.nodes, b.nodes);
@@ -87,8 +81,6 @@ export function createDesktopBroker(deps: BrokerDeps) {
   let found: { id: string; behind: boolean; on?: On } | null = null;
   let seen: { image: string; app: string; at: number } | null = null;
   let action: DesktopStatus["action"] = null;
-  /** The open question of [Allow again], or with `choose` the one before nothing is asked any more; `drawn` is its card on the connection `on`. */
-  let allowCard: { id: string; until: number; choose?: () => Promise<void>; on?: Helper; drawn?: Promise<unknown> } | null = null;
   /** Until when his hand pauses calls in front, and calls behind: those only after the helper refused one. */
   let pausedUntil = 0, pausedBehind = 0;
   /** The agents whose last call was for behind. */
@@ -180,12 +172,12 @@ export function createDesktopBroker(deps: BrokerDeps) {
     const name = workers.get(agentId)?.app;
     return name === undefined ? no : lookBehind(no, name);
   }
-  const wanted = () => lock.holder() !== null || viewers > 0 || asks.open() !== null || allowCard !== null || setup.active() || runs.waits();
+  const wanted = () => lock.holder() !== null || viewers > 0 || asks.open() !== null || setup.active() || runs.waits();
 
   const link = createLink(deps, {
     blocked: () => (!deps.supported() ? "unsupported" : !on() ? "off" : !deps.supervised() ? "helper" : null),
     // Who only watches does not count: the live picture goes on by itself with the new helper.
-    free: () => !asks.open() && !allowCard && busy === 0 && asks.yes().size === 0 && !runs.waits(),
+    free: () => !asks.open() && busy === 0 && asks.yes().size === 0 && !runs.waits(),
     install,
     opened(helper, grants) {
       lockedHeard = false;
@@ -208,13 +200,11 @@ export function createDesktopBroker(deps: BrokerDeps) {
       else {
         screenLocked(event.locked);
         drawnOn = null;
-        if (allowCard) allowCard.on = undefined;
         drawCard();
       }
       syncNote();
     },
     over() {
-      dropChoice();
       asks.voidYes();
       forget();
       away.clear();
@@ -286,7 +276,6 @@ export function createDesktopBroker(deps: BrokerDeps) {
     lockedHeard = locked;
     forget();
     if (!locked) return;
-    dropChoice();
     runs.drop();
     away.clear(); // without its rest the agent has nothing to wait for
     interrupt("locked");
@@ -304,7 +293,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     runs.tick();
     if (wanted()) lastNeed = deps.now();
     if (on()) {
-      setup.tick(link.live() !== null && lock.holder() === null && viewers === 0 && !allowCard);
+      setup.tick(link.live() !== null && lock.holder() === null && viewers === 0);
       link.tick();
       if (!link.live() && !link.opening() && wanted() && deps.now() < reconnectUntil) connect();
       drawCard();
@@ -331,7 +320,6 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
     const q = asks.open();
     if (q && deps.now() >= q.until) settle("timeout", false);
-    if (allowCard && deps.now() >= allowCard.until) allowCard = null;
     const holder = lock.holder();
     if (holder && (asks.open() || isLocked() || isPaused(holderBehind()))) lock.touch(holder);
     holderChanged();
@@ -407,7 +395,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     epoch++;
     tidy.clear();
     asks.clear();
-    allowCard = drawnOn = null;
+    drawnOn = null;
     lock = createLock(deps.now);
     seen = action = null;
     forget();
@@ -462,17 +450,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
     deps.stopped.clear();
     stoppedHere = false;
     halted = null;
-    allowCard = null;
     resumeDue = true;
-  }
-
-  function resume() {
-    const card = allowCard;
-    lift();
-    const helper = link.live();
-    if (!helper) return;
-    if (card?.on === helper) closeCard(card.id); // while it is open the helper refuses every action
-    void tell(helper, "resume");
   }
 
   /** After turning off and on, macOS itself asks the owner again; that replaces [Allow again]. */
@@ -484,82 +462,21 @@ export function createDesktopBroker(deps: BrokerDeps) {
     }
   }
 
-  /** [Allow again]. "card": the owner is asked on this Mac. */
-  async function allow(elsewhere: boolean): Promise<"done" | "card"> {
+  /** [Allow again]: his click is the permission. Throws when the Stop cannot be taken back. */
+  function allow(): void {
     sync();
     wake();
-    if (!on() || !isStopped()) return "done";
-    if (elsewhere) {
-      resume();
-      return "done";
-    }
-    dropChoice();
-    await raise((allowCard = { id: randomUUID(), until: deps.now() + ASK_MS }));
-    return "card";
-  }
-
-  /** Connects and draws this card. Throws when it cannot be drawn: then it is gone. */
-  async function raise(card: NonNullable<typeof allowCard>): Promise<void> {
-    try {
-      await link.ensure();
-      if (allowCard === card) await drawAllow();
-    } catch (err) {
-      if (allowCard === card) allowCard = null;
-      throw new Error(`show the card on this Mac: ${errorText(err)}`, { cause: err });
-    }
-  }
-
-  /**
-   * The choice "nothing", made on this Mac: an agent can press the page's button too, so `store` runs only after a Yes on the card.
-   * "asking": another question to the owner goes first. "closed": the card could not stay open, as on a locked Mac.
-   */
-  async function chooseNothing(store: () => Promise<void>): Promise<"card" | "off" | "asking" | "closed"> {
-    sync();
-    if (!on()) return "off";
-    if (asks.open() || (allowCard && !allowCard.choose)) return "asking";
-    wake();
-    const card = (allowCard ??= { id: randomUUID(), until: deps.now() + CHOICE_MS, choose: store });
-    await raise(card);
-    if (allowCard === card && card.on) return "card";
-    if (allowCard === card) dropChoice();
-    return asks.open() || allowCard ? "asking" : "closed";
-  }
-
-  /** Takes the card for "nothing" away; the choice stays as it is. */
-  function dropChoice() {
-    const card = allowCard;
-    if (!card?.choose) return;
-    allowCard = null;
-    if (card.on && card.on === link.live()) closeCard(card.id); // while it is open the helper refuses every action
+    if (!on() || !isStopped()) return;
+    lift();
+    const helper = link.live();
+    if (helper) void tell(helper, "resume"); // else the next connection is told
   }
 
   // ---- the owner's answer ----
 
-  /** The card of [Allow again] or of "nothing", once per connection; undefined when it cannot be drawn now. */
-  function drawAllow(): Promise<unknown> | undefined {
-    const card = allowCard;
-    const helper = link.live();
-    if (!card || !helper || isLocked() || deps.now() >= card.until) return;
-    if (card.on === helper) return card.drawn;
-    card.on = helper;
-    const { lang } = settings();
-    card.drawn = helper.call("card", { ask: card.id, kind: "allow", title: card.choose ? nothingTitle(lang) : allowTitle(lang), lang, agent: "", app: "", name: "", until: card.until });
-    card.drawn.then(
-      () => logOnce("draw the card", null),
-      (err) => {
-        if (allowCard !== card) return;
-        logOnce("draw the card", err);
-        if (card.on === helper) card.on = undefined; // tried again at the next tick
-      },
-    );
-    return card.drawn;
-  }
-
-  /** Draws what waits for his answer. After a Stop that is only [Allow again]. */
+  /** Draws the open question on the Mac's screen, once per connection: a second place to answer beside the page. */
   function drawCard() {
     const q = asks.open();
-    if (q) dropChoice(); // an agent's question goes first
-    void drawAllow();
     const helper = link.live();
     if (!q || !helper || drawnOn === helper || isLocked()) return;
     drawnOn = helper;
@@ -592,17 +509,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   function cardAnswer(id: string, yes: boolean) {
-    if (asks.open()?.id === id) return settle(yes, true);
-    if (allowCard?.id !== id) return;
-    const { choose } = allowCard;
-    allowCard = null;
-    if (!yes) return;
-    if (choose) return void choose().catch((err) => console.error(`desktop: store the choice "nothing": ${errorText(err)}`));
-    try {
-      resume();
-    } catch (err) {
-      console.error(`desktop: allow again: ${errorText(err)}`);
-    }
+    if (asks.open()?.id === id) settle(yes, true);
   }
 
   /** False: that question is not open any more. */
@@ -1519,7 +1426,6 @@ export function createDesktopBroker(deps: BrokerDeps) {
       state: now, away: now === "paused" ? awayFrom() : null, grants: setup.grants() ?? { ax: false, screen: false }, lost: setup.lost(), hint: hint(),
       user: lock.holder(), since, queue: lock.queue(), action, ask: asks.open(), notDone: asks.notDone(),
       seen: seen && { at: seen.at, app: seen.app }, halted, behind: worksBehind(), asks: settings().asks,
-      ...(allowCard?.choose ? { choosing: true as const } : {}),
     };
   }
 
@@ -1553,7 +1459,7 @@ export function createDesktopBroker(deps: BrokerDeps) {
   }
 
   return {
-    view, status, enable, disable, stop, allow, chooseNothing, dropChoice, answer, badges,
+    view, status, enable, disable, stop, allow, answer, badges,
     agent: agentCall,
     open: (which: Which) => (wake(), setup.open(which)),
     repair: (which: Which) => (wake(), setup.repair(which)),

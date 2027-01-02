@@ -23,8 +23,7 @@ const SESSION: WriteSession = { token: TOKEN, readOnly: false };
 const view: DesktopView = { state: "ready", grants: { ax: true, screen: true }, lost: null, hint: null, user: null, since: null, queue: [], action: null, ask: null, notDone: null, seen: null, halted: null, behind: null, away: null };
 const saved = { ...desktopApiDeps };
 
-// From a paired device: there every choice is stored at once. "nothing" on this Mac: desktop.api.test.ts.
-beforeEach(() => void Object.assign(desktopApiDeps, { broker: { view: () => view, status: async () => view, dropChoice() {} } as unknown as DesktopBroker, elsewhere: () => true }));
+beforeEach(() => void Object.assign(desktopApiDeps, { broker: { view: () => view, status: async () => view } as unknown as DesktopBroker, elsewhere: () => false }));
 afterEach(() => {
   Object.assign(desktopApiDeps, saved);
   setPrivacy(false);

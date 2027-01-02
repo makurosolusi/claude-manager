@@ -90,15 +90,18 @@ The question shows the part of the window around the button; click or tap the pi
 **Yes, this once** covers that one step. After **No**, the same step is refused for 10 minutes. With no
 answer in 10 minutes the step is not done, and you can ask the agent for it again at once.
 
-- On this Mac: click Yes on the card that appears on the screen. The page itself only offers No.
-- On a paired device elsewhere: answer Yes or No on the page.
+- Answer Yes or No on the page, on this Mac or on a paired device elsewhere.
+- On this Mac a card with the same question also appears on the screen. Answer in one place, and the other closes.
+
+What you click on the page counts at once, also **Almost never** and **Allow again**: no second question follows. Agents may
+not click on this page.
 
 You always type passwords yourself.
 
 ## Stop, Esc and your own mouse
 
-- **Stop** on the page, or **Esc** on the Mac, ends it. No agent can use the Mac until you press **Allow again**
-  (on this Mac you confirm that on the card). The page says who was stopped, when, and which step was not done.
+- **Stop** on the page, or **Esc** on the Mac, ends it. No agent can use the Mac until you press **Allow again**.
+  The page says who was stopped, when, and which step was not done.
   If the page loses its connection while an agent holds the Mac, use **Esc**.
 - Move the mouse or type, and the agent pauses. After 5 quiet seconds it may go on, after looking at the screen again.
 - An agent that works in a window behind yours goes on while you use another app. It pauses only when you use the app it
@@ -151,7 +154,7 @@ in Calculator, and the answer it shows comes back to the chat. This works by voi
 
 ## Over Screen Sharing
 
-Your mouse and keyboard over Screen Sharing count as yours: they pause the agent, and your click on the card counts.
+Your mouse and keyboard over Screen Sharing count as yours: they pause the agent, and your click on the page or the card counts.
 
 ## Turning it off
 
@@ -160,9 +163,10 @@ switches. Use **Stop** if you only want to interrupt for now.
 
 ## What it cannot protect against
 
-An agent that runs on your Mac under your account could still fake your yes: by pairing a false device and calling from
-another machine, by signing with our local certificate and replacing the dashboard's background job, or by editing the
-program files. The rules that block the known commands for this are a belt, not a wall.
+An agent that runs on your Mac under your account could still fake your click. A command that
+calls the page's address for **Almost never**, **Allow again** or your answer is refused. Not seen are a call hidden in a
+script file, and an address put together only while the command runs. It could also sign with our local certificate and
+replace the dashboard's background job, or edit the program files. The rules that block the known commands for this are a belt, not a wall.
 
 ## Known limits
 

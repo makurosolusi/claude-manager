@@ -16,8 +16,6 @@ const CARD = words(
     question: (verb: string, name: string, app: string) => `${verb} "${name}" in ${app}?`,
     nameless: (verb: string, app: string) => `${verb} in ${app}?`,
     detail: { text: "Text", keys: "How", to: "To", value: "Choice" } satisfies Record<AskDetail["kind"], string>,
-    allow: "Let agents use this Mac again?",
-    nothing: "Let agents do everything without asking?",
   },
   {
     verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", set: "Atur", select: "Pilih teks di", pick: "Pilih di", choose: "Pilih", window: "Tutup jendela", file: "Pakai file di", clear: "Tutup semua notifikasi" },
@@ -25,8 +23,6 @@ const CARD = words(
     question: (verb, name, app) => `${verb} "${name}" di ${app}?`,
     nameless: (verb, app) => `${verb} di ${app}?`,
     detail: { text: "Teks", keys: "Cara", to: "Ke", value: "Pilihan" },
-    allow: "Izinkan agent memakai Mac ini lagi?",
-    nothing: "Biarkan agent mengerjakan semuanya tanpa bertanya?",
   },
 );
 
@@ -46,9 +42,6 @@ export function askTitle({ verb, name, app, leads }: Pick<Ask, "verb" | "name" |
   if (own && own !== app.trim().toLowerCase()) return say.question(say.verb[verb], name, app);
   return say.nameless(say.bare[verb] ?? say.verb[verb], app);
 }
-export const allowTitle = (lang: Lang): string => CARD(lang).allow;
-/** The card before "nothing" is stored as what he wants to be asked before. */
-export const nothingTitle = (lang: Lang): string => CARD(lang).nothing;
 
 /** For the refusals whose shared text does not say what to do now. */
 const NEXT: Partial<Record<Reason, string>> = {

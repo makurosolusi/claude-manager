@@ -25,11 +25,8 @@ const HTTP_NOT_FOUND = 404, HTTP_CONFLICT = 409;
 export type DesktopAction = "enable" | "disable" | "open" | "repair" | "stop" | "answer" | "allow" | "choose" | "setup";
 export type Run = (action: DesktopAction, body?: { which: Which } | { id: string; yes: boolean } | { ask: AskChoice }) => void;
 
-/** `choosing`: the card for "nothing" is open on the Mac (DesktopView in src/server/desktop.broker.ts). */
-export type PageStatus = DesktopStatus & { choosing?: boolean };
-
 export interface DesktopView {
-  status: PageStatus | null;
+  status: DesktopStatus | null;
   /** The last read failed: what is shown may be old. */
   stale: boolean;
   /** The server has no Desktop route yet. */
@@ -37,8 +34,8 @@ export interface DesktopView {
   pending: ReadonlySet<DesktopAction>;
   /** The permission he last asked to set up. */
   opened: Which | null;
-  /** The action that did not work, or what he has to do now. */
-  note: "failed" | "stop-failed" | "gone" | "card" | "other-card" | null;
+  /** The action that did not work. */
+  note: "failed" | "stop-failed" | "gone" | null;
   /** Why "Set it up" did not work, in the background service's own words. */
   setupError: string | null;
 }
@@ -111,7 +108,6 @@ export const SAY = words(
     step: (n: number, of: number) => `Step ${n} of ${of}`,
     waiting: "An agent is waiting for your answer.",
     askHidden: "The agent is asking you. Answer on the card on this Mac.",
-    onCard: "To agree, click Yes on the card that appeared on this Mac.",
     detailLine: ({ kind, text }: AskDetail) => kind === "text" ? `Text: “${text}”` : kind === "keys" ? `How: ${text}` : kind === "value" ? `Choice: ${text}` : `To: ${text}`,
     verb: { click: "Click", drag: "Drag", scroll: "Scroll", type: "Type into", key: "Press", fill: "Fill in", hover: "Point at", draw: "Draw in", set: "Set", select: "Select text in", pick: "Choose in", choose: "Choose", window: "Close the window", file: "Use a file in", clear: "Clear all notifications" } satisfies Record<Act["verb"], string>,
     /** Only closing a window is ever asked; what goes on without a question is any arranging (`bare`). */
@@ -137,8 +133,6 @@ export const SAY = words(
       failed: "That did not work. Try again in a moment.",
       "stop-failed": "Stop did not work. Press Stop again, or press Esc on the Mac.",
       gone: "That question is already closed. Nothing more to do.",
-      card: "Now click Yes on the card that appeared on this Mac.",
-      "other-card": "Another question is open on this Mac. Answer it first, then choose again.",
     },
   },
   {
@@ -170,7 +164,6 @@ export const SAY = words(
     step: (n, of) => `Langkah ${n} dari ${of}`,
     waiting: "Agent menunggu jawaban Anda.",
     askHidden: "Agent bertanya kepada Anda. Jawab di kartu yang muncul di layar Mac ini.",
-    onCard: "Untuk setuju, klik Ya di kartu yang muncul di layar Mac ini.",
     detailLine: ({ kind, text }) => kind === "text" ? `Teks: “${text}”` : kind === "keys" ? `Cara: ${text}` : kind === "value" ? `Pilihan: ${text}` : `Ke: ${text}`,
     verb: { click: "Klik", drag: "Seret", scroll: "Gulir", type: "Ketik di", key: "Tekan", fill: "Isi", hover: "Arahkan ke", draw: "Gambar di", set: "Atur", select: "Pilih teks di", pick: "Pilih di", choose: "Pilih", window: "Tutup jendela", file: "Pakai file di", clear: "Tutup semua notifikasi" },
     closes: "Tutup jendela",
@@ -195,8 +188,6 @@ export const SAY = words(
       failed: "Belum berhasil. Coba lagi sebentar lagi.",
       "stop-failed": "Belum berhasil berhenti. Tekan Hentikan lagi, atau tekan Esc di Mac.",
       gone: "Pertanyaan itu sudah ditutup. Tidak ada yang perlu dilakukan.",
-      card: "Sekarang klik Ya di kartu yang muncul di layar Mac ini.",
-      "other-card": "Ada pertanyaan lain yang terbuka di Mac ini. Jawab dulu, lalu pilih lagi.",
     },
   },
 );
@@ -293,8 +284,8 @@ export function queueLine(names: readonly string[]): string {
 
 export const agoShort = (ms: number): string => (ms < 60_000 ? SAY().secondsAgo(Math.max(0, Math.floor(ms / 1000))) : SAY().minutesAgo(Math.floor(ms / 60_000)));
 
-export const pollMs = (s: PageStatus | null): number =>
-  s && (s.choosing || s.state === "needs-grant" || s.state === "working" || s.state === "asking" || s.state === "paused") ? FAST_MS : SLOW_MS;
+export const pollMs = (s: DesktopStatus | null): number =>
+  s && (s.state === "needs-grant" || s.state === "working" || s.state === "asking" || s.state === "paused") ? FAST_MS : SLOW_MS;
 
 /** The page's state outside React: one read at a time, one request per action, and no old read over a newer answer. */
 export function createDesktopStore(request: typeof call = pageRequest, install: () => Promise<void> = installService, stopWaitMs = STOP_WAIT_MS) {
@@ -307,8 +298,7 @@ export function createDesktopStore(request: typeof call = pageRequest, install: 
     listeners.forEach((l) => l());
   };
   const take = (status: DesktopStatus) => {
-    const keep = view.note === "card" ? status.state === "stopped" : view.note !== null && status.state === view.status?.state;
-    set({ status, stale: false, old: false, note: keep ? view.note : null });
+    set({ status, stale: false, old: false, note: status.state === view.status?.state ? view.note : null });
   };
 
   async function refresh(): Promise<void> {
@@ -362,7 +352,7 @@ export function createDesktopStore(request: typeof call = pageRequest, install: 
       const conflict = e instanceof ManagersApiError && e.status === HTTP_CONFLICT;
       console.warn(`desktop ${action} failed: ${e instanceof Error ? e.message : String(e)}`);
       // A 409 on enable is told by the status's own hint.
-      note = action === "stop" ? "stop-failed" : conflict && action === "answer" ? "gone" : conflict && action === "enable" ? null : conflict && action === "choose" && e.code === "question-open" ? "other-card" : "failed";
+      note = action === "stop" ? "stop-failed" : conflict && action === "answer" ? "gone" : conflict && action === "enable" ? null : "failed";
     }
     epoch++;
     const pending = new Set(view.pending);
@@ -371,11 +361,7 @@ export function createDesktopStore(request: typeof call = pageRequest, install: 
     set({ pending, ...(note === "stop-failed" && { note }) });
     if (note === "stop-failed") return refresh();
     if (answer?.state) take(answer as DesktopStatus);
-    else {
-      // `allow` on this Mac answers `{card:true}`, not a status. So does `choose`: its line comes with the status (`choosing`).
-      if (answer && action !== "choose") note = "card";
-      await refresh();
-    }
+    else await refresh();
     if (note) set({ note });
   }
 

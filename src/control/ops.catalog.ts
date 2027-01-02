@@ -113,7 +113,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/desktop/enable", reason: DESKTOP_SETUP },
   { method: "POST", path: "/api/desktop/open", reason: DESKTOP_SETUP },
   { method: "POST", path: "/api/desktop/repair", reason: DESKTOP_SETUP },
-  { method: "POST", path: "/api/desktop/allow", reason: "the owner's own consent after a Stop: the route refuses agent callers, and on this Mac he confirms on the helper's card" },
+  { method: "POST", path: "/api/desktop/allow", reason: "the owner's own consent after a Stop: the route refuses agent callers" },
   { method: "POST", path: "/api/desktop/answer", reason: "the owner's own consent: his answer to a question before a risky action; the route refuses an agent's Yes" },
   { method: "POST", path: "/api/desktop/choose", reason: "the owner's own consent: what agents ask him before they press something on his Mac; the route refuses agent callers" },
   { method: "POST", path: "/api/desktop/stop", reason: "dashboard button (Stop): the owner ends all agent work on this Mac at once; an agent ends its own with `claude-manager desktop release`" },

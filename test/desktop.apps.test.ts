@@ -172,7 +172,7 @@ test("Stop while an app is looked up or opened ends the list at once, and the qu
     await settle();
     r.broker.stop();
     expect(reason(runOf(await going))).toBe("stopped");
-    await r.broker.allow(true);
+    r.broker.allow();
     expect(why(await r.broker.agent({ agent: A, do: "see", image: false }))).toBe("ok");
   }
 });

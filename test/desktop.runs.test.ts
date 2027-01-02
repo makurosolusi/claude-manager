@@ -302,7 +302,7 @@ test("5: Stop between two steps, then Allow at once: the list is over and nothin
   await settle();
   expect(pressed(r)).toBe(1);
   r.broker.stop();
-  await r.broker.allow(true);
+  r.broker.allow();
   const before = r.rig.calls.filter((c) => !["stop", "resume"].includes(c.m)).length;
   const got = listOf(await going);
   expect(reason(got)).toBe("see-first");
@@ -319,9 +319,8 @@ test("5: Stop, Allow and the same agent takes the Mac again, all while the list 
   const going = run(r, [press("Name"), rest(5_000), press("Reload")]);
   await settle();
   r.broker.stop();
-  const allowed = r.broker.allow(true);
+  r.broker.allow();
   const again = r.broker.agent({ agent: A, do: "see", image: false });
-  await allowed;
   expect(why(await again)).toBe("ok");
   await r.rig.advance(6_000);
   expect(reason(listOf(await going))).toBe("see-first");
@@ -766,7 +765,7 @@ test("Stop while a press is on its way: that step may have happened, the one aft
   expect(told.split("\n")).toContain("Not done: 3 click");
   expect(told).toContain("may already have happened");
   expect(got.stop).toMatchObject({ line: 2, why: { refused: "stopped", began: true } });
-  await r.broker.allow(true);
+  r.broker.allow();
   expect(why(await goOn(r))).toBe("see-first");
 });
 
@@ -1435,7 +1434,7 @@ test("look 10: a Stop during a look behind ends it at once, and the look before 
     r.broker.stop();
     expect(why(await going)).toBe("stopped"); // the clock stands still
     r.rig.on[m] = own;
-    await r.broker.allow(true);
+    r.broker.allow();
     expect(reason(listOf(await run(r, [clickRef()], { snap, behind: "Mail" })))).toBe("see-first");
     expect(pressed(r)).toBe(0);
   }
@@ -2224,7 +2223,7 @@ test("answer 7: nothing goes on after another agent, a Stop, a locked screen, a 
       expect(why(await unseen(r, [press("Ok")], ON))).toBe("busy");
       await r.broker.agent({ agent: B, do: "release" });
     },
-    stop: async (r) => (r.broker.stop(), await r.broker.allow(true)),
+    stop: async (r) => (r.broker.stop(), r.broker.allow()),
     lock: (r) => (r.rig.emit({ ev: "screen", locked: true }), r.rig.emit({ ev: "screen", locked: false })),
     release: (r) => r.broker.agent({ agent: A, do: "release" }),
     look: (r) => r.broker.agent({ agent: A, do: "see", image: true, calm: true }),

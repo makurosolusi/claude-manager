@@ -29,9 +29,9 @@ import { DESKTOP_NAME } from "../desktop/desktop.name.ts";
 //   GET  /api/desktop/seen    -> the last window picture an agent got (JPEG); let in like a note's picture
 //   POST /api/desktop/enable, /disable, /stop                       -> DesktopStatus
 //   POST /api/desktop/open, /repair { which: "ax"|"screen" }        -> DesktopStatus
-//   POST /api/desktop/answer { id, yes }                            -> DesktopStatus; a Yes only from a paired device elsewhere
-//   POST /api/desktop/allow                                         -> DesktopStatus, or 202 { card: true } on this Mac
-//   POST /api/desktop/choose { ask: "risky"|"unknown"|"nothing" }   -> DesktopStatus; what he wants to be asked before; "nothing" on this Mac: 202 { card: true }
+//   POST /api/desktop/answer { id, yes }                            -> DesktopStatus; a Yes only from the owner
+//   POST /api/desktop/allow                                         -> DesktopStatus
+//   POST /api/desktop/choose { ask: "risky"|"unknown"|"nothing" }   -> DesktopStatus; what he wants to be asked before
 //   POST /api/desktop/agent AgentCall | JobCall                     -> ActResult, always 200; a job is not the broker's (desktop.job.ts)
 // An agent, or anything else in this process, may only ask (agent), stop, turn off and say No.
 
@@ -42,7 +42,6 @@ const ACTIONS = ["enable", "disable", "stop", "open", "repair", "answer", "allow
 type Action = (typeof ACTIONS)[number];
 /** Open to every caller. "answer" is judged by what it says. */
 const ANYBODY: ReadonlySet<Action> = new Set<Action>(["agent", "stop", "disable", "answer"]);
-const ACCEPTED = 202;
 const FORBIDDEN = 403;
 const AGENT_TEXT_MAX = 100;
 /** A list of 50 steps, each with a path of 200,000 characters that its line may quote once more. */
@@ -82,8 +81,7 @@ const isShort = (v: unknown): v is string => typeof v === "string" && v.trim() !
 
 /** Names on the screen are left out in privacy mode; the picture and the detail of the question are only for the owner's page. */
 function statusFor(req: Request, v: DesktopView): DesktopStatus {
-  const away = desktopApiDeps.elsewhere(req);
-  const status: DesktopStatus = { ...v, canAnswer: away, canWatch: away, asks: desktopApiDeps.asks() };
+  const status: DesktopStatus = { ...v, canWatch: desktopApiDeps.elsewhere(req), asks: desktopApiDeps.asks() };
   const caller = callerOfRequest(req);
   if (v.ask && (isPrivacy() || caller)) {
     const { crop: _crop, detail: _detail, ...ask } = v.ask;
@@ -210,24 +208,9 @@ function seenResponse(): Response {
   return new Response(Buffer.from(seen.image, "base64"), { headers: { "content-type": "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
 }
 
-/** On this Mac an agent can press the page's "Nothing" too: it is stored only after a real click on the helper's card. */
-async function nothingHere(req: Request): Promise<Response> {
-  const { broker, asks, choose } = desktopApiDeps;
-  if (broker.enabled() && asks() === "nothing") return Response.json(statusFor(req, broker.view()));
-  switch (await broker.chooseNothing(() => choose("nothing"))) {
-    case "card":
-      return Response.json({ card: true }, { status: ACCEPTED });
-    case "off":
-      return fail(STATUS.conflict, `Turn on ${DESKTOP_NAME} first.`, "off");
-    case "asking":
-      return fail(STATUS.conflict, "Another question is open on this Mac. Answer it first, then choose again.", "question-open");
-    case "closed":
-      return fail(STATUS.conflict, "The card on this Mac was closed before it was answered. Choose again.", "card-closed");
-  }
-}
-
+/** The owner's click is the permission, on this Mac as from elsewhere: no agent may press on the page (isOwnPage in desktop.gate.ts), and `write` refuses a marked caller. */
 async function run(action: Exclude<Action, "agent">, body: unknown, req: Request): Promise<Response> {
-  const { broker, elsewhere } = desktopApiDeps;
+  const { broker } = desktopApiDeps;
   const input = isRecord(body) ? body : {};
   switch (action) {
     case "enable": {
@@ -252,20 +235,16 @@ async function run(action: Exclude<Action, "agent">, body: unknown, req: Request
     case "choose": {
       const ask = ASK_CHOICES.find((c) => c === input.ask);
       if (!ask) return fail(STATUS.badRequest, "ask: expected risky, unknown or nothing");
-      if (ask === "nothing" && !elsewhere(req)) return nothingHere(req);
-      broker.dropChoice(); // a late Yes on it must not undo this choice
       await desktopApiDeps.choose(ask);
       break;
     }
     case "allow":
-      if ((await broker.allow(elsewhere(req))) === "card") return Response.json({ card: true }, { status: ACCEPTED });
+      broker.allow();
       break;
     case "answer": {
       const { id, yes } = input;
       if (typeof id !== "string" || !id || typeof yes !== "boolean") return fail(STATUS.badRequest, "expected { id, yes }");
       if (yes && callerOfRequest(req)) return fail(FORBIDDEN, OWNER_ONLY);
-      // On this Mac an agent can press the page's button too; only the helper can tell a real click on its card.
-      if (yes && !elsewhere(req)) return fail(FORBIDDEN, "Answer Yes on the card on this Mac.", "use-card");
       if (!broker.answer(id, yes)) return fail(STATUS.conflict, "That question is already closed.", "question-changed");
     }
   }
