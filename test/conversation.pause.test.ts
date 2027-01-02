@@ -31,6 +31,11 @@ test("the name is known by its sound, also in two words", () => {
   expect([pauseWords("mana jeda"), resumeWords("mana jeda"), resumeWords("mana lanjut")]).toEqual([false, false, false]);
 });
 
+test("resuming asks for the exact word: talk that only sounds like it stays unheard", () => {
+  expect(["we managed, continue", "lanjut main gear", "menejah lanjut"].map(resumeWords)).toEqual([false, false, false]);
+  expect(resumeWords("maneijer lanjut")).toBe(true);
+});
+
 describe("resume phrases", () => {
   test.each([
     "manager lanjut", "Manager, lanjut.", "manager dengarkan", "manager kembali", "manager resume", "Manager listen", "menejer lanjut", "manajer kembali",

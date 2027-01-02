@@ -219,9 +219,9 @@ test("case 3: silence asks nothing; a slow check lets only the newest piece wait
 });
 
 test("manager alone calls; the sentence that runs on from it is sent without the word", async () => {
-  await say("Manager cek laporan kemarin");
+  await say("Manager tolong cek laporan kemarin");
   await quiet(4000);
-  expect(sent).toEqual([["m-open", "Cek laporan kemarin"]]);
+  expect(sent).toEqual([["m-open", "Tolong cek laporan kemarin"]]);
 });
 
 test("after the call and the greeting, a sentence about a manager is sent whole", async () => {

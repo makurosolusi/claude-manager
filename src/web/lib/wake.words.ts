@@ -17,13 +17,13 @@ export interface Call { rest: string; id: string | null }
 /** How many words from `at` name a manager, and which one: the longest name wins, of equal ones the first in `names`. */
 function nameAt(w: readonly Word[], at: number, names: readonly CallName[], loose: boolean): { n: number; id: string | null } | null {
   const manager = nameLen(w, at, loose);
-  let best: { n: number; id: string | null } | null = manager ? { n: manager, id: null } : null;
+  let best: { n: number; id: string | null; exact: boolean } | null = manager ? { n: manager, id: null, exact: false } : null;
   for (const { id, name } of names) {
     const parts = wordsIn(name);
-    if (!parts.length || !parts.every((p, i) => fold(w[at + i]?.plain ?? "") === fold(p.plain))) continue;
-    // Against the mere sound of "manager", a name of the same length wins only when written exactly so.
-    const beats = parts.length > (best?.n ?? 0) || (best?.id === null && parts.length === best.n && parts.every((p, i) => w[at + i]!.plain === p.plain));
-    if (beats) best = { n: parts.length, id };
+    if (!parts.length || at + parts.length > w.length || !parts.every((p, i) => fold(w[at + i]!.plain) === fold(p.plain))) continue;
+    // Of equal length, what is written exactly so beats what only sounds the same (another name, or "manager").
+    const exact = parts.every((p, i) => w[at + i]!.plain === p.plain);
+    if (!best || parts.length > best.n || (parts.length === best.n && exact && !best.exact)) best = { n: parts.length, id, exact };
   }
   return best;
 }
@@ -67,16 +67,16 @@ export function callIn(text: string, names: readonly CallName[], anywhere = fals
 }
 
 /** `text` of a sentence that began with a call, without what is left of that call when its greeting was written down as something else
- *  ("Oh manager, buka ...", "Manajer buka ..."). The name must stand apart: "tanya Amel soal laporan" stays whole. */
+ *  ("Oh manager, buka ...", "Manajer tolong ..."). The name must stand apart: "tanya Amel soal laporan" stays whole. */
 export function withoutCall(text: string, names: readonly CallName[]): string {
   const w = wordsIn(text);
   for (let i = 0; i <= Math.min(w.length - 1, LEAD_MAX); i++) {
-    // The call is known to have happened: at the start, any spelling of its sound will do, and a request sets it apart.
+    // The call is known to have happened: at the start, any spelling of its sound will do, and a request sets "manager" apart.
     const first = w.slice(0, i).every((x) => LEAD.has(x.plain));
     const name = nameAt(w, i, names, first);
     if (!name) continue;
     const rest = text.slice(w[i + name.n - 1]!.end);
-    return /^\s*([,.!?:;]|$)/.test(rest) || (first && ASK.has(w[i + name.n]?.plain ?? "")) ? sentenceOf(rest) : text;
+    return /^\s*([,.!?:;]|$)/.test(rest) || (first && name.id === null && ASK.has(w[i + name.n]?.plain ?? "")) ? sentenceOf(rest) : text;
   }
   return text;
 }

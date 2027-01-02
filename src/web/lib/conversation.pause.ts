@@ -37,15 +37,14 @@ function wordsOf(text: string): string[] {
 }
 
 /** True when `text` is short and, past fillers, holds "manager" and one of `phrases` (either order, anywhere) with next to nothing else. */
-function says(text: string, phrases: readonly string[]): boolean {
+function says(text: string, phrases: readonly string[], loose: boolean): boolean {
   const raw = wordsOf(text);
   if (raw.length < 2 || raw.length > PAUSE.MAX_WORDS) return false;
   const w = raw.filter((x) => !FILLERS.has(x));
-  // The phrase beside it says this is a command, so any spelling of its sound will do.
   const heard = w.map((plain) => ({ plain }));
-  const m = heard.findIndex((_, i) => nameLen(heard, i, true) > 0);
+  const m = heard.findIndex((_, i) => nameLen(heard, i, loose) > 0);
   if (m < 0) return false;
-  const rest = [...w.slice(0, m), ...w.slice(m + nameLen(heard, m, true))];
+  const rest = [...w.slice(0, m), ...w.slice(m + nameLen(heard, m, loose))];
   return phrases.some((p) => {
     const parts = p.split(" ");
     for (let i = 0; i + parts.length <= rest.length; i++) {
@@ -56,6 +55,7 @@ function says(text: string, phrases: readonly string[]): boolean {
 }
 
 /** The owner asked the conversation to stop listening for now. */
-export const pauseWords = (text: string): boolean => says(text, PAUSE_PHRASES);
-/** The owner asked a paused conversation to listen again. A pause phrase is never a resume ("manager jangan dengarkan"). */
-export const resumeWords = (text: string): boolean => !pauseWords(text) && says(text, RESUME_PHRASES);
+export const pauseWords = (text: string): boolean => says(text, PAUSE_PHRASES, true);
+/** The owner asked a paused conversation to listen again. A pause phrase is never a resume ("manager jangan dengarkan"). Stricter than
+ *  pausing: a wrong resume sends what was meant to stay unheard ("we managed, continue"). */
+export const resumeWords = (text: string): boolean => !pauseWords(text) && says(text, RESUME_PHRASES, false);

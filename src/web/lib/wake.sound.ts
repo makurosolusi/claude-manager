@@ -20,8 +20,8 @@ export function wordsIn(text: string): Word[] {
   });
 }
 
-/** hai hay hei hey hi heei haei hkei, halo hello hallo, ok oke okay okey ukei. */
-export const GREET = /^(h+k?[aeiy]+|h[ae]l+o+|[ou]k+[aeiy]*)$/;
+/** hai hay hei hey hi heei haei hkei, halo hello hallo, ok oke okay okey ukei. Not "he" or "ha": "he managed it" is a story. */
+export const GREET = /^(?!h[ea]$)(h+k?[aeiy]+|h[ae]l+o+|[ou]k+[aeiy]*)$/;
 /** What a greeting becomes when its h is lost, and the sounds people begin with. */
 export const LEAD: ReadonlySet<string> = new Set(["a", "ah", "ai", "ay", "e", "eh", "ei", "ey", "i", "oh", "o", "uh", "ya", "yah", "ye", "yeay", "kiai", "kyai", "h", "nah", "iya"]);
 /** "manager" alone, without a greeting: only what nobody writes for another word. */
@@ -31,16 +31,20 @@ const LOOSE_J = /^(h?i)?m[aeiy]+h?[aeiy]*n+[aeiouy]*(j|g|gg|dj)[aeiouy]*[aeiy](r
 const LOOSE_Y = /^(h?i)?m[aeiy]+h?[aeiy]*n+[aeiouy]*(y|ch|c|dr?|h)[aeiouy]*[aeiy]rs?$/;
 const N_FIRST = /^i?n[aeiy]+n[aeiouy]+(j|g|c|ch|y)[aeiy]+r?$/;
 const TWO_A = /^(h?i)?m[aeiy]+n+y?[aeiou]*$/;
-const TWO_B = /^(i|a)?(j|g|y|n[iy]g)[aeiy]+r$|^(i[jg]|j)[aei]$/;
+/** "jar" and "gear" are words of their own ("mana jar kacanya", "main gear"). */
+const TWO_B = /^(?!(jar|gear)$)((i|a)?(j|g|y|n[iy]g)[aeiy]+r|(i[jg]|j)[aei])$/;
+/** No word this long is the name; the patterns are never run on it (they take seconds on a run of thousands of letters). */
+const NAME_MAX = 16;
 /** Real words that sound like it. */
-const REAL: ReadonlySet<string> = new Set("mandar mandir mandiri manja mangga manggis mangkir menjaga menuju menagih mengejar mengajar mengait mengais mengayak menggaet menggait menggaya menguar menguat menjak menegas menegah meniga menaga menyadar menyiar menyigi menyihir mencair minder minggat minggir meander mender".split(" "));
-/** A request may follow "manager" alone without a pause. "saya", "mana" and the like are left out: "manajer saya sedang cuti" is about somebody. */
-export const ASK: ReadonlySet<string> = new Set("buka bukakan cek periksa lihat tolong coba buat bikin tulis kirim cari jalankan hentikan lanjut lanjutkan jelaskan beri berikan tunjukkan tampilkan baca bacakan catat ingatkan ganti ubah perbaiki hapus tambah tambahkan tutup matikan nyalakan hitung ringkas rapikan simpan pindahkan apa apakah bagaimana gimana kenapa mengapa kapan berapa siapa bisakah open check look show find write send read stop start close what how why when who which where could do please tell give make add fix run list".split(" "));
+const REAL: ReadonlySet<string> = new Set("mandar mandir mandiri manja mangga manggis mangkir menjaga menuju menagih mengejar mengajar mengait mengais mengayak menggaet menggait menggaya menguar menguat menjak menegas menegah meniga menaga menyadar menyiar menyigi menyihir mencair minder minggat minggir meander mender manage managed manages manga manjat menjet mengi mengek mencar".split(" "));
+/** Only words that ask may follow "manager" alone without a pause: a bare verb after "manajer" is just as often a story about somebody. */
+export const ASK: ReadonlySet<string> = new Set(["tolong", "coba", "mohon", "bantu", "bisakah", "please"]);
 
 /** How many words from `i` sound like "manager" (0 = none). `loose`: something before it already says it is a call. */
 export function nameLen(w: readonly Pick<Word, "plain">[], i: number, loose: boolean): number {
-  const a = w[i]?.plain, b = w[i + 1]?.plain;
-  if (!a) return 0;
+  const a = w[i]?.plain, second = w[i + 1]?.plain;
+  if (!a || a.length > NAME_MAX) return 0;
+  const b = second && second.length <= NAME_MAX ? second : undefined;
   if (STRICT.test(a)) return 1;
   if (!loose || (REAL.has(a) && !(b && TWO_A.test(a) && TWO_B.test(b)))) return 0;
   if (LOOSE_J.test(a) || LOOSE_Y.test(a) || N_FIRST.test(a)) return 1;
@@ -54,6 +58,8 @@ export function aloneEnd(text: string, w: readonly Word[], at: number): number |
   while (i < at + 2 && LEAD.has(w[i]?.plain ?? "")) i++;
   const n = nameLen(w, i, i > at);
   if (!n) return null;
+  // "A manager, for example, ..." is English.
+  if (i > at && w[i - 1]!.plain === "a" && /^managers?$/.test(w[i]!.plain)) return null;
   const { end } = w[i + n - 1]!, next = w[i + n]?.plain;
   return !next || /^\s*[,:!.?;]/.test(text.slice(end)) || ASK.has(next) ? end : null;
 }

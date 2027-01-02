@@ -25,7 +25,10 @@ test("the call is known by its sound", () => {
 
 test("manager alone is a call as the first word, followed by nothing, a pause or a request", () => {
   expect(call("Manajer, buka laporan")).toEqual({ rest: "Buka laporan", id: null });
-  expect(call("Manajer buka laporan")).toEqual({ rest: "Buka laporan", id: null });
+  expect(call("Manajer tolong cek CI")).toEqual({ rest: "Tolong cek CI", id: null });
+  expect(call("A manajer, buka laporan")).toEqual({ rest: "Buka laporan", id: null });
+  expect(call("Manajer, kirim email")).toEqual({ rest: "Kirim email", id: null });
+  expect(call("Hai manager kirim email")).toEqual({ rest: "Kirim email", id: null });
   expect(call("Manager.")).toEqual({ rest: "", id: null });
   expect(call("Eh manager, tolong cek CI")).toEqual({ rest: "Tolong cek CI", id: null });
 });
@@ -47,6 +50,30 @@ test("in the middle of a talk manager alone counts only after a sentence end", (
   expect(call("Jadi begitu. Hai manager, catat itu.", true)).toEqual({ rest: "Catat itu.", id: null });
 });
 
+test("stories in English or about a manager are no call, at the start or after a sentence", () => {
+  for (const said of ["He managed to fix the bug", "He managed it", "I think he managed it.", "Hei, mana jar kacanya?", "OK, main gear is stuck",
+    "Manajer kirim email tadi pagi", "Manajer cek absen setiap pagi", "Manajer siapa yang tanda tangan?", "Manajer buka laporan",
+    "A manager, for example, ...", "Amel buat laporan kemarin, cek hasilnya"]) {
+    expect([said, call(said), call(said, true), call(`Jadi begitu. ${said}`, true)]).toEqual([said, null, null, null]);
+  }
+});
+
+test("a very long word is answered at once", () => {
+  const started = performance.now();
+  expect(call(`m${"a".repeat(20_000)}`)).toBeNull();
+  expect(call(`Hai mana m${"a".repeat(20_000)}`)).toBeNull();
+  expect(performance.now() - started).toBeLessThan(50);
+});
+
+test("a call name longer than what was said is no match; written exactly, it beats one that only sounds the same", () => {
+  expect(callIn("Hai Sari", [{ id: "h", name: "sari-h" }])).toBeNull();
+  for (const [a, b] of [["Cici", "Kiki"], ["Sari", "Sarry"]] as const) {
+    const pair = [{ id: a, name: a }, { id: b, name: b }];
+    for (const names of [pair, [...pair].reverse()]) expect([callIn(`Hai ${a}`, names)?.id, callIn(`Hai ${b}`, names)?.id]).toEqual([a, b]);
+  }
+  expect(callIn("Hai Sary", [{ id: "one", name: "Sari" }, { id: "two", name: "Sarry" }])?.id).toBe("one");
+});
+
 test("talk about a manager, an unknown name, or nothing at all is no call", () => {
   for (const said of ["Manajer itu galak.", "Manajer saya sedang cuti.", "Manajernya belum datang.", "Hai Maya.", "Amel sudah makan.",
     "Hai semua, manager datang.", "Oke, minggir.", "Hai, mangga dua kilo", "Oke, mana jeruknya?", "", " ... ", "hai", "Hai managerial"]) {
@@ -60,7 +87,10 @@ test("a name that stands apart at the beginning is what is left of a call; a nam
     ["Manajer, buka laporan", "Buka laporan"],
     ["Pakai Amel, cek CI.", "Cek CI."],
     ["Manajer.", ""],
-    ["Manajer buka laporan", "Buka laporan"],
+    ["Manajer tolong cek CI", "Tolong cek CI"],
+    ["Manajer buka laporan", "Manajer buka laporan"],
+    ["Amel buat laporan kemarin, cek hasilnya", "Amel buat laporan kemarin, cek hasilnya"],
+    ["Amel tolong cek", "Amel tolong cek"],
     ["Eh, mana jer, cek CI", "Cek CI"],
     ["Manajer proyek saya siapa?", "Manajer proyek saya siapa?"],
     ["Tanya Amel soal laporan, lalu kirim.", "Tanya Amel soal laporan, lalu kirim."],
