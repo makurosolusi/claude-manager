@@ -59,8 +59,9 @@ const bodyOf = (id: DockCardId) => all(slot(id)).find((n) => n.nodeName === "DET
 const gripOf = (id: DockCardId) => all(slot(id)).find((n) => n.getAttribute?.("role") === "separator");
 const heightOf = (id: DockCardId) => props(bodyOf(id)).style?.height;
 const saved = () => JSON.parse(store.get(CARD_HEIGHTS_KEY) ?? "{}") as Record<string, number>;
-const fire = (type: string, clientY = 0) => flushSync(() => { for (const fn of [...(listeners.get(type) ?? [])]) fn({ clientY }); });
-const down = (id: DockCardId, clientY: number) => flushSync(() => props(gripOf(id)!).onPointerDown!({ button: 0, clientY, preventDefault: () => {} }));
+const emit = (type: string, event: object) => flushSync(() => { for (const fn of [...(listeners.get(type) ?? [])]) fn(event); });
+const fire = (type: string, clientY = 0, pointerId = 1) => emit(type, { clientY, pointerId });
+const down = (id: DockCardId, clientY: number) => flushSync(() => props(gripOf(id)!).onPointerDown!({ button: 0, pointerId: 1, clientY, preventDefault: () => {} }));
 const drag = (id: DockCardId, from: number, to: number, end = "pointerup") => { down(id, from); fire("pointermove", to); fire(end, to); };
 const key = (id: DockCardId, k: string) => {
   let prevented = false;
@@ -111,6 +112,59 @@ describe("the grip on an open card", () => {
     drag("work", 500, -5000, "pointercancel");
     expect(saved()).toEqual({ work: 96 });
     expect(document.body.style.cursor).toBeUndefined();
+  });
+  test("an automatic card taller than the largest starts from the largest, by pointer and by key", () => {
+    g.innerHeight = 800;
+    mount();
+    bodyOf("work").offsetHeight = 1000;
+    draw(); // measured again
+    expect(gripOf("work")!.getAttribute!("aria-valuenow")).toBe("640");
+    down("work", 500);
+    fire("pointermove", 400);
+    expect(heightOf("work")).toBe(540);
+    fire("pointerup", 400);
+    key("work", "Enter");
+    key("work", "ArrowDown");
+    expect(heightOf("work")).toBe(640);
+    key("work", "ArrowUp");
+    expect(heightOf("work")).toBe(624);
+  });
+  test("another pointer neither moves, ends nor cancels a drag", () => {
+    mount();
+    real300("work");
+    down("work", 500);
+    fire("pointermove", 520);
+    fire("pointermove", 900, 2);
+    fire("pointerup", 900, 2);
+    fire("pointercancel", 900, 2);
+    expect(heightOf("work")).toBe(320);
+    expect(store.has(CARD_HEIGHTS_KEY)).toBe(false);
+    expect(document.body.style.cursor).toBe("row-resize");
+    fire("pointermove", 540);
+    expect(heightOf("work")).toBe(340);
+    fire("pointerup", 540);
+    expect(saved()).toEqual({ work: 340 });
+    expect(listeners.get("pointercancel")!.size).toBe(0);
+  });
+  test("heights another tab saved are shown and kept by the next save here", () => {
+    store.set(CARD_HEIGHTS_KEY, '{"work":200}');
+    store.set(DOCK_OPEN_KEY, "now");
+    mount();
+    store.set(CARD_HEIGHTS_KEY, '{"work":400,"now":300}');
+    emit("storage", { key: "other" });
+    expect(heightOf("work")).toBe(200);
+    expect(heightOf("now")).toBeUndefined();
+    emit("storage", { key: CARD_HEIGHTS_KEY });
+    expect(heightOf("work")).toBe(400);
+    expect(heightOf("now")).toBe(300);
+    real300("work");
+    drag("work", 500, 520);
+    expect(saved()).toEqual({ work: 320, now: 300 });
+    store.clear();
+    emit("storage", { key: null });
+    expect(heightOf("now")).toBeUndefined();
+    unmount();
+    expect(listeners.get("storage")!.size).toBe(0);
   });
   test("a press without a movement sets nothing", () => {
     mount();

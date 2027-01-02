@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
-import { CARD_MIN_PX, cardKeyHeight, clampCardHeight, maxCardHeight, readCardHeights, saveCardHeights, type CardHeights } from "@/lib/dock.card.height.ts";
+import { CARD_HEIGHTS_KEY, CARD_MIN_PX, cardKeyHeight, clampCardHeight, maxCardHeight, readCardHeights, saveCardHeights, type CardHeights } from "@/lib/dock.card.height.ts";
 import { cn } from "@/lib/cn.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
 import { words } from "../../lang/lang.ts";
@@ -25,6 +25,16 @@ export function useCardHeights() {
   }, []);
   // Beside the state, so that a drag ended by the column going away still saves: React drops the update of what it unmounts.
   const latest = useRef(saved);
+  // Another tab saved: take its heights over, or the next save here would write the old ones back.
+  useEffect(() => {
+    const take = (e: StorageEvent) => {
+      if (e.key !== CARD_HEIGHTS_KEY && e.key !== null) return; // null: the whole storage was cleared
+      latest.current = readCardHeights();
+      setSaved(latest.current);
+    };
+    addEventListener("storage", take);
+    return () => removeEventListener("storage", take);
+  }, []);
   const change = (edit: (next: CardHeights) => void, persist: boolean) => {
     const next = { ...latest.current };
     edit(next);
@@ -42,30 +52,31 @@ export function useCardHeights() {
   };
 }
 
-/** Follows the pointer from `startY` until it is let go; `stop` ends it early. Nothing is reported before the pointer moves. */
-function dragHeight(startH: number, startY: number, onHeight: SetCardHeight, done: () => void): () => void {
+/** Follows the pointer `id` from `startY` until it is let go; `stop` ends it early. Nothing is reported before the pointer moves. */
+function dragHeight(startH: number, id: number, startY: number, onHeight: SetCardHeight, done: () => void): () => void {
   let y = startY;
   let moved = false;
   const move = (ev: globalThis.PointerEvent) => {
-    if (!moved && ev.clientY === startY) return;
+    if (ev.pointerId !== id || (!moved && ev.clientY === startY)) return;
     [y, moved] = [ev.clientY, true];
     onHeight(startH + y - startY, false);
   };
   const stop = () => {
     removeEventListener("pointermove", move);
     removeEventListener("pointerup", up);
-    removeEventListener("pointercancel", stop);
+    removeEventListener("pointercancel", cancel);
     document.body.style.removeProperty("cursor");
     document.body.style.removeProperty("user-select");
     if (moved) onHeight(startH + y - startY, true);
     done();
   };
-  const up = (ev: globalThis.PointerEvent) => { move(ev); stop(); };
+  const up = (ev: globalThis.PointerEvent) => { if (ev.pointerId === id) { move(ev); stop(); } };
+  const cancel = (ev: globalThis.PointerEvent) => { if (ev.pointerId === id) stop(); };
   document.body.style.cursor = "row-resize";
   document.body.style.userSelect = "none";
   addEventListener("pointermove", move);
   addEventListener("pointerup", up);
-  addEventListener("pointercancel", stop);
+  addEventListener("pointercancel", cancel);
   return stop;
 }
 
@@ -77,7 +88,8 @@ export function CardHeightGrip({ title, body, height, onHeight }: { title: strin
   const [dragging, setDragging] = useState(false);
   const [measured, setMeasured] = useState<number>();
   const stop = useRef<(() => void) | null>(null);
-  const now = () => body.current?.offsetHeight || CARD_MIN_PX;
+  // Inside the limits: an automatic card may be taller than the largest, and a drag or key has to move it from there at once.
+  const now = () => clampCardHeight(body.current?.offsetHeight ?? 0, viewport());
   useLayoutEffect(() => setMeasured(body.current?.offsetHeight || undefined));
   useEffect(() => () => stop.current?.(), []);
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -85,7 +97,7 @@ export function CardHeightGrip({ title, body, height, onHeight }: { title: strin
     e.preventDefault();
     stop.current?.();
     setDragging(true);
-    stop.current = dragHeight(now(), e.clientY, onHeight, () => { stop.current = null; setDragging(false); });
+    stop.current = dragHeight(now(), e.pointerId, e.clientY, onHeight, () => { stop.current = null; setDragging(false); });
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const next = cardKeyHeight(e.key, height ?? now());
@@ -97,7 +109,7 @@ export function CardHeightGrip({ title, body, height, onHeight }: { title: strin
   return (
     <div
       role="separator" aria-orientation="horizontal" aria-label={SAY().label(title)} aria-valuemin={CARD_MIN_PX} aria-valuemax={max}
-      aria-valuenow={height ?? (measured === undefined ? CARD_MIN_PX : Math.max(CARD_MIN_PX, Math.min(measured, max)))} tabIndex={0}
+      aria-valuenow={height ?? clampCardHeight(measured ?? 0, viewport())} tabIndex={0}
       title={SAY().hint} onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={() => onHeight(null, true)}
       className={cn(
         "absolute inset-x-0 -bottom-1 z-10 h-2 cursor-row-resize touch-none outline-hidden pointer-coarse:-bottom-2 pointer-coarse:h-4",
