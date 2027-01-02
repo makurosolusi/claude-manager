@@ -2,8 +2,10 @@ import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { openDb } from "../src/db/db.schema.ts";
 import { markActor } from "../src/server/access.guard.ts";
-import { makeQuickModule, stopQuick } from "../src/server/quick.api.ts";
+import { CHILD_SYSTEM, hasRoom, makeQuickModule, quickName, quickSettled, stopQuick } from "../src/server/quick.api.ts";
+import { AT_ONCE_SYSTEM } from "../src/voice/at.once.words.ts";
 import type { QuickCall } from "../src/voice/quick.types.ts";
+import { QUICK_SYSTEM } from "../src/voice/quick.words.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Who may ask for a quick answer, and with what. The logic behind it is made up: no Claude, no Mac.
@@ -110,6 +112,48 @@ test("stop before any call makes nothing; after a call it stops what was made", 
   expect((await own.write(req, db, PATH, { readOnly: false, token: SESSION }, PORT)).status).toBe(200);
   await own.stop();
   expect([built, stopped]).toEqual([1, 1]);
+});
+
+test("ready goes through", async () => {
+  expect((await post({ do: "ready", managerId: "m-1", page: "p1", turn: 0 })).status).toBe(200);
+  expect(calls).toEqual([{ do: "ready", managerId: "m-1", page: "p1", turn: 0 }]);
+});
+
+test("name makes the turns and asks them, settled only asks those that are there; after the end nothing is made", async () => {
+  let built = 0;
+  const make = () => (built++, {
+    handle: async () => ({ kind: "pass" as const, mac: "Studio" }), open: () => false, stop: async () => {},
+    name: async (...of: unknown[]) => JSON.stringify(of), settled: async (id: string, text: string) => id === "m-1" && text === "x",
+  });
+  const own = makeQuickModule(make);
+  expect([await own.settled("m-1", "x"), built]).toEqual([false, 0]);
+  expect(await own.name("m-1", "P", 2_500)).toBe('["m-1","P",2500]');
+  expect([await own.settled("m-1", "x"), await own.settled("m-2", "x"), built]).toEqual([true, false, 1]);
+  await own.stop();
+  expect(await own.name("m-1", "P", 2_500)).toBeNull();
+  const never = makeQuickModule(make);
+  await never.stop();
+  expect([await never.name("m-1", "P", 2_500), built]).toEqual([null, 1]);
+});
+
+test("the exports stand on the dashboard's own module: after its end a name is null, and nothing was settled", async () => {
+  await stopQuick();
+  expect([await quickName("m-1", "P", 10), await quickSettled("m-1", "x")]).toEqual([null, false]);
+});
+
+test("room: 700 MB and no critical pressure; what can't be read counts as room", () => {
+  const mb = (n: number) => () => n * 1024 ** 2, fails = () => { throw new Error("no vm_stat"); };
+  const saved = console.error;
+  console.error = () => {};
+  try {
+    expect([hasRoom(mb(700), () => "normal"), hasRoom(mb(699), () => "normal"), hasRoom(mb(4_000), () => "critical"), hasRoom(mb(4_000), () => "unknown"), hasRoom(fails)]).toEqual([true, false, false, true, true]);
+  } finally {
+    console.error = saved;
+  }
+});
+
+test("the child knows both jobs, the spoken one first and unchanged", () => {
+  expect(CHILD_SYSTEM).toBe(`${QUICK_SYSTEM}\n\n${AT_ONCE_SYSTEM}`);
 });
 
 const ORDER = { page: "p1", turn: 1, at: "2026-01-02T03:04:05.000Z", words: "buka Safari", mac: "Studio", end: "done" as const, did: ['app "Safari"'], unsure: [] };

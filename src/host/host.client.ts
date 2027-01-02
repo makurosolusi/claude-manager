@@ -130,15 +130,17 @@ export interface SubscribeOptions {
   onError?(err: Error): void;
   /** The connection ended (host stopped, or we unsubscribed). */
   onClose?(): void;
+  /** `hostSubscribe` only: the owner does not see the chat through this, so his notifications still go out. */
+  quiet?: boolean;
 }
 
-export interface StreamOptions extends SubscribeOptions {
+export interface StreamOptions extends Omit<SubscribeOptions, "quiet"> {
   onEvent(event: HostEvent): void;
 }
 
 /** Subscribes to one manager's events on a dedicated connection; returns the unsubscribe function (closes it). */
-export function hostSubscribe(managerId: string, onEvent: (event: HostEvent) => void, opts: SubscribeOptions = {}): () => void {
-  return hostStream({ verb: "subscribe", args: { managerId } }, { onEvent, ...opts });
+export function hostSubscribe(managerId: string, onEvent: (event: HostEvent) => void, { quiet, ...opts }: SubscribeOptions = {}): () => void {
+  return hostStream({ verb: "subscribe", args: { managerId, ...(quiet ? { quiet } : {}) } }, { onEvent, ...opts });
 }
 
 /**

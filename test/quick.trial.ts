@@ -5,8 +5,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CHILD_SYSTEM } from "../src/server/quick.api.ts";
 import { createQuickSession, type QuickSession } from "../src/server/quick.session.ts";
-import { againPrompt, QUICK_SYSTEM, quickPrompt, quickReader, type QuickFacts, type QuickMore, type QuickPart, type QuickScreen } from "../src/voice/quick.words.ts";
+import { againPrompt, quickPrompt, quickReader, type QuickFacts, type QuickMore, type QuickPart, type QuickScreen } from "../src/voice/quick.words.ts";
 
 const [bin, model] = process.argv.slice(2);
 if (!bin || !model) throw new Error("run as: bun test/quick.trial.ts <path to claude> <model>");
@@ -149,7 +150,7 @@ async function typedSum(session: QuickSession, name: string): Promise<void> {
 const folder = mkdtempSync(join(tmpdir(), "cm-quick-"));
 async function withSession(run: (session: QuickSession) => Promise<void>): Promise<void> {
   const session = createQuickSession({
-    claudeBin: () => bin!, model: () => model!, system: QUICK_SYSTEM, cwd: () => folder, env: () => ({ ...process.env }) as Record<string, string>,
+    claudeBin: () => bin!, model: () => model!, system: CHILD_SYSTEM, cwd: () => folder, env: () => ({ ...process.env }) as Record<string, string>,
     log: (line) => console.log("log:", line), record: () => () => {},
   });
   session.start();

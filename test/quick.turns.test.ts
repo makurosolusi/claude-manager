@@ -4,9 +4,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QuickRowView } from "../src/web/components/quick.row.tsx";
 import type { ActResult, AgentCall, Reason, Snap } from "../src/desktop/desktop.types.ts";
 import { createQuickMode } from "../src/server/quick.mode.ts";
-import type { QuickOutcome } from "../src/server/quick.session.ts";
+import type { UiEvent } from "../src/host/chat.events.ts";
+import type { Exit } from "../src/host/chat.process.ts";
+import { createQuickSession, type QuickChild, type QuickOutcome } from "../src/server/quick.session.ts";
 import { createQuickSteps } from "../src/server/quick.steps.ts";
-import { createQuickTurns } from "../src/server/quick.turns.ts";
+import { createQuickTurns, type QuickTurnsDeps } from "../src/server/quick.turns.ts";
 import type { QuickCall, QuickOut } from "../src/voice/quick.types.ts";
 import type { QuickFacts } from "../src/voice/quick.words.ts";
 import { desk, makeRig } from "./desktop.rig.ts";
@@ -26,7 +28,8 @@ const judged = (prompt: string): string => (/\n(Not|May have been) done: /.test(
 
 type Ran = { stopAt?: number; why?: Reason; began?: true; unsure?: true };
 
-function rig() {
+/** `over`: takes the place of made-up parts, on the same clock. */
+function rig(over: (after: QuickTurnsDeps["after"]) => Partial<QuickTurnsDeps> = () => ({})) {
   let now = 0;
   let timers: { at: number; fn: () => void }[] = [];
   const settle = async () => { for (let i = 0; i < 5; i++) await Bun.sleep(0); };
@@ -90,6 +93,8 @@ function rig() {
       await r.write(answer);
     },
     stop: () => turns.stop(),
+    name: (prompt = "N", ms = 2_500) => turns.name("m1", prompt, ms),
+    settled: (text: string, managerId = "m1") => turns.settled(managerId, text),
   };
 
   const broker = {
@@ -133,7 +138,7 @@ function rig() {
     },
     alert: (id, text) => { expect(id).toBe("m1"); r.alerts.push(text); },
     past: { keep: () => {}, drop: () => {}, reword: () => {} }, // what is kept: quick.past.test.ts
-    mac: () => "Studio", now: () => now, after, log: (line) => void r.logs.push(line),
+    mac: () => "Studio", now: () => now, after, log: (line) => void r.logs.push(line), ...over(after),
   });
   return r;
 }
@@ -764,6 +769,311 @@ test("the dashboard ends: the order is cancelled and the alert says how far it c
   await r.stop();
   await r.advance(60_000);
   expect(r.alerts.length).toBe(told);
+});
+
+// "Answer at once" (T-2801): the same child names a part for a message. Here the session is the real one, only its process is made up.
+
+/** One process: what it got, in order ("!": an interrupt), and the turn it works on. */
+class Proc implements QuickChild {
+  got: string[] = [];
+  turn: string | null = null;
+  stopped = false;
+  private events = new Set<(e: UiEvent) => void>();
+  private exits = new Set<(exit: Exit, open: []) => void>();
+  send(text: string): void {
+    if (this.turn !== null) throw new Error("a question during another one's turn");
+    this.turn = text;
+    this.got.push(text);
+  }
+  async interrupt() {
+    this.got.push("!");
+    if (this.turn !== null) this.end("interrupted");
+    return "ack" as const;
+  }
+  async stop(): Promise<Exit> {
+    this.stopped = true;
+    return { code: 0, signal: null, reason: "stopped", stderrTail: "" } as Exit;
+  }
+  onEvent(cb: (e: UiEvent) => void) { this.events.add(cb); return () => void this.events.delete(cb); }
+  onExit(cb: (exit: Exit, open: []) => void) { this.exits.add(cb); return () => void this.exits.delete(cb); }
+  write(text: string): void { for (const cb of this.events) cb({ type: "delta", msgId: "m", kind: "text", text }); }
+  end(error?: string): void {
+    this.turn = null;
+    for (const cb of this.events) cb({ type: "turn_end", subtype: "success", isError: !!error, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: null, ...(error ? { error: { text: error, errors: [] } } : {}) } as UiEvent);
+  }
+  answer(text: string): void { this.write(text); this.end(); }
+  die(): void { for (const cb of this.exits) cb({ code: 1, signal: null, reason: "crash", stderrTail: "" } as unknown as Exit, []); }
+}
+
+function shared(o: { room?: () => boolean; speaks?: () => boolean } = {}) {
+  const procs: Proc[] = [], purposes: string[] = [];
+  const r = rig((after) => ({
+    ...o,
+    session: createQuickSession({
+      claudeBin: () => "claude", model: () => "m", system: "S", cwd: () => "/x", env: () => ({}), log: () => {},
+      spawn: () => { procs.push(new Proc()); return procs.at(-1)!; },
+      setTimer: (fn, ms) => after(ms, fn), clearTimer: (off) => (off as (() => void) | undefined)?.(),
+      record: (purpose) => (purposes.push(purpose), () => {}),
+    }),
+  }));
+  /** What the last process got, a question of a Conversation as his words in it. */
+  const got = () => procs.at(-1)!.got.map((g) => g.match(/<<<(.*)>>>/)?.[1] ?? g);
+  return Object.assign(r, { procs, purposes, got, proc: () => procs.at(-1)! });
+}
+
+test("name 1: the whole answer, trimmed and cut, under its own purpose; a question of a Conversation keeps its own", async () => {
+  const r = shared();
+  const name = r.name();
+  r.proc().write(" LOOK halaman ");
+  r.proc().answer("login\n");
+  expect(await name).toBe("LOOK halaman login");
+  for (const [text, want] of [["  \n", null], ["", null], ["x".repeat(400), "x".repeat(300)]] as const) {
+    const again = r.name();
+    r.proc().answer(text);
+    expect(await again).toBe(want);
+  }
+  await r.call("hint", 1, "halo");
+  await r.settle();
+  expect(r.purposes).toEqual([...Array(4).fill("answer_at_once"), "voice_command"]);
+  expect(r.procs.length).toBe(1);
+});
+
+test("name 2: null at once while a hint is read for or judged, and while an order runs; the child hears nothing of it", async () => {
+  const r = shared();
+  const slow = shared();
+  slow.onSee = () => new Promise(() => {});
+  await slow.call("hint", 1, "halo"); // still looks at the screen
+  expect(await slow.name()).toBeNull();
+  expect(slow.procs).toEqual([]);
+
+  await r.call("start", 0);
+  await r.call("hint", 1, "buka Safari");
+  await r.settle();
+  expect(await r.name()).toBeNull();
+  r.onRun = () => new Promise(() => {});
+  r.proc().answer(SAFARI);
+  const go = r.call("go", 1);
+  await r.advance(60);
+  expect((await go).more).toBe(true);
+  expect(await r.name()).toBeNull();
+  expect(r.got()).toEqual(["buka Safari"]);
+});
+
+test("name 3: a hint or a go that comes meanwhile goes first, at once and uncut, and gets its answer", async () => {
+  for (const what of ["hint", "go"] as const) {
+    const r = shared();
+    const name = r.name();
+    const call = r.call(what, 1, "lagi apa");
+    expect(r.got()).toEqual(["N", "!"]); // before the facts are read
+    expect(await name).toBeNull();
+    await r.settle();
+    expect(r.got()).toEqual(["N", "!", "lagi apa"]);
+    await r.advance(2_400); // the time of the name is over: nothing hits the question after it
+    expect(r.got()).toEqual(["N", "!", "lagi apa"]);
+    r.proc().answer("PASS");
+    if (what === "hint") await call;
+    expect(await (what === "go" ? call : r.call("go", 1))).toEqual(PASS);
+    expect(r.procs.length).toBe(1);
+  }
+});
+
+test("name 3: he begins to speak, or a judged turn becomes an order: the child is free before the next question", async () => {
+  const r = shared();
+  const first = r.name();
+  await r.call("start", 0);
+  expect([await first, r.proc().turn]).toEqual([null, null]);
+
+  await r.call("hint", 1, "buka Safari");
+  await r.settle();
+  r.proc().answer(SAFARI);
+  await r.settle();
+  const second = r.name("N2");
+  expect(r.proc().turn).toBe("N2");
+  r.onRun = () => new Promise(() => {});
+  const go = r.call("go", 1);
+  expect([await second, r.proc().turn]).toEqual([null, null]);
+  await r.advance(60);
+  expect((await go).kind).toBe("steps");
+});
+
+test("name: what ends an older, judged turn leaves the name alone", async () => {
+  const r = shared();
+  await r.call("hint", 1, "halo");
+  await r.settle();
+  r.proc().answer("PASS");
+  await r.settle();
+  const name = r.name();
+  await r.call("drop", 1);
+  await r.call("stop", 1);
+  r.proc().answer("PASS");
+  expect(await name).toBe("PASS");
+  expect(r.got()).toEqual(["halo", "N"]);
+});
+
+test("name 4: no whole answer in time is null, the child is told to stop once, and the next question works", async () => {
+  const r = shared();
+  const name = r.name("N", 1_000);
+  r.proc().write("LOOK ha");
+  await r.advance(1_000);
+  expect(await name).toBeNull();
+  expect(r.got()).toEqual(["N", "!"]);
+  const next = r.name("N2");
+  r.proc().answer("PASS");
+  expect(await next).toBe("PASS");
+  await r.advance(10_000);
+  expect(r.got()).toEqual(["N", "!", "N2"]);
+});
+
+test("name 5: of two at once the first is null and the second gets its text", async () => {
+  const r = shared();
+  const first = r.name("N1", 1_000), second = r.name("N2", 2_000);
+  expect(await first).toBeNull();
+  await r.advance(1_500);
+  r.proc().answer("LOOK x");
+  expect(await second).toBe("LOOK x");
+  expect(r.got()).toEqual(["N1", "!", "N2"]);
+});
+
+test("name: the child dies meanwhile, null, and the next question starts a new one", async () => {
+  const r = shared();
+  const name = r.name();
+  r.proc().die();
+  expect(await name).toBeNull();
+  await r.call("hint", 1, "halo");
+  await r.settle();
+  expect([r.procs.length, r.got()]).toEqual([2, ["halo"]]);
+});
+
+test("name and ready after the end start no child; a name that waits at the end is null", async () => {
+  const r = shared();
+  const name = r.name();
+  await r.stop();
+  expect(await name).toBeNull();
+  expect(await r.name()).toBeNull();
+  await r.call("ready", 0);
+  expect([r.procs.length, r.proc().stopped]).toEqual([1, true]);
+});
+
+test("name 6: ready twice is one child; it goes 5 minutes after the last use and reads nothing ahead", async () => {
+  const r = shared();
+  await r.call("ready", 0);
+  await r.advance(240_000);
+  await r.call("ready", 0);
+  await r.advance(299_000);
+  expect([r.procs.length, r.proc().stopped, r.factReads, r.looks]).toEqual([1, false, 0, 0]);
+  await r.advance(1_000);
+  expect(r.proc().stopped).toBe(true);
+  const name = r.name();
+  r.proc().answer("PASS");
+  await name;
+  await r.advance(299_000);
+  expect(r.proc().stopped).toBe(false);
+  await r.advance(1_000);
+  expect([r.procs.length, r.proc().stopped]).toEqual([2, true]);
+});
+
+test("ready keeps no turn number: turn 1 after it works, and it does not reset a conversation", async () => {
+  const r = shared();
+  expect(await r.call("ready", 7, undefined, "new")).toEqual(PASS);
+  await r.call("start", 1, undefined, "new");
+  await r.call("hint", 1, "halo", "new");
+  await r.settle();
+  expect(r.got()).toEqual(["halo"]);
+  await r.call("ready", 0, undefined, "new");
+  await r.call("hint", 1, "basi", "new"); // late: still an old turn
+  await r.settle();
+  expect(r.got()).toEqual(["halo"]);
+});
+
+test("name 7: without room no child starts for ready or a name; with a child both work; spoken words never ask", async () => {
+  let asked = 0;
+  const r = shared({ room: () => (asked++, false) });
+  await r.call("ready", 0);
+  expect(await r.name()).toBeNull();
+  expect([r.procs.length, asked]).toEqual([0, 2]);
+  await r.call("start", 0);
+  const name = r.name();
+  r.proc().answer("PASS");
+  expect(await name).toBe("PASS");
+  await r.call("ready", 0);
+  expect([r.procs.length, asked]).toEqual([1, 2]);
+});
+
+test("ready starts a child only when answer at once would speak", async () => {
+  let speaks = false;
+  const r = shared({ speaks: () => speaks });
+  expect(await r.call("ready", 0)).toEqual(PASS);
+  expect(r.procs.length).toBe(0);
+  speaks = true;
+  await r.call("ready", 0);
+  expect(r.procs.length).toBe(1);
+});
+
+test("settled 8: waits for a released turn; a sentence counts for its words 60 s, for others 5 s, and for its manager only", async () => {
+  const r = rig();
+  expect(await r.settled("lagi apa")).toBe(false);
+  await r.call("hint", 1, "Lagi apa?");
+  await r.settle();
+  expect(await r.settled("lagi apa")).toBe(false); // not released: nothing to wait for
+  const go = r.call("go", 1);
+  let got: boolean | undefined;
+  const settled = r.settled("eh, lagi apa.").then((v) => (got = v));
+  await r.settle();
+  expect(got).toBeUndefined();
+  await r.write("SAY Tes.");
+  expect((await go).kind).toBe("say");
+  expect(await settled).toBe(true);
+  expect([await r.settled("lain"), await r.settled("lagi apa", "m2")]).toEqual([true, false]);
+  await r.advance(30_000);
+  expect([await r.settled("lain"), await r.settled("lagi apanya"), await r.settled("Eh lagi apa!")]).toEqual([false, false, true]);
+  await r.advance(31_000);
+  expect(await r.settled("lagi apa")).toBe(false);
+});
+
+test("settled 8: a turn that passed, was held, came late or was not heard is not; the wait ends with it", async () => {
+  for (const answer of ["PASS", "HOLD", "SAY Tes."]) {
+    const r = rig();
+    r.heard = false;
+    await r.call("hint", 1, "x");
+    await r.settle();
+    const go = r.call("go", 1), settled = r.settled("x");
+    await r.write(answer);
+    expect([(await go).kind === "say", await settled]).toEqual([false, false]);
+  }
+  const r = rig();
+  await r.call("hint", 1, "x");
+  await r.settle();
+  const go = r.call("go", 1), settled = r.settled("x");
+  await r.advance(3_500);
+  expect([await go, await settled]).toEqual([LATE, false]);
+});
+
+test("settled 8: an order counts from its first round of steps on, one that moved nothing does not", async () => {
+  const r = rig();
+  r.later = null;
+  const first = hold<Ran>(), rest = hold<Ran>();
+  r.onRun = (texts) => (texts[0] === SAFARI ? first.promise : rest.promise);
+  await r.hint(1, "buka Safari", `${SAFARI}\n${TAB}`);
+  const go = r.call("go", 1);
+  let got: boolean | undefined;
+  void r.settled("buka safari").then((v) => (got = v));
+  await r.advance(60);
+  expect([(await go).kind, got]).toEqual(["steps", undefined]);
+  first.resolve({});
+  await r.settle();
+  expect(got).toBeUndefined(); // the second step of the round still runs
+  rest.resolve({});
+  await r.advance(60);
+  expect(got).toBe(true);
+  expect(await r.name()).toBeNull(); // the order is not over: its look is still asked about
+
+  const none = rig();
+  none.onRun = async () => ({ stopAt: 0, why: "not-found" });
+  await none.hint(1, "buka Safari", SAFARI);
+  const went = none.call("go", 1), settled = none.settled("buka Safari");
+  await none.advance(60);
+  await went;
+  expect(await settled).toBe(false);
 });
 
 test("his words, the screen and the steps are in no log, also when everything fails", async () => {

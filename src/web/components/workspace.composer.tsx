@@ -10,6 +10,9 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ScreenshotButton } from "@/components/screenshot.button.tsx";
 import { VoiceButton } from "@/components/voice.button.tsx";
+import { warmAtOnce } from "@/lib/at.once.ts";
+import { usePlainMicBusy } from "@/lib/conversation.lock.ts";
+import { useRecorder } from "@/lib/rec.browser.ts";
 import { NoteSlot, NoteSlotContext } from "@/components/note.slot.tsx";
 import { watchWidth } from "@/lib/workspace.layout.ts";
 import { AskSwitch } from "@/components/workspace.ask.switch.tsx";
@@ -259,6 +262,13 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
   };
   useEffect(() => (readOnly ? undefined : onPictureAgain((p) => takePicture.current(p))), [readOnly]);
 
+  /** He is about to write or speak here: "answer at once" may get ready. */
+  const warm = () => { if (managerId && !readOnly && !blocks) warmAtOnce(managerId); };
+  const dictating = usePlainMicBusy();
+  const { phase: note } = useRecorder();
+  const speaking = dictating || note === "starting" || note === "recording";
+  useEffect(() => { if (speaking) warm(); }, [speaking]);
+
   // A narrower box wraps the same text into more lines. The width alone: setting the height must not count it again.
   const [textWidth, setTextWidth] = useState(0);
   useEffect(() => (ref.current ? watchWidth(ref.current, setTextWidth) : undefined), []);
@@ -499,7 +509,7 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
           {...lists.aria}
           placeholder={standing ? t.askThis : placeholder}
           enterKeyHint="enter"
-          onChange={(e) => { const t = typedOf(e.target.value, text, live); setText(t.text); if (!t.keepLive) setLive(""); lists.typed(); commands.typed(); setAccepting(false); setAgainError(null); }}
+          onChange={(e) => { const t = typedOf(e.target.value, text, live); if (!text && t.text) warm(); setText(t.text); if (!t.keepLive) setLive(""); lists.typed(); commands.typed(); setAccepting(false); setAgainError(null); }}
           onKeyDown={onKey}
           onPaste={marks.onPaste}
           onFocus={marks.onFocus}

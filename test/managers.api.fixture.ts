@@ -1,11 +1,12 @@
 import type { Database } from "bun:sqlite";
-import { afterEach, beforeEach } from "bun:test";
+import { afterEach, beforeEach, spyOn } from "bun:test";
 import type { Server } from "bun";
 import { CliError } from "../src/cli.error.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { allowlists } from "../src/server/access.guard.ts";
+import { atOnce } from "../src/server/at.once.wire.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { gatedFetch } from "../src/server/dashboard.serve.ts";
 import { resetAgentsCache } from "../src/server/managers.service.ts";
@@ -89,14 +90,18 @@ export const lastCall = () => calls.at(-1)!;
 
 /** Registers the per-test hooks: a fresh db and a fake host serving HANDLERS. Call once at the top of each managers REST test file. */
 export function useManagersApi(): void {
+  let quiet: { mockRestore(): void };
   beforeEach(() => {
     resetSessionCache();
     h.db = openDb();
     calls.length = 0;
     resetAgentsCache(async () => []); // test-only: no live sessions
     h.host = serveHost({ handlers: HANDLERS, log: () => {} });
+    quiet = spyOn(atOnce, "sent").mockImplementation(() => {}); // his message starts nothing behind the route
   });
-  afterEach(() => {
+  afterEach(async () => {
+    await new Promise((r) => setImmediate(r)); // it is told after the answer
+    quiet.mockRestore();
     h.host?.stop();
     h.host = null;
     h.db.close();

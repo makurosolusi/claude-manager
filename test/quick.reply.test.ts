@@ -233,6 +233,78 @@ describe("voice.quick", () => {
     expect(h.streams[0]!.cancelled).toBe(false);
   });
 
+  describe("only into silence (`ifSilent`)", () => {
+    type Rig = Awaited<ReturnType<typeof rig>>;
+    const atOnce = (h: Rig) => h.v.handlers["voice.quick"]({ managerId: "m1", text: QUICK, ifSilent: true });
+
+    test("with only his call, in quiet hours, it is spoken; his next message stops it", async () => {
+      const h = await rig({ on: false });
+      h.quiet = true;
+      expect((await atOnce(h)).spoken).toBe(false); // nobody listens
+      h.v.ownerText("m1", "cek login", "web", false, true);
+      expect(await atOnce(h)).toEqual({ spoken: true, where: "browser" });
+      const release = held(h);
+      const second = atOnce(h);
+      h.ownerText("yang lain");
+      release();
+      expect((await second).spoken).toBe(false);
+      expect(h.sent().filter((s) => s === QUICK)).toHaveLength(1);
+    });
+
+    test("an answer being read goes on and nothing is said over it; also not when a short one is over", async () => {
+      const h = await rig();
+      h.ownerText();
+      h.user();
+      const release = held(h);
+      h.message("a", "Sudah beres.");
+      h.stops = 0;
+      expect((await atOnce(h)).spoken).toBe(false);
+      expect(h.stops).toBe(0);
+      release();
+      h.end();
+      await h.settle();
+      expect(h.sent()).toEqual(["Sudah beres.", "END"]);
+      expect((await atOnce(h)).spoken).toBe(false);
+      h.ownerText("lalu?");
+      expect((await atOnce(h)).spoken).toBe(true); // he wrote again: that one has no answer yet
+    });
+
+    test("his message stops a long answer; the sentence for it is spoken although the old audio is still being made", async () => {
+      const h = await rig();
+      h.user("lanjut");
+      const release = held(h);
+      h.message("a", "Laporan panjang bagian satu selesai. Bagian dua juga selesai.");
+      await Bun.sleep(10);
+      h.ownerText();
+      await Bun.sleep(10);
+      const done = atOnce(h);
+      release();
+      expect((await done).spoken).toBe(true);
+    });
+
+    test("not over what the manager says with `speak`", async () => {
+      const h = await rig();
+      h.ownerText();
+      h.user();
+      await h.v.handlers["voice.speak"]({ managerId: "m1", text: "Sebentar ya." });
+      expect((await atOnce(h)).spoken).toBe(false);
+    });
+
+    test("the manager's answer that comes meanwhile is read behind it", async () => {
+      const h = await rig();
+      h.ownerText();
+      const release = held(h);
+      const done = atOnce(h);
+      h.user(); // the manager reads his message only now
+      h.message("b", "Selesai.");
+      release();
+      await done;
+      h.end();
+      await h.settle();
+      expect(h.sent().filter((s) => s !== "STOP")).toEqual([QUICK, "END", "Selesai.", "END"]);
+    });
+  });
+
   test("an ordinary reply's frames have no quick key", async () => {
     const h = await rig();
     h.user("lanjut");

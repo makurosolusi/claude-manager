@@ -18,7 +18,15 @@ function setup() {
   const closers: (() => void)[] = [];
   const ctx: HandlerContext = { conn, push: (e) => void got.push(e), onClose: (fn) => void closers.push(fn) };
   const tick = () => subscribers.emit({ type: "status", managerId: "m1", status: "waiting", manager });
-  return { handlers, ctx, got, closers, tick };
+  /** Another connection: what it got, and how it closes. */
+  const join = async (args: object, managerId = "m1") => {
+    const types: string[] = [];
+    const ends: (() => void)[] = [];
+    const its: HandlerContext = { conn: {}, push: (e) => void types.push(e.type), onClose: (fn) => void ends.push(fn) };
+    await handlers.subscribe!({ managerId, ...args } as never, its);
+    return { types, ctx: its, close: () => ends.forEach((fn) => fn()) };
+  };
+  return { handlers, subscribers, ctx, got, closers, tick, join };
 }
 
 describe("host dispatch", () => {
@@ -59,6 +67,52 @@ describe("host dispatch", () => {
     await handlers.unsubscribe!({ managerId: "m1" }, ctx);
     tick();
     expect(got.filter((e) => e.type === "status")).toHaveLength(1);
+  });
+
+  describe("a quiet subscriber", () => {
+    test("gets the snapshot and every event, and does not count as watching", async () => {
+      const { subscribers, tick, join } = setup();
+      const quiet = await join({ quiet: true });
+      tick();
+      subscribers.emit({ type: "ev", managerId: "m1", ev: {} });
+      expect(quiet.types).toEqual(["snapshot", "health", "status", "ev"]);
+      expect(subscribers.has("m1")).toBe(false);
+    });
+
+    test("beside a page: the page counts, whichever leaves first", async () => {
+      const { subscribers, tick, join } = setup();
+      const [page, quiet] = [await join({}), await join({ quiet: true })];
+      expect(subscribers.has("m1")).toBe(true);
+      page.close();
+      expect(subscribers.has("m1")).toBe(false);
+      tick();
+      expect([page.types, quiet.types].map((t) => t.includes("status"))).toEqual([false, true]);
+      await join({});
+      quiet.close();
+      expect(subscribers.has("m1")).toBe(true);
+    });
+
+    test("subscribing again without it on the same connection replaces it and counts", async () => {
+      const { handlers, subscribers, tick, join } = setup();
+      const one = await join({ quiet: true });
+      await handlers.subscribe!({ managerId: "m1" }, one.ctx);
+      expect(subscribers.has("m1")).toBe(true);
+      tick();
+      expect(one.types.filter((t) => t === "status")).toHaveLength(1);
+      one.close();
+      expect(subscribers.has("m1")).toBe(false);
+    });
+
+    test("only `true` is quiet, and the host-wide feed always counts", async () => {
+      for (const quiet of ["true", 1, false, null]) {
+        const { subscribers, join } = setup();
+        await join({ quiet });
+        expect(subscribers.has("m1")).toBe(true);
+      }
+      const { subscribers, join } = setup();
+      await join({ quiet: true }, "*");
+      expect(subscribers.has("*")).toBe(true);
+    });
   });
 
   test("forget drops the manager's brain state", async () => {

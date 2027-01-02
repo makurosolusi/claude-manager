@@ -12,6 +12,7 @@ import type { BrowserClip } from "../voice/voice.types.ts";
 import type { KeysEvent, KeySign } from "./keys.types.ts";
 import type { Versions } from "./topics.ts";
 import type { OutsideAction } from "../shortcuts/shortcuts.defaults.ts";
+import type { AtOnceItem } from "../voice/at.once.types.ts";
 
 // REST and WebSocket contract of /api/managers* and /api/approvals* (PLAN/10 §12).
 
@@ -215,6 +216,8 @@ export type ServerFrame =
   | { type: "vkey"; press: string; action: OutsideAction; down: boolean; lost?: true }
   /** The sign of that press still shows; a page that hears no more beats ends what an outside key began. */
   | { type: "vbeat"; press: string }
+  /** The sentences the app said at once for that manager, all of them (at.once.store.ts). */
+  | { type: "atonce"; managerId: string; items: AtOnceItem[] }
   | LinkedFrame
   | { type: "health"; managerId: string; health: HealthItem[] }
   /** `you`: the server-derived keyboard identity of this connection, `loopback#<tag>` (one per socket) or the device id. */

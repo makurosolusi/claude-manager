@@ -109,8 +109,8 @@ export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, Conne
   recover: { args: ById & { how: RecoverHow; note?: boolean }; result: ManagerRecord };
   /** The owner's "Checkpoint now" / "Retry": a forced checkpoint. `queued: false` with why (coalesced, no transcript yet). */
   checkpoint: { args: ById; result: { queued: boolean; reason?: string } };
-  /** The connection gets a `snapshot` event, then `health` if any, then live events until it closes. */
-  subscribe: { args: ById; result: { subscribed: true } };
+  /** The connection gets a `snapshot` event, then `health` if any, then live events until it closes. `quiet`: nobody looks at the chat through it, so notifications still go out. */
+  subscribe: { args: ById & { quiet?: boolean }; result: { subscribed: true } };
   /** Ends this connection's subscription to one manager; closing the connection ends all of them. */
   unsubscribe: { args: ById; result: { subscribed: false } };
   /** Pending approvals; `history` = the last 100 answered ones, newest first. */

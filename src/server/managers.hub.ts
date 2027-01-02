@@ -192,6 +192,11 @@ export function createFeeds(opts: FeedOptions = {}) {
     if (feed && feed.clients.size === 0) drop(id);
   }
 
+  /** One frame to every page that has this chat open. */
+  function tell(id: string, frame: ServerFrame) {
+    for (const ws of feeds.get(id)?.clients ?? []) send(ws, frame);
+  }
+
   // One host-wide subscription while an owner tab is hello'd, so a clip reaches a tab on any page, not only one watching a manager.
   const watchers = new Set<Ws>();
   let global: { stop: (() => void) | null; retry: ReturnType<typeof setTimeout> | null; delay: number } | null = null;
@@ -231,6 +236,7 @@ export function createFeeds(opts: FeedOptions = {}) {
     send,
     join,
     leave,
+    tell,
     watchVoice,
     unwatchVoice,
     drive,

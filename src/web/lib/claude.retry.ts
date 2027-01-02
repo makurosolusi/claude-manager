@@ -25,6 +25,7 @@ const SAY = words(
     other: (count: string) => `Something went wrong on Claude's side. Trying again${count}.`,
     count: (attempt: number, max: number) => ` (${attempt} of ${max})`,
     sent: (name: string) => `Sent — ${name} will see it at its next step`, sending: "Sending…",
+    follows: (name: string) => `Sent — ${name}'s full answer follows`,
   },
   {
     still: (c, where) => `Koneksi ${c} masih kena batas pemakaian. claude-manager pindah ke koneksi sehat berikutnya kalau bisa; tambahkan satu atau periksa list-nya di ${where}.`,
@@ -37,6 +38,7 @@ const SAY = words(
     other: (count) => `Ada yang salah di sisi Claude. Mencoba lagi${count}.`,
     count: (attempt, max) => ` (${attempt} dari ${max})`,
     sent: (name) => `Terkirim — ${name} akan melihatnya di langkah berikutnya`, sending: "Mengirim…",
+    follows: (name) => `Terkirim — jawaban lengkap ${name} menyusul`,
   },
 );
 
@@ -57,5 +59,5 @@ export function retryNote(r: RetryInfo, connection?: string | null): string {
 }
 
 /** What a message waits on after the host accepted it: Claude Code reads it at its next step of the running turn, and the host echoes it then. */
-export const pendingLabel = (accepted: boolean, running: boolean, name = "Claude"): string =>
-  accepted && running ? SAY().sent(name) : SAY().sending;
+export const pendingLabel = (accepted: boolean, running: boolean, name = "Claude", answered = false): string =>
+  accepted && running ? SAY()[answered ? "follows" : "sent"](name) : SAY().sending;

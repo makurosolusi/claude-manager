@@ -46,6 +46,7 @@
 | `soundMessage` | `app:message` | Sound played for any other message for a manager; at half the volume when nothing is asked of you. |
 | `soundChat` | `app:chat` | Sound played for a private chat message. While `soundMessage` is off and this is not set, it is off too. |
 | `browserBlockAds` | `true` | Browsers agents open without a window load no ads or trackers; `browser open --with-ads` loads them for one session. Your own browsers are never changed. See [browser.md](browser.md). |
+| `answerAtOnce` | `true` | The app says in a second or so what the manager looks at first, so you never wait in silence; the full answer follows as always. |
 | `soundBrowserOpen` | a system sound | Sound played when an agent opens a browser. |
 | `soundReport` | `app:message` | Sound played when a report appears (a main session's turn closes with a text), unless `soundAllDone` is set and no worker is left. A `soundTurnEnd` sound picked before this key existed is used for reports too, until you pick one. Silent while you sleep or in quiet hours. |
 | `soundTurnEnd` | none | Sound played when a main session's turn ends while its workers still run. |

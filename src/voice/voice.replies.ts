@@ -120,6 +120,8 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   const lastSpeak = new Map<string, number>();
   /** Each manager's last quick sentence while no full stop came after it; `met`: his message with its words has arrived. */
   const quick = new Map<string, { reply: ReplyStream; at: number; met: boolean }>();
+  /** The managers that said something aloud since his last message. */
+  const began = new Set<string>();
   let ready = { ready: false, why: SAY.cantHere as string | null };
 
   try {
@@ -207,6 +209,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
         if (silent !== null) return false;
         // ownerAt: his send time, for Response speed. A reply he did not ask for (a worker's report) that cuts an older one short says so first.
         t.reply ??= openReply(managerId, { ownerAt: t.owner ? fresh(managerId)?.at : undefined, bridge: !t.owner });
+        began.add(managerId);
         speaker?.prepare();
         return true;
       },
@@ -232,7 +235,13 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   }
   /** Nothing more of the replies is made, except of `keep`; what the tabs already have is left to play. */
   function drop(managerId: string, why: string, keep?: ReplyStream) {
-    for (const reply of reading.get(managerId) ?? []) if (reply !== keep) reply.cancel(why);
+    const open = reading.get(managerId);
+    for (const reply of open ?? []) {
+      if (reply === keep) continue;
+      reply.cancel(why);
+      open!.delete(reply); // not read any more, also while its last audio is still being made
+    }
+    if (open && !open.size) reading.delete(managerId);
     const t = turns.get(managerId);
     if (t) t.reply = null;
     readers.get(managerId)?.mute();
@@ -263,19 +272,22 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       if (now() - (lastSpeak.get(a.managerId) ?? -Infinity) < SPEAK_GAP_MS) return { spoken: false, where: null, why: "one speak every 5 seconds" };
       lastSpeak.set(a.managerId, now());
       const turn = turns.get(a.managerId);
+      began.add(a.managerId);
       if (turn) turn.spoke = true; // this turn's next messages are not spoken again; what is being read goes on
       return x.speak(text, o.scope, { managerId: a.managerId });
     },
     "voice.quick": async (a): Promise<SpeakResult> => {
       const no = (why: string): SpeakResult => ({ spoken: false, where: null, why });
       const id = a?.managerId;
-      if (!id || !web.has(id)) return no("voice replies are off for this manager");
+      const ifSilent = a?.ifSilent === true;
+      if (!id || !(ifSilent ? heard(id) : web.has(id))) return no("voice replies are off for this manager");
       if (!d.explicit()) return no("the voice is not running");
       const text = typeof a.text === "string" ? a.text.trim().slice(0, QUICK_MAX_CHARS) : "";
       if (!text) return no("give the text to speak");
-      hush(id, "a quick sentence took over");
+      if (ifSilent && (reading.has(id) || began.has(id))) return no("the manager is being read, or its answer was");
+      if (!ifSilent) hush(id, "a quick sentence took over");
       const reply = openReply(id, { ownerAt: Number.isFinite(a.ownerAt) ? a.ownerAt : undefined, quick: true });
-      quick.set(id, { reply, at: now(), met: false });
+      quick.set(id, { reply, at: now(), met: ifSilent }); // said after his message came: his next one stops it
       const chunker = createChunker();
       for (const chunk of [...chunker.push(text), ...chunker.flush()]) reply.say(chunk);
       reply.end();
@@ -341,6 +353,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
     ownerText(managerId, text, scope, _dictated, aloud) {
       owner.set(managerId, { at: now(), scope });
       lasting.delete(managerId);
+      began.delete(managerId);
       if (aloud && scope === "web") called.set(managerId, now());
       else called.delete(managerId);
       const q = freshQuick(managerId);
@@ -392,6 +405,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
         if (q) drop(id, NEW_MESSAGE, q.reply);
         else hush(id, NEW_MESSAGE); // what it wrote between his sending and now is stale too
         lasting.delete(id);
+        began.delete(id);
         newTurn(id, tg ? "telegram" : "web");
       } else if (ev.type === "delta" && ev.kind === "text" && typeof ev.text === "string") {
         readerOf(id).delta(msgId, ev.text);

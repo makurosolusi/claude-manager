@@ -19,7 +19,7 @@ import { isManagerSession } from "./hook.lifecycle.ts";
 import { readStdin } from "./hook.stdin.ts";
 
 // What a manager hears from the shared event log through hooks (UserPromptSubmit, PreToolUse). Sync reads only (no
-// sqlite, no config store), so the per-prompt and per-tool paths stay on the fast path.
+// sqlite; the config store only for a turn that is read aloud), so the per-prompt and per-tool paths stay on the fast path.
 
 type Env = Record<string, string | undefined>;
 interface Input { session_id?: unknown; cwd?: unknown; agent_id?: unknown; agent_type?: unknown; prompt?: unknown }
@@ -71,6 +71,21 @@ export function voiceFirstLine(input: Input, env: Env): string {
     return "";
   }
   return raw?.version === 1 && raw.web?.[id]?.on === true ? VOICE_FIRST_LINE : "";
+}
+
+/**
+ * The app itself says a first sentence to him (`answerAtOnce`, in Indonesian and English only; unset is English), so the manager need not.
+ * False when the config cannot be read. Loaded here only, for the turns that would get the line.
+ */
+async function saidAtOnce(): Promise<boolean> {
+  try {
+    const [{ loadConfigSync }, { managersSettings }, { listenLang }] = await Promise.all([import("../config/config.store.ts"), import("../config/config.managers.ts"), import("../telegram/telegram.lang.ts")]);
+    const { answerAtOnce, ownerLanguage } = managersSettings(loadConfigSync()).settings;
+    return answerAtOnce && listenLang(ownerLanguage?.trim() || "en") !== "";
+  } catch (err) {
+    process.stderr.write(`claude-manager hook: config unreadable (${(err as Error).name}); the voice hint stays\n`);
+    return false;
+  }
 }
 
 /** SPOKEN_LINE when this host child's prompt carries the owner message the host recorded as spoken (voice.spoken.ts); "" otherwise. */
@@ -152,7 +167,7 @@ export async function runPromptContextHook(args: string[]): Promise<number> {
       const spoken = spokenOf(input, process.env);
       // Only for an answer that is heard: words dictated at the computer with replies off are answered in writing.
       const heard = first || (spoken && (spoken.aloud || (typeof input.prompt === "string" && input.prompt.includes(TELEGRAM_LABEL))));
-      out = contextOutput([noOrder, first, spoken ? SPOKEN_LINE : "", heard ? TALK_LINE : "", closedWindowLine(input, process.env), pendingContext(input, process.env, owned, main)].filter(Boolean).join("\n"));
+      out = contextOutput([noOrder, first && !(await saidAtOnce()) ? first : "", spoken ? SPOKEN_LINE : "", heard ? TALK_LINE : "", closedWindowLine(input, process.env), pendingContext(input, process.env, owned, main)].filter(Boolean).join("\n"));
     }
   } catch (err) {
     failed(err);

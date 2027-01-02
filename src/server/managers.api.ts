@@ -13,7 +13,7 @@ import { transcriptCwd } from "../host/manager.continue.ts";
 import { callerOfRequest, requestInfo } from "./access.guard.ts";
 import { beginRestart, refuseRestart, restartView, waitRestartedHost } from "./host.restart.api.ts";
 import { actedBy } from "./devices.store.ts";
-import { bad, call, callRecord, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
+import { bad, call, callRecord, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, tellAtOnce, trim } from "./managers.id.api.ts";
 import { connRestart, isConnRestart } from "./managers.connection.api.ts";
 import { startArgs, startOrRefuse, workspaceFlag } from "./managers.start.api.ts";
 import type { CrossAction } from "../host/central.rules.ts";
@@ -157,8 +157,14 @@ export async function routeManagersWrite(req: Request, db: Database, pathname: s
       });
       return refusedContinue ?? Response.json(await withHost(() => callRecord({ verb: "continue", args })), { status: HTTP.created });
     }
-    const act = () => routeIdAction(path, body, actedBy(req), !callerOfRequest(req)?.agent); // owner: an agent never gets the exhausted override
-    return await (idPath(path)?.sub === "messages" ? withHost(act, ensureHost, false) : act());
+    const owner = !callerOfRequest(req)?.agent; // an agent never gets the exhausted override
+    const act = () => routeIdAction(path, body, actedBy(req), owner);
+    if (target?.sub !== "messages") return await act();
+    const at = Date.now();
+    const sent = await withHost(act, ensureHost, false);
+    // An answer on a question card is no new request.
+    if (owner && sent.status === HTTP.accepted && body.question !== true) tellAtOnce(target.id, (a) => a.sent({ managerId: target.id, uuid: body.uuid as string, text: body.text as string, at }));
+    return sent;
   } catch (err) {
     return hostErrorResponse(err, `${req.method} ${path}`);
   }

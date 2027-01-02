@@ -154,8 +154,9 @@ interface Props {
   topics?: readonly Topic[];
   /** The one request he chose to see; his own messages, questions, approvals and errors stay. */
   only?: number;
-  /** Restart rows of the manager's record and ended voice orders (`node`, drawn as it is), each at its own time. */
-  restarts?: readonly { key: string; at: string; text?: string; node?: ReactNode }[];
+  /** Restart rows of the manager's record and ended voice orders (`node`, drawn as it is), each at its own time. A row with
+   *  `after` stands behind that message of his, sent or still on its way; `move` is the name it glides and fades in by. */
+  restarts?: readonly { key: string; at: string; text?: string; node?: ReactNode; after?: string; move?: string }[];
   /** The chat he can reply in: each message then has a Reply button. */
   chatId?: string;
 }
@@ -228,7 +229,9 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   /** Whether a reply's row has nothing for the chosen task and nothing that must stay. */
   const offTask = (ids: readonly string[], text: string) => only !== undefined && !asks(text) && !ids.some((id) => about.get(id)?.ids.has(only));
   const restartsAt = placeRows(restarts, [...older, ...chat.messages]);
-  const restartRows = (id: string | null) => restartsAt.get(id)?.map((r) => <li key={r.key} className="min-w-0">{r.node ?? <SystemRow text={r.text!} />}</li>);
+  // `data-mine` keeps a named row out of what counts as an answer (lib/subtitle.scroll.ts).
+  const restartRow = (r: (typeof restarts)[number]) => <li key={r.key} data-move={r.move} data-mine={r.move ? true : undefined} className="min-w-0">{r.node ?? <SystemRow text={r.text!} />}</li>;
+  const restartRows = (id: string | null) => restartsAt.get(id)?.map(restartRow);
   /** The earlier steps; the transcript marks only the failed ones, so the rest read as done. */
   const olderSteps = useMemo(() => new Map(older.flatMap((m) => m.steps ?? []).map((t) => [t.id, { call: { ...t, status: t.status ?? ("done" as const) } }] as const)), [older]);
   /** One message may be several entries of the transcript: the last one with words carries its mark while it is read aloud. */
@@ -495,7 +498,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         <li key={`s:${mid}`} data-move={mid} className="relative flex flex-col gap-2"><ReadingMark id={mid} />{headless && i === 0 && speakerHead}<PictureContext.Provider value={pictures.last}><Prose text={s.text} caret /></PictureContext.Provider></li>
       ))}
       {(after || answeredLoose.length > 0) && <li className="flex flex-col gap-2">{answeredWords(answeredLoose)?.map((a) => <AnsweredLine key={a.id} text={a.text} at={a.at} />)}{after}</li>}
-      <PendingBubbles topics={topics} pending={shownPending} running={running} name={speakerName(crew.speaker)} known={crew.known} onDismissPending={onDismissPending} onRetryPending={onRetryPending} onEditPending={onEditPending} onTakeBack={onTakeBack} />
+      <PendingBubbles topics={topics} pending={shownPending} running={running} name={speakerName(crew.speaker)} known={crew.known} onDismissPending={onDismissPending} onRetryPending={onRetryPending} onEditPending={onEditPending} onTakeBack={onTakeBack} behind={(uuid) => restarts.filter((r) => r.after === uuid).map(restartRow)} />
       {((busy && (doing || !tidying)) || chat.retry) && <li key="live" className="min-h-6">{chat.retry ? <SystemRow text={retryNote(chat.retry, connection)} /> : doing && <NowRow {...doing} onOpenWorker={ctx.onOpenWorker} />}</li>}
     </ol>
   );

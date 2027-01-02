@@ -263,6 +263,18 @@ describe("hostSubscribe", () => {
     expect(closedOnServer).toBe(true);
   });
 
+  test("`quiet` is sent only when it is set", async () => {
+    const asked: object[] = [];
+    const path = serve({ subscribe: (args) => (asked.push(args), { subscribed: true }) });
+    const end = Date.now() + 3000;
+    for (const [i, opts] of [{}, { quiet: false }, { quiet: true }].entries()) {
+      const stop = hostSubscribe("m1", () => {}, { path, ...opts });
+      while (asked.length <= i && Date.now() < end) await Bun.sleep(5);
+      stop();
+    }
+    expect(asked).toEqual([{ managerId: "m1" }, { managerId: "m1" }, { managerId: "m1", quiet: true }]);
+  });
+
   test("a host that is down reports HostDownError to onError", async () => {
     const errors: Error[] = [];
     hostSubscribe("m1", () => {}, { path: sockIn(root, "none2.sock"), onError: (e) => errors.push(e) });

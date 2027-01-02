@@ -19,6 +19,9 @@ describe("E13: the line under a waiting message", () => {
     expect(buttons(line({ uuid: "u" }, { onTakeBack: undefined }))).toEqual([]);
     expect(line({ uuid: "u", back: "asking" }).match(/disabled=""/g)).toHaveLength(2);
   });
+  test("the two buttons wrap together, never one alone", () => {
+    expect(line({ uuid: "u" })).toMatch(/<span class="whitespace-nowrap"><button[^>]*>Change<\/button><button[^>]*>Take back<\/button><\/span>/);
+  });
   test("each outcome says what is true", () => {
     expect(text(line({ uuid: "u", back: "read" }))).toBe("It was read already.");
     expect(text(line({ uuid: "u", back: "done" }))).toBe("Taken back. Kambing never read it. Put it in the box Dismiss");

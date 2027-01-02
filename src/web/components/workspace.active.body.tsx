@@ -19,6 +19,8 @@ import { GoesOnFrom, GoesOnIn } from "@/components/workspace.next.chat.tsx";
 import { ProblemCard } from "@/components/workspace.states.tsx";
 import { QuickPastRow } from "@/components/quick.past.row.tsx";
 import { useChatOrders } from "@/lib/quick.past.ts";
+import { AtOnceRow } from "@/components/at.once.row.tsx";
+import { lastSaidAt, stillTrue, useAtOnce } from "@/lib/at.once.ts";
 import { speakerName } from "@/lib/workspace.persona.ts";
 import { stoppedAsleep } from "@/lib/answer.facts.ts";
 import { PathContext } from "@/lib/chat.paths.context.ts";
@@ -80,8 +82,9 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
   );
   const restarts = f.startup ? [] : systemRows(m, crashMaxOf(m), chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => ({ ...r, text: restartWords(r.text) }));
   const orders = useChatOrders(m.id, m.transcriptPath !== null && act.earlier.before !== null, [...act.earlier.items, ...chat.messages], out.pending, f.turnRuns);
-  // Restart rows and voice orders share their places between the messages, so they go in one order of time.
-  const between = [...restarts, ...orders.map((o) => ({ key: `voice:${o.page}:${o.turn}`, at: o.at, node: <QuickPastRow order={o} name={speakerName(f.crew.speaker)} /> }))]
+  const said = stillTrue(useAtOnce(m.id), { working: f.turnRuns, lastSaidAt: lastSaidAt([...act.earlier.items, ...chat.messages]) }).map((i) => ({ key: `atonce:${i.id}`, move: `atonce:${i.id}`, at: i.at, after: i.kind === "follow" ? undefined : i.after, node: <AtOnceRow text={i.text} speaker={f.crew.speaker} /> }));
+  // Restart rows, voice orders and the at-once sentences share their places between the messages, so they go in one order of time.
+  const between = [...restarts, ...said, ...orders.map((o) => ({ key: `voice:${o.page}:${o.turn}`, at: o.at, node: <QuickPastRow order={o} name={speakerName(f.crew.speaker)} /> }))]
     .sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
   return (
     <PathContext.Provider value={d.paths}><RequestOpenContext.Provider value={requests.open}><RequestStateContext.Provider value={requests.states}>

@@ -20,8 +20,10 @@ const SAY = words(
 const ACT = "ml-2 underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center";
 
 /** What stands under a message on its way: until the manager reads it he can change it or take it back. */
-export function QueuedLine({ message: p, running, name, onTakeBack, onEdit, onDismiss }: {
+export function QueuedLine({ message: p, running, name, answered, onTakeBack, onEdit, onDismiss }: {
   message: Pick<PendingSend, "uuid" | "back" | "before" | "bare">; running: boolean; name: string;
+  /** A sentence said at once stands behind the message. */
+  answered?: boolean;
   /** Asks for it back; `change`: its words go into the message box again. Absent where he may not. */
   onTakeBack?: (change: boolean) => void;
   onEdit?: () => void; onDismiss: () => void;
@@ -37,7 +39,7 @@ export function QueuedLine({ message: p, running, name, onTakeBack, onEdit, onDi
     );
   }
   const waits = p.before !== undefined;
-  const label = waits ? inLineWords(p.before!) : pendingLabel(!!p.uuid, running, name);
+  const label = waits ? inLineWords(p.before!) : pendingLabel(!!p.uuid, running, name, answered);
   if (p.back === "read") return <>{t.read}</>;
   const clock = <Clock aria-hidden className="mr-1 inline size-3.5 align-text-bottom" />;
   if (!p.uuid || !(running || waits) || !onTakeBack) return <>{clock}{label}</>;
@@ -45,8 +47,11 @@ export function QueuedLine({ message: p, running, name, onTakeBack, onEdit, onDi
   return (
     <>
       {clock}{p.back === "failed" ? t.noAnswer : label}
-      {!p.bare && <button type="button" className={ACT} disabled={busy} onClick={() => onTakeBack(true)}>{t.change}</button>}
-      <button type="button" className={ACT} disabled={busy} onClick={() => onTakeBack(false)}>{t.takeBack}</button>
+      {/* One piece, so on a phone neither button wraps alone. */}
+      <span className="whitespace-nowrap">
+        {!p.bare && <button type="button" className={ACT} disabled={busy} onClick={() => onTakeBack(true)}>{t.change}</button>}
+        <button type="button" className={ACT} disabled={busy} onClick={() => onTakeBack(false)}>{t.takeBack}</button>
+      </span>
     </>
   );
 }

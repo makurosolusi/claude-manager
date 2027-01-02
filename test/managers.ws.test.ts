@@ -8,6 +8,7 @@ import { HostDownError, type hostSubscribe } from "../src/host/host.client.ts";
 import type { Warning } from "../src/host/health.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import { allowlists } from "../src/server/access.guard.ts";
+import type { AtOnce } from "../src/server/at.once.wire.ts";
 import { gatedFetch } from "../src/server/dashboard.serve.ts";
 import { devicesPath, pair, pairCode, revoke } from "../src/server/devices.store.ts";
 import { createFeeds, RESUBSCRIBE_JITTER, RESUBSCRIBE_MAX_MS, RESUBSCRIBE_MIN_MS, type Ws } from "../src/server/managers.hub.ts";
@@ -173,6 +174,29 @@ describe("managers WebSocket", () => {
     expect(subscribeCalls).toBe(1);
     b.ws.send(JSON.stringify({ type: "ping" }));
     expect(await b.next("pong")).toEqual({ type: "pong" });
+  });
+
+  test("a sentence said at once goes to every page with that chat open, whole list; a stopped hub listens no more", async () => {
+    const listeners = new Set<Parameters<AtOnce["on"]>[0]>();
+    const { port, hub } = start({ hub: { subscribe: (() => () => {}) as never, atOnce: { on: (cb) => (listeners.add(cb), () => void listeners.delete(cb)) } } });
+    const open = async (id: string) => {
+      const c = connect(port);
+      await hello(c);
+      await c.next("ready");
+      c.ws.send(JSON.stringify({ type: "sub", id }));
+      return c;
+    };
+    const [a, b, other] = [await open(ID), await open(ID), await open("5c1df951-2222-4333-8444-555566667777")];
+    const settled = async () => { for (const c of [a, b, other]) { c.ws.send(JSON.stringify({ type: "ping" })); await c.next("pong"); } };
+    await settled();
+    const items = ["a", "b"].map((id) => ({ id, after: "u", text: "Saya cek dulu.", at: "2027-01-02T10:00:00.000Z", kind: "neutral" as const }));
+    for (const cb of listeners) cb(ID, items);
+    await settled();
+    const got = (c: Client) => c.frames.filter((f) => f.type === "atonce");
+    expect([got(a), got(b), got(other)]).toEqual([[{ type: "atonce", managerId: ID, items }], [{ type: "atonce", managerId: ID, items }], []]);
+    expect(listeners.size).toBe(1);
+    hub.stop();
+    expect(listeners.size).toBe(0);
   });
 
   test("host restart → re-subscribes and the client gets a fresh snapshot", async () => {

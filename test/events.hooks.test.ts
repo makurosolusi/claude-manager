@@ -150,9 +150,18 @@ describe("hook processes", () => {
         return [VOICE_FIRST_LINE, SPOKEN_LINE, TALK_LINE].map((l) => text.split(l).length - 1);
       };
       replies(true);
+      const config = (c: object) => writeFileSync(join(appDir(), "config.json"), JSON.stringify(c));
+      expect(await lines("typed words")).toEqual([0, 0, 1]); // the app itself says the first sentence
+      config({ ownerLanguage: "Indonesian" });
+      expect(await lines("typed words")).toEqual([0, 0, 1]);
+      config({ ownerLanguage: "ja" }); // no sentence of the app in that language
+      expect(await lines("typed words")).toEqual([1, 0, 1]);
+      config({ ownerLanguage: "id", answerAtOnce: false });
       expect(await lines("typed words")).toEqual([1, 0, 1]);
       recordSpoken("mgr-talk", "spoken words", () => undefined);
       expect(await lines("spoken words")).toEqual([1, 1, 1]);
+      writeFileSync(join(appDir(), "config.json"), "{broken");
+      expect(await lines("typed words")).toEqual([1, 0, 1]); // the line stays, and so does the rest
       expect(await lines("spoken words", { session_id: "w1", agent_type: "coder", agent_id: "ag1" })).toEqual([0, 0, 0]);
       expect(await lines(`${TELEGRAM_LABEL}\nspoken words`)).toEqual([0, 1, 1]); // a Telegram voice note
       replies(false);

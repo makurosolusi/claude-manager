@@ -246,9 +246,13 @@ export function systemRows(m: Pick<ManagerRecord, "restarts" | "exit"> & { hostR
   return cut ? [{ key: "host-restart", text: SAY().cut, at: m.exit!.at }] : [];
 }
 
-/** Where each of those rows stands: in front of the first shown message newer than it; under `null`, after them all. */
-export const placeRows = <R extends { at: string }>(rows: readonly R[], shown: readonly { id: string; at?: number; ts?: string | null }[]): Map<string | null, R[]> =>
-  Map.groupBy(rows, (r) => shown.find((m) => (m.at ?? Date.parse(m.ts ?? "")) > Date.parse(r.at))?.id ?? null);
+/** Where each of those rows stands: in front of the first shown message newer than it; under `null`, after them all.
+ *  A row with `after` stands right behind that message instead, whatever its time, and is left out while it is not shown. */
+export const placeRows = <R extends { at: string; after?: string }>(rows: readonly R[], shown: readonly { id: string; at?: number; ts?: string | null }[]): Map<string | null, R[]> =>
+  Map.groupBy(
+    rows.filter((r) => r.after === undefined || shown.some((m) => m.id === r.after)),
+    (r) => shown.find((m, i) => (r.after === undefined ? (m.at ?? Date.parse(m.ts ?? "")) > Date.parse(r.at) : shown[i - 1]?.id === r.after))?.id ?? null,
+  );
 
 /** The crash note the host sends as a user turn reads as a system row, not as the owner's words; his own words never do, whatever they look like. */
 export const isHostNote = (m: { text: string; own?: true }): boolean => !m.own && m.text.startsWith("[claude-manager]");

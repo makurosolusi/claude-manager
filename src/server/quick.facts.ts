@@ -47,7 +47,7 @@ export interface FactsInput {
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 /** A description as it may be spoken; null when it could carry a path or a secret. */
-function speakable(value: unknown, max: number): string | null {
+export function speakable(value: unknown, max: number): string | null {
   const line = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
   return !line || /[/\\]/.test(line) || redactSecrets(line) !== line ? null : clip(line, max);
 }

@@ -50,8 +50,9 @@ export type QuickPictures = string | readonly string[];
 export interface QuickSession<P extends QuickPictures = string> {
   /** False: no child waits and none could be started. */
   start(): boolean | void;
-  /** `picture`: JPEGs in base64 that go with the question, in this order. */
-  ask(prompt: string, onText: (chunk: string) => void, picture?: P): Promise<QuickOutcome>;
+  /** `picture`: JPEGs in base64 that go with the question, in this order. `purpose`: what the work log calls a question that is
+   *  not the session's usual one. */
+  ask(prompt: string, onText: (chunk: string) => void, picture?: P, purpose?: AiPurpose): Promise<QuickOutcome>;
   interrupt(): void;
   /** `why`: what the work log says of a turn that this cuts off. */
   stop(why?: AiWhy): Promise<void>;
@@ -59,6 +60,7 @@ export interface QuickSession<P extends QuickPictures = string> {
 
 interface Job {
   prompt: string;
+  purpose?: AiPurpose;
   pictures: readonly string[];
   onText: (chunk: string) => void;
   resolve: (outcome: QuickOutcome) => void;
@@ -67,12 +69,13 @@ interface Job {
 }
 /** `spentUsd`: Claude reports the cost as the total of the process so far. */
 interface Child { proc: QuickChild; model: string; spentUsd: number; turns: number; off: () => void }
-/** The turn the child is working on. `job` goes when its question ended before the turn did. */
-interface Turn { job: Job | null; watchdog: unknown; record: ReturnType<typeof logAiCall>; cut?: true; late?: true }
+/** The turn the child is working on. `job` goes when its question ended before the turn did. `side`: its question had a purpose of its own. */
+interface Turn { job: Job | null; side: boolean; watchdog: unknown; record: ReturnType<typeof logAiCall>; cut?: true; late?: true }
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-export function createQuickSession(d: QuickSessionDeps): QuickSession<QuickPictures> {
+/** `up`: a child is there, so a question starts none. */
+export function createQuickSession(d: QuickSessionDeps): QuickSession<QuickPictures> & { up(): boolean } {
   const spawn = d.spawn ?? ChatProcess.spawn;
   const record = d.record ?? logAiCall;
   const setTimer = d.setTimer ?? ((fn: () => void, ms: number): unknown => setTimeout(fn, ms));
@@ -128,7 +131,7 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession<QuickPictu
       clearTimer(job.firstText);
       job.onText(e.text);
     } else if (e.type === "turn_end") {
-      const { job, watchdog, record: ended, cut, late } = turn;
+      const { job, side, watchdog, record: ended, cut, late } = turn;
       clearTimer(watchdog);
       turn = null;
       c.turns++;
@@ -141,7 +144,8 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession<QuickPictu
       c.spentUsd = Math.max(c.spentUsd, e.costUsd);
       if (job) settle(job, broken ? "failed" : "done");
       if (broken) retire(c, why);
-      else if (c.turns >= turnsPerChild) {
+      // The question that cut a side turn must not wait for a new child on top: the end of its own turn replaces this one.
+      else if (c.turns >= turnsPerChild && !(side && waiting)) {
         retire(c, null);
         start();
       }
@@ -179,13 +183,14 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession<QuickPictu
     waiting = null;
     turn = {
       job,
+      side: job.purpose !== undefined,
       watchdog: setTimer(() => {
         log(`a turn did not end within ${limits.turnMs} ms`);
         retire(c, "timeout");
         start();
         pump();
       }, limits.turnMs),
-      record: record(d.purpose ?? "voice_command", c.model, limits.turnMs),
+      record: record(job.purpose ?? d.purpose ?? "voice_command", c.model, limits.turnMs),
     };
     try {
       const images = job.pictures.map((data) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data } }));
@@ -214,11 +219,12 @@ export function createQuickSession(d: QuickSessionDeps): QuickSession<QuickPictu
 
   return {
     start,
-    ask(prompt, onText, picture) {
+    up: () => child !== null,
+    ask(prompt, onText, picture, purpose) {
       end("dropped");
       return new Promise((resolve) => {
         const pictures = typeof picture === "string" ? [picture] : (picture ?? []);
-        const job: Job = { prompt, pictures, onText, resolve };
+        const job: Job = { prompt, purpose, pictures, onText, resolve };
         const most = pictures.length ? limits.pictureMs : limits.firstTextMs;
         job.firstText = setTimer(() => {
           log(`no text within ${most} ms`);

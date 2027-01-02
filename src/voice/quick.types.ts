@@ -11,8 +11,9 @@ export interface QuickCall {
    *  what began under this turn is cancelled. stop: he stops what moves, whatever the turn.
    *  told: the turn's note went out with his words. untold: it can't any more.
    *  words: `text` is all he said for this order, to be kept with it.
-   *  on, off: the on screen mode is turned on or off by hand. */
-  do: "start" | "hint" | "go" | "more" | "drop" | "leave" | "stop" | "told" | "untold" | "words" | "on" | "off";
+   *  on, off: the on screen mode is turned on or off by hand.
+   *  ready: he is about to write, the waiting model may start. */
+  do: "start" | "hint" | "go" | "more" | "drop" | "leave" | "stop" | "told" | "untold" | "words" | "on" | "off" | "ready";
   managerId: string;
   /** One conversation on one open page; turns are counted per page. */
   page: string;

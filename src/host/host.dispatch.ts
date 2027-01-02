@@ -41,12 +41,14 @@ export const GLOBAL_FEED = "*";
 
 /** Per-manager subscriber connections; `inbox` and policy `resolved` events go to every subscriber. */
 export class Subscribers {
-  private readonly by = new Map<string, Set<Push>>();
+  /** Per manager each connection's push, and whether it is quiet. */
+  private readonly by = new Map<string, Map<Push, boolean>>();
   private readonly spoken = new VoiceKeep();
 
-  add(managerId: string, push: Push): () => void {
-    const set = this.by.get(managerId) ?? new Set();
-    this.by.set(managerId, set.add(push));
+  /** `quiet`: gets every event, but nobody looks at the chat through it (`has`). */
+  add(managerId: string, push: Push, quiet = false): () => void {
+    const set = this.by.get(managerId) ?? new Map<Push, boolean>();
+    this.by.set(managerId, set.set(push, quiet));
     if (managerId === GLOBAL_FEED) for (const e of this.spoken.lately()) push(e);
     return () => {
       set.delete(push);
@@ -54,15 +56,15 @@ export class Subscribers {
     };
   }
 
-  /** True when at least one client watches this manager (notifications are skipped then). */
+  /** True when at least one client that is not quiet watches this manager (notifications are skipped then). */
   has(managerId: string): boolean {
-    return (this.by.get(managerId)?.size ?? 0) > 0;
+    return [...(this.by.get(managerId)?.values() ?? [])].includes(false);
   }
 
   emit(e: HostEvent): void {
     if (e.type === "messages") return; // goes to `messages.follow` connections only
     const all = e.type === "inbox" || e.type === "budget" || e.type === "grants" || e.type === "sleep" || e.type === "voice" || e.type === "voiceMode" || e.type === "show" || e.type === "peerMessage" || e.type === "sound" || e.type === "peopleChat" || e.type === "peerDirectory" || e.type === "work" || e.type === "drive" || e.type === "remotes" || (e.type === "resolved" && e.kind === "policy");
-    const targets = all ? new Set([...this.by.values()].flatMap((s) => [...s])) : (this.by.get(e.managerId) ?? []);
+    const targets = all ? new Set([...this.by.values()].flatMap((s) => [...s.keys()])) : (this.by.get(e.managerId)?.keys() ?? []);
     for (const push of targets) push(e);
     if (e.type === "voice") this.spoken.put(e);
   }
@@ -281,7 +283,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const mine = held.get(ctx.conn) ?? new Map<string, () => void>();
       held.set(ctx.conn, mine);
       mine.get(id)?.(); // a re-subscribe on the same connection replaces the old subscription, never stacks it
-      const off = d.subscribers.add(id, ctx.push);
+      const off = d.subscribers.add(id, ctx.push, !global && args.quiet === true);
       mine.set(id, off);
       // A later unsubscribe (or re-subscribe) replaces the entry, which turns this closer into a no-op.
       ctx.onClose(() => mine.get(id) === off && off());

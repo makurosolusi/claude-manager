@@ -110,6 +110,7 @@ test("every step word has a line that `desktop do` accepts and the reader lets o
     app: 'app "Safari"', click: 'click "Save"', double: 'double "Notes"', right: 'right "Notes"', hover: 'hover "Help"',
     fill: 'fill "Name" "Rina"', type: 'type "halo"', key: "key cmd+t", check: 'check "Show pictures"', uncheck: 'uncheck "Show pictures"',
     scroll: 'scroll "List" to bottom', wait: 'wait "Done"', set: 'set "Volume" 40%', menu: 'menu "File > Save"', window: "window left",
+    clear: "clear notifications",
   };
   for (const word of QUICK_STEPS) {
     expect(parseSteps(examples[word], { readSvg: () => "" })).toMatchObject({ ok: true });
@@ -118,7 +119,8 @@ test("every step word has a line that `desktop do` accepts and the reader lets o
 });
 
 test("the system prompt is short and its examples read as they say", () => {
-  expect(QUICK_SYSTEM.length).toBeLessThanOrEqual(5_350);
+  // Each part stands for a trial it passed (test/quick.trial.ts): at 5,671 the first line comes as fast as at 5,350.
+  expect(QUICK_SYSTEM.length).toBeLessThanOrEqual(5_700);
   const answers = QUICK_SYSTEM.split("Examples:\n")[1]!.split("\n\n").map((example) => read(example.slice(example.indexOf("\n") + 1)));
   expect(answers).toEqual([
     [HOLD],

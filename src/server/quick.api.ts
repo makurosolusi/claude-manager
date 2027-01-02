@@ -12,10 +12,13 @@ import { hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { machineName } from "../host/manager.label.ts";
 import { ownerOnly } from "../policy/policy.owner.ts";
+import { availableMemory, memoryPressure } from "../storage/machine.memory.ts";
+import { AT_ONCE_SYSTEM } from "../voice/at.once.words.ts";
 import type { QuickCall } from "../voice/quick.types.ts";
 import { QUICK_SYSTEM } from "../voice/quick.words.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
+import { atOnceSpeaks } from "./at.once.wire.ts";
 import { desktop } from "./desktop.broker.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
 import { gatherFacts } from "./quick.facts.ts";
@@ -23,7 +26,7 @@ import { quickMode, type QuickModeStore } from "./quick.mode.ts";
 import { createQuickPast, quickPastFile, type QuickPastStore } from "./quick.past.ts";
 import { createQuickSession } from "./quick.session.ts";
 import { createQuickSteps } from "./quick.steps.ts";
-import { createQuickTurns } from "./quick.turns.ts";
+import { createQuickTurns, type QuickTurns as Turns } from "./quick.turns.ts";
 import { hostFailure, localOnly, ownerPlace } from "./telegram.api.guard.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
 
@@ -39,9 +42,25 @@ const ID = /^[A-Za-z0-9_-]{1,100}$/;
 const SAY_TIMEOUT_MS = 10_000;
 /** Claude Code then attaches no file that the words or the screen happen to name (claude.oneshot.ts does the same). */
 const NO_ATTACHMENTS_ENV = "CLAUDE_CODE_DISABLE_ATTACHMENTS";
-const DOES: readonly string[] = ["start", "hint", "go", "more", "drop", "leave", "stop", "told", "untold", "words", "on", "off"] satisfies QuickCall["do"][];
+const DOES: readonly string[] = ["start", "hint", "go", "more", "drop", "leave", "stop", "told", "untold", "words", "on", "off", "ready"] satisfies QuickCall["do"][];
+/** The child takes about 180 MB; with less than this available it is started for spoken words only. */
+const ROOM_BYTES = 700 * 1024 ** 2;
 
-export type QuickTurns = ReturnType<typeof createQuickTurns>;
+/** The two jobs of the same child: a message that begins with [answer-at-once] is the second. */
+export const CHILD_SYSTEM = `${QUICK_SYSTEM}\n\n${AT_ONCE_SYSTEM}`;
+
+/** What the module needs; without the second job (`name`, `settled`) it has nothing to say there. */
+export type QuickTurns = Pick<Turns, "handle" | "open" | "stop"> & Partial<Turns>;
+
+/** Whether the machine has room for a child nobody has spoken to yet. What can't be read counts as room. */
+export function hasRoom(bytes: () => number = availableMemory, pressure: () => string = memoryPressure): boolean {
+  try {
+    return !(bytes() < ROOM_BYTES) && pressure() !== "critical";
+  } catch (err) {
+    console.error(`quick: the memory could not be read: ${(err as Error).message}`);
+    return true;
+  }
+}
 
 function childEnv(): Record<string, string> {
   const set = Object.entries(spawnEnv(process.env)).filter((e): e is [string, string] => e[1] !== undefined);
@@ -60,13 +79,15 @@ function realTurns(past: QuickPastStore): QuickTurns {
   const session = createQuickSession({
     claudeBin: () => resolveClaudeBin().path,
     model: () => loadConfigSync().tiers.work,
-    system: QUICK_SYSTEM,
+    system: CHILD_SYSTEM,
     cwd: () => (folder ??= mkdtempSync(join(tmpdir(), "cm-quick-"))), // no project CLAUDE.md, hooks or .mcp.json load from here
     env: childEnv,
     log,
   });
   return createQuickTurns({
     session,
+    room: () => hasRoom(),
+    speaks: atOnceSpeaks,
     past,
     mode: quickMode,
     steps: createQuickSteps({ broker: desktop, mac: () => machineName(), after }),
@@ -108,8 +129,9 @@ function callOf(body: unknown): QuickCall | string {
 }
 
 /** The module; `turns` is made at the first call, so a dashboard nobody speaks to starts nothing. The store is apart: a read needs no turns. */
-export function makeQuickModule(make: (past: QuickPastStore) => QuickTurns = realTurns, makePast = realPast, mode: Pick<QuickModeStore, "of"> = quickMode): ApiModule & { stop(): Promise<void> } {
+export function makeQuickModule(make: (past: QuickPastStore) => QuickTurns = realTurns, makePast = realPast, mode: Pick<QuickModeStore, "of"> = quickMode): ApiModule & Pick<Turns, "name" | "settled" | "stop"> {
   let turns: QuickTurns | null = null;
+  let stopped = false;
   let past: QuickPastStore | null = null;
   const store = () => (past ??= makePast());
   const isQuick = (method: string, p: string) => method === "POST" && trim(p) === QUICK_PATH;
@@ -142,10 +164,19 @@ export function makeQuickModule(make: (past: QuickPastStore) => QuickTurns = rea
         return hostFailure(err, `POST ${QUICK_PATH}`);
       }
     },
-    stop: async () => turns?.stop(),
+    name: async (managerId, prompt, ms) => (stopped ? null : ((await (turns ??= make(store())).name?.(managerId, prompt, ms)) ?? null)),
+    settled: async (managerId, text) => (await turns?.settled?.(managerId, text)) ?? false,
+    async stop() {
+      stopped = true;
+      await turns?.stop();
+    },
   };
 }
 
 export const quickModule = makeQuickModule();
 /** For the dashboard's end: a running order is cancelled and told. */
 export const stopQuick = (): Promise<void> => quickModule.stop();
+/** "Answer at once" (T-2801): what the waiting child answers to `prompt` within `ms`, or null. Never in the way of spoken words. */
+export const quickName = (managerId: string, prompt: string, ms: number): Promise<string | null> => quickModule.name(managerId, prompt, ms);
+/** Whether spoken or typed words were already answered by a sentence or by steps on this Mac. */
+export const quickSettled = (managerId: string, text: string): Promise<boolean> => quickModule.settled(managerId, text);

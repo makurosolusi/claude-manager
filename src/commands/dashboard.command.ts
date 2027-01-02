@@ -36,6 +36,7 @@ import { desktop } from "../server/desktop.broker.ts";
 import { startMessagesWatch } from "../server/messages.watch.ts";
 import { startKeys } from "../server/keys.child.ts";
 import { createLinks } from "../server/voice.outside.links.ts";
+import { atOnce } from "../server/at.once.wire.ts";
 import { stopQuick } from "../server/quick.api.ts";
 import { startChatSearch } from "../search/search.service.ts";
 import { startMemory } from "../memory/memory.service.ts";
@@ -172,6 +173,7 @@ Options:
         hub.stop();
         stopPreviews();
         void stopShells().catch((err: Error) => console.warn(`dashboard: stop web shells: ${err.message}`));
+        atOnce.stop();
         void stopQuick().catch((err: Error) => console.warn(`dashboard: stop voice orders: ${err.message}`));
         void stopDesktopJobs().catch((err: Error) => console.warn(`dashboard: stop desktop jobs: ${err.message}`));
         cancelLogin(); // the detached `claude auth login` child would outlive the dashboard

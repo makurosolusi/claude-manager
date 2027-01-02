@@ -15,7 +15,12 @@ import type { createQuickSteps } from "./quick.steps.ts";
 // Typed words (T-2674) go the same way, but nothing is spoken, and they work behind the page he types in.
 
 export interface QuickTurnsDeps {
-  session: QuickSession;
+  /** `up`: a child is there already. */
+  session: QuickSession & { up?(): boolean };
+  /** Whether the machine has room for a child that no spoken words ask for; asked only when none is there. Left out: it has. */
+  room?(): boolean;
+  /** Whether "answer at once" would speak; `ready` starts a child only for that. Left out: it would. */
+  speaks?(): boolean;
   steps: ReturnType<typeof createQuickSteps>;
   facts(managerId: string): Promise<QuickFacts | null>;
   /** False: he did not hear it. */
@@ -40,14 +45,29 @@ const SPEAK_BY_MS = 2_000;
 /** How long the helper may take to say whether it has its permissions. */
 const CLOSED_MAX_MS = 1_000;
 const TELLS_MODE: ReadonlySet<QuickCall["do"]> = new Set(["go", "more", "on", "off"]);
+/** The longest answer `name` hands on. */
+const NAME_MAX = 300;
+/** A message is settled by a turn with its words this long after it spoke or moved the Mac, and by any turn of its manager this long. */
+const SAME_WORDS_MS = 60_000, JUST_NOW_MS = 5_000;
 
 const talkOf = (call: QuickCall): string => `${call.page} ${call.managerId}`;
 
 /** A late full stop is not a new word. */
 const wordsOf = (text: string) => text.toLowerCase().replace(/[.,!?…;:]+(?=\s|$)/gu, "").replace(/\s+/g, " ").trim();
 
-/** `gone`: the page's request; when it is aborted nobody reads the answer. */
-export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, gone?: AbortSignal): Promise<QuickOut>; open(managerId: string): boolean; stop(): Promise<void> } {
+export interface QuickTurns {
+  /** `gone`: the page's request; when it is aborted nobody reads the answer. */
+  handle(call: QuickCall, gone?: AbortSignal): Promise<QuickOut>;
+  open(managerId: string): boolean;
+  /** The second job of the same child ("answer at once", T-2801): its whole answer, or null. A question or an order of a
+   *  Conversation always goes first: this one is not asked then, or given up. */
+  name(managerId: string, prompt: string, ms: number): Promise<string | null>;
+  /** True: a quick turn of this manager already spoke or moved the Mac for these words. Waits for one that is not decided yet. */
+  settled(managerId: string, text: string): Promise<boolean>;
+  stop(): Promise<void>;
+}
+
+export function createQuickTurns(d: QuickTurnsDeps): QuickTurns {
   const ahead = createQuickAhead(d);
   let newest: Turn | null = null;
   /** The one order that may hold the Mac. */
@@ -64,17 +84,53 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
   const judged = new WeakSet<Turn>();
   /** Keys of turns a newer one replaced before they were judged: their go may still come. */
   const replaced = new Set<string>();
+  /** The question of `name`. While it is set the session's question is this one, never a Conversation's: every interrupt checks it. */
+  let naming: { end(answer: string | null): void } | null = null;
+  /** Questions of a Conversation in the session. */
+  let asking = 0;
+  /** The turn that still reads what its question needs. */
+  let reading: Turn | null = null;
+  let stopped = false;
+  /** Released turns that neither acted nor passed yet. */
+  const undecided = new Map<Turn, PromiseWithResolvers<void>>();
+  /** Turns whose sentence is being said: that decides them, also when they died meanwhile. */
+  const speaking = new Set<Turn>();
+  /** What spoke or moved the Mac lately, by the turn's key. */
+  const acted = new Map<string, { managerId: string; words: string; at: number }>();
+
+  /** Gives up the question of `name`, for one that goes first. */
+  function unname(): void {
+    const was = naming;
+    if (!was) return;
+    was.end(null);
+    d.session.interrupt();
+  }
+
+  function decide(t: Turn): void {
+    if (speaking.has(t)) return;
+    undecided.get(t)?.resolve();
+    undecided.delete(t);
+  }
+
+  function act(t: Turn): void {
+    acted.set(t.key, { managerId: t.managerId, words: wordsOf(t.text), at: d.now() });
+    decide(t);
+  }
 
   const pass = (): QuickOut => ({ kind: "pass", mac: d.mac() });
   const latePass = (): QuickOut => ({ ...pass(), late: true });
   const busyPass = (): QuickOut => ({ ...pass(), busy: true });
-  const settle = (t: Turn, out: QuickOut | OrderRun): void => (t.offDeadline(), t.answer.resolve(out));
+  function settle(t: Turn, out: QuickOut | OrderRun): void {
+    t.offDeadline();
+    t.answer.resolve(out);
+    if ("kind" in out) decide(t); // an order is decided by what it moves, or by its end
+  }
 
   /** A turn whose steps have begun is not undone by this. */
   function kill(t: Turn | null, out = pass()): void {
     if (!t || t.dead || t.order) return;
     t.dead = true;
-    if (!running) d.session.interrupt(); // else the question in the session is the running order's
+    if (!running && !naming) d.session.interrupt(); // else the question in the session is the running order's, or that of `name`
     t.opened.resolve();
     settle(t, out);
   }
@@ -87,13 +143,14 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
   }
 
   function open(call: QuickCall, key: string): Turn {
+    unname(); // now, so that the child is free by the time the facts are read
     replace(newest);
     replaced.delete(key); // asked again with other words
     const t: Turn = {
       key, managerId: call.managerId, page: call.page, turn: call.turn, text: call.text ?? "", typed: call.typed, goAt: null, dead: false, held: [], order: null,
       opened: Promise.withResolvers(), answer: Promise.withResolvers(), offDeadline: () => {},
     };
-    newest = t;
+    newest = reading = t;
     void run(t, call.otherMs).catch((err) => {
       d.log(`quick turns: a turn of ${t.managerId}: ${errorText(err)}`);
       if (t.order) void t.order.finish({ code: "error" });
@@ -109,6 +166,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
   function release(t: Turn, at: number): void {
     if (t.goAt !== null || t.dead) return;
     t.goAt = at;
+    undecided.set(t, Promise.withResolvers());
     t.offDeadline = d.after(at + GO_MAX_MS - d.now(), () => {
       // It waited for the order before it: the manager is to know why nothing happened.
       if (!t.dead) settle(t, { ...(judged.has(t) ? pass() : running ? busyPass() : latePass()), ...(running ? { note: waitingText(d.mac(), running.words, running.typed) } : {}) });
@@ -133,7 +191,10 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
         else end = p;
       }
     };
-    if ((await d.session.ask(prompt, (chunk) => take(reader.push(chunk)), picture)) !== "done") return { kind: "failed" };
+    unname();
+    asking++;
+    const how = await d.session.ask(prompt, (chunk) => take(reader.push(chunk)), picture).finally(() => asking--);
+    if (how !== "done") return { kind: "failed" };
     take(reader.end());
     return end;
   }
@@ -148,6 +209,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     const works = d.mode.works(t.managerId), screen = seen === "gone" ? null : seen;
     t.more = { ...(t.typed ? { typed: true } : {}), ...(works ? { works } : {}) };
     t.window = screen?.window ?? null;
+    if (reading === t) reading = null; // from here on the question itself counts
     const end = await ask(quickPrompt(facts, screen, t.text, otherMs, t.more), (line) => {
       if (t.dead) return;
       if (t.goAt === null) t.held.push(line);
@@ -184,7 +246,11 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     }, t, o, end);
 
   async function speak(t: Turn, text: string): Promise<boolean> {
+    speaking.add(t);
     const heard = await d.say(t.managerId, text, t.goAt!).catch((err) => (d.log(`quick turns: say for ${t.managerId}: ${errorText(err)}`), false));
+    speaking.delete(t);
+    if (heard) act(t);
+    else if (!t.order || t.order !== running) decide(t); // an order that still runs may yet move something
     // Nobody takes the answer any more: without this the manager would answer him a second time.
     if (heard && (t.dead || t.order?.wasCut())) alert(t.managerId, saidNote(text));
     return heard;
@@ -210,6 +276,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     ({ page: t.page, turn: t.turn, at: new Date(at).toISOString(), words: t.text, ...(t.typed ? { typed: t.typed } : {}) });
 
   function begin(t: Turn): OrderRun {
+    unname(); // the look after its steps asks the child
     t.offDeadline();
     const said = saidBy(t, t.goAt!);
     const app = (t.typed && t.more?.works?.app) || undefined;
@@ -220,6 +287,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     const o = createOrderRun({
       q: d.steps.order({ typed: t.typed, behind: app, window: t.window, words: () => said.words }), words: t.text, typed: t.typed, mac: d.mac, after: d.after,
       onRound(r) {
+        if (r.did.length + r.unsure.length) act(t);
         // An order from before he ended the mode does not bring it back.
         if (ends !== d.mode.ends()) return;
         if (r.gone) d.mode.gone(t.managerId, r.gone);
@@ -240,6 +308,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
         endedIn = { app: appNow() };
         ahead.moved(screen);
         running = null;
+        decide(t);
       },
     });
     running = o;
@@ -340,6 +409,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     highest.clear();
     lost.clear();
     replaced.clear();
+    acted.clear();
     for (const o of orders.values()) o.untold();
     orders.clear();
     await d.session.stop();
@@ -370,7 +440,12 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
       else d.past.reword(call.managerId, call.page, call.turn, call.text!); // forgotten at rest
       return pass();
     }
+    if (call.do === "ready") {
+      if ((d.speaks?.() ?? true) && mayStart()) d.session.start();
+      return pass();
+    }
     if (call.do === "start") {
+      unname(); // his question comes next
       if (call.turn === 0) highest.delete(talk); // a new conversation on the same page counts from the start
       d.session.start();
       ahead.begin(call.managerId, !running && !call.typed);
@@ -392,7 +467,39 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     return pass();
   }
 
+  /** For what is no Conversation: a child is there, or the machine has room for one. */
+  const mayStart = (): boolean => !stopped && (d.session.up?.() || (d.room?.() ?? true));
+
+  async function name(managerId: string, prompt: string, ms: number): Promise<string | null> {
+    if (running || asking || (reading && !reading.dead) || !mayStart()) return null;
+    unname(); // an older one
+    touch();
+    const answer = Promise.withResolvers<string | null>();
+    const mine = { end: (text: string | null): void => {
+      off();
+      if (naming === mine) naming = null;
+      answer.resolve(text);
+    } };
+    naming = mine;
+    const off = d.after(ms, unname); // `end` takes it back, so it is this question's or none
+    let text = "";
+    d.session.ask(prompt, (chunk) => void (text += chunk), undefined, "answer_at_once").then(
+      (how) => mine.end(how === "done" ? [...text.trim()].slice(0, NAME_MAX).join("") || null : null),
+      (err) => (d.log(`quick turns: a name for ${managerId}: ${errorText(err)}`), mine.end(null)),
+    );
+    return answer.promise;
+  }
+
+  async function settled(managerId: string, text: string): Promise<boolean> {
+    await Promise.all([...undecided].map(([t, over]) => t.managerId === managerId && over.promise));
+    const now = d.now(), all = ` ${wordsOf(text)} `;
+    for (const [key, a] of acted) if (now - a.at > SAME_WORDS_MS) acted.delete(key);
+    return [...acted.values()].some((a) => a.managerId === managerId && (now - a.at <= JUST_NOW_MS || (a.words !== "" && all.includes(` ${a.words} `))));
+  }
+
   return {
+    name,
+    settled,
     async handle(call, gone) {
       touch();
       const out = await answer(call, gone);
@@ -400,6 +507,7 @@ export function createQuickTurns(d: QuickTurnsDeps): { handle(call: QuickCall, g
     },
     open: (managerId) => [...orders].some(([key, o]) => key.split(" ")[1] === managerId && o.open()),
     async stop() {
+      stopped = true;
       offIdle();
       await running?.cancel(false, { code: "closing" });
       await rest();

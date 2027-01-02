@@ -9,6 +9,7 @@ import { withTurnLinks } from "../host/turn.links.ts";
 import { withTurnParts } from "../host/turn.parts.store.ts";
 import { resolvePage } from "../attachments/attachments.resolve.ts";
 import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage, type TranscriptPage } from "../managers/transcript.read.ts";
+import { atOnce, type AtOnce } from "./at.once.wire.ts";
 import { isLocal } from "./claude.auth.api.ts";
 import { hostCallAs, str, withHealthLinks } from "./managers.service.ts";
 import { matter } from "./matter.api.ts";
@@ -97,11 +98,15 @@ async function detail(id: string, local: boolean): Promise<ManagerDetail> {
   return { ...view, manager: privateRecord(view.manager), approvals: (view.approvals ?? []).map(privateApproval), health: withHealthLinks(view.health ?? [], local) };
 }
 
-/** GET /:id, /:id/transcript (alias /:id/messages), /:id/matter, /:id/place; undefined when the path is not one of them. */
+/** GET /:id, /:id/transcript (alias /:id/messages), /:id/at-once, /:id/matter, /:id/place; undefined when the path is not one of them. */
 export async function routeIdRead(path: string, url: URL, req?: Request, port?: number): Promise<Response | undefined> {
   const m = idPath(path);
   if (m && m.sub === undefined) return Response.json(await detail(m.id, isLocal(req, url, port))); // another device: binaries by file name
   if (m && READ_SUBS.includes(m.sub!)) return await transcript(m.id, url);
+  if (m && m.sub === "at-once") {
+    await call({ verb: "status", args: { managerId: m.id } }); // an unknown chat: the host's 404, as for `GET /:id`
+    return Response.json({ items: atOnce.items(m.id) });
+  }
   if (m && m.sub === "matter") return await matter(m.id, url);
   if (m && m.sub === "place") return await place(m.id, url);
   return undefined;
@@ -124,6 +129,17 @@ async function captureRequest(managerId: string, uuid: string, text: string, que
   }
 }
 
+/** Tells "answer at once" after the request was answered: it neither waits for it nor fails with it. */
+export function tellAtOnce(managerId: string, tell: (a: AtOnce) => void): void {
+  setImmediate(() => {
+    try {
+      tell(atOnce);
+    } catch (err) {
+      console.error(`managers: answering at once for ${managerId} failed (${(err as Error).name})`); // name only: the message may quote him
+    }
+  });
+}
+
 async function action(id: string, sub: Action, body: Record<string, unknown>, by: string, owner: boolean): Promise<Response> {
   const managerId = id;
   if (sub === "messages") {
@@ -143,7 +159,9 @@ async function action(id: string, sub: Action, body: Record<string, unknown>, by
     if (!owner) return fail(HTTP.forbidden, "Only the owner takes back a message");
     const uuid = str(body, "uuid");
     if (!isSafeSessionId(uuid)) throw new CliError("uuid: must be a UUID");
-    return Response.json(await call({ verb: "takeBack", args: { managerId, uuid } }));
+    const back = await call<{ takenBack: boolean }>({ verb: "takeBack", args: { managerId, uuid } });
+    if (back.takenBack) tellAtOnce(managerId, (a) => a.takenBack(managerId, uuid));
+    return Response.json(back);
   }
   if (sub === "callname") {
     const name = body.name;

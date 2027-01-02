@@ -6,6 +6,7 @@ import { createViewed } from "../voice/voice.viewed.ts";
 import { ownerElsewhere } from "./desktop.remote.ts";
 import { deviceOf, listDevices, onRevoke } from "./devices.store.ts";
 import { hostSubscribe } from "../host/host.client.ts";
+import { atOnce, type AtOnce } from "./at.once.wire.ts";
 import { createBroker, type BrokerOptions } from "./browser.broker.ts";
 import { createFeeds, type FeedOptions } from "./managers.hub.ts";
 import { ownComputer } from "./own.computer.ts";
@@ -42,6 +43,7 @@ export interface HubOptions extends FeedOptions, Omit<TermOptions, "resubscribeM
   browser?: BrokerOptions; // broker timings and wiring (tests inject the fake agent-browser)
   windows?: RecorderDeps & { pingMs?: number }; // the record of connected windows (tests inject a clock)
   openDashboard?: () => void; // for an outside voice key with no page open (tests inject it)
+  atOnce?: Pick<AtOnce, "on">; // the sentences the app says at once (tests inject their own store)
 }
 
 const fail = (status: number, error: string) => Response.json({ error }, { status });
@@ -112,6 +114,8 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
       for (const ws of sockets) if (ws.data.hello) send(ws, frame);
     }, CHANGED_BURST_MS);
   });
+
+  const offAtOnce = (opts.atOnce ?? atOnce).on((managerId, items) => feeds.tell(managerId, { type: "atonce", managerId, items }));
 
   const local = LOCAL_HOSTS.map((h) => `${h}:${port}`);
   // Read from `access` on every upgrade: the computer's addresses can change while the dashboard runs.
@@ -223,6 +227,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
       linked.stop();
       offRevoke();
       offBump();
+      offAtOnce();
       if (burst) clearTimeout(burst);
       clearInterval(revokeTimer);
       clearInterval(windowTimer);

@@ -34,7 +34,7 @@ export interface VoiceVerbs {
   "voice.speak": { args: { managerId: string; text: string; webOnly?: boolean }; result: SpeakResult };
   /** One short sentence at once in a conversation with voice replies on, also in quiet hours. It stops what that manager's voice was
    *  reading; his own message with the same words, a moment later, does not stop it. `ownerAt`: when he sent that message. */
-  "voice.quick": { args: { managerId: string; text: string; ownerAt?: number }; result: SpeakResult };
+  "voice.quick": { args: { managerId: string; text: string; ownerAt?: number; ifSilent?: true }; result: SpeakResult };
   /** The owner's press on an answer in his page: its `parts` are read in order as one reply, each clip with its part's `id` as `msgId`.
    *  It stops what any manager's voice was reading, works with voice replies off and in quiet hours, and answers at once. */
   "voice.read": { args: { managerId: string; parts: { id: string; text: string }[] }; result: SpeakResult };

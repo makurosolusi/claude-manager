@@ -149,6 +149,14 @@ describe("quick session on the work log", () => {
     expect(h.ends()).toEqual([once("timeout", null), once("other", null), once(null, null)]);
   });
 
+  test("a question with a purpose of its own is recorded under it, the next one as always", async () => {
+    const h = harness();
+    void h.session.ask("name", () => {}, undefined, "answer_at_once");
+    h.child().end();
+    h.ask();
+    expect(h.records.map((r) => r.start[0])).toEqual(["answer_at_once", "voice_command"]);
+  });
+
   test("an error turn is recorded by its kind", () => {
     const h = harness();
     h.ask();
@@ -324,6 +332,33 @@ describe("quick session", () => {
     }
     expect(h.children).toHaveLength(2);
     expect(h.child(0).stops).toBe(1);
+  });
+
+  test("the question that cuts a side question does not wait for a new child as well; the child goes after it", async () => {
+    const h = harness();
+    for (let i = 0; i < 19; i++) {
+      h.ask();
+      h.child().end();
+    }
+    void h.session.ask("name", () => {}, undefined, "answer_at_once");
+    const voice = h.ask("voice");
+    h.child().end("interrupted");
+    expect([h.children.length, h.child().sent.at(-1)]).toEqual([1, "voice"]);
+    h.child().end();
+    expect(await voice.result).toBe("done");
+    expect([h.children.length, h.child(0).stops]).toEqual([2, 1]);
+  });
+
+  test("up tells whether a child is there", async () => {
+    const h = harness();
+    expect(h.session.up()).toBe(false);
+    h.session.start();
+    expect(h.session.up()).toBe(true);
+    h.child().exit();
+    expect(h.session.up()).toBe(false);
+    h.session.start();
+    await h.session.stop();
+    expect(h.session.up()).toBe(false);
   });
 
   test("three exits in a row pause starting for 60 s", async () => {

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { MousePointer2 } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
 import { repliedTopic } from "@/lib/answer.topic.ts";
@@ -40,11 +41,13 @@ interface Props {
   onRetryPending?: (key: string) => void;
   onEditPending?: (key: string) => void;
   onTakeBack?: (key: string, change: boolean) => void;
+  /** Rows of the list that stand right behind the message with this uuid. */
+  behind?: (uuid: string) => readonly ReactNode[];
 }
 
-export function PendingBubbles({ pending, running, name, known, topics, onDismissPending, onRetryPending, onEditPending, onTakeBack }: Props) {
+export function PendingBubbles({ pending, running, name, known, topics, onDismissPending, onRetryPending, onEditPending, onTakeBack, behind }: Props) {
   const t = SAY();
-  return pending.map((p) => (
+  return pending.map((p) => ({ p, rows: (p.uuid && behind?.(p.uuid)) || [] })).flatMap(({ p, rows }) => [
     <li key={p.key} data-move={p.key} data-hero="sent">
       <UserBubble images={p.images}><SentText text={p.context ? `${p.text}\n\n[${p.context}]` : p.text} topic={repliedTopic(topics, p.text)} unlinked>{(said) => <PictureText text={said}>{(x) => <MentionText text={x} known={known} />}</PictureText>}</SentText></UserBubble>
       {p.screen ? (
@@ -63,8 +66,9 @@ export function PendingBubbles({ pending, running, name, known, topics, onDismis
             {onEditPending && !p.unconfirmed && <button type="button" className={ACT} onClick={() => onEditPending(p.key)}>{t.edit}</button>}
             <button type="button" className={ACT} onClick={() => onDismissPending(p.key)}>{t.dismiss}</button>
           </span>
-        ) : <QueuedLine message={p} running={running} name={name} onTakeBack={onTakeBack && ((change) => onTakeBack(p.key, change))} onEdit={onEditPending && (() => onEditPending(p.key))} onDismiss={() => onDismissPending(p.key)} />}
+        ) : <QueuedLine message={p} running={running} name={name} answered={rows.length > 0} onTakeBack={onTakeBack && ((change) => onTakeBack(p.key, change))} onEdit={onEditPending && (() => onEditPending(p.key))} onDismiss={() => onDismissPending(p.key)} />}
       </p>}
-    </li>
-  ));
+    </li>,
+    ...rows,
+  ]);
 }

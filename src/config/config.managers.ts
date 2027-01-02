@@ -60,6 +60,8 @@ export interface ManagersSettings {
   browserHistoryDays: number;
   /** Browsers agents start without a window load no ads or trackers (src/browser/browser.adblock.ts). */
   browserBlockAds: boolean;
+  /** The app says at once what the manager looks at first, before the full answer. */
+  answerAtOnce: boolean;
   /** Which names are generated: people (default), or animals in English or Indonesian. Given names stay, but for the one-time move at host start. */
   nameStyle: NameStyle;
   /** Lines of "what the owner did lately" he removed (src/brain/brain.lately.ts). */
@@ -103,6 +105,7 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   managerApprovalGraceMin: 2,
   browserHistoryDays: 30,
   browserBlockAds: true,
+  answerAtOnce: true,
   nameStyle: "people",
   memoryLatelyHidden: [],
 };
