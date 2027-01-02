@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { ChatDock, LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
+import type { DockData } from "../src/web/components/workspace.dock.tsx";
 import { CustomizePanel, OverviewHeader, type CustomizeProps } from "../src/web/components/workspace.dock.customize.tsx";
 import { DOCK_HIDDEN_KEY, DOCK_KEPT_KEY, DOCK_ORDER_KEY, parseHidden, placedIn, readHidden, readKept, setShown, writeHidden, writeKept } from "../src/web/lib/workspace.dock.order.ts";
 import { DOCK_CARD_IDS, DOCK_CARD_TITLES, DOCK_ITEM_IDS } from "../src/web/lib/workspace.layout.ts";
@@ -24,6 +25,7 @@ const store = new Map<string, string>();
 const fake = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
 const g = globalThis as unknown as { localStorage?: unknown };
 const real = g.localStorage;
+beforeAll(() => LazyDockCards.preload());
 afterEach(() => { store.clear(); g.localStorage = real; });
 
 describe("hidden widgets state", () => {

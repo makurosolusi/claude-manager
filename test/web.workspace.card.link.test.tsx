@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from 
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import { LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
 import { resetStore } from "../src/web/lib/api.store.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { parseHash } from "../src/web/lib/hash.route.ts";
@@ -69,6 +70,7 @@ function answer(url: string): Response | Promise<Response> {
   return Response.json({ error: `no fixture for ${path}` }, { status: 404 });
 }
 
+beforeAll(() => LazyDockCards.preload());
 beforeAll(() => {
   undo = [installTinyDom(), stubDialog()];
   const put = (o: object, n: string, d: PropertyDescriptor) => {
@@ -155,6 +157,29 @@ const close = (id: string) => {
   flushSync(() => props.onToggle({ currentTarget: { open: false } }));
 };
 const panels = () => all(box).filter((el) => el.nodeName === "DIALOG" && el.open);
+
+test("the page asks for the panel's code as it starts where the panel stands beside the chat, not where it is a drawer, and a failure only warns", () => {
+  const preload = spyOn(LazyDockCards, "preload").mockImplementation(() => Promise.reject(new Error("load page DockCards: chunk is gone")));
+  try {
+    layout.clientWidth = () => DOCK_MIN_AREA - 1;
+    load(HERE);
+    expect(preload).not.toHaveBeenCalled();
+    leave();
+    layout.clientWidth = () => DOCK_MIN_AREA;
+    load(HERE);
+    expect(byId("chat-dock")).toBeNull(); // the chat is not read yet
+    expect(preload).toHaveBeenCalledTimes(1);
+  } finally { preload.mockRestore(); }
+  return Bun.sleep(0).then(() => expect(warned.mock.calls.flat()).toContain("load page DockCards: chunk is gone"));
+});
+
+test("a panel he closed on a wide window draws no column", async () => {
+  saved.set(DOCK_KEY, "closed");
+  load(HERE);
+  await until(() => box.textContent!.includes("Please ship the shop"));
+  expect(box.textContent).toContain("Please ship the shop");
+  expect(byId("chat-dock")).toBeNull();
+});
 
 test("a fresh page opens the closed card at the top, with the focus and a ring, and the address keeps the rest", async () => {
   load(`${HERE}&card=telegram&filter=x`);

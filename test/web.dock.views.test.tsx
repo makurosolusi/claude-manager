@@ -7,7 +7,8 @@ import { ChatAttachments, ConfirmLayer, keepOpen } from "../src/web/components/c
 import { Lightbox } from "../src/web/components/chat.lightbox.tsx";
 import { ExpandButton, OverlayFrame } from "../src/web/components/dock.expand.tsx";
 import { ViewToggle } from "../src/web/components/files.toolbar.tsx";
-import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { ChatDock, LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
+import type { DockData } from "../src/web/components/workspace.dock.tsx";
 import { loadSession } from "../src/web/lib/api.write.ts";
 import { clampDockWidth, DOCK_DEFAULT_PX, DOCK_MAX_PX, DOCK_MIN_PX, DOCK_WIDTH_KEY, dockKeyWidth, dragDockWidth, readDockWidth, saveDockWidth } from "../src/web/lib/dock.width.ts";
 import { FILES_DEFAULTS, FILES_VIEW_KEY, gridColumns, readFilesPrefs, writeFilesPrefs } from "../src/web/lib/files.view.ts";
@@ -81,8 +82,9 @@ describe("the image viewer keys", () => {
   });
 });
 
-// The viewer's code is downloaded by itself (chat.lightbox.tsx): these expect it on screen at once.
+// The viewer's code and the dock's are downloaded by themselves (chat.lightbox.tsx, workspace.dock.frame.tsx): these expect them on screen at once.
 beforeAll(() => Lightbox.preload());
+beforeAll(() => LazyDockCards.preload());
 
 describe("Expand", () => {
   test("the button names its panel and its state", () => {

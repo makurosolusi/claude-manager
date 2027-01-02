@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { ChatDock } from "../src/web/components/workspace.dock.tsx";
+import { ChatDock, LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
 import { peek, resetStore, seed } from "../src/web/lib/api.store.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
@@ -23,6 +23,7 @@ const memory = () => {
 };
 let restore = () => {};
 let quiet: { mockRestore(): void };
+beforeAll(() => LazyDockCards.preload());
 beforeAll(() => {
   restore = installTinyDom();
   Object.assign(globalThis.location, { hostname: "localhost" });

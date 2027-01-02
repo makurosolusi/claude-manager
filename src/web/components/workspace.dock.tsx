@@ -15,7 +15,6 @@ import { findVideo, useVideo, videoSeen } from "@/lib/video.widget.ts";
 import { FIND_WORDS, useCardSearch } from "@/components/search.results.tsx";
 import { TokenSaverLine } from "@/components/workspace.dock.saver.tsx";
 import { SuggestionLine } from "@/components/workspace.dock.suggestion.tsx";
-import { DockResizeHandle, useDockWidth } from "@/components/dock.resize.tsx";
 import { useCardHeights } from "@/components/dock.card.height.tsx";
 import { ExpandedOverlay } from "@/components/dock.expand.tsx";
 import { ExpandedBody } from "@/components/dock.expanded.body.tsx";
@@ -30,18 +29,18 @@ import { placeOf, serverGone, spans, weightOf, widgetState } from "@/lib/workspa
 import { useSettled } from "@/lib/workspace.dock.settle.ts";
 import { useUnusedWidget } from "@/lib/workspace.dock.usage.ts";
 import { verdict } from "@/lib/workspace.dock.verdict.ts";
-import { CHAT_MIN_PX, DOCK_ID, dockTitles, readCollapsed, readOpenTiles, writeCollapsed, writeOpenTiles, type DockAsk, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
+import { DOCK_ID, dockTitles, readCollapsed, readOpenTiles, writeCollapsed, writeOpenTiles, type DockAsk, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
 import { words } from "../../lang/lang.ts";
 
 export type { DockData };
 
 const SAY = words(
   {
-    overview: "Overview", nothing: "Nothing now", unknown: "Couldn't check", hidden: (title: string) => `${title} hidden`, allHidden: "All widgets are hidden. Use Customize widgets to show them again.",
+    nothing: "Nothing now", unknown: "Couldn't check", hidden: (title: string) => `${title} hidden`, allHidden: "All widgets are hidden. Use Customize widgets to show them again.",
     gone: (at: string | null) => `claude-manager does not answer. ${at ? `This is as of ${at}.` : "Nothing could be read yet."} Trying again…`,
   },
   {
-    overview: "Overview", nothing: "Belum ada", unknown: "Tidak bisa memeriksa", hidden: (title) => `${title} disembunyikan`, allHidden: "Semua widget disembunyikan. Buka Atur widget untuk menampilkannya lagi.",
+    nothing: "Belum ada", unknown: "Tidak bisa memeriksa", hidden: (title) => `${title} disembunyikan`, allHidden: "Semua widget disembunyikan. Buka Atur widget untuk menampilkannya lagi.",
     gone: (at) => `claude-manager tidak merespons. ${at ? `Ini data per ${at}.` : "Belum ada data yang bisa dibaca."} Mencoba lagi…`,
   },
 );
@@ -112,7 +111,7 @@ function useCardAsked(card: DockCardId | null, ready: boolean, loadingOf: (id: D
 }
 
 /** An explicit request to bring up a card, and the callback once it is done. */
-interface DockFocus { focus?: DockAsk | null; onFocused?: () => void }
+export interface DockFocus { focus?: DockAsk | null; onFocused?: () => void }
 
 /** The one message when nobody answers: how old everything below is. The page tries again by itself. */
 export const ServerGone = ({ since }: { since: number | null }) => (
@@ -125,9 +124,10 @@ export const ServerGone = ({ since }: { since: number | null }) => (
  * The Overview: its title row with this chat's numbers and Customize widgets, the headline, then every card he did not hide: one with
  * news is a full-width block, every other one a tile with one live fact. New blocks join when he looks away. Blocks collapse and tiles
  * open one by one (remembered); both expand into a large layer (docked only: the drawer is modal already). `focus` (an explicit
- * request) moves the focus once, to Working now or to the card a link names.
+ * request) moves the focus once, to Working now or to the card a link names. Loaded on demand into the column that
+ * workspace.dock.frame.tsx draws; `box` is that column.
  */
-function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFocus & { docked: boolean; box: RefObject<HTMLElement | null> }) {
+export function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFocus & { docked: boolean; box: RefObject<HTMLElement | null> }) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [opened, setOpened] = useState(readOpenTiles);
   const layer = useHeld<DockCardId | null>("ui:dock.expanded");
@@ -281,23 +281,5 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
         </ExpandedOverlay>
       )}
     </>
-  );
-}
-
-/**
- * The chat's dock: a column of cards for what crowded the top bar and the bottom strip. `docked` makes it the `aside` in the gutter
- * beside the chat (340 px, or the width the owner dragged its left edge to); otherwise it is the plain body of the drawer.
- * Both carry the id the status line and the Overview button control.
- */
-export function ChatDock({ docked, focus, onFocused, ...data }: DockData & DockFocus & { docked: boolean }) {
-  const size = useDockWidth();
-  const box = useRef<HTMLElement>(null);
-  const cards = <DockCards {...data} docked={docked} box={box} focus={focus} onFocused={onFocused} />;
-  if (!docked) return <div ref={box as RefObject<HTMLDivElement>} id={DOCK_ID} className="flex flex-col gap-3 p-4">{cards}</div>;
-  return (
-    <div style={{ width: size.width, maxWidth: `calc(100% - ${CHAT_MIN_PX}px)` }} className="relative flex min-h-0 flex-none">
-      <aside ref={box} id={DOCK_ID} aria-label={SAY().overview} className="flex min-h-0 w-full min-w-0 flex-col gap-3 overflow-y-auto border-l p-3">{cards}</aside>
-      <DockResizeHandle width={size.width} onChange={size.set} onReset={size.reset} />
-    </div>
   );
 }

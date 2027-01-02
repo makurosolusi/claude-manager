@@ -8,7 +8,8 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import type { NeedsView } from "../src/needs/needs.types.ts";
 import { CentralSide } from "../src/web/components/central.side.tsx";
 import { CentralToday, RailVerdict, TodayLine, TodayView } from "../src/web/components/central.today.tsx";
-import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { ChatDock, LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
+import type { DockData } from "../src/web/components/workspace.dock.tsx";
 import { forgetReads } from "../src/web/lib/api.client.ts";
 import { todayItems, type TodayInput } from "../src/web/lib/central.today.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
@@ -16,6 +17,7 @@ import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts"
 
 let restore = (): void => undefined;
 const realFetch = globalThis.fetch;
+beforeAll(() => LazyDockCards.preload());
 beforeAll(() => { restore = installTinyDom(); });
 afterEach(() => { setCurrentLang("en"); globalThis.fetch = realFetch; forgetReads(); });
 afterAll(async () => {

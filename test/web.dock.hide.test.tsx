@@ -4,7 +4,8 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TOASTER_ID } from "../src/web/components/toaster.tsx";
-import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { ChatDock, LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
+import type { DockData } from "../src/web/components/workspace.dock.tsx";
 import { forgetReads } from "../src/web/lib/api.client.ts";
 import { DOCK_HIDDEN_KEY, DOCK_KEPT_KEY } from "../src/web/lib/workspace.dock.order.ts";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
@@ -21,6 +22,7 @@ const data: DockData = {
 const store = new Map<string, string>();
 const g = globalThis as unknown as { localStorage?: unknown; fetch: typeof fetch };
 const real = { storage: g.localStorage, fetch: g.fetch };
+beforeAll(() => LazyDockCards.preload());
 beforeAll(() => {
   g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
 });

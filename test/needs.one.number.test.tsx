@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createElement, type ComponentType } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -11,7 +11,8 @@ import type { ManagerRow } from "../src/server/managers.types.ts";
 import { NeedsBadge } from "../src/web/components/needs.badge.tsx";
 import { NavGroups } from "../src/web/components/shell.sidebar.tsx";
 import { TasksView } from "../src/web/components/tasks.view.tsx";
-import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { ChatDock, LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
+import type { DockData } from "../src/web/components/workspace.dock.tsx";
 import { ProjectsHeader } from "../src/web/components/workspace.projects.header.tsx";
 import { NO_FILTERS, type AttentionItem } from "../src/web/lib/workspace.sidebar.model.ts";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
@@ -36,6 +37,7 @@ const text = (s: string) => s.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").r
 const dock = (d: Partial<DockData> = {}) => text(html(ChatDock, { docked: true, ...quiet, ...d }));
 
 let stop = () => {};
+beforeAll(() => LazyDockCards.preload());
 afterEach(() => { stop(); closeManagersSocket(); });
 /** The page's store holding `v`; `up` false: the live connection is down. */
 async function shows(v: NeedsView | Error, up = true) {

@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as customize from "../src/web/components/workspace.dock.customize.tsx";
-import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { ChatDock, LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
+import type { DockData } from "../src/web/components/workspace.dock.tsx";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
 import { widgetState } from "../src/web/lib/workspace.dock.rule.ts";
 import { DOCK_CARD_IDS } from "../src/web/lib/workspace.layout.ts";
@@ -16,6 +17,7 @@ const busy: DockData = { ...quiet, board: { managerId: "m1", at: "2026-12-14T10:
 
 const g = globalThis as { localStorage?: unknown };
 const before = g.localStorage;
+beforeAll(() => LazyDockCards.preload());
 afterEach(() => { g.localStorage = before; });
 
 /** The column with its Customize panel open, both fed by the same render. */

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ManagerRow } from "../src/server/managers.types.ts";
@@ -16,11 +16,14 @@ import { latestTalks, TalkRows } from "../src/web/components/workspace.dock.peop
 import { TelegramWidgetView } from "../src/web/components/workspace.dock.telegram.tsx";
 import { readHidden } from "../src/web/lib/workspace.dock.order.ts";
 import { DOCK_CARD_IDS } from "../src/web/lib/workspace.layout.ts";
-import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { ChatDock, LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
+import type { DockData } from "../src/web/components/workspace.dock.tsx";
 import { TeamRecap } from "../src/web/components/team.recap.tsx";
 import { SessionLine } from "../src/web/components/workspace.dock.session.tsx";
 
 // T-1146: what the tidy-up of /workspace hid, merged or removed is in sight again.
+
+beforeAll(() => LazyDockCards.preload());
 
 // test-only fixtures
 const noop = () => {};

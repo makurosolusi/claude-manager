@@ -446,6 +446,7 @@ const DONE: readonly string[] = [
   "components/workspace.dock.contacts.tsx",
   "components/workspace.dock.customize.tsx",
   "components/workspace.dock.elsewhere.tsx",
+  "components/workspace.dock.frame.tsx",
   "components/workspace.dock.images.tsx",
   "components/workspace.dock.learning.tsx",
   "components/workspace.dock.notes.tsx",

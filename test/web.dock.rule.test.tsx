@@ -1,14 +1,17 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Board, Step } from "../src/board/board.types.ts";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
-import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { ChatDock, LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
+import type { DockData } from "../src/web/components/workspace.dock.tsx";
 import * as order from "../src/web/lib/workspace.dock.order.ts";
 import * as layout from "../src/web/lib/workspace.layout.ts";
 
 // T-1053 (IMPROVE/02-widget.md): the Overview shows a card only when it has something to say, and what the owner stored keeps its
 // meaning. Uses only modules that existed before, so each test can be seen failing on the older code by its assertion.
+
+beforeAll(() => LazyDockCards.preload());
 
 // test-only fixtures
 const speaker: Speaker = { role: "manager", nickname: "Max", title: "Manager", manager: true };

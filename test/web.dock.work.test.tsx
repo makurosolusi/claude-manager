@@ -5,7 +5,8 @@ import type { Board, Card, Step } from "../src/board/board.types.ts";
 import type { NeedsView } from "../src/needs/needs.types.ts";
 import { WorkBoard } from "../src/web/components/work.board.tsx";
 import { WorkCard } from "../src/web/components/work.card.tsx";
-import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { ChatDock, LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
+import type { DockData } from "../src/web/components/workspace.dock.tsx";
 import { WorkBody, workCount, workMeta, workSummary } from "../src/web/components/workspace.dock.work.tsx";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { endedLine } from "../src/web/components/workspace.dock.work.row.tsx";
@@ -29,6 +30,7 @@ const dock = (docked: boolean, over: Partial<DockData> = {}) => renderToStaticMa
 /** Visible text only: tags (and the href that may carry a task id) dropped. */
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 let stop = () => {};
+beforeAll(() => LazyDockCards.preload());
 afterEach(() => { stop(); stop = () => {}; });
 const work = (b: Board | null, onAsk?: () => void) => renderToStaticMarkup(createElement(WorkBody, { board: b, onAsk }));
 

@@ -8,7 +8,8 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import type { CardReorder } from "../src/web/components/workspace.dock.cards.tsx";
 import { CardMenu } from "../src/web/components/workspace.dock.menu.tsx";
 import { NeedsListedTile } from "../src/web/components/workspace.dock.needs.tile.tsx";
-import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { ChatDock, LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
+import type { DockData } from "../src/web/components/workspace.dock.tsx";
 import { asDrawn, DOCK_HIDDEN_KEY, DOCK_ORDER_KEY, DOCK_PLACED_KEY, readOrder } from "../src/web/lib/workspace.dock.order.ts";
 import { DOCK_CARD_IDS, DOCK_OPEN_KEY, type DockCardId } from "../src/web/lib/workspace.layout.ts";
 import { installTinyDom } from "./tiny.dom.helpers.ts";
@@ -31,6 +32,7 @@ let restore: () => void = () => {};
 let page: Root | null = null;
 let host: Element;
 
+beforeAll(() => LazyDockCards.preload());
 beforeEach(() => { store.set(DOCK_HIDDEN_KEY, HIDDEN); g.localStorage = fake; g.fetch = () => new Promise(() => {}); });
 afterEach(() => { if (page) flushSync(() => page!.unmount()); page = null; store.clear(); g.localStorage = real.localStorage; g.fetch = real.fetch; });
 

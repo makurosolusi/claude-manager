@@ -6,7 +6,8 @@ import type { NeedItem, NeedsView } from "../src/needs/needs.types.ts";
 import type { RequestRow } from "../src/tasks/requests.types.ts";
 import { RailVerdict } from "../src/web/components/central.today.tsx";
 import { SmartHead } from "../src/web/components/smart.sections.tsx";
-import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { ChatDock, LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
+import type { DockData } from "../src/web/components/workspace.dock.tsx";
 import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
 import { forgetReads } from "../src/web/lib/api.client.ts";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
@@ -39,6 +40,7 @@ const real = { storage: g.localStorage, fetch: g.fetch };
 let restore = () => {};
 let root: Root | null = null;
 let stop = () => {};
+beforeAll(() => LazyDockCards.preload());
 beforeAll(() => {
   restore = installTinyDom();
   g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };

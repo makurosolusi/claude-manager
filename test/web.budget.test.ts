@@ -14,17 +14,23 @@ import { APP_PAGE, APP_PREFIX, buildApp, compress } from "../src/server/app.asse
 // 1,028,000: measured 1,026,071 with the conversation that survives interruptions, the voice keys (also outside the
 // dashboard) and the held-request card (a voice key must answer the first press on any page, so not on demand), rounded up to
 // the next 1,000 plus 1,000.
-const MAX_FIRST_LOAD_GZIP_BYTES = 1_028_000;
+// 981,000: measured 965,785 with the right panel's cards downloaded after the page starts (1,071,927 before it), rounded up to the
+// next 1,000 plus 15,000 for the work already planned for this release.
+const MAX_FIRST_LOAD_GZIP_BYTES = 981_000;
 /** Text only these libraries' code carries: recharts' class names and Monaco's global. */
 const HEAVY = { recharts: "recharts-cartesian-axis", monaco: "MonacoEnvironment" };
 
 /** Text only the page of a terminal's own window carries (components/terminal.window.tsx). */
 const TERMINAL_WINDOW = "The terminal is back in the dashboard";
 
+/** Text only the right panel's cards carry (components/workspace.dock.tsx). */
+const DOCK_CARDS = "All widgets are hidden. Use Customize widgets";
+
+let files: Awaited<ReturnType<typeof buildApp>>;
 let first: Map<string, Uint8Array<ArrayBuffer>>;
 
 beforeAll(async () => {
-  const files = await buildApp();
+  files = await buildApp();
   const html = await files.get(APP_PAGE)!.text();
   const queue = [...html.matchAll(/<(?:script|link)\b[^>]*?(?:src|href)="([^"]+)"/g)].map((m) => m[1]!.slice(APP_PREFIX.length));
   first = new Map();
@@ -51,6 +57,12 @@ describe("the first load", () => {
 
   test("a terminal's own window is not part of it", () => {
     expect(scripts()).not.toContain(TERMINAL_WINDOW);
+  });
+
+  test("the right panel's cards are not part of it", async () => {
+    expect(scripts()).not.toContain(DOCK_CARDS);
+    const later = await Promise.all([...files].filter(([name]) => name.endsWith(".js") && !first.has(name)).map(([, file]) => file.text()));
+    expect(later.filter((code) => code.includes(DOCK_CARDS))).toHaveLength(1); // the mark is still a real one
   });
 
   test("charts and the code editor are not part of it", () => {

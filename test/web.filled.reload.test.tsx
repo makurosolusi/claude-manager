@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from 
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { Board } from "../src/board/board.types.ts";
-import { ChatDock } from "../src/web/components/workspace.dock.tsx";
+import { ChatDock, LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
 import { hold, resetStore, seed } from "../src/web/lib/api.store.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { resetRequests } from "../src/web/lib/requests.store.ts";
@@ -32,6 +32,7 @@ const lateFetch = async (input: string, init?: RequestInit) => {
 let restore = () => {};
 let quiet: { mockRestore(): void };
 let leave = () => {};
+beforeAll(() => LazyDockCards.preload());
 beforeAll(() => {
   restore = installTinyDom();
   Object.assign(globalThis.location, { hostname: "localhost" });

@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Board, Step } from "../src/board/board.types.ts";
 import { ActivityStrip } from "../src/web/components/workspace.activity.tsx";
-import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { ChatDock, LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
+import type { DockData } from "../src/web/components/workspace.dock.tsx";
 import type { Journey } from "../src/board/journey.types.ts";
 import { DOCK_CARDS_KEY } from "../src/web/lib/workspace.layout.ts";
 import { DOCK_HIDDEN_KEY, DOCK_ORDER_KEY, moveCard, orderCards } from "../src/web/lib/workspace.dock.order.ts";
@@ -25,6 +26,7 @@ const store = new Map<string, string>();
 const fake = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
 const g = globalThis as unknown as { localStorage?: unknown };
 const real = g.localStorage;
+beforeAll(() => LazyDockCards.preload());
 afterEach(() => { store.clear(); g.localStorage = real; });
 
 describe("the dock", () => {

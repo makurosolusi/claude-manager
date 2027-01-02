@@ -3,6 +3,7 @@ import { CircleAlert, FolderOpen, FolderPlus } from "lucide-react";
 import { useKeyEffect } from "@/lib/key.effect.use.ts";
 import { ActiveChat } from "@/components/workspace.active.tsx";
 import { LazyChatDetails } from "@/components/workspace.chat.details.lazy.ts";
+import { LazyDockCards } from "@/components/workspace.dock.frame.tsx";
 import { handOver } from "@/components/workspace.next.chat.tsx";
 import { refreshInbox } from "@/lib/use.managers.ts";
 import { lazyPage } from "@/lib/lazy.page.tsx";
@@ -45,7 +46,7 @@ import { wantsReopen } from "@/lib/chat.reopen.ts";
 import { awaitingOpen as openPending, pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot, rootOfChat } from "@/lib/workspace.restore.ts";
 import { parseHash, withParams } from "@/lib/hash.route.ts";
 import { settle, workspaceHref } from "@/components/workspace.rail.tsx";
-import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
+import { CHAT_COLUMN, dockFits } from "@/lib/workspace.layout.ts";
 import { RefreshBanner } from "@/components/workspace.refresh.tsx";
 import { chatActionsShown, closeHref, tasksPlace } from "@/lib/tasks.route.ts";
 import { REQUESTS_NAME, requestsShown } from "@/components/requests.toggle.tsx";
@@ -234,6 +235,12 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     };
   };
 
+  // The right panel's cards download while the chat is still being read; where the panel is a drawer, opening it asks for them.
+  const area = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (area.current && dockFits(area.current.clientWidth)) LazyDockCards.preload().catch((err: Error) => console.warn(err.message));
+  }, []);
+
   const browse = showPanel ? () => { ctl.setTab("files"); ctl.setOpen(true); } : undefined;
 
   const tasksView = place !== "off" && <TasksView params={params} root={here} recents={recents} readOnly={readOnly} roots={roots} />;
@@ -302,7 +309,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
         </div>
       )}
       {/* The chat stays drawn under the list, so its place, its text and a voice talk go on. */}
-      <div className={`relative flex min-h-0 flex-1 flex-col ${first.shown ? "isolate" : ""}`}>
+      <div ref={area} className={`relative flex min-h-0 flex-1 flex-col ${first.shown ? "isolate" : ""}`}>
         <div inert={first.shown} className="flex min-h-0 flex-1 flex-col">{body}</div>
         {first.shown && <PhoneFirst chat={chat} title={chat && live ? chatTitle(live) : undefined} onClose={first.close} />}
       </div>

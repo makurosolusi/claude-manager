@@ -1,14 +1,17 @@
-import { describe, expect, setSystemTime, test } from "bun:test";
+import { beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { WorkerView } from "../src/host/workers.types.ts";
-import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { ChatDock, LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
+import type { DockData } from "../src/web/components/workspace.dock.tsx";
 import { NowBody, nowMeta, type RunData } from "../src/web/components/workspace.dock.now.tsx";
 import { SessionBody, SessionLine } from "../src/web/components/workspace.dock.session.tsx";
 import { NUMBERS_KEY, readNumbers, withKnown, writeNumbers } from "../src/web/lib/workspace.session.numbers.ts";
 import { activityOf } from "../src/web/lib/workspace.turn.ts";
 import { botsOf } from "../src/web/lib/workspace.team.ts";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
+
+beforeAll(() => LazyDockCards.preload());
 
 // test-only fixtures
 const speaker: Speaker = { role: "manager", nickname: "Max", title: "Manager", manager: true, call: "robin" };

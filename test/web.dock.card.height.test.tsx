@@ -6,7 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Board } from "../src/board/board.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { DockCard } from "../src/web/components/workspace.dock.cards.tsx";
-import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { ChatDock, LazyDockCards } from "../src/web/components/workspace.dock.frame.tsx";
+import type { DockData } from "../src/web/components/workspace.dock.tsx";
 import { TONE_CLASSES } from "../src/web/lib/color.tokens.ts";
 import { CARD_HEIGHTS_KEY, clampCardHeight, readCardHeights } from "../src/web/lib/dock.card.height.ts";
 import { DOCK_HIDDEN_KEY } from "../src/web/lib/workspace.dock.order.ts";
@@ -32,6 +33,7 @@ let restore: () => void = () => {};
 let page: Root | null = null;
 let host: Element;
 
+beforeAll(() => LazyDockCards.preload());
 beforeAll(() => {
   restore = installTinyDom();
   g.addEventListener = (type: string, fn: (e: unknown) => void) => void (listeners.get(type) ?? listeners.set(type, new Set()).get(type)!).add(fn);

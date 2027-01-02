@@ -19,7 +19,7 @@ import { ActiveFoot } from "@/components/workspace.active.foot.tsx";
 import { ActiveHeaderActions } from "@/components/workspace.active.header.tsx";
 import { ActivityStrip, jumpToDelegation } from "@/components/workspace.activity.tsx";
 import type { ComposerInsert } from "@/components/workspace.composer.tsx";
-import { ChatDock } from "@/components/workspace.dock.tsx";
+import { ChatDock } from "@/components/workspace.dock.frame.tsx";
 import { CardJourneys } from "@/components/workspace.journey.incard.tsx";
 import { Appear } from "@/components/workspace.journey.presence.tsx";
 import { JourneyCard } from "@/components/workspace.journey.tsx";
