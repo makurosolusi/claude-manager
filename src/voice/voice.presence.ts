@@ -1,7 +1,8 @@
 import type { VoiceSettings } from "./voice.config.ts";
 import type { VoiceRoute } from "./voice.types.ts";
+import { parseViewed } from "./voice.viewed.ts";
 
-// Where an update is spoken, from facts about the owner. `probePresence` only reads (ioreg, pmset); `route` is pure.
+// Where an update is spoken, from facts about the owner. `probePresence` only reads (ioreg, pmset, netstat); `route` is pure.
 
 export interface PresenceFacts {
   /** Time since the last keyboard or mouse input at this Mac; null = not known. */
@@ -10,6 +11,8 @@ export interface PresenceFacts {
   locked: boolean | null;
   /** Another app keeps the display awake (a video, a call). */
   mediaAwake: boolean;
+  /** This computer's screen is watched from another one, where its sound does not arrive. */
+  viewed: boolean;
   /** Last input seen in a dashboard tab (epoch ms), or null. */
   webSeenAt: number | null;
   /** Last owner message on Telegram (epoch ms), or null. */
@@ -17,6 +20,9 @@ export interface PresenceFacts {
   /** Last report of a dashboard tab that is visible and can play sound (epoch ms), or null. */
   browserAt: number | null;
 }
+
+/** What this computer itself can tell. */
+export type MachineFacts = Pick<PresenceFacts, "hidIdleMs" | "locked" | "mediaAwake" | "viewed">;
 
 export interface RouteEnv {
   now: number;
@@ -30,9 +36,11 @@ export interface RouteEnv {
 export const TELEGRAM_ACTIVE_MS = 2 * 60_000;
 /** A dashboard tab counts as able to play sound when it reported in this recently. */
 export const BROWSER_READY_MS = 2 * 60_000;
+/** The dashboard server says every minute which pages are open (`voice.pages`); after this long without a word nothing is known of them. */
+export const PAGES_FRESH_MS = 2.5 * 60_000;
 const MS_PER_MIN = 60_000;
 
-/** "text" while the owner is around (here or on Telegram) or it is quiet; else "browser" (a tab ready for sound), then "computer" (this Mac idle and unlocked), as `where` allows. */
+/** "text" while the owner is around (here or on Telegram) or it is quiet; else "browser" (a tab ready for sound), then "computer" (this Mac idle, unlocked and not watched from elsewhere), as `where` allows. */
 export function route(f: PresenceFacts, s: Pick<VoiceSettings, "where" | "awayMin" | "whenPresent">, env: RouteEnv): VoiceRoute {
   const awayMs = s.awayMin * MS_PER_MIN;
   if (env.quiet) return "text";
@@ -43,7 +51,7 @@ export function route(f: PresenceFacts, s: Pick<VoiceSettings, "where" | "awayMi
   const tab = f.browserAt !== null && env.now - f.browserAt < BROWSER_READY_MS;
   if ((s.where === "auto" || s.where === "browser") && tab) return "browser";
   if (s.where === "browser") return "text";
-  if (env.canPlay && f.locked === false && f.hidIdleMs !== null) return "computer";
+  if (env.canPlay && !f.viewed && f.locked === false && f.hidIdleMs !== null) return "computer";
   return "text";
 }
 
@@ -81,8 +89,8 @@ export function parseMediaAwake(out: string): boolean {
 }
 
 /** The machine-side facts. Off macOS or on any probe failure the fact is unknown (null / false), which `route` treats as "do not play here". */
-export async function probePresence(o: ProbeOptions = {}): Promise<Pick<PresenceFacts, "hidIdleMs" | "locked" | "mediaAwake">> {
-  const none = { hidIdleMs: null, locked: null, mediaAwake: false };
+export async function probePresence(o: ProbeOptions = {}): Promise<MachineFacts> {
+  const none = { hidIdleMs: null, locked: null, mediaAwake: false, viewed: false };
   if ((o.platform ?? process.platform) !== "darwin") return none;
   const run = o.run ?? defaultRun;
   const ok = async (argv: string[]): Promise<string | null> => {
@@ -93,6 +101,6 @@ export async function probePresence(o: ProbeOptions = {}): Promise<Pick<Presence
       return null; // a probe that cannot run leaves its fact unknown
     }
   };
-  const [hid, session, power] = await Promise.all([ok(["ioreg", "-c", "IOHIDSystem", "-d", "4"]), ok(["ioreg", "-n", "Root", "-d1", "-a"]), ok(["pmset", "-g", "assertions"])]);
-  return { hidIdleMs: hid === null ? null : parseHidIdle(hid), locked: session === null ? null : parseLocked(session), mediaAwake: power === null ? false : parseMediaAwake(power) };
+  const [hid, session, power, net] = await Promise.all([ok(["ioreg", "-c", "IOHIDSystem", "-d", "4"]), ok(["ioreg", "-n", "Root", "-d1", "-a"]), ok(["pmset", "-g", "assertions"]), ok(["netstat", "-anp", "tcp"])]);
+  return { hidIdleMs: hid === null ? null : parseHidIdle(hid), locked: session === null ? null : parseLocked(session), mediaAwake: power === null ? false : parseMediaAwake(power), viewed: net !== null && parseViewed(net) };
 }

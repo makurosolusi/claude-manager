@@ -18,6 +18,7 @@ function rig(settings: Partial<VoiceSettings> = {}) {
     token: "" as string | null,
     canPlay: true,
     locked: false as boolean | null,
+    viewed: false,
     speech: [] as { input: string; voice: string }[],
     played: 0,
     clips: [] as string[],
@@ -63,7 +64,7 @@ function rig(settings: Partial<VoiceSettings> = {}) {
     fetch: fetchFake,
     speech: { builtIn: null, files: fakeFiles() },
     run: async () => (r.modelRuns++, { code: 1, stdout: "", stderr: "no model in tests" }),
-    probe: async () => ({ hidIdleMs: 0, locked: r.locked, mediaAwake: false }),
+    probe: async () => ({ hidIdleMs: 0, locked: r.locked, mediaAwake: false, viewed: r.viewed }),
     play: async () => void r.played++,
     canPlay: () => r.canPlay,
     secrets: async () => [SECRET],
@@ -156,6 +157,95 @@ describe("speak", () => {
     expect((await h.x.speak("Jam baru.", "web")).spoken).toBe(true);
   });
 
+});
+
+describe("an open dashboard page reads it, before this Mac", () => {
+  const OFF_WHY = "voice is off in the open dashboard page";
+  const pagesOf = (h: ReturnType<typeof rig>) => (open: unknown, on: unknown) => h.host.handlers["voice.pages"]({ open, on });
+  const heard = (h: ReturnType<typeof rig>) => ({ page: h.clips.length, mac: h.played });
+
+  test("1 and 2. never clicked, or hidden for ten minutes: the page gets it", async () => {
+    const h = rig();
+    await h.host.handlers["voice.seen"]({ visible: true, audio: false });
+    await pagesOf(h)(1, 1);
+    expect(await h.x.speak("Halo.", "web")).toEqual({ spoken: true, where: "browser" });
+    for (let min = 0; min < 10; min++) { h.t += 60_000; await pagesOf(h)(1, 1); }
+    expect(await h.x.speak("Halo lagi.", "web")).toEqual({ spoken: true, where: "browser" });
+    expect(heard(h)).toEqual({ page: 2, mac: 0 });
+  });
+
+  test("3. the page was closed: this Mac, also when that page could play a moment ago", async () => {
+    const h = rig();
+    await h.host.handlers["voice.seen"]({ visible: true, audio: true });
+    await pagesOf(h)(1, 1);
+    await pagesOf(h)(0, 0);
+    expect(await h.x.speak("Halo.", "web")).toEqual({ spoken: true, where: "computer" });
+    expect(heard(h)).toEqual({ page: 0, mac: 1 });
+  });
+
+  test("4. no page, and this Mac's screen is watched from elsewhere: nothing plays, with the reason", async () => {
+    const h = rig();
+    h.viewed = true;
+    expect(await h.x.speak("Halo.", "web")).toMatchObject({ spoken: false, where: null, why: expect.stringContaining("can play sound") });
+    expect(heard(h)).toEqual({ page: 0, mac: 0 });
+  });
+
+  test("5. voice is off in the only page: nothing plays anywhere, though it could play a moment ago", async () => {
+    const h = rig();
+    await h.host.handlers["voice.seen"]({ visible: true, audio: true });
+    await pagesOf(h)(1, 0);
+    expect(await h.x.speak("Halo.", "web")).toEqual({ spoken: false, where: null, why: OFF_WHY });
+    expect(heard(h)).toEqual({ page: 0, mac: 0 });
+  });
+
+  test("6. one page off and one on: the page", async () => {
+    const h = rig();
+    await pagesOf(h)(2, 1);
+    expect(await h.x.speak("Halo.", "web")).toEqual({ spoken: true, where: "browser" });
+  });
+
+  test("8. the dashboard server fell silent: after two and a half minutes this Mac speaks again", async () => {
+    const h = rig();
+    await pagesOf(h)(1, 1);
+    h.t += 149_999;
+    expect((await h.x.speak("Halo.", "web")).where).toBe("browser");
+    h.t += 1;
+    expect((await h.x.speak("Halo.", "web")).where).toBe("computer");
+  });
+
+  test("9. a Telegram voice note stays one", async () => {
+    const h = rig();
+    await pagesOf(h)(1, 1);
+    expect(await h.x.speak("Halo.", "telegram")).toEqual({ spoken: true, where: "telegram" });
+    expect(heard(h)).toEqual({ page: 0, mac: 0 });
+  });
+
+  test.each([[undefined, undefined], [-1, -1], [1.5, 1.5], ["1", "1"], [NaN, Infinity], [null, {}]])("10. %p pages, %p with voice on: none", async (open, on) => {
+    const h = rig();
+    expect(await pagesOf(h)(open, on)).toEqual({});
+    expect((await h.x.speak("Halo.", "web")).where).toBe("computer");
+  });
+  test("10. no args at all: the host goes on", async () => {
+    const h = rig();
+    expect(await h.host.handlers["voice.pages"](undefined as never)).toEqual({});
+    expect((await h.x.speak("Halo.", "web")).where).toBe("computer");
+  });
+
+  test("13. the page's first key press opens its sound only after the turn chose its place: every clip goes to the page", async () => {
+    const h = rig();
+    await pagesOf(h)(1, 1);
+    await h.host.handlers["voice.seen"]({ visible: true, audio: false });
+    const s = h.x.openReply("web", "m1");
+    s.say("Kalimat pertama.");
+    for (let i = 0; h.clips.length === 0 && i < 200; i++) await Bun.sleep(2);
+    h.t += 1000;
+    await h.host.handlers["voice.seen"]({ visible: true, audio: true });
+    s.say("Kalimat kedua.");
+    s.end();
+    await s.done;
+    expect(h.clips.filter(Boolean)).toEqual(["Kalimat pertama.", "Kalimat kedua."]);
+    expect(h.played).toBe(0);
+  });
 });
 
 describe("openReply (streamed spoken replies)", () => {

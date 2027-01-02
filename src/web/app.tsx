@@ -9,7 +9,7 @@ import { SleepAmbience } from "@/components/sleep.ambience.tsx";
 import { ShowOffers } from "@/components/show.toast.tsx";
 import { CompanionLayer } from "@/components/companion.layer.tsx";
 import { lazyPage } from "@/lib/lazy.page.tsx";
-import { SpeechControls } from "@/components/speech.controls.tsx";
+import { SpeechControls, SpeechLine } from "@/components/speech.controls.tsx";
 import { Drawer, SHELL_MENU_EVENT } from "@/components/shell.drawer.tsx";
 import { SectionTabs } from "@/components/shell.section.tabs.tsx";
 import { navTick, Sidebar } from "@/components/shell.sidebar.tsx";
@@ -175,6 +175,7 @@ export function App() {
           {!full && page}
         </main>
         {!full && !fill && <PageFooter wide={wide} cost={showsCost(path, params)} className={cn("mt-auto", tall.footer)} />}
+        {!wide && <SpeechLine narrow />}
       </div>
       <CommandPalette state={palette} dispatch={dispatchPalette} />
       <AgentFileHost />

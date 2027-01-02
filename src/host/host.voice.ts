@@ -62,6 +62,7 @@ export function stoppedVoice(reason: string): VoiceHost {
       "voice.preview": async () => no,
       "voice.greet": async () => no,
       "voice.seen": async () => ({}),
+      "voice.pages": async () => ({}),
       "voice.clip": async () => null,
       "voice.stop": async () => ({ stopped: false }),
     },

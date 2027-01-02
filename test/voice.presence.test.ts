@@ -3,7 +3,7 @@ import { parseHidIdle, parseLocked, parseMediaAwake, probePresence, route, type 
 
 const NOW = 10_000_000;
 const MIN = 60_000;
-const away: PresenceFacts = { hidIdleMs: 30 * MIN, locked: false, mediaAwake: false, webSeenAt: null, telegramAt: null, browserAt: null };
+const away: PresenceFacts = { hidIdleMs: 30 * MIN, locked: false, mediaAwake: false, viewed: false, webSeenAt: null, telegramAt: null, browserAt: null };
 const env: RouteEnv = { now: NOW, quiet: false, canPlay: true };
 const S = { where: "auto", awayMin: 5, whenPresent: false } as const;
 const P = { ...S, whenPresent: true } as const;
@@ -74,6 +74,10 @@ describe("route", () => {
     expect(route({ ...away, hidIdleMs: null }, S, env)).toBe("text");
     expect(route({ ...away, locked: null }, S, env)).toBe("text");
   });
+  test("a Mac whose screen is watched from elsewhere never plays here; a ready tab still does", () => {
+    for (const where of ["auto", "computer"] as const) expect(route({ ...away, viewed: true }, { ...S, where }, env)).toBe("text");
+    expect(route({ ...away, viewed: true, browserAt: NOW - MIN }, S, env)).toBe("browser");
+  });
 });
 
 const HID = '    | |   "HIDIdleTime" = 1800000000000\n    | |   "Other" = 5';
@@ -104,18 +108,23 @@ describe("parsers", () => {
 });
 
 describe("probePresence", () => {
-  const run = async (argv: string[]) => ({ code: 0, stdout: argv[0] === "pmset" ? PMSET : argv.includes("IOHIDSystem") ? HID : LOCKED });
-  test("reads the three facts on macOS", async () => {
-    expect(await probePresence({ platform: "darwin", run })).toEqual({ hidIdleMs: 1_800_000, locked: true, mediaAwake: false });
+  const WATCHED = "tcp4       0      0  192.168.1.5.5900       192.168.1.9.52344      ESTABLISHED";
+  const run = async (argv: string[]) => ({ code: 0, stdout: argv[0] === "netstat" ? WATCHED : argv[0] === "pmset" ? PMSET : argv.includes("IOHIDSystem") ? HID : LOCKED });
+  test("reads the four facts on macOS", async () => {
+    expect(await probePresence({ platform: "darwin", run })).toEqual({ hidIdleMs: 1_800_000, locked: true, mediaAwake: false, viewed: true });
+  });
+  test("a netstat that fails means not watched", async () => {
+    const r = await probePresence({ platform: "darwin", run: async (argv) => ({ ...(await run(argv)), code: argv[0] === "netstat" ? 1 : 0 }) });
+    expect(r.viewed).toBe(false);
   });
   test("off macOS nothing is run and nothing is known", async () => {
     const never = async () => {
       throw new Error("must not run");
     };
-    expect(await probePresence({ platform: "linux", run: never })).toEqual({ hidIdleMs: null, locked: null, mediaAwake: false });
+    expect(await probePresence({ platform: "linux", run: never })).toEqual({ hidIdleMs: null, locked: null, mediaAwake: false, viewed: false });
   });
   test("a failing probe leaves its own fact unknown", async () => {
     const r = await probePresence({ platform: "darwin", run: async (argv) => (argv[0] === "pmset" ? { code: 1, stdout: "" } : argv.includes("IOHIDSystem") ? { code: 0, stdout: HID } : Promise.reject(new Error("x"))) });
-    expect(r).toEqual({ hidIdleMs: 1_800_000, locked: null, mediaAwake: false });
+    expect(r).toEqual({ hidIdleMs: 1_800_000, locked: null, mediaAwake: false, viewed: false });
   });
 });

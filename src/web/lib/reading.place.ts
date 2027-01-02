@@ -65,7 +65,7 @@ export function placeWords(page: readonly PageWord[], said: readonly string[], s
 }
 
 const TEXT = 3, ELEMENT = 1;
-/** Not part of what is read: the strip itself, words for a screen reader, code blocks and buttons. */
+/** Not part of what is read: the reading mark itself, words for a screen reader, code blocks and buttons. */
 const SKIP = "[data-reading], .sr-only, pre, button, svg";
 /** Elements inside a line; any other one ends a word. */
 const INLINE = new Set(["A", "ABBR", "B", "CODE", "DEL", "EM", "I", "MARK", "S", "SPAN", "STRONG", "SUB", "SUP", "U"]);

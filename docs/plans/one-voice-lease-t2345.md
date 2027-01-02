@@ -35,6 +35,27 @@ late answer never makes it longer. The server gives the voice to another page on
 A page that never asks (an earlier build) gets a reply only when no page that asks is connected. How long it speaks is estimated from
 the text, and it gets at most 15.5 seconds ahead. Nobody else speaks before that time is over; then the older page is stopped.
 
+## A watched screen (2 January 2027)
+
+Apple Screen Sharing carries no sound. While this Mac's screen is watched from another computer (`voice.viewed.ts`: an established
+connection to port 5900, asked at most every 15 seconds, when a page joins or reports and when a reply comes), a page on this Mac
+that would play comes after every page that can sound elsewhere, and before one that cannot sound yet. A reply given to it and not
+begun moves; a sentence is never cut. Alone, it still reads, and the server sends it `vunheard` so the page says where the sound is.
+"On this Mac" means a loopback request to the dashboard's own port with no proxy header; an ssh tunnel on that same port looks alike.
+
+## A page or this Mac (2 January 2027)
+
+The host chooses between the dashboard and this Mac's own player once per message. An open page always comes first, also a hidden one
+or one without a click yet (it shows "Click to hear"), for this Mac may stand in a room where he is not.
+
+- The server counts the pages that said what they can do: `voice.pages { open, on }`, `on` being those with voice on. It tells the host
+  at once when there are more or a switch changed, and every minute while one is open. A page less is told after 5 seconds, so a reload
+  is never heard of. A page whose voice was switched off still counts as open.
+- Numbers younger than 2.5 minutes decide: one page on, the dashboard; all off, nobody, and the reply says why; none open, this Mac.
+  Older ones count for nothing (the server is gone): then a page that said in the last 2 minutes that it can play, else this Mac.
+- This Mac plays only unlocked and while its screen is not watched from another computer. That last rule holds for notices too; for
+  the rest they choose their place as before.
+
 ## Nothing is lost
 
 - Paused: the reply stays with that page for as long as its line is open. A new reply waits behind it when the owner's last input

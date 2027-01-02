@@ -1,7 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import type { Server, WebSocketHandler } from "bun";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
-import { hostOf, requestInfo } from "./access.guard.ts";
+import { hostOf, isLoopbackRequest, requestInfo } from "./access.guard.ts";
+import { createViewed } from "../voice/voice.viewed.ts";
 import { ownerElsewhere } from "./desktop.remote.ts";
 import { deviceOf, listDevices, onRevoke } from "./devices.store.ts";
 import { hostSubscribe } from "../host/host.client.ts";
@@ -67,7 +68,9 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
   const sockets = new Set<Ws>();
   const subscribe = opts.subscribe ?? hostSubscribe;
   // The registry sends `pty.keyboard` on the chat stream too; both streams go through terms.keyboard, once per socket.
-  const feeds = createFeeds({ ...opts, voiceTo: () => (session.readOnly || session.token === null ? [] : sockets), subscribe: (id, onEvent, o) => subscribe(id, (ev) => (ev.type === "pty.keyboard" ? terms.keyboard(ev) : onEvent(ev)), o) });
+  // No test runs netstat: under `bun test` only an injected look at who watches is used.
+  const viewed = process.env.NODE_ENV === "test" ? undefined : createViewed();
+  const feeds = createFeeds({ ...opts, voice: { viewed, ...opts.voice }, voiceTo: () => (session.readOnly || session.token === null ? [] : sockets), subscribe: (id, onEvent, o) => subscribe(id, (ev) => (ev.type === "pty.keyboard" ? terms.keyboard(ev) : onEvent(ev)), o) });
   const { send } = feeds;
   const terms = createTerms(send, session.readOnly || session.token === null, sockets, opts);
 
@@ -129,7 +132,8 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     const link = new URL(req.url).searchParams.get("link") === "keys";
     if (link && (session.readOnly || session.token === null || own !== undefined || hostPort === undefined || hostPort === port)) return fail(HTTP.forbidden, "voice keys come only through a tunnel, to a dashboard that can write");
     const window = link ? null : windowKind(req.headers.get("user-agent"), hostOf(req), device?.name);
-    const data: WsData = { own, hostPort, link, elsewhere: ownerElsewhere(req), window, deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
+    const here = isLoopbackRequest(req, ip, port); // not a tunnel or a proxy: those bring a page of another computer
+    const data: WsData = { own, here, hostPort, link,elsewhere: ownerElsewhere(req), window, deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
     return server.upgrade(req, { data }) ? undefined : fail(HTTP.badRequest, "expected a WebSocket upgrade");
   }
 

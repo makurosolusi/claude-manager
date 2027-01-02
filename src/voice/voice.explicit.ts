@@ -3,7 +3,7 @@ import { createRedactor } from "../telegram/telegram.redact.ts";
 import type { ClipStore } from "./voice.clips.ts";
 import { FALLBACK_VOICES, type VoiceSettings } from "./voice.config.ts";
 import { ReplyFloor, SPOKEN_MS_PER_CHAR } from "./voice.floor.ts";
-import type { PresenceFacts } from "./voice.presence.ts";
+import type { MachineFacts } from "./voice.presence.ts";
 import { openReplyStream, type ReplyOptions, type ReplyStream } from "./voice.reply.stream.ts";
 import { cleanForSpeech } from "./voice.speech.ts";
 import { SAY } from "../speech/speech.listen.ts";
@@ -27,6 +27,7 @@ export const SAMPLES_GAP_MS = 30_000;
 export const SAMPLES_MAX = 10;
 const HOUR_MS = 3_600_000;
 const NOWHERE_WHY = "no open dashboard tab or this computer can play sound right now";
+const PAGES_OFF_WHY = "voice is off in the open dashboard page";
 /** Samples, streamed replies and the replies mode are dashboard only; a Telegram conversation gets voice notes instead. */
 export const NO_TELEGRAM_WHY = "this works only in the dashboard; in Telegram, send a voice note and the answer is spoken, or press Listen under a long answer";
 const CAP_WHY = "the hourly limit for spoken replies is reached";
@@ -91,8 +92,10 @@ export interface ExplicitCore {
   /** Runs `fn` after what the engine is speaking now. */
   serial: <T>(fn: () => Promise<T>) => Promise<T>;
   tabReady: () => boolean;
+  /** The dashboard pages that are open, also hidden or never clicked ones, and those with voice on; null when nothing recent is known. */
+  pagesOpen: () => { open: number; on: number } | null;
   canPlay: () => boolean;
-  probe: () => Promise<Pick<PresenceFacts, "hidIdleMs" | "locked" | "mediaAwake">>;
+  probe: () => Promise<MachineFacts>;
   quiet: () => boolean;
   /** Notices spoken in the last hour (the `maxPerHour` setting). */
   perHour: () => number;
@@ -131,6 +134,8 @@ export interface Explicit {
   /** The owner stopped the voice (T-877), or what one manager still has to read is stale: nothing more of it is made or sent, and what a
    *  tab or this computer plays stops. True when something was being read out. */
   stopReply(why?: string, managerId?: string): boolean;
+  /** Where a dashboard reply would be spoken now, or why it would not. */
+  place(): Promise<{ where: Where } | { why: string }>;
   /** A reply is likely soon: the voice and what it needs are loaded ahead. Returns at once. */
   prepare(): void;
   /** Plays the voices (of the gender `match` names, else all) one after another, each saying its number. */
@@ -154,11 +159,16 @@ export function createExplicit(c: ExplicitCore): Explicit {
   };
   const no = (why: string): SpeakResult => ({ spoken: false, where: null, why });
 
-  /** The place a request in `scope` plays at, or why there is none. */
+  /** The place a request in `scope` plays at, or why there is none. An open page comes before this computer, where he may not sit: one that
+   *  cannot sound yet keeps the clip and says "Click to hear". */
   async function placeOf(scope: VoiceScope): Promise<{ where: Where } | { why: string }> {
     if (scope === "telegram") return { why: NO_TELEGRAM_WHY };
-    if (c.tabReady()) return { where: "browser" };
-    return c.canPlay() && (await c.probe()).locked !== true ? { where: "computer" } : { why: NOWHERE_WHY };
+    const pages = c.pagesOpen();
+    if (pages ? pages.open > 0 && pages.on > 0 : c.tabReady()) return { where: "browser" };
+    if (pages && pages.open > 0) return { why: PAGES_OFF_WHY };
+    if (!c.canPlay()) return { why: NOWHERE_WHY };
+    const { locked, viewed } = await c.probe();
+    return locked !== true && !viewed ? { where: "computer" } : { why: NOWHERE_WHY };
   }
   /** Engine, place and cap checks shared by speak, samples and replies; `counted`: the cap was already paid for it. */
   async function ready(scope: VoiceScope, counted = false): Promise<{ s: VoiceSettings; where: Where } | { why: string }> {
@@ -258,10 +268,12 @@ export function createExplicit(c: ExplicitCore): Explicit {
     if (c.quiet() && !named) return refuse("It is quiet hours; pick a place to test");
     lastTest = t0;
     const want = named ? (a.where as VoiceTestWhere) : s.where;
-    const where = want === "auto" ? (c.tabReady() ? "browser" : "computer") : want;
     if ((await c.token()) === null) return { ok: false, ms: 0, error: SAY.cantHere }; // no "last problem": the page says it by itself
+    const place = want === "auto" ? await placeOf("web") : { where: want };
+    if ("why" in place) return refuse(place.why);
+    const { where } = place;
     if (where === "computer" && !c.canPlay()) return refuse("This computer cannot play sound right now");
-    if (where === "browser" && !c.tabReady()) return refuse("No open browser tab is ready to play sound");
+    if (want === "browser" && !c.tabReady()) return refuse("No open browser tab is ready to play sound");
     const lang = c.langOf(s);
     let id: string | undefined;
     const cfg = { voice: s.voice, lang };
@@ -304,5 +316,5 @@ export function createExplicit(c: ExplicitCore): Explicit {
     return { ...(await clipOf({ voice: s.voice, lang }, text, t0, "The greeting did not play")), text };
   };
 
-  return { speak, openReply, stopReply, prepare: c.prepare, samples, voices, test, preview, greet };
+  return { speak, openReply, stopReply, place: () => ready("web"), prepare: c.prepare, samples, voices, test, preview, greet };
 }

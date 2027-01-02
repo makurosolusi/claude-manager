@@ -1,0 +1,1 @@
+While a manager speaks, Pause and Stop stand in the message box beside the microphone, with the manager's name, instead of floating over the chat; on other pages they are at the bottom of the window. A voice not yet heard can be skipped. Voice messages now stand above the message box instead of over the answer.

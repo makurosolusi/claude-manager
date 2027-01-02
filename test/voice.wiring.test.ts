@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { readRole, roleFile } from "../src/nodes/nodes.role.ts";
 import { Subscribers } from "../src/host/host.dispatch.ts";
 import type { hostSubscribe } from "../src/host/host.client.ts";
@@ -144,9 +144,16 @@ describe("startVoiceFor", () => {
 
 describe("the voice verbs and the browser event", () => {
   test("voice verbs are registered and voice.status is shutdown-safe", () => {
-    for (const v of ["voice.status", "voice.test", "voice.seen", "voice.clip"] as const) expect(HOST_VERBS).toContain(v);
+    for (const v of ["voice.status", "voice.test", "voice.seen", "voice.pages", "voice.clip"] as const) expect(HOST_VERBS).toContain(v);
     expect(SHUTDOWN_SAFE_VERBS.has("voice.status")).toBe(true);
     expect(SHUTDOWN_SAFE_VERBS.has("voice.test")).toBe(false);
+  });
+
+  test("voice.pages is the dashboard server's own: no route, tool or command sends it", async () => {
+    const src = join(import.meta.dir, "../src");
+    const callers: string[] = [];
+    for await (const f of new Bun.Glob("**/*.{ts,tsx}").scan(src)) if (/verb: "voice\.pages"/.test(await Bun.file(join(src, f)).text())) callers.push(f);
+    expect(callers).toEqual(["server/managers.hub.ts"]);
   });
 
   test("the hub sends a voice frame once to one hello'd tab, also from several manager feeds, and not to a tab before hello", () => {

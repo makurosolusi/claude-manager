@@ -10,6 +10,7 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ScreenshotButton } from "@/components/screenshot.button.tsx";
 import { VoiceButton } from "@/components/voice.button.tsx";
+import { NoteSlot, NoteSlotContext } from "@/components/note.slot.tsx";
 import { AskSwitch } from "@/components/workspace.ask.switch.tsx";
 import { KeyHint } from "@/components/ui/key.hint.tsx";
 import { offerBox, type BoxAction } from "@/lib/composer.keys.ts";
@@ -235,6 +236,7 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
   const [dictated, setDictated] = useState(false);
   /** Words the browser hears while the owner speaks: shown after the typed text, dimmed; the server's text takes their place. */
   const [live, setLive] = useState("");
+  const [noteSlot, setNoteSlot] = useState<HTMLElement | null>(null);
   useEffect(() => { if (!text.trim()) setDictated(false); }, [text]);
   const draft = useChatDraft(draftKey, text, attach, pasted.texts, (words) => setText((cur) => (cur ? `${cur}\n\n${words}` : words)));
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -468,6 +470,7 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
         {beside}
       </div>
       {above}
+      <NoteSlot onElement={setNoteSlot} />
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} cards={pasted.cards} onEditCard={pasted.edit} onPutCard={putCard} onRemoveCard={(key) => { pasted.remove(key); focusComposer(); }} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />
@@ -544,8 +547,10 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
           </div>
           {/* Under 22rem a running conversation's label goes above the voice buttons instead of over the camera. */}
           <div className="col-start-3 row-start-2 flex min-w-0 items-center justify-end @max-[26rem]/box:col-end-5 @max-[26rem]/box:self-end @max-[22rem]/box:row-start-3 @max-[22rem]/box:[&>span]:flex-wrap @[64rem]/box:row-start-1">
-            <VoiceButton managerId={managerId} canConverse={!!managerId && !blockedReason} canSwitch={!readOnly} working={working} send={(t, spoken = true) => { if (spoken === "called") return onSend(t, [], false, spoken); if (standing) { const said = withoutMarks(t).trim(); return said ? standing(said) : undefined; } setQuestion(false); return onSend(t, [], allowQuestion && question, spoken); }} onLive={setLive}
-              onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
+            <NoteSlotContext.Provider value={noteSlot}>
+              <VoiceButton managerId={managerId} canConverse={!!managerId && !blockedReason} canSwitch={!readOnly} working={working} send={(t, spoken = true) => { if (spoken === "called") return onSend(t, [], false, spoken); if (standing) { const said = withoutMarks(t).trim(); return said ? standing(said) : undefined; } setQuestion(false); return onSend(t, [], allowQuestion && question, spoken); }} onLive={setLive}
+                onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
+            </NoteSlotContext.Provider>
           </div>
           {allowQuestion && (
             <div className={"col-span-2 col-start-4 row-start-1 flex justify-end self-end @max-[22rem]/box:col-span-5 @max-[22rem]/box:col-start-1 @max-[22rem]/box:row-start-2 @[26rem]/box:self-center @[26rem]/box:col-span-1 @[26rem]/box:col-start-4 @[26rem]/box:row-start-2 @[64rem]/box:row-start-1" + (short ? " @max-[26rem]/box:hidden" : " @[22rem]/box:@max-[26rem]/box:hidden")}>

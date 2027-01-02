@@ -15,7 +15,7 @@ import { createExplicit, type DeliverOptions, type Explicit, type VoiceTestResul
 import { FLOOR_STEP_MS } from "./voice.floor.ts";
 import { createMasks } from "./voice.masks.ts";
 import { createPlayer } from "./voice.play.ts";
-import { BROWSER_READY_MS, probePresence, route, type PresenceFacts } from "./voice.presence.ts";
+import { BROWSER_READY_MS, type MachineFacts, PAGES_FRESH_MS, probePresence, route, type PresenceFacts } from "./voice.presence.ts";
 import { spokenSummary, splitSentences } from "./voice.speech.ts";
 import { createTimings } from "./voice.timing.ts";
 import { SAY } from "../speech/speech.listen.ts";
@@ -66,7 +66,7 @@ export interface VoiceDeps {
   /** Test seams. */
   fetch?: typeof fetch;
   run?: OneshotRun;
-  probe?: () => Promise<Pick<PresenceFacts, "hidIdleMs" | "locked" | "mediaAwake">>;
+  probe?: () => Promise<Omit<MachineFacts, "viewed"> & { viewed?: boolean }>;
   play?: (file: string, volume: number) => Promise<void>;
   canPlay?: () => boolean;
   /** Vault values masked before speech on request (default: every readable vault value). */
@@ -87,6 +87,7 @@ export interface VoiceHost {
     /** A short spoken greeting as a clip id for the asking tab (he called and said no more). */
     "voice.greet": () => Promise<VoiceTestResult>;
     "voice.seen": (a: { visible?: boolean; audio?: boolean; input?: boolean }) => Promise<Record<string, never>>;
+    "voice.pages": (a: { open?: unknown; on?: unknown }) => Promise<Record<string, never>>;
     "voice.clip": (a: { id: string }) => Promise<string | null>;
     /** The owner cut a spoken reply short (T-877): the rest is not made, this computer stops playing and every tab gets a stop frame. */
     "voice.stop": (a?: Record<string, never>) => Promise<{ stopped: boolean }>;
@@ -106,12 +107,14 @@ export interface VoiceHost {
 }
 
 const KIND: Partial<Record<OutItem["kind"], VoiceItem["kind"]>> = { approvals: "ask", questions: "ask", failed: "alert", done: "done" };
+/** A number of pages as it came over the socket; anything else counts as none. */
+const countOf = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
 const hash = (s: string) => Bun.hash(s).toString(36);
 
 export function startVoice(d: VoiceDeps): VoiceHost {
   const T = { ...VOICE_TIMING, ...d.timing };
   const now = d.now ?? Date.now;
-  const probe = d.probe ?? (() => probePresence());
+  const probe = async (): Promise<MachineFacts> => ({ viewed: false, ...(await (d.probe ?? probePresence)()) });
   const player = createPlayer(T.playKillMs);
   const play = d.play ?? player.play;
   const canPlay = d.canPlay ?? (() => playerArgv("x.mp3", 1) !== null);
@@ -128,6 +131,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   const timings = createTimings();
   let webSeenAt: number | null = null;
   let browserAt: number | null = null;
+  let pages: { open: number; on: number; at: number } | null = null;
   let pausedUntil = 0;
   let fails = 0;
   let noticeText: string | null = null;
@@ -140,6 +144,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   const speaker = speakChain({ ...d.speech, now, log: d.log });
 
   const tabReady = () => browserAt !== null && now() - browserAt < BROWSER_READY_MS;
+  const pagesOpen = () => (pages && now() - pages.at < PAGES_FRESH_MS ? pages : null);
   const perHour = () => {
     while (spoken.length && now() - spoken[0]! >= HOUR_MS) spoken.shift();
     return spoken.length;
@@ -329,7 +334,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   }
   const explicit = createExplicit({
     speakNote: async (text) => (d.telegram.speakNote ? d.telegram.speakNote(text) : "Telegram is not running"),
-    settings: d.settings, token: d.token, langOf, textLang, guarded, serial, tabReady, canPlay, probe, quiet: d.quiet, perHour, clips, now, synth: tts, timings,
+    settings: d.settings, token: d.token, langOf, textLang, guarded, serial, tabReady, pagesOpen, canPlay, probe, quiet: d.quiet, perHour, clips, now, synth: tts, timings,
     problem: () => ({ error: lastError, kind: lastKind }),
     refuse: (error) => void ((lastError = error), (lastKind = null)),
     secrets: masks.values, prepare: () => (d.warm?.(), masks.ahead()), silence, floorStepMs: T.floorStepMs,
@@ -360,6 +365,10 @@ export function startVoice(d: VoiceDeps): VoiceHost {
       "voice.seen": async (a) => {
         if (a?.input !== false) webSeenAt = now();
         if (a?.visible && a.audio) browserAt = now();
+        return {};
+      },
+      "voice.pages": async (a) => {
+        pages = { open: countOf(a?.open), on: countOf(a?.on), at: now() };
         return {};
       },
       "voice.clip": async (a) => {

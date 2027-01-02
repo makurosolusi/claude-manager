@@ -23,15 +23,14 @@ Being heard changes how a manager says it, not how much. The words (the manager 
 One thing to look at: the message. No second copy of its words anywhere.
 
 - **Which message.** The host knows it, so it says it: each clip frame carries `msgId`. Guessing by words stays only for the place inside the message.
-- **Mark.** The message being read gets a strip at its top: moving sound bars, then Pause (Go on while paused) and Stop as icons. The strip
-  stays in view while a long message scrolls under it. The message's edge pulses softly; still while paused and under reduced motion.
-  The sentence being read has a soft tint in the message itself, the word being heard a stronger one.
+- **Mark.** The message being read has a softly pulsing edge; grey and still while paused, still under reduced motion. Nothing lies over
+  its text. The sentence being read has a soft tint in the message itself, the word being heard a stronger one.
 - **Middle.** Each new sentence glides to the middle of the chat. He scrolls by hand: the chat is his, and it follows again once the passage
-  being read is in view again or he presses the small bar. The last message has no text below it, so room is made while it is read and taken
+  being read is in view again or he presses the sound bars in the message box. The last message has no text below it, so room is made while it is read and taken
   back after; both glide.
 - **Start.** Every finished answer has a speaker icon beside Copy that reads it from its start, also with spoken replies off.
-- **Elsewhere.** The message is not on the screen (another page, another chat, scrolled away): the small bar with who speaks, Pause and Stop,
-  as today. A press on its name goes to the message.
+- **Controls.** In the message box's voice row: sound bars (press: go to the message), Pause and Stop. Where
+  no message box can be seen: the status bar, or a slim row at the bottom of a narrow window. Nothing floats (T-2815).
 - **Gone.** The subtitle bar over the message box, the spoken sentence in the companion's bubble, and the Subtitles setting. His own words
   while he speaks stay where they are.
 
@@ -62,5 +61,5 @@ Host contract:
 ## Done when
 
 - Pictures in the dark theme, wide and phone: a long answer in the middle of being read, a short last answer, paused, his message with a card.
-- With spoken replies on, a real answer is read whole, in the middle, and the small bar appears only when he leaves the message.
+- With spoken replies on, a real answer is read whole, in the middle, and the controls stay in the message box.
 - A paste of 200 lines goes, the manager answers from its text, and a reload before sending keeps the card.

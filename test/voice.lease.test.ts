@@ -477,12 +477,21 @@ async function day(seed: number) {
   const left = () => known.filter((id) => !w.heard.has(id));
   const excuse = (why: string, ids = left()) => { for (const id of ids) if (!excused.has(id)) excused.set(id, why); };
   let turn = 0, seq = 0, notes = 0, downUntil = 0, upAt = 0;
-  /** Since when no page has voice on; what was said waits a minute for one. */
+  /** Since when no page with voice on has said so to the server that runs now; what was said waits a minute for one. */
   let offSince: number | null = null;
   const lookForVoice = () => {
     if (offSince !== null && w.t - offSince >= VOICE_KEEP_MS) excuse("voice off for a minute, no other page", left().filter((id) => w.saidAt.get(id)! <= w.t - VOICE_KEEP_MS));
-    if (tabs().some((p) => p.on)) offSince = null; else offSince ??= w.t;
+    if (!w.relay || tabs().some((p) => p.on && p.toldTo === w.relay)) offSince = null; else offSince ??= w.t;
   };
+  // Also between what he does: a page tells a new server in its own time.
+  const keepLooking = () => { lookForVoice(); w.after(1000, keepLooking); };
+  keepLooking();
+  /** It drops what it has; the new server was not told of it, and the host no longer says it again. */
+  const untold = (p: Tab, why: string) => {
+    if (w.relay && p.toldTo !== w.relay) excuse(why, p.has().filter((id) => w.saidAt.get(id)! < upAt - VOICE_KEEP_MS));
+  };
+  /** What it told the server before, that voice is off, no longer counts. */
+  const switchOn = (p: Tab) => { p.toldTo = null; p.voice(true); };
   const speak = () => {
     if (r() < 0.2) { const id = `n${notes++}`; known.push(id); return w.say(id, undefined, undefined, 1000 + upTo(1500)); }
     if (newer && seq > 0 && r() < 0.2) {
@@ -508,16 +517,21 @@ async function day(seed: number) {
         w.note("server up");
         upAt = w.t;
         w.serve();
+        lookForVoice();
       });
     }],
     [10, () => at((p) => p.click())],
     [6, () => at((p) => p.pause())],
     [8, () => at((p) => p.goOn())],
     [6, () => at((p) => p.show(p.hidden()))],
-    [3, () => at((p) => p.voice(!p.on))],
+    [3, () => at((p) => {
+      if (!p.on) return switchOn(p);
+      untold(p, "server started, and the page that had it was switched off before it said so");
+      p.voice(false);
+    })],
     [4, () => {
       if (tabs().length > 1) at((p) => {
-        if (w.relay && p.toldTo !== w.relay) excuse("server started, and the page that had it closed before it said so", p.has().filter((id) => w.saidAt.get(id)! < upAt - VOICE_KEEP_MS));
+        untold(p, "server started, and the page that had it closed before it said so");
         p.close(oneOf(["closed", "gone"]), oneOf([1001, 1006]), upTo(30_000));
       });
     }],
@@ -541,7 +555,7 @@ async function day(seed: number) {
   w.delay = () => 20;
   for (const p of tabs()) p.conn?.end(0, 0);
   lookForVoice();
-  if (!tabs().some((p) => p.on)) await w.act(() => tabs()[0]!.voice(true));
+  if (!tabs().some((p) => p.on)) await w.act(() => switchOn(tabs()[0]!));
   for (const end = w.t + CALM_MS; w.t < end; ) {
     await w.run(5000);
     if (w.pages.some((p) => p.speaking() !== null)) continue;

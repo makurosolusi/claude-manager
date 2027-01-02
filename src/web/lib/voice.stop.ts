@@ -36,6 +36,7 @@ let snap: Speech = IDLE;
 let held = false; // the owner paused: every player holds back, also one with nothing to say yet
 let lineHeld = false; // this page has no lease on the voice: another one may speak (voice.lease.page.ts)
 let talkedOver = false; // he may be talking over the conversation's reply: the other players wait to see
+let started = false; // what speaks now has had the line: only then does losing it show as paused
 let wentOn: () => void = () => undefined;
 let tell: () => Promise<unknown> = stopVoiceReply;
 
@@ -65,7 +66,11 @@ export function speechChanged(): void {
   if (held && !speechActive()) { held = false; release(); }
   const on = [...players].filter((p) => p.active());
   const now = on.find((p) => !p.paused()) ?? on[0];
-  const next: Speech = now ? { state: now.paused() ? "paused" : "speaking", managerId: now.who() } : IDLE;
+  if (!now) started = false;
+  else if (!lineHeld) started = true;
+  // Waiting for its first lease is a start, not a pause.
+  const starting = lineHeld && !held && !started;
+  const next: Speech = now ? { state: now.paused() && !starting ? "paused" : "speaking", managerId: now.who() } : IDLE;
   if (next.state === snap.state && next.managerId === snap.managerId) return;
   snap = next;
   subs.forEach((f) => f());
@@ -160,7 +165,7 @@ export function onSpeechKey(e: KeyboardEvent): void {
 /** Test hook: the host call, and a clean slate. */
 export function resetSpeechStop(t: () => Promise<unknown> = async () => undefined): void {
   players.clear();
-  held = lineHeld = talkedOver = false;
+  held = lineHeld = talkedOver = started = false;
   elsewhere = false;
   wentOn = () => undefined;
   snap = IDLE;

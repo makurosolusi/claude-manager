@@ -21,7 +21,8 @@ const box = (over: Record<string, unknown> = {}) => renderToStaticMarkup(createE
   managerId: "m1", allowQuestion: true, onSend: noop, working: false, onStop: noop, onNewChat: noop, meta: EMPTY_META, attach, placeholder: "Reply", ...over,
 } as never));
 test("what goes above the box stands directly on it", () => {
-  expect(box({ above: createElement("i", { id: "above" }) })).toContain('<i id="above"></i><div class="group/composer ');
+  // Only a voice note's own row stands between, and empty it takes no height.
+  expect(box({ above: createElement("i", { id: "above" }) })).toContain('<i id="above"></i><div data-note-slot="" class="empty:hidden"></div><div class="group/composer ');
 });
 
 /** The buttons on screen: menus are popovers, closed until opened, and parked triggers are hidden from everyone. */

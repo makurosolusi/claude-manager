@@ -1,4 +1,4 @@
-// T-2748: the message being read aloud carries its own mark with Pause, Go on and Stop, and any finished answer can be read aloud.
+// T-2748: the message being read aloud carries its own mark, and any finished answer can be read aloud. T-2815: no buttons on it.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -34,33 +34,28 @@ const read = (msgId: string | undefined, text = "First part.") => {
 const mark = (id: string) => renderToStaticMarkup(<ReadingMark id={id} />);
 
 describe("the mark on a message", () => {
-  test("only the message being read has one: pulse, sound bars, Pause and Stop", () => {
+  test("only the message being read has one: a pulsing edge, and no button over the text", () => {
     expect(mark("a")).toBe("");
     read("a");
     const html = mark("a");
-    for (const t of ['data-reading=""', "motion-safe:animate-pulse", 'data-act="speak"', 'aria-label="Pause"', 'aria-label="Stop"', "max-sm:"]) expect(html).toContain(t);
+    for (const t of ['data-reading=""', "motion-safe:animate-pulse", "max-sm:"]) expect(html).toContain(t);
+    expect(html).not.toContain("<button");
     expect(mark("b")).toBe("");
   });
   test("two messages in a turn: it goes from the first to the second, and stays between two sentences", () => {
     const first = read("a");
     clipEnded(first);
     on = false; speechChanged();
-    expect(mark("a")).toContain('aria-label="Pause"');
+    expect(mark("a")).toContain("data-reading");
     read("b");
     expect([mark("a"), mark("b").includes("data-reading")]).toEqual(["", true]);
   });
-  test("paused: Go on, nothing moves, and the colour of a voice that speaks is gone", () => {
+  test("paused: the edge is grey and still", () => {
     read("a");
     expect(mark("a")).toContain("tone-info-border");
     pauseSpeech();
-    expect(mark("a")).toContain('aria-label="Go on"');
-    expect(mark("a")).toContain("data-still");
-    for (const t of ["animate-pulse", "tone-info-border"]) expect(mark("a")).not.toContain(t);
-  });
-  test("in Indonesian", () => {
-    setCurrentLang("id");
-    read("a");
-    for (const t of ["Sedang dibacakan", "Jeda", "Hentikan"]) expect(mark("a")).toContain(t);
+    expect(mark("a")).toContain("ring-border");
+    for (const t of ["animate-pulse", "tone-info-border", "<button"]) expect(mark("a")).not.toContain(t);
   });
 });
 
@@ -108,6 +103,11 @@ describe("on a page", () => {
     expect(markupOf(box).match(/data-reading/g)).toHaveLength(1);
     expect(getPassage()).toMatchObject({ id: second, msgId: "a", managerId: "m1" });
     expect(getPassage()!.row.tagName).toBe("LI");
+    // The next message: the mark moves, and the passage is on that message's row.
+    flushSync(() => void read("b"));
+    expect(markupOf(box).match(/data-reading/g)).toHaveLength(1);
+    expect(getPassage()!.msgId).toBe("b");
+    expect(getPassage()!.row as unknown).toBe(box.firstChild!.childNodes[1]);
   });
 
   const parts = [{ id: "a", text: "First part." }, { id: "b", text: "Second part." }];

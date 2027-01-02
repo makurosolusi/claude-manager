@@ -4,6 +4,7 @@ import type { SyncMeta } from "../../server/dashboard.types.ts";
 import { words } from "../../lang/lang.ts";
 import { ActMark } from "@/components/act.mark.tsx";
 import { SystemCard } from "@/components/shell.system.tsx";
+import { SpeechLine } from "@/components/speech.controls.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { UpdateChip } from "@/components/update.card.tsx";
@@ -71,6 +72,7 @@ export function StatusBar({ path, meta }: { path: string; meta: SyncMeta | undef
     <section aria-label={SAY().bar} data-status-bar="" style={{ paddingRight: `var(${DOCK_VAR}, 0px)` }}
       className={`fixed inset-x-0 bottom-0 ${Z.nav} flex h-(--status-bar) items-stretch justify-between gap-4 border-t bg-background`}>
       <div className="flex min-w-0 items-stretch">
+        <SpeechLine />
         <Connection auth={auth} />
         {path === "/workspace" && <ChatHistory />}
       </div>

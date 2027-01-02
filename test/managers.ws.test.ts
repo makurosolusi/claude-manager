@@ -93,6 +93,59 @@ const hello = async (c: Client, token = TOKEN) => {
   c.ws.send(JSON.stringify({ type: "hello", token }));
 };
 
+describe("who counts as a page on this computer", () => {
+  const viewed = { check: () => {}, on: () => true };
+  /** Opens a page that can play; whether it is told that he does not hear it. */
+  async function warned(headers: Record<string, string> = {}, hub: Parameters<typeof createManagersHub>[2] = { voice: { viewed } }) {
+    const { port } = start({ hub: { subscribe: (() => () => {}) as never, ...hub } });
+    const c = connect(port, headers);
+    await opened(c);
+    c.ws.send(JSON.stringify({ type: "hello", token: TOKEN, page: "a" }));
+    await c.next("ready");
+    c.ws.send(JSON.stringify({ type: "vpage", asks: true, audio: true, visible: true, input: false, talk: false }));
+    c.ws.send(JSON.stringify({ type: "ping" }));
+    await c.next("pong"); // what the vpage led to came before it
+    return c.frames.some((f) => f.type === "vunheard" && f.on === true);
+  }
+
+  test("a page that came straight to this server's own port is here", async () => {
+    expect(await warned()).toBe(true);
+  });
+
+  test("one through a tunnel is not", async () => {
+    expect(await warned({ host: "127.0.0.1:1", origin: "http://127.0.0.1:1" })).toBe(false);
+  });
+
+  test("under bun test no look at who watches is made unless one is given", async () => {
+    expect(await warned({}, {})).toBe(false);
+  });
+});
+
+describe("the host is told which pages are open", () => {
+  /** A page of an earlier build: open and on from its hello. */
+  async function openPage() {
+    const { port } = start({ hub: { subscribe: (() => () => {}) as never } });
+    const c = connect(port);
+    await hello(c);
+    await c.next("ready");
+  }
+  test("through voice.pages", async () => {
+    const got = Promise.withResolvers<unknown>();
+    cleanups.push(serveHost({ handlers: { "voice.pages": (a) => (got.resolve(a), {}) }, log: () => {} }).stop);
+    await openPage();
+    expect(await got.promise).toEqual({ open: 1, on: 1 });
+  });
+  test("a host that is down is one line in the log for the whole run of failures", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    cleanups.push(() => warn.mockRestore());
+    const ws = () => ({ data: { hello: true }, readyState: 1, send: () => {}, getBufferedAmount: () => 0, close: () => {} }) as unknown as Ws;
+    const feeds = createFeeds({ subscribe: (() => () => {}) as never });
+    cleanups.push(() => feeds.stop());
+    for (let i = 0; i < 3; i++) { feeds.watchVoice(ws()); await Bun.sleep(20); }
+    expect(warn.mock.calls.map(([line]) => String(line)).filter((l) => l.includes("voice.pages"))).toHaveLength(1);
+  });
+});
+
 describe("managers WebSocket", () => {
   test("no hello within the timeout → 4401; a wrong token → 4401", async () => {
     const { port } = start({ hub: { helloTimeoutMs: 100 } });

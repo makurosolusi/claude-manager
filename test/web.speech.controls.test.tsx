@@ -9,6 +9,8 @@ import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 import { offAnswer, onSpeechPauseKey, SpeechButtons } from "../src/web/components/speech.buttons.tsx";
 import { earMuted, earReads, resetReads, start } from "../src/web/lib/wake.reads.ts";
 import { showSpoken, SpeechBar, SpeechControls } from "../src/web/components/speech.controls.tsx";
+import { ChipBody } from "../src/web/components/speech.chip.tsx";
+import { VoiceButton } from "../src/web/components/voice.button.tsx";
 import { parseHash } from "../src/web/lib/hash.route.ts";
 import { onPassageAsked, resetPassage, setPassage, takeAsk } from "../src/web/lib/reading.follow.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
@@ -17,7 +19,7 @@ import { MORE_SHORTCUTS } from "../src/web/lib/shortcuts.list.ts";
 import { clipStarted, noteClipText, resetSubtitles } from "../src/web/lib/subtitle.store.ts";
 import { addSpeechPlayer, getSpeech, onSpeechKey, pauseSpeech, resetSpeechStop, speechChanged, useSpeech } from "../src/web/lib/voice.stop.ts";
 
-// The bar with Pause, Go on and Stop (T-1141), and its key.
+// The line with Pause, Go on and Stop (T-1141), and its key. The message box's chip: web.speech.chip.test.tsx.
 
 let on = false, held = false;
 beforeEach(() => {
@@ -31,7 +33,7 @@ const speak = () => { on = true; speechChanged(); };
 const bar = () => renderToStaticMarkup(<SpeechBar speech={getSpeech()} name="Kucing" onShow={() => undefined} />);
 const textOf = (html: string) => html.replace(/<span class="invisible">.*?<\/span>/g, "").replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
 
-describe("the bar", () => {
+describe("the line", () => {
   test("nothing speaks: nothing on the page", () => expect(renderToStaticMarkup(<SpeechControls />)).toBe(""));
 
   test("who speaks, Pause and Stop; paused: Go on", () => {
@@ -144,9 +146,9 @@ describe("while the browser holds a clip back", () => {
     draw(name);
   }
 
-  test("offers the click and Stop, and says nothing about speaking; after a click the bar is as usual", async () => {
+  test("offers the click and Skip, and says nothing about speaking; after a click the bar is as usual", async () => {
     await holdClip();
-    expect(shown()).toEqual(["Click to hear Rusa", "Stop"]);
+    expect(shown()).toEqual(["Click to hear Rusa", "Skip"]);
     await click();
     draw();
     expect(clips()).toEqual(["clip:a"]);
@@ -156,7 +158,7 @@ describe("while the browser holds a clip back", () => {
   test("in Indonesian, also for a manager whose name is not known", async () => {
     setCurrentLang("id");
     await holdClip("Manager Anda");
-    expect(shown()).toEqual(["Klik untuk mendengar manager Anda", "Hentikan"]);
+    expect(shown()).toEqual(["Klik untuk mendengar manager Anda", "Lewati"]);
     await click();
     draw("Rusa");
     expect(shown()).toEqual(["Rusa sedang berbicara", "Tampilkan yang dibacakan", "Jeda", "Hentikan"]);
@@ -164,7 +166,7 @@ describe("while the browser holds a clip back", () => {
 
   test("an unknown manager in English", async () => {
     await holdClip("Your manager");
-    expect(shown()).toEqual(["Click to hear your manager", "Stop"]);
+    expect(shown()).toEqual(["Click to hear your manager", "Skip"]);
   });
 
   test("Space on the button does not stop the reply, and the key press releases the sound", async () => {
@@ -178,9 +180,9 @@ describe("while the browser holds a clip back", () => {
     expect(getSpeech().state).toBe("speaking");
   });
 
-  test("Stop, by key or already on the press: nothing plays at a later click", async () => {
+  test("Skip, by key or already on the press: nothing plays at a later click", async () => {
     await holdClip();
-    press(box, "Stop");
+    press(box, "Skip");
     await click();
     draw();
     expect([clips(), shown(), getSpeech().state]).toEqual([[], [], "idle"]);
@@ -188,10 +190,22 @@ describe("while the browser holds a clip back", () => {
 
     resetVoiceBrowser();
     await holdClip();
-    pointerDown(box, "Stop");
+    pointerDown(box, "Skip");
     expect(getSpeech().state).toBe("idle");
     await click();
     expect(clips()).toEqual([]);
+  });
+
+  test("the chip offers Hear and Skip with today's sentence as its name; after a click, the bars and Pause", async () => {
+    await holdClip();
+    const chip = () => flushSync(() => root.render(<ChipBody speech={getSpeech()} name="Rusa" named={false} onShow={() => undefined} />));
+    const names = (n: Row): string[] => [...(n.getAttribute?.("aria-label") ? [n.getAttribute("aria-label")!] : []), ...Array.from(n.childNodes).flatMap(names)];
+    const labels = () => names(box as unknown as Row).filter((l) => l !== "Voice");
+    chip();
+    expect([labels(), shown().includes("Hear Rusa")]).toEqual([["Click to hear Rusa", "Skip"], true]);
+    await click();
+    chip();
+    expect(labels()).toEqual(["Rusa is speaking. Show what is read", "Pause", "Stop"]);
   });
 
   test("paused by the owner and held at once: the paused bar", async () => {
@@ -234,6 +248,21 @@ describe("Turn voice off with the ear on (T-2782)", () => {
       press(document.body, "Undo"); // notices land at the end of the page
       await wait();
       expect([puts.at(-1), earMuted(), earReads("m1")]).toEqual([true, false, true]);
+
+      // The speaker button in the message box does the same while this manager speaks.
+      offAnswer.set(null);
+      const row = tinyBox(), voice = createRoot(row);
+      flushSync(() => voice.render(<VoiceButton managerId="m1" canConverse={false} canSwitch working={false} send={() => undefined} onText={() => undefined} onLive={() => undefined} />));
+      await wait();
+      speak();
+      press(row, "Voice replies: on, answers are read aloud");
+      expect(getSpeech().state).toBe("idle"); // silent at once
+      await wait();
+      expect(puts.at(-1)).toBe(false);
+      press(document.body, "Undo");
+      await wait();
+      expect(puts.at(-1)).toBe(true);
+      flushSync(() => voice.unmount());
     } finally {
       offAnswer.set(null);
       flushSync(() => toast.unmount());

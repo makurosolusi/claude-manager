@@ -354,6 +354,18 @@ describe("verbs", () => {
     expect((await h.host.handlers["voice.test"]({})).ok).toBe(true); // auto with no tab: this computer, never Telegram
     expect(h.played.length).toBeGreaterThan(playedBefore);
   });
+  test("voice.test without a named place goes where a reply would: the open page, nowhere when voice is off there; this Mac by name stays this Mac", async () => {
+    const h = rig();
+    const again = (a: { where?: string } = {}) => { h.clock.t += 11_000; return h.host.handlers["voice.test"](a); };
+    await h.host.handlers["voice.pages"]({ open: 1, on: 1 });
+    expect((await again()).ok).toBe(true);
+    expect([h.browserClips.length, h.played.length]).toEqual([1, 0]);
+    await h.host.handlers["voice.pages"]({ open: 1, on: 0 });
+    expect(await again()).toMatchObject({ ok: false, error: "voice is off in the open dashboard page" });
+    expect([h.browserClips.length, h.played.length]).toEqual([1, 0]);
+    expect((await again({ where: "computer" })).ok).toBe(true);
+    expect(h.played.length).toBeGreaterThan(0);
+  });
   test("a failed voice.test returns the error and its kind, and Last problem shows it", async () => {
     const h = rig();
     h.status = 500;

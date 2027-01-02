@@ -207,6 +207,8 @@ export type ServerFrame =
   | { type: "vmay"; n: number; ms: number }
   /** Another page speaks (or no longer does), so Space and Esc stop it from here too. */
   | { type: "vplaying"; on: boolean }
+  /** This page is the one that reads, and he does not hear it: its computer's screen is watched from another one (or no longer). */
+  | { type: "vunheard"; on: boolean }
   /** Another page took over what this one was reading, or it was stopped while the line was down: it drops it, without telling the host. */
   | { type: "vdrop" }
   /** A voice key heard while another app is in front (shortcuts.defaults.ts), for the one page that acts on it: pressed or released. `lost`: end whatever runs now. */

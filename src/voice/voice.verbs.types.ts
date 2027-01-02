@@ -6,7 +6,7 @@ import type { RepliesState, SamplesResult, SpeakResult, VoiceScope } from "./voi
  * Host verbs of the manager voice: status for Settings, a spoken test, a voice preview, "the owner is at a dashboard tab",
  * and speech on request (speak now, voice replies on/off, numbered samples, pick a voice).
  */
-export const VOICE_VERBS = ["voice.status", "voice.test", "voice.preview", "voice.greet", "voice.seen", "voice.clip", "voice.stop", "voice.speak", "voice.quick", "voice.read", "voice.replies", "voice.samples", "voice.use"] as const;
+export const VOICE_VERBS = ["voice.status", "voice.test", "voice.preview", "voice.greet", "voice.seen", "voice.pages", "voice.clip", "voice.stop", "voice.speak", "voice.quick", "voice.read", "voice.replies", "voice.samples", "voice.use"] as const;
 
 /** `voice.read`: most parts, and most characters of all parts together, in one request. */
 export const READ_MAX_PARTS = 1_000;
@@ -22,6 +22,9 @@ export interface VoiceVerbs {
   "voice.greet": { args: Record<string, never>; result: VoiceTestResult };
   /** A dashboard tab reports in: `input` (default true) = the owner just used it; `visible && audio` = it can play a clip now. */
   "voice.seen": { args: { visible?: boolean; audio?: boolean; input?: boolean }; result: Record<string, never> };
+  /** The dashboard server's own, with no route and no tool: how many dashboard pages are open, and how many of those have their voice on.
+   *  It says nothing about the owner being there. Sent at a change, and every minute while a page is open. */
+  "voice.pages": { args: { open: number; on: number }; result: Record<string, never> };
   /** A clip made for a browser, as base64 mp3; null when it is gone (clips live 10 minutes). */
   "voice.clip": { args: { id: string }; result: string | null };
   /** The owner cut a spoken reply short in a tab (T-877): the rest of it is not made, this computer's player stops and every tab gets a

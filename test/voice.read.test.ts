@@ -27,6 +27,9 @@ async function rig({ on = true } = {}) {
     t: 1_000_000_000,
     quiet: false,
     noEngine: false,
+    /** This computer can play; `played` counts what it would have. */
+    canPlay: false,
+    played: 0,
     token: "" as string | null,
     frames: [] as BrowserClip[],
     speech: [] as string[],
@@ -44,8 +47,8 @@ async function rig({ on = true } = {}) {
     toBrowser: (c) => void r.frames.push(c),
     nameOf: () => "Mgr", isChat: () => true, notice: () => {}, withdraw: () => {}, log: () => {},
     now: () => r.t, claudeBin: "claude", model: "haiku", volume: () => 0, timing: { retryMs: 0, floorStepMs: 2 }, fetch: fetchFake, warm: () => {},
-    run: async () => ({ code: 1, stdout: "", stderr: "no model in tests" }), probe: async () => ({ hidIdleMs: 0, locked: true, mediaAwake: false }),
-    play: async () => {}, canPlay: () => false, secrets: async () => [],
+    run: async () => ({ code: 1, stdout: "", stderr: "no model in tests" }), probe: async () => ({ hidIdleMs: 0, locked: !r.canPlay, mediaAwake: false }),
+    play: async () => void r.played++, canPlay: () => r.canPlay, secrets: async () => [],
   });
   await host.handlers["voice.seen"]({ visible: true, audio: true });
   const v = createVoiceReplies({
@@ -251,6 +254,23 @@ describe("voice.read", () => {
     h.noEngine = true;
     expect(await h.read(["p1", "Halo."])).toMatchObject({ spoken: false, why: expect.stringContaining("the voice is not running") });
     expect(h.frames).toEqual([]);
+  });
+
+  test("names the place that was chosen, and says why when there is none, without stopping what is read", async () => {
+    const h = await rig();
+    await h.host.handlers["voice.pages"]({ open: 1, on: 0 });
+    expect(await h.read(["p1", "Halo."])).toEqual({ spoken: false, where: null, why: "voice is off in the open dashboard page" });
+    await h.settle();
+    expect([h.frames, h.played]).toEqual([[], 0]);
+    h.canPlay = true;
+    await h.host.handlers["voice.pages"]({ open: 0, on: 0 });
+    expect(await h.read(["p1", "Halo."])).toEqual({ spoken: true, where: "computer" });
+    await h.settle();
+    expect(h.played).toBe(1);
+    await h.host.handlers["voice.pages"]({ open: 1, on: 1 });
+    expect(await h.read(["p2", "Halo lagi."])).toEqual({ spoken: true, where: "browser" });
+    await h.settle();
+    expect([h.sent().filter((s) => s.startsWith("p")), h.played]).toEqual([["p2: Halo lagi."], 1]);
   });
 });
 

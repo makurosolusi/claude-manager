@@ -288,7 +288,9 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       const parts = (Array.isArray(a?.parts) ? a.parts : []).filter((p) => typeof p?.id === "string" && typeof p.text === "string" && p.text.trim());
       if (!id || !parts.length) return no("give the text to read");
       if (!(await refreshReady()).ready) return no(SAY.cantHere);
-      if (!d.explicit()) return no("the voice is not running, or a conversation is being recorded");
+      const place = await d.explicit()?.place();
+      if (!place || !d.explicit()) return no("the voice is not running, or a conversation is being recorded"); // a recording may have begun meanwhile
+      if ("why" in place) return no(place.why);
       // He hears one answer at a time: every manager's reading stops, also one a page holds paused.
       const why = "he asked to hear another answer";
       quick.clear();
@@ -301,7 +303,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
         reply.next(part.text.length);
       }
       reply.end();
-      return { spoken: true, where: "browser" }; // not `reply.done`: a long answer takes minutes
+      return { spoken: true, where: place.where }; // not `reply.done`: a long answer takes minutes
     },
     "voice.replies": async (a) => {
       if (typeof a?.on !== "boolean") return state();

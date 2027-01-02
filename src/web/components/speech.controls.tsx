@@ -1,17 +1,16 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
-import { COMPANION_ROOT, companionHost, statusBarPx } from "@/components/companion.layer.tsx";
-import { dockedBar, offAnswer, onSpeechPauseKey, SpeechButtons } from "@/components/speech.buttons.tsx";
-import { raiseRegion, Toast } from "@/components/toaster.tsx";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { ActMark } from "@/components/act.mark.tsx";
+import { keepFocus, offAnswer, onSpeechPauseKey, SpeechButtons } from "@/components/speech.buttons.tsx";
+import { Toast } from "@/components/toaster.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { isCentralRow } from "@/lib/central.ts";
 import { locateParam } from "@/lib/chat.locate.ts";
 import { hashHref, parseHash } from "@/lib/hash.route.ts";
+import { Z } from "@/lib/layers.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
-import { useViewport } from "@/lib/notes.float.use.ts";
+import { useBoxShown } from "@/lib/speech.place.ts";
 import { clipHeld, onClipHeld } from "@/lib/voice.browser.ts";
-import { boxOf, covers, defaultAt, layoutMark, placeFor, readKeep, type Keep, type Point } from "@/lib/rec.place.ts";
 import { askPassage, getPassage } from "@/lib/reading.follow.ts";
 import { getSubtitle } from "@/lib/subtitle.store.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
@@ -22,32 +21,30 @@ import { pauseSpeech, resumeSpeech, useSpeech, type Speech } from "@/lib/voice.s
 import { words } from "../../lang/lang.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 
-// The small bar while a voice speaks or is paused (T-1141), on every page: who speaks, and speech.buttons.tsx. It takes the recorder's
-// place at the top (rec.place.ts), or the free place nearest to it, and stays there until something comes under it. Like the recorder it
-// lives in the browser's top layer, inside an open dialog or full-screen view, so Stop is always in reach.
+// A voice that speaks or is paused (T-1141): who speaks, its keys, and its controls while no message box can be seen. In a message
+// box they are speech.chip.tsx. Nothing floats over the page.
 
-const SAY = words(
+export const SPEECH_SAY = words(
   {
-    region: "Voice", someone: "Your manager", speaking: (name: string) => `${name} is speaking`, paused: (name: string) => `${name} is paused`,
+    region: "Voice", someone: "Your manager", speaking: (name: string) => `${name} is speaking`, paused: (name: string) => `${name} is paused`, pausedMark: "· paused",
     isOff: (name: string) => `${name} no longer reads answers aloud.`, notOff: "The voice could not be turned off. It stopped for now.", undo: "Undo",
-    hear: (name: string) => `Click to hear ${name}`, someoneWithin: "your manager", show: "Show what is read",
+    hear: (name: string) => `Hear ${name}`, hearFull: (name: string) => `Click to hear ${name}`, someoneWithin: "your manager", show: "Show what is read",
   },
   {
-    region: "Suara", someone: "Manager Anda", speaking: (name) => `${name} sedang berbicara`, paused: (name) => `${name} dijeda`,
+    region: "Suara", someone: "Manager Anda", speaking: (name) => `${name} sedang berbicara`, paused: (name) => `${name} dijeda`, pausedMark: "· dijeda",
     isOff: (name) => `${name} tidak lagi membacakan jawaban.`, notOff: "Suara tidak bisa dimatikan. Untuk sekarang suaranya berhenti.", undo: "Batalkan",
-    hear: (name) => `Klik untuk mendengar ${name}`, someoneWithin: "manager Anda", show: "Tampilkan yang dibacakan",
+    hear: (name) => `Dengar ${name}`, hearFull: (name) => `Klik untuk mendengar ${name}`, someoneWithin: "manager Anda", show: "Tampilkan yang dibacakan",
   },
 );
 
-/** How often it looks whether something came under it. */
-const CHECK_MS = 1000;
-const RECORDER = "[data-recorder]";
-
 /** The name of the manager who speaks, as everywhere else. */
-function useName(managerId: string | undefined): string {
+export function useName(managerId: string | undefined): string {
   const row = useManagerRows()?.find((m) => m.id === managerId);
-  return row ? callNameOf(row) : SAY().someone;
+  return row ? callNameOf(row) : SPEECH_SAY().someone;
 }
+
+/** The browser holds the clip back until he presses something; a paused one is not offered. */
+export const useHeld = (speech: Speech): boolean => useSyncExternalStore(onClipHeld, clipHeld, () => false) && speech.state !== "paused";
 
 /** Brings him to the passage being read: on the page already, or in the speaker's chat, which loads the message if it stands far back. */
 export function showSpoken(managerId: string | undefined, row?: ManagerRow): void {
@@ -60,95 +57,60 @@ export function showSpoken(managerId: string | undefined, row?: ManagerRow): voi
   location.hash = row && isCentralRow(row) ? hashHref("/central", { chat: managerId, ...locate }) : hashHref("/workspace", { chat: managerId, root: row?.cwd, ...locate });
 }
 
-/** Inside the open dialog or full-screen view, else the page. */
-const useHost = (): HTMLElement => useSyncExternalStore((tell) => {
-  const watch = new MutationObserver(tell); // a dialog opens, closes or goes away
-  watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
-  document.addEventListener("fullscreenchange", tell);
-  return () => { watch.disconnect(); document.removeEventListener("fullscreenchange", tell); };
-}, () => companionHost(document));
-
-/** The bar's content. While the browser holds a clip back it offers the click instead of saying that somebody speaks. */
-export function SpeechBar({ speech, name, onShow }: { speech: Speech; name: string; onShow: () => void }) {
-  const t = SAY();
-  const held = useSyncExternalStore(onClipHeld, clipHeld, () => false);
-  const hear = held && speech.state !== "paused" ? t.hear(name === t.someone ? t.someoneWithin : name) : undefined;
+/** The line's content. While the browser holds a clip back it offers the click instead of saying that somebody speaks. */
+export function SpeechBar({ speech, name, off, onShow }: { speech: Speech; name: string; /** With Turn voice off. */ off?: boolean; onShow: () => void }) {
+  const t = SPEECH_SAY();
+  const held = useHeld(speech);
+  const paused = speech.state === "paused";
   return (
-    <div className={`flex max-w-[calc(100vw-12px)] items-center gap-1 rounded-full border border-tone-info-border bg-popover py-0.5 pr-1 text-popover-foreground shadow-lg ${hear ? "pl-1" : "pl-3"}`}>
-      {/* Both texts take the room of the longer one, so Pause does not move when it becomes Go on. */}
-      {!hear && (
-        <Tooltip side="bottom" content={t.show}>
-          <button type="button" onClick={onShow} className="grid max-w-48 min-w-0 cursor-pointer items-center rounded-full pr-1 text-left text-ui font-medium focus-ring hover:underline max-sm:min-h-11 max-sm:max-w-28 max-sm:leading-tight pointer-coarse:min-h-11 *:col-start-1 *:row-start-1 sm:*:truncate max-sm:*:line-clamp-2">
-            <span className={speech.state === "paused" ? "invisible" : undefined}>{t.speaking(name)}</span>
-            <span className={speech.state === "paused" ? undefined : "invisible"}>{t.paused(name)}</span>
+    <div onMouseDown={keepFocus} className="flex h-full min-w-0 items-stretch">
+      {!held && (
+        <Tooltip side="top" className="h-full min-w-0" content={t.show}>
+          <button type="button" onClick={onShow} className="status-item">
+            <ActMark act="speak" still={paused} className={paused ? "text-muted-foreground" : ""} />
+            {/* Both texts take the room of the longer one, so Pause does not move when it becomes Go on. */}
+            <span className="grid min-w-0 text-left *:col-start-1 *:row-start-1 *:truncate">
+              <span className={paused ? "invisible" : undefined}>{t.speaking(name)}</span>
+              <span className={paused ? undefined : "invisible"}>{t.paused(name)}</span>
+            </span>
           </button>
         </Tooltip>
       )}
-      <SpeechButtons hear={hear} />
+      <SpeechButtons hear={held ? t.hearFull(name === t.someone ? t.someoneWithin : name) : undefined} off={off} />
     </div>
   );
 }
 
-/** Where it stands: null until it is measured. It moves only when it covers something, or its own size or the window changed. */
-function FloatingBar({ speech, host }: { speech: Speech; host: HTMLElement }) {
-  const root = useRef<HTMLElement>(null);
+function Line({ speech, narrow }: { speech: Speech; narrow: boolean }) {
   const name = useName(speech.managerId);
   const row = useManagerRows()?.find((m) => m.id === speech.managerId);
-  const { vw, vh } = useViewport();
-  const [at, setAt] = useState<Point | null>(null);
-  const seen = useRef("");
-  const place = useCallback((again: boolean) => {
-    const el = root.current;
-    if (!el) return;
-    const mark = layoutMark(el);
-    if (!again && mark === seen.current) return;
-    seen.current = mark;
-    const size = { w: el.offsetWidth, h: el.offsetHeight }, win = { w: innerWidth, h: innerHeight - statusBarPx() };
-    const recorder = document.querySelector(RECORDER);
-    const keep: Keep[] = [...readKeep(el, host !== document.body, false), ...(recorder ? [{ ...boxOf(recorder), fixed: true }] : [])];
-    setAt((old) => (old && old.x + size.w <= win.w && old.y + size.h <= win.h && !keep.some((k) => covers(old, size, k)) ? old : placeFor(defaultAt(size, win), size, win, keep)));
-  }, [host]);
-
-  useLayoutEffect(() => { // into the top layer, and back on top of a view that went full screen after it
-    const raise = () => { if (root.current?.isConnected) raiseRegion(root.current); };
-    raise();
-    document.addEventListener("fullscreenchange", raise);
-    return () => document.removeEventListener("fullscreenchange", raise);
-  }, [host]);
-  useLayoutEffect(() => {
-    place(true);
-    const grown = new ResizeObserver(() => place(true));
-    if (root.current) grown.observe(root.current);
-    const t = setInterval(() => { if (document.visibilityState === "visible") place(false); }, CHECK_MS);
-    return () => { grown.disconnect(); clearInterval(t); };
-  }, [place, vw, vh]);
-
-  return createPortal(
-    <section ref={root} popover="manual" aria-label={SAY().region} data-speech="" style={{ left: at?.x ?? 0, top: at?.y ?? 0, visibility: at ? undefined : "hidden" }} className={`${COMPANION_ROOT} w-max`}>
-      <SpeechBar speech={speech} name={name} onShow={() => showSpoken(speech.managerId, row)} />
-    </section>, host);
+  const bar = <SpeechBar speech={speech} name={name} off={!narrow} onShow={() => showSpoken(speech.managerId, row)} />;
+  const label = SPEECH_SAY().region;
+  return narrow
+    ? <section aria-label={label} data-speech="" className={`sticky bottom-0 ${Z.nav} h-11 flex-none border-t bg-background`}>{bar}</section>
+    : <div role="group" aria-label={label} data-speech="" className="flex min-w-0 items-stretch">{bar}</div>;
 }
 
-function Shown({ speech }: { speech: Speech }) {
-  const host = useHost();
-  const bar = dockedBar.use();
-  return bar && host.contains(bar) ? null : <FloatingBar speech={speech} host={host} />;
+/** Where no message box can be seen: in the status bar, or on a narrow window, which has none, in a row of its own. */
+export function SpeechLine({ narrow = false }: { narrow?: boolean }) {
+  const speech = useSpeech();
+  const boxed = useBoxShown();
+  return speech.state === "idle" || boxed ? null : <Line speech={speech} narrow={narrow} />;
 }
 
 /** Undo for Turn voice off, or that it did not work. */
 function OffToast({ managerId, ok }: { managerId: string; ok: boolean }) {
-  const t = SAY();
+  const t = SPEECH_SAY();
   const name = useName(managerId);
   const close = useCallback(() => offAnswer.set(null), []);
   const undo = () => { switchReplies(managerId, true).catch((err: unknown) => console.warn(`voice replies: could not turn ${managerId} back on: ${(err as Error).message}`)); };
   return <Toast tone={ok ? "success" : "danger"} onClose={close} action={ok ? { label: t.undo, onClick: undo } : undefined}>{ok ? t.isOff(name) : t.notOff}</Toast>;
 }
 
-/** Mounted once in the app shell: the bar, its key, the voice keys (also from other apps), and the media keys of the keyboard or headset. */
+/** Mounted once in the app shell: the pause key, the voice keys (also from other apps), the media keys of the keyboard or headset, and Undo. */
 export function SpeechControls() {
-  const speech = useSpeech();
+  const { state } = useSpeech();
   const answer = offAnswer.use();
-  const { state } = speech;
   useEffect(listenVoice, []);
   const socket = useManagersSocket();
   useEffect(() => listenOutside(socket), [socket]);
@@ -164,5 +126,5 @@ export function SpeechControls() {
     media.setActionHandler("play", () => void resumeSpeech());
     return () => { media.playbackState = "none"; media.setActionHandler("pause", null); media.setActionHandler("play", null); };
   }, [state]);
-  return <>{state !== "idle" && <Shown speech={speech} />}{answer && <OffToast {...answer} />}</>;
+  return answer && <OffToast {...answer} />;
 }

@@ -4,7 +4,7 @@ import { CONV } from "../src/web/lib/conversation.vad.ts";
 import { ClipPlayer, onVoiceEvent, type AudioLike, type VoiceEvent } from "../src/web/lib/voice.browser.ts";
 import { interruptConversation, resetAppConversation } from "../src/web/lib/conversation.app.ts";
 import { getSubtitle, noteClipText, resetSubtitles, STOPPED_MS } from "../src/web/lib/subtitle.store.ts";
-import { onSpeechKey, pauseSpeech, resetSpeechStop, resumeSpeech, speechActive, stopAllSpeech } from "../src/web/lib/voice.stop.ts";
+import { getSpeech, holdForLine, onSpeechChange, onSpeechKey, pauseSpeech, resetSpeechStop, resumeSpeech, speechActive, stopAllSpeech } from "../src/web/lib/voice.stop.ts";
 import { advance, deliver, fx, LOUD, M, QUIET, setup, speak, useConversationFakes } from "./conversation.harness.ts";
 
 // One "stop all speech now" for the tab (T-877). The owner talked over Central's reply and the conversation cut its own reply, but the
@@ -145,6 +145,31 @@ describe("every interrupt stops every player", () => {
     expect(getSubtitle().cur?.text).toBe("the build passed");
     await advance(200);
     expect(getSubtitle().cur).toBeNull();
+  });
+
+  test("waiting for the first lease is not a pause; losing it later is, and so is his own", async () => {
+    const { audio, player } = appPlayer();
+    const seen: string[] = [];
+    const off = onSpeechChange(() => seen.push(getSpeech().state));
+    holdForLine(true); // asked for the voice, no answer yet
+    player.enqueue(part("a0", 0));
+    await advance(0);
+    expect([audio.plays, getSpeech().state]).toEqual([0, "speaking"]);
+    holdForLine(false);
+    await advance(0);
+    expect([audio.paused, seen]).toEqual([false, ["speaking"]]);
+    holdForLine(true); // the line is lost
+    expect(getSpeech().state).toBe("paused");
+    holdForLine(false);
+    expect(pauseSpeech()).toBe(true);
+    expect(getSpeech().state).toBe("paused");
+    stopAllSpeech();
+    holdForLine(true);
+    player.enqueue(part("b0", 0, "t2"));
+    expect(getSpeech().state).toBe("speaking"); // the next reading starts afresh
+    expect(pauseSpeech()).toBe(true);
+    expect(getSpeech().state).toBe("paused");
+    off();
   });
 
   test("a newer reply after the cut plays", async () => {

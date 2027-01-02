@@ -8,7 +8,7 @@ import { createDriveRelay, type DriveRelayDeps } from "./drive.relay.ts";
 import { withHealthLinks } from "./managers.service.ts";
 import { WS_CLOSE, type ServerFrame } from "./managers.types.ts";
 import { isPrivacy, maskPaths, privateApproval, privateRecord } from "./privacy.state.ts";
-import { createVoiceRelay, type VoiceRelayDeps } from "./voice.relay.ts";
+import { createVoiceRelay, type PagesOpen, type VoiceRelayDeps } from "./voice.relay.ts";
 
 // Host feeds behind GET /api/managers/ws (PLAN/10 §12): one host subscription per manager, fanned out to every
 // socket subscribed to it. While the host is down the re-subscribe backs off RESUBSCRIBE_MIN_MS → RESUBSCRIBE_MAX_MS.
@@ -33,6 +33,8 @@ export interface WsData {
   /** Drive (T-838): when the tab last sent `dactive` and whether it was visible then; unset until its first `dactive`. */
   activeAt?: number;
   visible?: boolean;
+  /** The page is on the computer this server runs on, for the choice of the page that reads replies aloud. */
+  here?: boolean;
 }
 export type Ws = ServerWebSocket<WsData>;
 
@@ -48,8 +50,8 @@ export interface FeedOptions {
   voiceTo?: () => Iterable<Ws>;
   /** Drive relay timing and its host `ui.drive.done` call; injectable for tests. */
   drive?: Pick<DriveRelayDeps, "done" | "timeoutMs" | "now">;
-  /** Voice relay timing; injectable for tests. */
-  voice?: Pick<VoiceRelayDeps, "times" | "now">;
+  /** Voice relay timing and who watches this computer's screen; injectable for tests. */
+  voice?: Pick<VoiceRelayDeps, "times" | "now" | "viewed">;
 }
 
 /** How many recent clip ids are remembered: every manager feed carries the same broadcast, a tab must get it once. */
@@ -81,7 +83,15 @@ export function createFeeds(opts: FeedOptions = {}) {
   const voiceSeen = new Set<string>();
   // A drive op goes to one owner tab out of voiceTo (so a read-only dashboard gets none).
   const drive = createDriveRelay({ ...opts.drive, send: (ws, e) => send(ws, e), tabs: () => o.voiceTo() });
-  const voice = createVoiceRelay({ ...opts.voice, send: (ws, e) => send(ws, e) });
+  let pagesFailed = false; // said once, until a call works again
+  const pages = (n: PagesOpen) => void hostCall({ verb: "voice.pages", args: { ...n } }, { gapRetry: false }).then( // no retry: the next one is a minute away
+    () => void (pagesFailed = false),
+    (err: Error) => {
+      if (!pagesFailed) console.warn(`dashboard: voice.pages: ${err.message}`);
+      pagesFailed = true;
+    },
+  );
+  const voice = createVoiceRelay({ pages, ...opts.voice, send: (ws, e) => send(ws, e) });
 
   function send(ws: Ws, frame: ServerFrame | VoiceModeEvent) {
     if (ws.readyState !== OPEN) return;
@@ -205,7 +215,7 @@ export function createFeeds(opts: FeedOptions = {}) {
 
   function watchVoice(ws: Ws, page?: unknown) {
     watchers.add(ws);
-    voice.join(ws, page);
+    voice.join(ws, page, ws.data?.here);
     if (!global) connectGlobal((global = { stop: null, retry: null, delay: o.minMs }));
   }
 

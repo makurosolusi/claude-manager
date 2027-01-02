@@ -41,6 +41,7 @@ function rig(over: Partial<RepliesDeps> = {}) {
       };
     },
     stopReply: (why, managerId) => (r.stops.push([why, managerId]), false),
+    place: async () => ({ where: "browser" }),
     prepare: () => void r.prepared++,
     samples: async (scope, match) => (r.samples.push({ scope, match }), { samples: [], where: "browser" }),
     voices: async () => [{ id: "F1", gender: "female" }, { id: "M2", gender: "male" }],

@@ -463,10 +463,17 @@ describe("the page says what it does", () => {
 // ---- the relay alone: who is picked, and what is kept -------------------------------------------------------------------------------
 type Sent = Record<string, any>;
 /** On a made-up clock; it started long ago. */
-function relay() {
+function relay(tells = false) {
   let t = 1_000_000;
   let jobs: { at: number; fn: () => void }[] = [];
-  const r = createVoiceRelay({ send: (ws, f) => void (ws as unknown as { sent: Sent[] }).sent.push(f), now: () => t,
+  let watched = false;
+  let turned = () => {};
+  const viewed = { check: (changed: () => void) => { turned = changed; }, on: () => watched };
+  /** This computer's screen is (no longer) watched from another one. */
+  const watch = (on = true) => { watched = on; turned(); };
+  /** Each time the host was told of the open pages: how many, and how many with voice on. */
+  const told: [open: number, on: number][] = [];
+  const r = createVoiceRelay({ viewed, ...(tells ? { pages: (n) => void told.push([n.open, n.on]) } : {}), send: (ws, f) => void (ws as unknown as { sent: Sent[] }).sent.push(f), now: () => t,
     later: (fn, ms) => { const j = { at: t + ms, fn }; jobs.push(j); return () => { jobs = jobs.filter((x) => x !== j); }; } });
   cleanups.push(() => r.stop());
   const pass = (ms: number) => {
@@ -481,10 +488,10 @@ function relay() {
     t = until;
   };
   pass(20_000);
-  const add = (page?: string, can: Partial<Record<"audio" | "visible" | "input" | "talk" | "on" | "paused" | "reading", boolean>> | null = { audio: true }) => {
+  const add = (page?: string, can: Partial<Record<"audio" | "visible" | "input" | "talk" | "on" | "paused" | "reading", boolean>> | null = { audio: true }, here = false) => {
     const sent: Sent[] = [];
     const ws = { sent } as unknown as Ws;
-    r.join(ws, page);
+    r.join(ws, page, here);
     const say = (c: typeof can) => r.onFrame(ws, { type: "vpage", asks: true, audio: false, visible: true, input: false, talk: false, ...c });
     if (page && can) say(can);
     return { ws, sent, say, end: (id: string) => r.onFrame(ws, { type: "vclip", id, state: "end" }), start: (id: string) => r.onFrame(ws, { type: "vclip", id, state: "start" }),
@@ -493,8 +500,187 @@ function relay() {
       /** It says goodbye first, as a page that closes does. */
       close: () => { r.onFrame(ws, { type: "vbye" }); r.leave(ws); }, lost: () => r.leave(ws) };
   };
-  return { r, add, pass, timers: () => jobs.length };
+  return { r, add, pass, watch, told, timers: () => jobs.length };
 }
+
+describe("the host hears which pages are open", () => {
+  test("1. a page never clicked counts, once it said what it can do; the same again is not told", () => {
+    const { add, told } = relay(true);
+    const a = add("a", null);
+    expect(told).toEqual([]);
+    a.say({ audio: false });
+    a.say({ audio: true, input: true });
+    expect(told).toEqual([[1, 1]]);
+  });
+
+  test("2 and 7. hidden for ten minutes it still counts, and the host hears it every minute", () => {
+    const { add, pass, told } = relay(true);
+    add("a").say({ audio: true, visible: false });
+    pass(600_000);
+    expect(told).toEqual(Array.from({ length: 11 }, () => [1, 1]));
+  });
+
+  test.each(["close", "lost"] as const)("3. the page is gone (%s): told after five seconds, and then nothing more", (how) => {
+    const { add, pass, told, timers } = relay(true);
+    add("a")[how]();
+    pass(4_999);
+    expect(told).toEqual([[1, 1]]);
+    pass(1);
+    expect(told).toEqual([[1, 1], [0, 0]]);
+    pass(300_000);
+    expect([told.length, timers()]).toEqual([2, 0]);
+  });
+
+  test("5. voice switched off: told at once, and the page stays open after its goodbye", () => {
+    const { r, add, pass, told } = relay(true);
+    const a = add("a");
+    a.say({ on: false });
+    r.onFrame(a.ws, { type: "vbye" });
+    pass(60_000);
+    expect(told).toEqual([[1, 1], [1, 0], [1, 0]]);
+  });
+
+  test("6. one page off and one on", () => {
+    const { add, told } = relay(true);
+    add("a", { on: false });
+    add("b");
+    expect(told).toEqual([[1, 0], [2, 1]]);
+  });
+
+  test("11. a page of an earlier build that says nothing counts as open and on", () => {
+    const { add, told } = relay(true);
+    add();
+    expect(told).toEqual([[1, 1]]);
+  });
+
+  test.each(["close", "lost"] as const)("12. a page that reloads (%s, back within two seconds) is never told as gone, also over the minute", (how) => {
+    const { add, pass, told } = relay(true);
+    const a = add("a");
+    pass(59_000);
+    a[how]();
+    pass(2_000);
+    add("a2");
+    pass(120_000);
+    expect(told.length).toBeGreaterThan(2);
+    expect(told.every(([open, on]) => open === 1 && on === 1)).toBe(true);
+  });
+
+  test("12. a page that closes while another one reloads: each has its own five seconds", () => {
+    const { add, pass, told } = relay(true);
+    const a = add("a");
+    const b = add("b");
+    a.close();
+    pass(4_000);
+    b.close();
+    pass(2_000);
+    add("b2");
+    pass(5_000);
+    expect(told).toEqual([[1, 1], [2, 2], [1, 1]]);
+  });
+
+  test("stop() says nothing and leaves no timer", () => {
+    const { r, add, pass, told, timers } = relay(true);
+    const a = add("a");
+    add("b");
+    a.close();
+    r.stop();
+    pass(300_000);
+    expect([told.length, timers()]).toEqual([2, 0]);
+  });
+});
+
+describe("a page on a computer whose screen is watched from another one", () => {
+  const AUDIO = { audio: true };
+  const USED = { audio: true, input: true };
+  const signs = (sent: Sent[]) => sent.filter((f) => f.type === "vunheard").map((f) => f.on);
+
+  test("1. a new reply is read by the page elsewhere, whoever had the last input", () => {
+    const { r, add, watch } = relay();
+    const a = add("a", USED, true);
+    const b = add("b");
+    watch();
+    r.announce(clip("1"));
+    expect([a.mine(), b.mine(), signs(a.sent), signs(b.sent)]).toEqual([[], ["1"], [], []]);
+  });
+
+  test("2. alone it reads and says he does not hear it, until a better page opens", () => {
+    const { r, add, watch } = relay();
+    const a = add("a", AUDIO, true);
+    watch();
+    r.announce(clip("1"));
+    expect([a.mine(), signs(a.sent)]).toEqual([["1"], [true]]);
+    a.end("1");
+    const b = add("b");
+    r.announce(clip("2"));
+    expect([a.mine(), b.mine(), signs(a.sent), signs(b.sent)]).toEqual([["1"], ["2"], [true, false], []]);
+  });
+
+  test("the sign goes when nobody watches any more", () => {
+    const { add, watch } = relay();
+    const a = add("a", AUDIO, true);
+    watch();
+    watch(false);
+    expect(signs(a.sent)).toEqual([true, false]);
+  });
+
+  test("3. a page elsewhere that cannot sound yet only shows it", () => {
+    const { r, add, watch } = relay();
+    const a = add("a", AUDIO, true);
+    const b = add("b", {});
+    watch();
+    r.announce(clip("1"));
+    expect([a.mine(), b.mine(), b.sent.filter((f) => f.elsewhere).map((f) => f.id), signs(a.sent)]).toEqual([["1"], [], ["1"], [true]]);
+  });
+
+  test("4. a sentence that has begun is finished there with its reply; the next reply waits and goes elsewhere", () => {
+    const { r, add, watch } = relay();
+    const a = add("a", USED, true);
+    const b = add("b");
+    r.announce(clip("r0", "R", 0));
+    a.start("r0");
+    a.say({ audio: true, reading: true });
+    watch();
+    r.announce(clip("r1", "R", 1));
+    r.announce(end("R", 2));
+    r.announce(clip("n0", "N", 0));
+    expect([a.mine(), b.mine(), a.kinds().includes("vdrop")]).toEqual([["r0", "r1", "R-end"], [], false]);
+    a.end("r0");
+    a.end("r1");
+    expect(b.mine()).toEqual([]); // its last sentence may still sound
+    a.say({ audio: true, reading: false });
+    expect([a.mine(), b.mine()]).toEqual([["r0", "r1", "R-end"], ["n0"]]);
+  });
+
+  test("5. a reply given and not begun moves, once, from its first clip", () => {
+    const { r, add, watch } = relay();
+    const a = add("a", USED, true);
+    const b = add("b");
+    r.announce(clip("r0", "R", 0));
+    r.announce(clip("r1", "R", 1));
+    watch();
+    expect([a.mine(), a.kinds().filter((k) => k === "vdrop"), b.mine()]).toEqual([["r0", "r1"], ["vdrop"], ["r0", "r1"]]);
+  });
+
+  test("6. of two pages on that computer one is chosen as before, and the reply stays with it", () => {
+    const { r, add, watch } = relay();
+    const a = add("a", AUDIO, true);
+    const b = add("b", USED, true);
+    watch();
+    r.announce(clip("1"));
+    a.say(USED);
+    b.say(AUDIO);
+    expect([a.mine(), b.mine(), b.kinds().includes("vdrop"), signs(a.sent), signs(b.sent).at(-1)]).toEqual([[], ["1"], false, signs(a.sent), true]);
+  });
+
+  test("10. where he talks it stays first, with no sign", () => {
+    const { r, add, watch } = relay();
+    const a = add("a", { audio: true, talk: true }, true);
+    const b = add("b", USED);
+    watch();
+    r.announce(clip("1"));
+    expect([a.mine(), b.mine(), signs(a.sent)]).toEqual([["1"], [], []]);
+  });
+});
 
 describe("his stop ends what was announced before it, and nothing newer", () => {
   const at = (c: Clip, when: number): Clip => ({ ...c, at: when });

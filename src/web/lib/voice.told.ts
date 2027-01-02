@@ -4,6 +4,7 @@ import { audioReady, onVoiceEvent, soundOn, tabPlayer, talking, type VoiceEvent 
 import { clipState, doneClips, forgetClips, givenClips, isQueued, onClipState, takeClip } from "./voice.given.ts";
 import { PageLease } from "./voice.lease.page.ts";
 import { getSpeech, onGoOn, onSpeechChange, pausedByOwner, setSpeechElsewhere, stopAllSpeech } from "./voice.stop.ts";
+import { setUnheard } from "./voice.unheard.ts";
 
 // This page and the dashboard server (server/voice.relay.ts): it says what it can do and is doing, plays the clips it is given while it has
 // the lease, and drops them when another page takes over.
@@ -105,8 +106,9 @@ export function listenVoice(socket: VoiceLine, toast: (t: { id: string; text: st
     socket.on("vmay", (f: { n: number; ms: number }) => mine.answer(f.n, f.ms)),
     socket.on("vdrop", () => { lose(); mine.giveUp(); if (!mine.gone) socket.sendVoice({ type: "vbye" }); }),
     socket.on("vplaying", (f: { on: boolean }) => setSpeechElsewhere(f.on)),
-    socket.on("connection", (f: { up: boolean }) => { gaveBack = false; if (f.up) back(); else setSpeechElsewhere(false); }),
+    socket.on("vunheard", (f: { on: boolean }) => setUnheard(f.on)),
+    socket.on("connection", (f: { up: boolean }) => { gaveBack = false; if (f.up) back(); else { setSpeechElsewhere(false); setUnheard(false); } }),
   ];
   if (socket.up) back();
-  return () => { for (const off of offs) off(); forgetClips(); turns.clear(); reads = toldMic = false; mine.check(); line = lease = null; };
+  return () => { for (const off of offs) off(); forgetClips(); setUnheard(false); turns.clear(); reads = toldMic = false; mine.check(); line = lease = null; };
 }

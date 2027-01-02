@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { NoteSlotContext } from "@/components/note.slot.tsx";
 import { AudioLines, ChevronDown, Ear, PhoneOff, Volume2, VolumeX, X } from "lucide-react";
 import { KeyHint } from "@/components/ui/key.hint.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -19,6 +21,10 @@ import { REPLIES_SAY, useVoiceReplies, VOICE_KEY_HREF } from "@/lib/voice.replie
 import { dropHeld } from "@/lib/voice.browser.ts";
 import { dismissWakeNote, toggleWake, useHearer, useWake, type Wake } from "@/lib/wake.app.ts";
 import { useEarMuted, useEarTurned } from "@/lib/wake.reads.ts";
+import { useUnheard } from "@/lib/voice.unheard.ts";
+import { turnOff as silence } from "@/components/speech.buttons.tsx";
+import { SpeechChip } from "@/components/speech.chip.tsx";
+import { getSpeech } from "@/lib/voice.stop.ts";
 
 /** Notes that only say voice was never set up: one calm line takes their place. */
 const NOT_SET_UP: ReadonlySet<string> = new Set([CONV_SAY.noKeys, CONV_SAY.noListenKey, CONV_SAY.noSpeakKey, MIC_SAY.noKey]);
@@ -47,15 +53,17 @@ const SAY = words(
 
 const SetUp = ({ href }: { href: string }) => <>{REPLIES_SAY().setupText} <a href={href} className={LINK}>{REPLIES_SAY().setupLink}</a></>;
 
-/** What voice has to say, over the message box, until it is closed. */
+/** What voice has to say, above the message box, until it is closed. */
 export function VoiceNote({ text, href, link, onDismiss }: { text: string; href: string | null; /** The words of the link; else the way to Settings. */ link?: string; onDismiss: () => void }) {
   const t = SAY();
-  return (
-    <span role="status" data-above-box="" className={VOICE_NOTE}>
+  const slot = useContext(NoteSlotContext);
+  const note = (
+    <span role="status" data-above-box={slot ? undefined : ""} className={slot ? "mb-2 flex items-start gap-2 rounded-md border bg-card p-2 text-xs" : VOICE_NOTE}>
       <span className="min-w-0 flex-1 break-words">{(NOT_SET_UP.has(text) || text === REPLIES_SAY().setupText) && href ? <SetUp href={href} /> : <>{convNote(micNote(text))}{href && <> <a href={href} className={LINK}>{link ?? t.openVoice}</a></>}</>}</span>
       <button type="button" aria-label={t.dismiss} onClick={onDismiss} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-accent max-sm:size-11"><X aria-hidden className="size-3" /></button>
     </span>
   );
+  return slot ? createPortal(note, slot) : note;
 }
 
 interface MenuProps {
@@ -184,7 +192,13 @@ interface Props extends TalkProps {
 export function VoiceButton({ managerId, canConverse, canSwitch, working, send, onText, onLive }: Props) {
   const replies = useVoiceReplies(canSwitch ? managerId : undefined);
   const { view } = replies;
-  const switches = { ...replies, turnOff: () => { dropHeld(); replies.turnOff(); } };
+  // While this manager speaks, its speaker button also silences it, and says so with Undo.
+  const switches = { ...replies, turnOff: () => {
+    dropHeld();
+    const said = getSpeech();
+    if (managerId && said.state !== "idle" && said.managerId === managerId) silence(managerId);
+    else replies.turnOff();
+  } };
   const talk = useTalk({ onText, onLive }, false, { managerId: canConverse ? managerId : undefined, replies: view ? () => pressReplies(switches) : undefined });
   const conv = useConversation({ managerId: canConverse ? managerId : undefined, send, working, onLive });
   const micBusy = usePlainMicBusy(); // the plain mic records: one recording at a time
@@ -202,14 +216,15 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
     return onSpeechChange(check);
   }, [canConverse]);
   const { mic } = talk;
+  const unheard = useUnheard();
   // One note at a time: what he just did comes first.
   const note = mic.message ? { text: mic.code === "no-key" ? MIC_SAY.noKey : mic.message, href: needsKey(mic.message, mic.code) ? SPEECH_SETTINGS_HREF : null, onDismiss: mic.dismiss }
     : conv.note ? { text: conv.note, href: conv.noteHref, onDismiss: conv.dismiss }
     : replies.failed ? { text: REPLIES_SAY().failed, href: null, onDismiss: replies.dismiss }
     : replies.unready ? { text:REPLIES_SAY().setupText, href: VOICE_KEY_HREF, onDismiss: replies.dismiss }
     : view?.idle && !view.on ? { text: REPLIES_SAY().idle, href: null, onDismiss: replies.dismiss }
-    : ears && wake.note ? { ...wake.note, onDismiss: dismissWakeNote } : null;
-  return <VoiceControls talk={talk} conv={conv} replies={switches} wake={ears} managed={!!managerId} canConverse={canConverse} micBusy={micBusy} onMenu={check} note={note}
+    : ears && wake.note ? { ...wake.note, onDismiss: dismissWakeNote } : view?.on ? unheard : null;
+  return <VoiceControls managerId={managerId} talk={talk} conv={conv} replies={switches} wake={ears} managed={!!managerId} canConverse={canConverse} micBusy={micBusy} onMenu={check} note={note}
     setUp={noKey ? SPEECH_SETTINGS_HREF : view?.on && !view.ready ? VOICE_KEY_HREF : undefined} />;
 }
 
@@ -220,6 +235,8 @@ interface ControlsProps {
   wake?: Ears;
   /** The chat has a manager. */
   managed: boolean;
+  /** Which one, for the speaking controls. */
+  managerId?: string;
   canConverse: boolean;
   micBusy: boolean;
   setUp?: string;
@@ -228,7 +245,7 @@ interface ControlsProps {
 }
 
 /** What `VoiceButton` draws, from plain values: a lit control names what runs or is switched on, so the ear and the speaker may both be. */
-export function VoiceControls({ talk, conv, replies, wake, managed, canConverse, micBusy, setUp, onMenu, note }: ControlsProps) {
+export function VoiceControls({ talk, conv, replies, wake, managed, managerId, canConverse, micBusy, setUp, onMenu, note }: ControlsProps) {
   const t = SAY();
   useKeyLabel("conversation"); // drawn again when a key changes, for the `aria-keyshortcuts` of Resume and End
   useKeyLabel("endConversation");
@@ -243,7 +260,8 @@ export function VoiceControls({ talk, conv, replies, wake, managed, canConverse,
   const called = !on && ears?.on ? wakeChip(ears.state, ears.who) : null;
   return (
     // With the call's words beside four buttons a narrow box has no room for one line, so they go above.
-    <span className={cn("inline-flex min-w-0 items-center justify-end gap-1 max-sm:flex-wrap", called && "flex-wrap")}>
+    <span className={cn("inline-flex min-w-0 items-center justify-end gap-1 max-sm:flex-wrap has-data-speech:flex-wrap", called && "flex-wrap")}>
+      <SpeechChip managerId={managerId} />
       {called && <span role="status" aria-live="polite" className={cn(STATE_CHIP, "bg-tone-info/10 whitespace-normal text-foreground")}>{called}</span>}
       {/* The state sits in its own slot beside the button, in the row's flow, so it never covers other composer text. A pause counting
           down turns it into a button that sends at once. */}

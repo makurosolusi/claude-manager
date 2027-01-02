@@ -40,6 +40,12 @@ export interface Page {
   playing: boolean | null;
   /** He just opened it (not known here before), and it has not said yet what it can do. */
   opened: boolean;
+  /** It is on the computer this server runs on. */
+  here: boolean;
+  /** It is here while this computer's screen is watched from another one, where its sound does not arrive. */
+  unheard: boolean;
+  /** Last told on this line that he does not hear it. */
+  warned: boolean;
 }
 
 /** A reply turn, or one notice. */
@@ -65,12 +71,23 @@ export interface Turn {
   cut: boolean;
 }
 
-export const RANK = { talks: 0, plays: 1, silent: 2, off: 3 } as const;
-/** How well a page can read, best first. */
-export const rank = (p: Page): number => (p.old ? RANK.plays : !p.on ? RANK.off : p.talk ? RANK.talks : p.audio ? RANK.plays : RANK.silent);
+export const RANK = { talks: 0, plays: 1, unheard: 2, silent: 3, off: 4 } as const;
+const able = (p: Page): number => (p.old ? RANK.plays : !p.on ? RANK.off : p.talk ? RANK.talks : p.audio ? RANK.plays : RANK.silent);
+/** How well a page can read, best first. One that would play where he does not hear it comes after every page that can sound elsewhere. */
+export const rank = (p: Page): number => (p.unheard && able(p) === RANK.plays ? RANK.unheard : able(p));
 
 export const newPage = (id: string | null, opened: boolean): Page => ({ id, ws: null, order: 0, opened, told: id === null, old: id === null, audio: false, visible: false,
-  talk: false, mic: false, on: true, paused: false, reading: false, inputAt: 0, ask: null, alive: id === null ? Infinity : 0, away: false, moved: false, playing: null });
+  talk: false, mic: false, on: true, paused: false, reading: false, inputAt: 0, ask: null, alive: id === null ? Infinity : 0, away: false, moved: false, playing: null,
+  here: false, unheard: false, warned: false });
+
+/** `p` would read where he does not hear it, and `best` can sound elsewhere: no new turn goes to `p`. */
+export const passed = (p: Page, best: Page | null): boolean => rank(p) === RANK.unheard && best !== null && rank(best) < RANK.unheard;
+
+/** The page to say on it that he does not hear it: the one that reads, or would, while no better page is there. */
+export function unheardAt(reader: Page | null, best: Page | null): Page | null {
+  if (!best || rank(best) !== RANK.unheard) return null;
+  return reader && rank(reader) === RANK.unheard ? reader : best;
+}
 
 /** The page that would read a new reply: of those that ask for the voice, else of the older ones. */
 export function pick(pages: Iterable<Page>, not?: Page): Page | null {
