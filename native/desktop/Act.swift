@@ -26,7 +26,7 @@ struct Chord {
 }
 
 struct Act {
-  enum Verb: String { case click, drag, scroll, type, key, hover, fill, draw, set, select, pick, choose, window, file }
+  enum Verb: String { case click, drag, scroll, type, key, hover, fill, draw, set, select, pick, choose, window, file, clear }
   let verb: Verb, snap: String, raw: Json
   /// Of `set`, `select`, `pick` and a scroll to an edge or a name: what is to be read back after it.
   var goal: Goal?
@@ -105,10 +105,11 @@ struct Act {
       path = parts
     case .window: op = try WindowOp(v)
     case .file: file = try filePath(v["path"])
+    case .clear: break // all notifications; Clear.swift
     }
   }
   /// It goes to no place, so it goes to what has the keys.
-  var goesToKeys: Bool { at == nil && ![.draw, .choose, .window, .file].contains(verb) }
+  var goesToKeys: Bool { at == nil && ![.draw, .choose, .window, .file, .clear].contains(verb) }
   /// What on a row chooses it alone.
   var isPlainClick: Bool { verb == .click && count == 1 && button == .left && hold.isEmpty && ms == nil }
   /// Done by the engine in front too.
@@ -134,7 +135,7 @@ let scrollMax = 10_000.0
 func holdingMs(_ message: Json) -> UInt64 {
   guard message["m"] as? String == "act", let act = message["act"] as? Json else { return 0 }
   let all = [(heldMs, act["ms"]), (pauseRange, act["pauseMs"])].compactMap { range, v in integer(v).flatMap { range.contains($0) ? $0 : nil } }
-  return UInt64(all.reduce(0, +))
+  return UInt64(all.reduce(0, +)) + (isClear(message) ? clearMs : 0)
 }
 
 private func within(_ range: ClosedRange<Int>, _ v: Any?, _ message: String) throws -> Int? {

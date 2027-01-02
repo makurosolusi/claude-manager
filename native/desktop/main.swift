@@ -92,7 +92,8 @@ final class Helper {
     let pin = Result { try self.pin(v) }, named = v["m"] as? String == "front" && v["behind"] is String
     let place = v["m"] as? String == "place" ? Result { try PlaceAsk(v) } : nil, within = Result { try On(v["on"]) }
     // A search has its wait and a last round.
-    let run = brake.run(ms: search == nil ? drawingMs(v) ?? jobMs + holdingMs(v) : min(4_000, UInt64((try? search?.get())?.wait ?? 0) + 1_500), behind: named ? 0 : (try? pin.get())?.pid ?? (try? place?.get())?.behind) // the dashboard gives up after 9 seconds; nothing may happen after that
+    // The notifications lie in no window at work, so his hand does not end a `clear`.
+    let run = brake.run(ms: search == nil ? drawingMs(v) ?? jobMs + holdingMs(v) : min(4_000, UInt64((try? search?.get())?.wait ?? 0) + 1_500), behind: named || isClear(v) ? 0 : (try? pin.get())?.pid ?? (try? place?.get())?.behind) // the dashboard gives up after 9 seconds; nothing may happen after that
     func on(_ q: DispatchQueue?, sent: @escaping () -> Void = {}, _ f: @escaping () throws -> Json) {
       let job = {
         do { if q === self.work { self.eyes.may = { [brake = self.brake] in try brake.check(run) }; self.eyes.pin = try pin.get(); self.eyes.on = try within.get() }; if c.send(try f().merging(["id": id, "ok": true]) { $1 }) { sent() } } catch let first as Refused {
@@ -115,7 +116,7 @@ final class Helper {
       var n = 0
       on(asking, sent: { self.told(n) }) {
         let grants = self.grants().json, stopped = self.sync { n = self.escs; return n > self.heard }
-        return ["version": helperVersion, "speaks": 3, "grants": grants, "stopped": stopped] // 2: set, select, pick and choose; 3: `scrollIn` of a find
+        return ["version": helperVersion, "speaks": 4, "grants": grants, "stopped": stopped] // 2: set, select, pick and choose; 3: `scrollIn` of a find; 4: clear
       }
     case "grants": on(asking) { self.grants().json }
     case "ask-grant": on(nil) {
@@ -175,7 +176,9 @@ final class Helper {
     }
     case "probe": on(work) {
       try self.ready(run)
-      let act = try Act(v["act"]), look = try self.eyes.look(act, crop: boolean(v["crop"]) == true), ns = nowNs()
+      let act = try Act(v["act"])
+      if act.verb == .clear { return ["probe": try self.clearing(run).probe()] }
+      let look = try self.eyes.look(act, crop: boolean(v["crop"]) == true), ns = nowNs()
       var probe = look.json
       if boolean(v["view"]) == true { probe["view"] = self.eyes.view(act, look) }
       self.probed = (self.jobs, act, look, ns) // as old as the look: the screen may change while a picture is taken
@@ -355,6 +358,7 @@ final class Helper {
   private func act(_ v: Json, _ run: Run) throws -> Json {
     let act = try Act(v["act"])
     guard let expect = v["expect"] as? String, !expect.isEmpty else { throw bad("The action has no expected target.") }
+    if act.verb == .clear { return try clear(act, expect, run) }
     // Sent when the verdict also stood on what is around the target; without it a change there is fine.
     let around = v["around"] as? String
     guard v["around"] == nil || around?.isEmpty == false else { throw bad("What is around the target cannot be empty.") }
@@ -488,6 +492,19 @@ final class Helper {
       e.began = hands.began || over
       throw e
     }
+  }
+
+  private func clearing(_ run: Run) -> Clearing {
+    Clearing(world.places, actions: BehindCalls.macOS.actions, words: closingWords(notificationWords(), languages: Locale.preferredLanguages)) { [brake] in try brake.check(run) }
+  }
+  /// `typed`: how many are gone.
+  private func clear(_ act: Act, _ expect: String, _ run: Run) throws -> Json {
+    try ready(run)
+    try noQuestion()
+    let step = clearing(run)
+    guard try step.probe()["hash"] as? String == expect else { throw Refused(.changed, "The screen changed.") }
+    do { try step.run() } catch var e as Refused { e.began = step.began; e.typed = step.closed; throw e }
+    return answer(step.closed > 0 ? nil : .sent, act, typed: step.closed)
   }
 
   /// The real state; tells the dashboard when it differs from the last one.

@@ -45,6 +45,7 @@ enum Deed {
       self = .goal(goal)
     case .choose: self = .choose(act.path)
     case .drag, .hover, .draw, .window, .file: throw frontOnly // a window is changed in Windows.swift
+    case .clear: throw bad("Notifications are cleared in Clear.swift.")
     }
   }
 }

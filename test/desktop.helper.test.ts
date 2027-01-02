@@ -170,6 +170,34 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
     for (const i of [1, 2, 4, 5, 6, 7, 8, 9, 10]) expect(Object.keys(out).some((name) => name.startsWith(`H${i} `))).toBe(true); // a Dock and menu bar that hide; a shown one is the cases above
   }, 65_000);
 
+  test("all notifications are closed by their own action, and what stays is counted, on a made-up Notification Center", () => {
+    const p = Bun.spawnSync([trial, `${MARKER}-clear`], { timeout: 60_000 });
+    const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
+    expect(Object.entries(out).filter(([, ok]) => !ok).map(([name]) => name)).toEqual([]);
+    for (const i of [1, 2, 3, 4, 5, 6, 7]) expect(Object.keys(out).some((name) => name.startsWith(`${i} `))).toBe(true); // each case of the plan that is the helper's
+    expect(p.stderr.toString()).toBe("");
+  }, 65_000);
+
+  test("clear is judged first, goes on while the owner works, sends no input and leaves no word of a notification", async () => {
+    flag("notifications"); // a made-up Notification Center: nothing here may reach the real one
+    const p = await start(), h = await dial(), act = { verb: "clear", snap: "notifications" }, behind = { pid: 0, windowId: 0 };
+    const probe = async () => (await h.call<any>("probe", { act, behind })).probe;
+    const before = await probe();
+    expect(before).toMatchObject({ app: "Notification Centre", bundleId: "com.apple.notificationcenterui", notifications: 3, title: "" });
+    expect(JSON.stringify(before)).not.toContain("Secret");
+    expect(await h.code("act", { act, behind })).toBe("bad-input");
+    expect(await h.code("act", { act, behind, expect: "h1" })).toBe("changed");
+    const cleared = h.call<any>("act", { act, behind, expect: before.hash });
+    await Bun.sleep(200);
+    p.kill("SIGUSR1"); // his hand
+    expect(await cleared).toEqual({ outcome: "done", typed: 2 });
+    expect(await probe()).toMatchObject({ hash: before.hash, spot: before.spot, notifications: 1 });
+    expect(await h.call<any>("act", { act, behind, expect: before.hash })).toEqual({ outcome: "sent", typed: 0 });
+    expect(posted()).toEqual([]);
+    flag("locked");
+    expect(await h.code("probe", { act, behind })).toBe("locked");
+  }, 15_000);
+
   test("the badges in the Dock are read, and what could not be read is never told as no badge, on a made-up Dock", () => {
     const p = Bun.spawnSync([trial, `${MARKER}-badges`], { timeout: 60_000 });
     const out = JSON.parse(p.stdout.toString()) as Record<string, boolean>;
@@ -295,7 +323,7 @@ describe.skipIf(process.platform !== "darwin")("the helper's own logic", () => {
 
   test("answers hello, acts, and ends soon after the connection", async () => {
     const p = await start(), h = await dial();
-    expect(h.greeting).toEqual({ version: "trialversion", speaks: 3, grants: { ax: true, screen: true }, stopped: false });
+    expect(h.greeting).toEqual({ version: "trialversion", speaks: 4, grants: { ax: true, screen: true }, stopped: false });
     expect(await h.call<any>("see", { image: false })).toEqual({ snap: { id: "s1", nodes: [] } });
     expect(await h.code("act", click)).toBe("ok");
     expect(posted().map((e) => e.type)).toEqual([5, 1, 2]);

@@ -190,7 +190,7 @@ final class Hands {
         try still(n > 0); try key(c.code, c.flags, run); typed += 1
       }
     case .type: try proveInPlace(run); try type(act.text, run, still)
-    case .set, .select, .pick, .choose, .window, .file: throw Refused(.helper, "The engine does this, not the pointer.")
+    case .set, .select, .pick, .choose, .window, .file, .clear: throw Refused(.helper, "The engine does this, not the pointer.")
     }
   }
 
