@@ -1,1 +1,0 @@
-**Follow an answer as it is read aloud.** The message itself is marked, comes to the middle of the chat and carries Pause and Stop, with the spoken words lit; the speaker icon beside Copy reads any answer aloud. The floating subtitle is gone. [Open Workspace](#/workspace)

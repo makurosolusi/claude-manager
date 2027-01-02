@@ -1,1 +1,0 @@
-Hands-free on your Mac no longer reports things nobody checked, and a job stops by itself when nobody asks about it for a minute. A job also no longer takes what was already in the window for its own work.

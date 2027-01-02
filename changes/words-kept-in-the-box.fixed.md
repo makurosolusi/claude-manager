@@ -1,1 +1,0 @@
-Words you speak are no longer lost when they cannot be sent. After a call they go by themselves once the dashboard is back; words dictated on another page stand in that chat's message box when you open it. The reason is told in your language.

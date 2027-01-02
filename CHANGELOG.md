@@ -6,6 +6,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.40.0] - 2027-01-02
+
+### Added
+- **Answer at once.** Right after you send a message, the chat says what the manager looks at first, so you never wait in silence; the full answer follows as always.
+- Hands-free on your Mac can close all notifications at once: ask an agent to "close all notifications" and it does so without a question, then tells you how many it closed: [Open Hands-free](#/desktop)
+- **A Connection card beside the chat shows how much of your tokens is used.** It keeps itself up to date, with what is left, how fast it goes and when it runs out.
+- **Agents finish a whole job on your Mac in one go.** An agent says what must be reached, and Hands-free looks, works and checks until it is done, in about half the time. You still watch, get asked before anything risky, and can stop it. [Open Hands-free](#/desktop)
+- **A Machine card beside the chat shows how busy your computer is.** It says how much processor and memory are used, why only so many helpers run, and what is making it slow.
+- **Videos start right away, and sound has its own player.** A video in the chat plays while it loads, also on a slow connection. Sound gets a wave to move through, 10 seconds back and forward, speed, volume, repeat and download.
+- A long text you paste in the chat box becomes a card you can open, edit and send, instead of filling the box.
+- **Call your manager by voice.** Press the ear button in the message box (or Alt+Shift+H), then say "hai manager", or just "manager" after a pause, however you pronounce it, and your request: it is sent for you. While the ear is on, the answers in the chat you look at are read aloud. <!-- highlight -->
+- **Every open card beside the chat can be made taller or shorter by dragging its bottom edge.** Double-click the edge to let it size itself again.
+
+### Changed
+- **A big picture in chat or in a note is now made smaller for you instead of being refused.** Screenshots and photos up to 50 MB just go through; a very large GIF arrives as a still picture.
+- The browser no longer asks again about a click you ordered yourself: when your own message to the chat asked for exactly that, such as deleting old drafts, the click runs without a question and the history says "You had ordered it"; an order for one thing counts once, after your No only a newer message counts, and password fields and paying always ask, now also top up, transfer, withdraw and place order: [Open Browser](#/browser)
+- The Team card of a chat reads only what its bots cost, so the dashboard no longer pauses every half minute in a long chat.
+- The dashboard opens faster: the chat is there first, and the cards of the right panel load right behind it.
+- **Hands-free gets through its work without stopping to doubt itself.** A click or key that went out counts as done, and your agent looks at the window afterwards to see what came of it. Texts, sliders and boxes are still checked.
+- Hands-free on your Mac no longer asks again about what you ordered yourself: with the default choice, sending, deleting and other risky steps now go without a question when your own message asked for exactly that, also choosing the file you told it to send; paying always asks, and "Every risky step" brings every question back: [Open Hands-free](#/desktop)
+- Windows an agent opened on your Mac for a trial no longer stay open unnoticed: the agent now has to say whether it was a trial, which closes them, or whether you asked for them, and its chat is reminded when it forgets: [Open Hands-free](#/desktop)
+- **Mouse & keyboard is now called Hands-free.** The page, its switches and your permissions stay as they were. [Open Hands-free](#/desktop)
+- **Hands-free moves from step to step without waiting for nothing.** It starts with the first step its agent writes, no longer takes a flickering pixel for a page that is still loading, and looks at the window once instead of twice.
+- **One click on the Hands-free page is enough.** "Almost never", "Allow again" and Yes to an agent's question now count at once on your Mac, without a second card to confirm. [Open Hands-free](#/desktop)
+- **Hands-free lists your open windows at once.** An agent that only needs to know what is open no longer waits for pictures of the whole screen.
+- **More helpers work at the same time when your processor has room.** The limit now looks at how busy the cores really are, not only at how much work is waiting in line.
+- **The Overview, Projects, Roles, Sessions and Tools pages open several times faster with a long history.** Adding up the whole history held the rest of the app for up to a second each time; now it takes about a tenth of that, with the same numbers.
+- **Stops patching sooner.** When you say the work goes in circles or became complicated, the manager has to think again with the internet before more changes are made.
+- While a manager speaks, Pause and Stop stand in the message box beside the microphone, with the manager's name, instead of floating over the chat; on other pages they are at the bottom of the window. A voice not yet heard can be skipped. Voice messages now stand above the message box instead of over the answer.
+- While a chat's memory is being tidied, a small moving scene with your manager's face now shows what is happening and for how long, and you can keep writing.
+- **Every bubble in the chat says what it is about.** Notes, answers, steps, hand-off cards and proof cards carry the name of their request, and a click on it opens the request. When it isn't certain, a text says "Topic not named" instead of guessing. [Open Workspace](#/workspace)
+- **Spoken replies sound more like a person.** The voice on your computer is calmer and fuller, rests where a person would, and your manager writes what you hear the way people talk.
+- **Follow an answer as it is read aloud.** The message itself is marked, comes to the middle of the chat and carries Pause and Stop, with the spoken words lit; the speaker icon beside Copy reads any answer aloud. The floating subtitle is gone. [Open Workspace](#/workspace)
+- **Spoken answers are no longer cut short.** With spoken replies on, your manager now answers as fully as in writing, so you don't have to ask again.
+
+### Fixed
+- **The app runs at full speed on a Mac.** macOS treated it as background work and held back its processor and disk time, so pages, chats and Hands-free were slower than the Mac is.
+- **The app no longer pauses while a long chat is open.** Clicks, keys and live pages could wait up to a second, several times a minute, because the whole history was added up again every second.
+- In a manager chat the floating companion face moves out of the way of links, buttons, your messages and the lines under them.
+- Hands-free on your Mac tells your agent that a window looks the same only when nothing in its picture changed, and it waits for a menu it just chose from to close before it looks again.
+- Hands-free on your Mac no longer reports things nobody checked, and a job stops by itself when nobody asks about it for a minute. A job also no longer takes what was already in the window for its own work.
+- Hands-free keeps to the window it was shown, from the first step of an answer to the last. When another program comes to the front in between, it stops and looks again; before, text could be typed into that program.
+- **A manager's check of a report counts in very long chats too.** It was asked for the same check again at every turn, because the app stopped reading before the end of the chat.
+- Words you say after half a minute of silence are heard completely again, in a voice conversation and when you call your manager.
+- **The read-aloud button is always there.** It no longer shows up late after you open a chat, also when the app is busy or restarting.
+- **Long sentences are no longer skipped when an answer is read aloud.** With this computer's own voice, any sentence of more than about nine seconds was silently left out; now every sentence and every table row is read.
+- Replies read aloud now come out where you sit: an open dashboard page always reads them, also right after a reload or while it is hidden, and this Mac speaks by itself only when no page is open. While you watch this Mac's screen from another computer, a dashboard open elsewhere reads them; if there is none and that computer is linked to this one, they play there by themselves, with nothing to open or set.
+- Words you speak are no longer lost when they cannot be sent. After a call they go by themselves once the dashboard is back; words dictated on another page stand in that chat's message box when you open it. The reason is told in your language.
+
 ## [3.39.0] - 2027-01-01
 
 ### Added

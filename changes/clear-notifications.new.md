@@ -1,1 +1,0 @@
-Hands-free on your Mac can close all notifications at once: ask an agent to "close all notifications" and it does so without a question, then tells you how many it closed: [Open Hands-free](#/desktop)

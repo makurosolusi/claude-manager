@@ -1,1 +1,0 @@
-**Videos start right away, and sound has its own player.** A video in the chat plays while it loads, also on a slow connection. Sound gets a wave to move through, 10 seconds back and forward, speed, volume, repeat and download.

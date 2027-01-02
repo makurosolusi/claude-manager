@@ -1,1 +1,0 @@
-**Hands-free moves from step to step without waiting for nothing.** It starts with the first step its agent writes, no longer takes a flickering pixel for a page that is still loading, and looks at the window once instead of twice.

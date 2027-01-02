@@ -1,1 +1,0 @@
-Hands-free keeps to the window it was shown, from the first step of an answer to the last. When another program comes to the front in between, it stops and looks again; before, text could be typed into that program.
