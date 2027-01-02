@@ -48,6 +48,13 @@ test("a change selects the rule tests that read every file: a page's, all code's
   expect(mapTests(repo, ["changes/README.md"]).tests).toEqual(["test/changes.links.test.ts"]);
 });
 
+test("a change selects the shipped-words rule, and a changed prompt the pinned manager file", () => {
+  expect(alsoRunFor(["src/web/lib/machine.card.ts"]).map((a) => a.test)).toContain("test/context.nudge.test.ts");
+  for (const f of ["src/roles/prompts/manager.prompt.ts", "src/roles/roles.render.ts"]) {
+    expect(mapTests(repo, [f]).tests).toContain("test/install.divisions.test.ts");
+  }
+});
+
 test("every test an entry names exists", () => {
   expect(ALSO_RUN.flatMap((e) => e.tests).filter((t) => !existsSync(join(repo, t)))).toEqual([]);
 });

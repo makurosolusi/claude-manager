@@ -10,6 +10,8 @@ import { listenVoice } from "../src/web/lib/voice.keys.ts";
 import { resetSpeechStop } from "../src/web/lib/voice.stop.ts";
 import { setHeld } from "../src/web/lib/held.client.ts";
 import { resetSubtitles } from "../src/web/lib/subtitle.store.ts";
+import type { RepliesState } from "../src/web/lib/voice.replies.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 
 // Fake browser parts for the conversation loop's tests: a hand-driven clock and timers, a fake mic (getUserMedia, MediaRecorder, an
 // analyser whose level the test sets), a fake AudioContext whose reply sources end only when the test says so, and a fake dashboard
@@ -191,6 +193,9 @@ export class El { srcObject: unknown = null; playing = false; async play() { thi
 
 // ---- dashboard ------------------------------------------------------------------------------------------------------------------
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+/** What the server answers for the replies of all chats, here with `on` as the one chat read aloud. */
+const repliesState = (on: string | null): RepliesState & { telegram: null } =>
+  ({ web: on ? { [on]: { on: true, at: 1, by: "owner" } } : {}, telegram: null, ready: true, why: null });
 async function fakeFetch(input: unknown, init?: RequestInit): Promise<Response> {
   const url = String(input);
   fx.fetched.push(url);
@@ -201,10 +206,10 @@ async function fakeFetch(input: unknown, init?: RequestInit): Promise<Response> 
     if (init?.method === "PUT") {
       fx.puts.push(JSON.parse(String(init.body)));
       if (fx.putGate) await fx.putGate;
-      return fx.putFail ? json({ error: "refused" }, 500) : json({ state: null });
+      const put = fx.puts.at(-1) as { managerId: string; on: boolean };
+      return fx.putFail ? json({ error: "refused" }, 500) : json({ state: repliesState(put.on ? put.managerId : null) });
     }
-    const web = fx.repliesOn ? { [M]: { on: true, at: 1, by: "owner" } } : {};
-    return fx.repliesFail ? json({ error: "down" }, 500) : json({ state: { web, telegram: null, ready: true, why: null } });
+    return fx.repliesFail ? json({ error: "down" }, 500) : json({ state: repliesState(fx.repliesOn ? M : null) });
   }
   if (url === "/api/speech/transcribe") { if (fx.transcribeGate) await fx.transcribeGate; return fx.transcribeFail ? json({ ...fx.transcribeFail, notice: null }, 422) : json({ text: fx.transcript }); }
   if (url === "/api/speech/voice") {
@@ -223,6 +228,7 @@ export function useConversationFakes(): void {
     Object.assign(fx, { now: 1_000_000, level: QUIET, lift: 1, latency: 0, deviceEars: new Set(), inputs: ["Built-in"], peers: [], pairs: true, streams: [], recs: [], sources: [], contexts: [], puts: [], fetched: [],
       transcript: "hello there", transcribeGate: null, transcribeFail: null, repliesFail: false, repliesOn: false, putFail: false, putGate: null, resumeHangs: false, settings: [...DEFAULT_SETTINGS], liveHere: "waiting", device: "mic-1", voice: NO_PRINT });
     timers = [];
+    closeManagersSocket(); // an earlier file's static render leaves it open, and its reconnect would fire on this test's clock
     resetCuePrefs();
     resetBargeIn();
     resetEndOnLeave();

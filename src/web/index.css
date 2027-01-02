@@ -14,6 +14,7 @@
 @import "./status.bar.css";
 @import "./chat.found.css";
 @import "./reading.css";
+@import "./card.fade.css";
 
 /* `dark:` = OS dark unless the user picked light, or an explicit dark choice. */
 @custom-variant dark {
@@ -24,19 +25,6 @@
   }
   &:where(:root[data-theme="dark"] *) {
     @slot;
-  }
-}
-
-/* A widget card's body of a set height: its content fades out at an edge that hides more of it (`useScrollEdges` marks the edge). */
-@utility card-scroll-fade {
-  --fade-top: 0px;
-  --fade-bottom: 0px;
-  mask-image: linear-gradient(transparent min(8px, var(--fade-top)), black var(--fade-top), black calc(100% - var(--fade-bottom)), transparent calc(100% - min(8px, var(--fade-bottom))));
-  &[data-above] {
-    --fade-top: 40px;
-  }
-  &[data-below] {
-    --fade-bottom: 40px;
   }
 }
 

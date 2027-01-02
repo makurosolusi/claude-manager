@@ -254,6 +254,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/voice/seen", reason: "dashboard only: the open tab tells the host the owner is here and sound can play; it is the owner's own presence, which an agent must not report" },
   { method: "POST", path: "/api/voice/stop", reason: "owner only, dashboard only: the owner cut a spoken reply short in a tab (talked over it, Space, Esc or a tap), so the host stops the rest of it in every tab; an agent has no sound to stop" },
   { method: "POST", path: "/api/voice/read", reason: "owner only, dashboard only: the owner's own press that has one answer read aloud to him; an agent asks through the speak tool instead, which has its own limits" },
+  { method: "POST", path: "/api/voice/greet", reason: "owner only, dashboard only: the short greeting clip after the owner's spoken call; an agent has no call to answer" },
   { method: "PUT", path: "/api/voice/replies", reason: "owner only, dashboard only: the chip in the chat header turns voice replies on or off for one conversation; an agent asks through the speak tool instead, which has its own limits" },
   { method: "DELETE", path: "/api/speech/key/:id", reason: "owner only, dashboard only: the owner's own removal of a saved key of a voice service that is no longer used (Settings › Voice)" },
   { method: "POST", path: "/api/speech/try/listen", reason: "owner only, dashboard only: Try it writes down the owner's own clip on this computer; an agent has no microphone to speak for the owner" },

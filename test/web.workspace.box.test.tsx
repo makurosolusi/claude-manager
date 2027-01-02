@@ -7,6 +7,7 @@ import * as chips from "../src/web/components/workspace.chips.tsx";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { setOverrides } from "../src/web/lib/shortcuts.keys.ts";
+import { beginRead, hostTooOld, resetRepliesStore } from "../src/web/lib/voice.replies.store.ts";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
 import * as model from "../src/web/lib/workspace.model.ts";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
@@ -43,8 +44,8 @@ const options = (over: Partial<Options> = {}) => renderToStaticMarkup(createElem
 } as Options));
 
 describe("E1: one Options button on a phone", () => {
-  test("the box has +, camera, mic, conversation, the call's ear, and Send; nothing else", () => {
-    expect(onScreen(box())).toEqual(["Add files", "Take a screenshot", "Talk", "Conversation", "Call the manager", "Send message"]);
+  test("the box has +, camera, mic, conversation, the call's ear, voice replies, the phone's arrow and Send; nothing else", () => {
+    expect(onScreen(box())).toEqual(["Add files", "Take a screenshot", "Talk", "Conversation", "Call the manager", "Voice replies: off", "More ways to use your voice", "Send message"]);
   });
 
   test("the button writes what matters, its name says all of it", () => {
@@ -76,10 +77,16 @@ describe("E1: one Options button on a phone", () => {
 
 describe("E2 and E3: the voice buttons", () => {
   test("one mic to dictate, conversation beside it and no menu for it alone", () => {
-    const html = box();
-    expect(html).not.toContain('aria-label="Conversation: talk back and forth"');
-    expect(html.match(/aria-label="Talk"/g)).toHaveLength(1);
-    expect(onScreen(html)).toContain("Conversation");
+    hostTooOld(beginRead()); // a host without voice replies: conversation is alone
+    try {
+      const html = box();
+      expect(html).not.toContain('aria-label="Conversation: talk back and forth"');
+      expect(html.match(/aria-label="Talk"/g)).toHaveLength(1);
+      expect(onScreen(html)).toContain("Conversation");
+      expect(onScreen(html)).not.toContain("More ways to use your voice");
+    } finally {
+      resetRepliesStore();
+    }
   });
 
   test("without a running conversation or a chat to talk to, the button only dictates", () => {

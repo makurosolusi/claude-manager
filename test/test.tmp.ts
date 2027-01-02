@@ -8,9 +8,18 @@ export const KEEP_TEST_TMP_ENV = "CM_KEEP_TEST_TMP";
 /** Short on purpose: macOS caps a unix socket path at 103 bytes and tests nest sockets inside this folder. */
 export const RUN_DIR_PREFIX = "cm-r-";
 
+/** A longer temp path leaves too little of the 103 bytes for a socket; macOS's default under /var/folders has 49. */
+const TMP_MAX_CHARS = 30;
+const SHORT_TMP = "/tmp";
+
+/** Where the run folder goes: `tmp`, or /tmp when `tmp` is too long for sockets (Windows has no such limit here). */
+export function runBase(tmp: string, platform: NodeJS.Platform = process.platform): string {
+  return platform !== "win32" && tmp.length > TMP_MAX_CHARS ? SHORT_TMP : tmp;
+}
+
 /** Makes the one folder a test process keeps all its temp dirs in, and points TMPDIR at it so os.tmpdir() lands there. */
 export function createRunDir(env: NodeJS.ProcessEnv = process.env): string {
-  const dir = mkdtempSync(join(tmpdir(), RUN_DIR_PREFIX));
+  const dir = mkdtempSync(join(runBase(tmpdir()), RUN_DIR_PREFIX));
   env.TMPDIR = dir;
   return dir;
 }

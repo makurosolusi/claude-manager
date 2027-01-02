@@ -36,7 +36,12 @@ export const ALSO_RUN: AlsoRun[] = [
   {
     why: "rules all code keeps: file access, paths, windows opened, commands named, what the command line can do",
     files: ["src/**/*.ts", "src/**/*.tsx"],
-    tests: ["test/fs.guard.test.ts", "test/path.real.test.ts", "test/tcc.protected.test.ts", "test/chat.window.spawns.test.ts", "test/cli.hints.test.ts", "test/control.parity.test.ts", "test/host.say.test.ts"],
+    tests: ["test/fs.guard.test.ts", "test/path.real.test.ts", "test/tcc.protected.test.ts", "test/chat.window.spawns.test.ts", "test/cli.hints.test.ts", "test/control.parity.test.ts", "test/host.say.test.ts", "test/context.nudge.test.ts"],
+  },
+  {
+    why: "the installed manager and agent files, pinned byte for byte",
+    files: ["src/roles/*.ts", "src/roles/prompts/*.ts"],
+    tests: ["test/install.divisions.test.ts"],
   },
   {
     why: "links in the release notes open a page",

@@ -110,7 +110,7 @@ already (" because memory was short" / " karena RAM kurang", " because the proce
 
 | When | English | Indonesian |
 |---|---|---|
-| `cpuPct` ≥ 90 or the processor's level is bad | The processor is full; <who> uses the most. | Prosesor penuh; <siapa> paling banyak memakainya. |
+| `cpuPct` ≥ 90 or the processor's level is bad | The processor is at its limit; <who> uses the most. | Prosesor penuh; <siapa> paling banyak memakainya. |
 | memory level warn or bad | Memory is almost full, so the Mac uses the disk instead: that is slow. | RAM hampir penuh, jadi sebagian memakai disk: itu lambat. |
 | disk level warn or bad | The disk is almost full: <left> free. | Disk hampir penuh: kosong <sisa>. |
 | none | The machine is not slow now. If an answer takes long, this machine is not why. | Mesin tidak sedang lambat. Kalau jawaban terasa lama, penyebabnya bukan mesin ini. |

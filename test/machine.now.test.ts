@@ -1,7 +1,8 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import type { PsRow, RowsResult } from "../src/machine/process.scan.ts";
 import { runningFilePath } from "../src/policy/worker.governor.ts";
 import { heldFilePath } from "../src/policy/worker.held.ts";
@@ -83,27 +84,45 @@ describe("helpers", () => {
 });
 
 describe("who uses it", () => {
-  test("a program's name never carries a path or an argument", () => {
+  test("a program's name never carries a path or an argument", async () => {
     const files = new Set(["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/opt/my tools/bin/run"]);
-    const name = (c: string) => programName(c, (p) => files.has(p));
-    expect(name("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --token abc")).toBe("Google Chrome");
-    expect(name("/opt/my tools/bin/run /secret/file")).toBe("run");
-    expect(name("/gone/bin/tool --password x")).toBe("tool");
-    expect(name("node /home/x/script.js")).toBe("node");
-    expect(name("-zsh")).toBe("zsh");
-    expect(name("[kworker/0:1]")).toBe("kworker");
-    expect(name("(tsc)")).toBe("tsc");
-    expect(name("(Google Chrome Helper)")).toBe("Google Chrome Helper");
-    expect(name("(Google Chrome Helper (Renderer))")).toBe("Google Chrome Helper (Renderer)");
-    expect(name("(Google Chrome He")).toBe("Google");
-    expect(name("()")).toBe("");
+    const name = (c: string) => programName(c, async (p) => files.has(p));
+    expect(await name("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --token abc")).toBe("Google Chrome");
+    expect(await name("/opt/my tools/bin/run /secret/file")).toBe("run");
+    expect(await name("/gone/bin/tool --password x")).toBe("tool");
+    expect(await name("node /home/x/script.js")).toBe("node");
+    expect(await name("-zsh")).toBe("zsh");
+    expect(await name("[kworker/0:1]")).toBe("kworker");
+    expect(await name("(tsc)")).toBe("tsc");
+    expect(await name("(Google Chrome Helper)")).toBe("Google Chrome Helper");
+    expect(await name("(Google Chrome Helper (Renderer))")).toBe("Google Chrome Helper (Renderer)");
+    expect(await name("(Google Chrome He")).toBe("Google");
+    expect(await name("()")).toBe("");
+  });
+
+  test("the real look at a path finds a file with spaces in it, not a folder or a missing one", async () => {
+    const dir = join(tmpdir(), "my tools");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "my run"), "");
+    expect(await programName(`${dir}/my run --token abc`)).toBe("my run");
+    // No prefix is a file (the folder included): the first word is the path.
+    expect(await programName(`${dir}/gone run`)).toBe("my");
+  });
+
+  test("one reading looks at each path once, also when commands differ only in arguments", async () => {
+    const looked: string[] = [];
+    await read({
+      rows: async () => ({ supported: true, rows: [row(60, 1, "/x/my app --a", 80), row(61, 1, "/x/my app --b", 80)] }),
+      isFile: async (p) => { looked.push(p); return p === "/x/my app"; },
+    });
+    expect(looked).toEqual(["/x/my", "/x/my app"]);
   });
 
   const rows = [row(10, 1, "claude", 80, 500), row(11, 10, "bun test", 160, 900), row(20, 1, "/usr/bin/vim secret.txt", 40, 100), row(21, 1, "idle", 1, 0)];
   const classed = [{ pid: 10, cls: "manager", killable: false } as ProcRow];
 
   test("processor share is of all cores, below a manager is the managers', under 1% is left out", async () => {
-    const out = await read({ rows: async () => ({ supported: true, rows }), classify: async () => classed, isFile: () => false });
+    const out = await read({ rows: async () => ({ supported: true, rows }), classify: async () => classed, isFile: async () => false });
     expect(out.top).toEqual({
       cpu: [{ who: { group: "managers" }, pct: 30 }, { who: { name: "vim" }, pct: 5 }],
       memory: [{ who: { group: "managers" } }, { who: { name: "vim" } }],
@@ -115,7 +134,7 @@ describe("who uses it", () => {
     const out = await read({
       rows: async () => ({ supported: true, rows: [row(30, 1, "own", 80), row(31, 1, "/x/bin/Claude-Manager serve", 40)] }),
       classify: async () => [{ pid: 30, cls: "mcp-orphan", killable: false } as ProcRow],
-      isFile: () => false,
+      isFile: async () => false,
     });
     expect(out.top!.cpu).toEqual([{ who: { group: "self" }, pct: 15 }]);
   });
@@ -127,13 +146,13 @@ describe("who uses it", () => {
       row(42, 1, "/System/Library/CoreServices/RemoteManagement/screensharingd.bundle/Contents/MacOS/screensharingd -debug", 16),
       row(43, 1, "/x/a", 48), row(44, 1, "/x/b", 40), row(45, 1, "/x/c", 32),
     ];
-    const out = await read({ rows: async () => ({ supported: true, rows: parts }), isFile: () => false });
+    const out = await read({ rows: async () => ({ supported: true, rows: parts }), isFile: async () => false });
     expect(out.top!.cpu).toEqual([{ who: { mac: "screen-sharing" }, pct: 11 }, { who: { name: "a" }, pct: 6 }, { who: { name: "b" }, pct: 5 }]);
   });
 
   test("an app of the user's keeps its name, an unknown system program too; an empty command names nobody", async () => {
     const own = [row(50, 1, "/Applications/WindowServer.app/Contents/MacOS/WindowServer", 80), row(51, 1, "/usr/libexec/foo", 40), row(52, 1, "", 160)];
-    const out = await read({ rows: async () => ({ supported: true, rows: own }), isFile: () => false });
+    const out = await read({ rows: async () => ({ supported: true, rows: own }), isFile: async () => false });
     expect(out.top!.cpu).toEqual([{ who: { name: "WindowServer" }, pct: 10 }, { who: { name: "foo" }, pct: 5 }]);
   });
 

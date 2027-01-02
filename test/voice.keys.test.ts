@@ -487,9 +487,16 @@ test("the replies key does what a click on the button does: on, off, or open the
   try {
     const box = chat(true);
     expect(voiceTaker()?.managerId).toBe("m-1");
-    down(S); up(S); // the button is not drawn yet
+    // The button is there from the first paint, before the state is read: a click turns replies on, so the key does too.
+    down(S); up(S);
+    await shows(box, "on, answers are read aloud");
+    await settle();
+    expect(puts).toEqual([true]);
+    down(S); up(S);
     await shows(box, "off");
-    expect(puts).toEqual([]);
+    await settle();
+    expect(puts).toEqual([true, false]);
+    puts.length = 0;
     down(); up(); // dictation: neither this key nor the talk key does anything
     await records(box);
     down(S); up(S);

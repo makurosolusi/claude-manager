@@ -6,7 +6,6 @@ import { VoiceButton } from "../src/web/components/voice.button.tsx";
 import { appendTranscript, fmtClock, keepStream, MIC_MAX_MS, MIC_SAY, micError, micNote, micUnavailable, needsKey, pickMime, sendAudio, stopDue, TRANSCRIBE_PATH, watchLevel } from "../src/web/lib/mic.record.ts";
 import { currentLang, setCurrentLang } from "../src/lang/lang.ts";
 import { secureHint } from "../src/web/lib/secure.context.ts";
-
 /** The SpeechView fields these readiness tests don't look at. */
 const VIEW_REST = { auto: true, saved: { listen: [], speak: [] }, last: { listen: null, speak: null }, monthUsd: 0 };
 
@@ -211,13 +210,12 @@ test("a clip read only now and then is sent whole; one read all along is cut to 
 });
 
 test("the voice button starts off, dictates on a click, and says what a conversation does", () => {
-  const html = renderToStaticMarkup(createElement(VoiceButton, { managerId: "m-1", canConverse: true, canSwitch: true, working: false, send: () => undefined, onText: () => undefined }));
-  expect(html).toContain('aria-label="Conversation"');
+  const html = renderToStaticMarkup(createElement(VoiceButton, { managerId: "m-1", canConverse: true, canSwitch: true, working: false, send: () => undefined, onText: () => undefined }));  expect(html).toContain('aria-label="Conversation"');
   expect(html).toContain('aria-label="Talk"');
   expect(html).not.toContain(" title="); // each button has one tooltip, not the browser's as well
   expect(html).toContain('aria-pressed="false"');
   expect(html).toContain("max-sm:h-11 max-sm:min-w-11"); // 44 px on phones
-  expect(html.match(/<button[^>]*focus-visible:ring-\[3px\]/g)).toHaveLength(3); // a visible focus ring on mic, conversation and the call
+  expect(html.match(/<button[^>]*focus-visible:ring-\[3px\]/g)).toHaveLength(5); // a visible focus ring on mic, conversation, the call, read-aloud and the phone's arrow
   expect(html).not.toContain('role="status"'); // no state label while off
   expect(html).not.toMatch(/aria-label="Talk"[^>]*disabled/);
   expect(CONV_BUTTON_SAY("en").tip).toContain("Esc ends it");

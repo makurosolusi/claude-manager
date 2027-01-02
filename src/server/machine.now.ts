@@ -1,7 +1,7 @@
 // GET /api/machine/now: how busy the machine is, how many helpers fit and who uses it most (docs/plans/machine-card-t2783.md).
 // Cheap on purpose, the card polls it: no `top`, one `ps` per 15 s, and the helper limit is the governor's own.
-import { statSync } from "node:fs";
 import { basename } from "node:path";
+import { safeStat } from "../host/fs.safe.ts";
 import { macPart } from "../machine/mac.parts.ts";
 import { scanProcesses } from "../machine/process.context.ts";
 import { listPsRows, type PsRow, type RowsResult } from "../machine/process.scan.ts";
@@ -25,7 +25,7 @@ export interface NowDeps {
   rows?: () => Promise<RowsResult>;
   /** The classes of this user's processes, as the Machine page knows them. */
   classify?: (rows: PsRow[]) => Promise<ProcRow[]>;
-  isFile?: (path: string) => boolean;
+  isFile?: IsFile;
   now?: () => number;
   /** The governor's own memory readings, used off macOS. */
   memory?: () => GovernorMemory;
@@ -34,16 +34,16 @@ export interface NowDeps {
 type GovernorMemory = Pick<MachineLoad, "availableBytes" | "pressure">;
 const governorMemory = (): GovernorMemory => ({ availableBytes: availableMemory(), pressure: memoryPressure() });
 
-const isFileAt = (path: string): boolean => {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false; // not there or not ours to look at: not the program's path
-  }
+type IsFile = (path: string) => Promise<boolean>;
+
+/** False also when not there or not ours to look at: then it is not the program's path. */
+const isFileAt: IsFile = async (path) => {
+  const stat = await safeStat(path);
+  return stat.ok && stat.value.kind === "file";
 };
 
 /** The program's path out of a `ps` command line: a path with spaces is taken only as far as the first prefix that is a file. */
-function programPath(command: string, isFile: (path: string) => boolean): string {
+async function programPath(command: string, isFile: IsFile): Promise<string> {
   // `ps` shows a process that is ending as "(name)": the name may hold spaces.
   const ending = /^\((.*)\)$/.exec(command)?.[1];
   if (ending !== undefined) return ending;
@@ -51,15 +51,15 @@ function programPath(command: string, isFile: (path: string) => boolean): string
   if (command.startsWith("/")) {
     for (let i = 1; i <= Math.min(words.length, MAX_PATH_WORDS); i++) {
       const prefix = words.slice(0, i).join(" ");
-      if (isFile(prefix)) return prefix;
+      if (await isFile(prefix)) return prefix;
     }
   }
   return words[0]!;
 }
 
 /** The program's own name out of a `ps` command line: its outermost `.app`, else its file name. Never an argument. */
-export function programName(command: string, isFile: (path: string) => boolean = isFileAt): string {
-  return nameOfPath(programPath(command, isFile));
+export async function programName(command: string, isFile: IsFile = isFileAt): Promise<string> {
+  return nameOfPath(await programPath(command, isFile));
 }
 
 function nameOfPath(path: string): string {
@@ -84,7 +84,7 @@ function groupOf(p: ProcRow): Group | null {
 interface Usage { who: Who; cpu: number; rssKb: number }
 
 /** Sums `ps` by who. A process the scan does not know, below a manager, is the managers' (its tests and builds). */
-function sumByWho(rows: readonly PsRow[], classed: readonly ProcRow[], isFile: (path: string) => boolean): Usage[] {
+async function sumByWho(rows: readonly PsRow[], classed: readonly ProcRow[], isFile: IsFile): Promise<Usage[]> {
   const known = new Map(classed.map((p) => [p.pid, p]));
   const parents = new Map(rows.map((r) => [r.pid, r.ppid]));
   const belowManager = (pid: number) => {
@@ -97,15 +97,18 @@ function sumByWho(rows: readonly PsRow[], classed: readonly ProcRow[], isFile: (
     return false;
   };
   const programs = new Map<string, Who>();
-  const programOf = (command: string): Who => {
-    const path = programPath(command, isFile);
+  // Commands that differ only in their arguments share their path: each is looked at once per reading.
+  const looked = new Map<string, Promise<boolean>>();
+  const isFileOnce: IsFile = (path) => looked.get(path) ?? looked.set(path, isFile(path)).get(path)!;
+  const programOf = async (command: string): Promise<Who> => {
+    const path = await programPath(command, isFileOnce);
     const mac = macPart(path);
     if (mac) return { mac };
     const name = nameOfPath(path);
     // The group "self" is shown as "claude-manager", so a program of that name is the same entry.
     return name.toLowerCase() === "claude-manager" ? { group: "self" } : { name };
   };
-  const whoOf = (command: string) => programs.get(command) ?? programs.set(command, programOf(command)).get(command)!;
+  const whoOf = async (command: string) => programs.get(command) ?? programs.set(command, await programOf(command)).get(command)!;
   const sums = new Map<string, Usage>();
   for (const row of rows) {
     // The listing itself, which would otherwise lead its own answer.
@@ -113,7 +116,7 @@ function sumByWho(rows: readonly PsRow[], classed: readonly ProcRow[], isFile: (
     const own = known.get(row.pid);
     const group = own ? groupOf(own) : belowManager(row.pid) ? "managers" : undefined;
     if (group === null) continue;
-    const who: Who = group ? { group } : whoOf(row.command);
+    const who: Who = group ? { group } : await whoOf(row.command);
     if ("name" in who && !who.name) continue;
     const key = "group" in who ? `group:${who.group}` : "mac" in who ? `mac:${who.mac}` : `name:${who.name}`;
     const sum = sums.get(key) ?? sums.set(key, { who, cpu: 0, rssKb: 0 }).get(key)!;
@@ -165,7 +168,7 @@ export function createMachineNow({
         return null;
       }
       const uid = process.getuid?.();
-      return sumByWho(listed.rows, await classify(listed.rows.filter((r) => uid === undefined || r.uid === uid)), isFile);
+      return await sumByWho(listed.rows, await classify(listed.rows.filter((r) => uid === undefined || r.uid === uid)), isFile);
     } catch (err) {
       console.warn(`machine: who uses the machine not read: ${(err as Error).message}`);
       return null;

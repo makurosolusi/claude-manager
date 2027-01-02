@@ -128,7 +128,7 @@ describe("the Machine card", () => {
     await draw(view({ system: system({ cpuPct: null, load: [20, 20, 20] }) }));
     expect(card.meta).toBe("CPU — · RAM 50%");
     expect(card.warn).toBe(false);
-    expect(text()).not.toContain("The processor is full");
+    expect(text()).not.toContain("The processor is at its limit");
     expect(text()).not.toContain("not slow");
   });
 
@@ -138,14 +138,14 @@ describe("the Machine card", () => {
     expect(says(79)).toEqual([{ level: "good", text: expect.stringContaining("not slow") }]);
     expect(says(85)).toEqual([{ level: "warn", text: "The processor is busy; claude-manager uses the most." }]);
     expect(says(85, null)).toEqual([{ level: "warn", text: "The processor is busy." }]);
-    expect(says(92)).toEqual([{ level: "warn", text: "The processor is full; claude-manager uses the most." }]);
+    expect(says(92)).toEqual([{ level: "warn", text: "The processor is at its limit; claude-manager uses the most." }]);
   });
 
   test("slow causes name who, per platform; long names are cut", async () => {
     const name = "n".repeat(90);
     const low = system({ platform: "linux", cpuPct: 95, mem: { totalBytes: 16 * GB, availableBytes: 0.5 * GB, pressure: "normal", swapUsedBytes: 0, swapTotalBytes: 0 } });
     await draw(view({ system: low, top: { cpu: [{ who: { name }, pct: 60 }], memory: [] } }));
-    expect(text()).toContain(`The processor is full; ${name} uses the most.`);
+    expect(text()).toContain(`The processor is at its limit; ${name} uses the most.`);
     expect(text()).toContain("so the computer uses the disk instead");
     expect(markupOf(box)).toContain(`class="truncate" title="${name}"`);
   });

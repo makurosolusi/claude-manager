@@ -26,7 +26,7 @@ export const CARD_SAY = words(
     noHold: "The machine holds none back: the manager has not started more.",
     held: (at: string) => `A helper was held back at ${at}`, heldMemory: " because memory was short", heldCpu: " because the processor was too busy",
     heldWaits: "; the manager waits for one to finish",
-    cpuFull: (who: string | null) => (who ? `The processor is full; ${who} uses the most.` : "The processor is full."),
+    cpuFull: (who: string | null) => (who ? `The processor is at its limit; ${who} uses the most.` : "The processor is at its limit."),
     cpuBusy: (who: string | null) => (who ? `The processor is busy; ${who} uses the most.` : "The processor is busy."),
     memoryFull: (mac: boolean, who: string | null) => `Memory is almost full, so the ${mac ? "Mac" : "computer"} uses the disk instead: that is slow.${who ? ` ${who} uses the most.` : ""}`,
     diskFull: (left: string) => `The disk is almost full: ${left} free.`,

@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { createRunDir, KEEP_TEST_TMP_ENV, removeRunDir, RUN_DIR_PREFIX } from "./test.tmp.ts";
+import { createRunDir, KEEP_TEST_TMP_ENV, removeRunDir, RUN_DIR_PREFIX, runBase } from "./test.tmp.ts";
 
 const made: string[] = [];
 afterEach(() => {
@@ -16,6 +16,15 @@ test("createRunDir makes a prefixed folder and points TMPDIR at it", () => {
   expect(existsSync(dir)).toBe(true);
   expect(basename(dir).startsWith(RUN_DIR_PREFIX)).toBe(true);
   expect(env.TMPDIR).toBe(dir);
+});
+
+test("a temp path too long for sockets gives /tmp; a short one and Windows keep theirs", () => {
+  const macDefault = "/var/folders/ab/cdefghijklmnopqrstuvwxyz012345/T";
+  expect(runBase(macDefault, "darwin")).toBe("/tmp");
+  expect(runBase(`/${"x".repeat(30)}`, "linux")).toBe("/tmp");
+  expect(runBase(`/${"x".repeat(29)}`, "linux")).toBe(`/${"x".repeat(29)}`);
+  expect(runBase("/private/tmp/mine", "darwin")).toBe("/private/tmp/mine");
+  expect(runBase(macDefault, "win32")).toBe(macDefault);
 });
 
 test("the preload's run folder holds this process's temp dirs", () => {

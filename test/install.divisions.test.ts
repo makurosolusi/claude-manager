@@ -17,7 +17,7 @@ const run = async (config: Config) => install(resolveTarget("user"), config);
 const team = (body: string) => [...body.slice(body.indexOf("## Team")).split("\n\n")[0]!.matchAll(/^- \*\*([^*]+)\*\*/gm)].map((m) => m[1]);
 
 /** sha256 of today's manager.md with default config (update only when the manager prompt itself changes on purpose). */
-const MANAGER_MD_SHA = "52ab13b6656ea0a37930384adc3cda98a2fd769c9900b70209b7db8def2ae027"; // re-pinned: critic lessons (065c41b9), option pictures, picture titles (T-1863), briefs that fit the model (T-1901), discussing a matter again (T-1932), thinking again instead of patching (de3ae330b, 517fb0afb), agents ask less (T-2578), light requests first (T-2711)
+const MANAGER_MD_SHA = "6528f8fa3afabdb347cbaab2596991edb1248641b26fdb94faf8936947f3d42f"; // re-pinned: a note per request (T-2764), short notes and named steps (6c2c2d91b),critic lessons (065c41b9), option pictures, picture titles (T-1863), briefs that fit the model (T-1901), discussing a matter again (T-1932), thinking again instead of patching (de3ae330b, 517fb0afb), agents ask less (T-2578), light requests first (T-2711)
 
 describe("install with divisions", () => {
   test("no divisions key: manager.md is byte-identical to the snapshot and no extra files appear", async () => {

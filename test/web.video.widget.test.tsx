@@ -154,6 +154,6 @@ describe("the rest of the dashboard", () => {
 
   test("the widget starts at the top, also over a saved order; once placed it stays", () => {
     expect(orderCards(["work", "needs"]).slice(0, 4)).toEqual(["video", "requests", "work", "needs"]); // My requests, new to that order, stands above Tasks
-    expect(orderCards(["needs", "video"]).slice(0, 3)).toEqual(["needs", "since", "video"]);
+    expect(orderCards(["needs", "connection", "machine", "video"]).slice(0, 5)).toEqual(["needs", "since", "connection", "machine", "video"]);
   });
 });
