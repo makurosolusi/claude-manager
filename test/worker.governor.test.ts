@@ -4,7 +4,7 @@ import { tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { holdReason, governorResult, memoryBound, RUNNING_FRESH_MS, WORKERS_MAX, workerCap } from "../src/policy/worker.governor.ts";
+import { byProcessor, capLimit, holdReason, governorResult, memoryBound, RUNNING_FRESH_MS, WORKERS_MAX, workerCap } from "../src/policy/worker.governor.ts";
 import { HOLD_EPISODE_GAP_MS, readHeld } from "../src/policy/worker.held.ts";
 import { availableMemory, memoryPressure, parseMeminfo, parsePressure, parseVmStat, resetMemoryCache } from "../src/storage/machine.memory.ts";
 import { WorkerRegistry } from "../src/host/workers.registry.ts";
@@ -169,7 +169,7 @@ describe("governor", () => {
       });
       test("a load hold says so, and its hold text does not point to memory", () => {
         file([T0 - 1000]);
-        const r = governorResult(me, {}, T0, busy);
+        const r = governorResult(me, {}, T0, busy, () => null);
         expect(readHeld(MID)?.memoryBound).toBe(false);
         expect(r?.reason).not.toContain("Apps using memory");
       });
@@ -209,6 +209,60 @@ describe("governor", () => {
     test("an unreadable running file allows the launch", () => {
       mkdirSync(join(home, "host", "workers", `${MID}.running.json`), { recursive: true });
       expect(governorResult(me, {}, T0, tight)).toBeNull();
+    });
+    describe("idle cores", () => {
+      const load = (load1: number, over: { availableBytes?: number; pressure?: "critical" } = {}) => () => ({ availableBytes: 4 * GB, load1, cores: 8, ...over });
+      let measured: number;
+      beforeEach(() => { measured = 0; });
+      const cpu = (pct: number | null) => () => (measured++, pct);
+      const decide = (running: number, machine: ReturnType<typeof load>, read: () => number | null) => {
+        file(Array.from({ length: running }, () => T0 - 1000));
+        return governorResult(me, {}, T0, machine, read);
+      };
+      test("a half idle processor lets the launch through despite a long queue", () => {
+        const m = { ...load(10)(), cpuPct: 53, running: 2 };
+        expect([byProcessor(m), workerCap(m)]).toEqual([5, 4]);
+        expect(decide(2, load(10), cpu(53))).toBeNull();
+        expect(measured).toBe(1);
+      });
+      test("a busy processor holds, and the reason names its use", () => {
+        expect(decide(3, load(10), cpu(97))?.reason).toBe("Holding this worker: 3 running, the machine has 4096 MB available, memory pressure unknown and load 10.0 on 8 cores, processor 97% busy (cap 3: the processor allows 3). Wait for one to finish.");
+        expect(readHeld(MID)?.memoryBound).toBe(false);
+      });
+      test("a launch the load lets through is not measured", () => {
+        expect(decide(1, load(10), cpu(97))).toBeNull();
+        expect(measured).toBe(0);
+      });
+      test("no reading, or a failing one, is held exactly as without it", () => {
+        const today = "Holding this worker: 2 running, the machine has 4096 MB available, memory pressure unknown and load 10.0 on 8 cores (cap 2: load allows 2). Wait for one to finish.";
+        expect(decide(2, load(10), cpu(null))?.reason).toBe(today);
+        const lines: string[] = [];
+        const write = process.stderr.write;
+        process.stderr.write = ((s: string) => { lines.push(String(s)); return true; }) as typeof process.stderr.write;
+        try {
+          expect(decide(2, load(10), () => { throw new Error("no cpus"); })?.reason).toBe(today);
+        } finally {
+          process.stderr.write = write;
+        }
+        expect(lines).toEqual(["claude-manager hook: worker governor went by the load alone, processor use not measured: no cpus\n"]);
+      });
+      test("short memory holds at one and measures nothing", () => {
+        for (const over of [{ pressure: "critical" as const }, { availableBytes: 200 * 1024 ** 2 }]) {
+          expect(decide(1, load(0, over), cpu(5))?.reason).toContain("(cap 1: memory is short");
+        }
+        expect(measured).toBe(0);
+      });
+      test("with idle cores, memory becomes the limit that holds", () => {
+        const short = load(11, { availableBytes: 900 * 1024 ** 2 });
+        expect(decide(2, short, cpu(20))?.reason).toContain("(cap 2: memory allows 2 (400 MB each)). Wait for one to finish. The owner can free memory");
+        expect(readHeld(MID)?.memoryBound).toBe(true);
+        expect(capLimit({ ...short(), cpuPct: 20, running: 2 })).toBe("memory");
+      });
+      test("without a load average (load 0, 100% busy) the queue decides", () => {
+        const m = { ...load(0)(), cpuPct: 100, running: 4 };
+        expect(byProcessor(m)).toBe(12);
+        expect(workerCap(m)).toBe(WORKERS_MAX);
+      });
     });
     test("nothing running means no machine read at all", () => {
       let reads = 0;

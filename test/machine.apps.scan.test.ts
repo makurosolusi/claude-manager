@@ -26,7 +26,7 @@ const run = (front = "ASN:0x0-0x2002:\n", over: Record<string, string | Error> =
   return out;
 };
 const idle = { since: NOW - 10 * 3_600_000, last: NOW, lastFront: {} };
-const base = { now: () => NOW, platform: "darwin", run: run(), rows: async () => ROWS, activity: () => idle, load: () => ({ load1: 0.5, cores: 8 }), selfPids: [1] };
+const base = { now: () => NOW, platform: "darwin", run: run(), rows: async () => ROWS, activity: () => idle, load: () => ({ load1: 0.5, cores: 8 }), cpu: async () => null, selfPids: [1] };
 
 beforeEach(() => { resetAppsCache(); calls.length = 0; setPrivacy(false); });
 
@@ -40,6 +40,16 @@ describe("scanApps", () => {
     expect(v.apps.filter((a) => a.protected).map((a) => a.name)).toEqual(["loginwindow", "universalaccessd"]);
     expect(v).toMatchObject({ supported: true, metric: "footprint", ratio: 3 });
     expect(calls.some((c) => c[0] === "top" && c.join(" ") === "top -l 1 -stats pid,mem,cmprs")).toBe(true);
+  });
+
+  test("idle cores raise the cap a long load queue would hold at one", async () => {
+    const roomy = run("ASN:0x0-0x2002:\n", { vm_stat: VM.replace("Pages free: 20000.", "Pages free: 200000.") });
+    const of = async (cpu: number | null) => {
+      resetAppsCache();
+      return (await scanApps({ ...base, run: roomy, load: () => ({ load1: 11, cores: 8 }), cpu: async () => cpu })).cap;
+    };
+    expect(await of(null)).toBe(1);
+    expect(await of(20)).toBe(4);
   });
 
   test("the frontmost app is never suggested", async () => {

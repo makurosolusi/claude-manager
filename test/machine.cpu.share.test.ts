@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { makeCpuShare, type Ticks } from "../src/machine/cpu.share.ts";
+import { cpuShareSync, makeCpuShare, type Ticks } from "../src/machine/cpu.share.ts";
 
 function share(ticks: Ticks[]) {
   const waits: number[] = [];
@@ -32,6 +32,14 @@ describe("processor share", () => {
     const { cpu, waits } = share([t(0, 0), t(40, 100)]);
     expect(await Promise.all([cpu(), cpu()])).toEqual([40, 40]);
     expect(waits).toEqual([300]);
+  });
+
+  test("the blocking read waits 300 ms between two readings, by the same rule", () => {
+    const waits: number[] = [];
+    const of = (ticks: Ticks[]) => cpuShareSync({ read: () => ticks.shift()!, wait: (ms) => void waits.push(ms) });
+    expect(of([t(0, 0), t(97, 100)])).toBe(97);
+    expect(of([t(5, 100), t(5, 100)])).toBeNull();
+    expect(waits).toEqual([300, 300]);
   });
 
   test("ticks that did not move or went back give null", async () => {

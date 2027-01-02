@@ -161,11 +161,12 @@ function helpersOf(sys: SystemView, chat: string | null, now: number, memory: ()
   // Off macOS the governor reads memory its own way (free memory, no PSI), and the limit explained must be its limit.
   // On macOS nothing may be blamed on a number that was not read: unread memory counts as plenty.
   const mem = sys.platform === "darwin" ? { availableBytes: sys.mem.availableBytes ?? Number.POSITIVE_INFINITY, pressure: sys.mem.pressure } : memory();
-  const load: MachineLoad = { ...mem, load1: sys.load[0], cores: sys.cpus || 1 };
   // Only an id of this shape ever becomes part of a path.
   const id = chat && CHAT_ID.test(chat) ? chat : null;
+  const here = id ? countRunning(id, now) : 0;
+  const load: MachineLoad = { ...mem, load1: sys.load[0], cores: sys.cpus || 1, cpuPct: sys.cpuPct, running: here };
   const elsewhere = runningIds().filter((other) => other !== id).reduce((sum, other) => sum + countRunning(other, now), 0);
-  return { fit: workerCap(load), most: WORKERS_MAX, limit: capLimit(load), here: id ? countRunning(id, now) : 0, elsewhere, held: id ? heldOf(id, now) : null };
+  return { fit: workerCap(load), most: WORKERS_MAX, limit: capLimit(load), here, elsewhere, held: id ? heldOf(id, now) : null };
 }
 
 /** The read behind the route; the process list is cached, and one in flight is shared. */

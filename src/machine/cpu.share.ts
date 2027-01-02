@@ -46,3 +46,10 @@ export function makeCpuShare({ read = readTicks, now = Date.now, wait = Bun.slee
 }
 
 export const cpuShare = makeCpuShare();
+
+/** The share over one short span, for a process that cannot await (the hook); it blocks for `SETTLE_MS`. */
+export function cpuShareSync({ read = readTicks, wait = Bun.sleepSync }: { read?: () => Ticks; wait?: (ms: number) => void } = {}): number | null {
+  const from = read();
+  wait(SETTLE_MS);
+  return shareOf(from, read());
+}

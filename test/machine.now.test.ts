@@ -16,8 +16,8 @@ const NOW = Date.parse("2026-12-20T12:00:00.000Z");
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
 
-const sys = (free: number, load: number): SystemView => ({
-  platform: "darwin", cpus: 8, load: [load, 0, 0], cpuPct: 50, sampledAt: "", errors: [], disks: [],
+const sys = (free: number, load: number, cpuPct: number | null = null): SystemView => ({
+  platform: "darwin", cpus: 8, load: [load, 0, 0], cpuPct,sampledAt: "", errors: [], disks: [],
   mem: { totalBytes: 16 * GB, availableBytes: free, pressure: "normal", swapUsedBytes: 0, swapTotalBytes: 0 },
 });
 const row = (pid: number, ppid: number, command: string, cpu = 0, rssKb = 0): PsRow =>
@@ -41,6 +41,16 @@ describe("helpers", () => {
     expect(await of(900 * MB, 2)).toEqual([2, "memory"]);
     expect(await of(200 * MB, 2)).toEqual([1, "memory-short"]);
     expect(await of(3 * GB, 2)).toEqual([4, "most"]);
+  });
+
+  test("idle cores count beside this chat's running helpers; an unread processor changes nothing", async () => {
+    running("mine", 2);
+    const of = async (cpuPct: number | null) => {
+      const { fit, limit, here } = (await read({ system: async () => sys(4 * GB, 10, cpuPct) }, "mine")).helpers;
+      return [fit, limit, here];
+    };
+    expect(await of(53)).toEqual([4, "most", 2]);
+    expect(await of(null)).toEqual([2, "processor", 2]);
   });
 
   test("off macOS the governor's own memory readings decide, not the page's", async () => {

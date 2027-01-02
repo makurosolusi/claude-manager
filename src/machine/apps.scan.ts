@@ -5,6 +5,7 @@ import { readActivity, type AppActivity } from "./apps.activity.ts";
 import { groupApps } from "./apps.group.ts";
 import { compressorRatio, parseFront, parseLsappinfoList, parseTopMem } from "./apps.parse.ts";
 import { rankApps } from "./apps.score.ts";
+import { cpuShare } from "./cpu.share.ts";
 import { listPsRows, type RowsResult } from "./process.scan.ts";
 import { parseVmStat } from "./system.parse.ts";
 import { spawnRunner, type Runner } from "./system.stats.ts";
@@ -23,6 +24,7 @@ export interface AppsOpts {
   rows?: () => Promise<RowsResult>;
   activity?: () => AppActivity | null;
   load?: () => Pick<MachineLoad, "load1" | "cores">;
+  cpu?: () => Promise<number | null>;
   selfPids?: readonly number[];
 }
 
@@ -45,15 +47,15 @@ async function measure(o: AppsOpts, at: number): Promise<AppsView> {
   if ((o.platform ?? process.platform) !== "darwin") return empty(at, false);
   const run = o.run ?? spawnRunner;
   const view = empty(at, true);
-  const [list, front, top, vm, ps] = await Promise.all([
-    run(["lsappinfo", "list"]), run(["lsappinfo", "front"]), run(["top", "-l", "1", "-stats", "pid,mem,cmprs"], TOP_TIMEOUT_MS), run(["vm_stat"]), (o.rows ?? listPsRows)(),
+  const [list, front, top, vm, ps, cpuPct] = await Promise.all([
+    run(["lsappinfo", "list"]), run(["lsappinfo", "front"]), run(["top", "-l", "1", "-stats", "pid,mem,cmprs"], TOP_TIMEOUT_MS), run(["vm_stat"]), (o.rows ?? listPsRows)(), (o.cpu ?? cpuShare)(),
   ]);
   const apps = parseLsappinfoList(list);
   const mem = parseTopMem(top);
   const available = parseVmStat(vm);
   // Fail closed: output we cannot read must never lead to a suggestion.
   if (!apps.length || !mem.size || available === null || ps.error || !ps.rows.length) return { ...view, error: ps.error ? `${NOT_READ} (${ps.error})` : NOT_READ };
-  const load = { ...(o.load?.() ?? { load1: loadavg()[0] ?? 0, cores: cpus().length || 1 }), availableBytes: available };
+  const load = { ...(o.load?.() ?? { load1: loadavg()[0] ?? 0, cores: cpus().length || 1 }), availableBytes: available, cpuPct };
   const activity = (o.activity ?? readActivity)();
   const ratio = compressorRatio(vm);
   const groups = groupApps(apps, ps.rows, mem);
