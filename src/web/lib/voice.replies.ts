@@ -1,20 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 import { words } from "../../lang/lang.ts";
 import type { SocketEvent } from "./managers.socket.ts";
 import { useManagersSocket } from "./use.managers.ts";
 import { VOICE_API } from "./voice.client.ts";
+import { beginRead, frame, hostTooOld, readAnswered, repliesSnapshot, resetRepliesStore, subscribeReplies, switching } from "./voice.replies.store.ts";
 
 // "Voice replies": while on, a manager's answers to the owner are also spoken. Client of /api/voice/replies (src/server/voice.api.ts) and the
-// live `voiceMode` frames. The shapes are defined here, not imported, so the page works against an older host (the chip hides).
+// live `voiceMode` frames; voice.replies.store.ts keeps what they said. The shapes are defined here, not imported, so the page works against
+// an older host (the button hides).
 
 export const REPLIES_API = `${VOICE_API}/replies`;
 /** The page that says why voice can't be used here. */
 export const VOICE_KEY_HREF = "#/settings/voice";
-/** The note of a mode that switched itself off, and the one line for a voice that can't be used here with its link. */
+/** The note of a mode that switched itself off, the one line for a voice that can't be used here with its link, and a press that failed. */
 export const REPLIES_SAY = words(
-  { idle: "Voice replies turned off after a quiet stretch", setupText: "Voice doesn't work on this computer yet.", setupLink: "See why" },
-  { idle: "Balasan suara dimatikan setelah lama hening", setupText: "Suara belum berfungsi di komputer ini.", setupLink: "Lihat alasannya" },
+  { idle: "Voice replies turned off after a quiet stretch", setupText: "Voice doesn't work on this computer yet.", setupLink: "See why", failed: "Voice replies could not be switched. Please try again." },
+  { idle: "Balasan suara dimatikan setelah lama hening", setupText: "Suara belum berfungsi di komputer ini.", setupLink: "Lihat alasannya", failed: "Balasan suara belum berhasil diganti. Silakan coba lagi." },
 );
 const ANY = "*";
 const FORBIDDEN = 403;
@@ -26,22 +28,14 @@ export interface VoiceModeFrame { type: "voiceMode"; id: string; managerId: stri
 /** What the chip knows about one conversation; `null` for the whole thing means "hide": the host does not know voice replies. */
 export interface RepliesView { on: boolean; ready: boolean; why: string | null; /** The mode switched itself off after a quiet stretch (until the owner closes the note or it is on again). */ idle: boolean }
 
-/** The view of `managerId` from the host's state. */
-export const viewOf = (s: RepliesState, managerId: string): RepliesView => ({ on: s.web[managerId]?.on === true, ready: s.ready, why: s.why, idle: false });
-
-/** One live frame applied; frames for another conversation (or Telegram) change nothing. */
-export function applyFrame(v: RepliesView | null, ev: unknown, managerId: string): RepliesView | null {
-  const f = ev as Partial<VoiceModeFrame> | null;
-  if (!f || f.type !== "voiceMode" || f.scope !== "web" || f.managerId !== managerId || typeof f.on !== "boolean") return v;
-  return { on: f.on, ready: f.ready !== false, why: v?.why ?? null, idle: !f.on && f.reason === "idle" };
-}
+interface RepliesAnswer { state: RepliesState | null; hostDown?: boolean; hostOld?: boolean }
 
 async function pageToken(): Promise<string | null> {
   return (getSession() ?? (await loadSession())).token;
 }
 
-/** GET /api/voice/replies; null when the host is stopped or too old to know it. */
-export async function getReplies(signal?: AbortSignal): Promise<RepliesState | null> {
+async function readReplies(signal?: AbortSignal): Promise<RepliesAnswer> {
+  const read = beginRead();
   const once = async () => {
     const token = await pageToken();
     return fetch(REPLIES_API, { signal, cache: "no-store", headers: token ? { "X-CM-Token": token } : {} });
@@ -52,7 +46,74 @@ export async function getReplies(signal?: AbortSignal): Promise<RepliesState | n
     res = await once();
   }
   if (!res.ok) throw new Error(`GET ${REPLIES_API} failed (${res.status})`);
-  return ((await res.json()) as { state: RepliesState | null }).state;
+  const answer = (await res.json()) as RepliesAnswer;
+  if (answer.state) readAnswered(read, answer.state);
+  else if (!answer.hostDown) hostTooOld(read);
+  return answer;
+}
+
+/** GET /api/voice/replies; null when the host is stopped or too old to know it. */
+export async function getReplies(signal?: AbortSignal): Promise<RepliesState | null> {
+  return (await readReplies(signal)).state;
+}
+
+/** A read without an answer for this long is given up. */
+const READ_MS = 10_000;
+/** The waits before a failed read is asked again; the last one repeats. */
+const AGAIN_MS = [1000, 2000, 4000, 8000, 15_000];
+type Later = (fn: () => void, ms: number) => () => void;
+const LATER: Later = (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); };
+
+// One reader for the page, however many show the state.
+let later = LATER;
+let readers = 0;
+let reading: AbortController | null = null;
+let again = false; // asked for while a read was under way
+let retry: (() => void) | null = null;
+let failures = 0;
+let warned = false;
+
+function stopRetry(): void {
+  retry?.();
+  retry = null;
+}
+
+function ask(managerId: string): void {
+  stopRetry();
+  if (reading) return;
+  const ctrl = (reading = new AbortController());
+  const stopLimit = later(() => ctrl.abort(), READ_MS);
+  const limit = new Promise<never>((_, reject) => ctrl.signal.addEventListener("abort", () => reject(new Error(`no answer in ${READ_MS / 1000} s`))));
+  const ended = (ok: boolean) => {
+    stopLimit();
+    reading = null;
+    if (ok) { failures = 0; warned = false; }
+    const now = again;
+    again = false;
+    if (!readers) return;
+    if (now) ask(managerId);
+    else if (!ok) retry = later(() => ask(managerId), AGAIN_MS[Math.min(failures++, AGAIN_MS.length - 1)]!);
+  };
+  Promise.race([readReplies(ctrl.signal), limit]).then(
+    (answer) => { if (reading === ctrl) ended(!answer.hostDown); },
+    (err: unknown) => {
+      if (reading !== ctrl) return;
+      if (!warned) console.warn(`voice replies: could not read the state of ${managerId}: ${(err as Error).message}`);
+      warned = true;
+      ended(false);
+    },
+  );
+}
+
+/** Tests: as when the page opens; `fake` runs the waits by hand. */
+export function resetRepliesReader(fake: Later = LATER): void {
+  stopRetry();
+  const was = reading;
+  reading = null;
+  was?.abort();
+  later = fake;
+  readers = 0; again = false; failures = 0; warned = false;
+  resetRepliesStore();
 }
 
 /** A request without an answer for this long no longer holds up the next one. */
@@ -71,8 +132,13 @@ export function inTurn<T>(go: () => Promise<T>): Promise<T> {
 }
 
 /** `soft`: an answer that is being read is read to its end. */
-export const putReplies = (managerId: string, on: boolean, soft = false) =>
-  inTurn(() => sendJson<{ state: RepliesState }>("PUT", REPLIES_API, { scope: "web", managerId, on, ...(soft ? { soft } : {}) }, ANY));
+export function putReplies(managerId: string, on: boolean, soft = false): Promise<{ state: RepliesState }> {
+  const wish = switching(managerId, on);
+  return inTurn(() => sendJson<{ state: RepliesState }>("PUT", REPLIES_API, { scope: "web", managerId, on, ...(soft ? { soft } : {}) }, ANY)).then(
+    (r) => { wish.done(r.state); return r; },
+    (err: unknown) => { wish.failed(); throw err; },
+  );
+}
 
 let pressed: (managerId: string, on: boolean) => void = () => undefined;
 /** `fn` hears his own presses, and not what the ear or a Conversation switches. */
@@ -83,55 +149,58 @@ export function switchReplies(managerId: string, on: boolean) {
   return putReplies(managerId, on);
 }
 
-/** Voice replies of one manager chat: read once, then kept live by `voiceMode` frames. `view` is null while unknown or when the host can't do it. */
-export function useVoiceReplies(managerId: string | undefined): { view: RepliesView | null; /** `view` is null only because the read has not ended yet. */ loading: boolean; /** A press here turned replies on, but voice does not work. */ unready: boolean; turnOn: () => void; turnOff: () => void; dismiss: () => void } {
+interface Notes { id: string | undefined; idle: boolean; unready: boolean; failed: boolean }
+const quiet = (id: string | undefined): Notes => ({ id, idle: false, unready: false, failed: false });
+
+/** Voice replies of one manager chat, from the store. `view` is null without a manager, or when the host is too old to know them. */
+export function useVoiceReplies(managerId: string | undefined): { view: RepliesView | null; /** The host has not answered yet: `view` is what was remembered. */ loading: boolean; /** A press here turned replies on, but voice does not work. */ unready: boolean; /** A press here did not switch. */ failed: boolean; turnOn: () => void; turnOff: () => void; dismiss: () => void } {
   const socket = useManagersSocket();
-  const [view, setView] = useState<RepliesView | null>(null);
-  const [none, setNone] = useState(false); // the read ended without a state: it failed, or the host can't do it
-  const [unready, setUnready] = useState(false);
+  const state = useSyncExternalStore(subscribeReplies, repliesSnapshot, repliesSnapshot);
+  const [notes, setNotes] = useState(() => quiet(managerId));
+  const mine = notes.id === managerId ? notes : quiet(managerId); // another chat's notes never show, not for one paint
+  const on = !!managerId && state.on.has(managerId);
+  const view: RepliesView | null = !managerId || state.old ? null : { on, ready: state.ready, why: state.why, idle: mine.idle };
   // Gone for good: voice breaking again later does not bring it back.
-  useEffect(() => { if (!view?.on || view.ready) setUnready(false); }, [view]);
+  useEffect(() => { if (notes.unready && (!on || state.ready)) setNotes((n) => ({ ...n, unready: false })); }, [notes.unready, on, state.ready]);
   const shown = useRef(managerId);
   useEffect(() => {
     shown.current = managerId;
-    setView(null);
-    setNone(false);
+    setNotes(quiet(managerId));
     if (!managerId) return;
-    const ctrl = new AbortController();
-    getReplies(ctrl.signal).then(
-      (s) => {
-        if (ctrl.signal.aborted) return;
-        setView((cur) => cur ?? (s ? viewOf(s, managerId) : null));
-        setNone(!s);
-      },
-      (err: unknown) => {
-        if (ctrl.signal.aborted) return;
-        setNone(true); // the chip stays hidden
-        console.warn(`voice replies: could not read the state of ${managerId}: ${(err as Error).message}`);
-      },
-    );
-    const off = socket.on("voiceMode" as SocketEvent, (ev: unknown) => setView((cur) => applyFrame(cur, ev, managerId)));
-    return () => { ctrl.abort(); off(); };
+    const offFrames = socket.on("voiceMode" as SocketEvent, (ev: unknown) => {
+      frame(ev);
+      const f = ev as Partial<VoiceModeFrame> | null;
+      if (f?.scope !== "web" || f.managerId !== managerId || typeof f.on !== "boolean") return;
+      setNotes((n) => ({ ...n, idle: !f.on && f.reason === "idle" }));
+    });
+    const offLink = socket.on("connection", (e: { up: boolean }) => {
+      if (!e.up) return;
+      failures = 0;
+      again = !!reading; // frames may have been missed: the read under way may be too old for that
+      ask(managerId);
+    });
+    readers++;
+    ask(managerId);
+    return () => {
+      offFrames();
+      offLink();
+      if (--readers <= 0) stopRetry();
+    };
   }, [socket, managerId]);
-  const setOn = useCallback((on: boolean) => {
+  const setOn = useCallback((next: boolean) => {
     if (!managerId) return;
-    let before: RepliesView | null = null;
-    setView((cur) => { before = cur; return cur ? { ...cur, on, idle: false } : cur; }); // optimistic; the host's answer replaces it
-    switchReplies(managerId, on).then(
-      (r) => {
-        if (shown.current !== managerId) return; // another chat is on screen by now
-        const next = viewOf(r.state, managerId);
-        setView(next);
-        setUnready(next.on && !next.ready);
-      },
+    setNotes(quiet(managerId));
+    const note = (o: Partial<Notes>) => { if (shown.current === managerId) setNotes((n) => ({ ...n, ...o })); }; // else another chat is on screen by now
+    switchReplies(managerId, next).then(
+      (r) => note({ unready: r.state.web[managerId]?.on === true && !r.state.ready }),
       (err: unknown) => {
-        if (shown.current === managerId) setView(before); // a failure puts the toggle back as it was
-        console.warn(`voice replies: could not turn ${on ? "on" : "off"} ${managerId}: ${(err as Error).message}`);
+        note({ failed: true });
+        console.warn(`voice replies: could not turn ${next ? "on" : "off"} ${managerId}: ${(err as Error).message}`);
       },
     );
   }, [managerId]);
   const turnOn = useCallback(() => setOn(true), [setOn]);
   const turnOff = useCallback(() => setOn(false), [setOn]);
-  const dismiss = useCallback(() => { setUnready(false); setView((v) => (v ? { ...v, idle: false } : v)); }, []);
-  return { view, loading: !!managerId && !view && !none, unready, turnOn, turnOff, dismiss };
+  const dismiss = useCallback(() => setNotes((n) => quiet(n.id)), []);
+  return { view, loading: !!managerId && !state.sure, unready: mine.unready, failed: mine.failed, turnOn, turnOff, dismiss };
 }

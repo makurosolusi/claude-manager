@@ -156,13 +156,10 @@ export function VoiceToggles({ conversation: c, replies, wake, dictating = false
           <button type="button" data-focus-skip="" aria-label={t.conv} aria-keyshortcuts={ariaKeys("conversation")} disabled={c.busy || dictating} onClick={c.start} className={cn(VOICE_BTN, WAITING, !phone.wave && "max-sm:hidden")}><AudioLines aria-hidden className="size-4" /></button>
         </Tooltip>
       )}
-      {/* Off, it waits for the replies' state on a phone: it may belong under the arrow, and must not show first and move. */}
-      {wake && <EarButton wake={wake} silent={!!wake.muted && !heard} dictating={dictating} phone={phone.ear && (wake.on || !!view || !replies.loading)} />}
-      {/* The speaker's room while its state is read, so the button before it does not move when it comes. */}
-      {!view && replies.loading && <span aria-hidden className={cn(VOICE_BTN, "invisible", !phone.speaker && "max-sm:hidden")} />}
+      {wake && <EarButton wake={wake} silent={!!wake.muted && !heard} dictating={dictating} phone={phone.ear} />}
       {view && state && tip && (
         <Tooltip side="top" content={<Tip text={tip} id="replies" />}>
-          <button type="button" data-focus-skip="" aria-label={state} aria-keyshortcuts={ariaKeys("replies")} aria-pressed={heard} disabled={dictating} onClick={() => pressReplies(replies)}
+          <button type="button" data-focus-skip="" aria-label={state} aria-keyshortcuts={ariaKeys("replies")} aria-pressed={heard} aria-busy={replies.loading || undefined} disabled={dictating} onClick={() => pressReplies(replies)}
             className={cn(VOICE_BTN, WAITING, !phone.speaker && "max-sm:hidden", heard && !dictating && LIT)}>
             <Speaker aria-hidden className="size-4" />
           </button>
@@ -208,7 +205,8 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
   // One note at a time: what he just did comes first.
   const note = mic.message ? { text: mic.code === "no-key" ? MIC_SAY.noKey : mic.message, href: needsKey(mic.message, mic.code) ? SPEECH_SETTINGS_HREF : null, onDismiss: mic.dismiss }
     : conv.note ? { text: conv.note, href: conv.noteHref, onDismiss: conv.dismiss }
-    : replies.unready ? { text: REPLIES_SAY().setupText, href: VOICE_KEY_HREF, onDismiss: replies.dismiss }
+    : replies.failed ? { text: REPLIES_SAY().failed, href: null, onDismiss: replies.dismiss }
+    : replies.unready ? { text:REPLIES_SAY().setupText, href: VOICE_KEY_HREF, onDismiss: replies.dismiss }
     : view?.idle && !view.on ? { text: REPLIES_SAY().idle, href: null, onDismiss: replies.dismiss }
     : ears && wake.note ? { ...wake.note, onDismiss: dismissWakeNote } : null;
   return <VoiceControls talk={talk} conv={conv} replies={switches} wake={ears} managed={!!managerId} canConverse={canConverse} micBusy={micBusy} onMenu={check} note={note}

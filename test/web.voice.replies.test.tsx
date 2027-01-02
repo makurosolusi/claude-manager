@@ -10,7 +10,8 @@ import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { earMuted, earReads, resetReads, start } from "../src/web/lib/wake.reads.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 import { VoiceButton, VoiceMenu, VoiceNote, VoiceToggles } from "../src/web/components/voice.button.tsx";
-import { applyFrame, REPLIES_SAY, viewOf,VOICE_KEY_HREF, type RepliesState, type RepliesView } from "../src/web/lib/voice.replies.ts";
+import { REPLIES_SAY, resetRepliesReader, VOICE_KEY_HREF, type RepliesState, type RepliesView } from "../src/web/lib/voice.replies.ts";
+import { REPLIES_KEY } from "../src/web/lib/voice.replies.store.ts";
 
 const noop = () => {};
 const render = (view: RepliesView | null, setUp?: string) => renderToStaticMarkup(createElement(VoiceMenu, { replies: { view, turnOn: noop, turnOff: noop }, setUp }));
@@ -142,6 +143,7 @@ describe("the first press says what is missing", () => {
   });
   beforeEach(() => {
     resetSession();
+    resetRepliesReader();
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
       if (String(url).includes("/api/session")) return Response.json({ write: true, token: "t" }); // test-only token
       if (!String(url).includes("/voice/replies")) return Response.json({ error: "not found" }, { status: 404 });
@@ -150,10 +152,11 @@ describe("the first press says what is missing", () => {
     }) as unknown as typeof fetch;
   });
   afterEach(() => flushSync(() => { for (const r of boxes.splice(0)) r.unmount(); }));
-  afterAll(async () => { await Bun.sleep(20); listen.mockRestore(); globalThis.fetch = realFetch; resetSession(); closeManagersSocket(); restore(); });
+  afterAll(async () => { await Bun.sleep(20); listen.mockRestore(); globalThis.fetch = realFetch; resetSession(); resetRepliesReader(); closeManagersSocket(); restore(); });
 
   /** The box as the page opens: replies `on`, voice working or not. */
   async function open(on: boolean, works: boolean) {
+    resetRepliesReader();
     ready = works;
     host = { web: { m1: { on, at: 1, by: "owner" } }, ready: works, why: null };
     const box = tinyBox();
@@ -233,41 +236,40 @@ describe("the first press says what is missing", () => {
   });
 });
 
-describe("the speaker's room while its state is read", () => {
+describe("the speaker is there at once (T-2798)", () => {
+  const OFF = 'aria-label="Voice replies: off"', ON = 'aria-label="Voice replies: on, answers are read aloud"';
+  const g = globalThis as Record<string, unknown>;
+  const saved = { fetch: globalThis.fetch, localStorage: g.localStorage };
   const roots: Root[] = [];
-  const realFetch = globalThis.fetch;
   let restore = () => {};
-  let answer: (res: Response) => void = noop;
-  let frames: (ev: unknown) => void = noop;
-  let listen: { mockRestore: () => void };
+  /** Requests waiting for the test to answer them. */
+  let held: { method: string; answer: (res: Response) => void }[] = [];
+  let kept: Map<string, string>;
   const settle = async () => { await Bun.sleep(10); flushSync(noop); };
+  const state = (...onIds: string[]) => Response.json({ state: { web: Object.fromEntries(onIds.map((id) => [id, { on: true, at: 1, by: "owner" }])), ready: true, why: null } });
+  const answer = async (method: "GET" | "PUT", res: Response) => { held.splice(held.findIndex((h) => h.method === method), 1)[0]!.answer(res); await settle(); };
 
-  beforeAll(() => {
-    restore = installTinyDom();
-    const real = ManagersSocket.prototype.on;
-    listen = spyOn(ManagersSocket.prototype, "on").mockImplementation(function (this: ManagersSocket, event, cb) {
-      if ((event as string) === "voiceMode") frames = cb as (ev: unknown) => void;
-      return real.call(this, event, cb);
-    });
-  });
+  beforeAll(() => { restore = installTinyDom(); });
   beforeEach(() => {
     resetSession();
-    // The state is answered only when the test says so.
-    globalThis.fetch = (async (url: string) => {
+    resetRepliesReader();
+    held = [];
+    kept = new Map();
+    g.localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
       if (String(url).includes("/api/session")) return Response.json({ write: true, token: "t" }); // test-only token
       if (!String(url).includes("/voice/replies")) return Response.json({ error: "not found" }, { status: 404 });
-      return new Promise<Response>((resolve) => { answer = resolve; });
+      return new Promise<Response>((resolve) => { held.push({ method: init?.method ?? "GET", answer: resolve }); });
     }) as unknown as typeof fetch;
   });
-  afterEach(() => flushSync(() => { for (const r of roots.splice(0)) r.unmount(); }));
-  afterAll(async () => { await Bun.sleep(20); listen.mockRestore(); globalThis.fetch = realFetch; resetSession(); closeManagersSocket(); restore(); });
+  afterEach(async () => {
+    flushSync(() => { for (const r of roots.splice(0)) r.unmount(); });
+    while (held.length) await answer(held[0]!.method as "GET" | "PUT", state()); // a held switch would keep the next test's in line
+  });
+  afterAll(async () => { await Bun.sleep(20); globalThis.fetch = saved.fetch; g.localStorage = saved.localStorage; resetSession(); resetRepliesReader(); closeManagersSocket(); restore(); });
 
   const element = (o: { managerId?: string; canSwitch?: boolean } = {}) =>
     createElement(VoiceButton, { managerId: "m1", canConverse: true, canSwitch: true, working: false, send: () => undefined, onText: noop, ...o });
-  /** The empty boxes: hidden from screen readers and from the eye, and not buttons. */
-  const rooms = (html: string) => (html.match(/<span\b[^>]*>/gi) ?? []).filter((t) => t.includes('aria-hidden="true"') && /class="[^"]*(?<![\w-])invisible(?![\w-])/.test(t));
-  /** What stands after the conversation button, in order: the empty box or the speaker. */
-  const after = (html: string) => html.slice(html.indexOf('aria-label="Conversation"'));
   async function open() {
     const box = tinyBox();
     const root = createRoot(box);
@@ -277,89 +279,77 @@ describe("the speaker's room while its state is read", () => {
     return { box, root };
   }
 
-  test("as the page opens an empty box of the button's size stands after Conversation: no button, not focusable", () => {
+  test("case 1: nothing remembered, no answer yet: the button is there, off and busy, and no invisible box", () => {
     const html = renderToStaticMarkup(element());
-    const [room, ...more] = rooms(after(html));
-    expect(more).toEqual([]);
-    expect(room).toContain("h-8 min-w-8");
-    expect(room).toContain("max-sm:h-11 max-sm:min-w-11");
-    expect(room).not.toContain("tabindex");
-    expect(html).not.toContain('aria-label="Voice replies');
+    expect(html).toContain(OFF);
+    expect(html).toContain('aria-busy="true"');
+    expect(html).not.toMatch(/<span aria-hidden="true" class="[^"]*invisible/); // the box that held its room
   });
 
-  test("on a phone, where the speaker is hidden, the box takes no room", () => {
-    expect(rooms(renderToStaticMarkup(element()))[0]).toMatch(/(?<![\w-])max-sm:hidden/);
+  test("case 2: remembered as on: on in the very first markup", () => {
+    kept.set(REPLIES_KEY, JSON.stringify({ on: ["m1"], ready: true }));
+    expect(renderToStaticMarkup(element())).toContain(ON);
   });
 
-  test("replies that can't be switched here, or no manager, have no box and no button", () => {
-    expect(rooms(renderToStaticMarkup(element()))).toHaveLength(1);
-    for (const o of [{ canSwitch: false }, { managerId: undefined }]) {
-      const html = renderToStaticMarkup(element(o));
-      expect(rooms(html)).toEqual([]);
-      expect(html).not.toContain('aria-label="Voice replies');
-    }
-  });
-
-  test("the state arrives: the button takes the box's place", async () => {
+  test("case 3: the answer arrives: the right state, no longer busy", async () => {
     const { box } = await open();
-    expect(rooms(after(markupOf(box)))).toHaveLength(1);
-    answer(Response.json({ state: { web: {}, ready: true, why: null } }));
-    await settle();
-    expect(rooms(markupOf(box))).toEqual([]);
-    expect(after(markupOf(box))).toContain('aria-label="Voice replies: off"');
+    await answer("GET", state("m1"));
+    expect(markupOf(box)).toContain(ON);
+    expect(markupOf(box)).not.toContain("aria-busy");
   });
 
-  test("another chat: the box holds the room again until its state is read", async () => {
+  test("case 4: another chat is right in the same paint, before its read is answered", async () => {
     const { box, root } = await open();
-    answer(Response.json({ state: null }));
-    await settle();
+    await answer("GET", state("m2"));
+    expect(markupOf(box)).toContain(OFF);
     flushSync(() => root.render(element({ managerId: "m2" })));
+    expect(markupOf(box)).toContain(ON);
     await settle();
-    expect(rooms(markupOf(box))).toHaveLength(1);
+    expect(markupOf(box)).toContain(ON);
   });
 
-  test("a read that fails, or a host that can't do it, leaves no gap; a later frame brings the button", async () => {
-    for (const res of [new Response("broken", { status: 500 }), Response.json({ state: null })]) {
-      const warn = spyOn(console, "warn").mockImplementation(noop);
-      try {
-        const { box } = await open();
-        expect(rooms(markupOf(box))).toHaveLength(1);
-        answer(res);
+  test("case 9: a press that fails shows the host's word again and says so, until closed or the chat changes", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(noop);
+    try {
+      const { box, root } = await open();
+      await answer("GET", state());
+      const fail = async () => {
+        press(box, "Voice replies: off");
         await settle();
-        expect(rooms(markupOf(box))).toEqual([]);
-        expect(markupOf(box)).not.toContain('aria-label="Voice replies');
-        expect(warn.mock.calls.filter(([m]) => String(m).startsWith("voice replies:"))).toHaveLength(res.ok ? 0 : 1);
-        frames(frame({ on: false }));
+        expect(markupOf(box)).toContain(ON);
+        await answer("PUT", Response.json({ error: "busy" }, { status: 500 }));
+        expect(markupOf(box)).toContain(OFF);
+        expect(markupOf(box)).toContain(REPLIES_SAY("en").failed);
+      };
+      await fail();
+      press(box, "Dismiss");
+      await settle();
+      expect(markupOf(box)).not.toContain(REPLIES_SAY("en").failed);
+      await fail();
+      for (const managerId of ["m2", "m1"]) {
+        flushSync(() => root.render(element({ managerId })));
+        expect(markupOf(box)).not.toContain(REPLIES_SAY("en").failed);
         await settle();
-        expect(markupOf(box)).toContain('aria-label="Voice replies: off"');
-      } finally { warn.mockRestore(); }
+      }
+    } finally { warn.mockRestore(); }
+  });
+
+  test("case 12: no manager, or replies can't be switched here: no button and no request", async () => {
+    for (const o of [{ canSwitch: false }, { managerId: undefined }]) {
+      const root = createRoot(tinyBox());
+      roots.push(root);
+      flushSync(() => root.render(element(o)));
+      await settle();
+      expect(renderToStaticMarkup(element(o))).not.toContain('aria-label="Voice replies');
     }
-  });
-});
-
-describe("voice replies state", () => {
-  test("viewOf reads this manager's switch and the key state from the host", () => {
-    const s: RepliesState = { web: { m1: { on: true, at: 1, by: "owner" }, m2: { on: false, at: 1, by: "owner" } }, ready: false, why: "no key" };
-    expect(viewOf(s, "m1")).toEqual({ on: true, ready: false, why: "no key", idle: false });
-    expect(viewOf(s, "m2").on).toBe(false);
-    expect(viewOf(s, "m3").on).toBe(false);
+    expect(held).toEqual([]);
   });
 
-  test("frames for this web conversation apply; others are ignored", () => {
-    expect(applyFrame(null, frame({}), "m1")).toEqual({ on: true, ready: true, why: null, idle: false });
-    expect(applyFrame(on, frame({ managerId: "m2", on: false }), "m1")).toBe(on);
-    expect(applyFrame(on, frame({ scope: "telegram", managerId: null, on: false }), "m1")).toBe(on);
-    expect(applyFrame(on, { type: "voice", id: "x" }, "m1")).toBe(on);
-    expect(applyFrame(on, frame({ on: false }), "m1")).toMatchObject({ on: false, idle: false });
-  });
-
-  test("an off frame with reason idle sets the quiet-stretch note; turning on again clears it", () => {
-    const idle = applyFrame(on, frame({ on: false, reason: "idle" }), "m1");
-    expect(idle).toMatchObject({ on: false, idle: true });
-    expect(applyFrame(idle, frame({ on: true }), "m1")).toMatchObject({ on: true, idle: false });
-  });
-
-  test("a frame without a key marks it not ready", () => {
-    expect(applyFrame(on, frame({ ready: false }), "m1")).toMatchObject({ on: true, ready: false });
+  test("case 13: storage that throws or holds rubbish works as with nothing remembered", () => {
+    kept.set(REPLIES_KEY, "{broken");
+    expect(renderToStaticMarkup(element())).toContain(OFF);
+    resetRepliesReader();
+    g.localStorage = { getItem: () => { throw new Error("blocked"); } };
+    expect(renderToStaticMarkup(element())).toContain(OFF);
   });
 });
