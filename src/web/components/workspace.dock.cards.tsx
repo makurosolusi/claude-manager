@@ -62,6 +62,8 @@ export interface CardView {
   count?: CardCount;
   /** One line beside the title while the card is closed. */
   meta?: string;
+  /** The tooltip of that line, where it says more than the line has room for. */
+  metaTitle?: string;
   /** `meta` can name people: it is kept from a manager who reads this page. */
   privateMeta?: boolean;
   /** A tile's fact until the first read: one neutral line instead of a grey bar. */
@@ -167,8 +169,8 @@ export const WidgetHead = ({ id, title, children }: { id: DockCardId; title: str
 };
 
 /** A block of the Overview: a full-width `<details>` with news in it; its open state is the owner's, remembered. */
-export function DockCard({ id, title, count, meta, privateMeta, warn, head, tool, menu, collapsed, onToggle, reorder, chat, unread, height, onHeight, children }: {
-  id: DockCardId; title: string; count?: CardCount; meta?: string; privateMeta?: boolean; /** The folded line takes the warning tone. */ warn?: boolean; /** Beside the title, open or closed. */ head?: ReactNode; tool?: ReactNode; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
+export function DockCard({ id, title, count, meta, metaTitle, privateMeta, warn, head, tool, menu, collapsed, onToggle, reorder, chat, unread, height, onHeight, children }: {
+  id: DockCardId; title: string; count?: CardCount; meta?: string; metaTitle?: string; privateMeta?: boolean; /** The folded line takes the warning tone. */ warn?: boolean; /** Beside the title, open or closed. */ head?: ReactNode; tool?: ReactNode; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
   /** Reorder by drag (the handle) or keyboard (arrow keys on the handle); absent: no handle. */ reorder?: CardReorder;
   /** The "⋯" menu. */ menu?: ReactNode;
   /** Whose column it is in, and whether the card was not read yet: until then it is as tall as it was. */ chat?: string; unread?: boolean;
@@ -185,7 +187,7 @@ export function DockCard({ id, title, count, meta, privateMeta, warn, head, tool
     <details ref={card} id={dockCardDomId(id)} style={{ minHeight }} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className={WIDGET_CARD}>
       <summary className={cn(WIDGET_HEAD, HEADER_ROOM[[tool, reorder, menu].filter(Boolean).length])}>
         <WidgetHead id={id} title={title}><CountMark count={count} />{head}</WidgetHead>
-        {meta && <span data-drive={privateMeta ? "private" : undefined} title={beside(meta, count)} className={cn("min-w-0 flex-1 truncate text-right text-xs group-open/card:hidden", warn ? TONE_CLASSES.warning.text : "text-muted-foreground")}>{factMarks(beside(meta, count))}</span>}
+        {meta && <span data-drive={privateMeta ? "private" : undefined} title={metaTitle ?? beside(meta, count)} className={cn("min-w-0 flex-1 truncate text-right text-xs group-open/card:hidden", warn ? TONE_CLASSES.warning.text : "text-muted-foreground")}>{factMarks(beside(meta, count))}</span>}
       </summary>
       <CardBody ref={body} height={height}>{children}</CardBody>
     </details>

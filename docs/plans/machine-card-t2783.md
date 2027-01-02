@@ -84,8 +84,8 @@ diperbarui baru saja                        Halaman Mesin →
 
 Numbers and levels come from `gauges()` (machine.judge.ts), so card and page never disagree; colours by level (good plain, warn warning, bad danger).
 
-Folded, a gauge that is warn or bad also says its word ("CPU 97% Sibuk · RAM 86%"; an unread processor use has none) and the card warns (`warn`), unless the
-read failed. The list of who uses the most is an average, unlike the big CPU figure, so its label is "CPU over the last minute" / "CPU semenit terakhir".
+Folded, the line is the two numbers only, because it has 137 px; the word of a gauge that is warn or bad is in its tooltip ("CPU 97% Sibuk · RAM 86% Menipis";
+an unread processor use has none) and the card warns (`warn`), unless the read failed. The list of who uses the most is an average, unlike the big CPU figure, so its label is "CPU over the last minute" / "CPU semenit terakhir".
 
 The folded Working now card next to it never counts free team members: who works or waits, else "Not checked yet", else "Nobody" / "Tidak ada". The count of
 free members is in the open card only.

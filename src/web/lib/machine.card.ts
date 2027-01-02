@@ -83,12 +83,14 @@ export function cardGauges(sys: SystemView): CardGauges {
 
 const troubled = (level: Level) => level === "warn" || level === "bad";
 
-/** The closed card's line, with the gauge's word where it is in trouble; `hot` if any is. A processor use not read has no word. */
-export function foldedFact(sys: SystemView): { text: string; hot: boolean } {
+/** The closed card's line: `text` the two numbers, which fit it; `full` with the gauge's word where it is in trouble; `hot` if any is. A processor use not read has no word. */
+export function foldedFact(sys: SystemView): { text: string; full: string; hot: boolean } {
   const g = cardGauges(sys);
   const cpu = sys.cpuPct != null && troubled(g.cpu.level);
   const memory = troubled(g.memory.level);
-  return { text: CARD_SAY().folded(cpu ? `${g.cpuText} ${g.cpu.word}` : g.cpuText, memory ? `${g.memoryText} ${g.memory.word}` : g.memoryText), hot: cpu || memory };
+  const t = CARD_SAY();
+  const full = t.folded(cpu ? `${g.cpuText} ${g.cpu.word}` : g.cpuText, memory ? `${g.memoryText} ${g.memory.word}` : g.memoryText);
+  return { text: t.folded(g.cpuText, g.memoryText), full, hot: cpu || memory };
 }
 
 /** Why only so many helpers run: the first that is true. */

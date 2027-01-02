@@ -109,6 +109,7 @@ export function useMachineCard(on: boolean, chat: string | undefined): CardView 
   return {
     facts: { content: !!read.data, still: true, loading, unread: loading, fail: read.fail, okAt: read.okAt },
     meta: folded?.text,
+    metaTitle: folded?.full,
     // An old number raises no alarm.
     warn: !read.fail && !!folded?.hot,
     body: <MachineBody read={read} />,

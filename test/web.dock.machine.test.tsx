@@ -1,10 +1,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { createElement } from "react";
 import { flushSync } from "react-dom";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { MachineNow, SystemView } from "../src/server/machine.types.ts";
-import type { CardView } from "../src/web/components/workspace.dock.cards.tsx";
+import { DockCard, type CardView } from "../src/web/components/workspace.dock.cards.tsx";
 import { useCards, type DockData } from "../src/web/components/workspace.dock.data.tsx";
 import { useMachineCard } from "../src/web/components/workspace.dock.machine.tsx";
 import { foldedFact, heldLine, helperReason, slowLines } from "../src/web/lib/machine.card.ts";
@@ -112,7 +113,8 @@ describe("the Machine card", () => {
     const full = system({ cpuPct: 100, mem: { ...system().mem, availableBytes: 0 } });
     const top: MachineNow["top"] = { cpu: [{ who: { mac: "screen-sharing" }, pct: 11 }], memory: [] };
     await draw(view({ system: full, top }));
-    expect(card.meta).toBe("CPU 100% Busy · RAM 100% Almost full");
+    expect(card.meta).toBe("CPU 100% · RAM 100%");
+    expect(card.metaTitle).toBe("CPU 100% Busy · RAM 100% Almost full");
     expect(card.warn).toBe(true);
     expect(text()).toContain("screen sharing uses the most");
     setCurrentLang("id");
@@ -164,11 +166,20 @@ describe("the Machine card", () => {
     expect(text()).not.toContain("not slow");
   });
 
-  test("the folded line names only a gauge in trouble, and warns; an old number does not", async () => {
+  test("the folded line is the two numbers, the words in its tooltip; it warns, an old number does not", async () => {
     const low = { ...system().mem, availableBytes: 0.5 * GB };
-    expect(foldedFact(system({ cpuPct: 22 }))).toEqual({ text: "CPU 22% · RAM 50%", hot: false });
-    expect(foldedFact(system({ cpuPct: 97, load: [3, 3, 3] }))).toEqual({ text: "CPU 97% Busy · RAM 50%", hot: true });
-    expect(foldedFact(system({ cpuPct: null, load: [20, 20, 20], mem: low }))).toEqual({ text: "CPU — · RAM 97% Almost full", hot: true });
+    const both = { text: "CPU 97% · RAM 97%", full: "CPU 97% Busy · RAM 97% Almost full", hot: true };
+    expect(foldedFact(system({ cpuPct: 97, load: [3, 3, 3], mem: low }))).toEqual(both);
+    expect(foldedFact(system({ cpuPct: 22 }))).toEqual({ text: "CPU 22% · RAM 50%", full: "CPU 22% · RAM 50%", hot: false });
+    expect(foldedFact(system({ cpuPct: null, load: [20, 20, 20], mem: low }))).toEqual({ text: "CPU — · RAM 97%", full: "CPU — · RAM 97% Almost full", hot: true });
+    const line = (p: { meta: string; metaTitle?: string; warn?: boolean }) =>
+      renderToStaticMarkup(createElement(DockCard, { id: "machine", title: "Machine", collapsed: true, onToggle: () => {}, ...p, children: null }));
+    const hot = line({ meta: both.text, metaTitle: both.full, warn: true });
+    expect(hot).toContain(`title="${both.full}"`);
+    expect(hot).toContain("text-tone-warning-fg");
+    const calm = line({ meta: "CPU 22% · RAM 50%" });
+    expect(calm).toContain('title="CPU 22% · RAM 50%"');
+    expect(calm).not.toContain("text-tone-warning-fg");
     setSystemTime(new Date(2027, 0, 1, 20, 0, 0));
     await draw(view({ system: system({ cpuPct: 97, load: [3, 3, 3] }) }));
     expect(card.warn).toBe(true);
@@ -177,7 +188,7 @@ describe("the Machine card", () => {
     flushSync(() => root.unmount());
     root = createRoot(box);
     await draw(answer);
-    expect([card.warn, card.meta]).toEqual([false, "CPU 97% Busy · RAM 50%"]);
+    expect([card.warn, card.meta, card.metaTitle]).toEqual([false, "CPU 97% · RAM 50%", "CPU 97% Busy · RAM 50%"]);
   });
 
   test("a held helper: the cause only when the reason above does not name it", () => {
