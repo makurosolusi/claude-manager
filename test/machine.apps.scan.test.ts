@@ -1,12 +1,15 @@
 import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { readActivity, sampleFront } from "../src/machine/apps.activity.ts";
 import { resetAppsCache, scanApps } from "../src/machine/apps.scan.ts";
 import type { PsRow } from "../src/machine/process.scan.ts";
+import { runningFilePath } from "../src/policy/worker.governor.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { makeAppsModule } from "../src/server/apps.api.ts";
-import type { AppsView } from "../src/server/machine.types.ts";
+import { createMachineNow } from "../src/server/machine.now.ts";
+import type { AppsView, SystemView } from "../src/server/machine.types.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import { LSAPPINFO, TOP } from "./machine.apps.fixtures.ts";
 import { useTempHome } from "./test.home.ts";
@@ -14,6 +17,7 @@ import { useTempHome } from "./test.home.ts";
 // test-only: fake tool output and fake ps rows; no tool is spawned and no process is touched.
 const home = useTempHome();
 const NOW = 1_800_000_000_000;
+const GB = 1024 ** 3;
 // 30,000 free + inactive pages of 16 KiB = 469 MiB available: one worker's worth, so the cap is memory-bound and closing Chrome raises it.
 const VM = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 20000.\nPages inactive: 10000.\nPages speculative: 0.\nPages purgeable: 0.\nPages stored in compressor: 300000.\nPages occupied by compressor: 100000.\n";
 const ps = (pid: number, command: string, over: Partial<PsRow> = {}): PsRow => ({ pid, ppid: 1, uid: 501, ageSec: 36_000, rssKb: 100, cpu: 0, stat: "S", tty: "??", command, ...over });
@@ -26,7 +30,7 @@ const run = (front = "ASN:0x0-0x2002:\n", over: Record<string, string | Error> =
   return out;
 };
 const idle = { since: NOW - 10 * 3_600_000, last: NOW, lastFront: {} };
-const base = { now: () => NOW, platform: "darwin", run: run(), rows: async () => ROWS, activity: () => idle, load: () => ({ load1: 0.5, cores: 8 }), cpu: async () => null, selfPids: [1] };
+const base = { now: () => NOW, platform: "darwin", run: run(), rows: async () => ROWS, activity: () => idle, load: () => ({ load1: 0.5, cores: 8 }), cpu: async () => null, running: () => 0, selfPids: [1] };
 
 beforeEach(() => { resetAppsCache(); calls.length = 0; setPrivacy(false); });
 
@@ -50,6 +54,19 @@ describe("scanApps", () => {
     };
     expect(await of(null)).toBe(1);
     expect(await of(20)).toBe(4);
+  });
+
+  test("the list's limit is the Machine card's for the same numbers, counting the running helpers", async () => {
+    mkdirSync(dirname(runningFilePath("mine")), { recursive: true });
+    writeFileSync(runningFilePath("mine"), JSON.stringify({ running: [{ id: "a", t: NOW }, { id: "b", t: NOW }] }));
+    const fourGb = run("ASN:0x0-0x2002:\n", { vm_stat: VM.replace("Pages free: 20000.", "Pages free: 252144.") });
+    const list = await scanApps({ ...base, run: fourGb, load: () => ({ load1: 14, cores: 8 }), cpu: async () => 75, running: undefined });
+    const system: SystemView = {
+      platform: "darwin", cpus: 8, load: [14, 0, 0], cpuPct: 75, sampledAt: "", errors: [], disks: [],
+      mem: { totalBytes: 16 * GB, availableBytes: 4 * GB, pressure: "normal", swapUsedBytes: 0, swapTotalBytes: 0 },
+    };
+    const card = await createMachineNow({ system: async () => system, rows: async () => ({ supported: true, rows: [] }), classify: async () => [], now: () => NOW })("mine");
+    expect([list.cap, card.helpers.fit]).toEqual([4, 4]);
   });
 
   test("the frontmost app is never suggested", async () => {

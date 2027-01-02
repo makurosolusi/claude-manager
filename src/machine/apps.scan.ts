@@ -1,5 +1,6 @@
 import { cpus, loadavg } from "node:os";
 import { workerCap, type MachineLoad } from "../policy/worker.governor.ts";
+import { mostRunning } from "../policy/worker.running.ts";
 import type { AppsView } from "../server/machine.types.ts";
 import { readActivity, type AppActivity } from "./apps.activity.ts";
 import { groupApps } from "./apps.group.ts";
@@ -25,6 +26,7 @@ export interface AppsOpts {
   activity?: () => AppActivity | null;
   load?: () => Pick<MachineLoad, "load1" | "cores">;
   cpu?: () => Promise<number | null>;
+  running?: () => number;
   selfPids?: readonly number[];
 }
 
@@ -55,7 +57,7 @@ async function measure(o: AppsOpts, at: number): Promise<AppsView> {
   const available = parseVmStat(vm);
   // Fail closed: output we cannot read must never lead to a suggestion.
   if (!apps.length || !mem.size || available === null || ps.error || !ps.rows.length) return { ...view, error: ps.error ? `${NOT_READ} (${ps.error})` : NOT_READ };
-  const load = { ...(o.load?.() ?? { load1: loadavg()[0] ?? 0, cores: cpus().length || 1 }), availableBytes: available, cpuPct };
+  const load = { ...(o.load?.() ?? { load1: loadavg()[0] ?? 0, cores: cpus().length || 1 }), availableBytes: available, cpuPct, running: o.running?.() ?? mostRunning(at) };
   const activity = (o.activity ?? readActivity)();
   const ratio = compressorRatio(vm);
   const groups = groupApps(apps, ps.rows, mem);

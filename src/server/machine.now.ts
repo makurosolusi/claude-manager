@@ -1,22 +1,21 @@
 // GET /api/machine/now: how busy the machine is, how many helpers fit and who uses it most (docs/plans/machine-card-t2783.md).
 // Cheap on purpose, the card polls it: no `top`, one `ps` per 15 s, and the helper limit is the governor's own.
-import { readdirSync, statSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { statSync } from "node:fs";
+import { basename } from "node:path";
 import { macPart } from "../machine/mac.parts.ts";
 import { scanProcesses } from "../machine/process.context.ts";
 import { listPsRows, type PsRow, type RowsResult } from "../machine/process.scan.ts";
 import { getSystem } from "../machine/system.stats.ts";
 import { availableMemory, memoryPressure } from "../storage/machine.memory.ts";
-import { capLimit, runningFilePath, runningWorkers, workerCap, WORKERS_MAX, type MachineLoad } from "../policy/worker.governor.ts";
+import { capLimit, workerCap, WORKERS_MAX, type MachineLoad } from "../policy/worker.governor.ts";
 import { HOLD_EPISODE_GAP_MS, readHeld } from "../policy/worker.held.ts";
+import { CHAT_ID, countRunning, runningIds } from "../policy/worker.running.ts";
 import { KILLABLE, type MachineNow, type ProcRow, type SystemView, type Who } from "./machine.types.ts";
 import { isPrivacy } from "./privacy.state.ts";
 
 /** The process list is reused this long. */
 export const PROCS_CACHE_MS = 15_000;
 const TOP = 3;
-const CHAT_ID = /^[A-Za-z0-9_-]{1,100}$/;
-const RUNNING_SUFFIX = ".running.json";
 /** How many spaces a program's path may hold ("Google Chrome Helper (Renderer).app" holds several). */
 const MAX_PATH_WORDS = 24;
 
@@ -128,25 +127,6 @@ function topOf(usage: readonly Usage[], cores: number): NonNullable<MachineNow["
   };
 }
 
-/** Running helpers of one manager; a file that can't be read counts as none. */
-function countRunning(id: string, now: number): number {
-  try {
-    return runningWorkers(id, now).length;
-  } catch (err) {
-    console.warn(`machine: helpers of ${id} not counted: ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
-    return 0;
-  }
-}
-
-function runningIds(): string[] {
-  try {
-    return readdirSync(dirname(runningFilePath("any"))).filter((f) => f.endsWith(RUNNING_SUFFIX)).map((f) => f.slice(0, -RUNNING_SUFFIX.length)).filter((id) => CHAT_ID.test(id));
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`machine: helpers not counted: ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
-    return [];
-  }
-}
-
 function heldOf(id: string, now: number): MachineNow["helpers"]["held"] {
   try {
     const m = readHeld(id);
@@ -161,7 +141,6 @@ function helpersOf(sys: SystemView, chat: string | null, now: number, memory: ()
   // Off macOS the governor reads memory its own way (free memory, no PSI), and the limit explained must be its limit.
   // On macOS nothing may be blamed on a number that was not read: unread memory counts as plenty.
   const mem = sys.platform === "darwin" ? { availableBytes: sys.mem.availableBytes ?? Number.POSITIVE_INFINITY, pressure: sys.mem.pressure } : memory();
-  // Only an id of this shape ever becomes part of a path.
   const id = chat && CHAT_ID.test(chat) ? chat : null;
   const here = id ? countRunning(id, now) : 0;
   const load: MachineLoad = { ...mem, load1: sys.load[0], cores: sys.cpus || 1, cpuPct: sys.cpuPct, running: here };
