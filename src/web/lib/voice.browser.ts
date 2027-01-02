@@ -46,7 +46,7 @@ export function setBrowserVoice(on: boolean): void {
 /** The switch was turned, here or in another tab of this browser. */
 export function voiceSwitched(on = browserVoiceOn()): void {
   asked = null; // the switch is his newer word
-  forgetCalls();
+  forgetCalls(on);
   tellPage(); // first: another page may read on what this one drops
   if (!on) { dropHeld(); shared?.stop(); } // also beside a conversation, which goes on
   if (typeof window !== "undefined") window.dispatchEvent(new Event(PREF_EVENT));

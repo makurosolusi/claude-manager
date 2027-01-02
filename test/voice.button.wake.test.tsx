@@ -16,12 +16,12 @@ const noop = () => {};
 const off: RepliesView = { on: false, ready: true, why: null, idle: false };
 const on: RepliesView = { ...off, on: true };
 
-interface Case { wake?: WakeState; who?: string; view?: RepliesView; mic?: MicState; canConverse?: boolean; conv?: Props["conv"]["state"] }
-const render = ({ wake = "off", who, view = off, mic = "idle", canConverse = true, conv = "off" }: Case = {}) => renderToStaticMarkup(createElement(VoiceControls, {
+interface Case { wake?: WakeState; who?: string; turned?: boolean; view?: RepliesView; mic?: MicState; canConverse?: boolean; conv?: Props["conv"]["state"] }
+const render = ({ wake = "off", who, turned, view = off, mic = "idle", canConverse = true, conv = "off" }: Case = {}) => renderToStaticMarkup(createElement(VoiceControls, {
   talk: { mic: { state: mic, elapsed: 0, message: null, code: null, toggle: noop, discard: noop, dismiss: noop }, noting: false, talking: false },
   conv: { state: conv, hearing: false, pause: null, resumable: false, sendNow: noop, resume: noop, start: noop, stop: noop },
   replies: { view, turnOn: noop, turnOff: noop },
-  wake: { on: wake !== "off", state: wake, who, toggle: noop },
+  wake: { on: wake !== "off", state: wake, who, turned, toggle: noop },
   managed: true, canConverse, micBusy: mic !== "idle", onMenu: noop, note: null,
 }));
 
@@ -45,16 +45,34 @@ describe("the ear in the row", () => {
     expect(lit(ear(html)!)).toBe(false);
     expect(chip(html)).toBeUndefined();
     expect(html).toContain("Listen for “hai manager”");
-    expect(html).toContain("Say “hai manager”, then your request. The answer is read aloud.");
+    expect(html).toContain("Say “hai manager”, or just “manager” after a pause, then your request. While it is on, the answers in this chat are read aloud.");
   });
 
   test("on and waiting: pressed and lit like the speaker, no chip, no pulse", () => {
-    const html = render({ wake: "waiting" });
+    const html = render({ wake: "waiting", view: on });
     expect(ear(html)).toContain('aria-pressed="true"');
     expect(lit(ear(html)!)).toBe(true);
     expect(ear(html)).not.toMatch(/animate-pulse|(?<![\w:-])opacity-50/);
     expect(chip(html)).toBeUndefined();
-    expect(html).toContain("Waiting for “hai manager”. The answer is read aloud. Click to turn off.");
+    expect(html).toContain("Waiting for “hai manager”. The answers in this chat are read aloud. Click to turn off.");
+  });
+
+  test("the ear and the speaker beside it explain each other; the speaker's name stays its plain state", () => {
+    const speaker = (html: string) => buttons(html).map(label).find((l) => l?.startsWith("Voice replies"));
+    const byEar = render({ wake: "waiting", view: on, turned: true });
+    expect(byEar).toContain("Voice replies: on together with the ear, answers are read aloud");
+    expect(speaker(byEar)).toBe("Voice replies: on, answers are read aloud");
+    expect(render({ wake: "waiting", view: on })).not.toContain("together with the ear"); // his own press
+    expect(render({ view: on, turned: true })).not.toContain("together with the ear"); // the ear is off by now
+    const muted = render({ wake: "waiting" });
+    expect(muted).toContain("Waiting for “hai manager”. Answers are not read, because the speaker is off. Click to turn off.");
+    expect(muted).toContain("Voice replies: off, the ear still listens");
+    expect(speaker(muted)).toBe("Voice replies: off");
+    expect(lit(ear(muted)!)).toBe(true);
+    expect(render()).not.toContain("the ear still listens");
+    setCurrentLang("id");
+    expect(render({ wake: "waiting", view: on, turned: true })).toContain("Balasan suara: aktif bersama telinga, jawaban dibacakan");
+    expect(render({ wake: "waiting" })).toContain("Jawaban tidak dibacakan karena pengeras suaranya mati.");
   });
 
   test("the chip stands before the buttons only when it has something to say; only `called` pulses, and not with reduced motion", () => {
@@ -124,7 +142,7 @@ describe("the ear in the row", () => {
     const folded = render();
     expect(shownOnPhone(ear(folded)!)).toBe(false);
     expect(entries(folded)).toBe(3);
-    expect(folded.match(/Say “hai manager”, then your request\./g)).toHaveLength(2); // the tooltip and the menu
+    expect(folded.match(/Say “hai manager”, or just “manager” after a pause, then your request\./g)).toHaveLength(2); // the tooltip and the menu
 
     const roomy = render({ view: on });
     expect(shownOnPhone(ear(roomy)!)).toBe(true);

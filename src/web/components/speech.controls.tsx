@@ -17,7 +17,7 @@ import { getSubtitle } from "@/lib/subtitle.store.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import { listenVoice } from "@/lib/voice.keys.ts";
 import { listenOutside } from "@/lib/voice.outside.ts";
-import { putReplies } from "@/lib/voice.replies.ts";
+import { switchReplies } from "@/lib/voice.replies.ts";
 import { pauseSpeech, resumeSpeech, useSpeech, type Speech } from "@/lib/voice.stop.ts";
 import { words } from "../../lang/lang.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
@@ -140,7 +140,7 @@ function OffToast({ managerId, ok }: { managerId: string; ok: boolean }) {
   const t = SAY();
   const name = useName(managerId);
   const close = useCallback(() => offAnswer.set(null), []);
-  const undo = () => { putReplies(managerId, true).catch((err: unknown) => console.warn(`voice replies: could not turn ${managerId} back on: ${(err as Error).message}`)); };
+  const undo = () => { switchReplies(managerId, true).catch((err: unknown) => console.warn(`voice replies: could not turn ${managerId} back on: ${(err as Error).message}`)); };
   return <Toast tone={ok ? "success" : "danger"} onClose={close} action={ok ? { label: t.undo, onClick: undo } : undefined}>{ok ? t.isOff(name) : t.notOff}</Toast>;
 }
 

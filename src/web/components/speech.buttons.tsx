@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { isRunning, useAppConversation } from "@/lib/conversation.app.ts";
 import { isSpeechPauseKey } from "@/lib/shortcuts.ts";
-import { putReplies, useVoiceReplies } from "@/lib/voice.replies.ts";
+import { switchReplies, useVoiceReplies } from "@/lib/voice.replies.ts";
 import { getSpeech, pauseSpeech, resumeSpeech, stopAllSpeech, useSpeech } from "@/lib/voice.stop.ts";
 import { ariaKeys, useKeyLabel } from "@/lib/shortcuts.keys.ts";
 import { words } from "../../lang/lang.ts";
@@ -42,7 +42,7 @@ export function onSpeechPauseKey(e: KeyboardEvent): void {
 /** Ends what is said now and the spoken replies of this manager. */
 function turnOff(managerId: string): void {
   stopAllSpeech();
-  putReplies(managerId, false).then(() => offAnswer.set({ managerId, ok: true }), (err: unknown) => {
+  switchReplies(managerId, false).then(() => offAnswer.set({ managerId, ok: true }), (err: unknown) => {
     console.warn(`voice replies: could not turn off ${managerId}: ${(err as Error).message}`);
     offAnswer.set({ managerId, ok: false });
   });

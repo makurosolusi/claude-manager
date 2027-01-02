@@ -1,1 +1,1 @@
-**Call your manager by voice.** Press the ear button in the message box (or Alt+Shift+H), then say "hai manager" and your request: it is sent and the answer is read aloud. <!-- highlight -->
+**Call your manager by voice.** Press the ear button in the message box (or Alt+Shift+H), then say "hai manager", or just "manager" after a pause, however you pronounce it, and your request: it is sent for you. While the ear is on, the answers in the chat you look at are read aloud. <!-- highlight -->

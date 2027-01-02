@@ -10,11 +10,13 @@ import type { Hear } from "../src/web/lib/conversation.vad.ts";
 import { resetCuePrefs } from "../src/web/lib/cue.options.ts";
 import { MIC_SAY } from "../src/web/lib/mic.record.ts";
 import { resetVoiceBrowser } from "../src/web/lib/voice.browser.ts";
+import { putReplies, REPLIES_API, switchReplies } from "../src/web/lib/voice.replies.ts";
 import { addSpeechPlayer, resetSpeechStop, setSpeechElsewhere } from "../src/web/lib/voice.stop.ts";
 import { openTabAudio } from "../src/web/lib/voice.unlock.ts";
 import { FRAME_MS } from "../src/web/lib/wake.ears.ts";
 import { dismissWakeNote, getWake, HELD_MS, resetWake, RETRY_MS, SENT_MS, startWake, toggleWake, turnOffWake, WAKE_KEY, type WakeEnv } from "../src/web/lib/wake.app.ts";
-import type { Spoken } from "../src/web/lib/workspace.client.ts";
+import { earMuted, earReads, READS_KEY } from "../src/web/lib/wake.reads.ts";
+import { sendWorkspaceMessage, type Spoken } from "../src/web/lib/workspace.client.ts";
 
 const g = globalThis as Record<string, unknown>;
 const saved = { localStorage: g.localStorage, window: g.window, document: g.document, fetch: globalThis.fetch };
@@ -33,6 +35,9 @@ let later: (() => void)[];
 let waits: { fn: () => void; ms: number }[];
 /** The dashboard answers a message only after this many asks. */
 let downFor: number;
+/** The chats whose voice replies are on; null for a host that does not know them. */
+let speakers: Set<string> | null;
+let puts: string[];
 let ear: { frame: (s: Float32Array, h: Hear) => void; gone: () => void } | null;
 let end: (() => void) | null;
 let warn: ReturnType<typeof spyOn>;
@@ -74,7 +79,7 @@ async function runOut(ms: number): Promise<void> { const due = waits.filter((w) 
 async function call(text: string): Promise<void> { heard = text; await speak(1200); await quiet(500); await quiet(3200); await tick(10); }
 
 beforeEach(() => {
-  store = new Map(); posts = []; heard = ""; transcribeFails = null; transcribed = null; otherRecords = false; mics = []; micFails = () => null; ctxState = "running"; later = []; waits = []; downFor = 0; ear = null;
+  store = new Map(); posts = []; heard = ""; transcribeFails = null; transcribed = null; otherRecords = false; mics = []; micFails = () => null; ctxState = "running"; later = []; waits = []; downFor = 0; ear = null; speakers = null; puts = [];
   setCurrentLang("en");
   resetSession(); resetCuePrefs(); resetAppConversation(); resetVoiceBrowser(); resetUnsent();
   g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
@@ -85,6 +90,14 @@ beforeEach(() => {
     if (init?.method === "POST") posts.push({ url, headers: init.headers as Record<string, string>, body: typeof init.body === "string" ? JSON.parse(init.body) : init.body });
     if (url === "/api/speech/transcribe" && !(init?.headers as Record<string, string>)["x-wake"]) await transcribed?.();
     if (url === "/api/speech/transcribe") return transcribeFails ? Response.json({ error: "Busy." }, { status: transcribeFails }) : Response.json({ text: heard });
+    if (url === REPLIES_API && speakers) {
+      if (init?.method === "PUT") {
+        const b = JSON.parse(String(init.body)) as { managerId: string; on: boolean; soft?: boolean };
+        puts.push(`${b.managerId} ${b.on ? "on" : "off"}${b.soft ? " soft" : ""}`);
+        if (b.on) speakers.add(b.managerId); else speakers.delete(b.managerId);
+      }
+      return Response.json({ state: { web: Object.fromEntries([...speakers].map((id) => [id, { on: true, at: 1, by: "owner" }])), ready: true, why: null } });
+    }
     if (url.endsWith("/messages") && downFor-- > 0) throw new TypeError("fetch failed");
     return Response.json({ accepted: true, settings: [] });
   }) as never;
@@ -471,6 +484,173 @@ test("words older than ten minutes are not sent without him: they wait in the bo
   expect(loadDraft(chatDraftKey("m-last"))?.text).toBe("Cek ini");
   expect(getWake().note).toMatchObject({ link: "Open chat", text: "Not sent, your words are kept in the chat box. The dashboard does not answer." });
   expect(unsentCalls()).toEqual([]);
+});
+
+// The ear reads the chat he looks at (T-2782); what it does to the speakers is in wake.reads.test.ts, when it does so is here.
+
+let shut = () => {};
+/** He opens another chat in this tab. */
+function open(id: string): void { shut(); shut = attachChat(id, { send: async () => true, working: () => false }); }
+const settled = () => Bun.sleep(8);
+/** The requests so far; forgotten after this. */
+const asked = () => puts.splice(0);
+const told = (key: string) => (g.window as EventTarget).dispatchEvent(Object.assign(new Event("storage"), { key }));
+/** The ear on in chat A, whose speaker was off. */
+async function earOn(...on: string[]): Promise<void> { speakers = new Set(on); open("A"); toggleWake(); await settled(); }
+
+test("T-2782 case 1: the ear pressed on switches the speaker of his chat on, once; off, and it is off again", async () => {
+  await earOn();
+  expect([asked(), earReads("A")]).toEqual([["A on"], true]);
+  toggleWake();
+  await settled();
+  expect([asked(), store.has(READS_KEY)]).toEqual([["A off"], false]);
+});
+
+test("T-2782 case 2: a speaker he had on himself is left alone", async () => {
+  await earOn("A");
+  turnOffWake();
+  await settled();
+  expect([asked(), [...speakers!]]).toEqual([[], ["A"]]);
+});
+
+test("T-2782 case 3: it moves along with him, and there and back at once ends with the one he looks at", async () => {
+  await earOn();
+  open("B");
+  await settled();
+  expect(asked()).toEqual(["A on", "A off soft", "B on"]);
+  open("A"); open("B"); open("A");
+  await settled();
+  expect([...speakers!]).toEqual(["A"]);
+});
+
+test("T-2782 cases 3, 10: it follows him into another tab, and a tab that does not listen leaves it to the one that does", async () => {
+  await earOn();
+  asked();
+  store.set(SEEN_KEY, "other-tab B");
+  told(SEEN_KEY);
+  await settled();
+  expect(asked()).toEqual(["A off soft", "B on"]);
+  const locks = fakeLocks();
+  void locks.request("cm-wake", {}, () => new Promise<void>(() => undefined));
+  end!();
+  resetWake(env({ locks: () => locks as never }));
+  end = startWake();
+  await settled();
+  open("C");
+  await settled();
+  expect([getWake().state, asked()]).toEqual(["elsewhere", []]);
+});
+
+test("T-2782 case 6: after his press on the speaker the ear listens on, nothing goes on, and a call asks for no voice, also after a reload", async () => {
+  await earOn();
+  await switchReplies("A", false);
+  open("C");
+  await settled();
+  expect([getWake().state, asked()]).toEqual(["waiting", ["A on", "A off"]]);
+  await sendWorkspaceMessage("C", "cek", undefined, false, false, undefined, "called");
+  expect(posts.at(-1)!.body).toMatchObject({ dictated: true });
+  expect(posts.at(-1)!.body).not.toHaveProperty("aloud");
+  end!();
+  end = startWake();
+  await settled();
+  expect([getWake().on, earMuted(), asked()]).toEqual([true, true, []]);
+  toggleWake(); toggleWake(); // case 8
+  await settled();
+  expect([earMuted(), asked()]).toEqual([false, ["C on"]]);
+});
+
+test("his words that switch the speaker off count as his press", async () => {
+  await earOn();
+  asked();
+  speakers!.clear(); // the host did it when the message came
+  await sendWorkspaceMessage("A", "Mulai sekarang pakai teks saja");
+  await settled();
+  expect([asked(), earMuted(), getWake().on]).toEqual([[], true, true]);
+});
+
+test("T-2782 case 9: a page without a chat changes nothing; the next chat is read", async () => {
+  await earOn();
+  asked();
+  shut();
+  await settled();
+  expect(asked()).toEqual([]);
+  toggleWake();
+  await settled();
+  asked();
+  toggleWake();
+  await settled();
+  expect([getWake().on, asked()]).toEqual([true, []]);
+  open("B");
+  await settled();
+  expect(asked()).toEqual(["B on"]);
+});
+
+test("T-2782 case 10: a Conversation has the voices for itself; after it his chat is read, also when its end switched the speaker off", async () => {
+  await earOn();
+  asked();
+  setConversationOn(true);
+  open("B");
+  await sendWorkspaceMessage("B", "halo", undefined, false, false, undefined, true);
+  await settled();
+  expect(asked()).toEqual([]);
+  open("A");
+  setConversationOn(false);
+  void putReplies("A", false); // the loop does this right after
+  await settled();
+  expect([asked(), [...speakers!]]).toEqual([["A off", "A on"], ["A"]]);
+  setConversationOn(true);
+  toggleWake(); // off in the middle of it: its voice goes on until it ends
+  await settled();
+  expect(asked()).toEqual([]);
+  setConversationOn(false);
+  await settled();
+  expect(asked()).toEqual(["A off"]);
+});
+
+test("T-2782 case 11: a call for another manager sounds, and switches no speaker", async () => {
+  await earOn();
+  asked();
+  await sendWorkspaceMessage("S", "cek ini", undefined, false, false, undefined, "called");
+  await settled();
+  expect(posts.at(-1)!.body).toMatchObject({ aloud: true });
+  expect([asked(), [...speakers!]]).toEqual([[], ["A"]]);
+});
+
+test("T-2782 case 12: his message brings back a speaker that went off after a long silence", async () => {
+  await earOn();
+  asked();
+  speakers!.clear();
+  await sendWorkspaceMessage("A", "Lanjutkan");
+  await settled();
+  expect(asked()).toEqual(["A on"]);
+});
+
+test("T-2782 case 13: a host without voice replies gets no request, and the ear works as before", async () => {
+  open("A");
+  toggleWake();
+  await settled();
+  expect([getWake().state, asked()]).toEqual(["waiting", []]);
+});
+
+test("T-2782 case 14: a refused microphone switches the ear off, and its speaker with it", async () => {
+  micFails = () => Object.assign(new Error("no"), { name: "NotAllowedError" });
+  await earOn();
+  expect([getWake().on, [...speakers!], store.has(READS_KEY)]).toEqual([false, [], false]);
+  asked();
+  open("B");
+  await settled();
+  expect(asked()).toEqual([]);
+});
+
+test("T-2782 case 15: switched off in another tab, this one switches nothing off a second time", async () => {
+  await earOn();
+  asked();
+  store.delete(READS_KEY); // the other tab took it and sends the one request
+  store.set(WAKE_KEY, "off");
+  told(READS_KEY);
+  told(WAKE_KEY);
+  await settled();
+  expect([getWake().on, asked()]).toEqual([false, []]);
 });
 
 test("in the open chat the message itself shows that it went: the note just goes", async () => {

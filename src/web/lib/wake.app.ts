@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from "react";
 import { ApiWriteError, getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 import { centralHref, centralOf, isCentralRow } from "@/lib/central.ts";
-import { chatHeSees, watchSeenChat } from "@/lib/chat.seen.ts";
+import { chatHeSees, SEEN_KEY, watchSeenChat } from "@/lib/chat.seen.ts";
 import { unsentCalls } from "@/lib/call.unsent.ts";
-import { chatOnScreen, sendTo, sendUnsent } from "@/lib/conversation.app.ts";
+import { chatOnScreen, onAppConversation, sendTo, sendUnsent } from "@/lib/conversation.app.ts";
 import { playCueSound } from "@/lib/conversation.cue.ts";
 import { isConversationOn, isPlainMicBusy, micHeldElsewhere, onMicLock } from "@/lib/conversation.lock.ts";
 import { bargeStream, loadClip } from "@/lib/conversation.mic.ts";
@@ -16,11 +16,13 @@ import { getReady, MIC_SAY, micError, micNote, micUnavailable, sendAudio, SPEECH
 import { lockHeld } from "@/lib/rec.browser.ts";
 import { getSubtitle } from "@/lib/subtitle.store.ts";
 import { VAD_RATE } from "@/lib/vad.silero.ts";
-import { lastWritten } from "@/lib/voice.called.ts";
+import { dropHeld } from "@/lib/voice.browser.ts";
+import { lastWritten, onSent } from "@/lib/voice.called.ts";
 import { getSpeech, stopEverywhere, whileHeTalks } from "@/lib/voice.stop.ts";
 import { atNextGesture } from "@/lib/voice.unlock.ts";
 import { openEars } from "@/lib/wake.ears.ts";
 import { createListener, type ListenerDeps, type Written } from "@/lib/wake.listener.ts";
+import { earReadsChanged, end as endReads, follow, maySwitch, READS_KEY, stand, start as startReads } from "@/lib/wake.reads.ts";
 import { callIn, type CallName } from "@/lib/wake.words.ts";
 import { readLastChat, readLastRoot } from "@/lib/workspace.restore.ts";
 import { words } from "../../lang/lang.ts";
@@ -194,12 +196,40 @@ async function runs(c: AudioContext): Promise<boolean> {
   return c.state === "running";
 }
 
+/** The chat that was last made to be read aloud. */
+let readsFor: string | null = null;
+let talked = false;
+/**
+ * The answers in the chat he looks at are read aloud while the ear is on, and no longer when it is off (wake.reads.ts). A Conversation does
+ * its own reading, so all of this waits for its end. One tab does it, the one that listens, unless `here` says that it happened in this one.
+ */
+function readAlong(here = false, switches = false): void {
+  if (isConversationOn()) return;
+  if (!snap.on) { readsFor = null; return endReads(dropHeld); }
+  if (broken || (!here && !tab?.has)) return;
+  const chat = chatHeSees();
+  if (!chat) return;
+  readsFor = chat;
+  follow(chat, switches);
+}
+/** He may look at another chat now. */
+const moved = (): void => { if (snap.on && chatHeSees() !== readsFor) readAlong(); };
+/** A Conversation began or ended in this tab. */
+function talkChanged(): void {
+  const talks = isConversationOn();
+  if (talks === talked) return;
+  talked = talks;
+  if (talks) stand();
+  else queueMicrotask(() => readAlong(true)); // after what the Conversation itself switches off at its end
+}
+
 /** Brings the microphone in line with the switch, the other tabs and whoever else records here. */
 function sync(): void {
   if (!snap.on) {
     closeAll();
     dropLast?.(); dropLast = null;
     leaveTab();
+    readAlong();
     if (snap.state !== "failed" && snap.state !== "off") set({ state: "off" });
     return;
   }
@@ -223,7 +253,7 @@ function claimTab(): void {
   const stop = new AbortController();
   let release: () => void = () => undefined;
   const mine: NonNullable<typeof tab> = (tab = { has: !locks, elsewhere: false, leave: () => { stop.abort(); release(); } });
-  if (!locks) return;
+  if (!locks) return moved();
   const hold = (lock: Lock | null): Promise<void> | "taken" => {
     if (!lock) return "taken";
     if (tab !== mine) return Promise.resolve();
@@ -231,6 +261,7 @@ function claimTab(): void {
     mine.elsewhere = false;
     const held = new Promise<void>((r) => { release = r; });
     sync();
+    moved();
     return held;
   };
   void (async () => {
@@ -326,7 +357,7 @@ let clipWithCall: { id: string; call: boolean } | null = null;
 function readsCall(): boolean {
   const cur = getSubtitle().cur;
   if (!cur?.clock || getSpeech().state === "paused") return false;
-  if (clipWithCall?.id !== cur.id) clipWithCall = { id: cur.id, call: callIn(cur.text, callNames(), true) !== null };
+  if (clipWithCall?.id !== cur.id) clipWithCall = { id: cur.id, call: [true, false].some((anywhere) => callIn(cur.text, callNames(), anywhere) !== null) };
   return clipWithCall.call;
 }
 
@@ -428,6 +459,7 @@ function rouse(): void {
 export function toggleWake(): void {
   if (snap.on && snap.state === "click") return rouse();
   if (snap.on && performance.now() - rousedAt < SAME_PRESS_MS) return;
+  if (!snap.on) startReads((readsFor = isConversationOn() ? null : chatHeSees()));
   turn(!snap.on);
   keep(snap.on);
 }
@@ -450,22 +482,40 @@ export function dismissWakeNote(): void {
 
 /** Starts with the app, and listens at once when the switch was left on; returns what ends it. */
 export function startWake(): () => void {
-  const fromOther = (e: StorageEvent) => { if (e.key === WAKE_KEY && stored() !== snap.on) turn(stored()); };
-  const plugged = () => { if (snap.on && broken) { broken = false; tries = 0; sync(); } };
+  const fromOther = (e: StorageEvent) => {
+    if (e.key === WAKE_KEY && stored() !== snap.on) turn(stored());
+    else if (e.key === SEEN_KEY) moved();
+    else if (e.key === READS_KEY) earReadsChanged();
+  };
+  const plugged = () => { if (snap.on && broken) { broken = false; tries = 0; sync(); moved(); } };
   const offLock = onMicLock(sync);
+  talked = isConversationOn();
+  const offTalk = onMicLock(talkChanged);
   const offSeen = watchSeenChat();
+  // After watchSeenChat, which writes the chat down first; this tab hears of its own writing no other way.
+  const offMoved = onAppConversation(moved);
+  window.addEventListener("focus", moved);
+  document.addEventListener("visibilitychange", moved);
+  // His message may have woken a chat whose voice replies had gone off by themselves.
+  onSent((id, text) => { if (snap.on) readAlong(true, id === chatHeSees() && maySwitch(text)); });
   window.addEventListener("storage", fromOther);
   navigator.mediaDevices?.addEventListener?.("devicechange", plugged);
   if (stored()) { set({ on: true, state: "starting" }); sync(); }
   for (const w of unsentCalls()) void deliver(w.id, () => sendUnsent(w), undefined, true);
   return () => {
     offLock();
+    offTalk();
+    offMoved();
     offSeen();
+    onSent(() => undefined);
+    window.removeEventListener("focus", moved);
+    document.removeEventListener("visibilitychange", moved);
     window.removeEventListener("storage", fromOther);
     navigator.mediaDevices?.removeEventListener?.("devicechange", plugged);
     closeAll();
     dropLast?.(); dropLast = null;
     leaveTab();
+    readsFor = null;
     set(OFF);
   };
 }
@@ -476,6 +526,7 @@ export function resetWake(fake: Partial<WakeEnv> = {}): void {
   closeAll();
   dropLast = null;
   leaveTab();
+  readsFor = null;
   broken = false;
   tries = 0;
   cues = null;

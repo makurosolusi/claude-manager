@@ -7,6 +7,7 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { ManagersSocket } from "../src/web/lib/managers.socket.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import { earMuted, earReads, resetReads, start } from "../src/web/lib/wake.reads.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 import { VoiceButton, VoiceMenu, VoiceNote, VoiceToggles } from "../src/web/components/voice.button.tsx";
 import { applyFrame, REPLIES_SAY, viewOf,VOICE_KEY_HREF, type RepliesState, type RepliesView } from "../src/web/lib/voice.replies.ts";
@@ -129,7 +130,7 @@ describe("the first press says what is missing", () => {
   let ready = false;
   let frames: (ev: unknown) => void = noop;
   let listen: { mockRestore: () => void };
-  const settle = async () => { await Bun.sleep(10); flushSync(noop); };
+  const settle = async () => { await Bun.sleep(60); flushSync(noop); };
 
   beforeAll(() => {
     restore = installTinyDom();
@@ -190,6 +191,27 @@ describe("the first press says what is missing", () => {
     const box = await open(false, true);
     await pressSpeaker(box);
     expect(note(box)).toEqual([]);
+  });
+
+  test("T-2782 cases 1, 6, 7: the host's frame lights the speaker for the ear; his press mutes the ear, the next has it read again", async () => {
+    const g = globalThis as Record<string, unknown>, saved = g.localStorage, store = new Map<string, string>();
+    g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+    try {
+      const box = await open(false, true);
+      start("m1");
+      await settle();
+      frames(frame({ on: true }));
+      await settle();
+      expect(earReads("m1")).toBe(true);
+      press(box, "Voice replies: on, answers are read aloud");
+      await settle();
+      expect([earMuted(), host.web.m1!.on]).toEqual([true, false]);
+      await pressSpeaker(box);
+      expect([earMuted(), earReads("m1"), host.web.m1!.on]).toEqual([false, true, true]);
+    } finally {
+      resetReads();
+      g.localStorage = saved;
+    }
   });
 
   test("a page that opens with replies on and not set up has no note", async () => {

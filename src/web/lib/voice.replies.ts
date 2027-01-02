@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 import { words } from "../../lang/lang.ts";
 import type { SocketEvent } from "./managers.socket.ts";
@@ -55,8 +55,33 @@ export async function getReplies(signal?: AbortSignal): Promise<RepliesState | n
   return ((await res.json()) as { state: RepliesState | null }).state;
 }
 
-export const putReplies = (managerId: string, on: boolean) =>
-  sendJson<{ state: RepliesState }>("PUT", REPLIES_API, { scope: "web", managerId, on }, ANY);
+/** A request without an answer for this long no longer holds up the next one. */
+const TURN_MS = 3000;
+let line: Promise<unknown> = Promise.resolve();
+/** Runs `go` when the one before it is answered: the ear, a Conversation and his own press switch the same speakers, and the last word must win. */
+export function inTurn<T>(go: () => Promise<T>): Promise<T> {
+  const before = line;
+  const mine = before.then(go);
+  line = before.then(() => new Promise<void>((next) => {
+    const late = setTimeout(next, TURN_MS);
+    const done = () => { clearTimeout(late); next(); };
+    mine.then(done, done);
+  }));
+  return mine;
+}
+
+/** `soft`: an answer that is being read is read to its end. */
+export const putReplies = (managerId: string, on: boolean, soft = false) =>
+  inTurn(() => sendJson<{ state: RepliesState }>("PUT", REPLIES_API, { scope: "web", managerId, on, ...(soft ? { soft } : {}) }, ANY));
+
+let pressed: (managerId: string, on: boolean) => void = () => undefined;
+/** `fn` hears his own presses, and not what the ear or a Conversation switches. */
+export const onSwitched = (fn: (managerId: string, on: boolean) => void): void => { pressed = fn; };
+/** He switched voice replies himself. */
+export function switchReplies(managerId: string, on: boolean) {
+  pressed(managerId, on);
+  return putReplies(managerId, on);
+}
 
 /** Voice replies of one manager chat: read once, then kept live by `voiceMode` frames. `view` is null while unknown or when the host can't do it. */
 export function useVoiceReplies(managerId: string | undefined): { view: RepliesView | null; /** `view` is null only because the read has not ended yet. */ loading: boolean; /** A press here turned replies on, but voice does not work. */ unready: boolean; turnOn: () => void; turnOff: () => void; dismiss: () => void } {
@@ -66,7 +91,9 @@ export function useVoiceReplies(managerId: string | undefined): { view: RepliesV
   const [unready, setUnready] = useState(false);
   // Gone for good: voice breaking again later does not bring it back.
   useEffect(() => { if (!view?.on || view.ready) setUnready(false); }, [view]);
+  const shown = useRef(managerId);
   useEffect(() => {
+    shown.current = managerId;
     setView(null);
     setNone(false);
     if (!managerId) return;
@@ -90,14 +117,15 @@ export function useVoiceReplies(managerId: string | undefined): { view: RepliesV
     if (!managerId) return;
     let before: RepliesView | null = null;
     setView((cur) => { before = cur; return cur ? { ...cur, on, idle: false } : cur; }); // optimistic; the host's answer replaces it
-    putReplies(managerId, on).then(
+    switchReplies(managerId, on).then(
       (r) => {
+        if (shown.current !== managerId) return; // another chat is on screen by now
         const next = viewOf(r.state, managerId);
         setView(next);
         setUnready(next.on && !next.ready);
       },
       (err: unknown) => {
-        setView(before); // a failure puts the toggle back as it was
+        if (shown.current === managerId) setView(before); // a failure puts the toggle back as it was
         console.warn(`voice replies: could not turn ${on ? "on" : "off"} ${managerId}: ${(err as Error).message}`);
       },
     );

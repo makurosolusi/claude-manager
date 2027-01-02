@@ -3,7 +3,8 @@ import type { ManagerRecord } from "../../host/host.types.ts";
 import type { PermissionMode } from "../../policy/policy.types.ts";
 import { refLine } from "../../tasks/reply.line.ts";
 import { call } from "./managers.client.ts";
-import { noteWritten } from "./voice.called.ts";
+import { noteSent, noteWritten } from "./voice.called.ts";
+import { earMuted } from "./wake.reads.ts";
 import { startFields, type AgentKey } from "./workspace.model.ts";
 
 const enc = encodeURIComponent;
@@ -41,8 +42,10 @@ export async function sendWorkspaceMessage(id: string, text: string, attachments
   // `context` (T-857): what the owner points at (companion.focus.ts focusLine), sent as a trailing bracketed line of the message.
   // `named`: the ref line, last of all, under the uuid it is sent with.
   const body = (context ? `${text}\n\n[${context}]` : text) + (named ? refLine(uuid) : "");
-  noteWritten(id, dictated === "called"); // before the send: its answer may come at once
-  const r = await call<{ images?: AttachmentRef[] }>("POST", `/api/managers/${enc(id)}/messages`, { text: body, uuid, ...(attachments?.length ? { attachments: attachments.map((a) => a.id) } : {}), ...(now ? { now } : {}), ...(question ? { question } : {}), ...(dictated ? { dictated: true } : {}), ...(dictated === "called" ? { aloud: true } : {}) });
+  const aloud = dictated === "called" && !earMuted(); // he switched the speaker off: a call brings no voice back
+  noteWritten(id, aloud); // before the send: its answer may come at once
+  const r = await call<{ images?: AttachmentRef[] }>("POST", `/api/managers/${enc(id)}/messages`, { text: body, uuid, ...(attachments?.length ? { attachments: attachments.map((a) => a.id) } : {}), ...(now ? { now } : {}), ...(question ? { question } : {}), ...(dictated ? { dictated: true } : {}), ...(aloud ? { aloud } : {}) });
+  noteSent(id, text);
   return { uuid, ...(r?.images?.length ? { images: r.images } : {}) };
 }
 

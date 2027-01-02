@@ -13,15 +13,15 @@ import { words } from "../../lang/lang.ts";
 
 export const WAKE_SAY = words(
   {
-    name: "Call the manager", offTip: "Listen for “hai manager”", offQuiet: "Say “hai manager”, then your request. The answer is read aloud.",
-    onTip: "Waiting for “hai manager”. The answer is read aloud. Click to turn off.", waiting: "Waiting for “hai manager”", called: "Go ahead, I'm listening",
+    name: "Call the manager", offTip: "Listen for “hai manager”", offQuiet: "Say “hai manager”, or just “manager” after a pause, then your request. While it is on, the answers in this chat are read aloud.",
+    onTip: "Waiting for “hai manager”. The answers in this chat are read aloud. Click to turn off.", mutedTip: "Waiting for “hai manager”. Answers are not read, because the speaker is off. Click to turn off.", waiting: "Waiting for “hai manager”", called: "Go ahead, I'm listening",
     writing: "Writing down…", sending: "Sending…", waitingBy: (who: string) => `${who} waits for “hai manager”`, calledBy: (who: string) => `Go ahead, ${who} is listening`,
     sendingTo: (who: string) => `Sending to ${who}…`, click: "Click once to listen", aside: "Waits while the microphone is in use", elsewhere: "Another tab is listening",
     failed: "Not listening", turnOff: "Turn off",
   },
   {
-    name: "Panggil manager", offTip: "Dengarkan “hai manager”", offQuiet: "Ucapkan “hai manager”, lalu permintaan Anda. Jawabannya dibacakan.",
-    onTip: "Menunggu “hai manager”. Jawabannya dibacakan. Klik untuk mematikan.", waiting: "Menunggu “hai manager”", called: "Silakan, saya mendengarkan",
+    name: "Panggil manager", offTip: "Dengarkan “hai manager”", offQuiet: "Ucapkan “hai manager”, atau cukup “manager” setelah jeda, lalu permintaan Anda. Selama menyala, jawaban di chat ini dibacakan.",
+    onTip: "Menunggu “hai manager”. Jawaban di chat ini dibacakan. Klik untuk mematikan.", mutedTip: "Menunggu “hai manager”. Jawaban tidak dibacakan karena pengeras suaranya mati. Klik untuk mematikan.", waiting: "Menunggu “hai manager”", called: "Silakan, saya mendengarkan",
     writing: "Menulis…", sending: "Mengirim…", waitingBy: (who) => `${who} menunggu “hai manager”`, calledBy: (who) => `Silakan, ${who} mendengarkan`,
     sendingTo: (who) => `Mengirim ke ${who}…`, click: "Klik sekali untuk mendengarkan", aside: "Menunggu selama mikrofon dipakai", elsewhere: "Tab lain sedang mendengarkan",
     failed: "Tidak mendengarkan", turnOff: "Matikan",

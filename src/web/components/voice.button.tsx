@@ -18,6 +18,7 @@ import { onSpeechChange, speechReady } from "@/lib/speech.client.ts";
 import { REPLIES_SAY, useVoiceReplies, VOICE_KEY_HREF } from "@/lib/voice.replies.ts";
 import { dropHeld } from "@/lib/voice.browser.ts";
 import { dismissWakeNote, toggleWake, useHearer, useWake, type Wake } from "@/lib/wake.app.ts";
+import { useEarTurned } from "@/lib/wake.reads.ts";
 
 /** Notes that only say voice was never set up: one calm line takes their place. */
 const NOT_SET_UP: ReadonlySet<string> = new Set([CONV_SAY.noKeys, CONV_SAY.noListenKey, CONV_SAY.noSpeakKey, MIC_SAY.noKey]);
@@ -29,6 +30,7 @@ const SAY = words(
   {
     openVoice: "Open Settings › Voice", dismiss: "Dismiss", voice: "Voice", endConv: "End conversation", conv: "Conversation", talk: "talk back and forth",
     replies: "Voice replies", off: "off", aloud: "on, answers are read aloud", onceSetUp: "on, once voice is set up", repliesOn: "Voice replies are on",
+    byEar: "on together with the ear, answers are read aloud", earStays: "off, the ear still listens",
     more: "More ways to use your voice", moreAnd: (state: string) => `More ways to use your voice. ${state}`,
     endTip: "End the conversation", talkTip: "Talk: it writes what you say in the box", end: "End", paused: "Paused",
     pause: "Pause", forManager: "Send what I say to the manager",
@@ -36,6 +38,7 @@ const SAY = words(
   {
     openVoice: "Buka Settings › Voice", dismiss: "Tutup", voice: "Suara", endConv: "Akhiri percakapan", conv: "Percakapan", talk: "bicara dua arah",
     replies: "Balasan suara", off: "mati", aloud: "aktif, jawaban dibacakan", onceSetUp: "aktif, setelah suara disiapkan", repliesOn: "Balasan suara aktif",
+    byEar: "aktif bersama telinga, jawaban dibacakan", earStays: "mati, telinga tetap mendengarkan",
     more: "Cara lain memakai suara", moreAnd: (state) => `Cara lain memakai suara. ${state}`,
     endTip: "Akhiri percakapan", talkTip: "Bicara: ucapan Anda ditulis di kotak pesan", end: "Akhiri", paused: "Dijeda",
     pause: "Jeda", forManager: "Kirim ucapan ini ke manager",
@@ -66,7 +69,7 @@ interface MenuProps {
 }
 
 /** The call's switch, as the buttons draw it. */
-export type Ears = Pick<Wake, "on" | "state"> & { /** Another manager than this chat's hears him: its name. */ who?: string | null; toggle: () => void };
+export type Ears = Pick<Wake, "on" | "state"> & { /** Another manager than this chat's hears him: its name. */ who?: string | null; /** It switched this chat's speaker on. */ turned?: boolean; toggle: () => void };
 
 /**
  * What a phone draws beside the mic: a button where it can, the arrow only for two things at once (conversation, and replies
@@ -115,13 +118,13 @@ const WAITING = "disabled:opacity-50 disabled:hover:bg-transparent disabled:hove
 /** A switch that is on. */
 const LIT = "bg-tone-info-bg text-tone-info-fg hover:bg-tone-info-bg hover:text-tone-info-fg";
 
-/** The ear: on, it listens for "hai manager"; pressed but quiet while it cannot. It pulses softly while it waits for the sentence. */
-function EarButton({ wake: { on, state, toggle }, dictating, phone }: { wake: Ears; dictating: boolean; phone: boolean }) {
+/** The ear: on, it listens for "hai manager"; pressed but quiet while it cannot. It pulses softly while it waits for the sentence. `silent`: the speaker beside it is off. */
+function EarButton({ wake: { on, state, toggle }, silent, dictating, phone }: { wake: Ears; silent: boolean; dictating: boolean; phone: boolean }) {
   const t = WAKE_SAY();
   const quiet = on ? wakeQuiet(state) : null;
   const lit = on && !dictating;
   return (
-    <Tooltip side="top" content={on ? <Tip text={quiet ? t[quiet] : t.onTip} id="wake" /> : <span className="flex flex-col gap-1"><Tip text={t.offTip} id="wake" /><span className="text-muted-foreground">{t.offQuiet}</span></span>}>
+    <Tooltip side="top" content={on ? <Tip text={quiet ? t[quiet] : silent ? t.mutedTip : t.onTip} id="wake" /> : <span className="flex flex-col gap-1"><Tip text={t.offTip} id="wake" /><span className="text-muted-foreground">{t.offQuiet}</span></span>}>
       <button type="button" data-focus-skip="" aria-label={t.name} aria-keyshortcuts={ariaKeys("wake")} aria-pressed={on} disabled={dictating} onClick={toggle}
         className={cn(VOICE_BTN, WAITING, !phone && "max-sm:hidden", lit && LIT, lit && quiet && "opacity-50", lit && state === "called" && "motion-safe:animate-pulse")}>
         <Ear aria-hidden className="size-4" />
@@ -143,6 +146,8 @@ export function VoiceToggles({ conversation: c, replies, wake, dictating = false
   const phone = phoneVoice(view, !!c, dictating, wake?.on);
   const state = view && `${t.replies}: ${!view.on ? t.off : view.ready ? t.aloud : t.onceSetUp}`;
   const heard = !!view?.on && view.ready;
+  // To the eye the two buttons explain each other; the name read out stays the plain state.
+  const tip = heard && wake?.on && wake.turned ? `${t.replies}: ${t.byEar}` : view && !view.on && wake?.on ? `${t.replies}: ${t.earStays}` : state;
   const Speaker = heard ? Volume2 : VolumeX;
   return (
     <>
@@ -152,11 +157,11 @@ export function VoiceToggles({ conversation: c, replies, wake, dictating = false
         </Tooltip>
       )}
       {/* Off, it waits for the replies' state on a phone: it may belong under the arrow, and must not show first and move. */}
-      {wake && <EarButton wake={wake} dictating={dictating} phone={phone.ear && (wake.on || !!view || !replies.loading)} />}
+      {wake && <EarButton wake={wake} silent={!!view && !heard} dictating={dictating} phone={phone.ear && (wake.on || !!view || !replies.loading)} />}
       {/* The speaker's room while its state is read, so the button before it does not move when it comes. */}
       {!view && replies.loading && <span aria-hidden className={cn(VOICE_BTN, "invisible", !phone.speaker && "max-sm:hidden")} />}
-      {view && state && (
-        <Tooltip side="top" content={<Tip text={state} id="replies" />}>
+      {view && state && tip && (
+        <Tooltip side="top" content={<Tip text={tip} id="replies" />}>
           <button type="button" data-focus-skip="" aria-label={state} aria-keyshortcuts={ariaKeys("replies")} aria-pressed={heard} disabled={dictating} onClick={() => pressReplies(replies)}
             className={cn(VOICE_BTN, WAITING, !phone.speaker && "max-sm:hidden", heard && !dictating && LIT)}>
             <Speaker aria-hidden className="size-4" />
@@ -188,7 +193,8 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
   const micBusy = usePlainMicBusy(); // the plain mic records: one recording at a time
   const wake = useWake();
   const hearer = useHearer();
-  const ears = canConverse && managerId ? { on: wake.on, state: wake.state, who: wake.to && wake.to !== managerId ? hearer : null, toggle: toggleWake } : undefined;
+  const turned = useEarTurned(managerId);
+  const ears = canConverse && managerId ? { on: wake.on, state: wake.state, turned, who: wake.to && wake.to !== managerId ? hearer : null, toggle: toggleWake } : undefined;
   const [noKey, setNoKey] = useState(false);
   // Known before the menu opens, so the menu does not grow under the pointer.
   const check = () => void speechReady().then((r) => setNoKey(!r.listen));

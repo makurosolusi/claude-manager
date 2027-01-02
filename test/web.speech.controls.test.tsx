@@ -6,7 +6,8 @@ import { ClipPlayer, resetVoiceBrowser } from "../src/web/lib/voice.browser.ts";
 import { openTabAudio, tabAudio } from "../src/web/lib/voice.unlock.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
-import { onSpeechPauseKey } from "../src/web/components/speech.buttons.tsx";
+import { offAnswer, onSpeechPauseKey, SpeechButtons } from "../src/web/components/speech.buttons.tsx";
+import { earMuted, earReads, resetReads, start } from "../src/web/lib/wake.reads.ts";
 import { showSpoken, SpeechBar, SpeechControls } from "../src/web/components/speech.controls.tsx";
 import { parseHash } from "../src/web/lib/hash.route.ts";
 import { onPassageAsked, resetPassage, setPassage, takeAsk } from "../src/web/lib/reading.follow.ts";
@@ -198,6 +199,51 @@ describe("while the browser holds a clip back", () => {
     pauseSpeech();
     draw();
     expect(shown()).toEqual(["Rusa is paused", "Show what is read", "Go on", "Stop"]);
+  });
+});
+
+describe("Turn voice off with the ear on (T-2782)", () => {
+  const savedFetch = globalThis.fetch;
+  const wait = async () => { await Bun.sleep(60); flushSync(() => undefined); };
+  test("it mutes the ear like the speaker button, and Undo has it read again", async () => {
+    const restoreDom = installTinyDom();
+    const g = globalThis as Record<string, unknown>;
+    const savedStorage = g.localStorage;
+    const store = new Map<string, string>();
+    g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+    const puts: boolean[] = [];
+    let replies = false;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (String(url).includes("/api/session")) return Response.json({ write: true, token: "t" }); // test-only token
+      if (!String(url).includes("/voice/replies")) return Response.json({ error: "not found" }, { status: 404 });
+      if (init?.method === "PUT") puts.push((replies = (JSON.parse(String(init.body)) as { on: boolean }).on));
+      return Response.json({ state: { web: { m1: { on: replies, at: 1, by: "owner" } }, ready: true, why: null } });
+    }) as unknown as typeof fetch;
+    const toast = createRoot(tinyBox()), box = tinyBox(), bar = createRoot(box);
+    try {
+      start("m1");
+      await wait();
+      speak();
+      flushSync(() => bar.render(<SpeechButtons />));
+      await wait();
+      press(box, "Turn voice off");
+      await wait();
+      expect([puts, earMuted()]).toEqual([[true, false], true]);
+      flushSync(() => bar.unmount());
+      flushSync(() => toast.render(<SpeechControls />));
+      press(document.body, "Undo"); // notices land at the end of the page
+      await wait();
+      expect([puts.at(-1), earMuted(), earReads("m1")]).toEqual([true, false, true]);
+    } finally {
+      offAnswer.set(null);
+      flushSync(() => toast.unmount());
+      resetReads();
+      closeManagersSocket();
+      await Bun.sleep(5);
+      g.localStorage = savedStorage;
+      globalThis.fetch = savedFetch;
+      restoreDom();
+    }
   });
 });
 
