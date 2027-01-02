@@ -56,7 +56,10 @@ beforeEach(() => {
     const path = String(url);
     if (path.includes("/api/session")) return Response.json({ write: true, token: "t" }); // test-only token
     if (init?.method !== "POST") return Response.json({ error: "not found" }, { status: 404 });
-    posts.push({ path, question: (JSON.parse(String(init.body)) as { question: string }).question });
+    const body = JSON.parse(String(init.body)) as { question: string; do?: string };
+    // The head start sent when he starts to type (warmAtOnce) orders and answers nothing, so it is not counted.
+    if (path.endsWith("/api/quick") && body.do === "ready") return Response.json({});
+    posts.push({ path, question: body.question });
     return reply();
   }) as unknown as typeof fetch;
 });
@@ -69,6 +72,8 @@ afterEach(() => {
 afterAll(async () => { await Bun.sleep(20); location.hash = ""; globalThis.fetch = realFetch; resetSession(); closeManagersSocket(); restore(); });
 
 const settle = async () => { await Bun.sleep(10); flushSync(() => {}); };
+/** Waits for something to appear, also on a busy machine; after 2 s the expectation that follows says what is missing. */
+const until = async (holds: () => boolean) => { for (const end = Date.now() + 2000; !holds() && Date.now() < end;) await settle(); };
 
 /** A chat that stands still for the item, with its message box and side answer. */
 async function foot() {
@@ -96,16 +101,19 @@ async function foot() {
   const nodes = () => all(el as unknown as Node);
   const textarea = () => nodes().map(propsOf).find((p) => p.role === "combobox")! as { onChange: (e: unknown) => void; onKeyDown: (e: unknown) => void };
   const panel = () => nodes().find((n) => n.nodeName === "SECTION" && /^(Side answer|Jawaban samping)$/.test(String(propsOf(n)["aria-label"])));
+  const answered = () => until(() => !/Reading the chat…|Membaca chat…/.test(panel()?.textContent ?? ""));
   return {
     sent, panel,
     entered: () => entered,
     type: (words: string) => flushSync(() => textarea().onChange({ target: { value: words } })),
-    ask: async (words: string) => {
+    /** `held`: the test sends the answer later, so there is none to wait for. */
+    ask: async (words: string, held = false) => {
       flushSync(() => textarea().onChange({ target: { value: words } }));
       flushSync(() => textarea().onKeyDown({ key: "Enter", preventDefault() {}, stopPropagation() {}, nativeEvent: {} }));
       await settle();
+      if (!held) await answered();
     },
-    press: async (label: string) => { press(el, label); await settle(); },
+    press: async (label: string) => { press(el, label); await settle(); await answered(); },
     /** The panel's "About" line and its hover text. */
     about: () => all(panel()!).filter((n) => n.nodeName === "P" && /^(About|Tentang): /.test(n.textContent)).map((n) => [n.textContent, propsOf(n).title]),
     buttons: () => all(panel()!).filter((n) => n.nodeName === "BUTTON").map((n) => n.textContent).filter(Boolean),
@@ -196,11 +204,11 @@ describe("the side answer about an item that waits", () => {
       point();
       let answer = (_: Response) => {};
       reply = () => new Promise<Response>((done) => { answer = done; }) as unknown as Response;
-      await f.ask("is it safe?");
+      await f.ask("is it safe?", true);
       expect(seen.map(([text]) => text.includes("Reading the chat…"))).toEqual([true]);
       expect(seen[0]![1]).toEqual({ block: "nearest" });
       answer(Response.json({ answer: "Yes.", costUsd: 0 }));
-      await settle();
+      await until(() => seen.length >= 2);
       expect(seen).toHaveLength(2);
       expect(seen[1]![0]).toContain("Yes.");
       f.type("a draft"); // draws the foot again
@@ -213,6 +221,7 @@ describe("the side answer about an item that waits", () => {
       expect(seen).toHaveLength(1);
       reply = () => Response.json({ error: "boom" }, { status: 502 });
       await f.ask("why?"); // replaces the shown one, then fails
+      await until(() => !!seen.at(-1)?.[0].includes("boom"));
       expect(seen.at(-1)![0]).toContain("boom");
       reply = () => Response.json({ answer: "Fine.", costUsd: 0 });
       await f.press("Try again");
