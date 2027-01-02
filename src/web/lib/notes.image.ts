@@ -1,7 +1,7 @@
 // Pasting and dropping pictures into a note: pick the image files out of the clipboard or the drop, upload each, then insert it. Pure; the
 // editor bundle and the tests pass the upload and insert steps in.
 import { words } from "../../lang/lang.ts";
-import { NOTE_IMAGE_MAX_BYTES } from "../../notes/notes.types.ts";
+import { MAX_UPLOAD_BYTES } from "../../workspace.limits.ts";
 
 export const NOTE_IMAGE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const MB = 1024 * 1024;
@@ -20,7 +20,8 @@ export const imageWords = (): ImageWords => SAY();
 /** Why a picture cannot be added, in the owner's words, or null. */
 export function imageProblem(f: Pick<File, "name" | "size">, t: ImageWords = SAY()): string | null {
   if (f.size === 0) return t.empty(f.name || t.image);
-  return f.size > NOTE_IMAGE_MAX_BYTES ? t.over(f.name || t.image, NOTE_IMAGE_MAX_BYTES / MB) : null;
+  // A picture over the note limit is scaled down on upload (notes.client.ts); this is only what the page will take at all.
+  return f.size > MAX_UPLOAD_BYTES ? t.over(f.name || t.image, MAX_UPLOAD_BYTES / MB) : null;
 }
 
 /**

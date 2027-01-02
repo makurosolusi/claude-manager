@@ -151,9 +151,10 @@ describe("composer controls", () => {
 
 describe("attachment validation", () => {
   const f = (name: string, type: string, size: number) => ({ name, type, size });
-  test("images over 5 MB and the 11th image are refused", () => {
-    expect(validateAttachment(f("a.png", "image/png", IMAGE_MAX_BYTES), 0)).toBeNull();
-    expect(validateAttachment(f("a.png", "image/png", IMAGE_MAX_BYTES + 1), 0)).toBe("a.png is 3.8 MB; chat images can be at most 3.75 MB (the model's limit).");
+  test("a picture is taken up to 50 MB (it is scaled down later); a bigger one and the 11th image are refused", () => {
+    expect(validateAttachment(f("a.png", "image/png", IMAGE_MAX_BYTES + 1), 0)).toBeNull();
+    expect(validateAttachment(f("a.png", "image/png", FILE_MAX_BYTES), 0)).toBeNull();
+    expect(validateAttachment(f("a.png", "image/png", 60 * 1024 * 1024), 0)).toBe("a.png is over 50 MB.");
     expect(validateAttachment(f("a.png", "image/png", 10), IMAGES_PER_MESSAGE)).toContain("up to 10 images");
   });
 

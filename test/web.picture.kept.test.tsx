@@ -495,6 +495,8 @@ describe("a kept drawing belongs to one picture", () => {
   });
 
   let attach: ReturnType<typeof useAttachments>;
+  // An upload left under way would keep the page "busy uploading" for the test files that run after this one.
+  afterEach(() => flushSync(() => attach?.clear()));
   /** The real message box with something beside it. */
   function Box({ children }: { children?: ReactNode }) {
     attach = useAttachments("/p");

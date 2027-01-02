@@ -162,6 +162,51 @@ test("a project file goes as it is, and a chip removed while its copy is made se
   expect(gone.seen).toEqual([2, 1, ["done", "done"]]);
 });
 
+/** A browser whose decoder refuses `bad.png`, answers `slow.png` only when `release` is called, and whose encoder gives 1 MB of WebP. */
+const OVER_LIMIT = `${UP}
+    let release;
+    globalThis.createImageBitmap = async (f) => {
+      if (f.name === "bad.png") throw new Error("not a picture");
+      if (f.name === "slow.png") await new Promise((r) => { release = r; });
+      return { width: 100, height: 100, close() {} };
+    };
+    document.createElement = () => ({ getContext: () => ({ drawImage() {} }), toBlob: (done, type) => done(new Blob([new Uint8Array(1024 * 1024)], { type })) });
+    const huge = (name) => new File([new Uint8Array(5 * 1024 * 1024)], name, { type: "image/png" });
+    const query = (s, k) => new URL(s.url, "http://x").searchParams.get(k);
+    /** Lets every part of what has been asked for through, until the chip at \`i\` is done. */
+    const finish = async (i) => { let k = 2; while (items[i].status === "uploading") { await sends(k + 1); const s = sent[k++]; const end = Number(query(s, "offset")) + s.bytes; if (end < Number(query(s, "size"))) s.got(end); else s.ok("up-" + query(s, "name")); await tick(); } };`;
+
+test("a 5 MB screenshot shows as uploading while it is made smaller, then is ready, with no message", async () => {
+  const r = await run(`${OVER_LIMIT}
+    h = hook(); h.add([huge("image.png")]); seen.push(items[2].status); await finish(2);
+    seen.push(items[2].status, items[2].id, items[2].error ?? null, Number(query(sent[2], "size")));`);
+  expect(r.seen).toEqual(["uploading", "done", "up-image.webp", null, 1024 * 1024]);
+});
+
+test("a big file that is no picture fails on its own chip; the others stay usable", async () => {
+  const r = await run(`${OVER_LIMIT}
+    h = hook(); h.add([huge("bad.png")]); await until(() => items[2].status === "error");
+    seen.push(items.map((a) => a.status), items[2].error, sent.length);`);
+  expect(r.seen).toEqual([["done", "done", "error"], "bad.png could not be made small enough to send (5.0 MB).", 2]);
+});
+
+test("a chip removed while it is scaled down sends nothing", async () => {
+  const r = await run(`${OVER_LIMIT}
+    h = hook(); h.add([huge("slow.png")]); await until(() => release); hook().remove(items[2].key); release(); await Bun.sleep(30);
+    seen.push(sent.length, items.length);`);
+  expect(r.seen).toEqual([2, 2]);
+});
+
+test("two big pictures pasted at once both arrive, in the order pasted, also when the second is ready first", async () => {
+  const r = await run(`${OVER_LIMIT}
+    h = hook(); numbers.push(h.add([huge("slow.png"), huge("fast.png")])); await until(() => release);
+    await finish(3); release(); let k = sent.length;
+    while (items[2].status === "uploading") { await sends(k + 1); const s = sent[k++]; const end = Number(query(s, "offset")) + s.bytes; if (end < Number(query(s, "size"))) s.got(end); else s.ok("up-" + query(s, "name")); await tick(); }
+    seen.push(items.slice(2).map((a) => [a.name, a.status, a.id]));`);
+  expect(r.seen).toEqual([[["slow.png", "done", "up-slow.webp"], ["fast.png", "done", "up-fast.webp"]]]);
+  expect(r.numbers).toEqual([[1, 2], [3, 4]]);
+});
+
 test("unmount revokes the previews still attached", async () => {
   const r = await run("for (const c of cleanups) c();");
   expect(r.revoked.sort()).toEqual(["blob:1", "blob:2"]);

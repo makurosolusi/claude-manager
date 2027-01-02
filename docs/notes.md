@@ -42,7 +42,7 @@
 
 Headings, bold, italic, strikethrough, inline code, links, bulleted and numbered lists, checklists, tables, quotes, code blocks and dividers, from the row above the text (it shows the tools while you write) or by typing `/`. Press `/` in the text for the menu, type to narrow it, arrow keys and Enter to choose, Esc to close.
 
-Paste or drop a picture (png, jpeg, gif or webp, up to 10 MB) and it is uploaded to the note's folder, then inserted. The same picture is stored once.
+Paste or drop a picture (png, jpeg, gif or webp, up to 50 MB) and it is uploaded to the note's folder, then inserted. One over 10 MB is made smaller first (a GIF then stops moving). The same picture is stored once.
 
 The editor loads on demand from `/assets/notes/` as its own bundle, like Monaco, so the dashboard's main bundle does not carry it. It is TipTap v3 (MIT) with its markdown extension, so what you see is saved as ordinary markdown and read back the same.
 

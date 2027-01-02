@@ -36,7 +36,7 @@ Host verbs (socket / `hostCall`), all gated like the other manager writes. Wire 
   The audit line records `always: true` and `caps` (kinds only, e.g. `addRules:Bash`; never the rule text). An unknown approval id is a 404, with or without `always`.
   Protection matrix: a matrix "deny" is a PreToolUse hook deny and the CLI runs hooks before permission rules, so a remembered rule never un-denies it
   (tested in `test/workspace.dispatch.test.ts`). A matrix "ask" is a hook `ask`: it still prompts even when an Always rule matches.
-- Image uploads: at most 3.75 MiB each (5 MiB as base64, the smallest provider limit); staged files older than 24 h are deleted when the host starts and hourly.
+- Image uploads: at most 3.75 MiB each (5 MiB as base64, the smallest provider limit). The page takes pictures up to 50 MB and scales a bigger one down before it goes (a GIF then becomes its first frame); staged files older than 24 h are deleted when the host starts and hourly.
 - `GET /api/workspace/history?root=&before=&limit=`: all recorded sessions of the project, newest first; `{items:[{sessionId,title,lastTs}], next}`
   (`next` = the `before` of the following page, null at the end). Resuming one with no live process needs no quiet period: the host asks `claude agents`, then the process table.
 - Agent "claude" = plain Claude (no `--agent`, no manager prompt); "manager" and divisions keep theirs.

@@ -41,6 +41,25 @@ describe("pasting and dropping images", () => {
     expect(calls[0]!.body).toBe(file);
   });
 
+  test("a 12 MB picture is made to fit the note limit; an 8 MB one goes as it is", async () => {
+    answer = () => ({ status: 201, json: { url: "/u" } });
+    const MIB = 1024 * 1024;
+    const g = globalThis as unknown as { createImageBitmap: unknown; document: unknown };
+    const before = { createImageBitmap: g.createImageBitmap, document: g.document };
+    g.createImageBitmap = async () => ({ width: 4000, height: 3000, close() {} });
+    g.document = { createElement: () => ({ getContext: () => ({ drawImage() {} }), toBlob: (done: (b: Blob) => void, type: string) => done(new Blob([new Uint8Array(6 * MIB)], { type })) }) };
+    try {
+      await uploadNoteImage(png("big.png", 12 * MIB));
+      const small = png("fits.png", 8 * MIB);
+      await uploadNoteImage(small);
+      expect((calls[0]!.body as File).size).toBeLessThanOrEqual(NOTE_IMAGE_MAX_BYTES);
+      expect(calls[0]!.headers["content-type"]).toBe("image/webp");
+      expect(calls[1]!.body).toBe(small);
+    } finally {
+      Object.assign(g, before);
+    }
+  });
+
   test("a refused upload says why", async () => {
     answer = () => ({ status: 400, json: { error: "not an image" } });
     await expect(uploadNoteImage(png())).rejects.toThrow("not an image");
@@ -58,7 +77,8 @@ describe("pasting and dropping images", () => {
 
   test("an empty, oversized or failing picture is reported and the others still go in", async () => {
     expect(imageProblem({ name: "e.png", size: 0 })).toContain("empty");
-    expect(imageProblem({ name: "big.png", size: NOTE_IMAGE_MAX_BYTES + 1 })).toContain("10 MB");
+    expect(imageProblem({ name: "big.png", size: NOTE_IMAGE_MAX_BYTES + 1 })).toBeNull();
+    expect(imageProblem({ name: "huge.png", size: 60 * 1024 * 1024 })).toContain("50 MB");
     const problems: string[] = [];
     const inserted: string[] = [];
     const n = await addImages([png("ok.png"), png("bad.png"), png("empty.png", 0)], async (f) => { if (f.name === "bad.png") throw new Error("disk full"); return { url: f.name }; }, (u) => inserted.push(u), (m) => problems.push(m));

@@ -142,6 +142,8 @@ test("a picture whose shrinking code does not load goes as it is", async () => {
   const file = new File(["big"], "shot.png", { type: "image/png" });
   const missing = lazyCode<typeof import("../src/web/lib/picture.small.ts")>("small picture", () => Promise.reject(new Error("chunk is gone")));
   expect(await smallCopy(file, missing)).toBe(file);
+  // Over the limit the original cannot go: the chip says it could not be made smaller.
+  await expect(smallCopy(file, missing, 2)).rejects.toThrow("shot.png could not be made small enough to send (0.0 MB).");
 });
 
 test("a browser view before its code says the same, and keeps and answers the one picture of a still page", async () => {

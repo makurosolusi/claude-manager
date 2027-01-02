@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { withoutPicture } from "../../attachments/picture.marks.ts";
 import { words } from "../../lang/lang.ts";
-import { imageTooLargeText, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from "../../workspace.limits.ts";
+import { imageNotShrunkText, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from "../../workspace.limits.ts";
 import { getSession, loadSession } from "./api.write.ts";
 import type { DraftImage } from "./chat.draft.ts";
 import { lazyCode } from "./lazy.page.tsx";
@@ -12,7 +12,7 @@ import { whileUploading } from "./uploads.busy.ts";
 
 const SMALL = lazyCode("small picture", () => import("./picture.small.ts"));
 
-/** Largest image (bytes) and most images per message (PLAN/workspace decision 5). */
+/** Largest image (bytes) that is sent (a bigger pick is scaled down first) and most images per message (PLAN/workspace decision 5). */
 export const IMAGE_MAX_BYTES = MAX_IMAGE_BYTES;
 export const IMAGES_PER_MESSAGE = MAX_ATTACHMENTS;
 /** Largest other file (bytes), the same limit the server enforces. */
@@ -73,12 +73,8 @@ export const isImage =(f: Pick<File, "type">): boolean => IMAGE_TYPES.includes(f
 /** Why `file` cannot be attached (given the images already on the message), or null. Wording is for the owner. */
 export function validateAttachment(file: Pick<File, "name" | "type" | "size">, imagesSoFar: number): string | null {
   if (file.size === 0) return SAY().empty(file.name);
-  if (isImage(file)) {
-    if (file.size > IMAGE_MAX_BYTES) return imageTooLargeText(file.name, file.size);
-    if (imagesSoFar >= IMAGES_PER_MESSAGE) return SAY().tooMany(IMAGES_PER_MESSAGE);
-    return null;
-  }
-  return file.size > FILE_MAX_BYTES ? SAY().over(file.name, FILE_MAX_BYTES / MB) : null;
+  if (file.size > FILE_MAX_BYTES) return SAY().over(file.name, FILE_MAX_BYTES / MB);
+  return isImage(file) && imagesSoFar >= IMAGES_PER_MESSAGE ? SAY().tooMany(IMAGES_PER_MESSAGE) : null;
 }
 
 /** The message text with the saved files named, so Claude knows where to look. */
@@ -102,8 +98,13 @@ export function uploadQuery(target: UploadTarget, name: string): string {
   return q.toString();
 }
 
-/** The picture's smaller copy; the picture itself when the code that makes one does not load. */
-export const smallCopy = (file: File, code: Pick<typeof SMALL, "once"> = SMALL): Promise<File> => code.once().then(({ smallPicture }) => smallPicture(file), (err: Error) => { console.warn(`${err.message}; ${file.type} goes as it is`); return file; });
+/** The picture's smaller copy, at most `max` bytes (`smallPicture`). When the code that makes one does not load: the picture itself if it fits, else a refusal. */
+export const smallCopy = (file: File, code: Pick<typeof SMALL, "once"> = SMALL, max: number = MAX_IMAGE_BYTES): Promise<File> =>
+  code.once().then(({ smallPicture }) => smallPicture(file, undefined, max), (err: Error) => {
+    if (file.size > max) throw new Error(imageNotShrunkText(file.name, file.size), { cause: err });
+    console.warn(`${err.message}; ${file.type} goes as it is`);
+    return file;
+  });
 
 /** Uploads one file, reporting progress; a large chat picture goes as its smaller copy (`smallPicture`). A lost connection is waited out (`onWaiting`) and only the missing bytes go again, until
  *  `signal` aborts. Resolves with the server's `{ id }` (chat image) or `{ path }` (file saved in the project). */
