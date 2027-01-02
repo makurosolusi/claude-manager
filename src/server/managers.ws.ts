@@ -185,11 +185,12 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
         feeds.voice.onFrame(ws, frame);
         return frame.type === "vpage" ? linked.changed() : undefined;
       }
+      if (frame.type === "vears") return session.readOnly || session.token === null ? undefined : feeds.ears.hand(frame.do);
       if (frame.type === "vkeyed") {
         outside.onFrame(ws, frame);
         return linked.keyed(ws, frame);
       }
-      const feed = frame as Exclude<ClientFrame, ShellFrame | BrowserFrame | { type: "hello" | "ping" | "dactive" | "dresult" | "vpage" | "vclip" | "vask" | "vbye" | "vkeyed" | "vlink" }>; // those returned above
+      const feed = frame as Exclude<ClientFrame, ShellFrame | BrowserFrame | { type: "hello" | "ping" | "dactive" | "dresult" | "vpage" | "vclip" | "vask" | "vbye" | "vears" | "vkeyed" | "vlink" }>; // those returned above
       if (!isSafeSessionId(feed.id)) return send(ws, { type: "error", error: `${feed.type}: id must be a manager id` });
       if (feed.type === "sub" || feed.type === "subscribe") return ws.data.subs.has(feed.id) ? undefined : feeds.join(feed.id, ws);
       if (feed.type === "unsub" || feed.type === "unsubscribe") return feeds.leave(feed.id, ws);

@@ -55,6 +55,28 @@ test("gives one call at a time, merging what waits, and leaves out wrong values"
   r.peer.close();
 });
 
+test("ears frames go one by one in order, the numbers beside them; a stop passes the sound it makes useless", async () => {
+  const r = rig();
+  await flush();
+  r.streams[0]!.opts.onEvent({ type: "messages", ears: { ask: true } });
+  expect(r.told).toEqual([{ watch: undefined, badges: undefined, ears: { ask: true } }]);
+  for (const ears of ["text", null, 7]) r.peer.hear({ ears });
+  await flush();
+  expect(r.calls).toHaveLength(0);
+  r.peer.hear({ ears: { started: "c1" } });
+  await flush();
+  for (const ears of [{ clip: "c2", part: 0, of: 1, data: "AAAA" }, { play: "c2" }, { ended: "c1" }, { stop: true }, { play: "c3" }]) r.peer.hear({ ears });
+  r.peer.hear({ badges: [app("2")] });
+  for (let i = 0; i < 4; i++) { r.calls[i]!.done(); await flush(); }
+  expect(r.calls.map((c) => (c.args as { args: object }).args)).toEqual([
+    { key: "k1", principal: "p1", ears: { started: "c1" } },
+    { key: "k1", principal: "p1", ears: { ended: "c1" }, apps: [app("2")] },
+    { key: "k1", principal: "p1", ears: { stop: true } },
+    { key: "k1", principal: "p1", ears: { play: "c3" } },
+  ]);
+  r.peer.close();
+});
+
 test("an ended or refused stream is tried again after 30 s with the key read afresh", async () => {
   const r = rig();
   await flush();

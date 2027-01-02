@@ -1,6 +1,8 @@
 // The unread numbers of the owner's chat apps: what GET /api/messages answers and which apps count.
 // Shared with the page: no node imports here. Ids and addresses: docs/research/personal-messengers-2026-12.md, section 8.
 
+import type { EarsFrame } from "../voice/voice.ears.types.ts";
+
 export type MessagesState = "ok" | "off" | "permission" | "unsupported" | "failed";
 
 export interface MessagesApp {
@@ -27,10 +29,12 @@ export interface SharedApp {
 /** The longest icon that goes from one Mac to another. */
 export const ICON_MAX_CHARS = 16_384;
 
-/** watch: a Messages card is open on the sender's side. badges: the sender's own apps; [] = it has none to tell any more. */
+/** watch: a Messages card is open on the sender's side. badges: the sender's own apps; [] = it has none to tell any more.
+ *  ears: one step of playing this Mac's answers on the other; of watch and badges the newest counts, these go one by one in order. */
 export interface LinkFrame {
   watch?: boolean;
   badges?: SharedApp[];
+  ears?: EarsFrame;
 }
 
 /** The last numbers another Mac gave; `at` by this Mac's clock. */
@@ -43,7 +47,7 @@ export interface OtherMac {
 /** One open line to another Mac. */
 export interface LinkPeer {
   /** What came over the line, unchecked: the hub checks it. */
-  hear(frame: { watch?: unknown; badges?: unknown }): void;
+  hear(frame: { watch?: unknown; badges?: unknown; ears?: unknown }): void;
   /** The line is gone; the last numbers stay until they are too old. */
   close(): void;
 }

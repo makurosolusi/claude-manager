@@ -78,6 +78,8 @@ While the ear is on, the answers of the chat on screen are read aloud, also for 
 
 **Pause and stop.** An answer that is read aloud is marked in its chat: its edge pulses, the sentence and word being spoken are lit, and the chat keeps that sentence in the middle until you scroll away. While it is paused, the edge is grey and still. Pause and Stop stand in the message box, left of the microphone, behind moving sound bars; press the bars to go to the message. When the voice is another manager's, their name stands there too. The lit speaker button there silences a manager who is speaking and turns the spoken answers off, with Undo. Where no message box is on screen (Tasks, Settings), the status bar at the bottom shows who speaks, with Pause, Stop and Turn voice off; a narrow window shows a slim row at the bottom instead. Nothing floats over the page. The speaker icon beside Copy reads any finished answer aloud, also with voice replies off. Go on continues in the middle of the sentence; what came meanwhile waits behind it, also a newer answer. Stop ends this answer only. Alt+Shift+P (⌥⇧P on a Mac) pauses and goes on, also while you write; outside a text field Space or Esc stops. In a conversation the microphone is closed while the voice is paused.
 
+**Watching this Mac's screen from another Mac.** Screen Sharing may carry no sound, so the answers play by themselves on the Mac you watch from, when it is linked to this one and both run this version. The sound bars then show that Mac's name, and Pause and Stop work as usual. If that Mac cannot play (an older version, a recording or a conversation there, the line is down), the page here plays as before.
+
 <a id="speech-providers"></a>
 
 ## Voice on this computer

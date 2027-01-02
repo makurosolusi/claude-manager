@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ProbeRun } from "../src/voice/voice.presence.ts";
-import { createViewed, parseViewed } from "../src/voice/voice.viewed.ts";
+import { createViewed, parseScreens, parseViewed, readScreens } from "../src/voice/voice.viewed.ts";
 
 const WATCHED = "tcp4       0      0  100.64.0.8.5900        100.64.0.1.52311       ESTABLISHED";
 const LISTENING = "tcp4       0      0  *.5900                 *.*                    LISTEN";
@@ -15,6 +15,21 @@ describe("parseViewed", () => {
     ["empty", "", false],
   ])("%s", (_, out, is) => {
     expect(parseViewed(out)).toBe(is);
+  });
+});
+
+describe("the screens this Mac watches", () => {
+  const LONG = "tcp6       0      0  fd7a:115c:a1e0::1.52401 fd7a:115c:a1e0:ab12:4843:cd96:6258:b240.5900 ESTABLISHED";
+  test("the foreign addresses, each once; not who watches this one", () => {
+    expect(parseScreens([LISTENING, WATCHED, WATCHING_ANOTHER, WATCHING_ANOTHER, LONG, ""].join("\n"))).toEqual(["100.64.0.9", "fd7a:115c:a1e0:ab12:4843:cd96:6258:b240"]);
+  });
+
+  test("none off macOS, when netstat fails or is not there", async () => {
+    const run: ProbeRun = async () => ({ code: 0, stdout: WATCHING_ANOTHER });
+    expect(await readScreens(run, "darwin")).toEqual(["100.64.0.9"]);
+    expect(await readScreens(run, "linux")).toEqual([]);
+    expect(await readScreens(async () => ({ code: 1, stdout: WATCHING_ANOTHER }), "darwin")).toEqual([]);
+    expect(await readScreens(async () => { throw new Error("not found"); }, "darwin")).toEqual([]);
   });
 });
 

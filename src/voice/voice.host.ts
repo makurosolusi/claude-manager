@@ -13,6 +13,7 @@ import { createEventDedupe } from "./voice.dedupe.ts";
 import { createRedactor } from "../telegram/telegram.redact.ts";
 import { createExplicit, type DeliverOptions, type Explicit, type VoiceTestResult } from "./voice.explicit.ts";
 import { FLOOR_STEP_MS } from "./voice.floor.ts";
+import type { SoundType } from "./voice.ears.types.ts";
 import { createMasks } from "./voice.masks.ts";
 import { createPlayer } from "./voice.play.ts";
 import { BROWSER_READY_MS, type MachineFacts, PAGES_FRESH_MS, probePresence, route, type PresenceFacts } from "./voice.presence.ts";
@@ -87,13 +88,19 @@ export interface VoiceHost {
     /** A short spoken greeting as a clip id for the asking tab (he called and said no more). */
     "voice.greet": () => Promise<VoiceTestResult>;
     "voice.seen": (a: { visible?: boolean; audio?: boolean; input?: boolean }) => Promise<Record<string, never>>;
-    "voice.pages": (a: { open?: unknown; on?: unknown }) => Promise<Record<string, never>>;
+    "voice.pages": (a: { open?: unknown; on?: unknown; talk?: unknown }) => Promise<Record<string, never>>;
     "voice.clip": (a: { id: string }) => Promise<string | null>;
     /** The owner cut a spoken reply short (T-877): the rest is not made, this computer stops playing and every tab gets a stop frame. */
     "voice.stop": (a?: Record<string, never>) => Promise<{ stopped: boolean }>;
   };
   /** The mp3 of a clip made for a browser (for the API to serve), or null when it is gone. */
   clip(id: string): Uint8Array | null;
+  /** Another Mac's clip on this computer (voice.ears.ts), in the same queue as its own speech: `started` when the sound begins, `done`
+   *  rejects when the player failed, `stop` ends it at once. */
+  playClip(audio: Uint8Array, type: SoundType, started: () => void): { done: Promise<void>; stop(): void };
+  canPlay(): boolean;
+  /** A conversation by voice is open in a dashboard page of this computer. */
+  talking(): boolean;
   /** Speech on request (speak now, samples, spoken replies); absent on a voice that could not start. */
   explicit?: Explicit;
   /**
@@ -131,7 +138,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
   const timings = createTimings();
   let webSeenAt: number | null = null;
   let browserAt: number | null = null;
-  let pages: { open: number; on: number; at: number } | null = null;
+  let pages: { open: number; on: number; talk: boolean; at: number } | null = null;
   let pausedUntil = 0;
   let fails = 0;
   let noticeText: string | null = null;
@@ -324,6 +331,34 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     chain = p.then(() => {}, () => {}); // the caller gets the failure; the queue goes on
     return p;
   };
+  function playClip(audio: Uint8Array, type: SoundType, started: () => void): { done: Promise<void>; stop(): void } {
+    let state: "waiting" | "sounding" | "over" = "waiting";
+    let halt!: () => void;
+    const halted = new Promise<void>((r) => (halt = r));
+    const done = serial(async () => {
+      if (state === "over" || disposed) return;
+      const dir = mkdtempSync(join(tmpdir(), "cm-voice-"));
+      try {
+        const file = join(dir, `clip.${type}`);
+        writeFileSync(file, audio, { mode: 0o600 });
+        const sound = play(file, d.volume());
+        state = "sounding";
+        started();
+        await Promise.race([sound, halted]);
+      } finally {
+        state = "over";
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+    return {
+      done,
+      stop() {
+        if (state === "sounding") player.stop();
+        state = "over";
+        halt();
+      },
+    };
+  }
   const given = d.secrets;
   const masks = createMasks({ now, log: d.log, ...(given ? { read: async () => new Map((await given()).map((v) => [v, v])), signature: () => "" } : { read: vaultValuesByName, signature: indexSignature }) });
   /** Everything being read out stops: this computer's player and every tab. */
@@ -368,7 +403,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
         return {};
       },
       "voice.pages": async (a) => {
-        pages = { open: countOf(a?.open), on: countOf(a?.on), at: now() };
+        pages = { open: countOf(a?.open), on: countOf(a?.on), talk: a?.talk === true, at: now() };
         return {};
       },
       "voice.clip": async (a) => {
@@ -378,6 +413,9 @@ export function startVoice(d: VoiceDeps): VoiceHost {
       "voice.stop": async () => ({ stopped: explicit.stopReply() }),
     },
     clip: (id) => clips.get(id),
+    playClip,
+    canPlay,
+    talking: () => pagesOpen()?.talk === true,
     explicit,
     makeAudio,
     flush: flushQueue,

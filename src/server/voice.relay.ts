@@ -1,5 +1,5 @@
 import type { Ws } from "./managers.hub.ts";
-import type { ServerFrame, VoiceFrame } from "./managers.types.ts";
+import type { EarsSign, ServerFrame, VoiceFrame } from "./managers.types.ts";
 import { type Hold, heldUntil, LEASE, LEASE_ASK_MS, type LeaseTimes, mayHave, oldUntil, startUntil } from "./voice.lease.ts";
 import { comeBack, cutBefore } from "./voice.back.ts";
 import { hand, named, newPage, newTurn, opensOver, type Page, passed, pick, RANK, rank, tidy, type Turn, unheardAt, type VoiceEvent } from "./voice.turns.ts";
@@ -21,8 +21,16 @@ const PAGES_EVERY_MS = 60_000;
 /** A page that reloads is gone for a moment; the host hears of a page less only when it stays away this long. */
 const PAGE_GONE_MS = 5_000;
 
-/** Dashboard pages that are open, and those of them with voice on. */
-export interface PagesOpen { open: number; on: number }
+/** Dashboard pages that are open, and those of them with voice on; `talk`: in one he speaks into the microphone. */
+export interface PagesOpen { open: number; on: number; talk?: true }
+
+/** The ears (voice.ears.page.ts) as the relay needs them. */
+export interface EarsSeat {
+  /** Said at every step: `on` = this screen is watched and a page here has its voice on, `off` = he switched it off, `gone` = neither. */
+  wants(w: "on" | "off" | "gone"): void;
+  /** What a page here shows of them. */
+  sign(): EarsSign | null;
+}
 
 export interface VoiceRelayDeps {
   send: (ws: Ws, frame: ServerFrame) => void;
@@ -36,6 +44,8 @@ export interface VoiceRelayDeps {
   viewed?: Viewed;
   /** Tells the host which pages are open: at a change, and every minute while one is. */
   pages?: (n: PagesOpen) => void;
+  /** The computer from which this screen is watched; it joins as a page of its own. */
+  ears?: EarsSeat;
 }
 
 export function createVoiceRelay(d: VoiceRelayDeps) {
@@ -136,7 +146,7 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
       p.away = true;
       if (reader === p) reader = other;
     }
-    if (reader && rank(reader) >= RANK.unheard && !reader.paused && of(reader).length > 0 && !of(reader).some((t) => t.started)) {
+    if (reader && rank(reader) >= RANK.ears && !reader.paused && of(reader).length > 0 && !of(reader).some((t) => t.started)) {
       const other = next(reader);
       if (other && rank(other) < rank(reader)) goTo(other);
     }
@@ -150,6 +160,7 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
     if (reader && reader.ask !== null && mayHave(voice, reader, t0)) allow(reader, t0);
     tellPlaying();
     tellUnheard();
+    if (d.ears) tellEars(d.ears);
     if (d.pages) countPages();
     tidy(turns, open);
     for (const p of pages) if (!p.ws && p !== voice.by && p !== reader && of(p).length === 0 && (!p.moved || pages.size > PAGES_MAX)) pages.delete(p);
@@ -192,14 +203,25 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
     for (const p of lines.values()) if (!p.old && p.told && p.warned !== (p === at)) say(p, { type: "vunheard", on: (p.warned = p === at) });
   }
 
+  /** Live pages; switching voice off says goodbye too, and the page stays. */
+  const shown = () => [...lines.values()].filter((p) => !p.ears && live(p) && (!p.away || !p.on));
+  function tellEars(ears: EarsSeat) {
+    const here = shown().filter((p) => p.here && !p.old);
+    ears.wants(here.length === 0 || !d.viewed?.on() ? "gone" : here.some((p) => p.on) ? "on" : "off");
+    const sign = ears.sign();
+    const text = sign && JSON.stringify(sign);
+    for (const p of here) if (p.sign !== text) { p.sign = text; say(p, { type: "vears", ...(sign ?? { state: "idle" as const }) }); }
+  }
+
   function countPages() {
-    const here = [...lines.values()].filter((p) => live(p) && (!p.away || !p.on)); // switching voice off says goodbye too, and the page stays
-    const n = { open: here.length, on: here.filter((p) => rank(p) !== RANK.off).length };
-    if (fewer && n.open === fewer.n.open && n.on === fewer.n.on) return;
+    const here = shown();
+    const n: PagesOpen = { open: here.length, on: here.filter((p) => rank(p) !== RANK.off).length, ...(here.some((p) => p.talk || p.mic) && { talk: true as const }) };
+    const same = (o: PagesOpen) => n.open === o.open && n.on === o.on && n.talk === o.talk;
+    if (fewer && same(fewer.n)) return;
     fewer?.cancel();
     fewer = null;
-    if (n.open === hostKnows.open && n.on === hostKnows.on) return;
-    if (n.open >= hostKnows.open || n.on > hostKnows.on) return tellPages(n);
+    if (same(hostKnows)) return;
+    if (n.open >= hostKnows.open || n.on > hostKnows.on || (n.talk && !hostKnows.talk)) return tellPages(n);
     fewer = { n, cancel: later(() => { fewer = null; tellPages(n); }, PAGE_GONE_MS) };
   }
   function tellPages(n: PagesOpen) {
@@ -274,12 +296,12 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
 
   return {
     /** A socket said hello, with `page` as it sent it. The same page on a new line goes on with what it was reading. */
-    join(ws: Ws, page: unknown, here = false) {
+    join(ws: Ws, page: unknown, here = false, ears = false) {
       const id = typeof page === "string" && PAGE_ID.test(page) ? page : null;
       const p = [...pages].find((x) => id !== null && x.id === id) ?? newPage(id, now() >= known && !seen.has(`page ${id}`));
       see(`page ${id}`); // a page is forgotten when its line closes, but it is opened only once
       if (p.ws) lines.delete(p.ws);
-      Object.assign(p, { ws, here, order: ++order, told: id === null, playing: null, warned: false, ask: null });
+      Object.assign(p, { ws, here, ears, sign: null, order: ++order, told: id === null, playing: null, warned: false, ask: null });
       pages.add(p);
       lines.set(ws, p);
       step();
@@ -344,6 +366,8 @@ export function createVoiceRelay(d: VoiceRelayDeps) {
       step();
       if (!ev.end) for (const p of lines.values()) if (p !== t.page && !p.old && p.told) say(p, { ...ev, elsewhere: true } as ServerFrame);
     },
+    /** The ears do something else, or it is time to see whether the screen is still watched. */
+    again: () => { step(); look(); },
     stop: () => { stopped = true; wake?.(); tellAgain?.(); fewer?.cancel(); },
   };
 }

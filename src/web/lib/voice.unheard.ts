@@ -4,8 +4,8 @@ import { words } from "../../lang/lang.ts";
 // The dashboard server's sign that this page reads replies aloud where he does not hear them (`vunheard`), and the line that says so.
 
 const SAY = words(
-  { unheard: "You hear this at the computer you are watching, not where you are. Open the dashboard on your own computer to hear it there." },
-  { unheard: "Suaranya keluar di komputer yang sedang Anda tonton, bukan di tempat Anda. Buka dashboard di komputer Anda sendiri supaya terdengar di sana." },
+  { unheard: "This plays on this Mac. Screen sharing carries no sound." },
+  { unheard: "Suaranya keluar di Mac ini. Berbagi layar tidak membawa suara." },
 );
 
 let on = false;

@@ -12,7 +12,7 @@ export function ChipBody({ speech, name, onShow }: { speech: Speech; name: strin
   const paused = speech.state === "paused";
   const held = useHeld(speech);
   const who = name === t.someone ? t.someoneWithin : name;
-  const label = `${paused ? t.paused(name) : t.speaking(name)}. ${t.show}`;
+  const label = `${(paused ? t.paused : t.speaking)(name, speech.at)}. ${t.show}`;
   return (
     <div onMouseDown={keepFocus} role="group" aria-label={t.region} className="flex h-8 flex-none items-center rounded-full border border-tone-info-border px-1 max-sm:h-11">
       {!held && (
@@ -21,6 +21,7 @@ export function ChipBody({ speech, name, onShow }: { speech: Speech; name: strin
             <ActMark act="speak" still={paused} className={paused ? "text-muted-foreground" : ""} />
             <span className="flex items-center gap-1 whitespace-nowrap">
               <span className="max-w-28 truncate">{name}</span>
+              {speech.at && <span className="max-w-28 truncate text-muted-foreground">{t.at(speech.at)}</span>}
               {paused && <span className="flex-none">{t.pausedMark}</span>}
             </span>
           </button>

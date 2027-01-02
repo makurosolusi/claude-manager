@@ -155,13 +155,18 @@ export type LinkedFrame =
  * `vask`: may it speak? Answered by `vmay` with the same `n`. `vbye`: it is silent and gives the voice back.
  * `vkeyed`: what a `vkey` press did here, and again whenever that changes. `on`: the microphone is open; `paused`: a conversation that
  * waits; `off`: nothing runs; `blocked`: it could not start; `none`: nothing here takes it. `say`: that in the user's words, for the sign.
+ * `vears`: he pressed Pause or Go on here while the computer from which he watches this screen reads (voice.ears.page.ts).
  */
 export type VoiceFrame =
   | { type: "vpage"; audio: boolean; visible: boolean; input: boolean; ago?: number; talk: boolean; on?: boolean; paused?: boolean; reading?: boolean; asks?: true; hand?: true; mic?: true; fresh?: boolean; have?: ({ type: "voice"; base?: number } & BrowserClip)[]; done?: string[] }
   | { type: "vclip"; id: string; state: "start" | "end" }
   | { type: "vask"; n: number }
   | { type: "vbye" }
+  | { type: "vears"; do: "pause" | "go" }
   | { type: "vkeyed"; press: string; state: "on" | "paused" | "off" | "blocked" | "none"; say?: string };
+
+/** The computer from which this screen is watched reads a reply, or he paused it there. `name`: that computer. */
+export interface EarsSign { state: "speaking" | "paused"; name: string; managerId?: string }
 
 const MOVES = ["moveToBeginningOfLine", "moveToEndOfLine", "moveWordLeft", "moveWordRight", "moveToBeginningOfDocument", "moveToEndOfDocument"] as const;
 /** Editing commands a key event may carry (Chrome's names). Paste is not one: it goes as input_insert_text. */
@@ -210,6 +215,8 @@ export type ServerFrame =
   | { type: "vplaying"; on: boolean }
   /** This page is the one that reads, and he does not hear it: its computer's screen is watched from another one (or no longer). */
   | { type: "vunheard"; on: boolean }
+  /** What the computer from which this screen is watched does with the replies, for the sign of this page; `idle` ends it. */
+  | ({ type: "vears" } & (EarsSign | { state: "idle" }))
   /** Another page took over what this one was reading, or it was stopped while the line was down: it drops it, without telling the host. */
   | { type: "vdrop" }
   /** A voice key heard while another app is in front (shortcuts.defaults.ts), for the one page that acts on it: pressed or released. `lost`: end whatever runs now. */

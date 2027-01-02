@@ -26,12 +26,12 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 
 export const SPEECH_SAY = words(
   {
-    region: "Voice", someone: "Your manager", speaking: (name: string) => `${name} is speaking`, paused: (name: string) => `${name} is paused`, pausedMark: "· paused",
+    region: "Voice", someone: "Your manager", speaking: (name: string, at?: string) => `${name} is speaking${at ? ` on ${at}` : ""}`, paused: (name: string, at?: string) => `${name} is paused${at ? ` on ${at}` : ""}`, pausedMark: "· paused", at: (computer: string) => `on ${computer}`,
     isOff: (name: string) => `${name} no longer reads answers aloud.`, notOff: "The voice could not be turned off. It stopped for now.", undo: "Undo",
     hear: (name: string) => `Hear ${name}`, hearFull: (name: string) => `Click to hear ${name}`, someoneWithin: "your manager", show: "Show what is read",
   },
   {
-    region: "Suara", someone: "Manager Anda", speaking: (name) => `${name} sedang berbicara`, paused: (name) => `${name} dijeda`, pausedMark: "· dijeda",
+    region: "Suara", someone: "Manager Anda", speaking: (name, at) => `${name} sedang berbicara${at ? ` di ${at}` : ""}`, paused: (name, at) => `${name} dijeda${at ? ` di ${at}` : ""}`, pausedMark: "· dijeda", at: (computer) => `di ${computer}`,
     isOff: (name) => `${name} tidak lagi membacakan jawaban.`, notOff: "Suara tidak bisa dimatikan. Untuk sekarang suaranya berhenti.", undo: "Batalkan",
     hear: (name) => `Dengar ${name}`, hearFull: (name) => `Klik untuk mendengar ${name}`, someoneWithin: "manager Anda", show: "Tampilkan yang dibacakan",
   },
@@ -44,7 +44,7 @@ export function useName(managerId: string | undefined): string {
 }
 
 /** The browser holds the clip back until he presses something; a paused one is not offered. */
-export const useHeld = (speech: Speech): boolean => useSyncExternalStore(onClipHeld, clipHeld, () => false) && speech.state !== "paused";
+export const useHeld = (speech: Speech): boolean => useSyncExternalStore(onClipHeld, clipHeld, () => false) && speech.state !== "paused" && !speech.at;
 
 /** Brings him to the passage being read: on the page already, or in the speaker's chat, which loads the message if it stands far back. */
 export function showSpoken(managerId: string | undefined, row?: ManagerRow): void {
@@ -70,8 +70,8 @@ export function SpeechBar({ speech, name, off, onShow }: { speech: Speech; name:
             <ActMark act="speak" still={paused} className={paused ? "text-muted-foreground" : ""} />
             {/* Both texts take the room of the longer one, so Pause does not move when it becomes Go on. */}
             <span className="grid min-w-0 text-left *:col-start-1 *:row-start-1 *:truncate">
-              <span className={paused ? "invisible" : undefined}>{t.speaking(name)}</span>
-              <span className={paused ? undefined : "invisible"}>{t.paused(name)}</span>
+              <span className={paused ? "invisible" : undefined}>{t.speaking(name, speech.at)}</span>
+              <span className={paused ? undefined : "invisible"}>{t.paused(name, speech.at)}</span>
             </span>
           </button>
         </Tooltip>

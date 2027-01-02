@@ -144,7 +144,7 @@ describe("startVoiceFor", () => {
 
 describe("the voice verbs and the browser event", () => {
   test("voice verbs are registered and voice.status is shutdown-safe", () => {
-    for (const v of ["voice.status", "voice.test", "voice.seen", "voice.pages", "voice.clip"] as const) expect(HOST_VERBS).toContain(v);
+    for (const v of ["voice.status", "voice.test", "voice.seen", "voice.pages", "voice.clip", "voice.ears"] as const) expect(HOST_VERBS).toContain(v);
     expect(SHUTDOWN_SAFE_VERBS.has("voice.status")).toBe(true);
     expect(SHUTDOWN_SAFE_VERBS.has("voice.test")).toBe(false);
   });

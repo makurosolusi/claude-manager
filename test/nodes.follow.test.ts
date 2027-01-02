@@ -7,6 +7,7 @@ import { appendReport } from "../src/nodes/nodes.outbox.ts";
 import { joinRole } from "../src/nodes/nodes.role.ts";
 import { BATCH_MAX, HEARTBEAT_MS, LINE_MAX_BYTES, POLL_MS, TOOK_MAX, type RoleRecord } from "../src/nodes/nodes.types.ts";
 import type { LinkFrame, OpenLink } from "../src/messages/messages.apps.ts";
+import { EARS_PART_CHARS } from "../src/voice/voice.ears.types.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -274,6 +275,34 @@ test("a badges line with a full list of icons reaches the hub", async () => {
   r.close();
   await done;
   expect(h.heard).toEqual([{ badges: full, watch: undefined }]);
+});
+
+test("a clip of 40 s in parts: whole and in order, one part to a line, the reports and the numbers between them", async () => {
+  const { h, link } = hub();
+  const data = "A".repeat(EARS_PART_CHARS);
+  const clip = Array.from({ length: 8 }, (_, part) => ({ clip: "c1", part, of: 8, data }));
+  const r = rig((tick) => {
+    if (tick === 1) { add("before"); for (const ears of clip) h.tell({ ears }); h.tell({ ears: { play: "c1" } }); h.tell({ badges: apps }); add("after"); }
+    if (tick === 4) r.close();
+  });
+  await follow(db, { since: 0, principalId: "p1", role }, { ...r.io, link });
+  expect(r.envs().flatMap((e) => (e.ears ? [e.ears] : []))).toEqual([...clip, { play: "c1" }]);
+  expect(r.lines.every((l) => Buffer.byteLength(l) <= LINE_MAX_BYTES + 1)).toBe(true);
+  const first = r.envs().findIndex((e) => e.ears);
+  const at = (is: (e: { items: { title: string }[]; badges?: unknown }) => unknown) => r.envs().findIndex(is) - first;
+  expect([at((e) => e.items.some((i) => i.title === "after")), at((e) => e.badges)]).toEqual([0, 0]); // nothing waits for the sound
+});
+
+test("a stop goes ahead of the parts that still wait, and ears lines on stdin reach the hub", async () => {
+  const { h, link } = hub();
+  const r = rig((tick) => {
+    if (tick === 1) for (const ears of [{ ask: true }, { clip: "c1", part: 0, of: 1, data: "AAAA" }, { play: "c1" }, { stop: true }] as const) h.tell({ ears });
+    if (tick === 4) r.close();
+  });
+  r.send('{"ears":{"screens":["100.64.0.8"]}}');
+  await follow(db, { since: 0, principalId: "p1", role }, { ...r.io, link });
+  expect(r.envs().flatMap((e) => (e.ears ? [e.ears] : []))).toEqual([{ ask: true }, { stop: true }]);
+  expect(h.heard).toEqual([{ watch: undefined, badges: undefined, ears: { screens: ["100.64.0.8"] } }]);
 });
 
 test("no link for an unlisted principal; a throwing hub leaves the reports alone", async () => {

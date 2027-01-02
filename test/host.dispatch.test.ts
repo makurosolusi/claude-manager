@@ -183,4 +183,13 @@ describe("voice replies hooks", () => {
     subscribers.emit({ type: "peerDirectory", id: "d1" });
     expect(got.sort()).toEqual(["m1:peerDirectory", "m2:peerDirectory"]);
   });
+
+  test("how far the watching computer is with a clip goes to the dashboard server's own feed only", () => {
+    const subscribers = new Subscribers();
+    const got: string[] = [];
+    subscribers.add("m1", (e) => void got.push(`m1:${e.type}`));
+    subscribers.add("*", (e) => void got.push(`all:${e.type}`));
+    subscribers.emit({ type: "ears", id: "c1", state: "started" });
+    expect(got).toEqual(["all:ears"]);
+  });
 });

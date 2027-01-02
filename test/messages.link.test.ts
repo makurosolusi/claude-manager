@@ -284,6 +284,26 @@ describe("other Macs", () => {
   });
 });
 
+test("the voice hears of every line, also of one that was open before it, and its frames go beside the numbers", () => {
+  const log: unknown[] = [];
+  const a = box(), b = box();
+  const first = hub.open("a", a.tell, "air");
+  hub.onEars({
+    open: (who, name, say) => { log.push(["open", who, name]); say({ ask: true }); },
+    hear: (who, raw) => void log.push(["hear", who, raw]),
+    close: (who) => void log.push(["close", who]),
+  });
+  first.hear({ ears: { screens: [] }, badges: [app()] });
+  const again = hub.open("a", b.tell, "air"); // the line came back before the old one was gone
+  first.hear({ ears: { started: "late" } });
+  first.close();
+  again.hear({ watch: false });
+  again.close();
+  expect(log).toEqual([["open", "a", "air"], ["hear", "a", { screens: [] }], ["close", "a"], ["open", "a", "air"], ["close", "a"]]);
+  expect([a.got, b.got]).toEqual([[{ ears: { ask: true } }], [{ ears: { ask: true } }]]);
+  expect(hub.others()[0]!.apps).toEqual([app()]);
+});
+
 test("after dispose no timer is left and nobody is told anything", () => {
   const a = box();
   const dash = box();

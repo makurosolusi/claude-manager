@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { LinkFrame, LinkPeer, OpenLink } from "../messages/messages.apps.ts";
+import { queueEars, type EarsFrame } from "../voice/voice.ears.types.ts";
 import { BATCH_MAX, HEARTBEAT_MS, LINE_MAX_BYTES, POLL_MS, type Envelope, type RoleRecord } from "./nodes.types.ts";
 import { setCentral, takeNews } from "./nodes.news.ts";
 import { readSince, recordSeen } from "./nodes.outbox.ts";
@@ -49,10 +50,11 @@ export async function follow(db: Database, o: FollowOpts, io: FollowIo): Promise
   let lastTouch = io.now();
   if (principalId) recordSeen(db, principalId, 0, lastTouch);
 
-  // The newest frame from the hub that no envelope carried yet.
+  // The newest frame from the hub that no envelope carried yet, and the ears frames, one for each envelope.
   let frame: LinkFrame | undefined;
+  const ears: EarsFrame[] = [];
   let poke: (() => void) | undefined;
-  const nap = () => (frame ? Promise.resolve() : Promise.race([io.sleep(POLL_MS), stopped, new Promise<void>((r) => (poke = r))]));
+  const nap = () => (frame || ears.length ? Promise.resolve() : Promise.race([io.sleep(POLL_MS), stopped, new Promise<void>((r) => (poke = r))]));
   let peer: LinkPeer | undefined;
 
   // Whether this principal ever said `central`: an ack without it comes from an older one.
@@ -66,15 +68,16 @@ export async function follow(db: Database, o: FollowOpts, io: FollowIo): Promise
       let took: unknown;
       let watch: unknown;
       let badges: unknown;
+      let heard: unknown;
       try {
-        ({ ack, central, took, watch, badges } = JSON.parse(raw) as { ack?: unknown; central?: unknown; took?: unknown; watch?: unknown; badges?: unknown });
+        ({ ack, central, took, watch, badges, ears: heard } = JSON.parse(raw) as { ack?: unknown; central?: unknown; took?: unknown; watch?: unknown; badges?: unknown; ears?: unknown });
       } catch {
         continue; // not JSON: a follower may print anything; only the keys above count
       }
       if (badges !== undefined && Buffer.byteLength(raw) > BADGES_LINE_MAX_BYTES) badges = undefined;
-      if (watch !== undefined || badges !== undefined) {
+      if (watch !== undefined || badges !== undefined || heard !== undefined) {
         // A failing hub must not stop the acks, and this end prints nothing but envelopes.
-        try { peer?.hear({ watch, badges }); } catch { /* the frame is dropped; the laptop sends the next */ }
+        try { peer?.hear({ watch, badges, ...(heard !== undefined && { ears: heard }) }); } catch { /* the frame is dropped; the laptop sends the next */ }
       }
       if (principalId && (typeof central === "boolean" || central === null)) {
         saidCentral = true;
@@ -100,8 +103,9 @@ export async function follow(db: Database, o: FollowOpts, io: FollowIo): Promise
     if (principalId) {
       try {
         peer = io.link?.(principalId, (f) => {
-          if (f.watch === undefined && f.badges === undefined) return;
-          frame = { ...frame, ...(f.watch !== undefined && { watch: f.watch }), ...(f.badges !== undefined && { badges: f.badges }) };
+          if (f.ears) queueEars(ears, f.ears);
+          else if (f.watch === undefined && f.badges === undefined) return;
+          else frame = { ...frame, ...(f.watch !== undefined && { watch: f.watch }), ...(f.badges !== undefined && { badges: f.badges }) };
           poke?.();
         });
       } catch { /* no line to the hub: the reports flow without it */ }
@@ -111,14 +115,17 @@ export async function follow(db: Database, o: FollowOpts, io: FollowIo): Promise
       instance = undefined;
       if (env.reset) since = 0;
       const quiet = env.items.length === 0;
-      if (quiet && !frame && io.now() - lastWrite < HEARTBEAT_MS) {
+      if (quiet && !frame && !ears.length && io.now() - lastWrite < HEARTBEAT_MS) {
         await nap();
         continue;
       }
-      const { line, used, framed } = fit(env, frame);
+      const { line, used, framed } = fit(env, ears[0] ? { ...frame, ears: ears[0] } : frame);
       io.write(`${line}\n`);
       lastWrite = io.now();
-      if (framed || quiet) frame = undefined; // one too big even for an empty envelope is dropped
+      if (framed || quiet) { // one too big even for an empty envelope is dropped
+        frame = undefined;
+        ears.shift();
+      }
       if (!quiet) {
         since = env.items[used - 1]!.rowid;
         continue; // more may be waiting: catch up before sleeping

@@ -21,6 +21,23 @@ export const parseViewed = (out: string): boolean => out.split("\n").some((line)
   return !!columns[3]?.endsWith(SCREEN_SHARING_PORT) && columns.at(-1) === "ESTABLISHED";
 });
 
+/** The other way round: the addresses whose screen this Mac watches now, out of `netstat -anlWp tcp`. */
+export const parseScreens = (out: string): string[] => [...new Set(out.split("\n").flatMap((line) => {
+  const columns = line.trim().split(/\s+/);
+  return columns[4]?.endsWith(SCREEN_SHARING_PORT) && columns.at(-1) === "ESTABLISHED" ? [columns[4].slice(0, -SCREEN_SHARING_PORT.length)] : [];
+}))];
+
+/** Reads them once; none when this is no Mac or netstat says nothing. */
+export async function readScreens(run: ProbeRun = defaultRun, platform: NodeJS.Platform = process.platform): Promise<string[]> {
+  if (platform !== "darwin") return [];
+  try {
+    const r = await run(["netstat", "-anlWp", "tcp"]); // -l -W: a long address is not cut
+    return r.code === 0 ? parseScreens(r.stdout) : [];
+  } catch {
+    return []; // netstat cannot run: not known, so not watching
+  }
+}
+
 export interface ViewedOptions {
   platform?: NodeJS.Platform;
   run?: ProbeRun;

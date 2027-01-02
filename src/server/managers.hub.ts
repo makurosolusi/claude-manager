@@ -8,6 +8,7 @@ import { createDriveRelay, type DriveRelayDeps } from "./drive.relay.ts";
 import { withHealthLinks } from "./managers.service.ts";
 import { WS_CLOSE, type ServerFrame } from "./managers.types.ts";
 import { isPrivacy, maskPaths, privateApproval, privateRecord } from "./privacy.state.ts";
+import { createEarsPage, type EarsPageDeps } from "./voice.ears.page.ts";
 import { createVoiceRelay, type PagesOpen, type VoiceRelayDeps } from "./voice.relay.ts";
 
 // Host feeds behind GET /api/managers/ws (PLAN/10 §12): one host subscription per manager, fanned out to every
@@ -52,6 +53,8 @@ export interface FeedOptions {
   drive?: Pick<DriveRelayDeps, "done" | "timeoutMs" | "now">;
   /** Voice relay timing and who watches this computer's screen; injectable for tests. */
   voice?: Pick<VoiceRelayDeps, "times" | "now" | "viewed">;
+  /** The host's `voice.ears`; injectable for tests. */
+  ears?: EarsPageDeps["call"];
 }
 
 /** How many recent clip ids are remembered: every manager feed carries the same broadcast, a tab must get it once. */
@@ -91,7 +94,8 @@ export function createFeeds(opts: FeedOptions = {}) {
       pagesFailed = true;
     },
   );
-  const voice = createVoiceRelay({ pages, ...opts.voice, send: (ws, e) => send(ws, e) });
+  const ears = createEarsPage({ relay: () => voice, call: opts.ears ?? ((args) => hostCall({ verb: "voice.ears", args }, { gapRetry: false })) });
+  const voice: ReturnType<typeof createVoiceRelay> = createVoiceRelay({ pages, ears, ...opts.voice, send: (ws, e) => (ears.is(ws) ? ears.hear(e) : send(ws, e)) });
 
   function send(ws: Ws, frame: ServerFrame | VoiceModeEvent) {
     if (ws.readyState !== OPEN) return;
@@ -146,7 +150,7 @@ export function createFeeds(opts: FeedOptions = {}) {
     const onEvent = (event: HostEvent) => {
       if (feed.gen !== gen) return;
       if (isAnnounced(event)) return announce(event);
-      if (event.type === "work") return; // every tab gets it once, from the host-wide feed
+      if (event.type === "work" || event.type === "ears") return; // from the host-wide feed, once
       if (event.type === "snapshot") [feed.synced, feed.delay] = [true, o.minMs];
       // Health is masked per client: another device sees Claude Code binaries by file name only.
       const frameFor = (local: boolean): ServerFrame => (event.type === "health" ? { ...event, health: withHealthLinks(event.health, local) } : event);
@@ -204,6 +208,7 @@ export function createFeeds(opts: FeedOptions = {}) {
   function connectGlobal(g: NonNullable<typeof global>) {
     const lost = () => {
       if (global !== g || g.retry) return;
+      ears.lost();
       // The host went away (told once, not at every retry): pages read again and see it.
       if (g.delay === o.minMs) toOwnerTabs({ type: "work", id: crypto.randomUUID(), managerIds: [] });
       g.stop?.();
@@ -214,6 +219,7 @@ export function createFeeds(opts: FeedOptions = {}) {
     g.stop = o.subscribe(GLOBAL_FEED, (event) => {
       g.delay = o.minMs;
       if (event.type === "work") toOwnerTabs(event);
+      else if (event.type === "ears") ears.onEvent(event);
       else if (isAnnounced(event)) announce(event);
     }, { onError: (err) => (err instanceof HostCallError ? console.warn(`dashboard: host-wide events: ${err.message}`) : lost()), onClose: lost });
   }
@@ -241,8 +247,10 @@ export function createFeeds(opts: FeedOptions = {}) {
     unwatchVoice,
     drive,
     voice,
+    ears,
     stop() {
       drive.stop();
+      ears.stop();
       voice.stop();
       [...feeds.keys()].forEach(drop);
       watchers.clear();

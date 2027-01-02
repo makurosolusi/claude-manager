@@ -122,6 +122,30 @@ describe("who counts as a page on this computer", () => {
   });
 });
 
+test("the computer that watches reads: the host is asked, and the page shows it and pauses it", async () => {
+  const asked: object[] = [];
+  const feed: ((e: object) => void)[] = [];
+  const { port } = start({ hub: { subscribe: ((_id: string, on: (e: object) => void) => (feed.push(on), () => {})) as never, voice: { times: { ms: 200, margin: 0 }, viewed: { check: () => {}, on: () => true } }, ears: async (a) => void asked.push(a) } });
+  const c = connect(port);
+  await opened(c);
+  c.ws.send(JSON.stringify({ type: "hello", token: TOKEN, page: "a" }));
+  await c.next("ready");
+  c.ws.send(JSON.stringify({ type: "vpage", asks: true, audio: true, visible: true, input: false, talk: false }));
+  c.ws.send(JSON.stringify({ type: "ping" }));
+  await c.next("pong");
+  const host = async (e: object) => { feed.forEach((on) => on(e)); await Bun.sleep(5); };
+  await Bun.sleep(250); // a server that just started first lets an earlier one's lease run out
+  await host({ type: "ears", name: "air" });
+  await host({ type: "voice", id: "c1", text: "one", at: Date.now(), managerId: ID, turn: "t1", seq: 0 });
+  await host({ type: "ears", id: "c1", state: "started" });
+  expect(asked).toEqual([{ want: true }, { play: "c1" }]);
+  expect(await c.next("vears")).toMatchObject({ state: "speaking", name: "air", managerId: ID });
+  expect(await c.next("voice")).toMatchObject({ id: "c1", elsewhere: true });
+  c.ws.send(JSON.stringify({ type: "vears", do: "pause" }));
+  expect(await c.next("vears")).toMatchObject({ state: "paused", name: "air" });
+  expect(asked.at(-1)).toEqual({ stop: true });
+});
+
 describe("the host is told which pages are open", () => {
   /** A page of an earlier build: open and on from its hello. */
   async function openPage() {

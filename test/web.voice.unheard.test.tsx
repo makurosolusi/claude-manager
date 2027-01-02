@@ -28,7 +28,7 @@ describe("the line that says he does not hear the reply", () => {
     const l = line();
     expect(note()).toBeNull();
     l.say("vunheard", { on: true });
-    expect(note()?.text).toStartWith("You hear this at the computer you are watching");
+    expect(note()?.text).toBe("This plays on this Mac. Screen sharing carries no sound."); // a fact, nothing for him to do
     l.say("vunheard", { on: false });
     expect(note()).toBeNull();
     l.stop();

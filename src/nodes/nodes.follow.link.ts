@@ -1,11 +1,14 @@
 import { hostCall, HostCallError, hostStream } from "../host/host.client.ts";
 import type { LinkFrame, OpenLink, SharedApp } from "../messages/messages.apps.ts";
 import { readDashboardKey } from "../telegram/telegram.dashkey.ts";
+import { queueEars, type EarsFrame } from "../voice/voice.ears.types.ts";
 import type { SetTimer } from "./nodes.child.ts";
 import { defaultSetTimer } from "./nodes.supervisor.stream.ts";
 
 /** Wait before `messages.follow` is tried again after it ended or was refused. */
 export const LINK_RETRY_MS = 30_000;
+/** Ears frames that wait for the host; more of them come from no honest laptop. */
+const EARS_WAIT_MAX = 200;
 
 export interface HostLinkDeps {
   stream?: typeof hostStream;
@@ -26,6 +29,7 @@ export function hostLink({ stream = hostStream, call = hostCall, readKey = readD
     let end: (() => void) | undefined;
     let cancel: (() => void) | undefined;
     let waiting: { watch?: boolean; apps?: SharedApp[] } | undefined;
+    const ears: EarsFrame[] = [];
     let giving = false;
 
     // An unreadable key file counts as no key.
@@ -46,7 +50,7 @@ export function hostLink({ stream = hostStream, call = hostCall, readKey = readD
       if (!k) return lost(mine);
       try {
         const stop = stream({ verb: "messages.follow", args: { key: k, principal: who } }, {
-          onEvent: (e) => { if (!closed && mine === attempt && e.type === "messages") tell({ watch: e.watch, badges: e.badges } satisfies LinkFrame); },
+          onEvent: (e) => { if (!closed && mine === attempt && e.type === "messages") tell({ watch: e.watch, badges: e.badges, ...(e.ears && { ears: e.ears }) } satisfies LinkFrame); },
           onError: () => lost(mine),
           onClose: () => lost(mine),
         });
@@ -57,12 +61,12 @@ export function hostLink({ stream = hostStream, call = hostCall, readKey = readD
       }
     }
 
-    /** One `messages.give` at a time; what arrives meanwhile is merged, newest wins, and goes next. */
+    /** One `messages.give` at a time; what arrives meanwhile is merged, newest wins, and goes next. Ears frames go one by one. */
     async function give(): Promise<void> {
       if (giving) return;
       giving = true;
-      while (waiting && !closed) {
-        const args = waiting;
+      while ((waiting || ears.length) && !closed) {
+        const args = { ...waiting, ...(ears.length && { ears: ears.shift() }) };
         waiting = undefined;
         const k = await key();
         if (!k || closed) continue;
@@ -80,9 +84,12 @@ export function hostLink({ stream = hostStream, call = hostCall, readKey = readD
 
     void listen();
     return {
-      hear({ watch, badges }) {
-        if (closed || (typeof watch !== "boolean" && !Array.isArray(badges))) return;
-        waiting = { ...waiting, ...(typeof watch === "boolean" && { watch }), ...(Array.isArray(badges) && { apps: badges as SharedApp[] }) };
+      hear({ watch, badges, ears: heard }) {
+        const numbers = typeof watch === "boolean" || Array.isArray(badges);
+        const sound = typeof heard === "object" && heard !== null && ears.length < EARS_WAIT_MAX;
+        if (closed || (!numbers && !sound)) return;
+        if (numbers) waiting = { ...waiting, ...(typeof watch === "boolean" && { watch }), ...(Array.isArray(badges) && { apps: badges as SharedApp[] }) };
+        if (sound) queueEars(ears, heard as EarsFrame); // unchecked: the host checks it
         void give();
       },
       close() {
@@ -91,6 +98,7 @@ export function hostLink({ stream = hostStream, call = hostCall, readKey = readD
         end?.();
         end = undefined;
         waiting = undefined;
+        ears.length = 0;
       },
     };
   };

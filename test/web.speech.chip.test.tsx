@@ -7,7 +7,7 @@ import { ChipBody, SpeechChip } from "../src/web/components/speech.chip.tsx";
 import { SpeechLine } from "../src/web/components/speech.controls.tsx";
 import { VoiceControls } from "../src/web/components/voice.button.tsx";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
-import { getSpeech, addSpeechPlayer, pauseSpeech, resetSpeechStop, speechChanged } from "../src/web/lib/voice.stop.ts";
+import { getSpeech, addSpeechPlayer, pauseSpeech, resetSpeechStop, resumeSpeech, setSpeechEars, speechChanged, stopAllSpeech } from "../src/web/lib/voice.stop.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -125,6 +125,35 @@ describe("the chip in the message box", () => {
     setCurrentLang("id");
     speak();
     expect(body()).toContain('aria-label="Kucing sedang berbicara. Tampilkan yang dibacakan"');
+  });
+
+  test("another computer reads: its name on the chip, and Pause, Go on and Stop act on it", () => {
+    const did: string[] = [];
+    resetSpeechStop(async () => void did.push("stop"));
+    const ears = (state: "speaking" | "paused", name = "air-malik") => setSpeechEars({ state, name, managerId: "m1" }, (what) => (did.push(what), true));
+    ears("speaking");
+    expect(body()).toContain('aria-label="Kucing is speaking on air-malik. Show what is read"');
+    expect(body()).toContain('<span class="max-w-28 truncate text-muted-foreground">on air-malik</span>');
+    pauseSpeech();
+    ears("paused");
+    expect(body()).toContain('aria-label="Go on"');
+    resumeSpeech();
+    ears("speaking");
+    setCurrentLang("id");
+    expect(body()).toContain('aria-label="Kucing sedang berbicara di air-malik. Tampilkan yang dibacakan"');
+    stopAllSpeech();
+    expect(did).toEqual(["pause", "go", "stop"]);
+    setSpeechEars(null);
+    expect(getSpeech()).toEqual({ state: "idle" });
+  });
+
+  test("this page's own voice goes before another computer's", () => {
+    setSpeechEars({ state: "speaking", name: "air-malik", managerId: "m2" });
+    speak();
+    expect(getSpeech()).toEqual({ state: "speaking", managerId: "m1" });
+    on = false;
+    speechChanged();
+    expect(getSpeech()).toEqual({ state: "speaking", managerId: "m2", at: "air-malik" });
   });
 
   test("nothing speaks: nothing in the box; Stop takes it away at once", () => {

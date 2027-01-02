@@ -3,8 +3,9 @@ import type { ManagersSocket } from "./managers.socket.ts";
 import { audioReady, onVoiceEvent, soundOn, tabPlayer, talking, type VoiceEvent } from "./voice.browser.ts";
 import { clipState, doneClips, forgetClips, givenClips, isQueued, onClipState, takeClip } from "./voice.given.ts";
 import { PageLease } from "./voice.lease.page.ts";
-import { getSpeech, onGoOn, onSpeechChange, pausedByOwner, setSpeechElsewhere, stopAllSpeech } from "./voice.stop.ts";
+import { onGoOn, onSpeechChange, ownSpeech, pausedByOwner, setSpeechEars, setSpeechElsewhere, stopAllSpeech } from "./voice.stop.ts";
 import { setUnheard } from "./voice.unheard.ts";
+import type { EarsSign } from "../../server/managers.types.ts";
 
 // This page and the dashboard server (server/voice.relay.ts): it says what it can do and is doing, plays the clips it is given while it has
 // the lease, and drops them when another page takes over.
@@ -24,7 +25,7 @@ let toldMic = false; // a dictation runs here, as last told
 
 function holds(): boolean {
   if (givenClips().length > 0) reads = true;
-  else if (getSpeech().state === "idle") reads = false;
+  else if (ownSpeech().state === "idle") reads = false;
   return reads;
 }
 
@@ -48,7 +49,7 @@ function report(input: boolean, newLine = false): void {
   if (off) lose();
   const fresh = lease.fresh();
   if (!holds() || pausedByOwner()) lease.check(); // before the server hears so: it gives the voice away then
-  told = { paused: pausedByOwner(), reading: getSpeech().state !== "idle" || holds() };
+  told = { paused: pausedByOwner(), reading: ownSpeech().state !== "idle" || holds() };
   const mic = isDictating();
   const sent = line.sendVoice({ type: "vpage", ...(mic ? { mic: true as const } : {}), audio: audioReady(), visible: document.visibilityState === "visible", input, ...(input ? { ago: Date.now() - inputAt! } : {}), talk: talking(), on: soundOn(), asks: true,
     ...told, ...(goOn ? { hand: true as const } : {}), ...(newLine ? { fresh: fresh && !told.paused, have: givenClips(), done: doneClips() } : {}) });
@@ -63,7 +64,7 @@ function report(input: boolean, newLine = false): void {
 /** A player started, ended or paused; pausing is his own hand on this page. */
 function speechTold(): void {
   const paused = pausedByOwner();
-  if (paused !== told.paused || (getSpeech().state !== "idle" || holds()) !== told.reading) tellPage(paused && !told.paused);
+  if (paused !== told.paused || (ownSpeech().state !== "idle" || holds()) !== told.reading) tellPage(paused && !told.paused);
 }
 
 /** Plays the clips the dashboard server gives this page and tells it how far each is; returns what ends that. */
@@ -107,8 +108,9 @@ export function listenVoice(socket: VoiceLine, toast: (t: { id: string; text: st
     socket.on("vdrop", () => { lose(); mine.giveUp(); if (!mine.gone) socket.sendVoice({ type: "vbye" }); }),
     socket.on("vplaying", (f: { on: boolean }) => setSpeechElsewhere(f.on)),
     socket.on("vunheard", (f: { on: boolean }) => setUnheard(f.on)),
-    socket.on("connection", (f: { up: boolean }) => { gaveBack = false; if (f.up) back(); else { setSpeechElsewhere(false); setUnheard(false); } }),
+    socket.on("vears", (f: { state: "idle" } | EarsSign) => setSpeechEars(f.state === "idle" ? null : f, (what) => socket.sendVoice({ type: "vears", do: what }))),
+    socket.on("connection", (f: { up: boolean }) => { gaveBack = false; if (f.up) back(); else { setSpeechElsewhere(false); setSpeechEars(null); setUnheard(false); } }),
   ];
   if (socket.up) back();
-  return () => { for (const off of offs) off(); forgetClips(); setUnheard(false); turns.clear(); reads = toldMic = false; mine.check(); line = lease = null; };
+  return () => { for (const off of offs) off(); forgetClips(); setSpeechEars(null); setUnheard(false); turns.clear(); reads = toldMic = false; mine.check(); line = lease = null; };
 }

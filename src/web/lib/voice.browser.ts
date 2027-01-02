@@ -6,7 +6,7 @@ import { anyCalled, forgetCalls, onCalled, resetCalled, wasCalled } from "./voic
 import { clipQueued, clipState, endTalkClips, resetGiven } from "./voice.given.ts";
 import { ClipQueue, SEQ_WAIT_MS, type QueuedClip } from "./voice.queue.ts";
 import { isRecording } from "./shortcuts.keys.ts";
-import { addSpeechPlayer, getSpeech, onSpeechChange, onSpeechKey, speechChanged, stopAllSpeech } from "./voice.stop.ts";
+import { addSpeechPlayer, onSpeechChange, onSpeechKey, ownSpeech, speechChanged, stopAllSpeech } from "./voice.stop.ts";
 import { listenVoice, tellPage } from "./voice.told.ts";
 import { clipEnded, clipStarted, noteClipText } from "./subtitle.store.ts";
 import { atNextGesture, markLoaded, onTabAudioOpen, resetTabAudio, tabAudio, tabAudioOpen } from "./voice.unlock.ts";
@@ -72,7 +72,7 @@ export function dropSpeechAsk(): void {
   asked = null;
   tellPage();
 }
-const settleAsk = (): void => { if (asked?.ended && getSpeech().state === "idle") dropSpeechAsk(); };
+const settleAsk = (): void => { if (asked?.ended && ownSpeech().state === "idle") dropSpeechAsk(); };
 onSpeechChange(settleAsk);
 onCalled(tellPage); // he called a manager by voice: like Read aloud, its answer sounds here whatever the switch says
 /** Sound is wanted here: the switch is on, a conversation is taking clips, or he asked for an answer or called for one. */

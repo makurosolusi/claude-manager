@@ -5,6 +5,7 @@ import { CliError } from "../cli.error.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import type { RoleRecord } from "../nodes/nodes.types.ts";
 import { requireDashboardKey } from "../telegram/telegram.dashkey.ts";
+import type { EarsFrame } from "../voice/voice.ears.types.ts";
 import { ICON_MAX_CHARS, type LinkFrame, type LinkPeer, type OtherMac, type SharedApp } from "./messages.apps.ts";
 
 /** A card counts as open this long after the last `others()`. */
@@ -71,7 +72,15 @@ const unrefTimer = (fn: () => void, ms: number): Cancel => {
   return () => clearTimeout(t);
 };
 
+/** Takes the `ears` frames of every open line, unchecked. */
+export interface EarsLines {
+  open(who: string, name: string, say: (ears: EarsFrame) => void): void;
+  hear(who: string, raw: unknown): void;
+  close(who: string): void;
+}
+
 interface Line {
+  name: string;
   tell: (frame: LinkFrame) => void;
   /** Set while the link watches: cancels the end of its `watch`. */
   unwatch?: Cancel;
@@ -91,7 +100,9 @@ export function createLinkHub({ now = Date.now, setTimer = unrefTimer }: Clock =
   let beat: Cancel | undefined;
   let watched = false;
   let disposed = false;
+  let ears: EarsLines | undefined;
 
+  const openEars = (who: string, line: Line) => ears?.open(who, line.name, (frame) => line.tell({ ears: frame }));
   const tellLines = (watch: boolean) => {
     for (const line of lines.values()) line.tell({ watch });
   };
@@ -135,14 +146,19 @@ export function createLinkHub({ now = Date.now, setTimer = unrefTimer }: Clock =
   function open(who: string, tell: (frame: LinkFrame) => void, name = who): LinkPeer {
     if (disposed) return { hear: () => {}, close: () => {} };
     const old = lines.get(who);
-    if (old) stopWatch(old);
-    const line: Line = { tell };
+    if (old) {
+      stopWatch(old);
+      ears?.close(who);
+    }
+    const line: Line = { name, tell };
     lines.set(who, line);
     noteWatched();
     if (endCard) tell({ watch: true });
+    openEars(who, line);
     return {
-      hear({ watch, badges }) {
+      hear({ watch, badges, ears: raw }) {
         if (lines.get(who) !== line) return;
+        if (raw !== undefined) ears?.hear(who, raw);
         if (Array.isArray(badges)) heard.set(who, { name, at: now(), apps: withKept(parseShared(badges), heard.get(who)?.apps) });
         if (watch === true) startWatch(line);
         else if (watch === false) stopWatch(line);
@@ -152,6 +168,7 @@ export function createLinkHub({ now = Date.now, setTimer = unrefTimer }: Clock =
         if (lines.get(who) !== line) return;
         stopWatch(line);
         lines.delete(who);
+        ears?.close(who);
         noteWatched();
       },
     };
@@ -198,7 +215,13 @@ export function createLinkHub({ now = Date.now, setTimer = unrefTimer }: Clock =
     dashboards.clear();
   }
 
-  return { open, own, dashboard, others, dispose };
+  /** The voice joins later than the first line may open: it hears of those too. */
+  function onEars(to: EarsLines): void {
+    ears = to;
+    for (const [who, line] of lines) openEars(who, line);
+  }
+
+  return { open, own, dashboard, others, onEars, dispose };
 }
 
 export type LinkHub = ReturnType<typeof createLinkHub>;
@@ -241,7 +264,7 @@ export function linkVerbs(hub: LinkHub, key: string, readRole: () => RoleRecord 
       }
       const peer = peers.get(listed(args.principal).id);
       if (!peer) throw new CliError("no open messages.follow for this principal", 1, "conflict");
-      peer.hear({ watch: args.watch, badges: args.apps });
+      peer.hear({ watch: args.watch, badges: args.apps, ears: args.ears });
       return { ok: true };
     },
     "messages.others": (args) => {

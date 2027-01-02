@@ -27,7 +27,7 @@ export interface SpeechPlayer {
   hears?: true;
 }
 
-export interface Speech { state: "idle" | "speaking" | "paused"; managerId?: string }
+export interface Speech { state: "idle" | "speaking" | "paused"; managerId?: string; /** The computer it speaks on, when that is not this one. */ at?: string }
 
 const IDLE: Speech = { state: "idle" };
 const players = new Set<SpeechPlayer>();
@@ -76,11 +76,25 @@ export function speechChanged(): void {
   subs.forEach((f) => f());
 }
 
-export const getSpeech = (): Speech => snap;
+// The computer from which he watches this screen reads (server/voice.ears.page.ts): the same sign and buttons act on it from here.
+let ears: Speech = IDLE;
+let tellEars: (what: "pause" | "go") => boolean = () => false;
+/** What that computer does now (null: nothing), and how to tell it to pause or go on (false: the line is down). */
+export function setSpeechEars(next: { state: "speaking" | "paused"; name: string; managerId?: string } | null, tell: typeof tellEars = () => false): void {
+  tellEars = tell;
+  if (!next && ears === IDLE) return;
+  ears = next ? { state: next.state, managerId: next.managerId, at: next.name } : IDLE;
+  subs.forEach((f) => f());
+}
+
+/** What speaks for him: this tab, else the computer from which he watches this screen. */
+export const getSpeech = (): Speech => (snap.state === "idle" ? ears : snap);
+/** This tab's own voice only. */
+export const ownSpeech = (): Speech => snap;
 lineWaits(() => snap.state === "paused");
 /** `f` runs when that state changes; returns the way to stop. */
 export const onSpeechChange = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
-/** Whether this tab speaks or is paused, and whose voice it is. */
+/** What speaks or is paused, whose voice it is and where. */
 export const useSpeech = (): Speech => useSyncExternalStore(onSpeechChange, getSpeech, getSpeech);
 /** He paused it himself (it does not only wait for the lease). */
 export const pausedByOwner = (): boolean => held;
@@ -89,6 +103,7 @@ export const onGoOn = (f: () => void) => { wentOn = f; return () => { wentOn = (
 
 /** Holds every voice in this tab where it is; a newer answer waits too. False when nothing spoke. */
 export function pauseSpeech(): boolean {
+  if (getSpeech() === ears) return ears.state === "speaking" && tellEars("pause");
   if (snap.state !== "speaking") return false;
   held = true;
   each("pause", (p) => p.pause());
@@ -98,6 +113,7 @@ export function pauseSpeech(): boolean {
 
 /** Goes on from the same place (without a lease: once it has one). False when nothing was paused. */
 export function resumeSpeech(): boolean {
+  if (getSpeech() === ears) return ears.state === "paused" && tellEars("go");
   if (snap.state !== "paused") return false;
   held = false;
   wentOn();
@@ -134,7 +150,7 @@ export function holdForLine(on: boolean): void {
  * over it), so the host is told even when nothing else played. `host: false`: the host asked for this stop; it is not told back.
  */
 export function stopAllSpeech(o: { cut?: boolean; host?: boolean } = {}): boolean {
-  let any = o.cut === true;
+  let any = o.cut === true || (o.host !== false && ears !== IDLE); // the host silences the other computer
   each("stop", (p) => { if (p.stop(o.host !== false)) any = true; });
   speechChanged();
   subtitleStopped(any);
@@ -168,6 +184,6 @@ export function resetSpeechStop(t: () => Promise<unknown> = async () => undefine
   held = lineHeld = talkedOver = started = false;
   elsewhere = false;
   wentOn = () => undefined;
-  snap = IDLE;
+  snap = ears = IDLE;
   tell = t;
 }

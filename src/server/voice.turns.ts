@@ -46,6 +46,10 @@ export interface Page {
   unheard: boolean;
   /** Last told on this line that he does not hear it. */
   warned: boolean;
+  /** No page but the computer from which this screen is watched (voice.ears.page.ts). */
+  ears: boolean;
+  /** What it was last told on this line of what those ears do. */
+  sign: string | null;
 }
 
 /** A reply turn, or one notice. */
@@ -71,14 +75,14 @@ export interface Turn {
   cut: boolean;
 }
 
-export const RANK = { talks: 0, plays: 1, unheard: 2, silent: 3, off: 4 } as const;
-const able = (p: Page): number => (p.old ? RANK.plays : !p.on ? RANK.off : p.talk ? RANK.talks : p.audio ? RANK.plays : RANK.silent);
+export const RANK = { talks: 0, plays: 1, ears: 2, unheard: 3, silent: 4, off: 5 } as const;
+const able = (p: Page): number => (p.old ? RANK.plays : !p.on ? RANK.off : p.ears ? RANK.ears : p.talk ? RANK.talks : p.audio ? RANK.plays : RANK.silent);
 /** How well a page can read, best first. One that would play where he does not hear it comes after every page that can sound elsewhere. */
 export const rank = (p: Page): number => (p.unheard && able(p) === RANK.plays ? RANK.unheard : able(p));
 
 export const newPage = (id: string | null, opened: boolean): Page => ({ id, ws: null, order: 0, opened, told: id === null, old: id === null, audio: false, visible: false,
   talk: false, mic: false, on: true, paused: false, reading: false, inputAt: 0, ask: null, alive: id === null ? Infinity : 0, away: false, moved: false, playing: null,
-  here: false, unheard: false, warned: false });
+  here: false, unheard: false, warned: false, ears: false, sign: null });
 
 /** `p` would read where he does not hear it, and `best` can sound elsewhere: no new turn goes to `p`. */
 export const passed = (p: Page, best: Page | null): boolean => rank(p) === RANK.unheard && best !== null && rank(best) < RANK.unheard;

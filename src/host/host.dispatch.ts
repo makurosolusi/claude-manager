@@ -63,6 +63,7 @@ export class Subscribers {
 
   emit(e: HostEvent): void {
     if (e.type === "messages") return; // goes to `messages.follow` connections only
+    if (e.type === "ears") return [...(this.by.get(GLOBAL_FEED)?.keys() ?? [])].forEach((push) => push(e));
     const all = e.type === "inbox" || e.type === "budget" || e.type === "grants" || e.type === "sleep" || e.type === "voice" || e.type === "voiceMode" || e.type === "show" || e.type === "peerMessage" || e.type === "sound" || e.type === "peopleChat" || e.type === "peerDirectory" || e.type === "work" || e.type === "drive" || e.type === "remotes" || (e.type === "resolved" && e.kind === "policy");
     const targets = all ? new Set([...this.by.values()].flatMap((s) => [...s.keys()])) : (this.by.get(e.managerId)?.keys() ?? []);
     for (const push of targets) push(e);

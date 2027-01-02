@@ -420,6 +420,20 @@ test("a link opens after the first answer, carries frames both ways and closes o
   expect(peers.map((p) => p.closed)).toEqual([1, 1]);
 });
 
+test("ears frames go both ways on the same line", async () => {
+  const heard: unknown[] = [];
+  let tell!: (f: LinkFrame) => void;
+  withLink((_who, t) => { tell = t; return { hear: (f) => void heard.push(f), close: () => {} }; });
+  const k = last();
+  k.line(env());
+  await flush();
+  k.line({ ...env(), ears: { ask: true } });
+  await flush();
+  tell({ ears: { screens: ["100.64.0.8"] } });
+  expect(heard).toEqual([{ watch: undefined, badges: undefined, ears: { ask: true } }]);
+  expect(k.written).toContain('{"ears":{"screens":["100.64.0.8"]}}\n');
+});
+
 test("a throwing link, hear, close or write never ends the stream, and no value is logged", async () => {
   const boom = () => { throw new Error("secret-badge"); };
   let tell!: (f: LinkFrame) => void;

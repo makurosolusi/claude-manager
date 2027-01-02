@@ -151,9 +151,9 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
     }
   }
 
-  function hearLink(e: Entry, { watch, badges }: Envelope & { watch?: unknown; badges?: unknown }): void {
-    if (watch === undefined && badges === undefined) return;
-    try { e.peer?.hear({ watch, badges }); } catch (err) { log(`${e.name}: link hear failed: ${(err as Error).name}`); }
+  function hearLink(e: Entry, { watch, badges, ears }: Envelope & { watch?: unknown; badges?: unknown; ears?: unknown }): void {
+    if (watch === undefined && badges === undefined && ears === undefined) return;
+    try { e.peer?.hear({ watch, badges, ...(ears !== undefined && { ears }) }); } catch (err) { log(`${e.name}: link hear failed: ${(err as Error).name}`); }
   }
 
   function onEnvelope(e: Entry, gen: number, env: Envelope): void {

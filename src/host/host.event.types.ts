@@ -4,6 +4,7 @@ import type { ForwardView, TunnelView } from "../nodes/nodes.view.types.ts";
 import type { PeopleChatEvent } from "../people/people.types.ts";
 import type { SleepEvent } from "../policy/sleep.events.ts";
 import type { SoundEvent } from "../sounds/sounds.types.ts";
+import type { EarsEvent } from "../voice/voice.ears.types.ts";
 import type { VoiceModeEvent } from "../voice/voice.types.ts";
 import type { Warning } from "./health.ts";
 import type { DriveEvent } from "./drive.types.ts";
@@ -60,4 +61,6 @@ export type HostEvent =
   /** To `remotes.subscribe` connections only: every tunnel, at once and on change. */
   | { type: "remotes"; remotes: TunnelView[]; forwards?: ForwardView[] }
   /** To `messages.follow` connections only. */
-  | ({ type: "messages" } & LinkFrame);
+  | ({ type: "messages" } & LinkFrame)
+  /** To the dashboard server only (the global feed): the computer that plays the answers, and how far it is. */
+  | ({ type: "ears" } & EarsEvent);

@@ -438,6 +438,53 @@ describe("previewing voices (T-696)", () => {
   });
 });
 
+describe("a clip of another Mac on this computer", () => {
+  const sound = new Uint8Array([1, 2, 3]);
+  test("one after the other, each from a private file that is removed, and `started` when it sounds", async () => {
+    const log: string[] = [];
+    const ends: (() => void)[] = [];
+    const h = rig({ play: (file) => { h.played.push({ file, mode: statSync(file).mode & 0o777, exists: true }); return new Promise((r) => void ends.push(r)); } });
+    const a = h.host.playClip(sound, "m4a", () => void log.push("a")), b = h.host.playClip(sound, "wav", () => void log.push("b"));
+    await Bun.sleep(5);
+    expect(log).toEqual(["a"]);
+    ends[0]!();
+    await a.done;
+    await Bun.sleep(5);
+    expect(log).toEqual(["a", "b"]);
+    ends[1]!();
+    await b.done;
+    expect(h.played.map((p) => [p.mode, p.file.split(".").at(-1), existsSync(p.file)])).toEqual([[0o600, "m4a", false], [0o600, "wav", false]]);
+  });
+
+  test("stopped: it ends at once, one that still waits never sounds, and the next one does", async () => {
+    const log: string[] = [];
+    const h = rig({ play: () => new Promise(() => {}) });
+    const a = h.host.playClip(sound, "mp3", () => void log.push("a")), b = h.host.playClip(sound, "mp3", () => void log.push("b"));
+    await Bun.sleep(5);
+    b.stop();
+    a.stop();
+    await Promise.all([a.done, b.done]);
+    h.host.playClip(sound, "mp3", () => void log.push("c"));
+    await Bun.sleep(5);
+    expect(log).toEqual(["a", "c"]);
+  });
+
+  test("a player that fails is told to the caller and does not pause this Mac's own voice", async () => {
+    const h = rig({ play: async () => { throw new Error("audio player exited with 1"); } });
+    await expect(h.host.playClip(sound, "mp3", () => {}).done).rejects.toThrow("exited with 1");
+    expect(h.notices).toEqual([]);
+  });
+
+  test("a conversation page is known while the dashboard says so", async () => {
+    const h = rig();
+    expect([h.host.canPlay(), h.host.talking()]).toEqual([true, false]);
+    await h.host.handlers["voice.pages"]({ open: 1, on: 1, talk: true });
+    expect(h.host.talking()).toBe(true);
+    await h.host.handlers["voice.pages"]({ open: 1, on: 1 });
+    expect(h.host.talking()).toBe(false);
+  });
+});
+
 describe("hardening", () => {
   test("a player that fails three times pauses voice, and failed attempts count toward the hourly cap", async () => {
     const h = rig({ play: async () => { throw new Error("audio player exited with 1"); } });
