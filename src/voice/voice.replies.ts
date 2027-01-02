@@ -101,8 +101,10 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   const web = new Map<string, ReplyMode>();
   /** When he last called each manager; gone with his next message. Never saved, never shown on the button. */
   const called = new Map<string, number>();
-  /** Its answers are read aloud: the speaker button is on, or he called it. */
-  const heard = (id: string) => web.has(id) || now() - (called.get(id) ?? -Infinity) < CALLED_MS;
+  /** Switched off softly while a turn ran: that turn is still read to its end, then the manager is silent. */
+  const lasting = new Set<string>();
+  /** Its answers are read aloud: the speaker button is on, he called it, or its last turn is still being read. */
+  const heard = (id: string) => web.has(id) || lasting.has(id) || now() - (called.get(id) ?? -Infinity) < CALLED_MS;
   /** When and where the owner last wrote to each manager. */
   const owner = new Map<string, { at: number; scope: VoiceScope }>();
   const turns = new Map<string, Turn>();
@@ -142,10 +144,14 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
     return o && now() - o.at < FRESH_MS ? o : null;
   };
 
-  function set(id: string, on: boolean, by: ReplyMode["by"], reason?: "idle") {
-    if (on) web.set(id, { on: true, at: now(), by });
-    else {
-      hush(id, "voice replies were turned off");
+  function set(id: string, on: boolean, by: ReplyMode["by"], { reason, soft }: { reason?: "idle"; soft?: boolean } = {}) {
+    lasting.delete(id);
+    if (on) {
+      web.set(id, { on: true, at: now(), by });
+      readers.get(id)?.take();
+    } else {
+      if (!soft) hush(id, "voice replies were turned off");
+      else if (turns.has(id)) lasting.add(id);
       web.delete(id);
       called.delete(id);
     }
@@ -154,7 +160,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   }
   function sweep() {
     const t = now();
-    for (const [id, m] of web) if (t - m.at >= REPLIES_IDLE_MS) set(id, false, m.by, "idle");
+    for (const [id, m] of web) if (t - m.at >= REPLIES_IDLE_MS) set(id, false, m.by, { reason: "idle" });
   }
   const timer = setInterval(sweep, SWEEP_MS);
   timer.unref?.();
@@ -237,6 +243,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
     readers.get(managerId)?.end();
     turns.get(managerId)?.reply?.end();
     turns.delete(managerId);
+    lasting.delete(managerId);
   }
   /** Loads what a reply needs before the manager writes one. */
   const prepare = (managerId: string) => void (heard(managerId) && d.explicit()?.prepare());
@@ -304,7 +311,8 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       if (!id) throw new Error("voice.replies: a managerId is needed for a dashboard conversation");
       // The owner's own dashboard click (chip, conversation start) needs no recent message; only a manager is held to the window (T-825).
       if (a.on && a.by !== "owner" && !fresh(id)) throw new Error("voice replies turn on only while the owner is talking to this manager (he wrote in the last 15 minutes)");
-      if (a.on || modeIn(scope, id)) set(id, a.on, a.by === "owner" ? "owner" : "manager");
+      const soft = !a.on && a.soft === true;
+      if (a.on || web.has(id) || (!soft && lasting.has(id))) set(id, a.on, a.by === "owner" ? "owner" : "manager", { soft });
       return state();
     },
     "voice.samples": async (a): Promise<SamplesResult> => {
@@ -327,7 +335,8 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   return {
     ownerText(managerId, text, scope, _dictated, aloud) {
       owner.set(managerId, { at: now(), scope });
-      if (aloud && scope === "web") called.set(managerId, now());
+      lasting.delete(managerId);
+      if (aloud && scope === "web" && !web.has(managerId)) called.set(managerId, now()); // speaker on: that is the reason already
       else called.delete(managerId);
       const q = freshQuick(managerId);
       if (q && !q.met) {
@@ -377,6 +386,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
         const q = freshQuick(id);
         if (q) drop(id, NEW_MESSAGE, q.reply);
         else hush(id, NEW_MESSAGE); // what it wrote between his sending and now is stale too
+        lasting.delete(id);
         newTurn(id, tg ? "telegram" : "web");
       } else if (ev.type === "delta" && ev.kind === "text" && typeof ev.text === "string") {
         readerOf(id).delta(msgId, ev.text);

@@ -52,3 +52,30 @@ test("mute: the rest of the message being written is not read, the next one is",
   h.reader.message("b", "Yang baru.");
   expect(h.out).toEqual(["Kalimat pertama yang panjang.", "Yang baru.", "next 10"]);
 });
+
+test("take: a message that was not read so far is read from its first word; asked again or refused, nothing doubles", () => {
+  const h = rig();
+  h.reader.take(); // nothing is being written
+  h.reads = false;
+  h.reader.delta("a", "Kalimat pertama yang panjang. Kalimat");
+  h.reader.take(); // still refused
+  expect(h.out).toEqual([]);
+  h.reads = true;
+  h.reader.take();
+  h.reader.take();
+  h.reader.message("a", "Kalimat pertama yang panjang. Kalimat kedua yang panjang.");
+  expect(h.out).toEqual(["Kalimat pertama yang panjang.", "Kalimat kedua yang panjang.", "next 57"]);
+});
+
+test("take does not bring back a message that was muted, read until then or not", () => {
+  for (const reads of [true, false]) {
+    const h = rig();
+    h.reads = reads;
+    h.reader.delta("a", "Kalimat pertama");
+    h.reader.mute();
+    h.reads = true;
+    h.reader.take();
+    h.reader.message("a", "Kalimat pertama yang panjang.");
+    expect(h.out.filter((o) => !o.startsWith("skip"))).toEqual([]);
+  }
+});

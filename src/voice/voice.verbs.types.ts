@@ -35,8 +35,9 @@ export interface VoiceVerbs {
   /** The owner's press on an answer in his page: its `parts` are read in order as one reply, each clip with its part's `id` as `msgId`.
    *  It stops what any manager's voice was reading, works with voice replies off and in quiet hours, and answers at once. */
   "voice.read": { args: { managerId: string; parts: { id: string; text: string }[] }; result: SpeakResult };
-  /** Reads (no `on`) or switches voice replies; turning on needs the 15-minute window. */
-  "voice.replies": { args: { managerId?: string; scope?: VoiceScope; on?: boolean; by?: "owner" | "manager" }; result: RepliesState };
+  /** Reads (no `on`) or switches voice replies; turning on needs the 15-minute window. `soft`, only with `on: false`: the turn that runs
+   *  now is still read to its end. */
+  "voice.replies": { args: { managerId?: string; scope?: VoiceScope; on?: boolean; soft?: boolean; by?: "owner" | "manager" }; result: RepliesState };
   /** Plays numbered voice samples (of the gender `match` names) where the owner last wrote to `managerId`. */
   "voice.samples": { args: { managerId: string; match?: string }; result: SamplesResult };
   /** Saves `voice` as the manager voice; only a voice the server lists, within the 15-minute window. */

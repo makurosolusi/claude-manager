@@ -29,7 +29,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   POST /api/voice/stop       {} -> { ok, stopped }                      (the owner cut a spoken reply short: the host stops making it, this computer stops playing, every tab gets a stop frame)
 //   POST /api/voice/read       { managerId, parts: [{ id, text }] } -> { spoken, why? } (the owner asks to hear one answer; also with voice replies off and in quiet hours)
 //   GET  /api/voice/replies    -> { state | null, hostDown? | hostOld? }        (voice replies on or off per conversation; state is the host's `voice.replies` answer)
-//   PUT  /api/voice/replies    { scope: "web" | "telegram", managerId?, on } -> { state }   (managerId is required for web; the host decides if turning on is allowed)
+//   PUT  /api/voice/replies    { scope: "web" | "telegram", managerId?, on, soft? } -> { state }   (managerId is required for web; the host decides if turning on is allowed; soft with on: false: the running turn is read to its end)
 //   GET  /api/voice/clip/:id  -> audio (mpeg|wav) | 404                      (a spoken update the host announced; no-store)
 
 export const VOICE_PATH = "/api/voice";
@@ -187,12 +187,13 @@ export function makeVoiceModule(call: VoiceHostCaller, write: VoiceSettingWriter
   }
 
   async function setReplies(body: Record<string, unknown>): Promise<Response> {
-    const { scope, managerId, on } = body;
+    const { scope, managerId, on, soft } = body;
     if (scope !== "web" && scope !== "telegram") return fail(STATUS.badRequest, "scope: expected web or telegram");
     if (typeof on !== "boolean") return fail(STATUS.badRequest, "on: expected true or false");
+    if (soft !== undefined && typeof soft !== "boolean") return fail(STATUS.badRequest, "soft: expected true or false");
     if (scope === "web" && (typeof managerId !== "string" || managerId === "")) return fail(STATUS.badRequest, "managerId: send the manager for a web conversation");
     try {
-      const state = await verb("voice.replies", { scope, on, by: "owner", ...(scope === "web" ? { managerId } : {}) });
+      const state = await verb("voice.replies", { scope, on, by: "owner", ...(scope === "web" ? { managerId } : {}), ...(soft && !on ? { soft } : {}) });
       if (on) await fetchAhead("speak");
       return Response.json({ state });
     } catch (err) {

@@ -466,3 +466,123 @@ describe("a called message is answered aloud, the speaker button unchanged", () 
     expect(h.streams).toEqual([]);
   });
 });
+
+describe("the ear moves the speaker: soft off, and on in the middle of a message (T-2782)", () => {
+  async function ear() {
+    const h = rig();
+    await tick();
+    const put = (on: boolean, soft?: boolean, id = "m1") => h.v.handlers["voice.replies"]({ managerId: id, scope: "web", on, by: "owner", ...(soft === undefined ? {} : { soft }) });
+    return Object.assign(h, {
+      put,
+      asks: (text = "cek") => (h.v.ownerText("m1", text, "web"), h.v.onEvent(ev("m1", { type: "user", uuid: "u", text }))),
+      delta: (text: string, msgId = "a") => h.v.onEvent(ev("m1", { type: "delta", msgId, kind: "text", text })),
+      message: (text: string, msgId = "a") => h.v.onEvent(ev("m1", { type: "message", msgId, text, toolUses: [] })),
+      end: () => h.v.onEvent(ev("m1", { type: "turn_end", subtype: "success", isError: false })),
+      said: () => h.spoken.map((s) => s.text).join(" "),
+      hushed: () => h.stops.filter(([why]) => why === "voice replies were turned off").length,
+    });
+  }
+  const ONE = "Kalimat pertama yang panjang.";
+  const TWO = "Kalimat kedua yang panjang.";
+
+  test("soft off: the running turn is read to its end, also its next message; nothing of a later turn", async () => {
+    const h = await ear();
+    await h.put(true);
+    h.asks();
+    h.delta(`${ONE} `);
+    await h.put(false, true);
+    expect((await h.v.state()).web).toEqual({});
+    expect(h.events.at(-1)).toMatchObject({ managerId: "m1", on: false });
+    h.delta(TWO);
+    h.message(`${ONE} ${TWO}`);
+    h.message("Pesan berikutnya.", "b");
+    h.end();
+    expect(h.said()).toBe(`${ONE} ${TWO} Pesan berikutnya.`);
+    expect([h.streams.length, h.streams[0]!.closed, h.hushed()]).toEqual([1, "end", 0]);
+    turn(h.v, "m1", null, "Laporan pekerja.");
+    expect(h.said()).not.toContain("Laporan");
+  });
+
+  test("soft off with no turn running: nothing stays", async () => {
+    const h = await ear();
+    await h.put(true);
+    turn(h.v, "m1", "cek", "Selesai.");
+    await h.put(false, true);
+    turn(h.v, "m1", null, "Laporan pekerja.");
+    expect(h.said()).toBe("Selesai.");
+  });
+
+  test("soft off, then his next message there: that answer is not read, nor the rest of the old one", async () => {
+    const h = await ear();
+    await h.put(true);
+    h.asks();
+    h.delta(`${ONE} `);
+    await h.put(false, true);
+    h.asks("lanjut");
+    h.delta(TWO);
+    h.message("Jawaban baru.", "b");
+    h.end();
+    expect(h.said()).toBe(ONE);
+  });
+
+  test("soft off, then on: one reading, no sentence twice, and the next turn is read too", async () => {
+    const h = await ear();
+    await h.put(true);
+    h.asks();
+    h.delta(`${ONE} `);
+    await h.put(false, true);
+    await h.put(true);
+    h.delta(TWO);
+    h.message(`${ONE} ${TWO}`);
+    h.end();
+    expect(h.said()).toBe(`${ONE} ${TWO}`);
+    expect(h.streams).toHaveLength(1);
+    turn(h.v, "m1", null, "Laporan pekerja.");
+    expect(h.said()).toContain("Laporan");
+  });
+
+  test("a hard off after a soft one is silent at once", async () => {
+    const h = await ear();
+    await h.put(true);
+    h.asks();
+    h.delta(`${ONE} `);
+    await h.put(false, true);
+    await h.put(false);
+    h.delta(TWO);
+    h.end();
+    expect([h.said(), h.hushed()]).toEqual([ONE, 1]); // the engine was told to stop, and nothing more is made
+  });
+
+  test("switched on in the middle of a message: read whole from its first word, once", async () => {
+    const h = await ear();
+    h.asks();
+    h.delta(`${ONE} `);
+    await h.put(true);
+    h.delta(TWO);
+    h.message(`${ONE} ${TWO}`);
+    h.end();
+    expect(h.said()).toBe(`${ONE} ${TWO}`);
+  });
+
+  test("the message he muted is not read when he switches on again; the next one is", async () => {
+    const h = await ear();
+    await h.put(true);
+    h.asks();
+    h.delta(`${ONE} `);
+    await h.put(false);
+    await h.put(true);
+    h.delta(TWO);
+    h.message(`${ONE} ${TWO}`);
+    h.message("Yang baru.", "b");
+    h.end();
+    expect(h.said()).toBe(`${ONE} Yang baru.`);
+  });
+
+  test("soft together with on is only on", async () => {
+    const h = await ear();
+    await h.put(true, true);
+    expect((await h.v.state()).web.m1?.on).toBe(true);
+    turn(h.v, "m1", null, "Dibaca.");
+    expect(h.said()).toBe("Dibaca.");
+  });
+});

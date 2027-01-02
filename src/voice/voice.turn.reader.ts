@@ -20,8 +20,9 @@ const PAST_MAX = 8;
 /** Messages remembered, so that one is not read again. */
 const TOLD_MAX = 64;
 
-/** A message being streamed; `text` is what of it no finished message has confirmed yet, `chars` how much came. */
-interface Live { msgId: string; text: string; chars: number; read: boolean; muted: boolean; chunker: Chunker }
+/** A message being streamed; `text` is what of it no finished message has confirmed yet, `chars` how much came. `raw`: all its words so far
+ *  while it is not read and still may be (`take`); else null. */
+interface Live { msgId: string; text: string; chars: number; read: boolean; muted: boolean; raw: string | null; chunker: Chunker }
 
 const bare = (text: string) => text.replace(/\s+/g, "");
 /** `text` cut after its first `n` characters that are not white space. */
@@ -51,7 +52,11 @@ export class TurnReader {
     }
     if (this.live && this.live.msgId !== msgId) this.leave(); // the next message of the turn (after a tool call): the last one is finished
     if (!this.live && !t) return;
-    const l = (this.live ??= { msgId, text: "", chars: 0, read: this.out.begin(), muted: false, chunker: createChunker() });
+    if (!this.live) {
+      const read = this.out.begin();
+      this.live = { msgId, text: "", chars: 0, read, muted: false, raw: read ? null : "", chunker: createChunker() };
+    }
+    const l = this.live;
     l.text += t;
     this.push(l, text);
   }
@@ -90,8 +95,18 @@ export class TurnReader {
   /** The rest of the message being written is not read, nor what waits behind it; the next one is asked for again. */
   mute(): void {
     if (this.live?.read) Object.assign(this.live, { read: false, muted: true });
+    if (this.live) this.live.raw = null; // `take` does not bring it back
     if (this.live?.msgId === "") this.live = null; // the next message could not be told from it
     this.held = [];
+  }
+
+  /** Reading was switched on: the message being written is asked for again and, on a yes, read from its first word. Not one that was muted. */
+  take(): void {
+    const l = this.live;
+    if (!l || l.raw === null || !this.out.begin()) return;
+    const raw = l.raw;
+    Object.assign(l, { read: true, raw: null });
+    this.say(l.msgId, l.chunker.push(raw));
   }
 
   /** Whether this finished text of `msgId` came before; it is remembered. */
@@ -105,6 +120,7 @@ export class TurnReader {
   private push(l: Live, text: string): void {
     l.chars += text.length;
     if (l.read) this.say(l.msgId, l.chunker.push(text));
+    else if (l.raw !== null) l.raw += text;
   }
   private say(msgId: string, chunks: string[]): void {
     for (const c of chunks) this.out.say(c, msgId);

@@ -282,6 +282,18 @@ describe("/api/voice/replies", () => {
     expect(calls.at(-1)?.args).toEqual({ scope: "telegram", on: true, by: "owner" });
   });
 
+  test("PUT passes soft on with off only; anything but a boolean is refused", async () => {
+    reply = () => STATE;
+    const put = (on: boolean, soft: unknown) => send("PUT", "/api/voice/replies", { scope: "web", managerId: "m1", on, soft });
+    await put(false, true);
+    expect(calls.at(-1)?.args).toEqual({ scope: "web", on: false, by: "owner", managerId: "m1", soft: true });
+    await put(true, true);
+    expect(calls.at(-1)?.args).toEqual({ scope: "web", on: true, by: "owner", managerId: "m1" });
+    const before = calls.length;
+    for (const bad of ["yes", 1, null]) expect((await put(false, bad)).status).toBe(400);
+    expect(calls).toHaveLength(before);
+  });
+
   test("PUT checks the body and says update on an older host", async () => {
     expect((await send("PUT", "/api/voice/replies", { scope: "x", on: true })).status).toBe(400);
     expect((await send("PUT", "/api/voice/replies", { scope: "web", on: true })).status).toBe(400);
