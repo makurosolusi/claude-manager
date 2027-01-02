@@ -5,7 +5,7 @@ import { stripPointing } from "../tasks/pointing.line.ts";
 import { stripReply } from "../tasks/reply.line.ts";
 import { readTrack } from "../verify/verify.track.ts";
 import type { TrackLine } from "../verify/verify.types.ts";
-import { goalOf, STUCK_WINDOW_MS } from "./rethink.rule.ts";
+import { goalOf, STUCK_WINDOW_MS, stuckOn } from "./rethink.rule.ts";
 import type { Facts, Round, Words } from "./rethink.types.ts";
 
 // Reads what the rule looks at from tasks.db and the track record. A database of an older version has no signal, it never throws.
@@ -148,6 +148,13 @@ function roundsOn(db: Database, root: { id: number; project: string }, at: numbe
 const openedAt = (db: Database, root: number): number =>
   Math.max(0, ...rowsOf<{ at: number | null }>(db, "SELECT MAX(at) AS at FROM rethink_notes WHERE task_id = ?", root).map((r) => r.at ?? 0),
     ...rowsOf<{ at: number | null }>(db, "SELECT MAX(w.started_at) AS at FROM rethink_ways w JOIN rethink_notes n ON n.id = w.note_id WHERE n.task_id = ?", root).map((r) => r.at ?? 0));
+
+/** The request of `taskId` when his words hold its next coder at the time `at`; null otherwise. */
+export function saidInCircles(db: Database, taskId: number, at: number, track: () => readonly TrackLine[] = readTrack): number | null {
+  const facts = factsOf(db, taskId, at, track);
+  const stuck = stuckOn(facts, { taskId, role: "coder", brief: "", at }, at);
+  return stuck?.why.includes("owner") ? facts.request!.id : null;
+}
 
 /** What is known about the request of `taskId` at the time `at`. */
 export function factsOf(db: Database, taskId: number, at: number, track: () => readonly TrackLine[] = readTrack): Facts {

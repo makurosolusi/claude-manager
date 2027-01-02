@@ -42,12 +42,65 @@ test.each(["Add to cart masih error", "buat yang tadi masih error", "tambahkan t
 test.each(["tampilkan pesan error saat upload", "tambahkan info kalau masih error"])("%p stays a wish", (t) => expect(isComplaint(t)).toBe(false));
 test.each(["belum juga muncul", "tidak juga jalan", "tambahkan tombol salin. halamannya masih kosong dan belum juga tampil"])("%p is a complaint", (t) => expect(isComplaint(t)).toBe(true));
 
-test("a stated value wins over the guess, both ways; naming the loop counts even with false", () => {
+test("the manager's yes counts whatever the words; its no does not win over his words", () => {
   const rounds = [ended(1), ended(3)];
   const both = (text: string, stillWrong: boolean) => stuckOn(facts({ words: [{ ...said(2, text), stillWrong }, { ...said(4, text), stillWrong }], rounds }), launch(), NOW);
-  expect(both("masih belum bisa", false)).toBeNull();
+  expect(both("masih belum bisa", false)?.why).toEqual(["owner"]);
   expect(both("layarnya putih", true)?.why).toEqual(["owner"]);
+  expect(both("tambahkan tombol hapus", false)).toBeNull();
   expect(both("kamu hanya menambal", false)?.why).toEqual(["owner"]);
+});
+
+describe("stop patching, think again", () => {
+  const COMPLEX = "kamu membuat rumit hal yang sederhana";
+  const rounds = (count: number) => Array.from({ length: count }, (_, i) => ended(i + 1));
+  const held = (words: Facts["words"], count: number, o: Partial<Facts> = {}) => stuckOn(facts({ words, rounds: rounds(count), ...o }), launch(), T0 + 20 * H)?.why ?? null;
+  const filedFalse = (h: number, text: string) => ({ ...said(h, text), stillWrong: false });
+
+  test("after three ended rounds one complaint is enough, also one filed as no complaint", () => {
+    expect(held([filedFalse(3.5, COMPLEX)], 3)).toEqual(["owner"]);
+  });
+  test("with fewer rounds it takes two", () => {
+    expect(held([filedFalse(1.5, COMPLEX)], 1)).toBeNull();
+    expect(held([filedFalse(2.5, COMPLEX)], 2)).toBeNull();
+    expect(held([filedFalse(1.5, COMPLEX), filedFalse(2.5, COMPLEX)], 2)).toEqual(["owner"]);
+  });
+  test("naming the loop is enough after one round", () => {
+    expect(held([filedFalse(1.5, "kamu mulai menambal lagi")], 1)).toEqual(["owner"]);
+  });
+  test("a new wish holds nothing after many rounds", () => {
+    expect(held([filedFalse(5.5, "tambahkan tombol hapus")], 5)).toBeNull();
+  });
+  test("a complaint before any round ended does not count", () => {
+    expect(held([said(0.5, COMPLEX)], 5)).toBeNull();
+  });
+  test("a note opens the way; rounds before it no longer count towards the three", () => {
+    expect(held([said(3.5, COMPLEX)], 3, { openedAt: T0 + 4 * H })).toBeNull();
+    expect(held([said(5.5, COMPLEX)], 5, { openedAt: T0 + 4 * H })).toBeNull();
+    expect(held([said(7.5, COMPLEX)], 7, { openedAt: T0 + 4 * H })).toEqual(["owner"]);
+  });
+  test("rounds older than the window, or of another request, do not count towards the three", () => {
+    const old = [1, 2, 3].map(() => round({ endedAt: NOW - STUCK_WINDOW_MS - H }));
+    expect(stuckOn(facts({ words: [said(50, COMPLEX)], rounds: old }), launch(), NOW)).toBeNull();
+    expect(stuckOn(facts({ words: [said(3.5, COMPLEX)], rounds: [ended(1), ended(2), ended(3, { onRequest: false })] }), launch(), NOW)).toBeNull();
+  });
+
+  test.each(["kamu mulai menambal lagi", "kamu hanya menambal", "menambal terus menerus", "terus menambal", "apakah kamu menambal lagi", "nambal lagi", "you are patching again", "you keep patching"])(
+    "%p names the loop", (t) => expect(held([said(1.5, t)], 1)).toEqual(["owner"]));
+  test.each(["tambal ban", "tombol tambal", "add a list of patches", "bagus, kamu tidak menambal lagi", "tambahkan tombol untuk menambal lagi", "lalu tambahkan kemampuan untuk tidak terus menerus menambal"])(
+    "%p does not", (t) => expect(held([{ ...said(1.5, t), stillWrong: true }], 1)).toBeNull());
+
+  test.each(["membuat rumit", "kamu membuatnya rumit", "kamu buat rumit", "ini terlalu rumit", "malah jadi rumit", "ini dibuat rumit", "itu tidak menyelesaikan masalahnya", "tidak menyelesaikan akar masalah", "diubah tanpa menyelesaikan apa pun", "you are making it complicated", "this is too complicated"])(
+    "%p is a complaint", (t) => expect(isComplaint(t)).toBe(true));
+  test.each(["tidak terlalu rumit", "jangan dibuat rumit ya", "buat yang tidak rumit", "not too complicated", "tambahkan halaman yang tidak terlalu rumit"])(
+    "%p is not", (t) => expect(isComplaint(t)).toBe(false));
+
+  test("empty and very long texts are judged fast", () => {
+    const long = ["kamu " + "hanya ".repeat(4000), "kamu" + " ".repeat(20_000), "terus ".repeat(3500), "tidak " + "menyelesaikan ".repeat(1500), "a".repeat(20_000), ""];
+    const start = performance.now();
+    for (const text of long) expect(held([said(1.5, text)], 1)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
 });
 
 describe("said twice", () => {

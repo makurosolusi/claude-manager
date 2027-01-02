@@ -19,7 +19,7 @@ Counted by the app from its own data, on the **root request** (the top of the pa
 
 | Signal | Stuck when |
 |---|---|
-| **owner** | he said twice or more that it is still wrong, each time after work on it had ended. The manager says so when it files the message (`request_file`, `stillWrong`; asked for when work on the request had ended). Only for a message nobody said it of do the words decide: a phrase that says something does not work or is unchanged ("masih error", "belum bisa", "still not"); "belum", "error" or "why" alone may be a new wish. "Not right yet" and "kamu hanya menambal" always count |
+| **owner** | he said twice or more that it is still wrong, each time after work on it had ended; once is enough when three or more coder or debugger rounds on it had ended within 72 h before. His words decide: a phrase that says something does not work, is unchanged or became complicated ("masih error", "belum bisa", "still not", "membuat rumit"); "belum", "error" or "why" alone may be a new wish. The manager's `stillWrong: true` (`request_file`) adds what the words do not show; its `false` takes nothing away. "Not right yet" always counts, and naming the patching ("kamu mulai menambal lagi") is enough by itself. When the merge makes the request stuck, the answer of `request_file` says so |
 | **failed** | two or more rounds on the same matter ended FAILED, were judged FAIL by a review, or were reverted, within 72 h, on any model |
 | **repaired** | this brief is a repair, and the same source file was already repaired three times or more on this request within 72 h |
 

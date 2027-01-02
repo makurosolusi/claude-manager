@@ -72,6 +72,14 @@ describe("request_file", () => {
     expect(r.text).not.toContain('Retry with action "merge"');
   });
 
+  test("a merge into a request that goes in circles ends with what to do first", async () => {
+    const filed = { state: "merged", task: { id: 7, title: "Web page in the window" } };
+    const answer = async (more: object) => (await setup(() => ({ ...filed, ...more })).run("request_file", { ids: [4], action: "merge", into: 7 })).text;
+    const plain = await answer({});
+    expect(plain).not.toContain("circles");
+    expect(await answer({ circles: 5 })).toBe(`${plain}\nHe says it goes in circles: no more work on it before you have searched the internet and saved a note: claude-manager rethink new --task T-5.`);
+  });
+
   test("stillWrong goes to the host, also when false; a string is refused", async () => {
     const { calls, run } = setup(() => ({ state: "merged", task }));
     for (const stillWrong of [true, false]) await run("request_file", { ids: [4], action: "merge", into: 7, stillWrong });

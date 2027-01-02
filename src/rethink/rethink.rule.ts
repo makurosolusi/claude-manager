@@ -8,6 +8,8 @@ export const STUCK_WINDOW_MS = 72 * 3600_000;
 export const COMPLAINTS_MIN = 2;
 export const FAILURES_MIN = 2;
 export const REPAIRS_MIN = 3;
+/** After this many ended rounds on the request, one complaint is enough. */
+export const LONG_ROUNDS = 3;
 /** Roles that are held on a stuck request; every other one may look, think and check. */
 const HELD_ROLES = ["coder"];
 export const isHeldRole = (role: string): boolean => HELD_ROLES.includes(role);
@@ -30,16 +32,29 @@ const COMPLAINT = new RegExp(String.raw`\b(?:${[
   String.raw`error\s+(?:lagi|terus|saat|ketika)`,
   String.raw`(?:muncul|ada|kena|(?:men)?dapat(?:kan|i)?)\s+error`,
   String.raw`gagal|salah(?!\s+satu)|rusak|(?:me)?nambal|tambal|merepotkan\w*|broken|not working|(?:doesn.?t|does not|didn.?t)\s+work|keeps? (?:failing|crashing)`,
+  // "tidak terlalu rumit" and "jangan dibuat rumit" say what he wants, not what went wrong.
+  String.raw`(?<!\b(?:${NOT}|jangan|not|don.?t)\s+)(?:(?:membuat(?:nya)?|kamu\s+buat|terlalu|jadi|dibuat)\s+rumit|making it complicated|too complicated)`,
+  String.raw`(?:tidak\s+menyelesaikan\s+(?:akar\s+)?masalah(?:nya)?|tanpa\s+menyelesaikan)`,
 ].join("|")})\b`, "i");
 
-/** He names the loop himself ("kamu hanya menambal"): said once, it is enough. */
-const PATCHING = /\b(?:kamu|you)\s+(?:(?:hanya|cuma|terus|selalu|are|keep|just|only)\s+)+(?:me)?(?:nambal|tambal|patching)\b/i;
+/** Not after "not": "kamu tidak menambal lagi" is no reproach. */
+const UNNEGATED = String.raw`(?<!\b(?:${NOT}|bukan|not)\s+(?:(?:terus|menerus|lagi)[-\s]+){0,3})`;
+/** He names the loop himself ("kamu hanya menambal", "terus menambal", "nambal lagi"): said once, it is enough. */
+const PATCHING = new RegExp([
+  String.raw`\b(?:kamu|you)\s+(?:(?:hanya|cuma|terus|selalu|mulai|masih|malah|juga|sudah|kembali|are|keep|just|only|still)\s+){1,5}(?:(?:me)?(?:nambal|tambal)|patching)\b`,
+  String.raw`\b${UNNEGATED}terus(?:[-\s]+menerus)?\s+(?:me)?nambal\b`,
+  String.raw`\b${UNNEGATED}(?:(?:me)?nambal\s+(?:lagi|terus)|patching\s+again)\b`,
+].join("|"), "i");
 
-/** He says it is still wrong, guessed from the words; only for messages nobody said it of. */
-export const isComplaint = (text: string): boolean => COMPLAINT.test(text.replace(CLEARED, " ").replace(SUPPOSED, " ").replace(WISH, "$1 "));
+/** What says something about the work as it is: the cleared, the supposed and the wished are taken out. */
+const asIs = (text: string): string => text.replace(CLEARED, " ").replace(SUPPOSED, " ").replace(WISH, "$1 ");
 
-/** The button "Not right yet" says it whatever words came with it; else what the manager said, else the guess. Naming the loop always counts. */
-const saysWrong = (w: Words): boolean => !!w.pressed || PATCHING.test(w.text) || (typeof w.stillWrong === "boolean" ? w.stillWrong : isComplaint(w.text));
+/** He says it is still wrong, guessed from the words. */
+export const isComplaint = (text: string): boolean => COMPLAINT.test(asIs(text));
+const namesLoop = (text: string): boolean => PATCHING.test(asIs(text));
+
+/** The button "Not right yet" says it whatever words came with it, and so do his words; the manager can only add a yes, never take one away. */
+const saysWrong = (w: Words): boolean => !!w.pressed || w.stillWrong === true || namesLoop(w.text) || isComplaint(w.text);
 
 /** Words of a repair."never", "no longer" and "still" are not among them: goals of new features are full of them. */
 const REPAIR = /\b(?:fix|fixes|fixed|repairs?|broken|bugs?|wrong|fails|failing|regress\w*|crash\w*|flaky|cure|(?:memper|per)baiki|betulkan|rusak|gagal|salah|tidak (?:bisa|muncul|jalan|berfungsi))\b/i;
@@ -95,7 +110,8 @@ export function stuckOn(facts: Facts, launch: Launch, now: number): Stuck | null
   const part = changedPart(launch.brief);
   const said = complaints(facts, now);
   const fresh = said.filter((w) => w.at > facts.openedAt);
-  const words = said.length >= COMPLAINTS_MIN || fresh.some((w) => PATCHING.test(w.text)) ? fresh : [];
+  const afterLongWork = (w: Words) => facts.rounds.filter((r) => r.onRequest && r.ends.some((e) => e > from && e < w.at)).length >= LONG_ROUNDS;
+  const words = said.length >= COMPLAINTS_MIN || fresh.some((w) => namesLoop(w.text) || afterLongWork(w)) ? fresh : [];
   const failed = facts.rounds.filter((r) => r.failedAt !== null && r.failedAt > from && r.failedAt <= now
     && (jaccard(r.brief, launch.brief) >= SAME_TASK_JACCARD || (r.onRequest && r.files.some((f) => changes(part, f)))));
   const repairs = isRepair(goalOf(launch.brief)) ? facts.rounds.filter((r) => r.onRequest && r.endedAt !== null && r.endedAt > from && r.endedAt <= now && isRepair(r.goal)) : [];

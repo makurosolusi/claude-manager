@@ -179,13 +179,14 @@ export function requestTools(d: RequestDeps): McpTool[] {
           ...(typeof a.stillWrong === "boolean" ? { stillWrong: a.stillWrong } : {}), ...(planned ? { minutes: a.minutes as number } : {}) };
         try {
           const reads = args.action === "task" && args.title ? await otherThan(d, args.title, args.ids) : null;
-          const r = (await d.call({ verb: "tasks.file", args })) as { state: string; task: { id: number; title: string } | null; label?: string; kept?: true };
+          const r = (await d.call({ verb: "tasks.file", args })) as { state: string; task: { id: number; title: string } | null; label?: string; kept?: true; circles?: number };
           if (!r.task) return toolOk(`Marked ${r.state}.`);
           const short = args.label || r.label ? ' --label "<short name>"' : "";
           const hint = reads && !r.kept ? `\nThe owner reads ${LANGUAGE_NAMES[reads]}: rename it with \`claude-manager app change tasks.rename ${r.task.id} --title "<title in ${LANGUAGE_NAMES[reads]}>"${short}\`.` : "";
           const id = r.task.id;
           const place = await afterwards(d, "request_file", (rows) => placeWords(rows, id));
-          return toolOk(`Filed as ${r.state}: T-${r.task.id} "${r.task.title}".${place} Put \`task: T-${r.task.id}\` in the brief. Start a note about it with \`[T-${r.task.id}]\`.${hint}`);
+          const circles = r.circles ? `\nHe says it goes in circles: no more work on it before you have searched the internet and saved a note: claude-manager rethink new --task T-${r.circles}.` : "";
+          return toolOk(`Filed as ${r.state}: T-${r.task.id} "${r.task.title}".${place} Put \`task: T-${r.task.id}\` in the brief. Start a note about it with \`[T-${r.task.id}]\`.${hint}${circles}`);
         } catch (err) {
           return failure(err);
         }

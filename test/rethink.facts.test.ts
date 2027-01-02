@@ -3,7 +3,7 @@ import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { factsOf, NO_FACTS, workedOn } from "../src/rethink/rethink.facts.ts";
+import { factsOf, NO_FACTS, saidInCircles, workedOn }from "../src/rethink/rethink.facts.ts";
 import { stuckOn } from "../src/rethink/rethink.rule.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { decisions } from "../src/tasks/tasks.decide.ts";
@@ -148,11 +148,29 @@ test("what the manager said decides: still wrong twice holds a coder, a new wish
     s.run(wrong, h);
     s.run(wish, h);
     mergeSaid(s, wrong, h + 1, "layarnya tetap putih", true);
-    mergeSaid(s, wish, h + 1, "upload masih error, tambah juga tombolnya", false);
+    mergeSaid(s, wish, h + 1, "tolong tambah juga tombolnya", false);
   }
   expect(s.facts(wrong).words.map((w) => w.stillWrong)).toEqual([true, true]);
   expect(s.stuck(wrong)?.why).toEqual(["owner"]);
   expect(s.stuck(wish)).toBeNull();
+});
+
+test("the filing of a merge says the request goes in circles, not when it does not or a note is newer", () => {
+  const s = setup();
+  const id = s.add();
+  const step = s.add(id);
+  const merge = (h: number, text: string) => {
+    const row = capture(s.db, { managerId: "m1", project: "-p", cwd: "/p", uuid: crypto.randomUUID(), text, channel: "web" }, T0 + h * H).id!;
+    return fileRows({ db: s.db, now: () => T0 + h * H }, { ids: [row], action: "merge", into: step, by: "manager:m1", stillWrong: false });
+  };
+  s.run(id, 1);
+  expect(merge(2, "kamu membuat rumit hal yang sederhana").circles).toBeUndefined();
+  s.run(id, 3);
+  expect(merge(4, "tambahkan tombol hapus").circles).toBeUndefined();
+  s.run(id, 5);
+  expect(merge(6, "kamu membuat rumit hal yang sederhana").circles).toBe(id);
+  s.db.run("INSERT INTO rethink_notes (task_id, at, by, kind, why) VALUES (?, ?, 'manager:m1', 'skip', 'x')", [id, T0 + 7 * H]);
+  expect(merge(8, "tambahkan tombol salin").circles).toBeUndefined();
 });
 
 test("a database without the still_wrong column still gives the words, and the words are guessed", () => {
@@ -165,6 +183,7 @@ test("a database without the still_wrong column still gives the words, and the w
   s.db.run("ALTER TABLE task_inbox DROP COLUMN still_wrong");
   expect(s.facts(id).words).toEqual([{ at: T0 + 2 * H, text: "masih belum bisa" }, { at: T0 + 4 * H, text: "masih belum bisa" }]);
   expect(s.stuck(id)?.why).toEqual(["owner"]);
+  expect(saidInCircles(s.db, id, NOW, () => [])).toBe(id);
 });
 
 test("repairs of one file count on this request only, also from a worktree and with another case of the folder", () => {

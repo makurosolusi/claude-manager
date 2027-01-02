@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { withoutMarks } from "../attachments/picture.marks.ts";
 import { CliError } from "../cli.error.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
-import { workedOn } from "../rethink/rethink.facts.ts";
+import { saidInCircles, workedOn } from "../rethink/rethink.facts.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { shortBlock } from "./matter.line.ts";
 import { stripPointing } from "./pointing.line.ts";
@@ -260,8 +260,19 @@ function answerOf(rows: readonly InboxItem[], a: FileArgs): string | null {
   return answer ? redactSecrets(answer) : null;
 }
 
+/** `circles`, after a merge: the request's number when his words now hold its next coder. A failing check says nothing. */
+function circlesAfter(d: FileDeps, taskId: number): { circles?: number } {
+  try {
+    const id = saidInCircles(d.db, taskId, d.now());
+    return id === null ? {} : { circles: id };
+  } catch (err) {
+    console.error(`tasks: ${taskRef(taskId)} was filed, but not checked for going in circles: ${(err as Error).name}`); // the name only: a message can quote his words
+    return {};
+  }
+}
+
 /** `tasks.file`: files open rows as a new task (409 + the task when it repeats an open one), a merge, a question, or a drop. */
-export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: Task | null; label?: string; kept?: true } {
+export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: Task | null; label?: string; kept?: true; circles?: number } {
   if (typeof a.by !== "string" || !a.by) throw new CliError("by must be set");
   if (a.stillWrong !== undefined && typeof a.stillWrong !== "boolean") throw new CliError("stillWrong must be true or false");
   if ((a.action === "task" || a.action === "merge") && a.minutes !== undefined && !isMinutes(a.minutes)) throw new CliError(MINUTES_HELP);
@@ -302,7 +313,7 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
       close("merged", into.id);
       for (const r of rows) d.db.run("UPDATE task_inbox SET still_wrong = ? WHERE id = ?", [stillWrongColumn(a), r.id]);
     }).immediate();
-    return { state: "merged", task: getTask(d.db, into.id)! };
+    return { state: "merged", task: getTask(d.db, into.id)!, ...circlesAfter(d, into.id) };
   }
   if (a.action !== "task") throw new CliError('action must be "task", "merge", "question" or "drop"');
   const title = checkTitle(a.title);
@@ -333,7 +344,7 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
  * `tasks.file` on rows the host filed: action task renames the host's task and makes it work (todo), merge moves the rows into
  * `into`. Other tasks the host made for these rows are cancelled as merged.
  */
-function refile(d: FileDeps, rows: InboxItem[], a: FileArgs): { state: InboxState; task: Task; label?: string; kept?: true } {
+function refile(d: FileDeps, rows: InboxItem[], a: FileArgs): { state: InboxState; task: Task; label?: string; kept?: true; circles?: number } {
   const merge = a.action === "merge";
   const wanted = merge ? a.into : rows.find((r) => r.state === "filed")?.taskId;
   const target = typeof wanted === "number" ? getTask(d.db, wanted) : null;
@@ -371,7 +382,7 @@ function refile(d: FileDeps, rows: InboxItem[], a: FileArgs): { state: InboxStat
   const task = getTask(d.db, target.id)!;
   if (!merge) d.onFiled?.(rows[0]!.managerId, task.title);
   const named = d.db.query<{ label: string | null }, [number]>("SELECT label FROM tasks WHERE id = ?").get(target.id)?.label;
-  return { state: merge ? "merged" : "filed", task, ...(named ? { label: named } : {}), ...(kept ? { kept } : {}) };
+  return { state: merge ? "merged" : "filed", task, ...(named ? { label: named } : {}), ...(kept ? { kept } : {}), ...(merge ? circlesAfter(d, target.id) : {}) };
 }
 
 /** A row on one line; a reply to one task's part is "about T-n" and his own words, so the quote does not use up the room. */
