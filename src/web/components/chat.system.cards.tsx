@@ -14,6 +14,8 @@ import { Button } from "@/components/ui/button.tsx";
 import { CopyText } from "@/components/workspace.message.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import type { SysMessage } from "@/lib/chat.system.ts";
+import type { TidyProps } from "@/components/tidy.scene.tsx";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { answerApproval } from "@/lib/managers.client.ts";
 import { needAnchor } from "@/lib/needs.jump.ts";
 import { stripTaskId } from "@/lib/task.title.ts";
@@ -85,11 +87,15 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
   );
 }
 
+/** The moving scene shown while it runs, downloaded at its first use; the thin line stands in until then. */
+const LazyTidyScene = lazyPage("TidyScene", () => import("@/components/tidy.scene.tsx").then((m) => m.TidyScene), { fallback: (p) => p.line });
+
 /**
  * "Memory tidied · 2m ago", one quiet line of its own; a click opens the summary. Never merged with a message.
- * `carried`: how many open things came along, when the host counted any; `running`: it goes on right now.
+ * `carried`: how many open things came along, when the host counted any; `running`: it goes on right now, shown as a scene with `self`,
+ * the chat's manager.
  */
-export function CompactedDivider({ at, summary, carried, running }: { at: string | null; summary?: string; carried?: number; running?: boolean }) {
+export function CompactedDivider({ at, summary, carried, running, self }: { at: string | null; summary?: string; carried?: number; running?: boolean; self?: TidyProps["self"] }) {
   const t = SAY();
   const label = running ? t.tidying : t.compacted;
   const line = (
@@ -99,7 +105,10 @@ export function CompactedDivider({ at, summary, carried, running }: { at: string
       <span aria-hidden className="h-px flex-1 bg-border" />
     </>
   );
-  if (!summary) return <div role="separator" aria-label={label} className="flex items-center gap-3 py-1 text-xs text-muted-foreground">{line}</div>;
+  if (!summary) {
+    const divider = <div role="separator" aria-label={label} className="flex items-center gap-3 py-1 text-xs text-muted-foreground">{line}</div>;
+    return running ? <LazyTidyScene at={at} self={self} line={divider} /> : divider;
+  }
   return (
     <details className="py-1 text-xs text-muted-foreground">
       <summary className="flex min-h-6 cursor-pointer list-none items-center gap-3 rounded-md outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11 [&::-webkit-details-marker]:hidden">{line}</summary>

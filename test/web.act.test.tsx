@@ -51,6 +51,14 @@ describe("the now line", () => {
     expect(nowOf({ ...all, approvals: [], calls: [], workers: [] })).toEqual({ act: "think" });
     expect(nowOf({ ...all, approvals: [], calls: [call("Read", {}, "done")], workers: null })).toEqual({ act: "think", detail: "preparing the next step" });
   });
+  test("while the memory is tidied it never says thinking; the other answers stay", () => {
+    const quiet: TurnFacts = { writing: false, calls: [], workers: [], tidying: true };
+    expect(nowOf(quiet)).toBeNull();
+    expect(nowOf({ ...quiet, calls: [call("Read", {}, "done")] })).toBeNull();
+    expect(nowOf({ ...quiet, workers: [helper] })).toMatchObject({ act: "helpers", count: 1 });
+    expect(nowOf({ ...quiet, approvals: [approval] })).toMatchObject({ act: "you" });
+    expect(nowOf({ ...quiet, tidying: false })).toEqual({ act: "think" });
+  });
   test("hidden while answer text streams", () => {
     expect(nowOf({ ...all, writing: true })).toBeNull();
   });

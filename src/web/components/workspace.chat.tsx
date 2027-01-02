@@ -253,7 +253,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const writing = streaming.some(([, s]) => s.text);
   // One place at the end for what is going on now: it stays while anything works and only its content changes.
   const busy = running || helpers.length > 0;
-  const doing = busy ? nowOf({ writing, approvals: sys?.approvals, calls: running && lastReply ? callsOf(lastReply, chat) : [], workers: view.workerViews, pool: crew.pool, groups: view.workers, hidePaths: crew.hidePaths }) : null;
+  const tidying = chat.messages.some((m) => m.system === "compacting");
+  const doing = busy ? nowOf({ writing, approvals: sys?.approvals, calls: running && lastReply ? callsOf(lastReply, chat) : [], workers: view.workerViews, pool: crew.pool, groups: view.workers, hidePaths: crew.hidePaths, tidying }) : null;
   const { at: answeredAt, rest: answeredLoose } = placeAnswered(answered, chat, liveRuns.folded);
   const answeredWords = (list: readonly Approval[] | undefined) => list?.map((a) => ({ id: a.id, text: settledText(a, sys?.deviceNames ?? {}), at: a.answeredAt }));
   const footerAt = useMemo(() => Map.groupBy(view.footers, (f) => f.afterId), [view.footers]);
@@ -323,11 +324,12 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
     return [sentImages.get(id), sentKeys.get(id), fateAt.get(id), id === answering, repliedAbout.get(id)?.name, repliedAbout.get(id)?.hue, crew.onOpenFile, crew.known,
       card, card && [unreadSince, costOf(card.row.id), !!onGo], on && [on.anchor, on.row.title, on.row.label], (card || on) && crew.hidePaths];
   };
-  const sysParts = [sys?.approvals, sys?.deviceNames, sys?.readOnly, sys?.nameOf, view.workerViews, topics, crew.hidePaths, ctx.onOpenWorker];
-  const sysCtx: SysCtx = { ...sys, workers: view.workerViews, topics, hidePaths: crew.hidePaths, onOpenWorker: ctx.onOpenWorker };
+  const sysParts = [sys?.approvals, sys?.deviceNames, sys?.readOnly, sys?.nameOf, view.workerViews, topics, crew.hidePaths, ctx.onOpenWorker, crew.speaker];
+  const self = crew.speaker?.manager ? { name: speakerName(crew.speaker), animal: crew.speaker.animal } : undefined;
+  const sysCtx: SysCtx = { ...sys, workers: view.workerViews, topics, hidePaths: crew.hidePaths, onOpenWorker: ctx.onOpenWorker, self };
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up. In a new chat it
   // waits for his message to be confirmed: it belongs under it.
-  const headless = running && (last ? last.role === "user" : shownPending.length === 0);
+  const headless = running && !tidying && (last ? last.role === "user" : shownPending.length === 0);
   const speakerHead = <SpeakerLine speaker={crew.speaker} bots={[]} pool={crew.pool} />;
   /** An answer about one task carries it, unless its report's block does; one about more has a button on each part instead (`replyPart`). */
   const oneTask = (m: Source) => { const tasks = tasksSaid(about.get(m.id)); return tasks.length === 1 ? tasks[0] : undefined; };
@@ -494,7 +496,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       ))}
       {(after || answeredLoose.length > 0) && <li className="flex flex-col gap-2">{answeredWords(answeredLoose)?.map((a) => <AnsweredLine key={a.id} text={a.text} at={a.at} />)}{after}</li>}
       <PendingBubbles topics={topics} pending={shownPending} running={running} name={speakerName(crew.speaker)} known={crew.known} onDismissPending={onDismissPending} onRetryPending={onRetryPending} onEditPending={onEditPending} onTakeBack={onTakeBack} />
-      {(busy || chat.retry) && <li key="live" className="min-h-6">{chat.retry ? <SystemRow text={retryNote(chat.retry, connection)} /> : doing && <NowRow {...doing} onOpenWorker={ctx.onOpenWorker} />}</li>}
+      {((busy && (doing || !tidying)) || chat.retry) && <li key="live" className="min-h-6">{chat.retry ? <SystemRow text={retryNote(chat.retry, connection)} /> : doing && <NowRow {...doing} onOpenWorker={ctx.onOpenWorker} />}</li>}
     </ol>
   );
 }

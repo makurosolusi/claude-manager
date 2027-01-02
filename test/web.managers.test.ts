@@ -133,6 +133,8 @@ describe("chat reducer on real captures (PLAN/13)", () => {
     expect(rows(done)).toEqual([["compact", "Context compacted · 12", "the summary"]]);
     expect(rows(applyEvent(running, sys("compact-failed")))).toEqual([]);
     expect(rows(applyEvent(running, { type: "turn_end", subtype: "success", isError: false, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: null } as WireEvent))).toEqual([]);
+    // The child that was tidying is gone: its row must not stay for ever.
+    for (const kind of ["restored", "restarted", "host-restart"]) expect(rows(applyEvent(running, sys(kind, { text: kind }))).map((r) => r[0])).toEqual([kind]);
   });
 
   // One tidy as the host's ring holds it (each event stamped once; the host's own carries the boundary's time). The page merges the

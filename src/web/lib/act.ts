@@ -85,6 +85,8 @@ export interface TurnFacts {
   groups?: Parameters<typeof activityOf>[4];
   /** Privacy mode (undefined until known): task titles show paths by their last part only. */
   hidePaths?: boolean;
+  /** The chat's memory is being tidied: its own scene says so and counts the time. */
+  tidying?: boolean;
 }
 
 /** Ordered by start, so a row never moves when its step changes. */
@@ -106,7 +108,7 @@ function stepNow(t: ToolCall): Now {
   return { act, ...(act === "you" ? { detail: t.name === "ExitPlanMode" ? SAY().planOk : SAY().question } : {}), since: t.startedAt };
 }
 
-/** What a running turn is doing; first match wins: it waits for the owner, a step, the helpers, thinking. */
+/** What a running turn is doing; first match wins: it waits for the owner, a step, the helpers, thinking (not while tidying). */
 export function nowOf(facts: TurnFacts): Now | null {
   const { writing, approvals = [], calls } = facts;
   if (writing) return null;
@@ -119,5 +121,6 @@ export function nowOf(facts: TurnFacts): Now | null {
   if (helpers.length) return { act: "helpers", count: helpers.length, helpers, since: Date.parse(helpers[0]!.since) };
   // A hand-off whose worker the list does not hold yet.
   if (running.length) return { act: "helpers", since: running[0]!.startedAt };
+  if (facts.tidying) return null;
   return { act: "think", ...(calls.length ? { detail: SAY().next } : {}) };
 }

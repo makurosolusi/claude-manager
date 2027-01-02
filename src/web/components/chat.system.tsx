@@ -20,6 +20,8 @@ export interface SysCtx extends NoticeCtx {
   /** Approval cards are held unpressable until the chat is read again. */
   checking?: "quiet" | "stale";
   nameOf?: (id: string) => string | undefined;
+  /** This chat's manager: its face and name in the scene of a running memory tidying. */
+  self?: { name: string; animal?: string | null };
 }
 
 const TITLE_LINE_MAX = 80;
@@ -101,7 +103,7 @@ export function SystemMessage(p: { text: string; role: "user" | "notice"; system
   const time = isoOf(p.at);
   const msg = classifySystemMessage(p.text, { role: p.role, system: p.system, at: time, nameOf: p.ctx?.nameOf });
   if (!msg) return <p role="note" className="mx-auto max-w-full px-2 text-center text-xs break-words text-muted-foreground">{p.text}</p>;
-  if (msg.kind === "compacted") return <CompactedDivider at={time} summary={p.summary} carried={msg.carried} running={msg.running} />;
+  if (msg.kind === "compacted") return <CompactedDivider at={time} summary={p.summary} carried={msg.carried} running={msg.running} self={p.ctx?.self} />;
   if (msg.kind === "approval") return <ApprovalRequestCard msg={msg} ctx={p.ctx} at={time} />;
   if (msg.kind === "notice") return <NoticeCard text={p.text} at={time} ctx={p.ctx} />;
   return <MessageCard msg={msg} kind={msg.kind} />;

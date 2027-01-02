@@ -1,0 +1,75 @@
+/* The "tidying memory" scene (tidy.scene.tsx): its drawing's colours and movement. Movement is transform and opacity only, and only
+   for those who did not ask for reduced motion; without it everything stands complete. */
+.tidy-card { --loop: 12s; --beat: 4s; --tidy-line: #c9c9ce; --tidy-ink: #b4b4bb; --tidy-floor: rgb(0 0 0 / .05); --tidy-hole: rgb(0 0 0 / .06); --tidy-wood: #f1f1f4; --tidy-box: #e9c08a; --tidy-boxline: #c8975a; --tidy-star: #f0b429; }
+@media (prefers-color-scheme: dark) {
+  .tidy-card { --tidy-line: #64646d; --tidy-ink: #85858f; --tidy-floor: rgb(255 255 255 / .05); --tidy-hole: rgb(0 0 0 / .28); --tidy-wood: #35353c; --tidy-box: #a87843; --tidy-boxline: #7d5429; --tidy-star: #ffd166; }
+}
+
+/* The face takes the scene's width, whatever size it was drawn at; an animal's emoji scales with it. */
+.tidy-face { container-type: inline-size; }
+.tidy-face > span { display: flex; width: 100cqw !important; height: 100cqw !important; font-size: 58cqw !important; }
+.tidy-face svg { width: 100%; height: 100%; }
+/* Behind the chest only a stray stub of the working ring would show. */
+.tidy-face .mg-ring { display: none; }
+
+.tidy-info { --c: var(--tone-info); --bg: var(--tone-info-bg); --bd: var(--tone-info-border); }
+.tidy-warn { --c: var(--tone-warning); --bg: var(--tone-warning-bg); --bd: var(--tone-warning-border); }
+.tidy-ok { --c: var(--tone-success); --bg: var(--tone-success-bg); --bd: var(--tone-success-border); }
+
+.tidy-paper { fill: var(--muted); stroke: var(--tidy-line); stroke-width: 1.2; }
+.tidy-ink { stroke: var(--tidy-ink); stroke-width: 2; stroke-linecap: round; }
+.tidy-tone { fill: var(--bg); stroke: var(--bd); stroke-width: 1.2; }
+.tidy-tink { stroke: var(--c); stroke-width: 2; stroke-linecap: round; fill: none; stroke-linejoin: round; }
+.tidy-wood { fill: var(--tidy-wood); stroke: var(--tidy-line); stroke-width: 1.4; }
+.tidy-floor { fill: var(--tidy-floor); }
+.tidy-box { fill: var(--tidy-box); stroke: var(--tidy-boxline); stroke-width: 1.4; }
+.tidy-hole { fill: var(--tidy-hole); }
+.tidy-star { fill: var(--tidy-star); opacity: 0; }
+
+.tidy-ghost { fill: none; stroke: var(--tidy-line); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.tidy-n, .tidy-c, .tidy-star, .tidy-heap > g, .tidy-chest { transform-box: fill-box; transform-origin: center; }
+/* Still: the shelf stands filled, the notes lie in the heap, nothing is in flight. */
+.tidy-c, .tidy-slot { opacity: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .tidy-nx, .tidy-ny, .tidy-n, .tidy-cx, .tidy-c, .tidy-slot { animation: var(--loop) infinite both; animation-delay: var(--at); }
+  /* The first round fills the shelf once; from then on each card pushes the others down. */
+  .tidy-cy { animation: tidy-cy var(--loop) var(--at) 1 both, tidy-cy-next var(--loop) calc(var(--at) + var(--loop)) infinite; }
+  .tidy-first { animation: tidy-land var(--loop) var(--at) 1 both; }
+  .tidy-next { animation: tidy-land var(--loop) var(--at) infinite; }
+  .tidy-shelf { animation: tidy-shelf var(--loop) var(--loop) infinite; }
+  .tidy-nx { animation-name: tidy-nx; }
+  .tidy-ny { animation-name: tidy-ny; }
+  .tidy-n { animation-name: tidy-n; }
+  .tidy-cx { animation-name: tidy-cx; }
+  .tidy-c { animation-name: tidy-c; }
+  .tidy-slot { animation-name: tidy-slot; }
+  .tidy-heap > g { animation: tidy-breathe 3.6s ease-in-out infinite; }
+  .tidy-heap > g:nth-child(2) { animation-delay: -1.2s; }
+  .tidy-heap > g:nth-child(3) { animation-delay: -2.4s; }
+  .tidy-chest { transform-origin: 50% 100%; animation: tidy-chest var(--beat) infinite both; }
+  .tidy-star { animation: tidy-star var(--beat) infinite both; }
+  .tidy-star:nth-of-type(2) { animation-delay: 0.08s; }
+  .tidy-star:nth-of-type(3) { animation-delay: 0.16s; }
+  .tidy-face [data-m="working"] .mg-head { animation: tidy-head var(--beat) ease-in-out infinite both; }
+  .tidy-say p, .tidy-say p:first-child { animation: tidy-say var(--loop) infinite both; animation-delay: var(--at); }
+}
+/* A note: lifts off the heap, flies over in an arc, drops into the chest; later a new one lands on the heap. */
+@keyframes tidy-nx { 0%, 2.5% { transform: none; animation-timing-function: cubic-bezier(.45,.05,.55,.95); } 11%, 88% { transform: translateX(var(--nx)); animation-timing-function: step-end; } 88.1%, 100% { transform: none; } }
+@keyframes tidy-ny { 0%, 2.5% { transform: none; animation-timing-function: cubic-bezier(.2,.7,.4,1); } 6.5% { transform: translateY(var(--up)); animation-timing-function: cubic-bezier(.6,0,.85,.4); } 11%, 88% { transform: translateY(var(--ny)); animation-timing-function: step-end; } 88.1% { transform: translateY(-16px); animation-timing-function: cubic-bezier(.5,0,.8,.5); } 91% { transform: none; } 92% { transform: translateY(-3px); } 93%, 100% { transform: none; } }
+@keyframes tidy-n { 0% { transform: rotate(var(--r)); } 1.2% { transform: rotate(calc(var(--r) + 7deg)); } 2.5% { transform: rotate(calc(var(--r) - 5deg)); } 7% { transform: rotate(4deg) scale(1.08); opacity: 1; } 10.8% { transform: rotate(0) scale(.62); opacity: 1; } 11.2%, 88% { transform: scale(.62); opacity: 0; } 89.5% { opacity: 1; } 91%, 100% { transform: rotate(var(--r)); opacity: 1; } }
+/* What is kept of it: a small card that goes to the shelf and stays. */
+@keyframes tidy-cx { 0%, 15.5% { transform: none; animation-timing-function: cubic-bezier(.45,.05,.55,.95); } 24.5%, 100% { transform: translateX(var(--cx)); } }
+@keyframes tidy-cy { 0%, 15.5% { transform: none; animation-timing-function: cubic-bezier(.2,.7,.4,1); } 19.5% { transform: translateY(var(--cup)); animation-timing-function: cubic-bezier(.5,0,.75,.6); } 24.5%, 100% { transform: translateY(var(--cy)); } }
+@keyframes tidy-cy-next { 0%, 15.5% { transform: none; animation-timing-function: cubic-bezier(.2,.7,.4,1); } 19.5% { transform: translateY(var(--cup)); animation-timing-function: cubic-bezier(.5,0,.75,.6); } 24.5%, 100% { transform: translateY(var(--top)); } }
+/* The flying card hands over to the shelf's own card, which shows just before it goes. */
+@keyframes tidy-c { 0%, 14.5% { opacity: 0; transform: scale(.4); } 16% { opacity: 1; transform: scale(1); } 24.5% { transform: scale(1); } 25.2% { transform: scale(1.14, .88); } 26.5%, 28% { opacity: 1; transform: none; } 28.1%, 100% { opacity: 0; transform: none; } }
+@keyframes tidy-land { 0%, 26.9% { opacity: 0; } 27%, 100% { opacity: 1; } }
+/* One row down as each card arrives. Three rows per loop, ending on the picture it began with. */
+@keyframes tidy-shelf { 0%, 21.5% { transform: none; } 25.5%, 54.8% { transform: translateY(30px); } 58.8%, 88.2% { transform: translateY(60px); } 92.2%, 100% { transform: translateY(90px); } }
+@keyframes tidy-slot { 0%, 24% { opacity: 0; } 25.5% { opacity: 1; } 32%, 100% { opacity: 0; } }
+@keyframes tidy-chest { 0%, 31% { transform: none; } 35% { transform: scale(1.09, .86); } 39.5% { transform: scale(.96, 1.07); } 43% { transform: scale(1.03, .96); } 47%, 100% { transform: none; } }
+@keyframes tidy-star { 0%, 34% { opacity: 0; transform: scale(.2); } 41% { opacity: 1; transform: translateY(-5px) scale(1.1) rotate(20deg); } 54%, 100% { opacity: 0; transform: translateY(-13px) scale(.5) rotate(60deg); } }
+@keyframes tidy-head { 0%, 12% { transform: translateX(-4px) rotate(-8deg); } 30%, 42% { transform: translateY(5px) rotate(0); } 56%, 78% { transform: translateX(4px) rotate(8deg); } 90%, 100% { transform: translateX(-4px) rotate(-8deg); } }
+@keyframes tidy-breathe { 50% { transform: translateY(-1.5px) rotate(1.5deg); } }
+@keyframes tidy-say { 0% { opacity: 0; transform: translateY(5px); } 2.5%, 31% { opacity: 1; transform: none; } 33.3%, 100% { opacity: 0; transform: translateY(-5px); } }
