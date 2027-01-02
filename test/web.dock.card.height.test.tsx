@@ -2,9 +2,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { Board } from "../src/board/board.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
+import { DockCard } from "../src/web/components/workspace.dock.cards.tsx";
 import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { TONE_CLASSES } from "../src/web/lib/color.tokens.ts";
 import { CARD_HEIGHTS_KEY, clampCardHeight, readCardHeights } from "../src/web/lib/dock.card.height.ts";
 import { DOCK_HIDDEN_KEY } from "../src/web/lib/workspace.dock.order.ts";
 import { DOCK_CARD_IDS, DOCK_OPEN_KEY, type DockCardId } from "../src/web/lib/workspace.layout.ts";
@@ -78,7 +81,9 @@ describe("the grip on an open card", () => {
     expect(heightOf("work")).toBeUndefined();
     expect(props(bodyOf("work")).style).toBeUndefined();
     expect(props(bodyOf("work")).className).not.toContain("overflow-y-auto");
-    expect(props(bodyOf("work")).className).not.toContain("card-scroll-shade");
+    expect(props(bodyOf("work")).className).not.toContain("card-scroll-fade");
+    expect(bodyOf("work").getAttribute!("data-above")).toBeNull();
+    expect(bodyOf("work").getAttribute!("data-below")).toBeNull();
     expect(bodyOf("work").getAttribute!("data-sized")).toBeNull();
     expect(gripOf("work")!.getAttribute!("aria-label")).toBe("Resize Tasks");
     expect(gripOf("work")!.getAttribute!("aria-orientation")).toBe("horizontal");
@@ -93,7 +98,7 @@ describe("the grip on an open card", () => {
     fire("pointermove", 440);
     expect(heightOf("work")).toBe(240);
     expect(props(bodyOf("work")).className).toContain("overflow-y-auto");
-    expect(props(bodyOf("work")).className).toContain("card-scroll-shade");
+    expect(props(bodyOf("work")).className).toContain("card-scroll-fade");
     expect(bodyOf("work").getAttribute!("data-sized")).toBe("");
     expect(document.body.style.cursor).toBe("row-resize");
     expect(document.body.style.userSelect).toBe("none");
@@ -237,6 +242,34 @@ describe("the grip on an open card", () => {
     unmount();
     mount(true, false);
     expect(heightOf("now")).toBe(300);
+  });
+  test("the grip's pill is seen at rest, and in the ring colour while dragged", () => {
+    mount();
+    const look = () => props(gripOf("work")!).className;
+    expect(look()).not.toContain("opacity-");
+    expect(look()).toContain("after:bg-muted-foreground/50");
+    real300("work");
+    down("work", 500);
+    expect(look()).toContain("after:bg-ring");
+    expect(look()).not.toContain("after:bg-muted-foreground/50");
+    fire("pointerup", 500);
+  });
+  test("a shortened card marks the hidden edge, and automatic again takes the mark away", () => {
+    mount();
+    Object.assign(bodyOf("work"), { scrollHeight: 500, clientHeight: 200 });
+    key("work", "ArrowDown");
+    expect(bodyOf("work").getAttribute!("data-below")).toBe("");
+    expect(bodyOf("work").getAttribute!("data-above")).toBeNull();
+    flushSync(() => props(gripOf("work")!).onDoubleClick!());
+    expect(bodyOf("work").getAttribute!("data-below")).toBeNull();
+    expect(props(bodyOf("work")).className).not.toContain("card-scroll-fade");
+  });
+  test("a folded block's line takes the warning tone only when somebody waits", () => {
+    const line = (warn?: boolean) => renderToStaticMarkup(createElement(DockCard, { id: "work", title: "Tasks", meta: "one waits", warn, collapsed: true, onToggle: () => {}, children: null }))
+      .match(/title="one waits" class="([^"]*)"/)![1]!;
+    expect(line(true)).toContain(TONE_CLASSES.warning.text);
+    expect(line(true)).not.toContain("text-muted-foreground");
+    expect(line()).toContain("text-muted-foreground");
   });
   test("the drawer has the same grip and height", () => {
     store.set(CARD_HEIGHTS_KEY, '{"work":200}');

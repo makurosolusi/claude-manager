@@ -259,7 +259,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
             const open = isOpen(id);
             const { head, count, meta, privateMeta, warn, tool, facts, body } = cards[id];
             if (shown.includes(id)) return (
-              <DockCard key={id} {...sizing(id)} id={id} title={titles[id]} count={count} meta={meta} privateMeta={privateMeta} head={head} tool={tool} menu={menu(id)}
+              <DockCard key={id} {...sizing(id)} id={id} title={titles[id]} count={count} meta={meta} privateMeta={privateMeta} warn={warn} head={head} tool={tool} menu={menu(id)}
                 collapsed={!open} onToggle={toggle} reorder={reorderFor(id, drawn)} chat={data.run.managerId} unread={facts.unread}>{body}</DockCard>
             );
             return (

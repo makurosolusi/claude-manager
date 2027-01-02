@@ -113,9 +113,9 @@ export function CardHeightGrip({ title, body, height, onHeight }: { title: strin
       title={SAY().hint} onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={() => onHeight(null, true)}
       className={cn(
         "absolute inset-x-0 -bottom-1 z-10 h-2 cursor-row-resize touch-none outline-hidden pointer-coarse:-bottom-2 pointer-coarse:h-4",
-        "after:absolute after:top-1/2 after:left-1/2 after:h-1 after:w-8 after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full after:bg-muted-foreground/40 after:opacity-0 after:transition-opacity motion-reduce:after:transition-none",
-        "group-focus-within/slot:after:opacity-100 group-hover/slot:after:opacity-100 pointer-coarse:after:opacity-100 hover:after:bg-ring focus-visible:after:bg-ring",
-        dragging && "after:bg-ring after:opacity-100",
+        "after:absolute after:top-1/2 after:left-1/2 after:h-1 after:w-8 after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full pointer-coarse:after:w-10",
+        "after:bg-muted-foreground/50 after:transition-colors motion-reduce:after:transition-none hover:after:bg-ring focus-visible:after:bg-ring",
+        dragging && "after:bg-ring",
       )}
     />
   );

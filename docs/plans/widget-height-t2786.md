@@ -19,7 +19,9 @@ Every open card of the Overview has a grip on its bottom edge. Drag it and the c
 
 ## Looks
 
-The bottom edge: a short pill in the middle (32 × 4 px, rounded, `bg-muted-foreground/40`), seen while the pointer is on the card or the focus in it, always for a finger; on the grip itself and while dragging it takes the ring colour. `cursor: row-resize` on the whole page while dragging, as the width handle does with `col-resize`. No text selection while dragging.
+The bottom edge: a short pill in the middle (32 × 4 px, 40 px wide for a finger, rounded, `bg-muted-foreground/50`), always seen; on hover, keyboard focus and while dragging it takes the ring colour. `cursor: row-resize` on the whole page while dragging, as the width handle does with `col-resize`. No text selection while dragging.
+
+A body of a set height fades its content out at an edge that hides more (the outer 8 px fully, opaque from 40 px); an edge with nothing hidden is not faded.
 
 ## Words
 

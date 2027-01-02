@@ -27,18 +27,17 @@
   }
 }
 
-/*
- * A widget card's body of a set height: a shade at the edge that hides more of it. The covers (the card's own --widget) scroll with
- * the content and lie over the shades, which stay put, once that end is reached.
- */
-@utility card-scroll-shade {
-  --shade: color-mix(in oklab, var(--foreground) 14%, transparent);
-  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-  background:
-    linear-gradient(var(--widget) 50%, transparent) top / 100% 48px no-repeat local,
-    linear-gradient(transparent, var(--widget) 50%) bottom / 100% 48px no-repeat local,
-    linear-gradient(var(--shade), transparent) top / 100% 24px no-repeat scroll,
-    linear-gradient(transparent, var(--shade)) bottom / 100% 24px no-repeat scroll;
+/* A widget card's body of a set height: its content fades out at an edge that hides more of it (`useScrollEdges` marks the edge). */
+@utility card-scroll-fade {
+  --fade-top: 0px;
+  --fade-bottom: 0px;
+  mask-image: linear-gradient(transparent min(8px, var(--fade-top)), black var(--fade-top), black calc(100% - var(--fade-bottom)), transparent calc(100% - min(8px, var(--fade-bottom))));
+  &[data-above] {
+    --fade-top: 40px;
+  }
+  &[data-below] {
+    --fade-bottom: 40px;
+  }
 }
 
 @theme inline {
