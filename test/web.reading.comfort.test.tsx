@@ -23,7 +23,7 @@ describe("text lines", () => {
   });
   test("the rule still finds an answer's text", () => {
     const hook = /div\.([^>]+)>/.exec(READING_LINES)![1]!.replaceAll("\\", "");
-    expect(renderToStaticMarkup(<Prose text="hi" />).match(/^<div class="([^"]*)"/)![1]!.split(" ")).toContain(hook);
+    expect(renderToStaticMarkup(<Prose text="hi" />).match(/^<div [^>]*?class="([^"]*)"/)![1]!.split(" ")).toContain(hook);
   });
 });
 
