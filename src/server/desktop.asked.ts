@@ -1,8 +1,8 @@
 import { home } from "../app.paths.ts";
-import { detailOf, nameOf, NEWLINE_RE } from "../desktop/desktop.gate.ts";
-import { pathRule } from "../desktop/desktop.saves.ts";
+import { detailOf, isMenuClick, nameOf, NEWLINE_RE } from "../desktop/desktop.gate.ts";
+import { answers, pathRule } from "../desktop/desktop.saves.ts";
 import type { Act, AskDetail, Claim, Consequence, Probe, Risk } from "../desktop/desktop.types.ts";
-import { namesAmount, riskOf, tidy } from "../desktop/desktop.words.ts";
+import { namesAmount, riskOf, tidy, withoutReplacing } from "../desktop/desktop.words.ts";
 import { unsaid } from "../desktop/desktop.zones.ts";
 import { keptForm, type PastStep, type StepPlace } from "../host/owner.steps.ts";
 import { typedWords } from "../tasks/pointing.line.ts";
@@ -155,6 +155,13 @@ export function pastStep(act: Act, probe: Probe): StepPlace | null {
 /** What these lead to never pays: an amount of money may stand beside them. */
 const NEVER_PAYS: readonly (Consequence | undefined)[] = ["delete", "leave", "run"];
 
+/** A press on a button such as "Delete" under a Save window: it saves nothing and chooses no file. Never its own button, nor while nobody knows which one that is, nor one that writes over a file: the rules call that "delete" too. */
+function dropsInSave(act: Act, probe: Probe): boolean {
+  const { target, panel } = probe, said = [nameOf(target), target.help].map(tidy);
+  return act.verb === "click" && panel?.kind === "save" && /^(?:ax)?button$/i.test(target.role) && !isMenuClick(act) && !answers(act, probe)
+    && riskOf(said) === "delete" && said.every((s) => withoutReplacing(s) === s);
+}
+
 /** The step as he is to have ordered it; null: nobody but he can tell. Paying, and claude-manager's own window, always ask him. A claim can only bring that about: it is never passed on. */
 export function orderedStep(act: Act, probe: Probe, { ask, leads, by, ours }: Extract<Settled, { ask: unknown }>, claim?: Claim): OrderedStep | null {
   const { target, to, effect, title, app, enterIn } = probe;
@@ -163,9 +170,10 @@ export function orderedStep(act: Act, probe: Probe, { ask, leads, by, ours }: Ex
   if (target.secure || to?.secure) return null;
   // Only `file` in an Open window says which file goes out, and only where the rule asks because of this program: not of the file's place or of another program's panel.
   const sends = act.verb === "file" && probe.panel?.kind === "open" && !probe.owner && ask === "send" && !by && pathRule(act.path) === "go";
-  if (probe.pastes || (probe.panel && !sends) || (probe.paths?.length && !to?.trash)) return null; // which files, and where they go, is not told here
+  const drops = ask === "delete" && !by && dropsInSave(act, probe);
+  if (probe.pastes || (probe.panel && !sends && !drops) || (probe.paths?.length && !to?.trash)) return null; // which files, and where they go, is not told here
   const kind = by === "agent" ? undefined : by === "look" ? leads : KIND_OF[ask];
-  if (!NEVER_PAYS.includes(kind) && names.some(namesAmount)) return null;
+  if ((drops || !NEVER_PAYS.includes(kind)) && names.some(namesAmount)) return null;
   const detail = detailOf(act, probe);
   const does = doing(act, probe, detail, kind !== undefined);
   const typed = sends || does?.startsWith('typing "') ? "" : detail?.kind === "text" ? detail.text : act.verb === "key" && enterIn ? enterIn.text : "";

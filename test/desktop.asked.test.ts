@@ -470,6 +470,59 @@ describe("a file he ordered, in an Open window", () => {
   });
 });
 
+describe("the button \"Delete\" under a Save window", () => {
+  const SAVE: Probe["panel"] = { kind: "save", button: "Save" };
+  const sheet = (name: string, over: Partial<Probe> = {}) => probeOf(name, { ...EDIT, title: "Untitled 12", panel: SAVE, ...over });
+
+  test("1: he ordered it: it goes without a question, and is kept as done", async () => {
+    const r = rigOf(sheet("Delete"));
+    expect(told(r, await press(r))).toEqual(["ok", 1, 0, 1]);
+    expect(r.rig.asked.asked).toEqual([{ said: [{ text: CLOSE_THEM, minutes: 2 }], app: "TextEdit", window: "Untitled 12", does: 'pressing "Delete"', kind: "delete" }]);
+    await press(r);
+    expect(r.rig.asked.asked.at(-1)!.before).toEqual([{ how: "done", does: 'pressing "Delete"', place: "TextEdit, Untitled 12", minutes: 0 }]);
+  });
+
+  test("2: unsure or no answer: the question", async () => {
+    for (const word of ["unsure", null] as const) {
+      const r = rigOf(sheet("Delete"), [CLOSE_THEM], word);
+      expect(told(r, await press(r))).toEqual(["held", 0, 1, 1]);
+    }
+  });
+
+  const SURE = "Untitled 12 already exists. Do you want to replace it?";
+  const asked: [string, Probe, ((snap: string) => Act)?][] = [
+    ["3: Replace", sheet("Replace")],
+    ["3: Delete and Replace", sheet("Delete and Replace")],
+    ["3: a button that only its help says replaces", sheet("Delete", { target: target("Delete", { help: "Overwrite the file" }) })],
+    ["3: OK to a replacing", sheet("OK", { target: target("OK", { context: [SURE] }) })],
+    ["3: its own button", sheet("Delete", { panel: { ...SAVE, own: true } })],
+    ["3: its own button, as an older helper says it", sheet("Delete", { panel: { ...SAVE, button: "Delete" } })],
+    ["3: nobody knows its own button, so what is chosen comes along", sheet("Delete", { panel: { ...SAVE, button: "" }, paths: ["/tmp/a.txt"] })],
+    ["4: an Open window", sheet("Delete", { panel: { kind: "open", button: "Open" } })],
+    ["5: cmd+delete", sheet("a.txt", { target: target("a.txt", { role: "AXRow" }), effect: "Move to Trash" }), key("cmd+delete")],
+    ["5: a menu item", sheet("Move to Trash", { target: target("Move to Trash", { role: "AXMenuItem" }) })],
+    ["6: a payment", sheet("Delete", { target: target("Delete", { context: ["Pay now"] }) })],
+    ["6: an amount", sheet("Delete", { target: target("Delete", { context: ["Total Rp 250.000"] }) })],
+  ];
+  test.each(asked.map(([name, probe, a = click]) => [name, probe, a] as const))("%s: asked without the check", async (_name, probe, a) => {
+    const r = rigOf(probe);
+    expect(told(r, await press(r, a))).toEqual(["held", 0, 1, 0]);
+  });
+
+  test("3: Save goes or is asked as before, without the check", async () => {
+    const own = { ...SAVE, own: true as const };
+    const plain = rigOf(sheet("Save", { panel: own })), hidden = rigOf(sheet("Save", { panel: { ...own, folders: ["Library"] } }));
+    expect(told(plain, await press(plain))).toEqual(["ok", 1, 0, 0]);
+    expect(told(hidden, await press(hidden))).toEqual(["held", 0, 1, 0]);
+  });
+
+  test("7: with another choice nobody reads his words", async () => {
+    const r = rigOf(sheet("Delete"));
+    r.rig.config.asks = "unknown";
+    expect(told(r, await press(r))).toEqual(["held", 0, 1, 0]);
+  });
+});
+
 describe("the step as it is told", () => {
   test("what was typed is not kept", () => {
     const kept = (a: Act, p: Probe) => pastStep(a, p);
