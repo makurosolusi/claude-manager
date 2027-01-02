@@ -10,7 +10,8 @@ const today = (id: string): string => DOCK_CARD_IDS.find((c) => DOCK_MERGED[c]?.
  * The saved order first (known, unique ids only), then every other card in its default place: a card added later appends at the end.
  * A merged card stands where the first of its parts stood. What waits on the owner is on top until he moves it himself; what happened
  * while he was away follows it. His requests, new to a saved order, stand above the work queue,
- * and the terminal, new to it too, right after what runs. The connection, new to it, follows what happened while he was away.
+ * and the terminal, new to it too, right after what runs. The connection, new to it, follows what happened while he was away,
+ * and the machine, new to it, follows the connection.
  */
 export function orderCards(saved: readonly string[], all: readonly DockCardId[] = DOCK_CARD_IDS): DockCardId[] {
   const known = new Set<string>(all);
@@ -19,9 +20,13 @@ export function orderCards(saved: readonly string[], all: readonly DockCardId[] 
   // The video starts above even that: he just asked for it, and it is there only while one is open.
   const placed = [...rest.filter((id) => id === "video"), ...rest.filter((id) => id === "needs"), ...first].flatMap((id): DockCardId[] => (id === "needs" && rest.includes("since") ? [id, "since"] : id === "work" && rest.includes("requests") ? ["requests", id] : id === "now" && rest.includes("terminal") ? [id, "terminal"] : [id]));
   const whole = [...placed, ...rest.filter((id) => !placed.includes(id))];
-  if (!rest.includes("connection")) return whole;
-  const others: DockCardId[] = whole.filter((id) => id !== "connection");
-  others.splice(others.indexOf(others.includes("since") ? "since" : "needs") + 1, 0, "connection");
+  const linked = rest.includes("connection") ? placeAfter(whole, "connection", whole.includes("since") ? "since" : "needs") : whole;
+  return rest.includes("machine") ? placeAfter(linked, "machine", "connection") : linked;
+}
+
+function placeAfter(order: readonly DockCardId[], id: DockCardId, after: DockCardId): DockCardId[] {
+  const others = order.filter((x) => x !== id);
+  others.splice(others.indexOf(after) + 1, 0, id);
   return others;
 }
 

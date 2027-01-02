@@ -1,0 +1,102 @@
+// The Machine card's sentences: what holds helpers back and what makes the machine slow. Levels and numbers are the Machine page's (machine.judge.ts).
+import type { MachineNow, SystemView, Who } from "../../server/machine.types.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtClock, fmtRelative } from "./format.ts";
+import { fullestDisk, gauges, type Gauge, type Level } from "./machine.judge.ts";
+import { SMART_SAY } from "./machine.smart.words.ts";
+import { fmtBytes } from "./machine.ts";
+
+/** From this share on the processor is full, however short the queue is. */
+const CPU_FULL_PCT = 90;
+const SECOND_MS = 1_000;
+const MINUTE_S = 60;
+/** A reading younger than this is "just now". */
+const FRESH_S = 5;
+
+export const CARD_SAY = words(
+  {
+    what: "the machine", processor: "Processor", memory: "RAM", cores: (n: number) => `${n} ${n === 1 ? "core" : "cores"}`,
+    folded: (cpu: string, ram: string) => `Processor ${cpu} · RAM ${ram}`, helper: "Helpers",
+    running: (here: number, fit: number) => `${here} running, room for ${fit}`, elsewhere: (n: number) => `${n} in other chats`,
+    memoryShort: "Only one at a time: memory is almost used up.", memoryLimit: "Free memory is what limits it.",
+    cpuLimit: "The processor is what limits it: too much is waiting for its turn.", atMost: "That is the most at once.",
+    noHold: "The machine holds none back: the manager has not started more.",
+    held: (at: string, why: string) => `A helper was held back at ${at}: ${why}.`, heldMemory: "memory was short", heldCpu: "the processor was too busy",
+    cpuFull: (who: string | null) => (who ? `The processor is full; ${who} uses the most.` : "The processor is full."),
+    memoryFull: (mac: boolean) => `Memory is almost full, so the ${mac ? "Mac" : "computer"} uses the disk instead: that is slow.`,
+    diskFull: (left: string) => `The disk is almost full: ${left} free.`,
+    notSlow: "The machine is not slow now. If an answer takes long, this machine is not why.",
+    most: "Uses the most", fresh: "just now", seconds: (n: number) => `${n}s ago`, updated: (age: string) => `updated ${age}`,
+    page: "Machine page", history: "Last 24 hours",
+  },
+  {
+    what: "mesin", processor: "Prosesor", memory: "RAM", cores: (n) => `${n} inti`,
+    folded: (cpu, ram) => `Prosesor ${cpu} · RAM ${ram}`, helper: "Helper",
+    running: (here, fit) => `${here} berjalan, muat ${fit}`, elsewhere: (n) => `${n} di chat lain`,
+    memoryShort: "Hanya satu sekaligus: RAM hampir habis.", memoryLimit: "Yang membatasi: RAM yang kosong.",
+    cpuLimit: "Yang membatasi: prosesor, terlalu banyak yang mengantre.", atMost: "Itu yang terbanyak sekaligus.",
+    noHold: "Mesin tidak menahan helper lain: manager belum memulainya.",
+    held: (at, why) => `Satu helper ditahan pukul ${at}: ${why}.`, heldMemory: "RAM kurang", heldCpu: "prosesor terlalu sibuk",
+    cpuFull: (who) => (who ? `Prosesor penuh; ${who} paling banyak memakainya.` : "Prosesor penuh."),
+    memoryFull: () => "RAM hampir penuh, jadi sebagian memakai disk: itu lambat.",
+    diskFull: (left) => `Disk hampir penuh: kosong ${left}.`,
+    notSlow: "Mesin tidak sedang lambat. Kalau jawaban terasa lama, penyebabnya bukan mesin ini.",
+    most: "Paling banyak memakai", fresh: "baru saja", seconds: (n) => `${n} detik lalu`, updated: (age) => `diperbarui ${age}`,
+    page: "Halaman Mesin", history: "24 jam terakhir",
+  },
+);
+
+export const whoName = (who: Who): string => ("name" in who ? who.name : SMART_SAY().share[who.group]);
+
+export interface CardGauges { memory: Gauge; cpu: Gauge; disk: Gauge; cpuText: string; memoryText: string }
+
+/** The page's gauges; the processor's figure is "—" while its real use is not known, never the load in its place. */
+export function cardGauges(sys: SystemView): CardGauges {
+  const [memory, cpu, disk] = gauges({ sys, procs: null, apps: null, usage: null, trash: null, pictures: null }) as [Gauge, Gauge, Gauge];
+  const text = (pct: number | null) => (pct === null ? "—" : `${pct}%`);
+  return { memory, cpu, disk, cpuText: text(sys.cpuPct == null ? null : cpu.pct), memoryText: text(memory.pct) };
+}
+
+/** Why only so many helpers run: the first that is true. */
+export function helperReason({ limit, here, most }: MachineNow["helpers"]): string {
+  const t = CARD_SAY();
+  if (limit === "memory-short") return t.memoryShort;
+  if (limit === "memory") return t.memoryLimit;
+  if (limit === "processor") return t.cpuLimit;
+  return here >= most ? t.atMost : t.noHold;
+}
+
+export function heldLine(held: MachineNow["helpers"]["held"]): string | null {
+  if (!held) return null;
+  const t = CARD_SAY();
+  return t.held(fmtClock(new Date(held.at)), held.by === "memory" ? t.heldMemory : t.heldCpu);
+}
+
+export interface SlowLine { level: Level; text: string }
+
+/** Every true cause, worst first; an unknown reading blames nothing. */
+export function slowCauses({ system, top }: MachineNow): SlowLine[] {
+  const t = CARD_SAY();
+  const { cpu, memory, disk } = cardGauges(system);
+  const found: SlowLine[] = [];
+  if (system.cpuPct != null && (system.cpuPct >= CPU_FULL_PCT || cpu.level === "bad")) {
+    const who = top?.cpu[0];
+    found.push({ level: cpu.level === "bad" ? "bad" : "warn", text: t.cpuFull(who ? whoName(who.who) : null) });
+  }
+  if (memory.level === "warn" || memory.level === "bad") found.push({ level: memory.level, text: t.memoryFull(system.platform === "darwin") });
+  if (disk.level === "warn" || disk.level === "bad") found.push({ level: disk.level, text: t.diskFull(fmtBytes(fullestDisk(system)!.freeBytes)) });
+  return found.sort((a, b) => Number(b.level === "bad") - Number(a.level === "bad"));
+}
+
+/** The causes, else that the machine is not slow; nothing while a very long queue can't be backed by a reading. */
+export function slowLines(now: MachineNow): SlowLine[] {
+  const causes = slowCauses(now);
+  if (causes.length) return causes;
+  return cardGauges(now.system).cpu.level === "bad" ? [] : [{ level: "good", text: CARD_SAY().notSlow }];
+}
+
+export function ageText(okAt: number, now: number): string {
+  const t = CARD_SAY();
+  const age = Math.max(0, Math.floor((now - okAt) / SECOND_MS));
+  return t.updated(age < FRESH_S ? t.fresh : age < MINUTE_S ? t.seconds(age) : fmtRelative(new Date(okAt).toISOString(), now));
+}

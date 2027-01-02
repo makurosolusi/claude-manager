@@ -52,6 +52,9 @@ describe("gauges", () => {
   test("figures and meters", () => {
     expect(gauges(facts()).map((g) => [g.word, g.figure, g.pct])).toEqual([["Plenty", "50.0 GB free of 100.0 GB", 50], ["Quiet", "25% busy", 25], ["Plenty", "50.0 GB free of 100.0 GB", 50]]);
   });
+  test("the processor's figure is its real use when read; the level still comes from the queue", () => {
+    expect(gauges(facts({ sys: { ...sys({ load: 8 }), cpuPct: 60 } }))[1]).toMatchObject({ figure: "60% busy", pct: 60, level: "bad" });
+  });
   test("a missing reading is unknown, never a number", () => {
     expect(gauges(facts({ sys: null })).map((g) => [g.level, g.pct])).toEqual([["unknown", null], ["unknown", null], ["unknown", null]]);
     expect(gauges(facts({ sys: sys({ avail: null }) }))[0]).toMatchObject({ level: "unknown", pct: null, figure: "Could not read it" });

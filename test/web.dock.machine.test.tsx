@@ -1,0 +1,134 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import type { MachineNow, SystemView } from "../src/server/machine.types.ts";
+import type { CardView } from "../src/web/components/workspace.dock.cards.tsx";
+import { useCards, type DockData } from "../src/web/components/workspace.dock.data.tsx";
+import { useMachineCard } from "../src/web/components/workspace.dock.machine.tsx";
+import { orderCards } from "../src/web/lib/workspace.dock.order.ts";
+import { DOCK_CARD_IDS, DOCK_CARD_TITLES, type DockCardId } from "../src/web/lib/workspace.layout.ts";
+import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
+
+const GB = 1024 ** 3;
+const system = (o: Partial<SystemView> = {}): SystemView => ({
+  platform: "darwin", cpus: 8, load: [9.2, 0, 0], cpuPct: 42, sampledAt: "", errors: [],
+  mem: { totalBytes: 16 * GB, availableBytes: 8 * GB, pressure: "normal", swapUsedBytes: 0, swapTotalBytes: 0 },
+  disks: [{ mount: "~", totalBytes: 100 * GB, freeBytes: 50 * GB, roots: ["home"] }], ...o,
+});
+const view = (o: Partial<MachineNow> = {}): MachineNow => ({
+  system: system(), helpers: { fit: 2, most: 4, limit: "processor", here: 1, elsewhere: 0, held: null }, top: null, ...o,
+});
+
+let answer: MachineNow | Error;
+const asked: string[] = [];
+const fake = async (url: unknown) => {
+  const at = new URL(String(url), "http://localhost");
+  if (at.pathname === "/api/session") return Response.json({ token: "test" });
+  if (at.pathname !== "/api/machine/now") return Response.json({ error: "not here" }, { status: 404 });
+  asked.push(at.searchParams.get("chat") ?? "");
+  return answer instanceof Error ? Response.json({ error: answer.message }, { status: 500 }) : Response.json(answer);
+};
+
+const realFetch = globalThis.fetch;
+let restore = () => {};
+let box: HTMLElement;
+let root: Root;
+let card: CardView;
+let n = 0;
+let chat = "";
+
+beforeAll(() => {
+  restore = installTinyDom();
+  globalThis.fetch = fake as unknown as typeof fetch;
+});
+afterAll(async () => {
+  await Bun.sleep(20); // React's scheduler still reads `window` after the last unmount
+  globalThis.fetch = realFetch;
+  restore();
+});
+// A chat of its own per test: the answers are held for the page, by chat.
+beforeEach(() => { asked.length = 0; answer = view(); chat = `machine-${++n}`; box = tinyBox(); root = createRoot(box); });
+afterEach(() => { flushSync(() => root.unmount()); setCurrentLang("en"); setSystemTime(); });
+
+function Card() {
+  card = useMachineCard(true, chat);
+  return createElement("div", null, card.body);
+}
+const settle = async () => { await Bun.sleep(5); flushSync(() => {}); };
+const draw = async (a: MachineNow | Error = view()) => { answer = a; flushSync(() => root.render(createElement(Card))); await settle(); };
+const TAG = /<(?:"[^"]*"|[^>"])*>/g;
+const text = () => markupOf(box).replace(TAG, " ").replace(/\s+/g, " ").trim();
+
+describe("the Machine card", () => {
+  test("how busy, how many helpers, and why", async () => {
+    await draw();
+    expect(text()).toContain("1 running, room for 2");
+    expect(text()).toContain("The processor is what limits it");
+    expect(text()).toContain("42%");
+    expect(card.meta).toBe("Processor 42% · RAM 50%");
+    expect(markupOf(box)).toContain('href="#/machine"');
+    expect(asked).toEqual([chat]);
+  });
+
+  test("in Indonesian", async () => {
+    setCurrentLang("id");
+    await draw();
+    expect(text()).toContain("1 berjalan, muat 2");
+    expect(card.meta).toBe("Prosesor 42% · RAM 50%");
+  });
+
+  test("processor use not read: a dash, and nothing is blamed on it", async () => {
+    await draw(view({ system: system({ cpuPct: null, load: [20, 20, 20] }) }));
+    expect(card.meta).toBe("Processor — · RAM 50%");
+    expect(text()).not.toContain("The processor is full");
+    expect(text()).not.toContain("not slow");
+  });
+
+  test("slow causes name who, per platform; long names are cut", async () => {
+    const name = "n".repeat(90);
+    const low = system({ platform: "linux", cpuPct: 95, mem: { totalBytes: 16 * GB, availableBytes: 0.5 * GB, pressure: "normal", swapUsedBytes: 0, swapTotalBytes: 0 } });
+    await draw(view({ system: low, top: { cpu: [{ who: { name }, pct: 60 }], memory: [] } }));
+    expect(text()).toContain(`The processor is full; ${name} uses the most.`);
+    expect(text()).toContain("so the computer uses the disk instead");
+    expect(markupOf(box)).toContain(`class="truncate" title="${name}"`);
+  });
+
+  test("a failed read keeps the old numbers, says so, and drops the slow line", async () => {
+    setSystemTime(new Date(2027, 0, 1, 20, 0, 0));
+    await draw();
+    expect(text()).toContain("not slow");
+    answer = new Error("down");
+    setSystemTime(new Date(2027, 0, 1, 20, 5, 0));
+    // Shown anew: the held numbers are drawn and read again.
+    flushSync(() => root.unmount());
+    root = createRoot(box);
+    await draw(answer);
+    expect(card.facts.fail).toBeTruthy();
+    expect(text()).toContain("42%");
+    expect(text()).not.toContain("not slow");
+  });
+
+  test("hidden it asks nothing", async () => {
+    const data: DockData = {
+      run: { speaker: { role: "manager", nickname: "Max", title: "Manager", manager: true }, live: false, mood: "done", label: "Done", bots: [], shells: [], shellInfos: [], managerId: chat },
+      session: { usedPct: null, costUsd: 0 }, board: null, onOpenBoard: () => {},
+    };
+    function Column() {
+      useCards(data, (id: DockCardId) => id === "machine", true, false);
+      return null;
+    }
+    flushSync(() => root.render(createElement(Column)));
+    await settle();
+    expect(asked).toEqual([]);
+  });
+
+  test("it stands after Connection, and a saved place stays", () => {
+    expect(DOCK_CARD_IDS[DOCK_CARD_IDS.indexOf("connection") + 1]).toBe("machine");
+    expect(DOCK_CARD_TITLES.machine).toBe("Machine");
+    expect(orderCards(DOCK_CARD_IDS.filter((id) => id !== "machine"))).toEqual([...DOCK_CARD_IDS]);
+    const placed = orderCards(["machine", "needs", "connection"]);
+    expect(placed.indexOf("machine")).toBeLessThan(placed.indexOf("connection"));
+  });
+});

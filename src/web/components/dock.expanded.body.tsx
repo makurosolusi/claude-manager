@@ -8,6 +8,7 @@ import { TerminalPanel } from "@/components/workspace.dock.data.tsx";
 import { BrowserPanel } from "@/components/workspace.dock.browser.tsx";
 import { ConnectionPanel } from "@/components/workspace.dock.connection.tsx";
 import { ComingPanel } from "@/components/workspace.dock.coming.tsx";
+import { MachinePanel } from "@/components/workspace.dock.machine.tsx";
 import { NotesPanel } from "@/components/workspace.dock.notes.tsx";
 import { NowBody } from "@/components/workspace.dock.now.tsx";
 import { LearningPanel } from "@/components/workspace.dock.learning.tsx";
@@ -38,6 +39,7 @@ export function ExpandedBody({ id, data, files, search }: { id: DockCardId; data
     case "terminal": return <TerminalPanel root={data.files?.root} onLeave={leave(data.onLeave ?? (() => {}))} />;
     case "coming": return <ComingPanel />;
     case "connection": return <ConnectionPanel chat={data.run.managerId} />;
+    case "machine": return <MachinePanel chat={data.run.managerId} />;
     case "learning": return <LearningPanel />;
     case "telegram": return <TelegramPanel />;
     case "notes": return <NotesPanel onOpen={leave(openNotesPanel)} />;

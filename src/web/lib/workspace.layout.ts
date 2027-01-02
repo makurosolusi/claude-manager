@@ -37,9 +37,9 @@ export const WORK_BOARD_ID = "work-board";
 /**
  * The Overview's widgets (the dock's cards) in their default order, top to bottom: the registry a new widget joins. What needs the
  * owner first, what happened while he was away, then what happens now, what comes next, people, and the rest. One with nothing to say is a closed line
- * (workspace.dock.rule.ts). A saved order wins; a widget it lacks joins at the end, but `needs` at the top with `since` after it, `connection` after `since`, and `requests` above `work` (workspace.dock.order.ts).
+ * (workspace.dock.rule.ts). A saved order wins; a widget it lacks joins at the end, but `needs` at the top with `since` after it, `connection` after `since`, `machine` after `connection`, and `requests` above `work` (workspace.dock.order.ts).
  */
-export const DOCK_CARD_IDS = ["video", "needs","since", "connection", "requests", "work", "now", "terminal", "coming", "people", "browser", "files", "notes", "telegram", "learning"] as const;
+export const DOCK_CARD_IDS = ["video", "needs","since", "connection", "machine", "requests", "work", "now", "terminal", "coming", "people", "browser", "files", "notes", "telegram", "learning"] as const;
 export type DockCardId = (typeof DOCK_CARD_IDS)[number];
 /** What Customize widgets lists and can hide: the line about this chat in the column's head, then the cards. */
 export const DOCK_ITEM_IDS = ["session", ...DOCK_CARD_IDS] as const;
@@ -47,11 +47,11 @@ export type DockItemId = (typeof DOCK_ITEM_IDS)[number];
 /** The title each widget carries (its card, its expanded layer and its row in Customize widgets). */
 export const dockTitles = words(
   {
-    session: "This chat", video: "Video", needs:"Needs you", since: "Since you left", connection: "Connection", work: "Tasks", requests: "My requests", now: "Working now", terminal: "Terminal", coming: "Reminders", people: "People",
+    session: "This chat", video: "Video", needs:"Needs you", since: "Since you left", connection: "Connection", machine: "Machine", work: "Tasks", requests: "My requests", now: "Working now", terminal: "Terminal", coming: "Reminders", people: "People",
     browser: "Browser", files: "Results", notes: "Notes", telegram: "Messages", learning: "Learning",
   },
   {
-    session: "Chat ini", video: "Video", needs: "Menunggu Anda", since: "Sejak pergi", connection: "Koneksi", work: "Tasks", requests: "My requests", now: "Sedang berjalan", terminal: "Terminal", coming: "Reminders", people: "People",
+    session: "Chat ini", video: "Video", needs: "Menunggu Anda", since: "Sejak pergi", connection: "Koneksi", machine: "Mesin", work: "Tasks", requests: "My requests", now: "Sedang berjalan", terminal: "Terminal", coming: "Reminders", people: "People",
     browser: "Browser", files: "Results", notes: "Notes", telegram: "Pesan", learning: "Learning",
   },
 );

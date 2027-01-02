@@ -78,13 +78,14 @@ function cpuGauge(sys: SystemView | null): Gauge {
   if (!sys || sys.platform === "other" || sys.cpus <= 0) return unread("cpu");
   const perCore = sys.load[1] / sys.cpus;
   const level: Level = perCore >= LOAD_BAD ? "bad" : perCore >= LOAD_WARN ? "warn" : "good";
-  const busy = Math.round(perCore * PCT);
+  // The figure is the real use; the level stays with the queue, which is what makes a machine feel slow.
+  const busy = sys.cpuPct ?? Math.round(perCore * PCT);
   return gauge("cpu", level, SMART_SAY().busyPct(busy), Math.min(PCT, busy));
 }
 
 const usedShare = (d: SystemView["disks"][number]) => ((d.totalBytes - d.freeBytes) / d.totalBytes) * PCT;
 /** The volume closest to full; null when none was read. */
-const fullestDisk = (sys: SystemView | null) => [...(sys?.disks ?? [])].filter((d) => d.totalBytes > 0).sort((a, b) => usedShare(b) - usedShare(a))[0] ?? null;
+export const fullestDisk = (sys: SystemView | null) => [...(sys?.disks ?? [])].filter((d) => d.totalBytes > 0).sort((a, b) => usedShare(b) - usedShare(a))[0] ?? null;
 
 function diskGauge(sys: SystemView | null): Gauge {
   const d = fullestDisk(sys);

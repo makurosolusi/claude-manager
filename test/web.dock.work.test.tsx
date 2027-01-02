@@ -235,8 +235,8 @@ describe("no ids for the owner", () => {
 
 describe("widget order and titles", () => {
   test("what waits on the owner first, what happened while he was away, then the queue, what runs, what comes next, people, and the rest", () => {
-    expect([...DOCK_CARD_IDS]).toEqual(["video", "needs","since", "connection", "requests", "work", "now", "terminal", "coming", "people", "browser", "files", "notes", "telegram", "learning"]);
-    expect(orderCards(["now", "work", "coming"]).slice(2, 9)).toEqual(["since", "connection", "now", "terminal", "requests", "work", "coming"]);
+    expect([...DOCK_CARD_IDS]).toEqual(["video", "needs","since", "connection", "machine", "requests", "work", "now", "terminal", "coming", "people", "browser", "files", "notes", "telegram", "learning"]);
+    expect(orderCards(["now", "work", "coming"]).slice(2, 10)).toEqual(["since", "connection", "machine", "now", "terminal", "requests", "work", "coming"]);
     expect(DOCK_CARD_TITLES.session).toBe("This chat");
     expect(DOCK_CARD_TITLES.files).toBe("Results"); // pictures, and the pages and documents a turn made
   });

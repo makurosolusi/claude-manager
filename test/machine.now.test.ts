@@ -1,0 +1,128 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import type { PsRow, RowsResult } from "../src/machine/process.scan.ts";
+import { runningFilePath } from "../src/policy/worker.governor.ts";
+import { heldFilePath } from "../src/policy/worker.held.ts";
+import { machineModule, makeMachineModule, type MachineDeps } from "../src/server/machine.api.ts";
+import { createMachineNow, programName, PROCS_CACHE_MS, type NowDeps } from "../src/server/machine.now.ts";
+import type { MachineNow, ProcRow, SystemView } from "../src/server/machine.types.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
+import { useTempHome } from "./test.home.ts";
+
+useTempHome();
+const NOW = Date.parse("2026-12-20T12:00:00.000Z");
+const GB = 1024 ** 3;
+const MB = 1024 ** 2;
+
+const sys = (free: number, load: number): SystemView => ({
+  platform: "darwin", cpus: 8, load: [load, 0, 0], cpuPct: 50, sampledAt: "", errors: [], disks: [],
+  mem: { totalBytes: 16 * GB, availableBytes: free, pressure: "normal", swapUsedBytes: 0, swapTotalBytes: 0 },
+});
+const row = (pid: number, ppid: number, command: string, cpu = 0, rssKb = 0): PsRow =>
+  ({ pid, ppid, command, cpu, rssKb, uid: process.getuid?.() ?? 0, stat: "S", tty: "??" }) as PsRow;
+const read = (deps: NowDeps, chat: string | null = null) =>
+  createMachineNow({ system: async () => sys(3 * GB, 2), rows: async () => ({ supported: true, rows: [] }), classify: async () => [], now: () => NOW, ...deps })(chat);
+const write = (path: string, body: unknown) => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(body));
+};
+const running = (chat: string, n: number) => write(runningFilePath(chat), { running: Array.from({ length: n }, (_, i) => ({ id: `w${i}`, t: NOW })) });
+const held = (chat: string, last: number) => write(heldFilePath(chat), { since: last, last, availableBytes: GB, memoryBound: true });
+
+describe("helpers", () => {
+  test("how many fit and what limits it, by the governor's own rule", async () => {
+    const of = async (free: number, load: number) => {
+      const { fit, limit } = (await read({ system: async () => sys(free, load) })).helpers;
+      return [fit, limit];
+    };
+    expect(await of(3 * GB, 9.2)).toEqual([2, "processor"]);
+    expect(await of(900 * MB, 2)).toEqual([2, "memory"]);
+    expect(await of(200 * MB, 2)).toEqual([1, "memory-short"]);
+    expect(await of(3 * GB, 2)).toEqual([4, "most"]);
+  });
+
+  test("this chat's and the others' running helpers, and a hold of the last 10 minutes only", async () => {
+    running("mine", 1);
+    running("other", 2);
+    held("mine", NOW - 5 * 60_000);
+    expect((await read({}, "mine")).helpers).toMatchObject({ here: 1, elsewhere: 2, held: { at: new Date(NOW - 300_000).toISOString(), by: "memory" } });
+    held("mine", NOW - 20 * 60_000);
+    expect((await read({}, "mine")).helpers.held).toBeNull();
+  });
+
+  test("a chat that is missing, unknown or not an id has no helpers here", async () => {
+    running("mine", 1);
+    for (const chat of [null, "../mine", "nobody", ""]) {
+      expect((await read({}, chat)).helpers).toMatchObject({ here: 0, held: null, elsewhere: 1 });
+    }
+  });
+});
+
+describe("who uses it", () => {
+  test("a program's name never carries a path or an argument", () => {
+    const files = new Set(["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/opt/my tools/bin/run"]);
+    const name = (c: string) => programName(c, (p) => files.has(p));
+    expect(name("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --token abc")).toBe("Google Chrome");
+    expect(name("/opt/my tools/bin/run /secret/file")).toBe("run");
+    expect(name("/gone/bin/tool --password x")).toBe("tool");
+    expect(name("node /home/x/script.js")).toBe("node");
+    expect(name("-zsh")).toBe("zsh");
+    expect(name("[kworker/0:1]")).toBe("kworker");
+  });
+
+  const rows = [row(10, 1, "claude", 80, 500), row(11, 10, "bun test", 160, 900), row(20, 1, "/usr/bin/vim secret.txt", 40, 100), row(21, 1, "idle", 1, 0)];
+  const classed = [{ pid: 10, cls: "manager", killable: false } as ProcRow];
+
+  test("processor share is of all cores, below a manager is the managers', under 1% is left out", async () => {
+    const out = await read({ rows: async () => ({ supported: true, rows }), classify: async () => classed, isFile: () => false });
+    expect(out.top).toEqual({
+      cpu: [{ who: { group: "managers" }, pct: 30 }, { who: { name: "vim" }, pct: 5 }],
+      memory: [{ who: { group: "managers" } }, { who: { name: "vim" } }],
+    });
+    expect(JSON.stringify(out)).not.toContain("secret");
+  });
+
+  test("one listing is shared for 15 s", async () => {
+    let listed = 0;
+    let at = NOW;
+    const now = createMachineNow({ system: async () => sys(GB, 1), rows: async () => { listed++; return { supported: true, rows: [] }; }, classify: async () => [], now: () => at });
+    await Promise.all([now(null), now(null)]);
+    at += PROCS_CACHE_MS - 1;
+    await now(null);
+    expect(listed).toBe(1);
+    at += 1;
+    await now(null);
+    expect(listed).toBe(2);
+  });
+
+  test("a failed list or privacy mode names nobody and keeps the rest", async () => {
+    const failed: (() => Promise<RowsResult>)[] = [async () => ({ supported: false, rows: [] }), async () => ({ supported: true, rows: [], error: "ps failed" }), async () => { throw new Error("boom"); }];
+    for (const list of failed) {
+      const out = await read({ rows: list });
+      expect(out.top).toBeNull();
+      expect(out.helpers.fit).toBe(4);
+    }
+    setPrivacy(true);
+    try {
+      let listed = 0;
+      expect((await read({ rows: async () => { listed++; return { supported: true, rows }; } })).top).toBeNull();
+      expect(listed).toBe(0);
+    } finally {
+      setPrivacy(false);
+    }
+  });
+});
+
+describe("GET /api/machine/now", () => {
+  test("passes the chat on and answers 200", async () => {
+    const asked: (string | null)[] = [];
+    const module = makeMachineModule({ now: async (chat: string | null) => { asked.push(chat); return { top: null } as MachineNow; } } as unknown as MachineDeps);
+    for (const query of ["?chat=abc", ""]) {
+      expect((await module.read(new Database(":memory:"), new URL(`http://x/api/machine/now${query}`)))!.status).toBe(200);
+    }
+    expect(asked).toEqual(["abc", null]);
+    expect((await machineModule.read(new Database(":memory:"), new URL("http://x/api/machine/now?chat=../x")))!.status).toBe(200);
+  });
+});

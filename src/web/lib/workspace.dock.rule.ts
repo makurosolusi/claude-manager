@@ -33,9 +33,9 @@ export function placeOf(f: DockFacts, stays: boolean): DockPlace {
 
 /** A card with news is a full-width block, open; every other one is a tile: a title and one live fact. */
 export type Weight = "block" | "tile";
-const BLOCKS: readonly DockCardId[] = ["video", "needs", "since", "connection", "now", "work", "requests"];
-/** `still` (they never end the quiet) and yet blocks: he asked for the video and watches it, and the connection's numbers are watched too. */
-const WATCHED: readonly DockCardId[] = ["video", "connection"];
+const BLOCKS: readonly DockCardId[] = ["video", "needs", "since", "connection", "machine", "now", "work", "requests"];
+/** `still` (they never end the quiet) and yet blocks: he asked for the video and watches it, and the connection's and the machine's numbers are watched too. */
+const WATCHED: readonly DockCardId[] = ["video", "connection", "machine"];
 
 /** A card that was a block (`was`) stays one until it is read: only a fresh read may fold it. */
 export const weightOf = (id: DockCardId, f: DockFacts, was = false): Weight =>

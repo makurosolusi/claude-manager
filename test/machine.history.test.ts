@@ -35,6 +35,11 @@ describe("load history", () => {
     ]);
   });
 
+  test("the processor's real use is kept where it was read, not the queue", async () => {
+    await sample(NOW, { ...sys(500, 4, 800), cpuPct: 31 });
+    expect(readHistory(NOW)[0]!.loadPct).toBe(31);
+  });
+
   test("only the last 24 h are kept, at most 288 points", async () => {
     const points = Array.from({ length: 400 }, (_, i) => ({ at: NOW - (i + 1) * BUCKET_MS, memUsedPct: 1, loadPct: 1, diskFreeBytes: 1 }));
     mkdirSync(dirname(historyPath()), { recursive: true });

@@ -17,6 +17,7 @@ import { WorkBody, workCount, workMeta, workSummary } from "@/components/workspa
 import { browserCard, HerePicture, useBrowserList } from "@/components/workspace.dock.browser.tsx";
 import { useManagerNames } from "@/components/notes.author.tsx";
 import { useConnectionCard } from "@/components/workspace.dock.connection.tsx";
+import { useMachineCard } from "@/components/workspace.dock.machine.tsx";
 import { useComingCard } from "@/components/workspace.dock.coming.tsx";
 import { useImagesCard, type ImagesData } from "@/components/workspace.dock.images.tsx";
 import { useRequestsCard } from "@/components/workspace.dock.requests.tsx";
@@ -119,6 +120,7 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
     needs,
     since: useSinceCard(!off("since"), run.readOnly === true),
     connection,
+    machine: useMachineCard(!off("machine"), run.managerId),
     now: nowCard({ ...run, hints: useNowHints(!off("now") && run.bots.length > 0, run.managerId) }, team, others, picture && !off("browser") ? <HerePicture list={browsers} chat={run.managerId} /> : undefined),
     terminal: useTerminalCard(!off("terminal"), files?.root, data.onLeave),
     coming,

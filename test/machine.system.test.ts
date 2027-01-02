@@ -131,7 +131,8 @@ describe("getSystem", () => {
   });
 
   test("other platforms report platform other and no memory source", async () => {
-    const view = await getSystem({ platform: "freebsd", run: fakeRun({}) });
+    const view = await getSystem({ platform: "freebsd", run: fakeRun({}), cpu: async () => 37 });
+    expect(view.cpuPct).toBe(37);
     expect(view.platform).toBe("other");
     expect(view.cpus).toBeGreaterThan(0);
     expect(view.load).toHaveLength(3);

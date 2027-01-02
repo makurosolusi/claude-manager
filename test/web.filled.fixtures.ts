@@ -32,6 +32,10 @@ export const ANSWERS: Record<string, unknown> = {
   "/api/telegram/messages": { linked: true, messages: [], queued: [] },
   "/api/habits": { suggestion: null },
   "/api/habits/saver": { saver: null },
+  "/api/machine/now": {
+    system: { platform: "darwin", cpus: 8, load: [1, 1, 1], cpuPct: 12, mem: { totalBytes: 100, availableBytes: 60, pressure: "normal", swapUsedBytes: 0, swapTotalBytes: 0 }, disks: [], sampledAt: AT, errors: [] },
+    helpers: { fit: 4, most: 4, limit: "most", here: 0, elsewhere: 0, held: null }, top: null,
+  },
 };
 
 /** What a filled card says, so one that turns empty without a waiting sign fails too. */

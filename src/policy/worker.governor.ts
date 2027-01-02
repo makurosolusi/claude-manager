@@ -3,7 +3,7 @@ import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { HOST_SESSION_ENV } from "../host/host.owned.ts";
-import type { Pressure } from "../server/machine.types.ts";
+import type { HelperLimit, Pressure } from "../server/machine.types.ts";
 import { saverOn } from "../supervise/token.state.ts";
 import { availableMemory, memoryPressure } from "../storage/machine.memory.ts";
 import type { HookInput, PolicyResult } from "./policy.types.ts";
@@ -44,6 +44,13 @@ export function memoryBound(m: MachineLoad): boolean {
   if (memoryShort(m)) return true;
   const byMemory = Math.floor(m.availableBytes / BYTES_PER_WORKER);
   return byMemory < Math.floor(m.cores * LOAD_PER_CPU - m.load1) && byMemory < WORKERS_MAX;
+}
+
+/** What sets the cap, for a screen that names it. */
+export function capLimit(m: MachineLoad): HelperLimit {
+  if (memoryShort(m)) return "memory-short";
+  if (workerCap(m) === WORKERS_MAX) return "most";
+  return memoryBound(m) ? "memory" : "processor";
 }
 
 const FREE_MEMORY_HINT = " The owner can free memory on the dashboard: Machine › Apps using memory.";

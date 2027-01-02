@@ -4,8 +4,23 @@ export type Pressure = "normal" | "warning" | "critical" | "unknown";
 export interface DiskFree { mount: string /* `~/…`, `/` or a basename; never another absolute path */; totalBytes: number; freeBytes: number; roots: ("home" | "claude" | "claude-manager" | "temp")[] }
 /** GET /api/machine/system. */
 export interface SystemView { platform: "darwin" | "linux" | "other"; cpus: number; load: [number, number, number];
+  cpuPct?: number | null /* real use of all cores, 0-100; null = the ticks did not move */;
   mem: { totalBytes: number; availableBytes: number | null /* null = unreadable */; pressure: Pressure; swapUsedBytes: number | null; swapTotalBytes: number | null };
   disks: DiskFree[]; sampledAt: string; errors: string[] }
+/** What sets how many helpers fit (`capLimit`, worker.governor.ts). */
+export type HelperLimit = "most" | "memory" | "memory-short" | "processor";
+/** A user of processor or memory: one of claude-manager's own groups, or an app by its name; never a path or an argument. */
+export type Who = { group: "managers" | "self" | "sessions" } | { name: string };
+/** GET /api/machine/now?chat=<manager id>. */
+export interface MachineNow {
+  system: SystemView;
+  /** What one manager may run at once, by the governor's own rule, and what sets it. */
+  helpers: { fit: number; most: number; limit: HelperLimit; here: number; elsewhere: number;
+    /** The last launch of this chat that was held, while it is recent; else null. */
+    held: { at: string; by: "memory" | "processor" } | null };
+  /** Who uses the most, hardest first; null in privacy mode or when processes can't be read. */
+  top: { cpu: { who: Who; pct: number }[]; memory: { who: Who }[] } | null;
+}
 /** Who a process belongs to (§6). Only the KILLABLE set can be stopped from the page. */
 export type ProcClass = "self" | "host" | "host-stray" | "dashboard" | "dashboard-leftover" | "mcp" | "mcp-orphan" | "manager" | "manager-child"
   | "manager-leftover" | "interactive" | "claude-detached" | "zombie" | "chrome-headless" | "bun-orphan";

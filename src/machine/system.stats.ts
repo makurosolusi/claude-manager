@@ -4,6 +4,7 @@ import { cpus, homedir, loadavg, tmpdir, totalmem } from "node:os";
 import { basename, dirname } from "node:path";
 import { appDir, claudeDir } from "../app.paths.ts";
 import type { DiskFree, SystemView } from "../server/machine.types.ts";
+import { cpuShare } from "./cpu.share.ts";
 import { displayPath, maskHome } from "./disk.walk.ts";
 import { parseDarwinPressure, parseDf, parseMeminfo, parsePressure, parseSwapUsage, parseVmStat } from "./system.parse.ts";
 
@@ -19,6 +20,7 @@ export interface SystemOpts {
   platform?: string;
   readText?: (path: string) => Promise<string>;
   statfs?: typeof fsStatfs;
+  cpu?: () => Promise<number | null>;
 }
 
 /** Spawned tools are killed after this long. */
@@ -125,15 +127,17 @@ async function sample(opts: SystemOpts, now: () => number): Promise<SystemView> 
   const readText = opts.readText ?? ((p: string) => Bun.file(p).text());
   const errors: string[] = [];
   const roots: [RootName, string][] = [["home", process.env.HOME || homedir()], ["claude", claudeDir()], ["claude-manager", appDir()], ["temp", tmpdir()]];
-  const [mem, samples] = await Promise.all([
+  const [mem, samples, cpuPct] = await Promise.all([
     memory(platform, { run, readText }, errors),
     Promise.all(roots.map(([r, p]) => sampleRoot(r, p, { run, statfs: opts.statfs ?? fsStatfs }, errors))),
+    (opts.cpu ?? cpuShare)(),
   ]);
   const [l1 = 0, l5 = 0, l15 = 0] = loadavg();
   const view: SystemView = {
     platform: platform === "darwin" || platform === "linux" ? platform : "other",
     cpus: cpus().length,
     load: [l1, l5, l15],
+    cpuPct,
     mem,
     disks: groupDisks(samples.filter((s): s is DiskSample => s !== null)),
     sampledAt: new Date(now()).toISOString(),

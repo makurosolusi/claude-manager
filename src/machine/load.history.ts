@@ -37,8 +37,8 @@ function reading(sys: SystemView, at: number): LoadPoint {
   return {
     at,
     memUsedPct: availableBytes === null || totalBytes <= 0 ? null : Math.round(((totalBytes - availableBytes) / totalBytes) * 100),
-    // Only macOS and Linux have a load average; elsewhere it reads as 0.
-    loadPct: sys.platform === "other" || sys.cpus <= 0 ? null : Math.round((sys.load[0] / sys.cpus) * 100),
+    // The real use when it was read; else the load, which only macOS and Linux have (elsewhere it reads as 0).
+    loadPct: sys.cpuPct ?? (sys.platform === "other" || sys.cpus <= 0 ? null : Math.round((sys.load[0] / sys.cpus) * 100)),
     diskFreeBytes: sys.disks.find((d) => d.roots.includes("home"))?.freeBytes ?? null,
   };
 }
