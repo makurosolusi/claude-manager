@@ -68,10 +68,11 @@ His words: it often does not recognise the call because hai, hay, hei, hey, heei
 
 **Rule.** The call is known by its sound, in `src/web/lib/wake.sound.ts`:
 
-- *Greeting*: h, vowels (hai, hay, hei, hey, heei, haei, hi), halo and its like, ok, oke and its like. Not "he" or "ha": "he managed it" is a story.
+- *Greeting*: h, vowels (hai, hay, hei, hey, heei, haei, hi), halo and its like. Not "he" or "ha": "he managed it" is a story.
+- *Ok, oke and its like* greet only where his speech or a sentence opens, and the name has to stand apart when a pause comes before it: "Oke, manager" calls, "Semua oke, manager approved it" and "Oke, manajer juga setuju" do not. A first piece that had to wait for its rest still counts as the start.
 - *Name after a greeting*: m, vowels, n, vowels, j or g (or y, ch, c, d, h before a final r), vowels, and at most one closing sound; also in two words ("mana jer"). Real words that sound like it ("minggir", "mangga", "menjaga") are left out.
 - *"Manager" alone* counts when it is the first word after a pause, in a spelling nobody uses for another word, and when nothing, a pause (comma, colon, full stop) or a word that asks (tolong, coba, mohon, bantu, bisakah, please) follows. A bare verb does not count: "Manajer kirim email tadi pagi" is a story about somebody, and what is heard as a call goes to an agent that may act. "Manajer, kirim email" is a call.
 - *Call names* (Amel, Sari) still need a greeting, and are compared by sound too; the one written exactly so wins.
 - *Resuming a paused conversation* needs the strict spelling, pausing takes any: a wrong resume sends what was meant to stay unheard.
 
-**Measured** on the texts the recogniser wrote for those recordings: 96 of 122 with a greeting (the lists: 39 of 126 recordings), 8 of 23 for "manager" alone (the rest reads as another word, "Menegur.", "Mana ya?", and three ran on without a pause); none of 53 sentences that only sound like a call, and none in 1,437 pieces (36 minutes) of ordinary speech. What stays lost is mostly what the recogniser heard as nothing or as another sentence. Left as it is: "Halo, manajer saya sedang cuti" is a call, because a greeting is enough.
+**Measured** on the texts the recogniser wrote for those recordings: 96 of 122 with a greeting (the lists: 39 of 126 recordings), 8 of 23 for "manager" alone (the rest reads as another word, "Menegur.", "Mana ya?", and three ran on without a pause); none of 65 sentences that only sound like a call, and none in 1,437 pieces (36 minutes) of ordinary speech. What stays lost is mostly what the recogniser heard as nothing or as another sentence. Left as it is: "Halo, manajer saya sedang cuti" is a call, because a greeting is enough.

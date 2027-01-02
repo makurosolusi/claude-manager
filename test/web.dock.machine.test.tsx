@@ -7,7 +7,7 @@ import type { MachineNow, SystemView } from "../src/server/machine.types.ts";
 import type { CardView } from "../src/web/components/workspace.dock.cards.tsx";
 import { useCards, type DockData } from "../src/web/components/workspace.dock.data.tsx";
 import { useMachineCard } from "../src/web/components/workspace.dock.machine.tsx";
-import { slowLines } from "../src/web/lib/machine.card.ts";
+import { helperReason, slowLines } from "../src/web/lib/machine.card.ts";
 import { orderCards } from "../src/web/lib/workspace.dock.order.ts";
 import { DOCK_CARD_IDS, DOCK_CARD_TITLES, type DockCardId } from "../src/web/lib/workspace.layout.ts";
 import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
@@ -71,6 +71,22 @@ describe("the Machine card", () => {
     expect(card.meta).toBe("CPU 42% · RAM 50%");
     expect(markupOf(box)).toContain('href="#/machine"');
     expect(asked).toEqual([chat]);
+  });
+
+  test("the processor's reason names the idle cores the limit counts", () => {
+    const says = (cpuPct: number | null, limit: MachineNow["helpers"]["limit"] = "processor") =>
+      helperReason(view({ system: system({ cpuPct }), helpers: { ...view().helpers, limit } }));
+    const both = (cpuPct: number | null) => {
+      setCurrentLang("en");
+      const en = says(cpuPct);
+      setCurrentLang("id");
+      return [en, says(cpuPct)];
+    };
+    expect(both(56)).toEqual(["The processor is what limits it: 3 of 8 cores are free.", "Yang membatasi: prosesor, 3 dari 8 inti kosong."]);
+    expect(both(87)).toEqual(["The processor is what limits it: 1 of 8 cores is free.", "Yang membatasi: prosesor, 1 dari 8 inti kosong."]);
+    expect(both(97)).toEqual(["The processor is what limits it: almost no core is free.", "Yang membatasi: prosesor, hampir tidak ada inti yang kosong."]);
+    expect(both(null)).toEqual(["The processor is what limits it: much work is waiting for it.", "Yang membatasi: prosesor, banyak pekerjaan mengantre."]);
+    expect(says(56, "memory")).toBe("Yang membatasi: RAM yang kosong.");
   });
 
   test("RAM shows only what is free, the whole sentence as its title; unread stays as it was", async () => {

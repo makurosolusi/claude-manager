@@ -60,7 +60,7 @@ function Numbers({ view, old, okAt }: { view: MachineNow; old: boolean; okAt: nu
           <span className="text-xs text-muted-foreground">{t.helper}</span>
           <span className="tabular-nums">{t.running(helpers.here, helpers.fit)}{helpers.elsewhere > 0 && ` · ${t.elsewhere(helpers.elsewhere)}`}</span>
         </p>
-        <p className="text-xs text-muted-foreground">{helperReason(helpers)}</p>
+        <p className="text-xs text-muted-foreground">{helperReason(view)}</p>
         {held && <p className="text-xs text-muted-foreground tabular-nums">{held}</p>}
       </div>
       <div className="flex flex-col gap-0.5 text-xs">

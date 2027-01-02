@@ -12,8 +12,10 @@ So the card answers, in this order and without a click: how busy are processor a
 - The Machine page calls the 5-minute **load average** divided by the cores "busy". Measured here at the same moments: real use 41–46 %, the page's number
   72–74 %. Load counts jobs that wait, on macOS also ones that wait for something else than the processor. As a share of use it is wrong, so a card with
   the right number would contradict the page.
-- How many helpers fit is decided by `workerCap` in `src/policy/worker.governor.ts`: at most 4, one per 400 MB free, and cores × 1.5 − load (1 minute).
-  The card must not work this out a second time: it asks the same functions.
+- How many helpers fit is decided by `workerCap` in `src/policy/worker.governor.ts`: at most 4, one per 400 MB free, and for the processor the larger of
+  cores × 1.5 − load (1 minute) and the helpers that run plus the cores that are really idle. Load alone held helpers back while half the processor was
+  free (2 January: load 9 to 12, real use 45 %). The card must not work this out a second time: it asks the same functions. Accepted: helpers started in
+  one message are each judged on the same idle cores, so up to 4 may pass together.
 - `GET /api/machine/apps` runs `top`, about a second of processor time per look. A card that is always on screen must not call it.
 
 ## One number for "busy"
@@ -88,7 +90,9 @@ Numbers and levels come from `gauges()` (machine.judge.ts), so card and page nev
 |---|---|---|
 | limit memory-short | Only one at a time: memory is almost used up. | Hanya satu sekaligus: RAM hampir habis. |
 | limit memory | Free memory is what limits it. | Yang membatasi: RAM yang kosong. |
-| limit processor | The processor is what limits it: too much is waiting for its turn. | Yang membatasi: prosesor, terlalu banyak yang mengantre. |
+| limit processor, idle cores ≥ 1 | The processor is what limits it: <idle> of <cores> cores are free. | Yang membatasi: prosesor, <idle> dari <cores> inti kosong. |
+| limit processor, none idle | The processor is what limits it: almost no core is free. | Yang membatasi: prosesor, hampir tidak ada inti yang kosong. |
+| limit processor, use unknown | The processor is what limits it: much work is waiting for it. | Yang membatasi: prosesor, banyak pekerjaan mengantre. |
 | here ≥ most | That is the most at once. | Itu yang terbanyak sekaligus. |
 | else | The machine holds none back: the manager has not started more. | Mesin tidak menahan helper lain: manager belum memulainya. |
 

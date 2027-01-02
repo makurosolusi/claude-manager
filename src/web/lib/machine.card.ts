@@ -20,7 +20,9 @@ export const CARD_SAY = words(
     folded: (cpu: string, ram: string) => `CPU ${cpu} · RAM ${ram}`, helper: "Helpers", free: (size: string) => `${size} free`,
     running: (here: number, fit: number) => `${here} running, room for ${fit}`, elsewhere: (n: number) => `${n} in other chats`,
     memoryShort: "Only one at a time: memory is almost used up.", memoryLimit: "Free memory is what limits it.",
-    cpuLimit: "The processor is what limits it: almost no core is free.", atMost: "That is the most at once.",
+    cpuLimit: (idle: number | null, cores: number) =>
+      `The processor is what limits it: ${idle === null ? "much work is waiting for it" : idle === 0 ? "almost no core is free" : `${idle} of ${cores} cores ${idle === 1 ? "is" : "are"} free`}.`,
+    atMost: "That is the most at once.",
     noHold: "The machine holds none back: the manager has not started more.",
     held: (at: string, why: string) => `A helper was held back at ${at}: ${why}.`, heldMemory: "memory was short", heldCpu: "the processor was too busy",
     cpuFull: (who: string | null) => (who ? `The processor is full; ${who} uses the most.` : "The processor is full."),
@@ -40,7 +42,9 @@ export const CARD_SAY = words(
     folded: (cpu, ram) => `CPU ${cpu} · RAM ${ram}`, helper: "Helper", free: (size) => `${size} kosong`,
     running: (here, fit) => `${here} berjalan, muat ${fit}`, elsewhere: (n) => `${n} di chat lain`,
     memoryShort: "Hanya satu sekaligus: RAM hampir habis.", memoryLimit: "Yang membatasi: RAM yang kosong.",
-    cpuLimit: "Yang membatasi: prosesor, hampir tidak ada inti yang kosong.", atMost: "Itu yang terbanyak sekaligus.",
+    cpuLimit: (idle, cores) =>
+      `Yang membatasi: prosesor, ${idle === null ? "banyak pekerjaan mengantre" : idle === 0 ? "hampir tidak ada inti yang kosong" : `${idle} dari ${cores} inti kosong`}.`,
+    atMost: "Itu yang terbanyak sekaligus.",
     noHold: "Mesin tidak menahan helper lain: manager belum memulainya.",
     held: (at, why) => `Satu helper ditahan pukul ${at}: ${why}.`, heldMemory: "RAM kurang", heldCpu: "prosesor terlalu sibuk",
     cpuFull: (who) => (who ? `Prosesor penuh; ${who} paling banyak memakainya.` : "Prosesor penuh."),
@@ -69,11 +73,12 @@ export function cardGauges(sys: SystemView): CardGauges {
 }
 
 /** Why only so many helpers run: the first that is true. */
-export function helperReason({ limit, here, most }: MachineNow["helpers"]): string {
+export function helperReason({ system: { cpus, cpuPct }, helpers: { limit, here, most } }: MachineNow): string {
   const t = CARD_SAY();
   if (limit === "memory-short") return t.memoryShort;
   if (limit === "memory") return t.memoryLimit;
-  if (limit === "processor") return t.cpuLimit;
+  // The idle cores as the helper limit counts them (`byProcessor`, worker.governor.ts).
+  if (limit === "processor") return t.cpuLimit(cpuPct == null ? null : Math.floor((cpus * (100 - cpuPct)) / 100), cpus);
   return here >= most ? t.atMost : t.noHold;
 }
 
