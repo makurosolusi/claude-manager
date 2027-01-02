@@ -198,7 +198,7 @@ describe("while the browser holds a clip back", () => {
 
   test("the chip offers Hear and Skip with today's sentence as its name; after a click, the bars and Pause", async () => {
     await holdClip();
-    const chip = () => flushSync(() => root.render(<ChipBody speech={getSpeech()} name="Rusa" named={false} onShow={() => undefined} />));
+    const chip = () => flushSync(() => root.render(<ChipBody speech={getSpeech()} name="Rusa" onShow={() => undefined} />));
     const names = (n: Row): string[] => [...(n.getAttribute?.("aria-label") ? [n.getAttribute("aria-label")!] : []), ...Array.from(n.childNodes).flatMap(names)];
     const labels = () => names(box as unknown as Row).filter((l) => l !== "Voice");
     chip();

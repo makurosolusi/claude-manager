@@ -11,6 +11,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ScreenshotButton } from "@/components/screenshot.button.tsx";
 import { VoiceButton } from "@/components/voice.button.tsx";
 import { NoteSlot, NoteSlotContext } from "@/components/note.slot.tsx";
+import { watchWidth } from "@/lib/workspace.layout.ts";
 import { AskSwitch } from "@/components/workspace.ask.switch.tsx";
 import { KeyHint } from "@/components/ui/key.hint.tsx";
 import { offerBox, type BoxAction } from "@/lib/composer.keys.ts";
@@ -258,12 +259,15 @@ export function WorkspaceComposer({ managerId, name, onSend, draftKey, working, 
   };
   useEffect(() => (readOnly ? undefined : onPictureAgain((p) => takePicture.current(p))), [readOnly]);
 
+  // A narrower box wraps the same text into more lines. The width alone: setting the height must not count it again.
+  const [textWidth, setTextWidth] = useState(0);
+  useEffect(() => (ref.current ? watchWidth(ref.current, setTextWidth) : undefined), []);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT_PX)}px`;
-  }, [text, live]);
+  }, [text, live, textWidth]);
   useEffect(() => onDraft?.(composed), [composed]);
   // Effects run again when a hidden page shows: a fill already applied must not overwrite what he typed since.
   const filled = useRef<number>(undefined);

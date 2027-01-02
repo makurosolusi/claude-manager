@@ -381,6 +381,27 @@ describe("T-2494: the keys of the message box", () => {
     return taken;
   }
 
+  test("the height is counted again when the box's width changes, not when only its height does", async () => {
+    const kept = g.ResizeObserver, seen: (() => void)[] = [];
+    g.ResizeObserver = class { constructor(look: () => void) { seen.push(look); } observe() {} disconnect() {} };
+    try {
+      const { textarea, type } = await mount();
+      const el = textarea as unknown as { clientWidth: number; scrollHeight: number; style: { height: string } };
+      let width = 600;
+      Object.defineProperty(el, "clientWidth", { get: () => width });
+      const resize = async (content: number) => { el.scrollHeight = content; flushSync(() => seen.forEach((look) => look())); await Bun.sleep(5); return el.style.height; };
+      type("four lines of text");
+      expect(await resize(76)).toBe("76px");
+      width = 300;
+      expect(await resize(96)).toBe("96px");
+      expect(await resize(120)).toBe("96px"); // the same width: nothing is counted
+      width = 100;
+      expect(await resize(500)).toBe("200px");
+    } finally {
+      g.ResizeObserver = kept;
+    }
+  });
+
   test("⌥⇧M goes to the box, the caret at the end", async () => {
     const box = await mount();
     box.type("halo");

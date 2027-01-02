@@ -93,24 +93,25 @@ function pressStop(box: HTMLElement): void {
 }
 
 describe("the chip in the message box", () => {
-  const body = (named = false) => renderToStaticMarkup(<ChipBody speech={getSpeech()} name="Kucing" named={named} onShow={() => undefined} />);
+  const body = () => renderToStaticMarkup(<ChipBody speech={getSpeech()} name="Kucing" onShow={() => undefined} />);
 
-  test("bars and the name that show what is read, Pause and Stop; no Turn voice off; this box's own name gives way only from 26rem to 32rem", () => {
+  test("bars and the name that show what is read, Pause and Stop; no Turn voice off; the name is drawn at every width", () => {
     speak();
     const html = body();
     expect(html).toContain('aria-label="Kucing is speaking. Show what is read"');
     expect(html).toContain('aria-label="Pause"');
     expect(html).toContain('aria-label="Stop"');
     expect(html).not.toContain("Turn voice off");
-    expect(html).toMatch(/@\[26rem\]\/box:@max-\[32rem\]\/box:hidden"><span class="max-w-28 truncate">Kucing<\/span><\/span>/);
+    expect(html).toContain('<span class="max-w-28 truncate">Kucing</span>');
+    expect(html).not.toContain("box:hidden");
     expect(html).toStartWith('<div role="group" aria-label="Voice" class="flex h-8'); // in the row's flow
     expect(/^<div[^>]*(fixed|absolute|popover)/.test(html)).toBe(false);
   });
 
-  test("paused: still grey bars, the name with a mark that is never cut, and Go on; another manager's name shows at every width", () => {
+  test("paused: still grey bars, the name with a mark that is never cut, and Go on", () => {
     speak();
     pauseSpeech();
-    const html = body(true);
+    const html = body();
     expect(html).toContain('aria-label="Kucing is paused. Show what is read"');
     expect(html).toContain('data-still="true"');
     expect(html).toContain('aria-label="Go on"');
