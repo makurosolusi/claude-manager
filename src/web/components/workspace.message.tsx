@@ -26,7 +26,7 @@ const SAY = words(
 export const Prose = memo(({ text, caret = false, quiet = false, noPreviews = false }: { text: string; caret?: boolean; quiet?: boolean; noPreviews?: boolean }) => {
   useLang();
   return (
-    <div className={`flex min-w-0 flex-col break-words ${quiet ? "gap-2 text-sm leading-6 text-muted-foreground" : "gap-3 text-[15px] leading-[1.7]"} [&_code]:text-[0.9em] [&_h1]:mt-2 [&_h2]:mt-2 [&_h3]:mt-1 [&_li]:my-0.5 [&_ol]:my-0 [&_pre]:max-w-full [&_ul]:my-0`}>
+    <div data-companion-text="" className={`flex min-w-0 flex-col break-words ${quiet ? "gap-2 text-sm leading-6 text-muted-foreground" : "gap-3 text-[15px] leading-[1.7]"} [&_code]:text-[0.9em] [&_h1]:mt-2 [&_h2]:mt-2 [&_h3]:mt-1 [&_li]:my-0.5 [&_ol]:my-0 [&_pre]:max-w-full [&_ul]:my-0`}>
       <PathsProvider text={text} caret={caret} noPreviews={noPreviews}><Markdown text={plainMarkers(text)} sources={!caret} /></PathsProvider>
       {caret && <p className="-mt-3"><StreamCaret /></p>}
     </div>
@@ -37,7 +37,7 @@ export const Prose = memo(({ text, caret = false, quiet = false, noPreviews = fa
 export const UserBubble = ({ children, images, owner }: { children: ReactNode; images?: readonly AttachmentRef[]; owner?: string }) => (
   <div className="flex w-full min-w-0 flex-col items-end gap-2">
     {images && images.length > 0 && <div className="max-w-[85%]"><ImageGrid images={images} align="end" owner={owner} numbered /></div>}
-    <div className="max-w-[85%] rounded-[10px] bg-secondary px-3.5 py-2 text-[15px] leading-6 break-words whitespace-pre-wrap text-secondary-foreground"><PictureContext.Provider value={picturesOf(images, owner)}>{children}</PictureContext.Provider></div>
+    <div data-companion-row="" className="max-w-[85%] rounded-[10px] bg-secondary px-3.5 py-2 text-[15px] leading-6 break-words whitespace-pre-wrap text-secondary-foreground"><PictureContext.Provider value={picturesOf(images, owner)}>{children}</PictureContext.Provider></div>
   </div>
 );
 

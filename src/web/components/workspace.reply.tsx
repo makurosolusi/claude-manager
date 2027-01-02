@@ -109,7 +109,7 @@ export function ReplyFooter({ model, ms, costUsd, tools, copyText, read, onRetry
   const meta = [model ? modelShort(model) : "", ms !== undefined ? fmtSpan(ms) : "", costUsd ? fmtUsd(costUsd) : ""].filter(Boolean).join(" · ");
   return (
     // The first icon starts where the answer's text does: a button reaches left of it by its own padding, 8 px at 32 and 14 px at 44.
-    <div className="-ml-2 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 max-sm:-ml-3.5 [@media(hover:none)]:-ml-3.5">
+    <div data-companion-row="" className="-ml-2 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1 max-sm:-ml-3.5 [@media(hover:none)]:-ml-3.5">
       {/* First: the buttons after it only show on hover under an older answer, and would leave a gap in front. */}
       {changes && <div className="pl-2 empty:hidden max-sm:pl-3.5 [@media(hover:none)]:pl-3.5">{changes}</div>}
       {copyText && <CopyText text={copyText} />}

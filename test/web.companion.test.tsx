@@ -2,8 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CompanionFace, FACE_CSS, moodOf, NOD, nodHead } from "../src/web/components/companion.avatar.tsx";
 import { SpeechBubble } from "../src/web/components/companion.subtitle.tsx";
-import { clampSpot, clearArea, restSpot, nextSpot, dropSpot,staysClear, COMPANION_ROOT, companionHost, liveWords, columnRight, companionOn, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeControls, dodgeField, gutterSpot, PHONE_SIZE_PX, pictureOpen, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
-import { ABOVE_BOX_SELECTOR, COMPOSER_STACK_SELECTOR, stackBox } from "../src/web/lib/composer.stack.ts";
+import { checkSpot, type Seen, type Spot, clampSpot, clearArea,restSpot, nextSpot, dropSpot,staysClear, COMPANION_ROOT, companionHost, liveWords, columnRight, companionOn, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeControls, dodgeField, gutterSpot, PHONE_SIZE_PX, pictureOpen, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
+import { ActiveBody } from "../src/web/components/workspace.active.body.tsx";
+import { emptyView, reduceView } from "../src/web/components/manager.session.model.tsx";
+import { TidyScene } from "../src/web/components/tidy.scene.tsx";
+import { CLAUDE_SPEAKER } from "../src/web/lib/workspace.persona.ts";
+import { ABOVE_BOX_SELECTOR,COMPOSER_STACK_SELECTOR, stackBox } from "../src/web/lib/composer.stack.ts";
 import { radialLayout, TOUCH_BUTTON_PX } from "../src/web/components/companion.menu.tsx";
 import { CompanionSetting }from "../src/web/components/companion.setting.tsx";
 import { FULL_PICTURE, FULL_PICTURE_SELECTOR } from "../src/web/lib/layers.ts";
@@ -341,7 +345,7 @@ describe("placement", () => {
 });
 
 /** An element as `clearArea` reads it: its box, the selectors it answers to and its children. */
-interface Fake { tagName: string; is: string[];parent: Fake | null; all: () => Fake[]; getBoundingClientRect: () => object; getAttribute: (n: string) => string | null; closest: (sel: string) => Fake | null; querySelector: (sel: string) => Fake | null; querySelectorAll: (sel: string) => Fake[] }
+interface Fake { tagName: string; is: string[];parent: Fake | null; all: () => Fake[]; getBoundingClientRect: () => object; getAttribute: (n: string) => string | null; matches: (sel: string) => boolean; closest: (sel: string) => Fake | null; querySelector: (sel: string) => Fake | null; querySelectorAll: (sel: string) => Fake[] }
 function fake(is: string[], [x, y, w, h]: number[], children: Fake[] = []): Fake {
   const answers = (e: Fake, sel: string) => sel.split(", ").some((s) => e.is.includes(s));
   const el: Fake = {
@@ -349,6 +353,7 @@ function fake(is: string[], [x, y, w, h]: number[], children: Fake[] = []): Fake
     all: () => children.flatMap((c) => [c, ...c.all()]),
     getBoundingClientRect: () => ({ left: x, top: y, width: w, height: h }),
     getAttribute: (n) => (n === "data-companion-row" && is.includes("[data-companion-row]") ? "" : null),
+    matches: (sel) => answers(el, sel),
     closest: (sel) => (answers(el, sel) ? el : el.parent?.closest(sel) ?? null),
     querySelectorAll: (sel) => el.all().filter((e) => answers(e, sel)),
     querySelector: (sel) => el.querySelectorAll(sel)[0] ?? null,
@@ -542,6 +547,206 @@ describe("setting", () => {
     expect(html).toContain('id="setting-voice-companion"');
     expect(html).toContain('role="switch"');
     expect(html).toContain("checked");
+  });
+});
+
+/** The selectors the real markup gives the innermost marked element around `needle`, as a fake page is asked for them; none when nothing marks it. */
+function marksOf(html: string, needle: string): string[] {
+  const open: { tag: string; attrs: string }[] = [];
+  const marks = (i: number): string[] => {
+    const { tag, attrs } = open[i]!, is: string[] = [];
+    if (tag === "a" || tag === "button" || tag === "summary") is.push(tag);
+    if (attrs.includes('data-companion-row=""')) is.push("[data-companion-row]");
+    if (attrs.includes('data-companion-clear=""')) is.push('[data-companion-clear=""]', "[data-companion-clear]");
+    if (/class="[^"]*\btidy-card\b/.test(attrs)) is.push(".tidy-card");
+    if (open[i - 1]?.attrs.includes('data-companion-text=""')) is.push("[data-companion-text] > *");
+    return is;
+  };
+  for (const [part, end, tag, attrs] of html.matchAll(/<(\/?)([a-zA-Z0-9-]+)([^>]*)>|[^<]+/g)) {
+    if (tag && end) open.splice(open.findLastIndex((e) => e.tag === tag));
+    else if (tag && !/^(input|img|br|hr)$/.test(tag)) open.push({ tag, attrs: attrs! });
+    if (tag ? part.includes(needle) : part === needle) { // a text exactly: a screen reader's heading repeats his words
+      for (let i = open.length - 1; i >= 0; i--) if (marks(i).length) return marks(i);
+      return [];
+    }
+  }
+  throw new Error(`not drawn: ${needle}`);
+}
+
+describe("a manager chat", () => {
+  const saved = { document: g.document, innerWidth: g.innerWidth, innerHeight: g.innerHeight };
+  afterEach(() => Object.assign(g, saved));
+  /** The real chat, drawn: an answer with its foot, then his message on its way. */
+  const chatHtml = () => {
+    let view = reduceView(emptyView(), { type: "user", uuid: "u1", text: "first ask" } as never);
+    view = reduceView(view, { type: "message", msgId: "m1", text: "Long answer words.", toolUses: [] } as never);
+    view = reduceView(view, { type: "user", uuid: "u2", text: "his own words" } as never);
+    const noop = () => {};
+    const data = {
+      s: { view, approvals: [] }, act: { earlier: { items: [], before: null, loading: false, error: null }, actions: {} }, scroll: { ref: { current: null }, atBottom: true, jump: noop, follow: noop },
+      out: { pending: [{ key: "p1", uuid: "q1", text: "waiting words", at: Date.now() }], retry: noop, dismiss: noop }, locator: {}, board: {}, paths: {}, standing: false, readOnly: false, deviceNames: {}, hidePaths: false, catching: {}, takeBack: noop,
+    };
+    const facts = { startup: null, empty: false, central: false, turnRuns: true, canSend: true, cards: { approvals: [], requests: [] }, crew: { speaker: CLAUDE_SPEAKER, model: "stand-in" } };
+    return renderToStaticMarkup(<ActiveBody manager={{ id: "c1", transcriptPath: null, restarts: [] } as never} data={data as never} facts={facts as never} over={null} />);
+  };
+  const win = (vw: number, vh: number, body: Fake[]) => {
+    const root = fake([], [0, 0, vw, vh], body);
+    Object.assign(g, { innerWidth: vw, innerHeight: vh, document: { fullscreenElement: null, body: root, querySelectorAll: (sel: string) => (sel === "dialog:modal" ? [] : root.querySelectorAll(sel)) } });
+  };
+  const page = (html: string, box: number[], children: Fake[], more: string[] = []) => fake([...(html.includes('data-companion-clear=""') ? marksOf(html, "data-companion-clear") : []), ...more], box, children);
+  const covers = (s: { right: number; bottom: number }, size: number, b: Fake) => {
+    const r = b.getBoundingClientRect() as { left: number; top: number; width: number; height: number };
+    const x = innerWidth - s.right - size, y = innerHeight - s.bottom - size;
+    return x < r.left + r.width && x + size > r.left && y < r.top + r.height && y + size > r.top;
+  };
+  const place = (s: { right: number; bottom: number }, size: number) => {
+    const { area, controls } = clearArea(size);
+    return dodgeControls(s, size, innerWidth, innerHeight, area, controls);
+  };
+  /** Where the face's top left corner is at `x`, `y` of the window. */
+  const at = (x: number, y: number, size = SIZE_PX) => ({ right: innerWidth - x - size, bottom: innerHeight - y - size });
+
+  test("his bubble, its foot line and its buttons stay uncovered", () => {
+    const html = chatHtml();
+    const marked = (needle: string, box: number[]) => fake(marksOf(html, needle), box);
+    const parts = [
+      marked("Long answer words.", [380, 300, 545, 200]), marked("his own words", [700, 610, 360, 40]), marked("waiting words", [700, 654, 360, 40]),
+      marked("Change", [900, 696, 60, 20]), marked("Take back", [970, 696, 90, 20]),
+    ];
+    win(1440, 900, [page(html, [364, 60, 712, 670], parts)]);
+    const s = place(at(940, 600), SIZE_PX);
+    for (const p of parts) expect(covers(s, SIZE_PX, p)).toBe(false);
+  });
+
+  test("under a long answer it stands in the free strip at the right, off the foot", () => {
+    const html = chatHtml();
+    const text = fake(marksOf(html, "Long answer words."), [380, 60, 545, 570]), foot = fake(marksOf(html, "stand-in"), [380, 640, 680, 32]);
+    win(1440, 900, [page(html, [364, 60, 712, 670], [text, foot])]);
+    const s = place(at(940, 600), SIZE_PX);
+    expect(covers(s, SIZE_PX, text)).toBe(false);
+    expect(covers(s, SIZE_PX, foot)).toBe(false);
+  });
+
+  test("a phone with no free place: text may be covered, a button or field never", () => {
+    const html = chatHtml();
+    const text = Array.from({ length: 10 }, (_, i) => fake(marksOf(html, "Long answer words."), [16, 56 + i * 65, 358, 65]));
+    const press = [fake(["button"], [300, 600, 74, 44]), fake(["textarea"], [16, 60, 358, 80])];
+    win(390, 844, [page(html, [0, 56, 390, 650], [...text, ...press])]);
+    const s = place(at(300, 580, PHONE_SIZE_PX), PHONE_SIZE_PX);
+    for (const p of press) expect(covers(s, PHONE_SIZE_PX, p)).toBe(false);
+  });
+
+  test("of two mounted chats the one on screen counts", () => {
+    const html = chatHtml();
+    const hidden = page(html, [364, 60, 712, 670], [fake(["button"], [380, 100, 60, 20])], ["[data-kept-hidden]"]);
+    const button = fake(["button"], [970, 690, 90, 20]);
+    win(1440, 900, [hidden, page(html, [364, 60, 712, 670], [button])]);
+    expect(clearArea(SIZE_PX).controls.map((c) => c.x)).toEqual([970]);
+    expect(covers(place(at(940, 600), SIZE_PX), SIZE_PX, button)).toBe(false);
+  });
+
+  test("a free place he dragged it to is kept exactly", () => {
+    const html = chatHtml();
+    win(1440, 900, [page(html, [364, 60, 712, 670], [fake(marksOf(html, "Long answer words."), [380, 60, 545, 300])])]);
+    const mine = at(500, 500);
+    expect(clearArea(SIZE_PX).area).not.toBeNull();
+    expect(place(mine, SIZE_PX)).toBe(mine);
+  });
+
+  test("a list item scrolled out of sight is not looked into", () => {
+    const html = chatHtml();
+    const inside = fake(["button"], [380, 100, 60, 20]);
+    let asked = 0;
+    inside.getBoundingClientRect = () => { asked++; return { left: 380, top: -400, width: 60, height: 20 }; };
+    win(1440, 900, [page(html, [364, 60, 712, 670], [fake(["li"], [364, -420, 712, 100], [inside])])]);
+    expect(clearArea(SIZE_PX).controls).toEqual([]);
+    expect(asked).toBe(0);
+  });
+
+  test("the tidying card may be covered only when nothing else is free", () => {
+    const card = renderToStaticMarkup(<TidyScene at={null} line={<span />} />);
+    win(1440, 900, [fake(['[data-companion-clear=""]'], [364, 60, 712, 670], [fake(marksOf(card, "tidy-card"), [500, 400, 416, 200])])]);
+    expect(clearArea(SIZE_PX).controls).toEqual([{ x: 500, y: 400, w: 416, h: 200, row: true }]);
+  });
+});
+
+describe("no hopping", () => {
+  const saved = { document: g.document, innerWidth: g.innerWidth, innerHeight: g.innerHeight };
+  afterEach(() => Object.assign(g, saved));
+  const PAGE = '[data-companion-clear=""]', ROW = "[data-companion-row]";
+  const size = SIZE_PX, vw = 1440, vh = 900;
+  /** The face's top left corner at `x`, `y`. */
+  const at = (x: number, y: number) => ({ right: vw - x - size, bottom: vh - y - size });
+  const base = at(900, 500);
+  /** A window with one marked page, which stays the same element while `show` changes what is on it. */
+  const chat = () => {
+    const page = fake([PAGE], [0, 0, vw, 800]);
+    let now: Fake[] = [];
+    page.all = () => now;
+    const root = fake([], [0, 0, vw, vh], [page]);
+    Object.assign(g, { innerWidth: vw, innerHeight: vh, document: { fullscreenElement: null, body: root, querySelectorAll: (sel: string) => (sel === "dialog:modal" ? [] : root.querySelectorAll(sel)) } });
+    const show = (els: Fake[]) => { now = els; for (const e of els) e.parent = page; };
+    let seen: Seen | null = null, spot: Spot | null = null;
+    /** One check; where the face is after it. */
+    const check = (els: Fake[]) => {
+      show(els);
+      const c = checkSpot(base, size, seen);
+      seen = c.seen;
+      spot = c.next(spot, false);
+      return spot ?? base;
+    };
+    return { check };
+  };
+  /** A row under the face at its start, shifted by `dy`; all else free. */
+  const under = (dy = 0) => fake([ROW], [880, 490 + dy, 150, 130]);
+  /** `mark`ed boxes everywhere except a hole the face fits, its left top at `x`, `y`. */
+  const hole = (x: number, y: number, mark = ROW) => {
+    const w = size + 16;
+    return [[0, 0, vw, y - 8], [0, y - 8 + w, vw, 900], [0, y - 8, x - 8, w], [x - 8 + w, y - 8, vw, w]].map((b) => fake([mark], b));
+  };
+
+  test("content moving under it does not move it; once still, it steps aside once", () => {
+    const c = chat();
+    expect(c.check([])).toBe(base);
+    for (let i = 1; i <= 5; i++) expect(c.check([under(i * 3)])).toBe(base);
+    const moved = c.check([under(15)]);
+    expect(moved).not.toBe(base);
+    expect(Math.hypot(moved.right - base.right, moved.bottom - base.bottom)).toBeLessThanOrEqual(240);
+    expect(c.check([under(15)])).toBe(moved);
+  });
+
+  test("a growing row counts as moving", () => {
+    const c = chat();
+    c.check([]);
+    expect(c.check([fake([ROW], [880, 490, 150, 130])])).toBe(base);
+    expect(c.check([fake([ROW], [880, 490, 150, 160])])).toBe(base);
+  });
+
+  test("only rows under it and the free place far off: it stays at the start", () => {
+    const c = chat();
+    expect(c.check(hole(512, 512))).toBe(base); // 388 px away, on the search's 24 px grid
+  });
+
+  test("a link under it goes to the free place however far", () => {
+    const c = chat();
+    expect(c.check(hole(512, 512, "a"))).toEqual(at(512, 512));
+  });
+
+  test("a composer growing under it lifts it at once, also while content moves", () => {
+    const c = chat();
+    const composer = fake([COMPOSER_STACK_SELECTOR], [300, 560, 900, 300]);
+    c.check([]);
+    const root = (g.document as { body: Fake }).body, own = root.querySelectorAll;
+    root.querySelectorAll = (sel) => (sel === COMPOSER_STACK_SELECTOR ? [composer] : own(sel));
+    expect(c.check([under(3)]).bottom).toBe(vh - 560 + 12);
+  });
+
+  test("the start free again while content moves: it returns only once content is still", () => {
+    const c = chat();
+    const aside = c.check([under()]); // the first check after the chat opens decides at once
+    expect(aside).not.toBe(base);
+    expect(c.check([fake([ROW], [100, 100, 100, 40])])).toBe(aside);
+    expect(c.check([fake([ROW], [100, 100, 100, 40])])).toBe(base);
   });
 });
 

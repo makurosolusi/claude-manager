@@ -10,6 +10,7 @@ import { SpeechBubble } from "@/components/companion.subtitle.tsx";
 import { raiseRegion } from "@/components/toaster.tsx";
 import { useCompanionPip } from "@/lib/companion.pip.ts";
 import { stackBox } from "@/lib/composer.stack.ts";
+import { onScreen } from "@/components/keep.tsx";
 import { GREET_MS, watchVoiceReady } from "@/lib/companion.ready.ts";
 import { DOCK_ID } from "@/lib/workspace.layout.ts";
 import { centralHref, centralOf } from "@/lib/central.ts";
@@ -169,9 +170,12 @@ export function dodgeField(s: Spot, size: number, vw: number, vh: number, field:
 
 /** How finely the free places are tried. */
 const FREE_STEP_PX = 24;
+/** How far the avatar goes just to get off a row: beyond it, covering the row is better than crossing the screen. */
+const ROW_REACH_PX = 240;
 /**
- * The nearest place inside `area` that covers none of `controls`; when there is none, one that covers only controls marked `row`
- * (a full-width list row stays easy to hit beside the avatar). Unchanged when clear, or when nothing better exists.
+ * The nearest place within ROW_REACH_PX that covers none of `controls`. When there is none, controls marked `row` (a full-width list
+ * row stays easy to hit beside the avatar) may be covered: it stays, unless it covers another control, which it leaves for the
+ * nearest place anywhere in `area`. Unchanged when clear, or when nothing better exists.
  */
 export function dodgeControls(s: Spot, size: number, vw: number, vh: number, area: Box | null, controls: readonly (Box & { row?: boolean })[]): Spot {
   const free = (at: Spot, boxes: readonly Box[]) => boxes.every((b) => clearOf(at, size, vw, vh, b));
@@ -185,7 +189,8 @@ export function dodgeControls(s: Spot, size: number, vw: number, vh: number, are
   }
   near.sort((a, b) => a.far - b.far);
   const small = controls.filter((c) => !c.row);
-  return near.find((n) => free(n.at, controls))?.at ?? (free(s, small) ? s : near.find((n) => free(n.at, small))?.at ?? s);
+  const close = near.find((n) => n.far <= ROW_REACH_PX && free(n.at, controls))?.at;
+  return close ?? (free(s, small) ? s : near.find((n) => free(n.at, small))?.at ?? s);
 }
 
 /** True while the avatar at `at` is wholly inside `area` and covers none of `taken`: it stays there, so a scrolled page does not move it on every step. */
@@ -235,24 +240,45 @@ const rectBox = (el: Element | null | undefined): Box | null => {
 };
 const boxOf = (id: string): Box | null => rectBox(document.getElementById(id));
 /** The focused field, unless it is the companion's own. */
-const focusedBox = (): Box | null => {
+const focusedField = (): Element | null => {
   const el = document.activeElement;
-  return el instanceof HTMLElement && el.matches(FIELD) && !el.closest(`[${COMPANION_ATTR}]`) ? rectBox(el) : null;
+  return el?.matches(FIELD) && !el.closest(`[${COMPANION_ATTR}]`) ? el : null;
 };
 /** A page full of controls marks its root with this: the avatar then keeps off every one of them. */
 export const CLEAR_ATTR = "data-companion-clear";
 /** Marks what may be covered in such a page only when no other place is left: a full-width row, a message. With "never" it is kept clear like a button. */
 export const ROW_ATTR = "data-companion-row";
+/** Marks a block of written words: each paragraph, list or table in it counts as a row, at the width it takes rather than the column's. */
+export const TEXT_ATTR = "data-companion-text";
+const PRESS = `a, button, summary, ${FIELD}`;
+/** Rows by what they are: written words, and the tidying card (tidy.scene.tsx). */
+const SOFT = `[${TEXT_ATTR}] > *, .tidy-card`;
 /** Value of CLEAR_ATTR for the content of a floating panel: the avatar stands beside the panel, and only where the panel fills the window inside it. */
 const BESIDE = "beside";
 /** Whether the avatar fits next to `panel`; a phone's sheet leaves no room. */
 export const leavesRoom = (panel: Box, size: number, vw: number): boolean => vw - panel.w >= size + 2 * EDGE_PX;
 type Control = Box & { row: boolean };
-const controlsIn = (root: Element | null): Control[] => [...(root?.querySelectorAll(`a, button, summary, [${ROW_ATTR}], ${FIELD}`) ?? [])]
-  .filter((el) => !el.closest(`[${COMPANION_ATTR}]`)).flatMap((el) => { const b = rectBox(el); return b ? [{ ...b, row: el.getAttribute(ROW_ATTR) === "" }] : []; });
+const meets = (a: Box, b: Box): boolean => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+function controlsIn(root: Element | null): Control[] {
+  const view = rectBox(root);
+  const listed = new Map<Element, boolean>(); // a long chat: a list item scrolled out of `root` is not looked into
+  const inSight = (el: Element): boolean => {
+    const item = el.closest("li");
+    if (!item || !view) return true;
+    let seen = listed.get(item);
+    if (seen === undefined) { const b = rectBox(item); listed.set(item, (seen = !!b && meets(b, view))); }
+    return seen;
+  };
+  return [...(root?.querySelectorAll(`${PRESS}, [${ROW_ATTR}], ${SOFT}`) ?? [])]
+    .filter((el) => !el.closest(`[${COMPANION_ATTR}]`) && inSight(el))
+    .flatMap((el) => {
+      const b = rectBox(el), mark = el.getAttribute(ROW_ATTR);
+      return b ? [{ ...b, row: mark === "" || (mark === null && !el.matches(PRESS)) }] : [];
+    });
+}
 /** The part of `area` inside the window, and the controls with any part in it: a scrolled page is taller than what is seen. */
 function inWindow(area: Box | null, controls: Control[], vw: number, vh: number): { area: Box | null; controls: Control[] } {
-  const seen = (b: Box) => b.x < vw && b.x + b.w > 0 && b.y < vh && b.y + b.h > 0;
+  const seen = (b: Box) => meets(b, { x: 0, y: 0, w: vw, h: vh });
   const shown = controls.filter(seen);
   if (!area || !seen(area)) return { area: null, controls: shown };
   const x = Math.max(area.x, 0), y = Math.max(area.y, 0);
@@ -263,17 +289,48 @@ export function clearArea(size: number): { area: Box | null; controls: Control[]
   const { area, controls } = markedArea(size);
   return inWindow(area, controls, innerWidth, innerHeight);
 }
-function markedArea(size: number): { area: Box | null; controls: Control[] } {
+/** What is in front: the host, a floating panel's or unmarked modal's content, and the marked page on screen. */
+function frontOf() {
   const host = companionHost(document);
   // A modal dialog that marks nothing is a panel as a whole (a confirm box, the Overview's drawer): its buttons must stay pressable.
   const modal = host.tagName === "DIALOG" && !host.querySelector(`[${CLEAR_ATTR}]`) ? host : null;
   const inner = modal ?? host.querySelector(`[${CLEAR_ATTR}=${BESIDE}]`);
-  const page = host.querySelector(`[${CLEAR_ATTR}=""]`);
+  const page = [...host.querySelectorAll(`[${CLEAR_ATTR}=""]`)].find(onScreen) ?? null; // hidden chats stay mounted
+  return { host, modal, inner, page };
+}
+function markedArea(size: number): { area: Box | null; controls: Control[] } {
+  const { modal, inner, page } = frontOf();
   const panel = rectBox(inner?.closest("[role=dialog]") ?? inner);
   if (!panel) return { area: rectBox(page), controls: controlsIn(page) };
   if (!leavesRoom(panel, size, innerWidth)) return { area: panel, controls: controlsIn(inner) };
   const stack = modal ? null : stackBox(); // behind a modal the message box is inert
   return { area: { x: 0, y: 0, w: innerWidth, h: innerHeight }, controls: [{ ...panel, row: false }, ...(stack ? [{ ...stack, row: false }] : []), ...controlsIn(page)] };
+}
+/** What one check saw, for the next to compare with. */
+export interface Seen { front: readonly unknown[]; field: Element | null; boxes: string }
+/**
+ * One check of the avatar's place: `next` turns the place it was dodged to into the new one. While what is shown moves or grows
+ * (scrolling, a streaming answer) since `before`, the page's content does not move it: only the composer and a focused field do.
+ * A first check, another page or panel in front and a newly focused field decide at once.
+ */
+export function checkSpot(base: Spot, size: number, before: Seen | null): { seen: Seen; next: (old: Spot | null, wasRested: boolean) => Spot | null } {
+  const vw = innerWidth, vh = innerHeight;
+  const { area, controls } = clearArea(size);
+  const { host, inner, page } = frontOf();
+  const stack = stackBox(), field = focusedField(), fieldBox = rectBox(field);
+  const seen: Seen = { front: [host, inner, page], field, boxes: controls.map((c) => [c.x, c.y, c.w, c.h].map(Math.round).join()).join(";") };
+  const moving = !!before && before.boxes !== seen.boxes && seen.front.every((x, i) => x === before.front[i]) && (!field || field === before.field);
+  const aside = dodgeField(dodgeComposer(base, size, vw, vh, stack), size, vw, vh, fieldBox);
+  const blocks = [...(stack ? [stack] : []), ...(fieldBox ? [fieldBox] : [])];
+  const next = (old: Spot | null, wasRested: boolean): Spot | null => {
+    if (moving && !wasRested) {
+      if (blocks.every((b) => clearOf(old ?? base, size, vw, vh, b))) return old;
+      return aside === base ? null : aside;
+    }
+    const d = dodgeControls(aside, size, vw, vh, area, controls);
+    return nextSpot(old, base, d, wasRested, (at) => staysClear(at, size, vw, vh, area, [...controls, ...blocks]));
+  };
+  return { seen, next };
 }
 /** Marks the head of a sheet that does not scroll (side.panel: its title and close button). */
 export const REST_ATTR = "data-companion-rest";
@@ -305,17 +362,16 @@ function useSpot(size: number) {
   const dragging = useRef(false); // a drag over a head leaves it until he lets go
   const base = clampSpot(saved ?? auto, size, vw, vh);
   useEffect(() => {
+    let seen: Seen | null = null; // anew with base, size and window: the first check decides at once
     const check = () => {
       if (dragging.current) return;
       if (!saved) { const right = mainColumnRight(), a = gutterSpot(defaultSpot(innerWidth, right), size, innerWidth, innerHeight, right, stackBox()); setAuto((old) => (sameSpot(old, a) ? old : a)); }
       const rest = restSpot(size), wasRested = rested.current;
       rested.current = !!rest;
-      if (rest) { setDodged((old) => (old && sameSpot(old, rest) ? old : rest)); return; }
-      const { area, controls } = clearArea(size);
-      const stack = stackBox(), field = focusedBox();
-      const d = dodgeControls(dodgeField(dodgeComposer(base, size, innerWidth, innerHeight, stack), size, innerWidth, innerHeight, field), size, innerWidth, innerHeight, area, controls);
-      const taken = [...controls, ...(stack ? [stack] : []), ...(field ? [field] : [])];
-      setDodged((old) => nextSpot(old, base, d, wasRested, (at) => staysClear(at, size, innerWidth, innerHeight, area, taken)));
+      if (rest) { seen = null; setDodged((old) => (old && sameSpot(old, rest) ? old : rest)); return; }
+      const now = checkSpot(base, size, seen);
+      seen = now.seen;
+      setDodged((old) => now.next(old, wasRested));
     };
     check();
     const t = setInterval(check, DODGE_CHECK_MS);

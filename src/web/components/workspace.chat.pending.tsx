@@ -54,8 +54,8 @@ export function PendingBubbles({ pending, running, name, known, topics, onDismis
           {!!p.at && <HisLine at={new Date(p.at).toISOString()} />}
         </div>
       ) : !!p.at && <div className={HIS_ROW}><HisLine at={new Date(p.at).toISOString()} /></div>}
-      {!!p.imageCount && !p.images && !p.error && <p className="mt-1 text-right text-xs text-muted-foreground">{t.withImages(p.imageCount)}</p>}
-      {!p.screen && <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
+      {!!p.imageCount && !p.images && !p.error && <p data-companion-row="" className="mt-1 text-right text-xs text-muted-foreground">{t.withImages(p.imageCount)}</p>}
+      {!p.screen && <p data-companion-row="" className="mt-1 text-right text-xs text-muted-foreground" role="status">
         {p.error ? (
           <span className="text-tone-danger-fg">
             {p.unconfirmed ? t.unconfirmed : t.notSent}: {p.error}{p.imageCount && !p.unconfirmed ? ` ${unsentImages(p.imageCount)}` : ""}

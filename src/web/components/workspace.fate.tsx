@@ -31,7 +31,7 @@ export function HisLine({ at, fate, answering = false, mark }: { at: string | nu
   ].filter(Boolean);
   return (
     <div className="min-w-0 overflow-hidden text-xs text-muted-foreground tabular-nums">
-      <div className="-mr-3 flex min-h-6 flex-wrap content-center items-center justify-end [@media(hover:none)]:min-h-11">
+      <div data-companion-row="" className="-mr-3 flex min-h-6 flex-wrap content-center items-center justify-end [@media(hover:none)]:min-h-11">
         {parts.map((part, i) => <span key={i} className="flex min-w-0 items-center">{part}<span aria-hidden className="w-3 flex-none text-center select-none">·</span></span>)}
       </div>
     </div>
